@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { err, ok } from '../core/result.js';
 import * as bins from '../providers/cli-bins.js';
 import { rangeOf } from '../workers/adapter.js';
+import { nestedCheckout } from '../workers/nested-fixture.js';
 import { pastVersion, testedRange } from '../workers/tested-fixture.js';
 import { nameFolders } from '../workers/named-folders.js';
 import * as unreached from '../workers/unreached.js';
@@ -64,9 +65,19 @@ describe("a task's start, with the jail off", () => {
     expect(startSaid({}, lease)).toBe(` · ${UNCONFINED}`);
     expect(startSaid({ anew: 'the old one ended' }, lease)).toBe(` · fresh session from its checkpoint: the old one ended · ${UNCONFINED}`);
   });
+  it('says why the user’s own work runs with no sandbox, and only there', () => {
+    vi.stubEnv('BRIEFY_JAIL', '');
+    expect([startSaid({}, { ...lease, open: true }), startSaid({}, lease)]).toEqual([' · no sandbox: its work was typed at this machine', '']);
+  });
   it('says nothing of it while the jail is on', () => {
     vi.stubEnv('BRIEFY_JAIL', '');
     expect(startSaid({}, lease)).not.toContain(UNCONFINED);
+  });
+});
+
+describe("a task's start, in a checkout that lacks packages of a folder below the top", () => {
+  it('names the folder after what the session said', async () => {
+    expect(startSaid({ anew: 'the old one ended' }, { ...lease, worktree: await nestedCheckout() })).toContain('the old one ended · set up with other package versions than the main checkout in client (vitest 4.1.12, there 3.2.7)');
   });
 });
 

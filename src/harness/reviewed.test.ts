@@ -2,7 +2,7 @@
 // (~/.briefy, ~/.briefy-dev, ~/.briefy-drive, ~/.briefy-drive2) on 2026-09-23 — 22 of them. Five were refused
 // every read by the sandbox and stored `done`; seventeen ran. The predicate has to split them exactly there.
 import { describe, expect, it } from 'vitest';
-import { emptyReport, type Report } from '../workers/report.js';
+import { emptyReport, parseWorkerOutput, type Report } from '../workers/report.js';
 import { notRead, reviewMissing, reviewRan } from './reviewed.js';
 
 const finding = { path: 'src/a.ts', line: 3, severity: 'must-fix' as const, claim: 'this drops the store' };
@@ -18,6 +18,18 @@ describe('did this review read the change', () => {
     expect(reviewRan(blind)).toBe(false);
     expect(notRead(blind)).toContain('it could not read book.xlsx, a binary file');
     expect(reviewRan(said({ confidence: 0.9, unread: [] }))).toBe(true);
+  });
+
+  it('no, when a refused site kept a part from it, one named out of shape too', () => {
+    const missed = said({ confidence: 0.9, unreached: [{ what: 'the live feed', site: 'feeds.example' }] });
+    expect([reviewRan(missed), notRead(missed)]).toEqual([false, 'it could not read the live feed (feeds.example was refused) · a review']);
+    const read = [['the live feed', { site: 7 }], 'the live feed', null].map((unreached) => {
+      const loose = parseWorkerOutput({ kind: 'report', summary: 'a review', confidence: 0.9, unreached });
+      return loose?.kind === 'report' ? [reviewRan(loose), loose.unreached] : null;
+    });
+    const live = { what: 'the live feed', site: '' };
+    expect(read).toEqual([[false, [live, { what: 'a part it did not name', site: '' }]], [false, [live]], [true, undefined]]);
+    expect(reviewRan(said({ confidence: 0.9, unreached: [] }))).toBe(true);
   });
 
   it('yes, when it honestly found nothing — the three on record read 0.35, 0.7 and 0.95', () => {
@@ -51,6 +63,6 @@ describe('did this review read the change', () => {
   });
 
   it('says one sentence about it, naming the row, the reason and the door back', () => {
-    expect(reviewMissing({ taskId: '7', reviewTaskId: '10', why: 'the sandbox refused' })).toBe('review: task #10 did not read the change — the sandbox refused · nothing was found because nothing was read · /review 7 again buys another');
+    expect(reviewMissing({ taskId: '7', reviewTaskId: '10', why: 'the sandbox refused' })).toBe('review: task #10 gave no verdict — the sandbox refused · this change is not reviewed · /review 7 again buys another');
   });
 });

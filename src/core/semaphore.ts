@@ -58,6 +58,7 @@
 // takes what a waiting review needs: it goes past one only where both fit beside what runs (backfill). The waiter that
 // reserved its bytes leaves room for nobody, as every other start leaves room for it: who leaves room for whom then has
 // no cycle, so on an idle machine the waiter first in that order always starts.
+import { slotBooks, type Booking } from './slot-books.js';
 import { CACHE } from './budgets.js';
 import type { Start } from './pressure.js';
 import { plural } from './words.js';
@@ -73,6 +74,8 @@ const rankAt = (rank: Rank): number => RANKS.indexOf(rank);
  *  `/first` is the owner's: nothing ages into it. */
 const AGING_PASSES = 4;
 const AGED_TOP = rankAt('review');
+/** Where work taking its slot back stands: ahead of every rank (`Semaphore.back`). */
+const BACK_AT = -1;
 /** **Reservation** (front-door E4): a waiter only its bytes hold back reserves them once this many starts went past it. */
 const RESERVE_PASSES = AGING_PASSES;
 
@@ -123,7 +126,15 @@ export type Semaphore = {
    *  goal's own answer, a slot taken back after a vendor's window or a paused goal: the queue's bound never refuses it. */
   readonly rejoin: Semaphore['take'];
   /** `take` and `rejoin` for the places of `lane` (`Lane`): a review's take waits only for a review place. */
-  readonly lane: (lane: Lane) => Pick<Semaphore, 'take' | 'rejoin'>;
+  readonly lane: (lane: Lane) => Pick<Semaphore, 'take' | 'rejoin' | 'back'>;
+  /** A slot taken back by work whose person has just answered: at once, past every count, ahead of every waiter. It books
+   *  what any start books, and only the machine's own bytes and cores can keep it waiting. */
+  readonly back: (id: string, group: string, start?: () => Start | undefined) => Promise<void>;
+  /** A running start's place in the counts, given to the queue while it waits on a person with its process alive: its
+   *  bytes, cores and login stay booked. Nothing where it holds none. */
+  readonly stepAside: (id: string) => void;
+  /** That place taken again once they have answered: at once, even one over the count. */
+  readonly stepBack: (id: string) => void;
   /** A unit of the ceiling for a **sub-agent** (P15): taken now or not at all, because a worker mid-turn cannot
    *  queue. It never takes a slot a waiting task could have: a free slot is always granted to a waiter that has room
    *  the moment it frees, so whatever is still queued while one is free is held by its own repo's cap. Given back
@@ -138,6 +149,9 @@ export type Semaphore = {
    *  (`core/pressure.ts`) — starts the waiters it now has room for, fairest first. A cap that fell stops nothing that
    *  holds a slot; it only holds the next start. */
   readonly admit: () => void;
+  /** Hear every `admit`: what holds a waiter may have changed though no slot moved, and its row says what holds it.
+   *  Answers the stop. */
+  readonly onAdmit: (heard: () => void) => () => void;
   /** What the pane header and the bar say of the workers' places: how many are running, how many wait, out of how many —
    *  the most any running or waiting start meets, so work a plan's pace does not slow never reads as held by it, with
    *  or without a queue. With neither, the cap a start of unknown placement meets. */
@@ -183,26 +197,18 @@ export const placesNow = (s: Pick<Semaphore, 'state' | 'reviews'>): Places & { r
 type Placing = () => Start | undefined;
 /** `passed` is how many grants went past it to a better rank while it was ready to take one (`AGING_PASSES`); `skipped`,
  *  how many went past it while only its bytes held it back (`RESERVE_PASSES`). */
-type Waiter = { readonly id: string; readonly group: string; readonly rank: Rank; readonly lane: Lane; readonly start: Placing | undefined; readonly go: () => void; readonly drop: (why: string) => void; passed: number; skipped: number };
+type Waiter = { readonly id: string; readonly group: string; readonly rank: Rank; readonly lane: Lane; readonly start: Placing | undefined; readonly go: () => void; readonly drop: (why: string) => void; /** Taking its slot back (`Semaphore.back`). */ readonly back?: true; passed: number; skipped: number };
 /** A start asking for a place: whose, for which repo, placed where, in which lane. */
-type Asking = Pick<Waiter, 'id' | 'group' | 'start' | 'lane'>;
-/** The bytes one start holds: its task's, or a sub-agent's `unit`, which its own give-back returns; a running check's
- *  hold no place, so no lane. */
-type Booking = { readonly id: string | null; readonly group: string | null; readonly lane: Lane | null; readonly bytes: number; readonly start: Start | undefined; readonly unit?: true };
-/** Where a running task was placed, and whose places it holds. */
-type Placed = { readonly start: Start | undefined; readonly lane: Lane };
+type Asking = Pick<Waiter, 'id' | 'group' | 'start' | 'lane' | 'back'>;
 type Read = { readonly start: Start | undefined; readonly cap: number; readonly bytes: number };
 
 /** `now` is injectable so the window is a fact a test can state rather than a clock it has to outrun. */
 export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): Semaphore => {
   const queue: Waiter[] = [];
-  /** Each repo's running workers: what its own cap is held to. Its reviews are not counted here. */
-  const running = new Map<string, number>();
   /** When each repo was last handed a slot, as a grant count rather than a clock: the switch goes to whoever
    *  has waited longest, and a machine's clock has nothing to do with that. */
   const served = new Map<string, number>();
-  const taken: Record<Lane, number> = { work: 0, review: 0 };
-  const takenAll = (): number => taken.work + taken.review;
+  const { booked, placed, taken, runningIn, reserved, ...books } = slotBooks();
   let grants = 0;
   // The run of same-repo grants made back to back, and when the last one was: a repo may keep the slot inside
   // the cache window, but only `CACHE.runLength` times before it is somebody else's turn. A busy repo starving
@@ -210,12 +216,8 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   let run = 0;
   let lastAt = 0;
   const held = new Map<string, string>();
-  /** Where each running task was placed when it got its slot: a worker runs where it started, so this is what its cap
-   *  is read off for the header and for its sub-agents. */
-  const placed = new Map<string, Placed>();
-  const runningIn = (group: string): number => running.get(group) ?? 0;
   /** The rank a waiter stands in now: its own, raised by aging. */
-  const standing = (q: Waiter): number => (q.rank === 'first' ? rankAt('first') : Math.max(AGED_TOP, rankAt(q.rank) - Math.floor(q.passed / AGING_PASSES)));
+  const standing = (q: Waiter): number => (q.back === true ? BACK_AT : q.rank === 'first' ? rankAt('first') : Math.max(AGED_TOP, rankAt(q.rank) - Math.floor(q.passed / AGING_PASSES)));
   /** Each placement read in one call, and the cap it meets: a placement is `assign.rank`, which walks the ledger
    *  (`harness/assign.ts`), so a call asks each waiter once — never once per comparison. Null between calls. */
   let asked: Map<Placing | undefined, Read> | null = null;
@@ -227,8 +229,6 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     asked?.set(start, read);
     return read;
   };
-  const booked: Booking[] = [];
-  const reserved = (): number => booked.reduce((sum, b) => sum + b.bytes, 0);
   /** Room on the login this start is placed on: fewer of its adapter's starts run than that login holds. */
   const loginFits = (start: Start | undefined): boolean =>
     start === undefined || caps.login === undefined || [...placed.values()].filter((p) => p.start?.adapter === start.adapter).length < caps.login(start);
@@ -238,8 +238,10 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   const roomIn = (group: string, lane: Lane = 'work'): boolean => lane === 'review' || runningIn(group) < caps.here(group);
   /** A place free in this lane under the cap this start meets. */
   const placeIn = (lane: Lane, start: Placing | undefined): boolean => taken[lane] < capFor(start);
+  /** Room in every count this start meets: its lane's, its repo's and its login's. One taking its slot back meets none. */
+  const counted = (q: Asking): boolean => q.back === true || (placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start));
   /** Every place this waiter meets has room: only the machine's bytes or cores can hold it back. */
-  const hasPlace = (q: Waiter): boolean => !held.has(q.id) && placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start);
+  const hasPlace = (q: Waiter): boolean => !held.has(q.id) && counted(q);
   /** The waiter holding a reservation: the first only its bytes hold back that enough starts went past. */
   const reserving = (): Waiter | undefined => queue.find((q) => q.skipped >= RESERVE_PASSES && !held.has(q.id));
   /** The waiters a start standing at `rank` leaves the machine to: each other one standing better that has its places.
@@ -254,38 +256,29 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     if (cpu === undefined) return true;
     const both = [...booked.filter((r) => r.lane !== null), ...ahead(id, rank).map((q) => ({ start: placing(q.start).start, lane: q.lane }))];
     const used = (bound: Lane): number => both.filter((r) => bound === 'review' || r.lane === 'work').reduce((sum, r) => sum + cpu.cost(r.start), 0);
-    if (takenAll() === 0 && used('review') === 0) return true;
+    if (taken.work + taken.review === 0 && used('review') === 0) return true;
     const within = (bound: Lane): boolean => used(bound) + cpu.cost(start) <= (cpu.budget(start, bound) ?? Number.POSITIVE_INFINITY);
     return within('review') && (lane === 'review' || within('work'));
   };
   const budget = (): number | null => caps.memory?.budget() ?? null;
+  /** `bytes` fit beside the booked ones and `left`; alone, they always do. */
+  const within = (bytes: number, left = 0): boolean => {
+    const b = budget();
+    return b === null || (reserved() === 0 && left === 0) || reserved() + bytes + left <= b;
+  };
   /** These bytes fit beside every start booked — always, on a machine where nothing runs or no memory is read — and,
    *  for any start but `id`'s, beside a reserving waiter's and those of every waiter `ahead` of `rank`. */
   const fits = (bytes: number, id?: string, rank?: number): boolean => {
-    const b = budget();
-    if (b === null) return true;
+    if (budget() === null) return true;
     const r = reserving();
     const kept = new Set([...(r === undefined || r.id === id ? [] : [r]), ...ahead(id, rank)]);
-    const left = [...kept].reduce((sum, q) => sum + placing(q.start).bytes, 0);
-    return (reserved() === 0 && left === 0) || reserved() + bytes + left <= b;
+    return within(bytes, [...kept].reduce((sum, q) => sum + placing(q.start).bytes, 0));
   };
   /** As many wait as may, the bound read now: a new build start would join them, so it is refused instead. Never a
    *  better rank, never a start that had its place (`rejoin`), and never anyone already waiting. */
   const full = (rank: Rank): boolean => rank === 'build' && caps.queued !== undefined && queue.length >= caps.queued();
   const fullWhy = (id: string): string =>
     `${QUEUE_FULL}: task #${id} was not queued behind ${plural(queue.length, 'start')} already waiting, as many as limits let wait; /resume ${id} once some have started, or raise queued in limits`;
-  /** Given back by the task it was booked for, else the group's last start; the lane whose place it held. */
-  const unbook = (group: string, id: string | undefined): Lane => {
-    const own = id === undefined ? -1 : booked.findLastIndex((b) => b.id === id && b.unit !== true);
-    const at = own >= 0 ? own : booked.findLastIndex((b) => b.group === group && b.lane !== null && b.unit !== true);
-    const gone = at >= 0 ? booked.splice(at, 1)[0] : undefined;
-    return gone?.lane ?? 'work';
-  };
-  /** One lane's place freed: the count, and the repo's own when it was a worker's. */
-  const free = (group: string, lane: Lane): void => {
-    taken[lane] = Math.max(0, taken[lane] - 1);
-    if (lane === 'work') running.set(group, Math.max(0, runningIn(group) - 1));
-  };
   /** `decide` as one call: every placement asked inside it, however often, is read once. */
   const once =
     <A extends unknown[], T>(decide: (...a: A) => T) =>
@@ -301,23 +294,21 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   /** Held back by its bytes alone: a slot and its repo have room. One heavier than the machine's share starts alone. */
   const bytesOnly = (q: Waiter): boolean => {
     const { bytes } = placing(q.start);
-    return !held.has(q.id) && placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start) && !fits(bytes, q.id) && cpuFits(placing(q.start).start, q.lane);
+    return hasPlace(q) && !fits(bytes, q.id) && cpuFits(placing(q.start).start, q.lane);
   };
   const grant = (group: string, id: string, start: Placing | undefined, lane: Lane): void => {
     for (const q of queue) if (q.id !== id && bytesOnly(q)) q.skipped += 1;
     const read = placing(start);
-    taken[lane] += 1;
     grants += 1;
-    if (lane === 'work') running.set(group, runningIn(group) + 1);
     served.set(group, grants);
     lastAt = now();
-    booked.push({ id, group, lane, bytes: read.bytes, start: read.start });
-    if (id !== '') placed.set(id, { start: read.start, lane });
+    books.book({ id, group, lane, bytes: read.bytes, start: read.start });
   };
+  /** Its bytes fit: one taking its slot back leaves none to another waiter. */
+  const roomInBytes = (q: Asking, rank?: number): boolean => (q.back === true ? within(placing(q.start).bytes) : fits(placing(q.start).bytes, q.id, rank));
   /** Room for this start now: its lane's count, its repo's, its login's, and the machine's bytes and cores — those left to
    *  the waiters standing better than `rank` too, where it is given. */
-  const roomFor = (q: Asking, rank?: number): boolean =>
-    placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start) && fits(placing(q.start).bytes, q.id, rank) && cpuFits(placing(q.start).start, q.lane, q.id, rank);
+  const roomFor = (q: Asking, rank?: number): boolean => counted(q) && roomInBytes(q, rank) && cpuFits(placing(q.start).start, q.lane, q.id, rank);
   /** `take` for a new start, and for one that had its place (`rejoin`), which the queue's bound never refuses. */
   const enter = (bound: 'new' | 'kept', lane: Lane) => (id = '', group = '', rank: Rank = 'build', start?: Placing): Promise<void> => {
     if (!held.has(id) && roomFor({ id, group, start, lane }, rankAt(rank))) {
@@ -328,6 +319,15 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     if (bound === 'new' && full(rank)) return Promise.reject(new Error(fullWhy(id)));
     return new Promise((resolve, reject) => {
       queue.push({ id, group, rank, lane, start, go: resolve, drop: (why) => { reject(new Error(why)); }, passed: 0, skipped: 0 });
+    });
+  };
+  const comeBack = (lane: Lane): Semaphore['back'] => (id, group, start) => {
+    if (roomFor({ id, group, start, lane, back: true })) {
+      grant(group, id, start, lane);
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      queue.push({ id, group, rank: 'first', lane, start, go: resolve, drop: (why) => { reject(new Error(why)); }, back: true, passed: 0, skipped: 0 });
     });
   };
   /** The best rank any waiter whose repo has room waits in: only that rank is in turn for a freed slot. A repo at its
@@ -400,9 +400,8 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     return started;
   };
   // No repo freed anything, so no prefix is warm: whoever has waited longest, and a fresh run for each.
-  const admit = once((): void => {
-    if (drain() > 0) run = 0;
-  });
+  const admit = once((): void => { if (drain() > 0) run = 0; });
+  const admitHeard = new Set<() => void>();
   /** The caps of every start of this lane running or waiting; empty when there is neither. */
   const capsHeld = (lane: Lane): readonly number[] => [...[...placed.values()].filter((p) => p.lane === lane).map((p) => caps.all(p.start)), ...queue.filter((q) => q.lane === lane).map((q) => capFor(q.start))];
   const placesOf = (lane: Lane): Places => {
@@ -423,19 +422,11 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     drain();
   };
   /** A sub-agent's unit booked, and what gives it back once: its own place, then the queue's turn. */
-  const lend = (unit: Booking & { readonly group: string; readonly lane: Lane }): (() => void) => {
-    taken[unit.lane] += 1;
-    if (unit.lane === 'work') running.set(unit.group, runningIn(unit.group) + 1);
-    booked.push(unit);
-    return once(() => {
-      const kept = booked.indexOf(unit);
-      if (kept < 0) return;
-      booked.splice(kept, 1);
-      free(unit.group, unit.lane);
-      freed(unit.group);
-    });
+  const lend = (unit: Booking): (() => void) => {
+    books.book(unit);
+    return once(() => { if (books.strike(unit)) freed(unit.group); });
   };
-  const lanes = { work: { take: once(enter('new', 'work')), rejoin: once(enter('kept', 'work')) }, review: { take: once(enter('new', 'review')), rejoin: once(enter('kept', 'review')) } };
+  const lanes = { work: { take: once(enter('new', 'work')), rejoin: once(enter('kept', 'work')), back: once(comeBack('work')) }, review: { take: once(enter('new', 'review')), rejoin: once(enter('kept', 'review')), back: once(comeBack('review')) } };
   return {
     ...lanes.work,
     lane: (lane) => lanes[lane],
@@ -448,12 +439,16 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       return lend({ id: '', group, lane, bytes, start: at, unit: true });
     },
     release: once((group = '', id?: string) => {
-      const lane = unbook(group, id);
-      free(group, lane);
-      if (id !== undefined) placed.delete(id);
+      books.release(group, id);
       freed(group);
     }),
-    admit,
+    stepAside: once((id) => {
+      const group = books.stepAside(id);
+      if (group !== null) freed(group);
+    }),
+    stepBack: books.stepBack,
+    admit: () => { admit(); for (const heard of [...admitHeard]) heard(); },
+    onAdmit: (heard) => { admitHeard.add(heard); return () => { admitHeard.delete(heard); }; },
     state: once(() => placesOf('work')),
     reviews: once(() => placesOf('review')),
     here: (group) => ({ running: runningIn(group), limit: caps.here(group) }),
@@ -493,21 +488,14 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     blockedBy: once((id) => {
       const q = waiterOf(id).mine;
       if (q === undefined) return '';
-      if (!roomIn(q.group, q.lane)) return 'here';
-      if (!placeIn(q.lane, q.start)) return 'count';
-      if (!loginFits(placing(q.start).start)) return 'login';
-      if (!fits(placing(q.start).bytes, q.id, standing(q))) return 'memory';
-      return cpuFits(placing(q.start).start, q.lane, q.id, standing(q)) ? '' : 'cpu';
+      if (!counted(q)) return !roomIn(q.group, q.lane) ? 'here' : !placeIn(q.lane, q.start) ? 'count' : 'login';
+      if (!roomInBytes(q, standing(q))) return 'memory';
+      return roomFor(q, standing(q)) ? '' : 'cpu';
     }),
     reserve: (bytes) => {
-      const booking: Booking = { id: null, group: null, lane: null, bytes, start: undefined };
-      booked.push(booking);
-      return () => {
-        const at = booked.indexOf(booking);
-        if (at < 0) return;
-        booked.splice(at, 1);
-        admit();
-      };
+      const booking: Booking = { id: null, group: '', lane: null, bytes, start: undefined };
+      books.book(booking);
+      return () => { if (books.strike(booking)) admit(); };
     },
     bytes: () => ({ reserved: reserved(), budget: budget() }),
   };

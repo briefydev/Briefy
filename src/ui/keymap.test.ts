@@ -3,8 +3,9 @@ import { keyContext, NO_KEYS } from '../evals/kit.js';
 import type { Profile } from '../harness/modes.js';
 import { routeKey, type Command, type KeyContext } from './keymap.js';
 import { call } from './keymap-cmd.js';
+import { PICKER_SHUT } from './keymap-screens.js';
 import type { Login } from './state.js';
-import { BOARD_PANE, BOARD_TABS, DIFF_PANE, DOCK_PANE, emptyCockpit, focusPane, openingCockpit, selectBoardTab, showIn, tabOf, type Cockpit } from './cockpit-tree.js';
+import { BOARD_PANE, BOARD_TABS, DIFF_PANE, DOCK_PANE, emptyCockpit, focusPane, openingCockpit, scrolledIn, selectBoardTab, showIn, tabOf, type Cockpit } from './cockpit-tree.js';
 import { UI } from '../core/budgets.js';
 import { frontList } from '../evals/frame-fixture.js';
 import { visible } from './key-report.js';
@@ -71,13 +72,15 @@ describe('E61 chord groups', () => {
     return { editor, ui: { ...keyContext().ui, search: { query, index: 0 } } };
   };
   const editing = (type: EditorAction['type']) => (cmds: readonly Command[]): boolean => cmds.some((c) => c.type === 'edit' && c.action.type === type);
+  const scrolled = { ...keyContext().ui, cockpit: scrolledIn(keyContext().ui.cockpit, DOCK_PANE, 5, { total: 50, shown: 10 }) };
+  const home = (cmds: readonly Command[]): boolean => cmds.some((c) => c.type === 'patch' && c.patch.screen === null && c.patch.cockpit !== undefined && tabOf(c.patch.cockpit).panes[DOCK_PANE]?.back === 0);
   const rows = [{ taskId: '3', adapter: 'raw-openai', state: 'running' }];
   const presses: readonly (readonly [string, () => KeyContext, readonly Command['type'][], ((cmds: readonly Command[]) => boolean)?])[] = [
     ['e61-control / ^C interrupts a turn', at({ ...ctrl('c'), busy: true }), ['call'], (c) => c.some((x) => x.type === 'call' && x.method === 'turn.cancel')],
     ['e61-control / ^C clears the draft', at(withText(ctrl('c'))), ['edit'], editing('clear')],
     ['e61-control / ^D deletes forward with text', at(withText(ctrl('d'))), ['edit'], editing('delete')],
-    ['e61-control / ^L redraws', at(ctrl('l')), ['patch'], (c) => c.some((x) => x.type === 'patch' && 'scroll' in x.patch)],
-    ['e61-control / ^L redraws under the new-task form', at({ ...ctrl('l'), ui: { ...keyContext().ui, newTask: '' } }), ['patch'], (c) => c.some((x) => x.type === 'patch' && 'scroll' in x.patch)],
+    ['e61-control / ^L redraws', at({ ...ctrl('l'), ui: scrolled }), ['patch'], home],
+    ['e61-control / ^L redraws under the new-task form', at({ ...ctrl('l'), ui: { ...scrolled, newTask: '' } }), ['patch'], home],
     ['e61-control / ^Z undoes the last thing that changed something', at(ctrl('z')), ['call'], (c) => c.some((x) => x.type === 'call' && x.method === 'undo')],
     ['e61-control / Esc interrupts', at({ key: { ...NO_KEYS, escape: true }, busy: true }), ['call'], (c) => c.some((x) => x.type === 'call' && x.method === 'turn.cancel')],
     ['e61-control / Esc Esc rewinds the draft', at(withText({ key: { ...NO_KEYS, escape: true }, now: 10_000, ui: { ...keyContext().ui, lastEsc: 9900 } })), ['clearDraft']],
@@ -209,7 +212,7 @@ describe('E31 documented bindings', () => {
     ['⌥E · → on a Deck file', (c) => ({ ...c, input: 'e', key: { ...NO_KEYS, meta: true } }), ['patch']],
     ['^Q', (c) => ({ ...c, input: 'q', key: { ...NO_KEYS, ctrl: true }, focus: 'pty', ui: { ...c.ui, focus: 'pty', selected: '9', attached: '9' } }), ['patch']],
     ['PgUp PgDn · ^End', (c) => ({ ...c, key: { ...NO_KEYS, pageUp: true } }), ['patch']],
-    ['↑↓ Enter · y a n · 1-9 · v e · space', (c) => ({ ...c, input: 'y', focus: 'card', editor: emptyEditor(), question: { questionId: 'q1', text: 'go?', options: ['allow', 'deny', 'always'] } }), ['call']],
+    ['↑↓ Enter · y a n · 1-9 · v e · space', (c) => ({ ...c, input: 'y', focus: 'card', editor: emptyEditor(), question: { questionId: 'q1', text: 'go?', options: ['allow', 'deny', 'always'] } }), ['patch']],
     ['1-9 · t', (c) => ({ ...c, input: '1', ui: { ...c.ui, cockpit: board, cardHidden: 'q1' }, question: { questionId: 'q1', taskId: '81', text: 'Which fixture?', options: ['use fixture'] }, board: [{ key: '81', opens: '81', loud: true, chips: [], answers: ['use fixture'] }] }), ['call']],
   ];
   it.each(presses)('%s delivers its promised command', (keys, context, expected) => {
@@ -263,22 +266,35 @@ describe('attaching to a worker', () => {
 const LOGIN: Login = { candidate: 'plan-a:model-a', model: 'model-a', signIn: { command: 'vendor', args: ['login'] }, alternative: { id: 'plan-b:model-b', model: 'model-b' } };
 
 describe('the login card', () => {
+  /** Enter on the row a letter lit. */
+  const taken = (key: string, login = LOGIN): ReturnType<typeof routeKey> => {
+    const c = keyContext({ login, focus: 'card', key: { ...NO_KEYS, return: true } });
+    return routeKey({ ...c, ui: { ...c.ui, loginPick: { id: login.candidate, key } } });
+  };
+  const UNLIT = { type: 'patch', patch: { loginPick: undefined } };
+
+  it('lights a row on its letter, and does nothing else until Enter', () => {
+    for (const key of ['l', 'u', 'n']) expect(routeKey(keyContext({ input: key, login: LOGIN, focus: 'card' }))).toEqual([{ type: 'patch', patch: { loginPick: { id: LOGIN.candidate, key } } }]);
+    // A row lit on another login's card is no pick on this one.
+    const c = keyContext({ login: LOGIN, focus: 'card', key: { ...NO_KEYS, return: true } });
+    expect(routeKey({ ...c, ui: { ...c.ui, loginPick: { id: 'plan-c:model-c', key: 'l' } } }).map((x) => x.type)).not.toContain('sign-in');
+  });
+
   it('signs in here on l, switches on u, goes away on n or Esc, and never eats a letter once you are typing', () => {
-    const card = (input: string): ReturnType<typeof routeKey> => routeKey(keyContext({ input, login: LOGIN, focus: 'card' }));
-    expect(card('l')).toEqual([{ type: 'sign-in', candidate: 'plan-a:model-a', program: { command: 'vendor', args: ['login'] } }]);
-    expect(card('u')).toEqual([{ type: 'dismiss-login' }, { type: 'call', method: 'front.select', params: { id: 'plan-b:model-b' } }]);
-    expect(card('n')).toEqual([{ type: 'dismiss-login' }]);
+    expect(taken('l')).toEqual([UNLIT, { type: 'sign-in', candidate: 'plan-a:model-a', program: { command: 'vendor', args: ['login'] } }]);
+    expect(taken('u')).toEqual([UNLIT, { type: 'dismiss-login' }, { type: 'call', method: 'front.select', params: { id: 'plan-b:model-b' } }]);
+    expect(taken('n')).toEqual([UNLIT, { type: 'dismiss-login' }]);
     expect(routeKey(keyContext({ input: '', key: { ...NO_KEYS, escape: true }, login: LOGIN, focus: 'card' }))).toEqual([{ type: 'dismiss-login' }]);
     // With no other login, `u` is not an answer; with no command, `l` says what to do instead of running nothing.
     expect(routeKey(keyContext({ input: 'u', login: { ...LOGIN, alternative: null }, focus: 'card' }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: 'u' } });
-    expect(routeKey(keyContext({ input: 'l', login: { ...LOGIN, signIn: null }, focus: 'card' }))[0]?.type).toBe('say');
+    expect(taken('l', { ...LOGIN, signIn: null }).map((c) => c.type)).toContain('say');
     // The card has the keys only while the draft is empty: focus is the composer's again as soon as you type.
     expect(routeKey(keyContext({ input: 'l', login: LOGIN, focus: 'input' }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: 'l' } });
   });
 
   it('runs /key for a key the vendor refused, on l', () => {
     const keyed: Login = { ...LOGIN, signIn: null, key: { name: 'Vendor API key', word: 'vendor' } };
-    expect(routeKey(keyContext({ input: 'l', login: keyed, focus: 'card' }))).toEqual([{ type: 'dismiss-login' }, { type: 'edit', action: { type: 'set', text: '/key vendor' } }, { type: 'submit' }]);
+    expect(taken('l', keyed)).toEqual([UNLIT, { type: 'dismiss-login' }, { type: 'edit', action: { type: 'set', text: '/key vendor' } }, { type: 'submit' }]);
   });
 });
 
@@ -334,11 +350,11 @@ describe('a permission card is a prompt, not a legend (R27)', () => {
 
   it('answers a card from another repo through that repo: the keys carry its `repo`, as the click path always did (#79)', () => {
     const elsewhere = { ...PERMISSION, taskId: '79', repo: '/Users/o/.briefy/sites' };
-    expect(routeKey(keyContext({ input: 'a', question: elsewhere, focus: 'card' }))).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'p-7', answer: 'always', repo: '/Users/o/.briefy/sites' }, said: '#79 · allowed, and remembered' });
+    expect(routeKey(keyContext({ input: '2', question: elsewhere, focus: 'card' }))).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'p-7', answer: 'always', repo: '/Users/o/.briefy/sites' }, said: '#79 · allowed, and remembered' });
   });
 
-  it('answers on a letter or a digit, and lets a space start the words that refuse with a reason', () => {
-    expect(routeKey(keyContext({ input: 'y', question: PERMISSION, focus: 'card' }))).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'p-7', answer: 'allow' }, said: 'briefy · allowed once' });
+  it('goes to an answer on its letter, answers on a digit, and lets a space start the words that refuse with a reason', () => {
+    expect(routeKey(keyContext({ input: 'n', question: PERMISSION, focus: 'card' }))).toEqual([{ type: 'patch', patch: { choice: 2 } }]);
     expect(routeKey(keyContext({ input: '3', question: PERMISSION, focus: 'card' }))).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'p-7', answer: 'deny' }, said: 'briefy · denied' });
     // Space is not an answer: it lands on the card's field — the same place the arrows reach — and addresses
     // the card, so your words are its answer on Enter (17.3). Until that address a typed line is new work: a
@@ -350,7 +366,7 @@ describe('a permission card is a prompt, not a legend (R27)', () => {
   });
 
   it('with the bar on `Yes, once`, a letter that is not an answer goes nowhere: the card stands in the line’s place', () => {
-    // `y` answers; `x` begins no line you cannot see, and never opens the row that takes words.
+    // `y` picks; `x` begins no line you cannot see, and never opens the row that takes words.
     const typed = routeKey(keyContext({ input: 'x', question: PERMISSION, focus: 'card' }));
     expect(typed.some((c) => c.type === 'edit')).toBe(false);
     expect(typed.some((c) => c.type === 'patch' && 'answering' in c.patch)).toBe(false);
@@ -448,6 +464,29 @@ describe('the decision under the latest reply (the design, 2026-10-22)', () => {
       expect(drawn(c)).toMatch(/Not now +esc/u);
     }
   });
+  it('says under the options what each number and Enter do from where you are, and nothing where a number is typed', () => {
+    const three = [...chips, { key: 'y', label: '1 finding. Fix it?', line: 'fix the 1 finding of #12', at: 40 }];
+    const legend = (c: KeyContext, width = 80): string => offerRows(c.chips, { width, peeks: () => null, lines: [], ...offerShown(c) }).map(textOf).slice(-1 - Number(width < 40)).map((r) => r.trim()).join(' ');
+    const runs = (c: KeyContext, input: string): boolean => routeKey({ ...c, input }).some((x) => x.type === 'line' || (x.type === 'patch' && 'offerShut' in x.patch));
+    const off = keyContext({ chips: three });
+    expect(legend(off)).toBe('press a number to choose, twice for 1 and 3');
+    expect(['1', '2', '3', '4'].map((n) => runs(off, n))).toEqual([false, true, false, true]);
+    expect(legend(off, 36)).toBe('press a number to choose, twice for 1 and 3');
+    for (const index of [0, 1, 2, 3]) {
+      const stood = keyContext({ chips: three, ui: on(index) });
+      expect(legend(stood)).toBe(`press ${String(index + 1)} or ↵ to choose · ↑↓ to move`);
+      expect(runs(stood, String(index + 1))).toBe(true);
+      expect(routeKey({ ...stood, key: { ...NO_KEYS, return: true } })).toEqual(routeKey({ ...stood, input: String(index + 1) }));
+    }
+    const light = keyContext({ chips: [{ key: 'd', label: 'Read it?', line: '/diff 12', at: 40 }] });
+    expect(legend(light)).toBe('press a number to choose');
+    expect(runs(light, '1')).toBe(true);
+    for (const c of [keyContext({ chips: three, busy: true }), keyContext({ chips: three, editor: { ...keyContext().editor, text: 'take ' } })]) {
+      expect(legend(c)).toBe('');
+      expect(runs(c, '2')).toBe(false);
+      expect(offerRows(three, { width: 80, peeks: () => null, lines: [], ...offerShown(c) })).toHaveLength(offerRows(three, { width: 80, peeks: () => null, lines: [], ...offerShown(off) }).length);
+    }
+  });
   // The reference dialogs' own keys: ↑/↓ move the `→`, held at both ends, and Enter takes the option it stands on.
   it('steps on with ↓, walks the `→` to `Not now` where it is held, steps off with ↑ from the first, and Enter takes what it stands on', () => {
     const arrow = (k: 'upArrow' | 'downArrow', ui = keyContext().ui): ReturnType<typeof routeKey> => routeKey(keyContext({ key: { ...NO_KEYS, [k]: true }, chips, ui }));
@@ -519,14 +558,8 @@ describe("`+`'s dialog refuses a command in place (R27, the owner: `/model` was 
 describe('Esc on the picker', () => {
   const picker = (o: { readonly chosen: boolean }): ReturnType<typeof routeKey> => routeKey(keyContext({ key: { ...NO_KEYS, escape: true }, ui: { ...keyContext().ui, picking: true }, fronts: frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: o.chosen }) }));
 
-  it('on the first-run picker keeps the default, and keeping it is a choice — asked once per install', () => {
-    // Unwritten, `chosen` stayed false and the picker came back at every boot for ever (`front.ts select`): the
-    // row already ticked is picked, which is what Esc meant.
-    expect(picker({ chosen: false })).toEqual([{ type: 'pick', index: 0, role: 'front' }]);
-  });
-
-  it('on /model’s picker only closes it', () => {
-    expect(picker({ chosen: true })).toEqual([{ type: 'patch', patch: { picking: false, pick: -1, pickFor: 0 } }]);
+  it.each([false, true])('only closes it, a chat model chosen before or not (%s)', (chosen) => {
+    expect(picker({ chosen })).toEqual([{ type: 'patch', patch: PICKER_SHUT }]);
   });
 });
 

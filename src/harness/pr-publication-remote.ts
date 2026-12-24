@@ -57,16 +57,6 @@ export const findOpen = async (gh: Gh, repo: string, at: Sent): Promise<Result<P
   return ok(found === undefined ? null : { number: found.number, url: found.url, base: found.baseRefName, adopted: true });
 };
 
-/** **Where origin is, read off its address alone**: a folder on this computer, a GitHub host (GitHub Enterprise's too, by
- *  name), or another host. What the offer says before anything is asked (`lands-on.ts sayLanding`), and the first half of
- *  `pr-publication.ts notOnGithub`, which asks `gh` of another host before it says no pull request can open there. */
-type OriginPlace = 'folder' | 'github' | 'host';
-export const originPlace = (origin: string): OriginPlace => {
-  if (/^(?:\/|\.{1,2}\/)/u.test(origin)) return 'folder';
-  const host = (/^git@([\w.-]+):/u.exec(origin)?.[1] ?? (URL.canParse(origin) ? new URL(origin).hostname : '')).toLowerCase();
-  return host === '' || host.includes('github') ? 'github' : 'host';
-};
-
 /** **What a push with no pull request is said as** (`pr-open.ts pushOnly`), and read back for the act's own row: "Opened
  *  the pull request for #1" stood over it (the 17-job matrix, 2026-11-30), though origin was a folder and no PR existed. */
 export const pushedOnly = (head: string, at: { readonly origin: string; readonly why: string }): string => `pushed ${head} to origin (${at.origin}) — no pull request: ${at.why}`;

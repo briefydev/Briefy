@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type { EventBus } from '../core/events.js';
+import { everyEvent } from '../memory/every-event.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
@@ -31,8 +32,8 @@ type Deps = {
    *  live (the owner, 2026-09-14): the one reading `answers.ts` is handed. Absent reads as `profile`, which is what the
    *  two are wherever the owner has not asked for full-auto. */
   readonly dial?: () => Profile;
-  /** The workers run with no wall (`BRIEFY_JAIL=off`): a command and a file tool are read as a run outside it is. */
-  readonly unfenced?: () => boolean;
+  /** Whether this worker runs with no sandbox: a command and a file tool of its are read as a run outside it is. */
+  readonly unfenced?: (ref: WorkerRef) => boolean;
   /** What each task has read that is a secret, where another reader shares it (`egress-policy.ts`); fed here. */
   readonly taint?: Taint;
 };
@@ -48,10 +49,10 @@ const optionsFor = (req: PermissionRequest): readonly string[] => (askedEachTime
 /** What a grant covers: for a shell tool the programs it runs, so an "always" actually holds for the next near-identical
  *  command (R27) — and the exact command where nothing fences it, or where it publishes or leaves this machine; the blast radius for
  *  anything else. */
-const targetOf = (deps: Deps, req: PermissionRequest): string => {
+const targetOf = (deps: Deps, ref: WorkerRef, req: PermissionRequest): string => {
   if (!isShell(req)) return req.blastRadius;
   const command = commandOf(req);
-  return deps.unfenced?.() === true || runsLimited(command) ? oneSpaced(command) : shellGrantTarget(command);
+  return deps.unfenced?.(ref) === true || runsLimited(command) ? oneSpaced(command) : shellGrantTarget(command);
 };
 const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
 
@@ -110,7 +111,7 @@ const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' | 'unanswered'
  *  allows outright — inside the worktree, not outward, not a fetch that is run (`modes.ts rulingUnder`). Anything else
  *  it might park, and a park is a refusal: with the owner at the dial, the card they can see stays theirs to answer. A
  *  path past the worktree is the plainest case: a card on every dial. */
-const dialTakes = (deps: Deps, ref: WorkerRef, req: PermissionRequest): { readonly dialTakes?: true } => (!unfenced(deps, req) && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
+const dialTakes = (deps: Deps, ref: WorkerRef, req: PermissionRequest): { readonly dialTakes?: true } => (!unfenced(deps, ref, req) && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
 
 /** The card the dial took, listed: allowed, as full-auto allows this call, and when. */
 const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number }, req: PermissionRequest): void => {
@@ -126,7 +127,7 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *
  *  On full-auto only a run outside the sandbox raises one. One already up when the dial gets there comes down where full-auto would have
  *  allowed the call (`dialTakes`), and is allowed and listed. */
-const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
+const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes> & { readonly here?: true }; readonly target: string; readonly signal: AbortSignal | undefined; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
   const options = optionsFor(req), stands = o.silent.has(o.workerId);
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
@@ -149,7 +150,7 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly t
   // run, so a late answer has nothing left to decide. After the decision, because the room writes a refusal's row only
   // for a card still open when it arrives. A card answered any other way is closed already, and this finds nothing.
   deps.asker.answer(o.requestId, NO_CLIENT);
-  if (decision === 'always') deps.store.grant({ repo: grantRepo(deps, req), tool: req.tool, target: targetOf(deps, req), createdAt: o.now, expiresAt: o.now + GRANT.ttlMs, source: `permission:${o.workerId}` });
+  if (decision === 'always') deps.store.grant({ repo: grantRepo(deps, req), tool: req.tool, target: o.target, createdAt: o.now, expiresAt: o.now + GRANT.ttlMs, source: `permission:${o.workerId}` });
   return decision;
 };
 
@@ -194,10 +195,10 @@ const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Hel
   return { because: why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
 };
 
-const unfenced = (deps: Deps, req: PermissionRequest): boolean => isUnjailed(req) || deps.unfenced?.() === true;
+const unfenced = (deps: Deps, ref: WorkerRef, req: PermissionRequest): boolean => isUnjailed(req) || deps.unfenced?.(ref) === true;
 const heldOf = async (deps: Deps, at: At, taint: Taint): Promise<Held | null> => {
   if (browserChangesTheWorld(at.req)) return heldPage(at.req);
-  if (!unfenced(deps, at.req)) return null;
+  if (!unfenced(deps, at.ref, at.req)) return null;
   if (isShell(at.req)) return heldLine(deps, at, await taint.of(at.id, at.signal));
   return at.req.blastRadius.includes('OUTSIDE') ? { because: 'outward', why: 'it reaches past the worktree, and no wall holds it', lift: OFF_THE_DIAL } : null;
 };
@@ -221,7 +222,7 @@ const allowUnasked = (deps: Deps, at: At): Decision => {
  *  (M14.0), and said where it covered the call. None covers what is asked each time (`ONCE`), whatever a row says. */
 const byGrant = (deps: Deps, seen: Seen, at: At): boolean => {
   if (askedEachTime(at.req)) return false;
-  const target = targetOf(deps, at.req);
+  const target = targetOf(deps, at.ref, at.req);
   const held = deps.store.matchGrant({ repo: deps.repo, tool: at.req.tool, target, now: at.now });
   if (!held.ok || held.value === null) return false;
   sayGranted(deps, seen.granted, at.ref.taskId, { what: at.req.what, target });
@@ -232,7 +233,7 @@ const byGrant = (deps: Deps, seen: Seen, at: At): boolean => {
  *  settled path — a glob, a variable, a task with no checkout on record — is taken to be there. */
 const UNSETTLED = /[*?$`{}[\]]/u;
 const HOME = '~/';
-const thereFor = (store: Store) => (taskId: string) => (path: string): boolean => {
+export const thereFor = (store: Store) => (taskId: string) => (path: string): boolean => {
   if (UNSETTLED.test(path)) return true;
   if (path.startsWith(HOME)) return existsSync(join(homedir(), path.slice(HOME.length)));
   if (isAbsolute(path)) return existsSync(path);
@@ -243,11 +244,23 @@ const thereFor = (store: Store) => (taskId: string) => (path: string): boolean =
 /** Nobody is asked here: the dial at full-auto as asked for, in shadow as much as live. */
 const nobodyHere = (deps: Deps): boolean => nobodyAskedFor(deps.dial?.() ?? deps.profile());
 
+/** **Whether the task's last card before this Briefy started met silence**: its session, told already, goes on in a worker
+ *  of a new name. Cards withdrawn, taken by the dial or closed by a restart say nothing of it. */
+const silentBefore = (store: Store, taskId: string, start: number): boolean => {
+  const read = store.events(taskId, Number.MAX_SAFE_INTEGER, ['permission.request']), cards = read.ok ? read.value.flatMap((e) => (e.type === 'permission.request' ? [e] : [])) : [];
+  const ids = new Set(cards.map((e) => e.requestId));
+  let told = false;
+  if (cards.length > 0) everyEvent(store, ['question.answered'], { from: { seq: cards[0]?.seq ?? 0 } }, (e) => {
+    if (e.type === 'question.answered' && ids.has(e.questionId) && (e.answer === NO_CLIENT || ownAnswer(e.answer))) told = e.answer === NO_CLIENT && e.seq <= start;
+  });
+  return told;
+};
+
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {
   // The grants already said, by task and target (`sayGranted`).
   const granted = new Set<string>();
   // The workers whose last card met silence: an id is one worker's, kept when a park reopens it and never given again.
-  const silent = new Set<string>();
+  const silent = new Set<string>(), start = deps.store.lastSeq();
   const taint = deps.taint ?? createTaint();
   const there = thereFor(deps.store);
   // **Where taint arms**: this gate is the vendor's ask surface, and a plain `Read` of `.env` resolves to allow and
@@ -267,7 +280,8 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
-      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req), signal, silent }, req);
+      if (ref.taskId !== null && silentBefore(deps.store, ref.taskId, start)) silent.add(ref.workerId);
+      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: { ...dialTakes(deps, ref, req), ...(ref.open === true ? { here: true as const } : {}) }, target: targetOf(deps, ref, req), signal, silent }, req);
     };
     // At full-auto nobody is asked: what would raise a card parks or is allowed and listed instead.
     const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card, signal };
@@ -299,7 +313,7 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   const profile = at.nobody ? 'full-auto' : deps.profile();
   const ruling = rulingUnder(profile, at.ref.mode, at.req);
   if (ruling.verdict === 'deny') return { refused: ruling.why };
-  if (ruling.verdict === 'allow' && (!unfenced(deps, at.req) || await heldOf(deps, at, seen.taint) === null)) {
+  if (ruling.verdict === 'allow' && (!unfenced(deps, at.ref, at.req) || await heldOf(deps, at, seen.taint) === null)) {
     saySession(deps, seen.granted, at, profile);
     return 'allow';
   }

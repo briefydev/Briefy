@@ -62,3 +62,5 @@ export const refusedSaid = (): readonly string[] => refused.map((said) => `worke
 export type Named = { readonly named?: readonly string[] };
 /** A worker's jail and the chat's alike: a command that works in one works in the other. */
 export const withNamed = <S extends Named>(s: S): S => ({ ...s, named: s.named ?? named });
+/** Whether a jail drawn on this spec opens what you name now, as one drawn today would; one that is no jail does. */
+export const opensNamed = (s: Named | null): boolean => s === null || (s.named ?? []).join('\n') === named.join('\n');

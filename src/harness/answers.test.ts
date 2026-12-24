@@ -657,7 +657,7 @@ describe('ownersWord', () => {
     expect(output.split('\n').filter((line) => line.includes('you said: local'))).toHaveLength(Math.min(count, 199));
     if (count > 0) expect(output).toContain(`you said: local ${String(count - 1)}`);
     expect([output.includes('you said: local 0\n'), output.includes('is not carried here: only its newest 200 answers and messages are read.')]).toEqual(count > 199 ? [false, true] : [count > 0, false]);
-    expect(read.mock.calls).toEqual([[taskId, 200, ['task.answered', 'task.told']], [taskId, 200, ['task.created']]]);
+    expect(read.mock.calls).toEqual([[taskId, 200, ['task.answered', 'task.told']], [taskId, 50, ['task.created']]]);
   });
 
   // 2026-11-29: a person typed 48 words; the worker and its reviewer read only the chat's 409-word reading of them, with

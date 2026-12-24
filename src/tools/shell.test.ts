@@ -28,6 +28,7 @@ import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
+import { NO_CLIENT } from '../harness/ask.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
 import * as downloads from '../workers/cache-logins.js';
 import { toolCaches } from '../harness/typed-reach.js';
@@ -43,7 +44,8 @@ const sandboxedRuns = (backend: ReturnType<typeof boundary.detectJailBackend> = 
   return vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
 };
 import * as snapshots from '../harness/snapshot.js';
-import type { Stamped } from '../core/events.js';
+import { createBus, type Stamped } from '../core/events.js';
+import { createAsker } from '../harness/ask.js';
 import { lastUndo } from '../core/undo.js';
 import { factOf } from '../ui/fact.js';
 import { createOwnDoor } from '../harness/own-door.js';
@@ -184,6 +186,9 @@ describe('the shell tool', () => {
       expect(await shell.invoke({ command: 'npm test' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish', outside: true }, ctx)).toEqual({ ok: false, error: 'denied by user: shell' });
+      // A card nobody answered is no word of the user's.
+      const nobody = await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect(nobody.ok ? '' : nobody.error).toMatch(/^not allowed: shell\. Its card closed with/u);
       expect(await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve('y') })).toEqual({ ok: true, value: 'done' });
       // Outside it, what the reading finds is named first, as a line with no sandbox has it.
       expect(asked).toEqual([`It publishes; and ${OUTSIDE.charAt(0).toLowerCase()}${OUTSIDE.slice(1)}. Run “npm publish”?`]);
@@ -522,6 +527,16 @@ describe('a publish from the chat’s own shell', () => {
     } finally { await endTurn(dir, 't1'); }
   }, 60_000);
 
+  inSandbox('takes a site’s card down with the line that wanted it, and says no answer came', async () => {
+    const dir = await folder(), at = behindTheGate(dir, 'n', dialAt('full-auto')), asker = createAsker(createBus());
+    Object.assign(at.ctx, { ask: asker.ask });
+    try {
+      const said = JSON.stringify(await at.gate.call('s', 'shell', { command: 'curl -s --max-time 2 https://example.invalid/; echo went on' }));
+      expect([asker.pending(), said.includes('went on')]).toEqual([[], true]);
+      expect(said).toContain('running it again asks again.');
+    } finally { await endTurn(dir, 't1'); }
+  }, 60_000);
+
   // The person's time on the card is not the command's: Briefy's limit stands still, and a limit of the command's own
   // that ran out meanwhile is told to the model, which said the site was down.
   inSandbox('does not count a wait on a site’s card against the command, and tells the model of the wait', async () => {
@@ -553,6 +568,9 @@ describe('a push in a line run as the person, decided as git starts it', () => {
     try {
       const refused = await shell.invoke({ command: './ship.sh' }, ctx);
       expect([refused.ok, branchesIn(remote)]).toEqual([false, '']);
+      expect(JSON.stringify(refused)).toContain('not pushed: the user said no');
+      const nobody = await shell.invoke({ command: './ship.sh' }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect([nobody.ok, branchesIn(remote), JSON.stringify(nobody).includes('not pushed: nobody said yes')]).toEqual([false, '', true]);
       expect(asked).toEqual([askedOf('./ship.sh', `it publishes: git sends HEAD to refs/heads/main to origin (${remote})`)]);
       expect((await shell.invoke({ command: 'git push -q origin HEAD:main' }, ctx)).ok).toBe(true);
       expect([asked.length, branchesIn(remote)]).toEqual([2, 'main']);

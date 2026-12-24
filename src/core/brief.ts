@@ -64,7 +64,10 @@ export const OWNERS_SEGMENT = "owner's word";
  *  asks and the answer's shape. Dropped, a reviewer judges a diff it was never shown. Capped at source, as the four
  *  above are: `REVIEW.oneCallChars` and `REVIEW.oneCallFileChars` bound the diff and the files. */
 export const REVIEW_SEGMENT = 'review';
-const PROTECTED: ReadonlySet<string> = new Set(['rules', 'task', 'spec', OWNERS_SEGMENT, REVIEW_SEGMENT]);
+/** **Whose words the task's done-when and limits are**, where the person did not write them. One line, kept as the task is:
+ *  dropped, a worker holds to a model's limits as if the person had set them. */
+export const WRITER_SEGMENT = 'written by';
+const PROTECTED: ReadonlySet<string> = new Set(['rules', 'task', 'spec', OWNERS_SEGMENT, REVIEW_SEGMENT, WRITER_SEGMENT]);
 
 /** Drop the globally lowest-priority item until the whole brief fits; the task and the spec are never dropped,
  *  and among equals the later segment loses first. "Fits" is measured on what `render` writes, headings and

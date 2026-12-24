@@ -12,6 +12,10 @@ import type { CommitRules } from './rules-files.js';
 import { rulesBehind } from './unfaithful.js';
 import { writeRulesIn, type Worktree } from './worktree.js';
 
+/** A structured answer uses the review write boundary while retaining its assigned role. */
+export type AnswerSession = { readonly answer?: true } & Pick<SpawnOptions, 'textOnly'>;
+export const answerSession = ({ answer, textOnly }: { readonly [K in keyof AnswerSession]: AnswerSession[K] | undefined }): AnswerSession => ({ ...(answer === undefined ? {} : { answer }), ...(textOnly === undefined ? {} : { textOnly }) });
+
 /** The repo's packs at this spawn, as folders (`workers/packs.ts`): none where the pool was given no reader of them. */
 export const packsAt = (packs: (() => readonly string[]) | undefined, { textOnly }: Pick<SpawnOptions, 'textOnly'> = {}): readonly string[] => (textOnly === true ? [] : (packs?.() ?? []));
 /** The browser and the tool door a worker is handed, or — its job answered from its own text — neither, nor a server. */

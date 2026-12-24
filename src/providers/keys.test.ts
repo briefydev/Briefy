@@ -9,7 +9,7 @@ import { useKeptOut } from '../core/secrets.js';
 import * as claudeStatus from './claude-status.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { onPlanLimit, planSpent, planTry, USAGE_LIMIT } from './plan-limits.js';
-import { API_USAGE_LIMIT } from './key-limits.js';
+import { API_USAGE_LIMIT } from '../core/meter.js';
 
 vi.mock('node:child_process', { spy: true });
 

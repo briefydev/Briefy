@@ -59,7 +59,7 @@ describe('codexHarness', () => {
     expect(JSON.stringify(call.mock.calls)).toMatch(/^\[\["thread\/inject_items",\{"threadId":"t".+touch made\.txt.+ did not run: ./u);
     // Its row says why: the CLI's own notice of a refused command carries no words.
     observe(notice('item/completed', { type: 'commandExecution', id: 'c', command: 'touch made.txt', aggregatedOutput: null, exitCode: null, status: 'declined' }));
-    expect(h.said).toEqual([expect.stringMatching(/^c ".+" true$/u)]);
+    expect(h.said).toEqual([expect.stringMatching(/^c ".+" true refused$/u)]);
     expect(h.permitted).toEqual([{ kind: 'read', path: '/r/README.md' }, { kind: 'read', path: '.' }, { kind: 'shell', command: 'touch made.txt' }]);
     // A request it does not know is refused by the process's own answer, never guessed at.
     expect(await answer('item/permissions/requestApproval', { threadId: 't' })).toBeNull();
@@ -102,6 +102,18 @@ describe('codexHarness', () => {
     expect(await answer(SERVER_ASK, serverAsk({ text: 'never started' }))).toEqual(declined);
     expect(await answer(SERVER_ASK, { ...serverAsk({}), _meta: null })).toBeNull();
     expect([h.permitted, h.seen]).toEqual([[], []]);
+  });
+
+  it('tells the thread that ran a failed command of the card that held it, and says nothing of any other', async () => {
+    const { door } = heardDoor(), call = vi.fn<AppServer['call']>(() => Promise.resolve(ok({}))), server = scriptedNativeServer({ call });
+    const { observe } = codexHarness({ ...door, waited: (id) => (id === 'free' ? null : 'Briefy asked the user about x.invalid:443.') }, '/r');
+    const ended = (id: string, extra: Record<string, unknown>): void => { observe(notice('item/completed', { type: 'commandExecution', id, command: 'curl https://x.invalid', aggregatedOutput: '', status: 'completed', exitCode: 0, ...extra }), server); };
+    ended('held', { status: 'failed', exitCode: 28 });
+    ended('free', { status: 'failed', exitCode: 1 });
+    ended('fine', {});
+    observe(notice('item/started', { type: 'commandExecution', id: 'held', command: 'curl https://x.invalid', status: 'inProgress' }), server);
+    await vi.waitFor(() => { expect(call).toHaveBeenCalled(); });
+    expect(call.mock.calls).toEqual([['thread/inject_items', { threadId: 't', items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '"curl https://x.invalid": Briefy asked the user about x.invalid:443.' }] }] }]]);
   });
 
   it('marks a command it shows as run in the sandbox only where its process is in one', () => {

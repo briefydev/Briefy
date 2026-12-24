@@ -30,7 +30,7 @@ import type { Picture } from '../images.js';
 import type { ImageProtocol } from '../paint/image.js';
 import type { Report } from '../../workers/report.js';
 import { deliveryNote, reportChunk, reportSeen, withDelivery } from './worker-report.js';
-import { rethought, thoughtAfter, type Thoughts } from './worker-thinking.js';
+import { rethought, thoughtAfter, unkept, type Thoughts } from './worker-thinking.js';
 import { callsOf, legOf, type Ended } from './worker-rows.js';
 import { planned, type PlanItem, type Plans } from '../../core/worker-plan.js';
 import { verificationAfter, type Verifications } from '../verification.js';
@@ -74,7 +74,7 @@ export type Watched = {
    *  landed is not drawn twice. Absent for a task this client has only watched live. */
   readonly through?: Readonly<Record<string, number>>;
   /** What each task's check last said, green or red (`checked`): a run is a row only where it turns that. */
-  readonly checked?: Readonly<Record<string, boolean>>;
+  readonly checked?: Readonly<Record<string, boolean>>; /** The `seq` of the run that said it, to tell it from a later verdict. */ readonly checkedSeq?: Readonly<Record<string, number>>;
   /** Each task's start, step by step (S205, `start-watch.ts`): what its pane draws before the worker's first call. */
   readonly starts?: Starts;
   /** The words each task's worker is writing and has not said yet (`worker.delta`), until a `worker.text` says them:
@@ -270,7 +270,7 @@ const checkSaid = (e: Extract<Stamped, { type: 'task.progress' }>): Pick<Seen, '
  *  `progress.ts OK`): #1216's quick checks, 33 of them and all green, were 33 rows of the pane. */
 const checked = (w: Watched, e: Extract<Stamped, { type: 'task.progress' }>): Watched => {
   if (e.ungated === true || e.ok === (w.checked?.[e.taskId] ?? true)) return w;
-  return push({ ...w, checked: { ...w.checked, [e.taskId]: e.ok } }, e.taskId, { at: e.at, verb: 'check', subject: e.check, fact: checkFact(e), ...checkSaid(e) });
+  return push({ ...w, checked: { ...w.checked, [e.taskId]: e.ok }, checkedSeq: { ...w.checkedSeq, [e.taskId]: e.seq } }, e.taskId, { at: e.at, verb: 'check', subject: e.check, fact: checkFact(e), ...checkSaid(e) });
 };
 
 const seenOf = (e: Stamped): (Seen & { readonly taskId: string }) | null => {
@@ -351,6 +351,7 @@ const plain = (w: Watched, e: Extract<Stamped, { type: 'worker.unmodeled' }>): W
 /** What a task holds to, and how often a check tripped on it: null where the event is about something else. */
 const ruled = (w: Watched, e: Stamped): Watched | null => {
   if (e.type === 'task.created') return e.compiled === null ? w : { ...w, constraints: { ...w.constraints, [e.taskId]: e.compiled.constraints.map(nameOf) } };
+  if (e.type === 'merge.red' || e.type === 'task.merged') return { ...w, verification: verificationAfter(w.verification ?? {}, e) };
   if (e.type === 'task.verified') return { ...w, verification: verificationAfter(w.verification ?? {}, e), ...(tripped(e) ? { tripped: { ...w.tripped, [e.taskId]: (w.tripped[e.taskId] ?? 0) + 1 } } : {}) };
   return null;
 };
@@ -413,8 +414,9 @@ export const withHistory = (w: Watched, taskId: string, events: readonly Stamped
   const last = mine.at(-1);
   if (last === undefined) return w;
   const read = mine.reduce(reduceWatched, cleared(w, taskId, mine));
-  const back = rethought(w.calls[taskId] ?? [], read.calls[taskId] ?? []);
-  return { ...(back === null ? read : heldTo(read, taskId, back)), through: { ...read.through, [taskId]: last.seq } };
+  const had = w.calls[taskId] ?? [], rows = read.calls[taskId] ?? [];
+  const back = unkept(rethought(had, rows) ?? rows, mine, had);
+  return { ...(back === rows ? read : heldTo(read, taskId, back)), through: { ...read.through, [taskId]: last.seq } };
 };
 
 /** The pane paged to the stretch of `whole` that starts `from`, with `retired` rows read as gone above it. */
@@ -437,7 +439,7 @@ const timelineOf = (events: readonly Stamped[], taskId: string): readonly Stampe
 /** A task's whole timeline out of `events`, uncut: what a window paged back is a stretch of (`timeline-pages.ts`). */
 export const foldOf = (events: readonly Stamped[], taskId: string): readonly Seen[] => {
   const mine = timelineOf(events, taskId);
-  return mine.reduce(reduceWatched, { ...cleared(emptyWatched, taskId, mine), whole: { [taskId]: true } }).calls[taskId] ?? [];
+  return unkept(mine.reduce(reduceWatched, { ...cleared(emptyWatched, taskId, mine), whole: { [taskId]: true } }).calls[taskId] ?? [], mine);
 };
 
 /** `w` with a task's timeline emptied for a read-back to fold into. */

@@ -355,7 +355,7 @@ exports[`the task Checks pane > shows alternate selection, pass, no evidence, un
 {
   "rows": [
     " #44 · run 1 of 1",
-    " not run",
+    " no project check ran",
     "",
     " ○ gate             ran nothing:…",
     "",
@@ -523,7 +523,7 @@ exports[`the task Checks pane > shows alternate selection, pass, no evidence, un
 {
   "rows": [
     " #44 · run 1 of 1",
-    " not run",
+    " no project check ran",
     "",
     " ○ gate                                         ran nothing: no…",
     "",

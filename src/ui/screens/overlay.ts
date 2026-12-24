@@ -15,18 +15,19 @@ export { turnLines, type TurnLine };
 
 const WALK: Key = { key: '↑↓', word: 'walk' };
 const TIMELINE_KEYS: readonly Key[] = [{ key: '↵', word: 'jump' }, { key: 'f', word: 'fork' }, WALK, { key: 'esc', word: 'close' }];
+const FORK_KEYS: readonly Key[] = [{ key: '↵', word: 'fork' }, WALK, { key: 'esc', word: 'close' }];
 
 /** The overlay as a dialog: `timeline · #12`, one option per turn, the bar on `at`. */
-export const timelineDialog = (o: { readonly taskId: string; readonly turns: readonly TurnLine[]; readonly at: number; readonly wide: number }): Modal => {
+export const timelineDialog = (o: { readonly taskId: string; readonly turns: readonly TurnLine[]; readonly at: number; readonly wide: number; /** ↵ forks, as `f` was pressed. */ readonly fork?: boolean }): Modal => {
   const rows: readonly Option[] = o.turns.map((t) => ({ label: t.summary, ...(t.said === '' ? {} : { description: t.said }) }));
   return {
     id: 'timeline',
     kind: 'opened',
     title: `timeline · #${o.taskId}`,
-    description: o.turns.length === 0 ? 'nothing yet' : `${plural(o.turns.length, 'turn')} · ↵ jumps the pane there · f forks a task from it`,
+    description: o.turns.length === 0 ? 'nothing yet' : `${plural(o.turns.length, 'turn')} · ${o.fork === true ? '↵ forks a task from this one' : '↵ jumps the pane there · f forks a task from it'}`,
     cells: options(rows, { bar: o.at, room: o.wide, kind: 'opened' }).flat(),
     at: o.at,
-    keys: TIMELINE_KEYS,
+    keys: o.fork === true ? FORK_KEYS : TIMELINE_KEYS,
   };
 };
 

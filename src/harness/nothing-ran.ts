@@ -97,7 +97,9 @@ export const onBaseOf = (store: Pick<Store, 'events'>, taskId: string): OnBase |
  *  (`tools/board.ts`), and the front's news says it on the done line (`front-wake.ts`): one reading for all (R7). */
 export const verdictGate = (v: Pick<Extract<Stamped, { type: 'task.verified' }>, 'passed' | 'ungated' | 'checks'> | undefined, onBase?: OnBase): string | null => {
   if (v === undefined) return null;
-  if (!v.passed) return onBase === undefined ? acceptedOverRed(v.checks.filter((c) => !c.ok).map((c) => c.name)) : redAsBefore(onBase);
+  const red = v.checks.filter((c) => !c.ok && c.empty !== true);
+  // Red for its empty branch alone, a report that claims no change was right: nothing was taken over anything.
+  if (!v.passed && (red.length > 0 || v.checks.every((c) => c.empty !== true))) return onBase === undefined ? acceptedOverRed(red.map((c) => c.name)) : redAsBefore(onBase);
   if (v.ungated !== true) return null;
   return v.checks.some((c) => c.name === 'checks' && c.evidence.startsWith(UNGATED_OWN)) ? UNGATED_OWN : UNGATED;
 };

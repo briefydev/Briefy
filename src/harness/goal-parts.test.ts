@@ -10,6 +10,7 @@ import { freshStore } from './fixture.js';
 import { goalOf, partsFinished, partsUnfinished } from './accepted-goal-fixture.js';
 import { goalApprovalBasis, filePlanTasks, taskContinuationBasis } from './goal-plan-filing.js';
 import { fileGoalAddition } from './goal-part-addition.js';
+import { commitsSeparate } from '../memory/task-filing.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { acceptedGoalParts, LEGACY_PARTS, requireGoalParts } from '../memory/goal-parts.js';
 import { requireCompletedGoalParts } from '../memory/goal-parts-completion.js';
@@ -69,6 +70,20 @@ describe('immutable accepted goal parts', () => {
       const result = fakeGoalDone(f.store, f.id, 'dependent work was never finished');
       expect(result.ok).toBe(false);
       expect(f.seen).not.toContain('goal.done');
+    } finally { f.store.close(); }
+  });
+
+  it('files each piece with the title its plan gave it, on its row and on the event that says it was filed', () => {
+    const titled: Plan = { tasks: PLAN.tasks.map((t, i) => (i === 0 ? { ...t, title: 'Export' } : t)) };
+    const f = fixture(freshStore(), titled);
+    try {
+      const said: unknown[] = [];
+      f.bus.subscribe((event) => { if (event.type === 'task.created') said.push(event.origin); });
+      const filed = filePlanTasks(f.o, f.id, titled);
+      if (!filed.ok) throw new Error(filed.error);
+      const origins = [{ kind: 'goal', ref: f.id, facts: { title: 'Export' } }, { kind: 'goal', ref: f.id }];
+      expect(filed.value.map((id) => requiredTask(f.store, id).origin)).toEqual(origins);
+      expect(said).toEqual(origins);
     } finally { f.store.close(); }
   });
 
@@ -148,14 +163,15 @@ describe('immutable accepted goal parts', () => {
     } finally { f.store.close(); }
   });
 
-  it('files every part with the full review the person asked for on the goal', () => {
-    const reviewed: Plan = { ...PLAN, review: 'full' };
+  it('files every part with the full review and the separate commits the person asked for on the goal', () => {
+    const reviewed: Plan = { ...PLAN, review: 'full', commits: 'separate' };
     const f = fixture(freshStore(), reviewed);
     const asked: (string | undefined)[] = [];
     f.bus.subscribe((event) => { if (event.type === 'task.created') asked.push(event.review); });
     try {
       expect(filePlanTasks(f.o, f.id, reviewed).ok).toBe(true);
       expect(asked).toEqual(['full', 'full']);
+      expect(commitsSeparate(f.store, f.id)).toEqual({ separate: true });
     } finally { f.store.close(); }
   });
 
@@ -176,6 +192,16 @@ describe('immutable accepted goal parts', () => {
       expect(goalRequirements(f.store, goal(f.store, f.id))).toContain(PLAN.tasks[1]?.line);
       expect(f.seen.filter((type) => type === 'goal.approved')).toHaveLength(1);
       expect(f.seen.filter((type) => type === 'goal.parts-recorded')).toHaveLength(1);
+    } finally { f.store.close(); }
+  });
+
+  it('keeps separate commits asked for on work joined to a goal, which then lands them', () => {
+    const f = fixture();
+    try {
+      approve(f);
+      const before = commitsSeparate(f.store, f.id);
+      expect(fileGoalAddition(f, f.id, 'Add the import docs', { mode: 'implement', dependsOn: [], commits: 'separate' }).ok).toBe(true);
+      expect([before, commitsSeparate(f.store, f.id)]).toEqual([{ separate: false }, { separate: true }]);
     } finally { f.store.close(); }
   });
 

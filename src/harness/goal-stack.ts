@@ -16,7 +16,7 @@ import { waitsOn } from './goal-block.js';
 import { goalShut } from './goal-waits.js';
 import { outOfCrew } from './crew.js';
 
-export type JoinOptions = { readonly dependsOn: readonly string[]; readonly parentRequest?: RequestIdentity; /** The door a joined task is filed through, where not the goal's own. */ readonly origin?: Origin; /** The declared checks it is to turn green. */ readonly mustPass?: readonly string[] };
+export type JoinOptions = { readonly dependsOn: readonly string[]; readonly parentRequest?: RequestIdentity; /** The door a joined task is filed through, where not the goal's own. */ readonly origin?: Origin; /** The declared checks it is to turn green. */ readonly mustPass?: readonly string[]; /** Its commits were asked for apart (`delegate` `commits`). */ readonly commits?: 'separate' | undefined };
 export type JoinAfter = readonly string[] | JoinOptions;
 export const joinOptions = (after: JoinAfter = []): JoinOptions => 'dependsOn' in after ? after : { dependsOn: after };
 export type JoinTask = (goalId: string, brief: string, mode: Mode, after?: JoinAfter) => Result<string, string>;

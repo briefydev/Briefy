@@ -26,8 +26,9 @@ export const UNGATED_HERE = `no check is declared in ${DECLARATION}, so only a r
 export const FILES = '{files}';
 export const TESTS = '{tests}';
 
-/** Minutes allowed for a declared check; reuse is measured in hours. */
-export const MINUTES_MAX = 60;
+/** The most minutes a check may declare, a day: a compiler's own suite runs for hours, and a run that hangs still ends
+ *  and gives back its lane of the machine's one check queue. Reuse is measured in hours. */
+export const MINUTES_MAX = 1440;
 export const REUSE_HOURS_MAX = 168;
 /** A span a measure must fall in, both ends counted: `[2.5, 3.5]`. */
 const spanSchema = z.tuple([z.number().min(0), z.number().min(0)]).refine(([from, to]) => from <= to, { error: 'a span runs from its smaller number to its larger' });

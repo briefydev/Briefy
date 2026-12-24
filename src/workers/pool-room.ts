@@ -12,6 +12,7 @@ import type { Egress } from './egress.js';
 import type { Jail, JailSpec, Net, WorkerNetwork } from './jail.js';
 import { jailSpecOf, netFor } from './jail.js';
 import { log } from '../core/log.js';
+import { opensNamed } from './named-folders.js';
 import { endLeg, endLegConfirmed, type Sweeper } from './owned.js';
 
 /** A leg's mark is minted where it is born, and read where it ends (`closeLeg`). */
@@ -62,13 +63,13 @@ export const binsOf = (adapter: WorkerAdapter, o: Asked): { readonly bin: string
 };
 
 /** **A spare kept as it is** only where it was spawned as the claim wants it: the same mode, the model where the claim
- *  names one, today's context servers and setup of yours (`setup-stamp.ts`), and the binary the last model refresh picked — a spare warmed at boot ran before
+ *  names one, open or in the sandbox as the claim's work runs, today's context servers and setup of yours (`setup-stamp.ts`), the folders you name now (`named-folders.ts`), and the binary the last model refresh picked — a spare warmed at boot ran before
  *  it had (task row 63) — for whether anyone can be asked now. Anything else is respawned on the same checkout, still
  *  most of the boot saved. */
 export const spawnedAs = (
-  spare: { readonly mode: Mode; readonly model: string | null; readonly context?: string; readonly setup?: string; readonly bin?: string },
-  want: Asked & { readonly adapter: WorkerAdapter; readonly mode: Mode; readonly model: string | undefined; readonly context: string; readonly setup: string },
-): boolean => [spare.mode, spare.context, spare.setup, spare.bin].join('\n') === [want.mode, want.context, want.setup, binOf(want.adapter, want)].join('\n') && (want.model === undefined || spare.model === want.model);
+  spare: { readonly mode: Mode; readonly model: string | null; readonly context?: string; readonly setup?: string; readonly bin?: string; readonly open?: true; readonly jail: Jail },
+  want: Asked & { readonly adapter: WorkerAdapter; readonly mode: Mode; readonly model: string | undefined; readonly context: string; readonly setup: string; readonly open: boolean },
+): boolean => [spare.mode, spare.open === true, spare.context, spare.setup, spare.bin].join('\n') === [want.mode, want.open, want.context, want.setup, binOf(want.adapter, want)].join('\n') && (want.model === undefined || spare.model === want.model) && opensNamed(jailSpecOf(spare.jail));
 
 /** What a spawn is named beyond its checkout: the model the role chose, and the room it opens. */
 export const namedOf = (model: string | undefined, room: RoomClaim | undefined): { readonly model?: string; readonly room?: RoomClaim } => ({ ...(model === undefined ? {} : { model }), ...(room === undefined ? {} : { room }) });

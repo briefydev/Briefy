@@ -10,13 +10,13 @@ import { WORKER_WEB_SEARCH } from './codex.js';
 import { skillsSaid } from './native-skills.js';
 import { nativeSlot, type NativeSlot } from './native-slot.js';
 import { executorAuthorityRefusal } from './native-executor.js';
-import { nativeAsks } from './native-asks.js';
+import { nativeAsks, type Refusal } from './native-asks.js';
 import { nativeBrowser, type NativeBrowser } from './native-browser.js';
 import type { SpawnOptions } from './adapter.js';
 
 /** `unasked` stops answering the thread's asks (`native-asks.ts`): after it, every ask of the thread is refused.
  *  `takeRefusal` gives why a call was refused, once, by its item. */
-export type NativeLease = { readonly server: AppServer; readonly slot: NativeSlot; readonly id: string; readonly unasked: () => void; readonly takeRefusal: (item: string) => string | undefined; readonly browser?: NativeBrowser | undefined };
+export type NativeLease = { readonly server: AppServer; readonly slot: NativeSlot; readonly id: string; readonly unasked: () => void; readonly takeRefusal: (item: string) => Refusal | undefined; readonly browser?: NativeBrowser | undefined };
 const CLOSE_MS = 10000;
 export const nativeIdOf = (value: unknown): string | null => isObject(value) && typeof value['id'] === 'string' ? value['id'] : null;
 

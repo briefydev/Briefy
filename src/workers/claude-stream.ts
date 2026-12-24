@@ -14,7 +14,7 @@ import { withAbort } from '../core/abort.js';
 import { WORKER } from '../core/budgets.js';
 import type { ModelTotals, Usage } from '../providers/types.js';
 import { billingOf, consumedIds, cutShort, paid, priced, replayUsage, usageEvent } from './claude-usage.js';
-import { planLimitOf } from '../providers/plan-limits.js';
+import { planLimitOf, planWindowsOf } from '../providers/plan-limits.js';
 import { tryCatch } from '../core/result.js';
 import { contextOf } from '../providers/claude-compacted.js';
 import { textDelta, thoughtOf, type Thought } from '../providers/claude-session.js';
@@ -121,7 +121,7 @@ const writtenNow = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => {
 export type Session = Marks & { readonly q: Pick<Query, 'next'> & Pick<ClaudeQuery, 'steer'>; readonly inbox: { push: (m: SDKUserMessage) => void; close: () => void } };
 
 /** The CLI's word on the plan's window, as a quota event (`providers/plan-limits.ts`, one reading for a worker and the chat). */
-const quotaEvent = (m: Extract<SDKMessage, { type: 'rate_limit_event' }>): WorkerEvent => ({ type: 'quota', ...planLimitOf(m) });
+const quotaEvent = (m: Extract<SDKMessage, { type: 'rate_limit_event' }>): WorkerEvent => ({ type: 'quota', ...planLimitOf(m), ...planWindowsOf(m.rate_limit_info) });
 
 const fromAssistant = (m: Extract<SDKMessage, { type: 'assistant' }>, s: Marks): WorkerEvent[] => {
   if (!priced(m, s)) return [];
@@ -275,9 +275,9 @@ export const fromMessage = (m: SDKMessage, s: Marks, report?: ReportContext): re
 const leftOver = (m: SDKMessage, s: Marks): WorkerEvent[] => deniedCall(m, s) ? [] : unreadKind(m, READ, s).map((said) => (bookkeeping(m, said.kind) ? { ...said, known: true } : said));
 
 /** The CLI's own bookkeeping, by its kinds and a status's fields: a line's progress, a sub-agent's, the list of them, its
- *  list of slash commands, a tool's heartbeat, a model request going out, the mode it is in. Yielded all the same: the
- *  silence clocks hear it. */
-const BOOKKEEPING: ReadonlySet<string> = new Set(['command_lifecycle', 'tool_progress', 'system/task_progress', 'system/background_tasks_changed', 'system/commands_changed']);
+ *  list of slash commands, a tool's heartbeat, its note that the checkout's git state moved, a model request going out,
+ *  the mode it is in. Yielded all the same: the silence clocks hear it. */
+const BOOKKEEPING: ReadonlySet<string> = new Set(['command_lifecycle', 'tool_progress', 'system/task_progress', 'system/background_tasks_changed', 'system/commands_changed', 'system/vcs_state_changed']);
 const bookkeeping = (m: SDKMessage, kind: string): boolean =>
   BOOKKEEPING.has(kind) || (m.type === 'system' && m.subtype === 'status' && (m.status === 'requesting' || (m.status === null && m.permissionMode !== undefined && m.compact_result === undefined)));
 

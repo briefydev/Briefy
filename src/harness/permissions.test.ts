@@ -3,13 +3,15 @@
 // with no rule to read — retried the same call eight times (the owner, 2026-09-03, task #40).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GRANT, WORKER } from '../core/budgets.js';
-import { createBus, type Stamped } from '../core/events.js';
+import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { statusResult } from '../core/rpc.js';
 import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, describeSession, UNJAILED, worldChangeReach } from '../workers/describe.js';
 import { outsideRequest } from '../workers/outside.js';
+import { notAnswered } from '../core/hello.js';
 import { createAsker, WITHDRAWN, type Asker } from './ask.js';
+import { closeLeftCards } from './cards-left.js';
 import { freshStore, WRITE_REQUEST as WRITE } from './fixture.js';
 import { shellGrantTarget, type Profile } from './modes.js';
 import { permissionGate } from './permissions.js';
@@ -26,13 +28,13 @@ const grantOf = shellGrantTarget;
 
 /** `asked` and `options` are P11's: a rule that says *ask me* is obeyed only if a card actually goes up, and is
  *  honest only if that card does not offer to stop asking. */
-type Gate = { readonly ask: (ref: WorkerRef, req?: PermissionRequest, signal?: AbortSignal) => Promise<Decision>; readonly alerts: () => readonly string[]; readonly asked: () => readonly string[]; readonly options: () => readonly (readonly string[])[]; readonly store: Store; readonly asker: Asker; readonly closes: () => readonly string[]; /** Each card's decision as it is recorded. */ readonly decisions: () => readonly string[]; /** What the gate decided with nobody asked, as the digest will print it. */ readonly decided: () => readonly string[] };
+type Gate = { readonly bus: EventBus; readonly ask: (ref: WorkerRef, req?: PermissionRequest, signal?: AbortSignal) => Promise<Decision>; readonly alerts: () => readonly string[]; readonly asked: () => readonly string[]; readonly options: () => readonly (readonly string[])[]; readonly store: Store; readonly asker: Asker; readonly closes: () => readonly string[]; /** Each card's decision as it is recorded. */ readonly decisions: () => readonly string[]; /** What the gate decided with nobody asked, as the digest will print it. */ readonly decided: () => readonly string[] };
 
 /** A gate over a fresh store whose cards, if any come, are answered `reply` — `null` leaves them unanswered. */
-const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?: string; readonly store?: Store; readonly now?: () => number; readonly unfenced?: true } = {}): Gate => {
-  const bus = createBus();
-  const asker = createAsker(bus);
+const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?: string; readonly store?: Store; readonly now?: () => number; readonly unfenced?: true; /** Its events are kept in the store, as a daemon keeps them. */ readonly keeps?: true } = {}): Gate => {
   const store = scope.store ?? freshStore();
+  const bus = createBus(scope.keeps === true ? (event) => store.nextSeq(event) : 0);
+  const asker = createAsker(bus);
   const alerts: string[] = [];
   const asked: string[] = [];
   const options: (readonly string[])[] = [];
@@ -48,8 +50,8 @@ const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?
     options.push(e.options);
     if (reply !== null) asker.answer(e.questionId, reply);
   });
-  const gate = permissionGate({ store, bus, asker, profile: () => profile, repo: scope.repo ?? '/repo', now: scope.now ?? (() => 1), unfenced: () => scope.unfenced === true });
-  return { ask: (ref, req = WRITE, signal) => gate(ref, req, signal), alerts: () => alerts, asked: () => asked, options: () => options, store, asker, closes: () => closes, decisions: () => decisions, decided: () => decided };
+  const gate = permissionGate({ store, bus, asker, profile: () => profile, repo: scope.repo ?? '/repo', now: scope.now ?? (() => 1), unfenced: (ref) => ref.open === true || scope.unfenced === true });
+  return { bus, ask: (ref, req = WRITE, signal) => gate(ref, req, signal), alerts: () => alerts, asked: () => asked, options: () => options, store, asker, closes: () => closes, decisions: () => decisions, decided: () => decided };
 };
 
 // F-e54 file ledger (M14.0 / plan §0e, §12's global, permanent, first-two-words grant bug):
@@ -274,6 +276,48 @@ describe('a card nobody answered in time', () => {
     expect([g.asked().length, g.asker.denyAll(), up(g).length]).toEqual([3, 1, 1]);
   });
 
+  /** The gate of each Briefy in turn on one store, as a daemon keeps its events: its cards left open are closed at the next one's start. */
+  const restarting = (): (() => Gate) => {
+    const store = freshStore();
+    return () => {
+      const g = gateFor('manual', null, { store, keeps: true });
+      closeLeftCards(store, g.bus, g.asker);
+      return g;
+    };
+  };
+
+  it('is told once across restarts: the card of the worker that goes on stands, until a person answers', async () => {
+    const start = restarting(), before = start(), first = before.ask(REF);
+    before.asker.denyAll();
+    await nobodyAnswered(before, first);
+    // However many answers other tasks take meanwhile.
+    for (let i = 0; i < 2001; i += 1) before.bus.emit({ type: 'question.answered', questionId: `other-${String(i)}`, answer: 'yes' });
+    // A card a restart closed was answered by nobody and left by nobody: the one before it still speaks.
+    for (const workerId of ['w2', 'w3']) {
+      const g = start();
+      void g.ask({ ...REF, workerId }, OTHER);
+      expect([g.asked().length, g.asker.denyAll()]).toEqual([1, 0]);
+    }
+    const last = start(), stands = last.ask({ ...REF, workerId: 'w4' }, OTHER);
+    expect(last.asker.answer(up(last)[0] ?? '', 'allow', 'owner')).toBe(true);
+    expect(await stands).toBe('allow');
+    const after = start();
+    void after.ask({ ...REF, workerId: 'w5' }, OTHER);
+    expect(after.asker.denyAll()).toBe(1);
+  });
+
+  it('is told across a restart where its last card was withdrawn, or another task’s met the silence', async () => {
+    const start = restarting(), before = start(), other = before.ask({ ...REF, taskId: '41' });
+    before.asker.denyAll();
+    await other;
+    const own = before.ask(REF);
+    before.asker.withdraw('40', 'stopped');
+    await own;
+    const g = start();
+    void g.ask({ ...REF, workerId: 'w2' }, OTHER);
+    expect(g.asker.denyAll()).toBe(1);
+  });
+
   // Loose-ends filing #2's gate half, confirmed rather than changed: the last client going is nobody's refusal either.
   it('left open by the last client, is told to the worker as nobody’s answer and writes no grant', async () => {
     const g = gateFor('manual', null);
@@ -320,6 +364,32 @@ describe('a card the dial reaching full-auto takes, and one it leaves', () => {
     const g = gateFor('manual', null, { unfenced: true });
     const { taken, told } = await dialMoved(g, [describePermission('Bash', { command: 'git push' }, '/repo')]);
     expect([taken, told]).toEqual([0, ['deny']]);
+  });
+});
+
+describe('a worker that runs open beside sandboxed ones', () => {
+  const PUSH = describePermission('Bash', { command: 'git push' }, '/repo');
+  const OPEN: WorkerRef = { workerId: 'w2', taskId: '41', mode: 'implement', open: true };
+
+  it('has its outward command held, and a sandboxed one’s runs', async () => {
+    const g = gateFor('full-auto', null);
+    expect(await g.ask(REF, PUSH)).toBe('allow');
+    expect(denialOf(await g.ask(OPEN, PUSH))).toContain('parked because: outward');
+    expect(g.asked()).toEqual([]);
+  });
+
+  it('has its prompt answered at this machine alone, and a sandboxed one’s from any client', async () => {
+    const g = gateFor('manual', null), asked = [REF, OPEN].map((ref) => g.ask(ref, WRITE));
+    await vi.waitFor(() => { expect(g.asker.pending()).toHaveLength(2); });
+    const cards = g.asker.pending();
+    expect(cards.map((card) => (['program', 'window', 'here'] as const).map((who) => notAnswered(who, card) === null))).toEqual([[true, true, true], [false, false, true]]);
+    for (const card of cards) g.asker.answer(card.questionId, 'deny');
+    expect(await Promise.all(asked)).toEqual(['deny', 'deny']);
+  });
+
+  it('changes nothing where BRIEFY_JAIL=off runs every worker unconfined: each one’s is held', async () => {
+    const g = gateFor('full-auto', null, { unfenced: true });
+    for (const ref of [REF, OPEN]) expect(denialOf(await g.ask(ref, PUSH))).toContain('parked because: outward');
   });
 });
 

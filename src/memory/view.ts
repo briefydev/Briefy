@@ -86,3 +86,9 @@ export const overCapLines = (dropped: Compiled['dropped']): readonly string[] =>
 export const memoryHelp = (): string => KINDS.map((k) => `${k}: ${KIND_HELP[k]}`).join(' · ');
 
 export const asKind = (text: string): MemoryKind | null => KINDS.find((k) => k === text) ?? null;
+
+/** The line under `/memory` that says which facts the chat does not read while it runs as the person, and why. */
+export const notReadLines = (rows: readonly Pick<Memory, 'id' | 'owner'>[]): readonly string[] => {
+  const others = rows.filter((m) => m.owner !== true).map((m) => memoryRef(m.id));
+  return others.length === 0 ? [] : [`not read while the chat runs as you, because you did not keep ${others.length === 1 ? 'it' : 'them'} from a terminal on this machine: ${others.join(', ')}`];
+};

@@ -1,7 +1,7 @@
 // What each adapter's window has left (R16 §10), from the vendors' own rate-limit signals when they send them and
 // from our ledger's spend otherwise. Who takes the next task is decided in assign.ts, which reads this.
 import { apiLimits } from '../providers/keys.js';
-import { API_USAGE_LIMIT } from '../providers/key-limits.js';
+import { API_USAGE_LIMIT } from '../core/meter.js';
 import { QUOTA } from '../core/budgets.js';
 import { endsAt, type QuotaReading } from '../core/pressure.js';
 import { isUnknown, wordOf } from '../core/schema.js';

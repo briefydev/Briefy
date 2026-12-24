@@ -35,6 +35,8 @@ export type Stand = {
   readonly sizes?: ClientProps['sizes'];
   /** Where an update stands as `status` said it at launch (the status line's pill). */
   readonly update?: ClientProps['update'];
+  /** The first run's welcome card. */
+  readonly welcome?: ClientProps['welcome'];
   /** How the client opens the daemon's socket again once `fake.die()` killed it (T36): absent, it never does. */
   readonly again?: ClientProps['again'];
   readonly reload?: ClientProps['reload'];
@@ -76,6 +78,7 @@ export const mount = (o: Stand = {}): Mounted => {
     tail: [...(o.tail ?? [])],
     caps: { depth: '16', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay', ...o.caps },
     ...statusKept(o),
+    ...(o.welcome === undefined ? {} : { welcome: o.welcome }),
     ...(o.again === undefined ? {} : { again: o.again }),
     ...reloadHooks(o),
   };
@@ -138,6 +141,12 @@ export const findText = (m: Mounted, text: string): { readonly row: number; read
   const row = rows.findIndex((l) => l.includes(text));
   if (row < 0) throw new Error(`"${text}" is not on screen:\n${rows.join('\n')}`);
   return { row, col: (rows[row] ?? '').indexOf(text) };
+};
+
+/** The board's rows under Needs you, as drawn beside the chat. */
+export const needingYou = (m: Mounted): readonly string[] => {
+  const rows = m.frame(), from = rows.findIndex((l) => l.includes('▼ Needs you')), to = rows.findIndex((l, i) => i > from && / Working +\d/u.test(l));
+  return from < 0 ? [] : rows.slice(from + 1, to).map((l) => (l.split('││').at(-1) ?? '').replace(/│$/u, '').trim()).filter((l) => l !== '');
 };
 
 /** The selected ID at the right edge of the approved narrow board inspector. */

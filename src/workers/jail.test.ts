@@ -1,4 +1,4 @@
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -16,7 +16,7 @@ import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
 import { hostBackend, insideJail, needs, onHost, signalGroup } from './jail-fixture.js';
-import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
+import { answeringOn, BLOCK, dialling, osShuts, shutIn } from './jail-net-fixture.js';
 import { chatPictures, createScratches, picturesOf, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
 import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
 import { proxyEnv } from './egress.js';
@@ -55,6 +55,14 @@ describe('the jail', () => {
         expect(read.stdout).not.toContain('private-turn-owner');
       }
     } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
+  // Whoever reaches the daemon's socket can type into the chat: nothing a worker runs is on that side of it.
+  onHost('keeps a worker off the daemon’s own socket', async () => {
+    const worktree = await tempDir(), [file, ...args] = dialling(paths.socket);
+    const jail = jailFor(spec({ backend: hostBackend(), worktree, net: 'https', home: homedir() })), jailed = jail.wrap(file, args);
+    const said = (of: { readonly file: string; readonly args: readonly string[] }): Promise<string> => new Promise((resolve) => { execFile(of.file, [...of.args], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS }, (_e, out) => { resolve(out.trim()); }); });
+    await answeringOn(paths.socket, async () => { expect([await said({ file, args }), await said(jailed)]).toEqual(['reached', 'refused']); });
   });
 
   it('writes a seatbelt profile that denies by default, hides secrets and Briefy home, and opens only the worktree and the tool home', () => {
@@ -440,7 +448,8 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     const lines = (at: Jailed | undefined): readonly string[] => at?.args.join('\n').split('\n') ?? [];
     const opened = new Set(lines(shut.through?.(door, false)));
     expect(lines(shut).filter((line) => !opened.has(line))).toEqual([`(deny network-outbound (remote ip "localhost:${String(door)}"))`]);
-    expect([...opened].filter((line) => !lines(shut).includes(line))).toEqual([]);
+    // Its own refusals carry the door's mark, and open nothing.
+    expect([...opened].filter((line) => !lines(shut).includes(line))).toEqual([`(deny network* (with message "briefy-check-door:${String(door)}:"))`]);
     // A door that lets something through brings the service a certificate is checked with, and no other way to a name.
     expect(lines(shut.through?.(door, true)).filter((line) => !opened.has(line))).toEqual(['(allow mach-lookup (global-name "com.apple.SecurityServer"))']);
     // Under bubblewrap the door is carried into the network of its own the run still has.
@@ -664,6 +673,33 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(args.indexOf(`--tmpfs ${dirname(at)}`)).toBeLessThan(args.indexOf(`--bind ${at} ${at}`));
   });
 
+  it.each(['seatbelt', 'bwrap'] as const)('starts a CLI whose transcripts are closed to its commands (%s)', async (backend) => {
+    const vendor = realpathSync(await tempDir()), worktree = realpathSync(await tempDir());
+    const folder = join(vendor, 'projects'), outputs = join(folder, 'outputs');
+    mkdirSync(outputs, { recursive: true });
+    const jail = jailFor(spec({ backend, worktree, writable: [], vendor: [vendor] })).forCli([], { folder, but: [outputs] });
+    const words = jail.wrap('/bin/sh', ['-c', 'ls']).args.join(' ');
+    expect(words).toContain(backend === 'bwrap' ? `--remount-ro ${folder}` : folder);
+    expect(words).toContain('/bin/sh -c ls');
+  });
+
+  onHost('runs a command in the jail that closes a room’s transcripts, which reads its long outputs and no transcript', () => {
+    const cli = join(paths.home, 'vendor', `closed-${String(process.pid)}`), folder = join(cli, 'projects', 'room'), outputs = join(folder, 'tool-results');
+    mkdirSync(outputs, { recursive: true });
+    try {
+      const chat = join(folder, 'old.jsonl'), output = join(outputs, 'a.txt');
+      writeFileSync(chat, 'OLDWORDS');
+      writeFileSync(output, 'long output');
+      const worktree = realpathSync(mkdtempSync(join(cli, 'wt-')));
+      const jail = jailFor(spec({ backend: hostBackend(), worktree, writable: [], home: homedir(), vendor: [cli] })).forCli([], { folder, but: [outputs] });
+      const read = (path: string) => { const w = jail.wrap('/bin/cat', [path]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS }); };
+      const [open, shut] = [read(output), read(chat)];
+      expect([open.status, open.stdout], open.stderr).toEqual([0, 'long output']);
+      expect(shut.status).not.toBe(0);
+      expect(shut.stdout).toBe('');
+    } finally { rmSync(cli, { recursive: true, force: true }); }
+  });
+
   it('escapes a path a profile string could be broken by', () => {
     expect(seatbeltProfile(spec({ worktree: '/wt/a"b' }))).toContain('"/wt/a\\"b"');
   });
@@ -806,6 +842,33 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, ...FRESH, '/bin/sh', '-c', 'ls'] });
     // The developer's own shell is theirs, at their own priority.
     expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });
+  });
+
+  /** Every word of a wrapped command, its program first. */
+  const words = (jailed: Jailed): readonly string[] => [jailed.file, ...jailed.args];
+  const STEP: readonly string[] = ['nice', '-n', String(WORKER.niceness)];
+  const WRAPS = ['wrap', 'wrapWorker', 'wrapOnTty'] as const;
+
+  it.each(['seatbelt', 'bwrap', 'off'] as const)('puts what a CLI outside the jail starts in the same jail, word for word, without a second step (%s)', async (backend) => {
+    const worktree = realpathSync(await tempDir()), vendor = realpathSync(await tempDir());
+    const folder = join(vendor, 'projects'), but = join(folder, 'outputs'), open = [join(vendor, 'plans')], shut = { folder, but: [but] };
+    for (const dir of [but, ...open]) mkdirSync(dir, { recursive: true });
+    const given = spec({ backend, worktree, writable: [], vendor: [vendor], net: 'proxied', proxy: 47124, doors: [47124] });
+    // The CLI's own home read-only but for what is open is what `forCli` is for, so the plain jail is given the same.
+    const cli = jailFor(given).forCli(open, shut), plain = jailFor({ ...given, cliOutside: { open, shut } });
+    for (const by of WRAPS) expect([...STEP, ...words(cli[by]('/bin/sh', ['-c', 'ls']))], by).toEqual(words(plain[by]('/bin/sh', ['-c', 'ls'])));
+    // Its checks are the daemon's to start, so they take the step themselves.
+    expect(words(cli.forChecks().wrap('/bin/sh', ['-c', 'ls']))).toEqual(words(plain.forChecks().wrap('/bin/sh', ['-c', 'ls'])));
+  });
+
+  it.each(['seatbelt', 'bwrap', 'off'] as const)('steps a CLI inside the jail, and its checks, down once (%s)', async (backend) => {
+    const worktree = realpathSync(await tempDir());
+    // One jail whose checks are a jail of their own, and one that already is a check's.
+    for (const over of [{ net: 'none' }, { net: 'local', doors: [] }] as const) {
+      const jail = jailFor(spec({ backend, worktree, writable: [], ...over }));
+      const wrapped = [...WRAPS.map((by) => jail[by]('/bin/sh', ['-c', 'ls'])), jail.forChecks().wrap('/bin/sh', ['-c', 'ls']), jail.forCli([]).forChecks().wrap('/bin/sh', ['-c', 'ls'])].map(words);
+      for (const line of wrapped) expect([line.slice(0, STEP.length), line.filter((word) => word === 'nice').length]).toEqual([STEP, 1]);
+    }
   });
 
   it('fails closed on a platform with no backend, and honours the explicit off switch', () => {

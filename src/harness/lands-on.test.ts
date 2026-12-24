@@ -73,8 +73,8 @@ describe('where new work lands (task row 123)', () => {
       await sayLanding(r.d, r.id, { path: r.path, branch: 'feat/x' });
       return r.said.at(-1)?.publishes;
     };
-    expect([await said(''), await said('/tmp/elsewhere.git'), await said('git@gitlab.com:o/r.git'), await said('https://github.com/o/r.git')]).toEqual([undefined, 'push', 'push', 'pr']);
-    expect(r.said).toHaveLength(5);
+    expect([await said(''), await said('/tmp/elsewhere.git'), await said('git@gitlab.com:o/r.git'), await said('gitlab.com:o/r.git'), await said('https://github.com/o/r.git')]).toEqual([undefined, 'push', 'push', 'push', 'pr']);
+    expect(r.said).toHaveLength(6);
   });
 
   it('says, as work finishes where origin is no GitHub, which branch on origin holds its head, whatever its words', async () => {

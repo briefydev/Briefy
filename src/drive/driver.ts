@@ -21,6 +21,7 @@ import { IDLE, isRunnerStep, planSteps, refOf, settles, shownWords, stepSaid, ty
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
 import { stepConsequence } from './simulate.js';
 import { goalCards } from './cards.js';
+import { checksOf, type Checks } from './checks.js';
 import { yourWords } from './removal.js';
 import { given } from './addresses.js';
 import type { Ask, DriveDeps, Finding } from './drive.js';
@@ -78,6 +79,7 @@ export type Driver = Pick<Hands, 'look'> & {
   readonly known: (steps: readonly PlanStep[], o: { readonly pays: boolean }) => Promise<Result<null, string>>;
   readonly step: () => Promise<Stop | null>;
   readonly allowed: Allowance;
+  readonly checks: Checks;
   /** The screen given until it is quiet, and read again: what the validator judges. */
   readonly settled: () => Promise<void>;
 };
@@ -89,7 +91,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const cards = goalCards(d, ask.goal);
   const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '', noted: '', paying: false, pays: false };
   const elapsed = (): number => Date.now() - began;
-  const allowed = allowance(s);
+  const allowed = allowance(s), checks = checksOf(s, hands.where);
   const stop = (why: string): Stop => ({ why: whyLine(why, s.tried, elapsed()) });
   /** The files of step `i` the person never named and this goal never downloaded (`gate.ts`). */
   const unasked = (i: number): readonly string[] => { const st = s.steps[i]; return st === undefined ? [] : filesUnasked(ask, st, hands.downloaded?.() ?? []); };
@@ -105,7 +107,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   };
   const relookOrStop = async (): Promise<Stop | null> => { const looked = await relook(); return looked.ok ? null : stop(looked.error); };
   /** A new program owns its observation request and must earn its own action clearances. */
-  const replaceSteps = (steps: readonly PlanStep[], observe = false): void => { s.steps = steps; s.at = 0; s.observe = observe; s.simulated.clear(); };
+  const replaceSteps = (steps: readonly PlanStep[], observe = false): void => { s.steps = steps; s.at = 0; s.observe = observe; s.simulated.clear(); checks.replanned(); };
   /** What the planner is shown: the goal, the site's memory and workflows, the screen, and the last try. */
   const planInput = (before?: Before): PlanInput => ({ goal: ask.goal, start: ask.start, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, memory: d.memory(siteOf(hands.where())), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text, ...(before === undefined ? {} : { before }) });
   const plan = async (before?: Before): Promise<Result<null, string>> => {
@@ -213,7 +215,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
       // A planner's check for a page its plan never saw is a guess (GitHub's /repos, 2026-09-24): the validator
       // judges that page from its words instead. A kept flow's checks ran to done before, so they still count.
       if (!s.known && s.look.where !== s.written.where) d.log(`${d.words.hands}: a check written blind for ${s.look.where} missed — the validator judges it`);
-      else s.findings.push({ check: stepSaid(step), ok: false, why: error });
+      else checks.missed({ check: stepSaid(step), ok: false, why: error });
       s.at += 1;
       return Promise.resolve(null);
     }
@@ -297,11 +299,11 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const origin = siteOf(hands.where());
     const files = unasked(s.at);
     if (files.length > 0) return filesIn(step, files, origin);
-    const line = targetOf(s.steps, s.at, s.look) ?? stepSaid(step);
+    const line = targetOf(s.steps, s.at, s.look);
     return pressAfterLook(step, { line, origin });
   };
   /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
-  const pressAfterLook = async (step: RunStep, at: { readonly line: string; readonly origin: string }): Promise<Stop | null> => {
+  const pressAfterLook = async (step: RunStep, at: { readonly line: string | null; readonly origin: string }): Promise<Stop | null> => {
     const { line, origin } = at;
     const does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look), asked: yourWords(ask) });
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
@@ -367,7 +369,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const done = steps.slice(0, ran.value.done).filter((x) => x !== IDLE);
     s.ran.push(...done);
     s.flow.push(...done.map((x) => keptStep(x, s.written, before)));
-    s.findings.push(...done.filter((x) => x.step === 'expect').map((x) => ({ check: stepSaid(x), ok: true })));
+    checks.held(done.filter((x) => x.step === 'expect').map(stepSaid));
     s.executed += ran.value.done;
     s.at += done.length;
     if (RAN_OUT.test(ran.value.error) && s.at < s.steps.length) return ranOut({ error: ran.value.error, planned: steps[ran.value.done] !== IDLE });
@@ -387,5 +389,5 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     if (s.look.where === s.written.where) return;
     if ((await hands.run([SETTLE])).ok) await relook();
   };
-  return { s, elapsed, stop, plan, known, step, allowed, look: relook, settled };
+  return { s, elapsed, stop, plan, known, step, allowed, checks, look: relook, settled };
 };

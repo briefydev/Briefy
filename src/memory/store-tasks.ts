@@ -8,7 +8,7 @@ import { taskState, type Outcomes } from './task-state.js';
 import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from '../core/lifecycle.js';
 import type { TaskCount } from './task-counts.js';
 import { jobFields, shortJobWriter, type JobFields, type ShortJobFiling, type ShortJobRequest } from './short-jobs.js';
-import { GOAL_LANDED, landingsIn, type Landings } from './landings.js';
+import { GOAL_LANDED, landingsIn, type Landings, landedWith, UNCHANGED } from './landings.js';
 import { mustPassOn, type WithMustPass } from './must-pass.js';
 import { unbilledIn, unbilledUse, UNNAMED, type WithUnnamed } from './usage-asked.js';
 import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
@@ -108,7 +108,7 @@ export type TaskRow = RowHead & WithMustPass & WithUnnamed & Landings &
 };
 
 /** The brief is patchable: a task that waited for another starts with its predecessors' results in it (A1). */
-export type TaskPatch = Partial<Omit<TaskRow, 'id' | 'at' | 'updatedAt' | 'briefTitle' | 'reported' | 'mergedAt' | 'goalLandedAt' | 'mustPass' | keyof JobFields>> & LifecyclePatch & { readonly expectedOwnerRevision?: number; readonly expectedOwnerToken?: string };
+export type TaskPatch = Partial<Omit<TaskRow, 'id' | 'at' | 'updatedAt' | 'briefTitle' | 'reported' | 'mergedAt' | 'goalLandedAt' | 'unchanged' | 'mustPass' | keyof JobFields>> & LifecyclePatch & { readonly expectedOwnerRevision?: number; readonly expectedOwnerToken?: string };
 
 /** The most rows one page of a repo's tasks holds: one `board.list` answer holds the daemon for this many, never 10,000. */
 const TASK_PAGE_MAX = 500;
@@ -353,7 +353,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   readonly rekeyTasks: (from: string, to: string) => void;
   readonly removeTask: (id: string) => void;
   /** Reads a row again whose facts an event changed, and tells it as any row change is. */
-  readonly refreshTask: (id: string) => void;
+  readonly refreshLanded: (id: string) => void;
 } => {
   const insertTask = db.prepare('INSERT OR IGNORE INTO tasks (id, at, updated_at, brief, mode) VALUES (?, ?, ?, ?, ?)');
   const deleteTask = db.prepare('DELETE FROM tasks WHERE id = ?');
@@ -362,7 +362,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   // handed that id back as its own: 38–59 of 120 ids handed out twice, three processes adding 40 each.
   const insertNext = shortJobWriter(db);
   const selectTasks = db.prepare('SELECT rowid AS rid, id FROM tasks ORDER BY at ASC, rowid ASC');
-  const selectTask = db.prepare(`${selectWithOrigin(db, 'task', `${UNNAMED}, ${GOAL_LANDED}, ${unbilledUse(db)}`)} WHERE w.id = ?`), origins = originWriter(db), mustPass = mustPassOn(db);
+  const selectTask = db.prepare(`${selectWithOrigin(db, 'task', `${UNNAMED}, ${GOAL_LANDED}, ${UNCHANGED}, ${unbilledUse(db)}`)} WHERE w.id = ?`), origins = originWriter(db), mustPass = mustPassOn(db);
   // The merge clock changes only on a state transition, in the same write and row news as the state.
   // Other columns are COALESCEd, so one statement serves every partial update without building SQL from keys.
   const updateTask = db.prepare(
@@ -431,7 +431,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
     // A repo's folder moved (`store.ts rekey`): its rows' keys follow; its clients attach again at the new folder.
     rekeyTasks: kept.rekey,
     removeTask: removed,
-    refreshTask: refresh,
+    refreshLanded: (id) => { for (const row of landedWith(id, (at) => find(at)?.origin)) refresh(row); },
     onRow: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     addTask: (brief, mode, request, replaces) => attempt(() => filed(undefined, brief, mode, { request, replaces })),
     addTaskFrom: (origin, brief, mode, job) => attempt(() => filed(origin, brief, mode, job)),

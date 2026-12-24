@@ -32,11 +32,11 @@ import { blockBehind, createGoalConflicts, handedOn, heldBy, heldToday, leftOn, 
 import { createGoalRest } from './goal-rest.js'; import { goalCheckout, goalFolder } from './goal-folder.js';
 import { outOfCrew } from './crew.js';
 import { afterRow, STARTING_ROW, taskOutcome } from '../core/words.js';
-import { pausedByOwner, pausedByParks } from './park.js'; import { nobodyAskedFor } from './never.js';
+import type { TaskControls } from '../tools/types.js'; import { pausedByOwner, pausedByParks } from './park.js'; import { nobodyAskedFor } from './never.js'; import { landingTitleOf } from '../ui/work-title.js';
 import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
 import { planParentGoal, discardGoalPlan, filePlanTasks } from './goal-planning.js';
 import { goalInputs, planWithInputs } from './goal-external-files.js';
-import type { WorkerAnswer } from './worker-answer.js';
+import type { WorkerAnswer } from './worker-answer.js'; import { joinedBy, type MoveOpen } from '../workers/sandbox-move.js';
 
 export type GoalsOptions = {
   readonly store: Store;
@@ -46,7 +46,7 @@ export type GoalsOptions = {
   readonly start: (taskId: string, line: string, mode: Mode, opts?: { readonly from?: string }) => void;
   readonly profile: () => Profile;
   /** Set the dial when a plan is approved: the answer to the card says how much its crew may do (§12 phase 3). */
-  readonly setProfile: (p: Profile) => void;
+  readonly setProfile: TaskControls['setProfile']; readonly dialMoves: TaskControls['dialMoves'];
   /** The repo this goal integrates in, and the rules its checkout carries. */
   readonly repo: string;
   readonly rules: () => Compiled;
@@ -61,7 +61,7 @@ export type GoalsOptions = {
   readonly reviewing?: (taskId: string) => boolean;
   /** Runner ownership before a worker is visible, and completion after it releases a resumed task. */
   readonly running?: (taskId: string) => boolean; readonly whenIdle?: (taskId: string) => Promise<void>;
-  readonly worker?: WorkerAnswer;
+  readonly worker?: WorkerAnswer; /** Moves the workers open on a goal that a task not the user's own joined. */ readonly moves?: MoveOpen;
 };
 
 /** The goal's id and the line the developer sees until its card goes up. */
@@ -101,7 +101,7 @@ const landingNotes = (g: { readonly problems: readonly string[]; readonly noBran
 
 export const createGoals = (input: GoalsOptions): Goals => { const shutdown = goalShutdown(input), o = shutdown.options;
   const fail = (goalId: string, reason: string): void => { const row = goalRow(goalId); if (stopped || goalShut(row) !== null) return; rowSaved(o.bus, goalId, o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: { state: 'failed', fromStates: ['planning', 'awaiting', 'running', 'failed'], summary: reason } }, { type: 'goal.dropped', goalId, state: 'failed', reason, repo: row?.repo ?? '', at: Date.now() }, o.bus.inject)); };
-  const card = createCard({ store: o.store, bus: o.bus, asker: o.asker, dial: o.profile, stopped: () => stopped });
+  const card = createCard({ store: o.store, bus: o.bus, asker: o.asker, dial: o.profile, dialMoves: o.dialMoves, stopped: () => stopped });
   // What the bus already said about a task, so a dependent never waits on a board row written a tick later.
   const outcome = new Map<string, 'done' | 'failed'>(); const started = new Set<string>(); let stopped = false;
   /** A goal asks about its ceiling once: a card per step would be worse than no ceiling at all. */
@@ -116,8 +116,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const conflicts: GoalConflicts = createGoalConflicts({ ...o, beside: (goalId) => rest.held(goalId), moving: (goalId) => rest.moving(goalId) });
 
   // A goal's own rows, and its row, read by their keys: its listener runs on every event of each of its tasks.
-  const rowsOf = (goalId: string): readonly TaskRow[] => { const rows = o.store.goalTasks(goalId);
-    return rows.ok ? rows.value : []; };
+  const rowsOf = (goalId: string): readonly TaskRow[] => { const rows = o.store.goalTasks(goalId); return rows.ok ? rows.value : []; };
   const goalRow = (goalId: string): GoalRow | null => goalIn(o.store, goalId) ?? null;
   /** The goal's checkout, when it has one; a goal outside a git repo (tests, evals) runs without integration. */
   const checkoutOf = (goalId: string): Worktree | null => goalCheckout(goalRow(goalId), o.repo);
@@ -126,15 +125,17 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   // A dropped goal files nothing more (`goalShut`): its landing's merge fixes and a join both come through here.
   const fileTask = (goalId: string, brief: string, mode: Mode, after: JoinAfter): Result<string, string> => {
     const meta = joinOptions(after), shut = goalShut(goalRow(goalId));
-    return shut === null ? fileGoalTask(o, goalId, brief, { mode, ...meta }) : err(shut);
+    if (shut !== null) return err(shut);
+    const filed = fileGoalTask(o, goalId, brief, { mode, ...meta });
+    if (filed.ok) o.moves?.(goalId, joinedBy(goalId, filed.value));
+    return filed;
   };
 
   const block = (row: TaskRow, on: readonly TaskRow[], why: string): void => { started.add(row.id); blockBehind({ store: o.store, bus: o.bus }, row, on, why); };
 
-  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask: (goalId, brief, mode, { of, files }) => fileTask(goalId, brief, mode, { dependsOn: [of], origin: { kind: 'merge-fix', ref: of, facts: { files } } }), alone: () => nobodyAskedFor(o.profile()), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
+  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask: (goalId, brief, mode, { of, files }) => fileTask(goalId, brief, mode, { dependsOn: [of], origin: { kind: 'merge-fix', ref: of, facts: { files } } }), alone: () => nobodyAskedFor(o.profile()), titleOf: (row) => landingTitleOf(row.id, o.store), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
 
   type Ready = { readonly rows: readonly TaskRow[]; readonly from: string | null; readonly landed: ReadonlySet<string> };
-  
 
   /** A dependent starts once its predecessors are *on the goal branch*: "inherits their commits" has to be true, not
    *  nearly true. Work stuck behind a conflict waits for its fix task. Only money or your own stop holds it (`heldBy`):
@@ -162,8 +163,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     o.start(row.id, brief, asMode(row.mode), startsFrom(ready.rows, row, ready.from, ready.landed));
   };
 
-  // A task whose review is still out is not settled: a fix that review files would come after the goal had reported. A
-  // row the day's ceiling holds is at rest until a `/resume`, and `waitedOn` waits on it.
+  // Not settled while a review is out, whose fix would come after the report. A row the day's ceiling holds rests until a `/resume` (`waitedOn`).
   const settled = (goalId: string): boolean => rowsOf(goalId).every((r) => (TERMINAL.has(stateOf(r)) || heldToday(r, stateOf)) && o.reviewing?.(r.id) !== true);
   /** Nothing of it moves by itself, and it is not settled: it waits on what is paused (`goal-rest.ts`), judged by nobody. */
   const rest = createGoalRest({ ...o, rowOf: goalRow, rowsOf, stateOf, started, conflicts, fixes: landing.openFixes });
@@ -277,14 +277,14 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const planHeld = (id: string): boolean => { const g = goalRow(id); return stopped || goalShut(g) !== null || (g !== null && pausedByOwner(g)); };
   /** The approval still stands: the goal is as the card showed it, and nothing has stopped, dropped or paused it. */
   const stillAccepted = (goalId: string, expected: string): boolean => { const g = goalRow(goalId); return g !== null && !planHeld(goalId) && goalApprovalBasis(o.store, g) === expected; };
-  const approve = async (goalId: string, { plan: shown, profile, acceptance }: Approved): Promise<void> => {
+  const approve = async (goalId: string, { plan: shown, profile, here, acceptance }: Approved): Promise<void> => {
     // A plan approved after its goal was dropped, before or while its branch opens, files nothing and fails nothing (`goalShut`).
     const g = goalRow(goalId); if (g === null || acceptance?.plan !== JSON.stringify(shown) || !stillAccepted(goalId, acceptance.expected)) return;
     const { expected } = acceptance, accepted = structuredClone(shown), inputs = await goalInputs(o, goalId, [g.line, g.owner], 'again');
     if (!stillAccepted(goalId, expected)) return;
     if (!inputs.ok) { fail(goalId, inputs.error); return; }
     const plan = planWithInputs(accepted, inputs.value);
-    o.setProfile(profile); await openBranch(goalId, expected);
+    o.setProfile(profile, { here: here === o.dialMoves() }); await openBranch(goalId, expected);
     if (planHeld(goalId)) return;
     const filed = filePlanTasks({ ...o, approval: { expected, accepted } }, goalId, plan);
     if (filed.ok) advance(goalId); else if (stillAccepted(goalId, expected)) fail(goalId, filed.error);

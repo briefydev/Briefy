@@ -136,6 +136,13 @@ describe('what a turn’s end says of its check', () => {
     }
   });
 
+  it('tells the model once of a red its missing files may explain, and lets the turn end', async () => {
+    const doubt = { ...FAILED, lacks: ['.env'] }, t = await turnOn({ results: [doubt, doubt] });
+    expect(await dueAfterEdit(t)).toContain('in your folder: .env. ');
+    expect(await dueAfterEdit(t)).toBeNull();
+    expect([t.runs.length, t.before]).toEqual([2, []]);
+  });
+
   it('says a check that met its time limit as not checked, and neither sends it back nor runs it on the files before', async () => {
     const t = await turnOn({ results: [{ ok: false, output: 'timed out', stopped: true }], was: FAILED });
     expect(await dueAfterEdit(t)).toBeNull();
@@ -179,9 +186,9 @@ describe('a turn-end check on the files the turn began with', () => {
 // The project's own script writes past what a look may: the line a person sees is the project's answer, not the jail's.
 describe('a turn-end check whose script removes and rebuilds its output folder', () => {
   const REBUILD = 'rm -r dist && mkdir dist && cp src/a.js dist/a.js && grep -q good dist/a.js || { echo "bad build"; exit 1; }';
-  const lineOf = async (body: string, run: string, breaks?: (cwd: string) => Promise<void>): Promise<{ readonly due: string | null; readonly said: unknown; readonly checkouts: number }> => {
+  const lineOf = async (body: string, run: string, breaks?: (cwd: string) => Promise<void>, ignored = 'dist/\n'): Promise<{ readonly due: string | null; readonly said: unknown; readonly checkouts: number }> => {
     const cwd = await tempRepo(), bus = createBus(), events: Stamped[] = [];
-    await commitFiles(cwd, { '.gitignore': 'dist/\n', 'src/a.js': 'good\n' }, 'the project');
+    await commitFiles(cwd, { '.gitignore': ignored, 'src/a.js': 'good\n' }, 'the project');
     await mkdir(join(cwd, 'dist'));
     bus.subscribe((e) => events.push(e));
     const check = turnCheck({ bus, turnId: 't1', cwd, checks: Promise.resolve([{ name: 'test', run }]) });
@@ -198,10 +205,24 @@ describe('a turn-end check whose script removes and rebuilds its output folder',
     expect([ran.due, ran.said, ran.checkouts]).toEqual([null, expect.stringMatching(/^test: passed \(.*\n· it passed in a copy of your files/su), 1]);
   }, 60_000);
 
-  onHost('says it failed where they fail, with what each run printed', async () => {
-    const ran = await lineOf('broken\n', `mkdir -p dist; ${REBUILD}`);
+  // An ignored file the check does not need, missing from the copy, hides no real failure.
+  onHost.each([['a copy of every file it has', '.gitkeep', 'dist/\n'], ['a copy that lacks an ignored file', 'old.log', 'dist/\n*.log\n']])('says it failed where they fail, with what each run printed, in %s', async (_copy, file, ignored) => {
+    const ran = await lineOf('broken\n', `mkdir -p dist; ${REBUILD}`, async (cwd) => writeFile(join(cwd, file), ''), ignored);
     expect(ran.due).toMatch(/ignored build folders:\n.*bad build\n.*in a copy of your files, where it may write:\nbad build\n/su);
     expect(ran.said).toEqual({ error: expect.stringMatching(/^test: failed /u) as unknown });
+  }, 60_000);
+
+  onHost('says it could not be checked here, naming the ignored files the copy lacks, and tells the model so once', async () => {
+    const env = async (cwd: string): Promise<void> => { await Promise.all([mkdir(join(cwd, '.git/info'), { recursive: true }), mkdir(join(cwd, 'notes'))]); await writeFile(join(cwd, '.git/info/exclude'), '.env\nnotes/\n'); await Promise.all([writeFile(join(cwd, '.env'), 'KEY=s3cret\n'), writeFile(join(cwd, 'notes/a'), 'a\n')]); };
+    const needs = `mkdir -p dist; rm -r dist && mkdir dist && { test -f .env || { echo "no .env"; exit 1; }; }`;
+    const ran = await lineOf('good, changed\n', needs, env);
+    expect(ran.due).toMatch(/^Briefy ran this project's declared check test after your change, and could not tell whether the change passes:\n.*\nno \.env\n.*in your folder: \.env, notes\/\. .*\nThose missing files may be the cause, or your change may be\./su);
+    expect(ran.due).not.toContain('it failed:');
+    expect(ran.said).toEqual({ error: expect.stringMatching(/^test: could not be checked here, so this change is not checked .*\nit was run in a copy of your files, which does not have the ignored files in your folder: \.env, notes\/\. It did not pass in such a copy before this change either, .*\n/u) as unknown, stopped: true });
+    expect(JSON.stringify([ran.due, ran.said])).not.toContain('s3cret');
+    // The same red with those files and without them is the project's own.
+    const own = await lineOf('broken\n', 'grep -q good src/a.js || { echo "bad build"; exit 1; }', env);
+    expect([own.due?.includes('bad build'), own.said]).toEqual([true, { error: expect.stringMatching(/^test: failed /u) as unknown }]);
   }, 60_000);
 
   onHost('says it could not run, never that it failed, where no copy can be made', async () => {
@@ -223,6 +244,17 @@ describe('a turn-end check whose own files the checkout changed', () => {
     await writeFile(join(cwd, 'types.txt'), 'ok\n');
     const held = await CHECKING.run(cwd, typecheck, {});
     expect([held?.ok, held?.note]).toEqual([true, "warning: this task changed typecheck's own files (scripts/tsc.sh), so after it passed as the task left them it ran whole with them as the base has them"]);
+  }, 60_000);
+
+  onHost('is red with an ignored file missing only where HEAD’s own check passes without it', async () => {
+    const at = async (script: string): Promise<Ran | null> => {
+      const cwd = await tempRepo();
+      await commitFiles(cwd, { '.gitignore': '.env\n', 'scripts/tsc.sh': script, 'types.txt': 'ok\n' }, 'the project');
+      await Promise.all([writeFile(join(cwd, '.env'), 'KEY=1\n'), writeFile(join(cwd, 'scripts/tsc.sh'), 'exit 0\n'), writeFile(join(cwd, 'types.txt'), 'bad\n')]);
+      return CHECKING.run(cwd, { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**'] }, {});
+    };
+    const [needs, not] = [await at('test -f .env && grep -q ok types.txt\n'), await at('grep -q ok types.txt\n')];
+    expect([needs?.ok, needs?.lacks, not?.ok, not?.lacks]).toEqual([false, ['.env'], false, undefined]);
   }, 60_000);
 
   // A new file its globs match was laid into the throwaway though HEAD has none, and the check ran on it.

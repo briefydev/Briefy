@@ -41,16 +41,24 @@ const dialTake = (c: KeyContext, at: number): Command[] => {
   return c.key.return ? [...dialTo(profile), patch({ dial: false, dialPick: null })] : [patch({ dialPick: profile })];
 };
 
+type Turns = ReturnType<typeof turnLines>;
+/** ↵ on a turn: the pane goes there, or once `f` was pressed a task is forked from it. */
+const taken = (at: NonNullable<Ui['timeline']>, turns: Turns, turn: Turns[number]): Command[] =>
+  at.fork === true
+    ? [patch({ timeline: null }), { type: 'edit', action: { type: 'set', text: forkLine(at.taskId, turn, turns.slice(0, turn.n + 1)) } }, { type: 'submit' }]
+    : [{ type: 'jump-turn', taskId: at.taskId, turn: turn.n }, patch({ timeline: null })];
+
 /** The timeline overlay's keys (T18 row 6): ↑↓ walk the turns, ↵ jumps the pane to the one the bar is on and
- *  opens it, `f` forks a task from it — through the front, the one channel, as a line the supervisor files —
+ *  opens it, `f` then ↵ forks a task from it — through the front, the one channel, as a line the supervisor files —
  *  and Esc closes (`cockpitEscape`'s `CLOSES`). The turns are read off the same timeline the overlay drew. */
 export const timelineKey = (c: KeyContext, at: NonNullable<Ui['timeline']>): Command[] => {
   const turns = turnLines(c.watched.calls[at.taskId] ?? []);
-  if (c.key.upArrow || c.key.downArrow) return [patch({ timeline: { ...at, at: Math.max(0, Math.min(turns.length - 1, at.at + (c.key.upArrow ? -1 : 1))) } })];
+  if (c.key.upArrow || c.key.downArrow) return [patch({ timeline: { taskId: at.taskId, at: Math.max(0, Math.min(turns.length - 1, at.at + (c.key.upArrow ? -1 : 1))) } })];
   const turn = turns[at.at];
   if (turn === undefined) return [];
-  if (c.key.return) return [{ type: 'jump-turn', taskId: at.taskId, turn: turn.n }, patch({ timeline: null })];
-  if (c.input === 'f' && !c.key.ctrl && !c.key.meta) return [patch({ timeline: null }), { type: 'edit', action: { type: 'set', text: forkLine(at.taskId, turn, turns.slice(0, turn.n + 1)) } }, { type: 'submit' }];
+  if (c.key.return) return taken(at, turns, turn);
+  // It files paid work, and may be the first letter of a line: it only says what ↵ now does.
+  if (c.input === 'f' && !c.key.ctrl && !c.key.meta) return [patch({ timeline: { ...at, fork: true } })];
   return [];
 };
 

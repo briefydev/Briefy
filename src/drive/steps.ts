@@ -46,6 +46,9 @@ export const waitShape = { step: z.literal('wait'), value: z.string().optional()
  *  does not hold: a check, which is a finding (D9). */
 export const expectShape = { step: z.literal('expect'), value: z.string(), n: z.number().int().optional() };
 
+/** The screen as it is now, kept as a file whoever asked for the goal is handed. */
+export const pictureStep = z.object({ step: z.literal('picture') });
+
 /** The daemon's two: `navigate` to a URL — the daemon holds the scope (D6) — and `ask`, when the goal needs
  *  something the screen and the goal do not hold. */
 export const navigateStep = z.object({ step: z.literal('navigate'), url: z.string() });
