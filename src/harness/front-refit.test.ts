@@ -5,7 +5,9 @@ import type { Candidate } from '../providers/index.js';
 import { KEYS, keysChanged, useKeyRing } from '../providers/keys.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { PLAN_CHAT_SETUP } from '../providers/logins.js';
-import { exactFit, refitOnKeys, refitTo, rekeyed, type Refit } from './front-refit.js';
+import { holdSettings } from '../core/setting.js';
+import type { Mover } from '../workers/sandbox-move.js';
+import { exactFit, onSandboxed, refitOnKeys, refitTo, rekeyed, type Refit } from './front-refit.js';
 
 const c = (id: string, quota: Candidate['quota'] = 'plan'): Candidate => ({ id, model: id.split(':')[1] ?? '', mark: '·', short: '', effort: 'none', cacheMinTokens: null, quota, priced: false, open: () => { throw new Error('not opened'); }, sealed: null });
 
@@ -167,5 +169,24 @@ describe('a new key over the one the chat runs on', () => {
     keysChanged();
     expect(exactFit([own], { current: ON_KEY.id, saved: ON_KEY.id }, keys)).toMatchObject({ to: { id: own.id } });
     expect(exactFit([own], { current: ON_KEY.id, saved: ON_KEY.id }, { was: keys.now, now: keys.now })).toBeNull();
+  });
+});
+
+describe('the chat’s part of a move', () => {
+  it('closes the user’s own session where it is set to the sandbox, and stops only an answer that sat there or is about to', async () => {
+    const movers = new Set<Mover>(), did: string[] = [], at = { yours: false };
+    const part = onSandboxed({ repo: '/work/app', movers }, { sits: () => at.yours, stop: () => { did.push('stop'); }, unseat: () => { did.push('unseat'); } });
+    const moved = (): readonly string[] => { did.length = 0; for (const move of movers) move(); return [...did]; };
+    at.yours = true;
+    expect(moved(), 'the switch lets the chat run as the user').toEqual([]);
+    holdSettings({ '': { ownWork: 'sandbox' } });
+    expect(moved()).toEqual(['stop', 'unseat']);
+    at.yours = false;
+    expect(moved()).toEqual(['unseat']);
+    for (const mine of [true, false]) expect(await part.sit({ mine }, () => Promise.resolve(moved()))).toEqual(mine ? ['stop', 'unseat'] : ['unseat']);
+    expect(moved()).toEqual(['unseat']);
+    part.off();
+    expect(movers.size).toBe(0);
+    holdSettings({});
   });
 });

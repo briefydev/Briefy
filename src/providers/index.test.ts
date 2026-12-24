@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setEndpoints, type AuthStatus } from './auth.js';
-import { answersOnOf, candidates, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext } from './index.js';
+import { answersOnOf, asYouIn, candidates, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext } from './index.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { offlineCandidate } from './offline.js';
 import { readConfig } from '../core/config.js';
@@ -845,4 +845,10 @@ describe('native models beside installed chat', () => {
     expect(nativePickerNotice(auth({ nativeCodex: err('profile permission denied') }), { enabled: true }, [])).toBe('profile permission denied');
     expect(status.nativeCodex).toBeUndefined();
   });
+});
+
+it('names the CLI a chat runs its commands in as the user, where the switch for their own work does not reach it', () => {
+  expect(['codex-native-thread:cli', 'acp:cursor', 'acp:copilot:fast-1'].map(asYouIn)).toEqual(['the installed Codex CLI', 'Cursor', 'Copilot']);
+  // A named model on that login looks only, with Briefy's tools.
+  expect(['claude-binary:cli', 'codex-native-thread:gpt-b', 'codex-thread:gpt-b', 'openai-api:gpt-a', ''].map(asYouIn)).toEqual(['', '', '', '', '']);
 });

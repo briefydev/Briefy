@@ -27,6 +27,7 @@ import { homedir } from 'node:os';
 import { megabytes } from '../core/words.js';
 import { laterRunning } from './front-actions.js';
 import { takeShellKeys } from '../providers/keys.js';
+import { settingIn } from '../core/setting.js';
 import { takeShellEnv } from '../workers/kept-out.js';
 
 export type Route = (method: string, params: unknown) => Handler | null;
@@ -104,19 +105,10 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
   const attach: Handler = async (params) => {
     const parsed = attachParams.safeParse(params);
     if (!parsed.success) return err('repo.attach needs {cwd}');
-    // **Any folder attaches, git or not** (§4b). It used to refuse to move an already-attached connection onto
-    // a folder git had never seen — because every bare folder attached under the key `''`, one per daemon, so a
-    // second one would have left the wire hearing both. Bare attachments are keyed by their own folder now, so
-    // there is nothing left to refuse: the folder joins the room, chat works there, and the git question is
-    // asked by the first task line and only then.
+    // Any folder attaches, git or not: a bare one is keyed by itself, chat works there, and its first task asks for git.
     const where = parsed.data.cwd === '' ? parsed.data.repo : parsed.data.cwd;
-    // The **pick's** own two answers, before anything is attached (§4b): a place no project lives is refused
-    // and the folder is not added, and an empty folder is a repo by the time the attach reads it.
-    //
-    // A pick is a connection **already somewhere** being moved (`parsed.data.repo` is its current key); a fresh
-    // connection is a boot, and `briefy` started in a folder gets the offline room whatever the folder is. The
-    // handler cannot otherwise tell the two apart, and refusing a boot means the client draws a folder it never
-    // attached to while every call falls through to another repo's attachment (R20 review, blocker).
+    // A pick moves a connection already somewhere (`parsed.data.repo` is its current key), so its folder is prepared, or
+    // refused, before anything is attached. A fresh connection is a boot, and `briefy` opens in whatever folder it is.
     const ready = where === '' || parsed.data.repo === '' ? ok('') : await repos.prepare(where);
     if (!ready.ok) return ready;
     const land = landing(repos, where, { fresh: parsed.data.repo === '' && !parsed.data.here, adopt: parsed.data.adopt });
@@ -136,17 +128,12 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
   };
   // Built at once, as before, but never kept here: the daemon's first attachment goes idle like any other.
   tableFor(repos.all()[0] ?? repos.of('') ?? (() => { throw new Error('no repo attached'); })());
-  /** **A bare attachment re-reads its folder around every call** (T32). It answers for a folder git had never
-   *  seen, and the folder can become a repo behind its back — `git init` in a terminal, `! git init` in the
-   *  composer (its own shell turn), a clone into it — with nothing on the bus to say so: the owner's `!git init`
-   *  ran and every turn after it still read "not a git repo" (2026-09-20). One stat for `.git` before the call
-   *  and one after; git's own word only once it is there, through the attach, which boots the real attachment,
-   *  drops the stale one and says so on the wire (`repos.ts`). The call lands on whichever attachment the
-   *  folder deserves now; the one after the call is not waited for, so a shell turn answers at its own speed. */
-  // A growth already under way is waited on (item 17), so the call lands on the repo the folder is becoming — but not by
-  // the calls a person makes while it runs, nor after one failed: a stop, the status that says the turn is still busy, an
-  // answer to a card are answered at once and read nothing. A line asks a failed growth again at once; any other call
-  // only after its wait (`boot.ts growOn`).
+  /** **A bare attachment re-reads its folder around every call**: it can become a repo with nothing on the bus to say so
+   *  (`git init` in a terminal, a clone into it). One stat for `.git` before the call and one after; git's own word only
+   *  once it is there, through the attach, which boots the real attachment and drops the stale one (`repos.ts`). The one
+   *  after the call is not waited for, so a shell turn answers at its own speed. */
+  // A growth under way is waited on, but not by the calls a person makes while it runs, nor after one failed: a stop, a
+  // status, a card's answer read nothing. A line asks a failed growth again at once; any other call after its wait.
   const reread = async (b: Booted, method: string): Promise<Booted> => {
     if (AT_ONCE.has(method) || !existsSync(join(b.folder, '.git'))) return b;
     const growing = b.growing();
@@ -171,14 +158,13 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
     route: (method, params) => {
       if (method === 'repo.attach') return attach;
       if (method === 'daemon.update') return async (asked) => ok(await update.request({ ifNoCard: ifNoCard(asked) }));
+      if (method === 'ownwork.get') return (asked) => Promise.resolve(ok(settingIn('ownWork', repoOf(asked))));
       if (method === 'client.frame') return (input) => frameOff(input);
       const own = HANDED_OVER.get(method);
       if (own !== undefined) return own;
       const wanted = repoOf(params);
       const attached = repos.of(wanted);
-      // "unknown method: board.list" was the answer to every call naming a repo this daemon has not attached —
-      // a lie about the method, for a fault in the attachment, and the one message a second client or the relay
-      // gets to debug from (found by hand, R27). The method is fine; say what is actually missing.
+      // A repo not attached is said as that: the method is fine.
       if (attached === null) {
         // …unless the folder is between attachments — dropped as stale, its successor booting (T32): the call
         // waits for the successor and lands there, as the client's own re-attach would.
@@ -296,13 +282,11 @@ const busy = (b: Bounds): string => `busy: ${String(b.inFlight)} calls of this c
 export const serve = (socket: Duplex, route: Route, wire: Wire, bounds: Bounds = HOST): void => {
   const split = lineSplitter(bounds.lineChars);
   // The connection's lifetime, handed to every call made on it (row 41): a line still waiting in the front's lane
-  // when its caller hangs up is never run. Over at `close`, which follows a hang-up of any kind — an `end`, a
-  // `destroy`, the client's process killed (each driven under bun, 2026-10-01).
+  // when its caller hangs up is never run. Over at `close`, which follows a hang-up of any kind.
   const gone = new AbortController();
   // At most `HOST.inFlight` of this connection's calls run at once, in the order sent, and `HOST.waitingLines` more wait
-  // (design §4.3): a flood of slow calls — each one a git — is no longer started all at once, and past it is told `busy`.
-  // What still waits when the caller hangs up never runs, as a line in the front's lane does not: `destroyed` holds at
-  // once, where `close` comes a turn later.
+  // (design §4.3); past it a call is told `busy`. What still waits when the caller hangs up never runs: `destroyed` holds
+  // at once, where `close` comes a turn later.
   let running = 0;
   const waiting: string[] = [];
   socket.once('close', () => {
@@ -385,9 +369,8 @@ export const fanOut = (clients: ReadonlyMap<Duplex, Wire>, e: Stamped): void => 
   slow(`fan-out ${e.type} to ${String(clients.size)} clients`, performance.now() - began, HOST.fanOutMs);
 };
 
-/** The one handler whose length is the model's, not the daemon's: `turn.run` answers when the reply has finished
- *  streaming, and `turn.done` on the bus already says how long that took. A line here for every turn would be
- *  a log that cries stall on every question (the first drive of this, 2026-09-16: 1690 ms for one hello). */
+/** The handlers whose length is the model's, not the daemon's: they answer when the reply has finished streaming, and
+ *  `turn.done` on the bus already says how long that took. */
 const STREAMED: ReadonlySet<string> = new Set(['turn.run', 'turn.join']);
 
 /** A handler run under the clock: its answer unchanged, its time said when it is over the ceiling. */

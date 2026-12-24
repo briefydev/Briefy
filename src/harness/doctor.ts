@@ -40,6 +40,9 @@ import { placeSaid, STARTS_HERE } from '../core/refuse-init.js';
 import { addressesIn, otherHosts } from '../core/git-host.js';
 import { gh as ownGh, type Gh } from './gh.js';
 import { git } from './landed.js';
+import { ownWorkSaid } from '../core/own-work.js';
+import { askDaemon } from '../clients/ask-daemon.js';
+import { EVERY, ownWorkHeld, settingIn } from '../core/setting.js';
 import { repoKey, folderKey } from '../core/same-path.js';
 import { workerSetupCheck } from '../workers/worker-setup.js';
 import { assignmentInput, type Outcomes } from './assign.js';
@@ -203,11 +206,9 @@ export const loginsCheck = async (cwd: string = process.cwd()): Promise<Check> =
 };
 
 export const storeCheck = (where: Pick<typeof paths, 'home' | 'db'> = paths): Check => {
-  // A home that cannot be made or written has no store in it and never will: without this the row read as
-  // "none yet — the first run creates " (an empty BRIEFY_HOME) or as SQLite's own words (bugs #9).
+  // A home that cannot be made or written has no store in it and never will.
   if (homeUnusable(where.home) !== '') return { name: 'store', ok: false, detail: 'nowhere to keep it — the daemon line above says why' };
-  // No store file yet: SQLite's "unable to open database file" read as a broken install on a fresh clone (R27), and on
-  // a home made before the first run. The file is read, not its folder (the plan of 2026-12-12).
+  // The file is looked for, not its folder: a home can be made before the first run.
   if (!existsSync(where.db)) return { name: 'store', ok: true, detail: `none yet — the first run creates ${where.db}` };
   const store = openStore(where.db, undefined, { reading: true });
   if (!store.ok) return { name: 'store', ok: false, detail: store.error.message };
@@ -273,7 +274,6 @@ export const configCheck = async (): Promise<Check> => {
   return { name: 'settings', ok: refused.length === 0, detail: `policy: ${config.policy} · review: ${config.review}${config.pin === '' ? '' : ` · pinned to ${config.pin}`}`, ...(more.length === 0 ? {} : { more }) };
 };
 
-/** The boundary every worker runs inside (M11-A): its absence is the one ✗ that means "no task can run here". */
 /** The daemon's browser: installed, or the one command that installs it. A machine without
  *  one still runs every task that needs no page; a brief that names one is refused at filing, not eleven minutes in. */
 const browserCheck = async (): Promise<Check> => {
@@ -284,6 +284,17 @@ const browserCheck = async (): Promise<Check> => {
 const jailCheck = (): Check => {
   const backend = detectJailBackend();
   return backend.ok ? { name: 'jail', ok: true, detail: backend.value === 'off' ? 'OFF — BRIEFY_JAIL=off: workers run unconfined' : `${backend.value} — every agent's commands run inside it (the CLI that reads your own login runs outside it, its file tools held to the same walls)` } : { name: 'jail', ok: false, detail: backend.error };
+};
+
+/** Where the user's own work runs: as the running daemon holds it, which may be what it could not save, else as the file has it. */
+export const ownWorkCheck = async (cwd: string, ask: typeof askDaemon = askDaemon): Promise<Check> => {
+  const root = await repoRoot(cwd);
+  const repo = root.ok ? repoKey(root.value) : EVERY;
+  const asked = await ask('ownwork.get', { repo });
+  const told = ownWorkHeld.safeParse(asked.ok ? asked.value : undefined);
+  if (told.success) return { name: 'own work', ok: true, detail: `${ownWorkSaid(told.data)} · as the running Briefy holds it` };
+  const { prefer } = await readConfig(paths.config);
+  return { name: 'own work', ok: true, detail: `${ownWorkSaid(settingIn('ownWork', repo, prefer))} · read from ${paths.config}: no running Briefy answered` };
 };
 
 /** The checks row where the folder has no commit yet. */
@@ -321,9 +332,8 @@ const terminalCheck = async (): Promise<Check> => {
   return { name: 'terminal', ok: true, detail: `${program} (${process.env['TERM'] ?? ''}) — ${answersLine(answers, caps)}`, more: [capsLine(caps)] };
 };
 
-/** **What Briefy holds now**: the daemon the pid file names
- *  (none where it names no number), what runs under it and every process Briefy marked, with their resident memory —
- *  so a person sees it without `ps`. Never a failure: a table it cannot read is said, the rest of the doctor stands. */
+/** **What Briefy holds now**: the daemon the pid file names (none where it names no number), what runs under it and every
+ *  process Briefy marked, with their resident memory. A table it cannot read is said, never a failure. */
 export const footprintCheck = async (table: () => Promise<Result<readonly Held[], string>> = heldTable, pidFile: string = paths.pid): Promise<Check> => {
   const named = Number((await readFile(pidFile, 'utf8').catch(() => '')).trim());
   const rows = await table();
@@ -333,7 +343,7 @@ export const footprintCheck = async (table: () => Promise<Result<readonly Held[]
 
 /** Every check, in the order a developer would ask them. */
 export const doctor = async (cwd: string): Promise<readonly Check[]> => {
-  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(cwd), await sshCheck(), await configCheck(), ...await variablesCheck()];
+  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await ownWorkCheck(cwd), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(cwd), await sshCheck(), await configCheck(), ...await variablesCheck()];
 };
 
 /** The mark, the name and the detail; then any `more`, indented to where the detail starts. */

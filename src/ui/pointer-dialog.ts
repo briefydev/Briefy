@@ -71,7 +71,7 @@ const settingsRow = (c: KeyContext, at: ModalAt, now: NonNullable<Ui['settings']
 const settings = (c: KeyContext, at: ModalAt, pick: number | null): Press | null => {
   const now = c.ui.settings;
   if (now === null) return null;
-  if (at.hit.kind === 'section') return { set: { settings: { tab: at.hit.index, row: 0, search: null, input: null } } };
+  if (at.hit.kind === 'section') return { set: { settings: { ...now, tab: at.hit.index, row: 0, search: null, input: null } } };
   return pick === null ? null : settingsRow(c, at, now, pick);
 };
 

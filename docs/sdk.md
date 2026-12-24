@@ -297,6 +297,8 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 |---|---|---|
 | `settings.get` | — | every setting a client does not already hold, for its folder — effort, reviews, fast mode, marks, the ceilings, the doors (connected or not, never a token), the machine's own facts |
 | `settings.set` | `line` | runs one settings choice (`/effort low`, `/marks symbols`, …) as the command it is, with no turn in the conversation; only the settings dialog's own choices are taken |
+| `ownwork.get` | `repo?` | whether the user's own work runs with no sandbox, as the daemon holds it for that project: `{value, here}`, or null where none is set; the project need not be attached |
+| `ownwork.set` | `own` (`sandbox`, `open` or null), `here?` | sets whether the user's own work runs with no sandbox, for every project or, with `here`, for this one; null takes it back to the default; answered only for Briefy's own terminal on this machine, and refused to every other client |
 | `command.options` | `source`, `taskId?`, `url?` | current saved choices for guided commands: memory, schedule, ledger, team, site, server, turn, finding, or recording; or `command`, the slash commands the chat's CLI lists as its own; labels and scope, never credentials |
 | `command.preview` | `name`, `values?` | reads the targets and effects of a supported action before it runs; returns `valid` and the full preview text without performing the action |
 | `schedule.preview` | `when` | validates a schedule and returns its next run and the daemon’s local time zone, without creating it |

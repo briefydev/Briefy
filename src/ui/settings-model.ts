@@ -29,7 +29,7 @@ export type WheelSet = { readonly wheelRows?: number; readonly wheelBoost?: bool
 export type SettingsInput = {
   readonly view: SettingsView | null;
   readonly theme: Theme;
-  readonly ui: Pick<Ui, 'marks' | 'profile' | 'shadow' | 'motion' | 'details' | 'mouse' | 'wheelRows' | 'wheelBoost'>;
+  readonly ui: Pick<Ui, 'marks' | 'profile' | 'shadow' | 'motion' | 'details' | 'mouse' | 'wheelRows' | 'wheelBoost'> & Partial<Pick<Ui, 'settings'>>;
   /** Why motion is held off whatever this window's switch says — `BRIEFY_MOTION=off`, a screen reader — or ''. */
   readonly still?: string;
   readonly fronts: FrontListResult | null;
@@ -56,7 +56,7 @@ type Named = {
    *  default where the row has one — `Default: on · applies to the next task`, as the coding CLIs' `Manual (default)`. */
   readonly applies?: string | ((s: SettingsInput) => string);
   /** What `?` adds to the help and the value: the edge a row does not say in its three lines. */
-  readonly details?: string;
+  readonly details?: string | ((s: SettingsInput) => string);
   /** Whether the row is on screen: a row that can do nothing in the setup in force is not (Codex hides what does not
    *  apply; the Codex weekly rows with the shared sign-in). Absent is always. */
   readonly shows?: (s: SettingsInput) => boolean;
@@ -73,6 +73,9 @@ export type ChoiceRow = Named & {
   readonly choose: (word: string, s: SettingsInput) => readonly Command[];
   /** The second line under the list: what the word in force means. */
   readonly means: (word: string, s: SettingsInput) => string;
+  /** Whether the row sets this project's own value: once changed it does for as long as the dialog is open, though the
+   *  project then keeps none. */
+  readonly here?: (s: SettingsInput) => boolean;
   /** ↵ where it means more than "the next one": the dial's `switch full-auto on`, when the daemon offers it. */
   readonly enter?: (s: SettingsInput) => { readonly verb: string; readonly commands: readonly Command[] } | null;
   /** Briefy's own choice where you made none (2026-12-12, the owner: "extremely vague"): the help line says it, and a

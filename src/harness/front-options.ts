@@ -20,7 +20,7 @@ import type { Elsewhere } from './repo-rows.js';
 import type { FleetStatus } from './limits.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { ChatTurn } from './chat-browse-owner.js';
-import type { ChatChoice } from './choices.js'; import type { MoveOpen } from '../workers/sandbox-move.js';
+import type { ChatChoice } from './choices.js'; import type { MoveOpen, Mover } from '../workers/sandbox-move.js';
 
 /** A folder's growth into a repo, as the front waits on it (`boot.ts grow`): the one in flight, and the folder read again —
  *  joining the one in flight, where there is one. */
@@ -46,7 +46,8 @@ export type FrontOptions = {
   /** What a command of anybody's but the person's here says to a task or a goal goes through (`memory/work-origin.ts`). */
   readonly heard?: Heard;
   /** On a turn of the person's own, how the work this command files says so. */
-  readonly asPerson?: AsPerson;
+  readonly asPerson?: AsPerson; /** Whether the command is the user's own, from their own terminal (`front-doors.ts`); absent is no. */ readonly setHere?: boolean;
+  /** Each repository's part of a move: this chat's is added. */ readonly movers?: Set<Mover>;
   /** The pooled continuation for a chat browser or phone goal, when workers are available. */
   readonly chatDrive?: ((turn: ChatTurn) => NonNullable<ToolContext['drive']>) | undefined;
   /** Prefix segments in their fixed order: profile, rules, project card (§3.2). */

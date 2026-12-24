@@ -35,15 +35,19 @@ const chat = (o: { readonly on?: OpenedOn; readonly takes?: (mode: string, asked
   };
   const provider = twoSeats({ open, mode: () => 'auto', turn: () => turn }, o.on ?? { resume: null });
   provider.saved?.named((id, _totals, of) => { rows.push(row(id, of)); });
+  /** The turn's stream on what it `sat` as, to its end: the notes it was given. */
+  const read = async (sat: object, signal?: AbortSignal): Promise<readonly string[]> => {
+    const notes: string[] = [];
+    for await (const e of provider.stream({ messages: [], tools: [], ...sat } as unknown as ChatRequest, signal)) if (e.type === 'unmodeled') notes.push(e.text);
+    return notes;
+  };
   /** One turn: `mine`, a line of the person's own. The notes it was given. */
   const line = async (whose: 'mine' | 'theirs', then: () => void = () => undefined): Promise<readonly string[]> => {
     turn = `t${String(n += 1)}`;
     during = then;
-    const sat = await provider.sits?.({ mine: whose === 'mine' }, new AbortController().signal), notes: string[] = [];
-    for await (const e of provider.stream({ messages: [], tools: [], ...sat } as unknown as ChatRequest)) if (e.type === 'unmodeled') notes.push(e.text);
-    return notes;
+    return read(await provider.sits?.({ mine: whose === 'mine' }, new AbortController().signal) ?? {});
   };
-  return { provider, line, opened, closed, ran, steered, modes, rows };
+  return { provider, line, read, opened, closed, ran, steered, modes, rows };
 };
 
 describe('the chat’s two sessions', () => {
@@ -70,6 +74,34 @@ describe('the chat’s two sessions', () => {
     c.provider.expects?.();
     await c.line('mine');
     expect([c.opened.map((s) => s.launch), c.ran]).toEqual([['sandbox', 'yours'], ['yours']]);
+  });
+
+  it('closes the person’s own session where it is unseated, leaves the other, and opens it again on what it saved', async () => {
+    const c = chat();
+    await c.line('mine');
+    await c.provider.unseats?.();
+    expect([c.closed, c.provider.seat?.()]).toEqual([['yours'], 'sandbox']);
+    await c.line('theirs');
+    await c.line('mine');
+    expect([c.ran, c.opened.map((s) => [s.launch, s.on.resume])]).toEqual([['yours', 'sandbox', 'yours'], [['sandbox', null], ['yours', null], ['yours', 'yours-2']]]);
+  });
+
+  it('opens the person’s session no second time for a turn stopped as it was unseated, before it streamed', async () => {
+    const c = chat(), stop = new AbortController(), sat = await c.provider.sits?.({ mine: true }, stop.signal);
+    stop.abort('set to the sandbox');
+    await c.provider.unseats?.();
+    await c.read(sat ?? {}, stop.signal);
+    expect([c.opened.map((s) => s.launch), c.closed, c.ran.includes('yours')]).toEqual([['sandbox', 'yours'], ['yours'], false]);
+  });
+
+  it('opens no second one either where it was unseated as it found its conversation gone, until the next line', async () => {
+    const c = chat({ on: { resume: null, yours: { resume: 'lost' } }, kept: () => 'gone' });
+    c.provider.expects?.();
+    await c.provider.unseats?.();
+    await new Promise((settled) => { setImmediate(settled); });
+    expect(c.opened.map((s) => s.on.resume)).toEqual([null, 'lost']);
+    await c.line('mine');
+    expect([c.opened.map((s) => s.on.resume), c.ran]).toEqual([[null, 'lost', 'lost', null], ['yours']]);
   });
 
   it('runs in the sandbox with one note, in the CLI’s own words, where it does not take auto mode, until it does again', async () => {

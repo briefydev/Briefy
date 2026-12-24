@@ -1,6 +1,6 @@
 // Whether a worker starts open, with no sandbox: decided here alone, at each start (`pool.ts spawn`).
 import type { Mode } from '../core/intent.js';
-import { settingIn } from '../core/setting.js';
+import { ownWorkOpens } from '../core/setting.js';
 import type { WorkerAdapter } from './adapter.js';
 import type { JailBackend } from './jail.js';
 
@@ -14,4 +14,4 @@ type Start = Asked & { readonly adapter: Pick<WorkerAdapter, 'capability'>; /** 
  *  machine (`memory/work-origin.ts`). */
 export const opensOn = (pool: { readonly jail: JailBackend; readonly repo: string; readonly traced?: (taskId: string) => boolean }) => (s: Start): boolean =>
   pool.jail !== 'off' && s.adapter.capability.mayOpen === true && s.room === undefined && !readsOnly(s)
-  && settingIn('ownWork', pool.repo)?.value === 'open' && s.taskId !== null && pool.traced?.(s.taskId) === true;
+  && ownWorkOpens('worker', pool.repo) && s.taskId !== null && pool.traced?.(s.taskId) === true;

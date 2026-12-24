@@ -17,6 +17,7 @@ import { createBus, type Stamped } from '../core/events.js';
 import { everyLook } from './looks.js';
 import { refusal } from '../core/git-fixture.js';
 import { repoKey } from '../core/same-path.js';
+import { holdSettings } from '../core/setting.js';
 import { standUp } from '../evals/daemon-fixture.js';
 import { AT_WINDOW, births } from './fixture.js';
 import { SAMPLE_MS } from '../core/drift.js';
@@ -389,6 +390,18 @@ describe('a bare attachment re-reads its folder around every call', () => {
       await stood.close();
     }
   });
+});
+
+it('says where the user’s own work runs as it holds it, of a project that is not attached too', async () => {
+  const stood = await standUp(repoKey(mkdtempSync(join(tmpdir(), 'briefy-serve-'))));
+  try {
+    holdSettings({ '': { ownWork: 'sandbox' }, '/work/app': { ownWork: 'open' } });
+    const { route } = router(stood.repos), held = (repo: string): unknown => route('ownwork.get', { repo })?.({ repo });
+    expect([await held('/work/app'), await held('/work/site')]).toEqual([ok({ value: 'open', here: true }), ok({ value: 'sandbox', here: false })]);
+  } finally {
+    holdSettings({});
+    await stood.close();
+  }
 });
 
 describe('who is on a connection', () => {

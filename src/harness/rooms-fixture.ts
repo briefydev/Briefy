@@ -33,7 +33,7 @@ const POOL: Omit<PoolOptions, 'repo' | 'adapters' | 'bus' | 'warmth'> = {
   browsers: createBrowsers({ taskOf: () => null, shotsFor: () => '', installed: () => Promise.resolve(false) }), rules: () => NO_RULES, profile: () => 'auto-edits', size: () => 0, fanOut: () => KILL.fanOut, onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve(''), forbid: () => null, ephemeral: true, jail: 'off', spareModel: () => null, weigh: { afterMs: WORKER.weighAfterMs, into: () => undefined }, fleet: createSemaphore({ all: () => KILL.wipLimit, here: () => KILL.wipLimit }), parkAfterMs: WORKER.parkAfterMs, named: () => [],
 };
 
-type OpenPool = { readonly pool: ReturnType<typeof createPool>; readonly start: (taskId: string) => Promise<Leased>; readonly own: Set<string>; readonly spawned: readonly SpawnOptions[]; readonly closed: readonly string[]; readonly move: () => readonly string[] };
+type OpenPool = { readonly repo: string; readonly pool: ReturnType<typeof createPool>; readonly start: (taskId: string) => Promise<Leased>; readonly own: Set<string>; readonly spawned: readonly SpawnOptions[]; readonly closed: readonly string[]; readonly move: () => readonly string[] };
 /** A pool over a repo whose user opens their own work, on an adapter that may open: the options each worker was spawned
  *  with, each one closed, and the tasks that are the user's own, which `start` adds to. */
 export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> => {
@@ -49,12 +49,12 @@ export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> 
   const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter], bus: createBus(), jail: 'seatbelt', traced: (id) => own.has(id), restsOn: () => true, movers, ...o });
   const start = async (taskId: string): Promise<Leased> => {
     own.add(taskId);
-    holdSettings({ [repo]: { ownWork: 'open' } });
+    holdSettings({ '': { ownWork: 'open' } });
     const got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', branch: `feat/own-${taskId}` });
     if (!got.ok) throw new Error(got.error);
     return got.value;
   };
-  return { pool, start, own, spawned, closed, move: () => moveAll(movers)('1', (id) => `#${id} moved`) };
+  return { repo, pool, start, own, spawned, closed, move: () => moveAll(movers)('1', (id) => `#${id} moved`) };
 };
 
 /** A repo whose checks say `hello.txt` must be there, and the rooms of it; every card answered `answer`. */

@@ -3,14 +3,14 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, prCheck, repositoryChecks, storeCheck, worktreesCheck } from './doctor.js';
+import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, ownWorkCheck, prCheck, repositoryChecks, storeCheck, worktreesCheck } from './doctor.js';
 import { variablesCheck } from '../workers/variables-check.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
 import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT } from '../providers/logins.js';
 import { homedir } from 'node:os';
-import { err, ok } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
 import * as config from '../core/config.js';
 import * as auth from '../providers/auth.js';
@@ -398,4 +398,16 @@ it('names under the settings row each folder you named that stays closed', async
     saved.mockResolvedValue(DEFAULT_CONFIG);
     expect(await configCheck()).toMatchObject({ ok: true });
   } finally { vi.restoreAllMocks(); }
+});
+
+it('says where the user’s own work runs as the running daemon holds it, else as the settings file has it, and which it read', async () => {
+  const cwd = await tempDir(), said = async (answer: Result<unknown, string>): Promise<string> => (await ownWorkCheck(cwd, () => Promise.resolve(answer))).detail, none = err('no daemon');
+  expect(await said(none)).toMatch(/^the default: chat lines you type at this machine run as you.* · read from .*no running Briefy answered$/u);
+  await config.writeConfig(paths.config, { prefer: { '': { ownWork: 'open' } } });
+  expect(await said(none)).toMatch(/^your chat lines and tasks run as you, with no sandbox/u);
+  expect(await said(ok({ value: 'sandbox', here: false }))).toMatch(/^your chat lines and tasks run in the sandbox, for every project.* · as the running Briefy holds it$/u);
+  expect(await said(ok(null))).toMatch(/^the default: .* · as the running Briefy holds it$/u);
+  // An answer it cannot read is none.
+  expect(await said(ok('unknown'))).toContain('· read from ');
+  await config.writeConfig(paths.config, { prefer: {} });
 });

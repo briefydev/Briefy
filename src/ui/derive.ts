@@ -419,9 +419,9 @@ const SETTINGS_LINE = /^\/settings(?:\s+(?!\s)(.+))?$/u;
 const settingsOpened = (text: string): Partial<Ui> | null => {
   const word = SETTINGS_LINE.exec(text.trim())?.[1]?.trim();
   if (word === undefined) return SETTINGS_LINE.test(text.trim()) ? { settings: SETTINGS_OPEN } : null;
-  // The daemon's own words, said and never searched for: the plan-chat switch, the keep-or-move answer and a feature
+  // The daemon's own words, said and never searched for: the plan-chat switch, the user's own work's, the keep-or-move answer and a feature
   // turned on or off (`harness/settings-said.ts`, `core/features.ts`). A bare `chat` or `phone` is still a search.
-  if (word.startsWith('plan-chat ') || /^chat\s+(?:keep|move)$/u.test(word) || featureWord(word)) return null;
+  if (word.startsWith('plan-chat ') || word.startsWith('own-work ') || /^chat\s+(?:keep|move)$/u.test(word) || featureWord(word)) return null;
   const tab = tabNamed(word);
   return { settings: tab < 0 ? { ...SETTINGS_OPEN, search: word } : { ...SETTINGS_OPEN, tab } };
 };

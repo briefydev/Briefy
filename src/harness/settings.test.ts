@@ -8,6 +8,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tempDir, tempRepo } from '../workers/fixture.js';
 import { bootScripted, quietWorker } from '../evals/kit.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
+import { ownWorkSaid } from '../core/own-work.js';
 import { readConfig, writeConfig } from '../core/config.js';
 import { repoKey } from '../core/same-path.js';
 import type { Stamped } from '../core/events.js';
@@ -31,7 +32,7 @@ const viewOn = async (fields: Record<string, unknown>, doors: readonly string[] 
   const dir = await tempDir();
   const config = join(dir, 'config.json');
   await writeFile(config, JSON.stringify(fields));
-  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'] }, tasks: { effort: () => 'low', reviewMode: () => 'off', suggestMode: () => 'on' }, fleet: () => FLEET };
+  return { cwd: dir, config, chat: '', store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'] }, tasks: { effort: () => 'low', reviewMode: () => 'off', suggestMode: () => 'on' }, fleet: () => FLEET };
 };
 
 describe('settings.get — every setting the client does not hold, for its folder', () => {
@@ -108,14 +109,16 @@ describe('/settings as text, for a client with no dialogs', () => {
     const lines = said.split('\n');
     expect(lines[0]).toBe('settings for shop');
     expect(lines[1]).toBe('work · mode auto-edits · effort low · review finished work off · next-line guess on · review PRs here off · fast mode ask');
+    // A row of the Work tab, so it stands with work; it names what it does not cover, which takes a line of its own.
+    expect(lines[2]).toBe(`your own work · ${ownWorkSaid(null)}`);
     // Your rules that set how Briefy works (task row 93), with none of them kept: what each is by default.
-    expect(lines[2]).toBe('rules · new memory stays in its project · co-author line off · merge into your checkout’s branch · work lands squashed, planned work by merge commit');
-    expect(lines[3]).toBe(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);
-    expect(lines[4]).toBe(`limits · $${String(DEFAULT_LIMITS.goalUsd)} per planned work · $${String(DEFAULT_LIMITS.dayUsd)} a day · ${String(DEFAULT_LIMITS.workers)} tasks at once`);
+    expect(lines[3]).toBe('rules · new memory stays in its project · co-author line off · merge into your checkout’s branch · work lands squashed, planned work by merge commit');
+    expect(lines[4]).toBe(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);
+    expect(lines[5]).toBe(`limits · $${String(DEFAULT_LIMITS.goalUsd)} per planned work · $${String(DEFAULT_LIMITS.dayUsd)} a day · ${String(DEFAULT_LIMITS.workers)} tasks at once`);
     // A folder git has never seen has no project to keep a rule in (task row 97): it says where they really go.
     const bare = await readSettings({ ...(await viewOn({})), repo: '' });
     expect(bare.rules).toEqual({ fresh: 'here', held: [], here: false });
-    expect(settingsText(bare, { folder: '/work/notes', mode: 'auto-edits', theme: 'clay' }).split('\n')[2]).toMatch(/^rules · new memory holds everywhere · /u);
+    expect(settingsText(bare, { folder: '/work/notes', mode: 'auto-edits', theme: 'clay' }).split('\n')[3]).toMatch(/^rules · new memory holds everywhere · /u);
     expect(said).toContain('look · theme clay · marks dots');
     expect(said).toContain('site logins: https://shop.example · ChatGPT plan: not connected · API keys: none · agent keys in use: 0');
     expect(lines.at(-1)).toContain('^A s');

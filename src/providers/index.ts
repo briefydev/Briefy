@@ -106,6 +106,12 @@ export type CliFace = { readonly name: string; readonly mark: string; readonly w
 const NAMED: Readonly<Record<string, string>> = { gemini: 'Gemini', copilot: 'Copilot', cursor: 'Cursor', opencode: 'OpenCode', amp: 'Amp', aider: 'Aider', kilo: 'Kilo Code', pi: 'Pi', droid: 'Droid', qwen: 'Qwen Code', kimi: 'Kimi', grok: 'Grok', crush: 'Crush', goose: 'Goose' };
 const FACES: Readonly<Record<string, CliFace>> = { 'claude-code': { name: 'Claude Code', mark: CLAUDE_MARK, warm: true }, 'claude-code-key': { name: 'Claude Code', mark: CLAUDE_MARK, warm: true }, codex: { name: 'Codex', mark: OPENAI_MARK }, ...Object.fromEntries(Object.entries(NAMED).map(([id, name]) => [id, { name, mark: OTHER_MARK }])) };
 export const cliFace = (id: string): CliFace => FACES[id === 'codex-native' ? 'codex' : id] ?? { name: id, mark: OTHER_MARK };
+/** The CLI a chat runs its commands in as the user whatever the switch for their own work says, by its name, or '' where that covers it. */
+export const asYouIn = (candidate: string): string => {
+  if (candidate === OWN_CLI_CHAT) return `the installed ${cliFace('codex').name} CLI`;
+  const [family, cli = ''] = candidate.split(':');
+  return family === 'acp' ? cliFace(cli).name : '';
+};
 
 /** **Who runs, and on what** (task row 125): each agent as the sidebar names it — its name, its mark, and what pays for its
  *  work — said as data, since the screen may not spell a vendor (R18). Briefy's own workers are named Briefy, wearing the

@@ -855,6 +855,36 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 In Settings, changes save as you make them. Under the list, each choice says what it does and its default. A value you
 changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 
+### Your own work and the sandbox
+
+Lines you type to the chat in a terminal on this machine, where the chat is on your plan's own CLI (not the Codex
+chat), run as you: its commands run with your logins and no sandbox. Tasks run in the sandbox. One switch keeps your own lines in the
+sandbox too:
+
+| Type | What it does |
+|---|---|
+| `/settings own-work` | says how it stands, as `briefy doctor` does |
+| `/settings own-work sandbox` | your chat lines and your tasks run in the sandbox, in every project |
+| `/settings own-work no-sandbox` | both run as you, with no sandbox, on the agents that can |
+| `/settings own-work default` | back to where it starts: chat lines run as you where the chat is on your plan's own CLI, tasks in the sandbox |
+| `here` after any of them | sets it for this project alone; `default here` drops the project's own, so it follows every project |
+
+- It is also **Your own work** in Settings → Work. It is set only in Briefy's own terminal on this machine: a phone, a
+  script, another program and the chat itself are refused.
+- A project's own setting wins over the one for every project. Setting it for every project names the projects that keep
+  their own.
+- What puts work in the sandbox applies at once, and stays in force until Briefy restarts even where it could not be
+  saved: the chat's answer to your own line stops, its session outside the sandbox closes with the commands it runs, and
+  your next line runs in the sandbox. What takes the sandbox off applies from your next line, once it is saved. A task
+  you file while the switch is at `sandbox` stays in the sandbox after you change it.
+- A folder Briefy sees for the first time, or whose Git settings it cannot read or write, has no `no-sandbox` of its
+  own; where you set one there, the answer says that it lasts only until the folder is next opened after a restart. A
+  project Briefy makes for one of your lines takes a `sandbox` from the folder you typed it in, never a `no-sandbox`.
+- Where the settings file exists and cannot be read, your own work runs in the sandbox, and Briefy says so.
+- `briefy doctor` says what the running Briefy holds, or what the settings file has where none runs, and which it read.
+- It does not change a chat on the installed Codex CLI, Cursor or Copilot, whose CLI runs its commands as you
+  ([Safety](#safety)), nor a line you run yourself with `!`. The switch says so where you read or set it.
+
 ## Safety
 
 - **The sandbox.** Every command a task's worker or an agent in a tab runs is in the OS's own sandbox: seatbelt on macOS, bubblewrap on

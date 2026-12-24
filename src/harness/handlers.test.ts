@@ -15,7 +15,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import type { Stamped } from '../core/events.js';
 import { boardPage, boardResult, frontListResult, frontToolsResult, previewResult, statusResult, STOP_NAMES_TURN, TASK_EVENT_LIMIT } from '../core/rpc.js';
+import type { Who } from '../core/hello.js';
+import { OWN_WORK_HERE } from '../core/own-work.js';
 import { err, ok, type Result } from '../core/result.js';
+import { holdSettings, settingIn } from '../core/setting.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { adapterOf, bootScripted, capabilityNamed, mustBoot, quietWorker, reportWith, type WorkerEvent } from '../evals/kit.js';
 import { ADAPTER_IDS, identityOf } from '../workers/adapter.js';
@@ -28,6 +31,7 @@ import { z } from 'zod';
 import { attachRepo, bootFront, bootShared } from './boot.js';
 import { NOT_A_REPO, type Booted } from './booted.js';
 import { handlersFor } from './handlers.js';
+import type { Asked } from './taking.js';
 import { frontToolsHandler } from './front-tools.js';
 import { createFrontTools, createToolBridge } from '../providers/mcp-rpc.js';
 import { repoState } from './repo-state.js';
@@ -49,7 +53,7 @@ const [ONE = 'codex'] = ADAPTER_IDS;
 // Deck coverage moves to deck.test.ts's existing "reaches commands, tasks and files from one query",
 // with the same empty rows/files and limit 100. tour-routes.test.ts checks the real tour table.
 // Only the duplicate standalone run/set/registrations retire; E82 still drives commands.
-const DAEMON_METHODS = ['repo.attach', 'repos.list', 'daemon.held', 'daemon.stop', 'folders.list', 'project.roots', 'project.create', 'browser.pair', 'browser.key', 'daemon.update', 'client.frame', 'hello', ...TOUR_METHODS];
+const DAEMON_METHODS = ['repo.attach', 'repos.list', 'daemon.held', 'daemon.stop', 'folders.list', 'project.roots', 'project.create', 'browser.pair', 'browser.key', 'daemon.update', 'ownwork.get', 'client.frame', 'hello', ...TOUR_METHODS];
 const PATHS: Readonly<Record<string, string>> = {
   'client.frame': 'on connect the live client keeps its last drawn picture; briefy paints it before attaching (task row 128)',
   status: 'the banner and hint bar, drawn from status on connect',
@@ -115,6 +119,8 @@ const PATHS: Readonly<Record<string, string>> = {
   // Settings dialog, 2026-10-01: connect/change reads and choices use the same surface.
   'settings.get': '/settings · ^A s · ≡ settings at the foot of the sidebar — read on connect and again on every change',
   'settings.set': '/settings · ^A s · ≡ settings at the foot of the sidebar, then ←→ or a click on a choice',
+  'ownwork.set': '/settings own-work sandbox|no-sandbox|default · Your own work on the Work tab of the settings',
+  'ownwork.get': 'never a developer action: `briefy doctor` asks it, to say where your own work runs as the running daemon holds it; in the room `/settings own-work` says it',
   'command.options': '/forget · /every · /replay — actual saved choices for guided commands',
   'command.preview': '/publish · /export · /drop — read action targets and effects before continuing',
   'schedule.preview': '/every — next run and time zone before adding a schedule',
@@ -333,6 +339,26 @@ describe('the person’s own terminal, connected', () => {
     }
     expect(opened).toEqual([0, 0, 0, 1]);
     await b.stop();
+  });
+
+  it('is the one that sets where the user’s own work runs, and is told so by what the settings read', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), own = (who?: Who): Asked | undefined => (who === undefined ? undefined : () => Promise.resolve(who));
+    const set = (who?: Who, to: 'sandbox' | null = 'sandbox'): unknown => handlers.get('ownwork.set')?.({ own: to }, undefined, own(who));
+    for (const who of ['window', 'child', 'program', undefined] as const) {
+      for (const to of ['sandbox', null] as const) expect(await set(who, to), String(who)).toEqual(err(OWN_WORK_HERE));
+      expect(await handlers.get('settings.get')?.({}, undefined, own(who)), String(who)).toMatchObject({ value: { ownWork: { held: null, sets: false } } });
+    }
+    // A settings line is nobody's own, and a change to the settings carries no such key.
+    expect(await handlers.get('settings.set')?.({ line: '/settings own-work sandbox' }, undefined, own('here'))).toEqual(err(OWN_WORK_HERE));
+    await handlers.get('settings.set')?.({ setting: { ownWork: 'sandbox' } }, undefined, own('here'));
+    expect(settingIn('ownWork', '')).toBeNull();
+    expect(await set('here')).toMatchObject({ ok: true });
+    expect(await handlers.get('settings.get')?.({}, undefined, own('here'))).toMatchObject({ value: { ownWork: { held: { value: 'sandbox', here: false }, sets: true } } });
+    expect(await set('here', null)).toMatchObject({ ok: true });
+    expect(settingIn('ownWork', '')).toBeNull();
+    await b.stop();
+    await config.writeConfig(paths.config, { prefer: {} });
+    holdSettings({});
   });
 
   it('is the one place an answer is told to have been given at, and one from another window or program is taken too', async () => {

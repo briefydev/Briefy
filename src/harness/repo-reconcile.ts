@@ -1,15 +1,9 @@
-// One spelling per repo in the store and the config, settled at boot.
+// One spelling per repo in the store and the config, settled at boot, since a rename on disk (`F_0` to `f_0`) leaves two and
+// SQL cannot call `realpath`. It runs before any attachment exists, so no live reader is re-keyed underneath.
 //
-// A rename on disk is a runtime event, and SQL cannot call `realpath`, so no schema step can do this once: the
-// owner's `~/Desktop/F_0` became `~/Desktop/f_0` between two days of use, and until the daemon spelled the two
-// alike the store held two repos, the config two role tables and the sidebar two rows (2026-09-15). This runs
-// before any attachment exists, so no live reader is re-keyed underneath; a rename while the daemon runs makes
-// twins until the next boot, and that is the smaller risk.
-//
-// A spelling moves onto the one the disk holds — unless the two carry different marks, in which case they were
-// two repos (`rm -rf F_0; mkdir f_0; git init`) and the stale one is set aside under `previousKey` like any
-// other repo that turned out not to be the one at its path (renew.ts owns that rule for the attach; this is the
-// same rule for a rename).
+// A spelling moves onto the one the disk holds, unless the two carry different marks: they were two repos then, and the
+// stale one is set aside under `previousKey`, as `renew.ts` does at an attach.
+import { carryOwnWork } from '../core/own-work.js';
 import type { Config } from '../core/config.js';
 import { previousKey } from '../core/repo.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -43,7 +37,7 @@ const rekeyed = <T>(record: Readonly<Record<string, T>>, join: (held: T | undefi
 };
 
 /** The rows of one stale spelling: onto the disk's spelling, or aside when the two were different repos. */
-const moveRows = (d: ReconcileDeps, m: Move): Result<void, string> => {
+const moveRows = async (d: ReconcileDeps, m: Move): Promise<Result<void, string>> => {
   const stale = d.store.markOf(m.from);
   const live = d.store.markOf(m.to);
   if (!stale.ok) return err(stale.error.message);
@@ -55,6 +49,7 @@ const moveRows = (d: ReconcileDeps, m: Move): Result<void, string> => {
   if (!moved.ok) return err(moved.error.message);
   const rows = plural(moved.value.tasks + moved.value.facts, 'record');
   d.log(twoRepos ? `${m.from} held a different repo than ${m.to} does now — its ${rows} are set aside, /repo lists them` : `${m.from} is spelled ${m.to} on disk — ${rows} moved to that spelling`);
+  if (!twoRepos) await carryOwnWork(m.from, m.to);
   return ok(undefined);
 };
 
@@ -75,7 +70,7 @@ export const reconcileRepoKeys = async (d: ReconcileDeps): Promise<Result<readon
   if (!spellings.ok) return spellings;
   const moves = spellings.value.map((from) => ({ from, to: repoKey(from) })).filter((m) => m.from !== m.to);
   for (const m of moves) {
-    const moved = moveRows(d, m);
+    const moved = await moveRows(d, m);
     if (!moved.ok) return moved;
   }
   const c = d.config();

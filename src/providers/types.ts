@@ -291,6 +291,8 @@ export type Provider = {
   readonly seat?: () => Launch;
   /** …opened ahead of the first line: the person's own terminal is here. */
   readonly expects?: () => void;
+  /** …and the person's own closed, with what it runs: their work goes on in the sandbox. */
+  readonly unseats?: () => Promise<void>;
   /** …and each one's conversation, as a key: what one was told of the news, the other was not. */
   readonly threadOf?: (launch: Launch | undefined) => object;
   /** Start what the first turn would wait on (task row 81): a path on a warm process boots it while nobody waits. */

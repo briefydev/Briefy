@@ -8,7 +8,11 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tempDir, tempRepo, until } from '../workers/fixture.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
+import { writeConfig } from '../core/config.js';
+import { OWN_WORK_HERE, SET_TO_SANDBOX } from '../core/own-work.js';
+import { paths } from '../core/paths.js';
 import { err, ok } from '../core/result.js';
+import { holdSettings } from '../core/setting.js';
 import type { Launch, Provider, StreamEvent } from '../providers/types.js';
 import { twoSeats } from '../providers/two-sessions.js';
 import { PHONE_FROM } from '../core/relay.js';
@@ -362,6 +366,9 @@ describe('the front on a model, woken by news', () => {
   });
 });
 
+/** The user's setting for their own work, taken back. */
+const unset = async (): Promise<void> => { await writeConfig(paths.config, { prefer: {} }); holdSettings({}); };
+
 describe('a turn the chat takes by itself, where the person’s own lines have a session of their own', () => {
   /** A chat on full-auto that was given `lines`, each the person's own or not, and the task each one filed. */
   const given = async (lines: readonly (readonly [line: string, here: boolean])[]) => {
@@ -433,6 +440,48 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     takes = () => true;
     expect(await over(id)).toEqual(['yours', 'sandbox', 'sandbox']);
     await stop();
+  });
+
+  it('runs in the sandbox, with the person’s lines, once they set it from their own terminal, and as them again once they set it back', async () => {
+    const { b, turns, typed, over, stop } = await given([['hello', true]]), set = (line: string, here = true) => b.front.run(line, here ? { here } : { from: 'a program' });
+    const { id: before } = await typed('add split');
+    const refused = await set('/settings own-work sandbox', false);
+    expect([refused.ok ? refused.value.text : refused.error, (await set('/settings own-work', false)).ok]).toEqual([OWN_WORK_HERE, true]);
+    expect((await set('/settings own-work sandbox')).ok).toBe(true);
+    const { id: meanwhile } = await typed('add join');
+    expect(turns.map((t) => t.launch)).toEqual(['yours', 'yours', 'sandbox']);
+    expect((await over(before, meanwhile)).at(-1)).toBe('sandbox');
+    expect((await set('/settings own-work no-sandbox')).ok).toBe(true);
+    await typed('hello again');
+    expect(turns.at(-1)?.launch).toBe('yours');
+    // What was filed meanwhile stays the sandbox's.
+    expect(b.front.traced(meanwhile)).toBe(false);
+    await stop();
+    await unset();
+  });
+
+  it('says that the setting keeps a turn on the person’s own work in the sandbox', async () => {
+    const { b, ids: [id = ''], over, stop } = await given([['add split', true]]), notes: string[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'turn.unmodeled') notes.push(JSON.stringify(e)); });
+    await b.front.settings.ownWork({ own: 'sandbox', here: false });
+    expect(await over(id)).toEqual(['yours', 'sandbox']);
+    expect(notes.filter((note) => note.includes(SET_TO_SANDBOX))).toHaveLength(1);
+    await stop();
+    await unset();
+  });
+
+  it('finishes an answer that runs in the sandbox where other work is moved while it does', async () => {
+    const { b, turns, typed, stop } = await given([]), errors: string[] = [], moves: Promise<unknown>[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'turn.error') errors.push(e.message); });
+    const boxed = { own: 'sandbox', here: false } as const;
+    await b.front.settings.ownWork(boxed);
+    // Set again as it answers, which moves all work that runs, as any other sender's line to a task does.
+    calls = () => { moves.push(b.front.settings.ownWork(boxed)); return null; };
+    await typed('what landed?');
+    await Promise.all(moves);
+    expect([moves.length, turns.map((t) => t.launch), errors]).toEqual([1, ['sandbox'], []]);
+    await stop();
+    await unset();
   });
 
   it('puts a worker’s question to the session whose line filed its task', async () => {

@@ -4,7 +4,9 @@
 // sentences.
 import { z } from 'zod';
 import { MERGE_WAYS } from './prefer.js';
+import { eachOf, exactEnum, wireEnum } from './schema.js';
 
+const OWN_WORK = ['sandbox', 'open'] as const;
 const fields = {
   coauthor: z.enum(['on', 'off']),
   way: z.enum(MERGE_WAYS),
@@ -14,8 +16,9 @@ const fields = {
   here: z.number().int().min(1),
   goalUsd: z.number().positive(),
   dayUsd: z.number().positive(),
-  /** Whether the user's own work runs in the sandbox, as all other work does. Not in the patch below: no client sets it. */
-  ownWork: z.enum(['sandbox', 'open']),
+  /** Whether the user's own work runs in the sandbox, as all other work does. Not in the patch below: only the user's own
+   *  terminal at this machine sets it (`own-work.ts`). */
+  ownWork: z.enum(OWN_WORK),
 };
 const settingSchema = z.object(fields).partial();
 export const settingsSchema = z.record(z.string(), settingSchema);
@@ -29,6 +32,30 @@ export const settingPatchSchema = z.object({
   workers: fields.workers.nullable(), here: fields.here.nullable(), goalUsd: fields.goalUsd.nullable(), dayUsd: fields.dayUsd.nullable(),
 }).partial();
 export type SettingPatch = z.infer<typeof settingPatchSchema>;
+/** What the daemon itself may keep: the patch a client sends, and the setting no client's patch carries. */
+export type SettingChange = SettingPatch & { readonly ownWork?: Setting['ownWork'] | null };
+
+/** `ownwork.set`: where the user's own work runs, in this project or in every one; null takes it back to the default. No
+ *  client's patch carries it. */
+export const ownWorkParams = z.object({ own: fields.ownWork.nullable(), here: z.boolean().default(false) });
+export type OwnWorkSet = Readonly<z.infer<typeof ownWorkParams>>;
+
+/** What `ownwork.get` answers: the setting as the daemon holds it for `repo`, null where none is set. */
+export const ownWorkHeld = z.object({ value: wireEnum(OWN_WORK), here: z.boolean() }).nullable();
+export type OwnWorkHeld = z.output<typeof ownWorkHeld>;
+
+/** The settings reply's part for the rules: where a new rule holds, each setting in force with where it holds, and whether
+ *  this folder can keep a rule for itself (a folder git has never seen keeps every rule everywhere). */
+export const rulesView = z
+  .object({
+    fresh: exactEnum(['here', 'everywhere']).catch('everywhere'),
+    held: eachOf(z.object({ kind: exactEnum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), where: exactEnum(['here', 'everywhere']) })),
+    here: z.boolean().default(true),
+  })
+  .default({ fresh: 'everywhere', held: [], here: true });
+/** Its part for the user's own work (`own-work.ts`): as `held`, whether this client `sets` it, and the CLI this `chat` runs its
+ *  commands in as the user whatever is set, or ''. */
+export const ownWorkView = z.object({ held: ownWorkHeld, sets: z.boolean(), chat: z.string().default('') }).default({ held: null, sets: false, chat: '' });
 
 /** The scope that holds for every project. */
 export const EVERY = '';
@@ -42,11 +69,39 @@ export const holdSettings = (settings: Settings): void => {
 
 /** A setting in force for `repo`, and whether it is that repo's own; null where none is kept. */
 export type HeldSetting<K extends SettingName> = { readonly value: NonNullable<Setting[K]>; readonly here: boolean };
-export const settingIn = <K extends SettingName>(name: K, repo: string): HeldSetting<K> | null => {
-  const own = repo === EVERY ? undefined : book[repo]?.[name];
+export const settingIn = <K extends SettingName>(name: K, repo: string, settings: Settings = book): HeldSetting<K> | null => {
+  const own = repo === EVERY ? undefined : settings[repo]?.[name];
   if (own !== undefined) return { value: own, here: true };
-  const every = book[EVERY]?.[name];
+  const every = settings[EVERY]?.[name];
   return every === undefined ? null : { value: every, here: false };
+};
+
+type OwnWork = NonNullable<Setting['ownWork']> | 'default';
+/** What runs with no sandbox at each value, and where none is set: the chat's own session, and a worker. */
+const OPENS: Readonly<Record<OwnWork, readonly ('chat' | 'worker')[]>> = { sandbox: [], default: ['chat'], open: ['chat', 'worker'] };
+const ownWorkIn = (repo: string): OwnWork => settingIn('ownWork', repo)?.value ?? 'default';
+
+/** Whether the user's own work runs with no sandbox in `repo`: the one reader of `ownWork`. */
+export const ownWorkOpens = (who: 'chat' | 'worker', repo: string): boolean => OPENS[ownWorkIn(repo)].includes(who);
+
+/** Whether setting `scope` to `own` takes the sandbox off anything that runs in it now. */
+export const ownWorkLoosens = (scope: string, own: Setting['ownWork'] | null): boolean => OPENS[own ?? (scope === EVERY ? 'default' : ownWorkIn(EVERY))].length > OPENS[ownWorkIn(scope)].length;
+
+/** Each project that keeps its own `ownWork`, which one set for every project does not change. */
+export const ownWorkKept = (): readonly { readonly repo: string; readonly value: NonNullable<Setting['ownWork']> }[] =>
+  Object.entries(book).flatMap(([repo, { ownWork }]) => (repo === EVERY || ownWork === undefined ? [] : [{ repo, value: ownWork }]));
+
+/** Holds a change before it is in the file: the running daemon follows it whether or not it can be saved. */
+export const holdChange = (scope: string, change: SettingChange): void => { holdSettings(patched(book, scope, change)); };
+
+/** Strictest first; undefined is none kept. */
+const STRICTEST = ['sandbox', undefined, 'open'] as const;
+/** Holds what the file says once a change is saved. Of `ownWork` it holds, for each scope, the stricter of the file's and
+ *  the one held: a change that could not be saved, or whose save waits for its turn, still holds. */
+export const holdSaved = (saved: Settings): void => {
+  const held = book, scopes = new Set([...Object.keys(saved), ...Object.keys(held)]);
+  const stricter = (scope: string): Setting['ownWork'] => STRICTEST.find((own) => own === saved[scope]?.ownWork || own === held[scope]?.ownWork);
+  holdSettings([...scopes].reduce((next, scope) => patched(next, scope, { ownWork: stricter(scope) ?? null }), saved));
 };
 
 /** The worker counts kept for `repo`: the daemon's own, and this repo's. */
@@ -57,7 +112,7 @@ export const countsSet = (repo: string): { readonly workers?: number; readonly h
 
 /** `settings` with `patch` applied to `scope`, or as they were where the patch is no setting; a scope left with
  *  nothing is dropped. */
-export const patched = (settings: Settings, scope: string, patch: SettingPatch): Settings => {
+export const patched = (settings: Settings, scope: string, patch: SettingChange): Settings => {
   const next = settingSchema.safeParse(Object.fromEntries(Object.entries({ ...settings[scope], ...patch }).filter(([, value]) => value !== null && value !== undefined)));
   if (!next.success) return settings;
   const rest = Object.fromEntries(Object.entries(settings).filter(([key]) => key !== scope));

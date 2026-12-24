@@ -4,6 +4,7 @@
 // to be theirs and the CLI took the dial's permission mode, and whatever fails on the way there runs in the sandbox.
 import { withAbort } from '../core/abort.js';
 import type { Stamped } from '../core/events.js';
+import { SET_TO_SANDBOX } from '../core/own-work.js';
 import { tryCatch } from '../core/result.js';
 import type { Launch, OpenedOn, Provider, StreamEvent } from './types.js';
 
@@ -57,15 +58,20 @@ const opener = (o: Seats, heard: Heard, last: () => { readonly launch: Launch; r
 };
 
 /** **The person's own session**: opened for their first line, or ahead of it, on the conversation it saved; on none where
- *  the CLI has that one no longer. One that failed is let go, and the next line opens it again on what it saved. */
+ *  the CLI has that one no longer. One that failed is let go, and the next line opens it again on what it saved. Once let
+ *  go, nothing asked of it before opens it again. */
 const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => Heard['level'], first: OpenedOn) => {
-  let seat: Promise<Seat> | null = null, on = first, holds = false, live: Seat | null = null;
+  let seat: Promise<Seat> | null = null, on = first, holds = false, live: Seat | null = null, closings = 0;
+  /** Throws where it was let go after `since`. */
+  const still = (since: number): void => { if (closings !== since) throw new Error(SET_TO_SANDBOX); };
   const start = async (): Promise<Seat> => {
-    const opened = live = open(on);
+    const since = closings, opened = live = open(on);
     const kept = await opened.provider.saved?.kept?.();
+    still(since);
     holds = kept === 'held';
     if (kept === 'gone') {
       await opened.provider.close();
+      still(since);
       on = { resume: null };
       return start();
     }
@@ -74,9 +80,10 @@ const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => 
     return opened;
   };
   const letGo = async (): Promise<void> => {
-    const gone = live;
+    const last = live;
     [seat, live] = [null, null];
-    await tryCatch(async () => gone?.provider.close());
+    closings += 1;
+    await tryCatch(async () => last?.provider.close());
   };
   return {
     live: () => live, on: () => on, letGo, start: () => seat ??= start(),
@@ -84,10 +91,19 @@ const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => 
     /** Its seat once it took the dial's mode, thrown with why where it did not; tried once more on a new process where
      *  the old one had ended. One that is only slow keeps its process once it has answered: commands it left running are in it. */
     took: async (signal: AbortSignal): Promise<Sat> => {
-      const ask = async (): Promise<string | null> => (await (seat ??= start())).permits(mode());
-      let said = await tryCatch(() => withAbort(ask(), signal));
-      if (!said.ok && !signal.aborted) { await letGo(); said = await tryCatch(() => withAbort(ask(), signal)); }
+      let since = closings;
+      const put = async (): Promise<string | null> => (await (seat ??= start())).permits(mode());
+      const ask = async (): Promise<string | null> => {
+        signal.throwIfAborted();
+        still(since);
+        const answer = await withAbort(put(), signal);
+        still(since);
+        return answer;
+      };
+      let said = await tryCatch(ask);
+      if (!said.ok && !signal.aborted && closings === since) { const closing = letGo(); since = closings; await closing; said = await tryCatch(ask); }
       if (!said.ok) {
+        still(since);
         if (!signal.aborted || !holds) await letGo();
         throw said.error;
       }
@@ -146,6 +162,7 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     ...box.provider,
     stream, sits, seat, threadOf: (launch) => threads[launch ?? 'sandbox'],
     expects: () => { if (!closed) void yours.start().catch(() => undefined); },
+    unseats: () => { last = { launch: 'sandbox', turn: '' }; return yours.letGo(); },
     // A line joins the answer being written, whichever session writes it, and no other: between two there is none.
     steer: (text) => running?.steer?.(text) ?? Promise.resolve(false),
     unsteer: (text) => running?.unsteer?.(text) ?? Promise.resolve(false),

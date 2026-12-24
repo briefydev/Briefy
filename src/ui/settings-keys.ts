@@ -43,17 +43,22 @@ const labelOf = (row: ChoiceRow, word: string): string => row.choices.find((x) =
  *  value it had when it was first changed — a row changed and changed back says nothing. */
 export const changesSaid = (at: At): string => Object.entries(at.set ?? {}).filter(([, v]) => v.from !== v.to).map(([name, v]) => `Set ${name} to ${v.to}`).join(' · ');
 
+/** What the dialog notes of a change: the value the row had first, the one it has now, and whether it is this project's own. */
+const noted = (row: ChoiceRow, s: SettingsInput, word: string, at: At): NonNullable<At['set']> => {
+  const from = at.set?.[row.name]?.from ?? labelOf(row, row.current(s));
+  return { ...at.set, [row.name]: { from, to: labelOf(row, word), ...(row.here?.(s) === true ? { here: true } : {}) } };
+};
+
 const chosen = (row: ChoiceRow, s: SettingsInput, word: string | null, at: At): Command[] => {
   if (word === null || word === row.current(s) || (row.held?.(s) ?? '') !== '') return [];
-  const was = at.set?.[row.name]?.from ?? labelOf(row, row.current(s));
-  return [...row.choose(word, s), patch({ settings: { ...at, set: { ...at.set, [row.name]: { from: was, to: labelOf(row, word) } } } })];
+  return [...row.choose(word, s), patch({ settings: { ...at, set: noted(row, s, word, at) } })];
 };
 
 /** ↵ and space: the row's one act. */
 const act = (row: SettingRow, s: SettingsInput, at: At): Command[] => {
   if (row.kind === 'go') return [...row.go(s)];
   // Typing again starts clean: the last answer said on the row goes with it.
-  if (row.kind === 'typed') return [patch({ settings: { tab: at.tab, row: at.row, search: at.search, input: '' } })];
+  if (row.kind === 'typed') return [patch({ settings: { tab: at.tab, row: at.row, search: at.search, input: '', ...(at.set === undefined ? {} : { set: at.set }) } })];
   if (row.kind === 'fact') return [];
   const enter = row.enter?.(s) ?? null;
   return enter === null ? chosen(row, s, stepped(row, s, { by: 1, round: true }), at) : [...enter.commands];
