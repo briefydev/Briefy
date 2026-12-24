@@ -161,6 +161,8 @@ const SUBCOMMANDS: ReadonlySet<string> = new Set(['git', 'gh', 'docker', 'cargo'
 
 /** The words that only run the program after them: `time ./soak.sh` ran `soak.sh`. */
 const WRAPPERS: ReadonlySet<string> = new Set(['time', 'nohup', 'command', 'exec', 'env', 'sudo']);
+/** The programs that run the script they are given: their first argument, where it is no flag, is that script. */
+const INTERPRETERS: ReadonlySet<string> = new Set(['bash', 'sh', 'zsh', 'dash', 'python', 'python3', 'node', 'ruby', 'perl']);
 /** The stages that only make ready for the one after them: a mode set, a folder made, the shell moved. */
 const SETUP: ReadonlySet<string> = new Set(['cd', 'chmod', 'mkdir', 'export', 'set', 'source', '.', 'pushd', 'popd', 'touch', 'true']);
 
@@ -194,18 +196,26 @@ const TEST_RUNNER = /^(?:vitest(?:\.[cm]?js)?|pytest|jest|mocha|test|go test|car
 /** A stage's words as written, quotes taken off. */
 const wordsIn = (stage: string): readonly string[] => (stage.match(/"[^"]*"|'[^']*'|[^\s;&|]+/gu) ?? []).map((word) => word.replace(/^["']|["']$/gu, ''));
 
-/** **The file a stage is about, by its name**: the one its output goes to (`cat > app.py`), else the first of its words
- *  that is written as a file (`python3 gen.py`). A here-document's body is what is written, not a word of the command. */
-const fileNamed = (stage: string): string => {
+/** The script an interpreter was given, whatever its name ends in: `./build` of `bash ./build`. None behind a flag, which
+ *  may take the word after it, nor where its program comes on its input. */
+const scriptGiven = (program: string, words: readonly string[]): string | undefined => {
+  const given = INTERPRETERS.has(program) ? words[words.findIndex((word) => fileOf(word) === program) + 1] : undefined;
+  return given === undefined || /^(?:-|\d*[<>])/u.test(given) ? undefined : given;
+};
+
+/** **The file a stage is about, by its name**: the one its output goes to (`cat > app.py`), else the script its program
+ *  was given, else the first of its words that is written as a file (`python3 -u gen.py`). A here-document's body is what is written, not a word of the command. */
+const fileNamed = (program: string, stage: string): string => {
   const written = writtenBy(stage);
   if (written !== '') return ` > ${fileOf(written)}`;
-  const file = wordsIn(bodiless(stage)).slice(1).find((word) => /^[^\s=:-][^\s=:]*\.[a-z]\w*$/iu.test(word));
+  const words = wordsIn(bodiless(stage));
+  const file = scriptGiven(program, words) ?? words.slice(1).find((word) => /^[^\s=:-][^\s=:]*\.[a-z]\w*$/iu.test(word));
   return file === undefined ? '' : ` ${fileOf(file)}`;
 };
 
 /** What a stage runs where nothing better names it: its program, and the file it is about. */
 const ranOn = (program: string, stage: string): string => {
-  const file = SUBCOMMANDS.has(program.split(' ')[0] ?? '') ? '' : fileNamed(stage);
+  const file = SUBCOMMANDS.has(program.split(' ')[0] ?? '') ? '' : fileNamed(program, stage);
   return file.trim() === program ? program : `${program}${file}`;
 };
 
