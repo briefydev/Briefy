@@ -1,12 +1,12 @@
 // `briefy update` (the owner, 2026-10-13, as agent CLIs have it): what the daemon does by itself, now. The
-// release's signed `latest.json` read, the newer binary fetched, checked and linked (`harness/self-update.ts`), and
+// release's signed `latest.json` read, the newer binary fetched, checked and linked (`self-update.ts`), and
 // a running daemon asked to restart onto it at its next safe point — never cut mid-turn (`safe-update.ts`). Only an
 // install updates itself; any other copy is told how it updates.
 import { newestRelease, releaseBase } from '../core/latest-release.js';
 import { paths } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { installedAs, runningCopy, runningVersion, upgradeWith } from '../harness/install.js';
-import { updateTo } from '../harness/self-update.js';
+import { updateTo } from './self-update.js';
 import { connect } from '../ui/client.js';
 
 /** The daemon, where one answers, asked to restart at its safe point: what it said, or '' where none runs. */

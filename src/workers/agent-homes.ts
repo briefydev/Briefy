@@ -60,10 +60,10 @@ const namedBy = async (name: string, file: string, opened: string): Promise<Prog
   const up = relative(opened, file).split(sep).filter((part) => part !== '').reduce((at) => dirname(at), name);
   return up !== name && await foundOnDisk(up) === opened ? { real: opened, named: await besideItself(up) } : { real: file, named: await besideItself(name) };
 };
+const pathDirs = (): readonly string[] => [...new Set((process.env['PATH'] ?? '').split(delimiter).filter((dir) => isAbsolute(dir)))];
 /** The paths on your PATH that may lead into `homes`: its links, and each entry of a folder of it that lies there. */
 const pathEntries = async (homes: readonly string[]): Promise<readonly string[]> => {
-  const dirs = [...new Set((process.env['PATH'] ?? '').split(delimiter).filter((dir) => isAbsolute(dir)))];
-  const entries = await Promise.all(dirs.map(async (dir) => {
+  const entries = await Promise.all(pathDirs().map(async (dir) => {
     const [names, at] = await Promise.all([tryCatch(() => readdir(dir, { withFileTypes: true })), foundOnDisk(dir)]);
     return names.ok ? names.value.filter((e) => e.isSymbolicLink() || homes.some((h) => within(at, h))).map((e) => join(dir, e.name)) : [];
   }));
@@ -89,10 +89,14 @@ const movedPrograms = async (home: string): Promise<readonly Program[]> => {
 };
 
 const looks = boundedLook<readonly Program[]>('a folder you moved an agent CLI to, or one on your PATH,', (last = []) =>
-  last.length === 0 ? 'without the programs kept in it' : 'with the programs last found in it');
+  last.length === 0 ? 'without the programs kept in it' : 'with the programs last found in it',
+  'A folder you moved an agent CLI to, or one on your PATH, did not answer when Briefy last looked there: a CLI that reads as missing may be installed.');
 /** **Looks for them**, as the daemon starts and before each worker: every link of your PATH is read, which a jail being
  *  made would hold the daemon up for. */
-export const seePrograms = (home: string = homedir()): Promise<void> => looks.look(home, () => movedPrograms(home));
+export const seePrograms = (home: string = homedir()): Promise<void> =>
+  looks.look(home, () => movedPrograms(home), () => ['-L', ...pathDirs(), ...agentHomes(home), '-maxdepth', '1', '-perm', '-111']);
+/** What a worker and its task are told where the last look for them was late. '' where it was not. */
+export const movedLate = looks.said;
 /** A jail's spec with the programs last found for its home, unless it names its own. */
 export const withPrograms = <S extends Programs & { readonly home: string }>(spec: S): S => {
   const programs = spec.programs ?? looks.last(spec.home) ?? [];

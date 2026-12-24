@@ -19,7 +19,7 @@ import { plural } from '../core/words.js';
 import { shortHash } from './identity.js';
 import { leftSaid } from '../core/changes.js'; import { removeWorktree, uncommittedFiles, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js';
 import { rulesEditedIn } from '../workers/rules-files.js';
-import { advanceBranch, workBack } from '../workers/head.js';
+import { advanceBranch, reverted, workBack, type Reverted } from '../workers/head.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { oneAtATime } from '../core/serialize.js';
 import { isGoalRef } from '../core/goal.js';
@@ -43,8 +43,8 @@ import { rowSaved } from './task-row.js';
 import { saveFinal } from './kept-saved.js';
 import { exportsWritten } from './exports-guard.js';
 import { reportText } from './report-text.js';
-import { untitled } from '../core/task-name.js';
-import { wholeTitleOf } from '../ui/work-title.js';
+import { landingTitleOf } from '../ui/work-title.js';
+import { recentSubjects, styleOf, typedAs } from '../workers/subject-style.js';
 
 export const DIFF_MAX_CHARS = 60_000;
 export const STAT_LINES = 12;
@@ -279,7 +279,8 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     // squashes, a goal keeps `--no-ff` — and the paths it landed come back with it, with the commit and the repo's own
     // gate on the merged tree (T72), run on a trial of the merge before the branch moves (S121): a red check, or a blocker
     // filed meanwhile (`still`), leaves the branch where it was and the row `done`, the state a second `/merge` needs.
-    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', workId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: untitled(row.brief) ? '' : wholeTitleOf(row.id, deps.store) }) }, { ...row, label: label(row), brief: evidenceBriefOf(deps.store, row) });
+    const style = styleOf(await recentSubjects(repo, landing.value));
+    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', workId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: (commits) => typedAs(landingTitleOf(row.id, deps.store), style, { branch: row.branch, commits }) }) }, { ...row, label: label(row), brief: evidenceBriefOf(deps.store, row) });
     // What the card set aside goes back as soon as the merge is over, landed or not (S20): nothing touched your checkout
     // before the fast-forward, so it goes back on whatever the merge left.
     const back = await putAsideBack(git, repo, cleared.stash);
@@ -361,7 +362,8 @@ const undone = async (deps: { readonly store: Store; readonly bus: EventBus }, r
   if (row.named !== undefined) await putBack(git, repo, { id: row.id, branch: row.named });
   const branch = row.named ?? row.branch;
   const back = await workBack({ path: row.worktree ?? '', branch, repo }, was);
-  const byHand = was.revert === '' ? '' : `. Reverting ${was.reverts === 1 ? '' : `${shortHash(was.revert)}~${String(was.reverts)}..`}${shortHash(was.revert)}, the ${was.reverts === 1 ? 'revert commit' : 'revert commits'}, puts it back`;
+  const one = was.reverts === 1, commits = one ? 'the revert commit' : 'the revert commits', last = shortHash(was.revert);
+  const byHand = `. Reverting ${was.revert === '' ? commits : `${one ? '' : `${last}~${String(was.reverts)}..`}${last}, ${commits},`} puts it back`;
   const taken = creditUndone(deps.store, deps.bus, row.id, { repo, now: Date.now() });
   return ok(`undid the merge of ${label(row)} with ${was.how}${tookBack(taken)}${back.ok ? '' : ` — ${branch} could not take the work back, so a merge of it would not land all of it: ${back.error.message.trim()}${byHand}`}`);
 };
@@ -385,8 +387,8 @@ type Brought = { readonly commits: readonly string[]; /** What it landed on. */ 
 const brought = async (repo: string, row: Work & { readonly branch: string }, landed: string, parents: readonly string[]): Promise<Brought> => {
   const one = { commits: [landed], onto: `${landed}^1`, how: 'a revert commit' };
   if (parents.length > 1) return one;
-  const from = await git(repo, ['rev-parse', '--verify', '--quiet', landedFrom(landed)]);
-  const listed = from.ok ? await git(repo, ['rev-list', `${from.value.trim()}..${landed}`, '--', ':/']) : from;
+  const from = await daemonGit(repo, ['rev-parse', '--verify', '--quiet', landedFrom(landed)]);
+  const listed = from.ok ? await daemonGit(repo, ['rev-list', `${from.value.trim()}..${landed}`, '--', ':/']) : from;
   const all = listed.ok ? listed.value.split('\n').filter((sha) => sha !== '') : [];
   if (all.length > 0) return { commits: all, onto: from.ok ? from.value.trim() : one.onto, how: all.length === 1 ? one.how : plural(all.length, 'revert commit') };
   // The branch of work a rebase landed ends on the commit that landed; a squash's never does.
@@ -419,21 +421,6 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
     const made = await reverted(repo, commits, parents.length > 1 ? ['-m', '1'] : []);
     return made.ok ? undone(deps, repo, row, { ...was, ...made.value, landed }) : made;
   }));
-
-type Reverted = { /** The last revert made. */ readonly revert: string; readonly reverts: number };
-/** The reverts made, and the last one by git's own record of them — your next commit may already stand on it — or ''
- *  where git keeps none, or has a commit of yours between them. */
-const reverted = async (repo: string, commits: readonly string[], parent: readonly string[]): Promise<Result<Reverted, string>> => {
-  const made = await git(repo, ['revert', '--no-edit', ...parent, ...commits]);
-  if (!made.ok) {
-    await git(repo, ['revert', '--abort']);
-    return err(`the revert did not apply and was aborted: ${made.error}`);
-  }
-  const reverts = commits.length, kept = await git(repo, ['log', '-g', `-${String(reverts)}`, '--grep-reflog=^revert: ', '--format=%H', 'HEAD']);
-  const [revert = ''] = kept.ok ? kept.value.split('\n') : [];
-  const run = await git(repo, ['rev-list', `${revert}~${String(reverts)}..${revert}`]);
-  return ok({ revert: kept.ok && run.ok && run.value === kept.value ? revert : '', reverts });
-};
 
 /** The full report as the worker (or the goal) returned it, rendered here where its shape is known — a schema is not
  *  a thing to read, so never the raw JSON; the raw text stays in the store for any other client and the ledger. */

@@ -13,6 +13,7 @@ import { attempt, err, mapErr, ok, tryCatch, type Result } from '../core/result.
 import { settingIn } from '../core/setting.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { taskIn, taskRows, type GoalRow, type Origin, type Store, type TaskRow } from '../memory/store.js';
+import { branchHolds, inHistory } from '../workers/branch-history.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { goalTasksMerged } from './goal-tasks.js';
 import { elsewhereOf } from './merge-into.js';
@@ -112,23 +113,6 @@ export const tipOf = async (repo: string, ref: string, base?: string | null): Pr
   return read.ok ? read.value.trim() : '';
 };
 
-/** git's own words in a revert's message, naming the commit it took back. */
-const REVERTS = /This reverts commit ([0-9a-f]{40})/gu;
-const lines = (r: Result<string, string>): readonly string[] => (r.ok ? r.value.split('\n').filter((l) => l !== '') : []);
-
-/** The merges on `onto` that took `tip` in. */
-const tookIn = async (repo: string, tip: string, onto: string): Promise<readonly string[]> =>
-  lines(await git(repo, ['rev-list', '--parents', `${tip}..${onto}`])).filter((l) => l.split(' ').slice(1).includes(tip)).map((l) => l.split(' ')[0] ?? '');
-
-/** The commits on `onto` that carry the work's own as picks (S101): none where any commit of its own has no pick there —
- *  `git cherry` marks each of `base..tip` `-` where `onto` holds the same patch, `+` where it does not. */
-const pickedIn = async (repo: string, row: { readonly base: string }, tip: string, onto: string): Promise<readonly string[]> => {
-  const marks = lines(await git(repo, ['cherry', onto, tip, row.base]));
-  if (marks.length === 0 || marks.some((l) => !l.startsWith('- '))) return [];
-  // `=` is git's mark for a commit of onto's whose patch the work's side holds too.
-  return lines(await git(repo, ['log', '--cherry-mark', '--right-only', '--no-merges', '--format=%m %H', `${tip}...${onto}`])).flatMap((l) => (l.startsWith('= ') ? [l.slice('= '.length)] : []));
-};
-
 /** The commit the work recorded as its own: the one its completion verified, else the head its PR was pushed at; '' where
  *  it recorded neither (a row older than both, a goal with no PR). */
 const ownHead = (store: Store, row: Pick<Landable, 'id' | 'kind'>): Result<string, Error> => attempt(() => {
@@ -138,43 +122,14 @@ const ownHead = (store: Store, row: Pick<Landable, 'id' | 'kind'>): Result<strin
   if (!pr.ok) throw pr.error;
   return pr.value?.pushed ?? '';
 });
-/** Who wrote each commit past `base`, when, and its first line: what a rebase keeps of one. */
-const written = async (repo: string, base: string, tip: string): Promise<readonly string[]> =>
-  lines(await git(repo, ['log', '--no-merges', '--format=%at %ae %s', `${base}..${tip}`]));
 
 /** **A branch's name is not the work** (2026-11-24): #4116 and #4129, their branches gone, were marked merged on 11 November
- *  when newer tasks were cut at main's tip under their names. The branch holds this work only while the commit it recorded
- *  is the branch's tip or below it, or — rebased since, by Briefy's own landing or by you — every commit of it is on the
- *  branch as the same patch, or by its author, second and first line: a rebase keeps them where the patch changes with
- *  the lines around it, and so does an amend of the content. A squash by hand does not, and is not marked. One that recorded no commit of its own holds nothing a branch could have landed; a row that
+ *  when newer tasks were cut at main's tip under their names. The branch holds this work only while it holds the commit it
+ *  recorded (`branchHolds`). One that recorded no commit of its own holds nothing a branch could have landed; a row that
  *  recorded none at all is read by its branch, as before. */
 const holdsOwn = async (store: Store, repo: string, row: Landable & { readonly base: string }): Promise<Result<boolean, Error>> => {
   const own = ownHead(store, row);
-  if (!own.ok || own.value === '') return own.ok ? ok(true) : own;
-  const below = async (tip: string): Promise<boolean> => (await git(repo, ['merge-base', '--is-ancestor', own.value, tip])).ok;
-  if (await below(row.base)) return ok(false);
-  if (await below(row.branch)) return ok(true);
-  const marks = lines(await git(repo, ['cherry', row.branch, own.value, row.base]));
-  if (marks.length > 0 && marks.every((l) => l.startsWith('- '))) return ok(true);
-  const [mine, there] = [await written(repo, row.base, own.value), new Set(await written(repo, row.base, row.branch))];
-  return ok(mine.length > 0 && mine.every((w) => there.has(w)));
-};
-
-/** Whether the work's own commits are in `onto` — in its history, or picked onto it — and none was taken back: no revert
- *  after them names one of them, nor a merge that took the work in, nor a pick that carried it. */
-const inHistory = async (repo: string, row: { readonly branch: string; readonly base: string }, onto: string): Promise<boolean> => {
-  const tip = await tipOf(repo, row.branch, row.base);
-  if (tip === '' || tip === row.base) return false;
-  const own = lines(await git(repo, ['rev-list', `${row.base}..${tip}`]));
-  // No commit of its own beyond its base is nothing landed (S110): #250, killed with nothing committed, was marked merged
-  // with its branch at main's tip. A tip behind or at its base names no commit here, whatever onto holds.
-  if (own.length === 0) return false;
-  const inLine = (await git(repo, ['merge-base', '--is-ancestor', tip, onto])).ok;
-  const carried = inLine ? await tookIn(repo, tip, onto) : await pickedIn(repo, row, tip, onto);
-  if (!inLine && carried.length === 0) return false;
-  const said = await git(repo, ['log', '--format=%B', `${tip}..${onto}`]);
-  const reverted = new Set([...(said.ok ? said.value : '').matchAll(REVERTS)].map((m) => m[1] ?? ''));
-  return ![...own, ...carried].some((sha) => reverted.has(sha));
+  return own.ok ? ok(own.value === '' || (await branchHolds(repo, row, own.value))) : own;
 };
 
 /** Whether no worker is on the work, so what of it is in its landing branch has landed (`AT_REST`). */
@@ -192,7 +147,7 @@ export const landedOutside = async (deps: { readonly store: Store; readonly bus:
   const base = row.base ?? '';
   // The branch the work lands on is its landing branch (task row 123): kept with it, it is the one meant, whichever it is.
   const home = row.landsOn ?? (await homeOf(repo));
-  if (!mayCount(row, onto, home) || !(await inHistory(repo, { branch: row.branch, base }, onto))) return ok(false);
+  if (!mayCount(row, onto, home) || !(await inHistory(repo, { base, tip: await tipOf(repo, row.branch, base) }, onto))) return ok(false);
   const own = await holdsOwn(deps.store, repo, { ...row, base });
   if (!own.ok || !own.value) return own.ok ? ok(false) : own;
   const saved = await reconcileMerged(deps, repo, row, { files: [], auto: false, sha: '', into: onto });

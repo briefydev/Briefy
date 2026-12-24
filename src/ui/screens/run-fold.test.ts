@@ -1,4 +1,4 @@
-// A command you refused is on the record in the chat without taking it over: its first lines, how many are not shown, and
+// A command you refused is on the record in the chat without taking it over: its first lines, how long it is, and
 // the press that opens them — in the room, and inside the card of the task that asked.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../../core/events.js';
@@ -15,17 +15,17 @@ const FILED = ev({ type: 'task.created', taskId: '4', brief: 'sort the files', c
 const STARTED = ev({ type: 'task.started', taskId: '4', workerId: 'w4', adapter: 'dry-run', cwd: '/w', rulesHash: '', cardHash: '', reason: '', light: false });
 
 const screenOf = (events: readonly Stamped[]): Screen => events.reduce(reduce, initial('x'));
-const drawn = (s: Screen, o: Omit<TranscriptOptions, 'look'> = {}) => transcriptRows(s, 90, [], { ...LOOK, ...o });
+const drawn = (s: Screen, o: Omit<TranscriptOptions, 'look'> = {}, width = 90) => transcriptRows(s, width, [], { ...LOOK, ...o });
 const textOf = (rows: ReturnType<typeof drawn>): readonly string[] => rows.map((r) => r.cells.map((cell) => cell.text).join('').replace(/^│ | *│$/gu, '').trimEnd()).filter((t) => t.trim() !== '');
 const OPEN = { folds: { 'front:run:denied:r1': true } };
 
 describe.each<readonly [string, readonly Stamped[]]>([['in the room', []], ['in its task’s card', [FILED, STARTED]]])('a long refused command %s', (_where, before) => {
   const s = screenOf([...before, asked(SCRIPT), REFUSED]);
 
-  it('shows its first lines as written, says how many are not shown, and who refused it', () => {
+  it('shows its first lines as written, says how long it is, and who refused it', () => {
     const rows = textOf(drawn(s));
     const at = rows.findIndex((r) => r.includes('for f in src/*.ts; do'));
-    expect(rows.slice(at + 1, at + 4).map((r) => r.trim())).toEqual(['echo step 1', 'echo step 2', '+29 lines ▸']);
+    expect(rows.slice(at + 1, at + 4).map((r) => r.trim())).toEqual(['echo step 1', 'echo step 2', 'all 32 lines ▸']);
     expect(rows[at + 4]).toContain('refused by you');
     expect(rows.join('\n')).not.toContain('echo step 3');
   });
@@ -48,10 +48,17 @@ describe.each<readonly [string, readonly Stamped[]]>([['in the room', []], ['in 
 });
 
 it('folds a command a rule refused the same way, and one long line by the rows it takes', () => {
-  expect(textOf(drawn(screenOf([asked(SCRIPT), BY_RULE]))).join('\n')).toContain('+29 lines ▸');
+  expect(textOf(drawn(screenOf([asked(SCRIPT), BY_RULE]))).join('\n')).toContain('all 32 lines ▸');
   const rows = textOf(drawn(screenOf([asked(`echo ${'word '.repeat(200)}`), REFUSED])));
   expect(rows).toHaveLength(5);
-  expect(rows[3]).toMatch(/^ {2}\+\d+ lines ▸$/u);
+  expect(rows[3]).toBe('  the whole line ▸');
+});
+
+it.each<readonly [readonly Stamped[]]>([[[]], [[FILED, STARTED]]])('says one number for a command at every width, however its lines wrap', (before) => {
+  const long = Array.from({ length: 6 }, (_, i) => `echo ${'word '.repeat(18)}${String(i)}`).join('\n');
+  const s = screenOf([...before, asked(long), REFUSED]);
+  const folds = [150, 120, 80, 50].map((width) => textOf(drawn(s, {}, width)).map((r) => r.trim()).filter((r) => r.endsWith('▸')));
+  expect(folds).toEqual([150, 120, 80, 50].map(() => ['all 6 lines ▸']));
 });
 
 it('leaves a short command as it was: one row and who refused it', () => {

@@ -104,6 +104,18 @@ describe('codexHarness', () => {
     expect([h.permitted, h.seen]).toEqual([[], []]);
   });
 
+  it('tells the thread that ran a failed command of the card that held it, and says nothing of any other', async () => {
+    const { door } = heardDoor(), call = vi.fn<AppServer['call']>(() => Promise.resolve(ok({}))), server = scriptedNativeServer({ call });
+    const { observe } = codexHarness({ ...door, waited: (id) => (id === 'free' ? null : 'Briefy asked the user about x.invalid:443.') }, '/r');
+    const ended = (id: string, extra: Record<string, unknown>): void => { observe(notice('item/completed', { type: 'commandExecution', id, command: 'curl https://x.invalid', aggregatedOutput: '', status: 'completed', exitCode: 0, ...extra }), server); };
+    ended('held', { status: 'failed', exitCode: 28 });
+    ended('free', { status: 'failed', exitCode: 1 });
+    ended('fine', {});
+    observe(notice('item/started', { type: 'commandExecution', id: 'held', command: 'curl https://x.invalid', status: 'inProgress' }), server);
+    await vi.waitFor(() => { expect(call).toHaveBeenCalled(); });
+    expect(call.mock.calls).toEqual([['thread/inject_items', { threadId: 't', items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '"curl https://x.invalid": Briefy asked the user about x.invalid:443.' }] }] }]]);
+  });
+
   it('marks a command it shows as run in the sandbox only where its process is in one', () => {
     const { door } = heardDoor(), marks: unknown[] = [];
     const seen: typeof door.seen = (_id, call) => { marks.push(call.kind === 'shell' && call.jailed === true); };

@@ -2,7 +2,7 @@
 // listed row reads each field the listing does not keep back from the store, the whole row every time (`task-state.ts`).
 // And what a merge does with the files its task's checks kept (`kept-saved.ts`): saves them into the project's Exports/.
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -139,6 +139,26 @@ describe('a merge keeps as final what its checks kept, in the project’s Export
   });
 });
 
+const at = (repo: string, ref: string): string => git(repo, ['rev-parse', ref]).trim();
+/** The branch at what is committed in its checkout, as Briefy keeps it while a worker runs. */
+const keepUp = (r: Ready): void => { git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, at(r.path, 'HEAD')]); };
+const merge = async (r: Ready, auto = false): Promise<string> => orError(await mergeTask({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id, { auto }));
+const undoSays = async (r: Ready, bus = recording(r.store).bus): Promise<string> => orError(await revertMerge({ store: r.store, bus }, r.repo, r.id));
+/** Git keeps no reflog there, and what it kept is gone. */
+const noReflog = (r: Ready): void => {
+  git(r.repo, ['config', 'core.logAllRefUpdates', 'false']);
+  rmSync(join(r.repo, '.git', 'logs'), { recursive: true, force: true });
+};
+/** Merged where the repo lands through a merge queue: its entry fetched, and not landed yet. */
+const intoQueue = async (r: Ready): Promise<void> => {
+  bareOrigin(r.repo);
+  git(r.repo, ['push', '-q', 'origin', 'main']);
+  git(r.repo, ['remote', 'set-head', 'origin', 'main']);
+  git(r.repo, ['config', 'briefy.queue', 'on']);
+  expect(await merge(r)).toContain('waits in the merge queue');
+  git(r.repo, ['fetch', '-q', 'origin']);
+};
+
 describe('work whose merge was undone, merged again', () => {
   const commit = (dir: string, file: string, text: string): void => {
     writeFileSync(join(dir, file), text);
@@ -154,13 +174,8 @@ describe('work whose merge was undone, merged again', () => {
     keepUp(r);
     return r;
   };
-  /** The branch at what is committed in its checkout, as Briefy keeps it while a worker runs. */
-  const keepUp = (r: Ready): void => { git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, at(r.path, 'HEAD')]); };
-  const at = (repo: string, ref: string): string => git(repo, ['rev-parse', ref]).trim();
   const filesOf = (repo: string, ref = 'HEAD'): string => git(repo, ['ls-tree', '-r', '--name-only', ref]);
   const inside = (repo: string, sha: string, ref = 'HEAD'): boolean => git(repo, ['merge-base', sha, ref]).trim() === at(repo, sha);
-  const merge = async (r: Ready, auto = false): Promise<string> => orError(await mergeTask({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id, { auto }));
-  const undoSays = async (r: Ready, bus = recording(r.store).bus): Promise<string> => orError(await revertMerge({ store: r.store, bus }, r.repo, r.id));
   const undo = async (r: Ready): Promise<void> => {
     expect(await undoSays(r)).toBe('undid the merge of task #1 with a revert commit');
     expect(filesOf(r.repo)).not.toContain('WORK.md');
@@ -263,6 +278,15 @@ describe('work whose merge was undone, merged again', () => {
     expect(filesOf(r.repo).split('\n')).toEqual(expect.arrayContaining(['WORK.md', 'YOURS.md']));
   });
 
+  it.each([['merge', true], ['squash', false]] as const)('says the work of a landing by %s is not put back where git keeps no reflog: %s', async (way, lost) => {
+    const r = await finished(way);
+    expect(await merge(r)).toContain('merged task #1');
+    noReflog(r);
+    const said = await undoSays(r);
+    expect(said.includes('git keeps no reflog here')).toBe(lost);
+    expect(said.includes('Reverting the revert commit puts it back')).toBe(lost);
+  });
+
   it('waits for its turn in your checkout, behind what is landing there', async () => {
     const r = await finished('merge');
     expect(await merge(r)).toContain('merged task #1');
@@ -313,12 +337,7 @@ describe('work whose merge was undone, merged again', () => {
 
     it('goes to the merge queue with the work in it', async () => {
       const r = await undoneOnce('merge');
-      bareOrigin(r.repo);
-      git(r.repo, ['push', '-q', 'origin', 'main']);
-      git(r.repo, ['remote', 'set-head', 'origin', 'main']);
-      git(r.repo, ['config', 'briefy.queue', 'on']);
-      expect(await merge(r)).toContain('waits in the merge queue');
-      git(r.repo, ['fetch', '-q', 'origin']);
+      await intoQueue(r);
       expect(filesOf(r.repo, 'origin/queue/task-1')).toContain('WORK.md');
     });
 
@@ -392,10 +411,7 @@ describe('work whose merge was undone, merged again', () => {
 });
 
 describe('undoing work a rebase landed', () => {
-  const at = (repo: string, ref: string): string => git(repo, ['rev-parse', ref]).trim();
   const files = (r: Ready): readonly string[] => git(r.repo, ['ls-tree', '-r', '--name-only', 'HEAD']).split('\n').filter((f) => ['WORK.md', 'MORE.md', 'YOURS.md'].includes(f));
-  const merge = async (r: Ready): Promise<string> => orError(await mergeTask({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id));
-  const undo = async (r: Ready): Promise<string> => orError(await revertMerge({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id));
   const threeInAll = (dir: string): void => {
     git(dir, ['commit', '-q', '--allow-empty', '-m', 'nothing in it']);
     commitMore(dir);
@@ -405,7 +421,7 @@ describe('undoing work a rebase landed', () => {
     const r = await readyTask({ before: landsByRebase() });
     onTestFinished(() => { r.store.close(); });
     work(r.path);
-    git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, at(r.path, 'HEAD')]);
+    keepUp(r);
     yours(r, 'BEFORE.md', 'before it lands');
     return r;
   };
@@ -414,71 +430,90 @@ describe('undoing work a rebase landed', () => {
     git(r.repo, ['add', file]);
     git(r.repo, ['commit', '-q', '-m', `your ${file}`]);
   };
+  const landed = async (work?: (dir: string) => void): Promise<Ready> => {
+    const r = await ready(work);
+    expect(await merge(r)).toContain('merged task #1');
+    return r;
+  };
 
   it('takes back every commit it landed and nothing that landed after it, by reverts on top', async () => {
-    const r = await ready();
-    expect(await merge(r)).toContain('merged task #1');
-    const landed = at(r.repo, 'HEAD');
+    const r = await landed();
+    const last = at(r.repo, 'HEAD');
     expect(files(r)).toEqual(['MORE.md', 'WORK.md']);
     yours(r, 'YOURS.md', 'after it landed');
     const before = at(r.repo, 'HEAD');
-    const said = await undo(r);
+    const said = await undoSays(r);
     expect(files(r)).toEqual(['YOURS.md']);
     expect(said).toBe('undid the merge of task #1 with 2 revert commits');
     expect(git(r.repo, ['show', 'HEAD:BEFORE.md'])).toBe('before it lands');
     expect(at(r.repo, 'HEAD~2')).toBe(before);
-    expect(git(r.repo, ['merge-base', landed, 'HEAD']).trim()).toBe(landed);
+    expect(git(r.repo, ['merge-base', last, 'HEAD']).trim()).toBe(last);
     expect(board(r.store, r.id)?.state).toBe('done');
   });
 
   it('lands again whole on what you committed the moment its reverts were in', async () => {
-    const r = await ready(), { bus } = recording(r.store);
-    expect(await merge(r)).toContain('merged task #1');
+    const r = await landed(), { bus } = recording(r.store);
     bus.subscribe((e) => { if (e.type === 'task.reverted') yours(r, 'YOURS.md', 'between'); });
-    expect(orError(await revertMerge({ store: r.store, bus }, r.repo, r.id))).toBe('undid the merge of task #1 with 2 revert commits');
+    expect(await undoSays(r, bus)).toBe('undid the merge of task #1 with 2 revert commits');
     expect(files(r)).toEqual(['YOURS.md']);
     expect(await merge(r)).toContain('merged task #1');
     expect(files(r)).toEqual(['MORE.md', 'WORK.md', 'YOURS.md']);
   });
 
+  it('says which commits put the work back where git keeps no reflog to know its reverts by', async () => {
+    const r = await landed();
+    noReflog(r);
+    const said = await undoSays(r);
+    expect(files(r)).toEqual([]);
+    expect(said).toContain('with 2 revert commits');
+    expect(said).toContain('git keeps no reflog here, so which commit is the revert is not known. Reverting the revert commits puts it back');
+  });
+
   it('takes back one commit as it always did', async () => {
-    const r = await ready(() => undefined);
-    expect(await merge(r)).toContain('merged task #1');
-    expect(await undo(r)).toBe('undid the merge of task #1 with a revert commit');
+    const r = await landed(() => undefined);
+    expect(await undoSays(r)).toBe('undid the merge of task #1 with a revert commit');
     expect(files(r)).toEqual([]);
   });
 
   it('takes back every commit of a landing the merge queue made', async () => {
     const r = await ready();
-    bareOrigin(r.repo);
-    git(r.repo, ['push', '-q', 'origin', 'main']);
-    git(r.repo, ['remote', 'set-head', 'origin', 'main']);
-    git(r.repo, ['config', 'briefy.queue', 'on']);
-    expect(await merge(r)).toContain('waits in the merge queue');
-    git(r.repo, ['fetch', '-q', 'origin']);
+    await intoQueue(r);
     git(r.repo, ['push', '-q', 'origin', 'origin/queue/task-1:refs/heads/main']);
     expect(await merge(r)).toContain('through the merge queue');
     expect(files(r)).toEqual(['MORE.md', 'WORK.md']);
-    const said = await undo(r);
-    expect(files(r)).toEqual([]);
-    expect(said).toContain('with 2 revert commits');
+    expect([(await undoSays(r)).includes('with 2 revert commits'), files(r)]).toEqual([true, []]);
   });
 
   it('changes nothing where one of its commits no longer reverts', async () => {
-    const r = await ready();
-    expect(await merge(r)).toContain('merged task #1');
+    const r = await landed();
     yours(r, 'WORK.md', 'yours since\n');
     const before = at(r.repo, 'HEAD');
-    expect(await undo(r)).toContain('the revert did not apply and was aborted');
+    expect(await undoSays(r)).toContain('the revert did not apply and was aborted');
     expect([at(r.repo, 'HEAD'), git(r.repo, ['status', '--porcelain']), board(r.store, r.id)?.state]).toEqual([before, '', 'merged']);
   });
 
   it('reverts the last commit and says the rest may still be in, where the landing left no record', async () => {
-    const r = await ready();
-    expect(await merge(r)).toContain('merged task #1');
-    const landed = at(r.repo, 'HEAD');
-    git(r.repo, ['update-ref', '-d', landedFrom(landed)]);
-    expect(await undo(r)).toContain(`with a revert commit of ${shortHash(landed)} alone`);
+    const r = await landed();
+    const last = at(r.repo, 'HEAD');
+    git(r.repo, ['update-ref', '-d', landedFrom(last)]);
+    expect(await undoSays(r)).toContain(`with a revert commit of ${shortHash(last)} alone`);
     expect(files(r)).toEqual(['WORK.md']);
+  });
+});
+
+describe('the title a task of several commits is squashed under', () => {
+  it.each([
+    ['typed as all its commits are, where the repo types its subjects', ['feat: add a list', 'fix: keep the order'], 'fix: work', 'fix: add a file'],
+    ['the task’s own words, where its commits name no one type', ['feat: add a list', 'fix: keep the order'], 'work', 'add a file'],
+    ['the task’s own words, where the repo types none', ['Add a list', 'Keep the order'], 'fix: work', 'add a file'],
+  ] as const)('%s', async (_, history, subject, title) => {
+    const r = await readyTask({ before: (repo) => { history.forEach((s) => git(repo, ['commit', '-q', '--allow-empty', '-m', s])); } }), more = subject.replace('work', 'more');
+    commitMore(r.path);
+    git(r.path, ['reset', '-q', '--soft', 'HEAD~2']);
+    git(r.path, ['commit', '-q', '-m', subject, '--', 'WORK.md']);
+    git(r.path, ['commit', '-q', '-m', more, '--', 'MORE.md']);
+    const merged = await mergeTask({ store: r.store, bus: recording().bus }, r.repo, r.id);
+    expect(merged.ok, merged.ok ? '' : merged.error).toBe(true);
+    expect(git(r.repo, ['log', '-1', '--format=%B']).trim().split('\n\n').slice(0, 2)).toEqual([title, `- ${subject}\n- ${more}`]);
   });
 });
