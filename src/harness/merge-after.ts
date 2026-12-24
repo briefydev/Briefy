@@ -24,7 +24,7 @@ import { ok, type Result } from '../core/result.js';
 import { detectedJail, detectJailBackend, type Jail } from '../workers/jail.js';
 import { gitWritableOf } from '../workers/checkout-common.js';
 import { checkoutAt } from './throwaway.js';
-import { clean, command, touchedIn, type Check } from './verify.js';
+import { clean, command, lackedIn, lackedRow, touchedIn, type Check } from './verify.js';
 import { ownChangedAt, pinnedCheck } from '../workers/check-files.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
@@ -59,7 +59,7 @@ const fromSlot = (word: string): string => {
 /** `test ✓ · lint ✗ (exited 1, saying nothing)` — the same shape a task's row already wears for its checks (M11.4), so
  *  the merge's verdict reads like every other verdict in the product. **A red check carries its own last words**
  *  (task row 102): a goal's verdict said `test ✗` and nothing else, and the chat guessed a cause that was not it. */
-export const checksLine = (checks: readonly Check[]): string => checks.map(checkWords).join(' · ');
+export const checksLine = (checks: readonly Check[]): string => checks.map((c) => (lackedIn(c) ? `${c.name} △ (${c.evidence.split('\n')[0] ?? ''})` : checkWords(c))).join(' · ');
 /** A verdict's line: refused by timeouts alone is unknown, never red, each such check marked ⧖ with the test files it reached. */
 export const verdictSaid = (v: { readonly passed: boolean; readonly checks: readonly Check[] }): { readonly passed: boolean; readonly words: string } => {
   if (v.passed || !timedOutOnly(v.checks)) return { passed: v.passed, words: checksLine(v.passed ? v.checks : v.checks.filter((c) => !c.ok)) };
@@ -114,10 +114,11 @@ const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readon
     const scope = how.scope === undefined ? await mergeScope(git, { ...where, sha: o.sha }) : how.scope;
     const keep = await gateRecorder({ ...where, kind: scope === null ? 'full' : 'merge', ...(scope === null ? {} : { baseline: scope }) });
     const run = runnerIn(dir, { ...how, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) });
+    const lacked = await lackedRow(dir, repo);
     // One after another, each in the time its repo gives it (`core/series.ts`): side by side, main read red on a loaded machine.
     const ran = run.ok ? await inSeries(o.checks, async (c) => { const paths = await ownChangedAt(c, { cwd: repo, from: o.from, to: () => Promise.resolve(o.sha) }, () => touchedIn(repo, `${o.from}..${o.sha}`)); return paths?.length === 0 ? run.value(c) : pinnedWhole(git, c, { cwd: repo, ref: o.sha, from: o.from, paths, asLeft: () => run.value(c) }); }) : [{ name: 'jail', ok: false, evidence: run.error }];
     const proof = how.receipted === true ? await keep(ran) : null;
-    return { ran: ran.map((c) => (proof?.proof === undefined ? c : { ...c, proof: proof.proof })), scope };
+    return { ran: [...ran.map((c) => (proof?.proof === undefined ? c : { ...c, proof: proof.proof })), ...lacked], scope };
   } finally {
     await out.value.drop();
   }
@@ -137,7 +138,7 @@ export const gatedRecord = async (git: Git, repo: string, o: { readonly sha: str
   const tree = await git(repo, ['rev-parse', '--verify', '--quiet', `${o.sha}^{tree}`]);
   if (!tree.ok || !FULL_SHA.test(tree.value.trim())) return undefined;
   const proof = o.ran.find((c) => c.proof?.tree === tree.value.trim())?.proof;
-  return { sha: o.sha, tree: tree.value.trim(), contractAt: o.contractAt, checks: o.ran.map((c) => ({ name: c.name, verdict: 'pass' })), at: Date.now(), ...(proof === undefined ? {} : { proof: { ...proof, contractAt: o.contractAt } }) };
+  return { sha: o.sha, tree: tree.value.trim(), contractAt: o.contractAt, checks: o.ran.filter((c) => !lackedIn(c)).map((c) => ({ name: c.name, verdict: 'pass' })), at: Date.now(), ...(proof === undefined ? {} : { proof: { ...proof, contractAt: o.contractAt } }) };
 };
 
 /** A throwaway checkout's jail for a check: the checkout alone writable, localhost and none of Briefy's doors (`jail.ts forChecks`). */

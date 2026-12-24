@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unjailed, type Jail } from '../workers/jail.js';
@@ -146,6 +146,28 @@ describe('verifier gate', () => {
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['a.txt']) });
     expect(v.passed).toBe(false);
     expect(verifierPrompt(v)).toBe('The verifier rejected the report. Fix these and report again:\n- committed: uncommitted:\n?? c.txt\nAlso, said and not refused — fix it with the rest:\n- summary: report omits: b.txt');
+  });
+  it('notes the packages below the top that the checkout lacks, refusing nothing and asking no repair of the next leg', async () => {
+    useReceipts(freshStore());
+    try {
+      const repo = await fixtureRepo({ [DECLARATION]: declarationText([{ name: 'test', run: 'true' }]), 'client/package.json': '{}', '.gitignore': 'node_modules\n' }, 'a nested project');
+      await mkdir(join(repo, 'client/node_modules/vitest'), { recursive: true });
+      await writeFile(join(repo, 'client/node_modules/vitest/package.json'), '{}');
+      const made = await createWorktree(repo, 'feat/nested', NO_RULES, { detach: true });
+      if (!made.ok) throw made.error;
+      const { path: cwd, base } = made.value;
+      await commitFiles(cwd, { 'a.txt': 'work' }, 'the work');
+      const input = { jail: unjailed(), cwd, repo, base, mode: 'implement', report: report(['a.txt']), full: true } as const;
+      const v = await verifyWorktree(input);
+      expect([v.passed, v.checks.at(-1)]).toEqual([true, { name: 'nested packages', ok: true, warning: true, evidence: 'warning: as the checks started, client has installed packages in the main checkout that are not in this one: a command run there uses what is installed above it, which can be another version' }]);
+      // The proof of the checks is still kept, so a merge of this tree does not run them all again.
+      expect(await greenGateHeads(cwd)).toEqual([headSha(cwd)]);
+      await writeFile(join(cwd, 'left.txt'), 'uncommitted');
+      const refused = await verifyWorktree(input);
+      expect([refused.passed, verifierPrompt(refused).includes('client')]).toEqual([false, false]);
+    } finally {
+      useReceipts();
+    }
   });
   // A clipped evidence begins at a line, never inside one (2026-09-18): cut mid-number, two rounds of the one
   // failure keyed as two (`arbiter.ts failureKey`) and the same check ran a third time.

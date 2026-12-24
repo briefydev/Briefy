@@ -29,7 +29,7 @@ import type { KeptSession, WorkerEvent } from '../workers/adapter.js';
 import { handedOn } from '../workers/handoff.js';
 import type { Leased } from '../workers/pool.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
-import { unfaithfulNotice } from '../workers/unfaithful.js';
+import { unfaithfulNotice } from '../workers/unfaithful.js'; import { lackedNotice } from '../workers/lacked-below.js';
 import type { Checkpoint } from '../workers/report.js';
 import { announce, parseCheckpoint, pausedBy, pausedOutcome, requeue, waiting, type TaskRunnerOptions } from './legs.js';
 import { unstartedFiled } from './fix-line.js';
@@ -304,10 +304,11 @@ const sessionSaid = (r: Reopen, lease: Leased): string => {
  *  setting, read as the delivery hold reads it (`own-delivery.ts mayBriefy`). */
 export const UNCONFINED = 'no jail (BRIEFY_JAIL=off): this worker runs unconfined';
 const unconfined = (): boolean => { const jail = detectJailBackend(); return jail.ok && jail.value === 'off'; };
-/** And a checkout holding files git could not write as its commit has them says which, the same way (`unfaithful.ts`). */
+/** And a checkout holding files git could not write as its commit has them, or lacking packages of a folder below the top
+ *  (`lacked-below.ts`), says which, the same way (`unfaithful.ts`). */
 export const startSaid = (r: Reopen, lease: Leased): string => {
-  const held = unfaithfulNotice(lease.worktree.path);
-  return `${sessionSaid(r, lease)}${unconfined() ? ` · ${UNCONFINED}` : ''}${held === '' ? '' : ` · ${held}`}`;
+  const held = [unfaithfulNotice(lease.worktree.path), lackedNotice(lease.worktree.path)].filter((said) => said !== '').map((said) => ` · ${said}`);
+  return `${sessionSaid(r, lease)}${unconfined() ? ` · ${UNCONFINED}` : ''}${held.join('')}`;
 };
 /** **A start held before its first turn** (`tasks.ts begin`): on a CLI its route was not tested on with nobody to ask
  *  (plan scenario 12, `route-versions.ts`), or on spend history lost after the gate admitted it (`spend.ts taskWatch`).
