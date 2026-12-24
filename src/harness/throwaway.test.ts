@@ -104,6 +104,12 @@ describe('a throwaway checkout', () => {
     onTestFinished(() => { npm.mockRestore(); });
     return npm.mock.calls;
   };
+  /** The main checkout's own packages, installed there now. */
+  const installedInMain = (repo: string): void => {
+    mkdirSync(join(repo, 'node_modules', 'clean'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', 'clean', 'from'), 'the main checkout');
+    writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
+  };
   /** What a check at `ref` finds: the lockfile its packages came from, and what is said of them. */
   const packagesAt = async (repo: string, ref: string, base?: string): Promise<readonly [string | null, string]> => {
     const out = await checkoutAt(git, repo, ref, base === undefined ? {} : { base });
@@ -130,9 +136,7 @@ describe('a throwaway checkout', () => {
 
   it('links the main checkout’s packages where they are the ones its lockfile names, and installs nothing', async () => {
     const { repo, first } = await locked(), installs = installing();
-    mkdirSync(join(repo, 'node_modules', 'clean'), { recursive: true });
-    writeFileSync(join(repo, 'node_modules', 'clean', 'from'), 'the main checkout');
-    writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
+    installedInMain(repo);
     expect([await packagesAt(repo, first, first), installs.length]).toEqual([['the main checkout', ''], 0]);
   });
 
@@ -160,9 +164,7 @@ describe('a throwaway checkout', () => {
     const none = 'a clean install from package-lock.json failed: the checks ran without the packages it names';
     const goal = await goalBeside(repo);
     expect([await packagesAt(repo, first, first), await reinstallIn(git, repo, goal), existsSync(join(goal, 'node_modules'))]).toEqual([[null, none], none, false]);
-    mkdirSync(join(repo, 'node_modules', 'clean'), { recursive: true });
-    writeFileSync(join(repo, 'node_modules', 'clean', 'from'), 'the main checkout');
-    writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
+    installedInMain(repo);
     utimesSync(join(repo, 'node_modules', '.package-lock.json'), 1, 1);
     const old = 'a clean install from package-lock.json failed: the checks ran on the main checkout\'s packages, which may not be the ones it names';
     expect([await packagesAt(repo, first, first), await reinstallIn(git, repo, goal), existsSync(join(goal, 'node_modules', 'clean'))]).toEqual([['the main checkout', old], old, true]);
