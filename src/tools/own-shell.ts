@@ -9,14 +9,17 @@ import type { HarnessAsk } from '../providers/types.js';
 import type { OwnDecided } from './own.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
-import { askedOf, skipped, weighed, type Command, type Snap } from './weighed.js';
+import { takeSnap } from '../harness/snapshot.js';
+import { PUBLISHING } from './hard-limit.js';
+import { askedOf, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
 
 /** How a command is decided: the tool the dial reads, why it asks where it does, and the project kept before it where
  *  it may lose a file. */
 type Native = OwnDecided & { readonly snap: Snap | null; readonly why: string | null };
 
 const nativeCommand = async (call: Command, ctx: ToolContext): Promise<Native> => {
-  const { why, snap } = await weighed(call, ctx);
+  // In the person's own launch the project was kept as the call came (`first`), and what is asked is theirs to answer.
+  const { why, snap } = call.asYou === true ? { why: await limitOn(call, ctx) ?? '', snap: null } : await weighed(call, ctx);
   return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, why) }, input: { command: call.command }, snap, why };
 };
 
@@ -26,6 +29,12 @@ const KEPT_SAID = 'Briefy kept the project as it was before this command: ^Z put
 type Commands = {
   /** null: the command may run. Else why not, in the words the model reads back. */
   readonly permit: (call: Command, ctx: ToolContext, o: { readonly callId: string | undefined; readonly asked: HarnessAsk }) => Promise<string | null>;
+  /** Whether Briefy asks before the CLI's own check sees this command (`own-launch.ts`). One it does not ask about, and
+   *  that may write, has the project kept first; where no copy can be, that is said once and the check still decides. */
+  readonly first: (id: string, call: Command, ctx: ToolContext) => Promise<boolean>;
+  /** Whether the push git starts now is the one a yes was just given to: the only command running, its card having said
+   *  that it publishes. Spent by asking. */
+  readonly pushNamed: () => boolean;
   /** What the model is told of the copy kept before this command, or null where there is none. */
   readonly kept: (id: string) => string | null;
   /** The command's answer came back: what it changed is what `^Z` puts back. */
@@ -35,15 +44,36 @@ type Commands = {
 /** A harness's own commands, put to `decide`, each with the project kept before it where it may lose a file. */
 export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: HarnessAsk) => Promise<string | null>): Commands => {
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
+  /** The commands of the person's own launch in hand, and those a yes was given to publish. */
+  const running = new Set<string>(), named = new Set<string>(), unkept = new Set<string>();
   return {
+    first: async (id, call, ctx) => {
+      running.add(id);
+      if ((await limitOn(call, ctx)) !== null) return true;
+      if (onlyLooks(call.command, ctx)) return false;
+      const snap = await takeSnap(ctx.cwd);
+      if (snap.ok) snaps.set(id, { snap: snap.value, command: call.command });
+      else if (!unkept.has(snap.error)) {
+        unkept.add(snap.error);
+        ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind: 'no copy', text: `^Z cannot put back what this chat’s commands change here: ${snap.error}. the CLI’s own check still decides each one.` });
+      }
+      return false;
+    },
+    pushNamed: () => {
+      const [only] = running;
+      return running.size === 1 && only !== undefined && named.delete(only);
+    },
     permit: async (call, ctx, { callId, asked }) => {
       const { tool, input, snap, why } = await nativeCommand(call, ctx);
       const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input }, ctx, asked);
       if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
+      if (refused === null && call.asYou === true && why === PUBLISHING && callId !== undefined) named.add(callId);
       return refused;
     },
     kept: (id) => (snaps.has(id) ? KEPT_SAID : null),
     settle: (id, { bus, turnId }) => {
+      running.delete(id);
+      named.delete(id);
       const kept = taken(snaps, id);
       if (kept !== undefined) void tryCatch(() => settleSnap(kept.snap, kept.command, bus, turnId));
     },

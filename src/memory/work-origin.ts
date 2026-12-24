@@ -49,6 +49,21 @@ export const filedAs = (row: { readonly origin?: Origin | undefined; readonly mo
 /** The doors a line comes through: their `ref` is the id of that line's turn. */
 const LINE_KINDS: readonly OriginKind[] = ['typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'program', 'delegated'];
 
+/** The doors whose `ref` is the work a row was filed for. */
+const FOR_WORK: ReadonlySet<OriginKind> = new Set(['goal', 'goal-gap', 'queue-fix', 'land', 'merge-fix', 'pr-fix', 'review', 'answer']);
+/** **Whose work it is, read to its root**: `add` keeps the turns that ran as the person, and `traced` says whether a task
+ *  or a goal leads back to one of them, door by door. Work of any other root — an issue, a pull request's comment, a
+ *  schedule, a line of another's — is not theirs, and neither is work whose origin is not known. */
+export const ownWork = (originOf: (id: string) => Origin | undefined): { readonly add: (turn: string) => void; readonly traced: (id: string) => boolean } => {
+  const turns = new Set<string>();
+  const from = (id: string, seen: ReadonlySet<string>): boolean => {
+    const origin = id === '' || seen.has(id) ? undefined : originOf(id);
+    if (origin === undefined) return false;
+    return FOR_WORK.has(origin.kind) ? from(origin.ref, new Set([...seen, id])) : (origin.kind === 'typed' || origin.kind === 'delegated') && turns.has(origin.ref);
+  };
+  return { add: (turn) => { turns.add(turn); }, traced: (id) => from(id, new Set()) };
+};
+
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is
  *  the task whole, so any in it are the sender's own; the chat's hand-over and a plan write theirs as fields. */
 const DOORS: Readonly<Record<OriginKind, readonly [door: string, clauses: string]>> = {

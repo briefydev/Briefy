@@ -3,13 +3,10 @@ import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { branchesIn, remotePair } from './fixture.js';
+import { branchesIn, remotePair, went } from './fixture.js';
 import { pushAsks, pushSaid, runsConfigHooks, type Push } from './push-ask.js';
 import { tempDir } from '../workers/fixture.js';
 
-/** Whether git, run with `env` added, ended well. */
-const went = (cwd: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<boolean> =>
-  new Promise((done) => { execFile('git', [...args], { cwd, env: { ...process.env, ...env } }, (e) => { done(e === null); }); });
 /** What git said of a push that did not go. */
 const whyNot = (cwd: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<string> =>
   new Promise((done) => { execFile('git', [...args], { cwd, env: { ...process.env, ...env } }, (_e, _out, said) => { done(said); }); });

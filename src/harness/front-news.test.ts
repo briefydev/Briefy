@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { tempRepo, until } from '../workers/fixture.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
-import type { Provider, StreamEvent } from '../providers/types.js';
+import type { Launch, Provider, StreamEvent } from '../providers/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { withRetryOwner } from './retry-fixture.js';
@@ -40,7 +40,26 @@ const delegating = (): Provider => ({
     yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
   },
 });
-vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => (handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID))) }));
+/** …or, where a test says so, one with a session for the person's own lines beside the sandboxed one: each turn's launch
+ *  and what it was sent. It hands a job out on a line that starts with `add`. */
+let seated: { readonly launch: Launch | undefined; readonly sent: string }[] | null = null;
+/** Whether the CLI takes the mode for the person's own session. */
+let taken = true;
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* streamed(event: StreamEvent): AsyncGenerator<StreamEvent> { yield event; yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }; }
+const twoSessions = (turns: NonNullable<typeof seated>): Provider => {
+  const threads = { sandbox: {}, yours: {} };
+  return {
+    ...delegating(),
+    sits: ({ mine }) => Promise.resolve({ launch: mine && taken ? 'yours' : 'sandbox', holds: true }), threadOf: (launch) => threads[launch ?? 'sandbox'],
+    stream: (req) => {
+      const last = req.messages.at(-1), said = last?.role === 'user' ? last.content : '', line = said.split('\n').at(-1) ?? '';
+      if (said !== '') turns.push({ launch: req.launch, sent: said });
+      return streamed(line.startsWith('add ') ? { type: 'tool_call', call: { id: `c${String(turns.length)}`, name: 'delegate', input: { task: line, mode: 'implement' } } } : { type: 'delta', text: MODEL_SAID });
+    },
+  };
+};
+vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => (seated !== null ? twoSessions(seated) : handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID))) }));
 
 describe('the front on a model, woken by news', () => {
   // Front-door E3: news is never a model's turn — in the 24 h to 2026-10-27 13:00 129 news turns held the chat 22 min.
@@ -194,5 +213,83 @@ describe('the front on a model, woken by news', () => {
     expect({ goals: goals.ok && goals.value.length, said }).toEqual({ goals: receipt === undefined ? 1 : 0, said: [receipt] });
     await b.stop();
     [handsOut, handing] = [false, {}];
+  });
+});
+
+describe('a turn the chat takes by itself, where the person’s own lines have a session of their own', () => {
+  /** A chat on full-auto that was given `lines`, each the person's own or not, and the task each one filed. */
+  const given = async (lines: readonly (readonly [line: string, here: boolean])[]) => {
+    const turns: NonNullable<typeof seated> = seated = [];
+    const b = await chatOn(await tempRepo(), MODEL), ids: string[] = [];
+    vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+    turns.length = 0;
+    for (const [line, here] of lines) {
+      const ran = await b.front.run(line, here ? { here } : { from: 'a program' });
+      ids.push(...(ran.ok ? ran.value.filed : []));
+    }
+    for (const id of ids) b.store.updateTask(id, { state: 'running' });
+    const ends = (id: string): void => {
+      b.store.updateTask(id, { state: 'failed', summary: `why ${id} failed` });
+      b.bus.emit({ type: 'task.failed', taskId: id, message: `why ${id} failed` });
+    };
+    return { b, ids, turns, ends, stop: async () => { await b.stop(); seated = null; } };
+  };
+
+  it('runs as the person where all it follows is theirs, told of nothing else, which their next line is', async () => {
+    const { b, ids: [id = ''], turns, ends, stop } = await given([['add split', true]]);
+    const issue = b.store.addTaskFrom({ kind: 'issue', ref: 'github:9' }, 'WORDS OF AN ISSUE', 'implement'), other = issue.ok ? issue.value : '';
+    const fix = b.store.addTaskFrom({ kind: 'merge-fix', ref: other }, 'WORDS AFTER AN ISSUE', 'implement'), after = fix.ok ? fix.value : '';
+    b.store.updateTask(after, { state: 'running' });
+    ends(other);
+    await b.front.idle();
+    expect(turns).toHaveLength(1);
+    ends(id);
+    await until(() => turns.length === 2, WAIT_MS);
+    await b.front.idle();
+    expect(turns[1]?.launch).toBe('yours');
+    expect(['the work you handed out has ended', `why ${id} failed`, 'ISSUE', `why ${other} failed`, `#${after}`].map((words) => turns[1]?.sent.includes(words))).toEqual([true, true, false, false, false]);
+    await b.front.run('what landed?', { here: true });
+    expect([turns[2]?.launch, turns[2]?.sent.includes(`why ${other} failed`), turns[2]?.sent.includes('WORDS AFTER AN ISSUE')]).toEqual(['yours', true, true]);
+    await stop();
+  });
+
+  it.each([
+    ['one of its tasks came from another sender’s line', [['add split', true], ['add join', false]]],
+    ['none is the person’s', [['add split', false]]],
+  ] as const)('runs in the sandbox where %s', async (_why, lines) => {
+    const { b, ids, turns, ends, stop } = await given(lines);
+    expect([ids.length, turns.map((t) => t.launch)]).toEqual([lines.length, lines.map(([, here]) => (here ? 'yours' : 'sandbox'))]);
+    for (const id of ids) ends(id);
+    await until(() => turns.length === lines.length + 1, WAIT_MS);
+    await b.front.idle();
+    expect(turns.at(-1)?.launch).toBe('sandbox');
+    await stop();
+  });
+
+  it('runs in the sandbox for work of a line of theirs that ran in the sandbox', async () => {
+    const { b, turns, ends, stop } = await given([['hello', true]]);
+    taken = false;
+    const ran = await b.front.run('add split', { here: true });
+    taken = true;
+    ends(ran.ok ? ran.value.filed[0] ?? '' : '');
+    await until(() => turns.length === 3, WAIT_MS);
+    await b.front.idle();
+    expect(turns.map((t) => t.launch)).toEqual(['yours', 'sandbox', 'sandbox']);
+    await stop();
+  });
+
+  it('puts a worker’s question to the session whose line filed its task', async () => {
+    const { b, ids: [mine = '', theirs = ''], turns, stop } = await given([['add split', true], ['add join', false]]);
+    for (const taskId of [mine, theirs]) await b.front.asked({ taskId, question: 'commas or tabs?', options: [] });
+    expect(turns.slice(2).map((t) => t.launch)).toEqual(['yours', 'sandbox']);
+    await stop();
+  });
+
+  it('tells each session once what the other was asked, and who asked it', async () => {
+    const { b, turns, stop } = await given([]);
+    for (const [line, here] of [['one', true], ['two', false], ['three', true], ['four', true]] as const) await b.front.run(line, here ? { here } : { from: 'a program' });
+    const told = turns.map((t) => ['asked: one', 'asked (from a program): two'].map((words) => t.sent.includes(words)));
+    expect(told).toEqual([[false, false], [true, false], [false, true], [false, false]]);
+    await stop();
   });
 });

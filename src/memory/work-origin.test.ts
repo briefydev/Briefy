@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
-import { clausesBy, isFrom, lineSender, originLine } from './work-origin.js';
+import { clausesBy, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
 
 // A fix's opening words, as anybody can type them.
 const LAND_WORDS = 'Bring your branch into this work (task #1): `git merge main`';
@@ -171,5 +171,25 @@ describe('the door, in words', () => {
     expect(lines.map((line) => lineSender(line, 'window'))).toEqual(['typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'typed']);
     // From no window, only a line that would have read as typed changes.
     expect(lines.map((line) => lineSender(line, 'program'))).toEqual(['program', 'say', 'mcp', 'phone', 'slack', 'telegram', 'program']);
+  });
+});
+
+describe('whose work it is', () => {
+  const at = (rows: Readonly<Record<string, Origin>>) => { const own = ownWork((id) => rows[id]); own.add('t1'); return own.traced; };
+
+  it('is the person’s where every door leads back to a turn that ran as them', () => {
+    const traced = at({
+      1: { kind: 'typed', ref: 't1' }, g1: { kind: 'delegated', ref: 't1' }, 2: { kind: 'goal', ref: 'g1' }, 3: { kind: 'goal-gap', ref: 'g1' },
+      4: { kind: 'queue-fix', ref: 'g1' }, 5: { kind: 'merge-fix', ref: '2' }, 6: { kind: 'pr-fix', ref: '5' }, 7: { kind: 'review', ref: '6' },
+    });
+    expect(['1', 'g1', '2', '3', '4', '5', '6', '7'].filter((id) => !traced(id))).toEqual([]);
+  });
+
+  it('is not where it began with an issue, a pull request’s comment, a schedule or another’s turn, nor is what follows from it', () => {
+    const traced = at({
+      1: { kind: 'issue', ref: 'github:9' }, 2: { kind: 'merge-fix', ref: '1' }, 3: { kind: 'pr-review', ref: '8' }, 4: { kind: 'pr-fix', ref: '3' },
+      5: { kind: 'schedule', ref: '' }, 6: { kind: 'typed', ref: 't2' }, 7: { kind: 'goal-gap', ref: 'gone' }, 8: { kind: 'merge-fix', ref: '9' }, 9: { kind: 'merge-fix', ref: '8' },
+    });
+    expect(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'unknown', ''].filter(traced)).toEqual([]);
   });
 });

@@ -8,11 +8,11 @@ import { drawPictures } from '../providers/tool-pictures.js';
 import { stateNow, withState } from './front-state.js';
 import { turnFolder } from './turn-scratch.js';
 export type ModelInput = { readonly tab?: TabContext | null | undefined; readonly lead?: () => string; readonly parent?: RequestIdentity };
-export const frontInput = async (o: { readonly options: FrontOptions; readonly news: readonly string[] }, turn: Turn, context: ModelInput): Promise<Turn> => {
+export const frontInput = async (o: { readonly options: FrontOptions; readonly news: readonly string[]; readonly only?: ((id: string) => boolean) | undefined }, turn: Turn, context: ModelInput): Promise<Turn> => {
   // The turn's own scratch folder (`turn-scratch.ts`): made at its first shell line, and its TMPDIR.
   turnFolder(o.options.cwd, turn.turnId);
   if (turn.bare !== undefined) return { ...turn, content: turn.bare, ...(context.parent === undefined ? {} : { parentRequest: context.parent }) };
-  const [seen, state] = await Promise.all([pictured(turn.input, o.options.cwd), stateNow(o.options, context.tab, o.news)]);
+  const [seen, state] = await Promise.all([pictured(turn.input, o.options.cwd), stateNow({ ...o.options, only: o.only }, context.tab, o.news)]);
   drawPictures({ bus: o.options.bus, turnId: turn.turnId }, seen.images);
   return { ...turn, ...(context.parent === undefined ? {} : { parentRequest: context.parent }), content: withState(state, `${context.lead?.() ?? ''}${seen.text}`), images: seen.images };
 };

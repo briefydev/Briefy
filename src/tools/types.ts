@@ -222,6 +222,8 @@ export type ToolContext = {
   readonly turnFrom?: string;
   /** The line came from a terminal client the daemon checked is at this machine (`core/hello.ts whoOf`). */
   readonly turnHere?: true;
+  /** On a turn the chat took by itself for the person: the only tasks and goals its board shows. */
+  readonly onlyWork?: ((id: string) => boolean) | undefined;
   /** Route a question to the user through the TUI; resolves with the chosen answer. */
   /** `kind: 'question'` draws the card as words to answer (S5); without it the card is a permission to run something. */
   readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal }) => Promise<string>;

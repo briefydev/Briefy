@@ -15,7 +15,7 @@ import type { TaskControls } from '../tools/types.js';
 const follows = (rows: ReturnType<typeof rowsNamed>, stood: string): string =>
   `${FRONT_ONLY}${EVENT_PREFIX}the work you handed out ${stood} — ${saidOnce(rows.map((row) => ({ of: workLabel(row.id), what: row.state }))).map(({ of, what }) => `${of.join(', ')}: ${what}`).join(' · ')} — go on with what the user asked for, or say in a few lines how it stands`;
 
-export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** The line its turn answers, once each time all of it comes to rest, on news the chat has not read, else null; work told and over is let go. */ readonly rested: (o: { readonly news: boolean }) => string | null; readonly drop: () => void };
+export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** Whether all of it is work `of` says yes to; rows that cannot be read are none. */ readonly all: (of: (id: string) => boolean) => boolean; /** The line its turn answers, once each time all of it comes to rest, on news the chat has not read, else null; work told and over is let go. */ readonly rested: (o: { readonly news: boolean }) => string | null; readonly drop: () => void };
 export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'workFrom'> }): Handed => {
   const out = new Set<string>(), turns = new Set<string>();
   const all = (): readonly string[] => [...out, ...[...turns].flatMap((turn) => { const filed = o.store.workFrom(turn); return filed.ok ? filed.value : []; })];
@@ -36,6 +36,7 @@ export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'wo
     by: (turn) => { turns.add(turn); },
     filed: (turn) => () => { const work = o.store.workFrom(turn); return !work.ok || work.value.length > 0; },
     any: () => all().length > 0,
+    all: (of) => all().length > 0 && all().every(of) && [...turns].every((turn) => o.store.workFrom(turn).ok),
     rested, drop,
   };
 };
@@ -51,13 +52,13 @@ type ChatAnswers = { readonly ask: AskChat; /** Whether the turn running is the 
   /** The chat's own tells, one to a task whose question is open taken as its answer. */ readonly heard: <T extends { readonly tell: TaskControls['tell'] }>(tasks: T) => T };
 /** **A worker's question goes first to the chat that filed its task.** It takes a turn of its own, and what it tells that
  *  task in that turn is the answer: handed to whoever asked, not sent to the worker as a message beside it. */
-export const chatAnswers = (o: { readonly store: Pick<Store, 'task' | 'goal'>; readonly turn: (line: string, begun: () => boolean) => Promise<unknown> }): ChatAnswers => {
+export const chatAnswers = (o: { readonly store: Pick<Store, 'task' | 'goal'>; readonly turn: (line: string, begun: () => boolean, taskId: string) => Promise<unknown> }): ChatAnswers => {
   const open = new Map<string, (answer: string | null) => void>();
   const ask: AskChat = async (q, signal) => {
     if (!rowsNamed(o.store, q.taskId).some((row) => isFrom(row, 'delegated'))) return undefined;
     const { promise, resolve } = Promise.withResolvers<string | null>(), nothing = (): void => { resolve(null); };
     const over = AbortSignal.any([AbortSignal.timeout(FRONT.answerMs), ...(signal === undefined ? [] : [signal])]), detach = onAbort(over, nothing);
-    void o.turn(asked(q), () => { if (!over.aborted) open.set(q.taskId, resolve); return !over.aborted; }).then(nothing, nothing);
+    void o.turn(asked(q), () => { if (!over.aborted) open.set(q.taskId, resolve); return !over.aborted; }, q.taskId).then(nothing, nothing);
     try { return await promise; }
     finally { detach(); if (open.get(q.taskId) === resolve) open.delete(q.taskId); }
   };

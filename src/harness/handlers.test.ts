@@ -322,6 +322,20 @@ describe('the daemon’s front tool door', () => {
   });
 });
 
+describe('the person’s own terminal, connected', () => {
+  it('has their session opened ahead of its first line, and no other connection does', async () => {
+    const b = await frontOn(await tempDir()), expects = vi.spyOn(b.front, 'expects').mockReturnValue(undefined);
+    const list = handlersFor(b).handlers.get('front.list'), opened: number[] = [];
+    for (const who of ['window', 'child', 'program', 'here'] as const) {
+      await list?.({}, undefined, () => Promise.resolve(who));
+      await Promise.resolve();
+      opened.push(expects.mock.calls.length);
+    }
+    expect(opened).toEqual([0, 0, 0, 1]);
+    await b.stop();
+  });
+});
+
 describe('a pick in the picker', () => {
   it('refetches the saved chat choice for this folder and mode, including a bare folder', async () => {
     const b = await frontOn(await tempDir());

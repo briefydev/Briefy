@@ -7,12 +7,14 @@ import { claudeBinaryDriver, claudeUserRefusal, installedWith } from './claude-b
 import { claudeControls } from './claude-controls.js';
 import { wholeHarness, type Shell } from './claude-own.js';
 import { trustedByCli } from './claude-trust.js';
-import { claudeWorkerQuery } from './claude-protocol.js';
+import { claudeWorkerQuery, type ClaudeQuery } from './claude-protocol.js';
+import { claudeSeats, type Seat } from './two-sessions.js';
 import { StartRefused } from './claude-start.js';
+import { PERMISSION_MODE } from '../workers/claude-code.js';
 import { claudeSessionProvider, type SessionOptions } from './claude-session.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { mcpManifest, replyTo, type FrontTools, type Served } from './mcp-rpc.js';
-import type { CliTurnOptions, Dispatch, OpenedOn, Provider } from './types.js';
+import type { CliTurnOptions, Dispatch, Launch, OpenedOn, Provider } from './types.js';
 import { PLAN_CHAT_SETUP } from './logins.js';
 import { discovered } from './catalog.js';
 import { shortOf } from './models.js';
@@ -41,12 +43,15 @@ const toolArguments = ({ harness }: ChatOptions): readonly string[] =>
   harness === undefined ? ['--tools', ''] : ['--tools', 'default', '--disallowedTools', (harness.options.disallowedTools ?? []).join(',')];
 /** The shell its commands run through, given as flag settings as well as in the environment, so both say the same. */
 const shellArguments = ({ env }: Shell): readonly string[] => (Object.keys(env).length === 0 ? [] : ['--settings', JSON.stringify({ env })]);
+/** The person's own launch: the dial's mode, and Briefy's own tools past the CLI's check, since each asks by itself. */
+const modeArguments = ({ mode }: Shell): readonly string[] => (mode === undefined ? [] : ['--permission-mode', mode, '--allowedTools', 'mcp__briefy']);
 const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; readonly shell: Shell; readonly session: string | null }): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
   ...(o.on === undefined ? ['--no-session-persistence'] : []), ...(project.session === null ? [] : ['--resume', project.session]),
   '--setting-sources', [...(o.harness?.options.settingSources ?? []), ...(project.trusted ? ['project', 'local'] : [])].join(','),
   ...toolArguments(o),
+  ...modeArguments(project.shell),
   '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
   ...harnessArguments(o, project.shell.said),
   ...shellArguments(project.shell),
@@ -100,19 +105,21 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
 const NOT_FOUND: ReadonlySet<string | null> = new Set(['resume_target_not_found', null]);
 const lostBy = (cause: unknown): 'gone' | 'failed' => (cause instanceof StartRefused && NOT_FOUND.has(cause.reason) ? 'gone' : 'failed');
 
-export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provider => {
+const claudeChatSeat = (o: ChatOptions, transport?: Transport): Seat => {
+  let query: ClaudeQuery | null = null;
   let kept: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
-  const provider = claudeSessionProvider(o, (inbox) => chatQuery(o, inbox, transport, (started) => { kept = started.then(() => 'held', lostBy); }));
+  const provider = claudeSessionProvider(o, (inbox) => query = chatQuery(o, inbox, transport, (started) => { kept = started.then(() => 'held', lostBy); }));
   const saved = provider.saved === undefined || typeof o.on?.resume !== 'string' ? {} : { saved: { ...provider.saved, kept: () => kept } };
-  return { ...provider, ...saved, async *stream(req, signal) {
+  return { permits: async (mode) => (await query?.permits?.(mode)) === true, provider: { ...provider, ...saved, async *stream(req, signal) {
     if (o.planChat?.() === false) { yield { type: 'error', message: PLAN_CHAT_SETUP }; return; }
     const refused = claudeUserRefusal(req);
     if (refused !== null) { yield { type: 'error', message: refused }; return; }
     yield* provider.stream(req, signal);
   }, close: async () => {
     try { await provider.close(); } finally { o.harness?.done?.(); }
-  } };
+  } } };
 };
+export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provider => claudeChatSeat(o, transport).provider;
 
 /** **The installed CLI's own chat is not behind the plan-chat switch** (the owner, 2026-11-19). The switch dates from
  *  when chat ran on the plan login inside Briefy; this row starts the user's own CLI, which holds its login, as a task
@@ -121,16 +128,22 @@ export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provi
 const UNSWITCHED = (): boolean => true;
 
 /** Listing reads only the already-resolved installation cache; opening owns one persistent CLI session. */
-export const claudeBinaryCandidates = (ctx: CandidateContext): Candidate[] => {
+export const claudeBinaryCandidates = (ctx: CandidateContext, transport?: Transport): Candidate[] => {
   const binary = ctx.planBin?.();
   if (binary === undefined || binary === null) return [];
   // Its sign-in is the CLI's own command, as the plan rows' is (`index.ts`): without one, a signed-out CLI's card
   // could only say "sign in with its CLI" and name no command (2026-11-28).
   const row = { mark: '✳', effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, saves: 'claude', sealed: null, signIn: { command: 'claude', args: ['auth', 'login'] } } as const;
-  const open = (model: string) => (on?: OpenedOn): Provider => claudeChatProvider({
+  const seat = (model: string, on: OpenedOn | undefined, own = ctx.own, launch: Launch = 'sandbox'): Seat => claudeChatSeat({
     ...ctx, ...(on === undefined ? {} : { on }), planChat: UNSWITCHED, binary, model, effort: 'none', thinks: true,
-    ...(ctx.own === undefined ? {} : { harness: wholeHarness(ctx.own, ctx.prefix, ctx.cwd) }),
-  });
+    ...(own === undefined ? {} : { harness: wholeHarness(own, ctx.prefix, ctx.cwd, launch) }),
+  }, transport);
+  // The chat has two sessions of it, the person's own lines' and every other's; an aside is one, in the sandbox.
+  const open = (model: string) => (on?: OpenedOn): Provider => {
+    const { asYou, apart } = ctx.own ?? {};
+    if (on === undefined || asYou === undefined || apart === undefined) return seat(model, on).provider;
+    return claudeSeats({ mode: () => PERMISSION_MODE[asYou.dial()], turn: asYou.turn, open: (launch, from, mine) => seat(model, from, apart(mine), launch) }, on);
+  };
   // **A row for each model its sign-in lists** (the owner, 2026-11-23: "i cant see claude models to select"; Codex's
   // rows named eight, this CLI's one named none). The same installed CLI on the same login, told `--model`
   // (`chatArguments`). Only what the sign-in answered (`catalog.ts discovered`): before it has, the one row.

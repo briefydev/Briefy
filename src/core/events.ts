@@ -102,20 +102,24 @@ export type RequestCause = z.infer<typeof requestCause>;
 /** Vendor output Briefy does not model (`workers/plainly.ts`): its kind and what it carried. */
 const plain = { kind: z.string(), text: z.string() };
 
-/** What one line of the daemon's news is about (`harness/front-wake.ts`): the task it names, and whether the work
- *  failed. The chips read this, never the line's words. */
-const newsAbout = z.object({ taskId: z.string().optional(), failed: z.literal(true).optional() });
+/** What one line of the daemon's news is about (`harness/front-wake.ts`): the task or the goal it names, and whether the
+ *  work failed. The chips read this, never the line's words. */
+const newsAbout = z.object({ taskId: z.string().optional(), goalId: z.string().optional(), failed: z.literal(true).optional() });
 export type NewsAbout = z.infer<typeof newsAbout>;
 
 /** A paid call about a pull request, made once: what it came to, or with `failed`, why it failed. */
 const paidOnPr = { number: z.number(), said: z.string(), failed: z.literal(true).optional() };
+
+const launchKind = wireEnum(['sandbox', 'yours']);
+const modelTotals = z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() }));
 
 const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.correction'), taskId: z.string(), taskAt: z.number(), revision: z.number().int().nonnegative(), retries: z.number().int().nonnegative(), startup: z.number().int().nonnegative(), cause: requestCause }),
   z.object({ type: z.literal('request.diagnostic'), request: z.object({ repo: z.string(), ref: z.string(), at: z.number(), origin: z.literal('front') }), taskId: z.string().optional(), work: z.object({ kind: wireEnum(['task', 'goal']), id: z.string(), at: z.number() }), source: z.object({ seq: z.number().int().positive(), type: wireEnum(['task.failed', 'task.correction', 'task.review-decision', 'goal.done', 'goal.dropped']) }), kind: wireEnum(['failure', 'correction', 'owner-needed']), cause: requestCause, classification: wireEnum(['rule', 'unknown']) }),
   // `from`: the door a line came by when it is not the person's own client — `briefy say`, an agent, the phone (front-door E2).
   // `news`: on a turn of the daemon's news, what each of its lines is about, in order.
-  z.object({ type: z.literal('turn.started'), turnId: z.string(), kind: turnKind, input: z.string(), from: z.string().optional(), news: z.array(newsAbout).optional() }),
+  // `launch`: how the chat's CLI ran it, where it has two ways: its commands in the sandbox, or as the person (`providers/two-sessions.ts`).
+  z.object({ type: z.literal('turn.started'), turnId: z.string(), kind: turnKind, input: z.string(), from: z.string().optional(), news: z.array(newsAbout).optional(), launch: launchKind.optional() }),
   z.object({ type: z.literal('turn.delta'), turnId: z.string(), text: z.string() }),
   /** `held`: what the front's thread holds after the turn — the bar's gauge (T67). `window` and `model`: the model's
    *  window and the model that served the turn, where the vendor said them (`providers/types.ts Reading`). */
@@ -263,7 +267,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** The id the chat's CLI (`by`, `Candidate.saves`) saves this folder's conversation under: what the next daemon, or
    *  another model of that CLI, takes up. `totals`: the CLI's running count for each model, as far as it is
    *  booked, which that CLI counts on from; absent where nobody kept it. */
-  z.object({ type: z.literal('front.saved'), by: z.string(), id: z.string(), totals: z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() })).optional() }),
+  z.object({ type: z.literal('front.saved'), by: z.string(), id: z.string(), totals: modelTotals.optional(), launch: launchKind.optional(), other: z.object({ id: z.string(), totals: modelTotals.optional() }).optional() }),
   /** The front's thread held `held` tokens and was restarted — a worker's checkpoint, never a compaction — with its newest
    *  `whole` turns as they were and the `carried` before them in words (`providers/thread-carry.ts`). `letGo`: it had let
    *  go of older tool outputs before it closed.

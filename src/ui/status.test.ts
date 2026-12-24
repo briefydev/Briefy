@@ -2,6 +2,7 @@
 // row it feeds was a key table — `^A ? keys  ^A a attach #60` — which said three chords and nothing about the
 // work; these are the facts that replaced them.
 import { describe, expect, it } from 'vitest';
+import { CHECKED_WORD } from '../providers/two-sessions.js';
 import { BUSY, GONE, statusOf, statusSaid, type StatusInput, type StatusLine } from './status.js';
 import { emptyTree, reduceTree, type Tree, type WorkerNode } from './tree.js';
 import { initial, reduce } from './state.js';
@@ -83,6 +84,12 @@ describe('the dial', () => {
     // is the one that says you merge, and the word says full-auto is not on.
     expect(statusOf(inputOf({ profile: 'full-auto', shadowed: true })).dial).toEqual({ mark: '▸', word: 'full-auto · not on', key: 'shift+tab' });
     expect(statusOf(inputOf({ profile: 'auto-edits', shadowed: true })).dial?.word).toBe('auto-edits');
+  });
+
+  it('says on full-auto that the CLI checks, where the chat’s newest turn ran as you, and never where full-auto is not on', () => {
+    const word = (launch: 'yours' | 'sandbox', over: Parameters<typeof inputOf>[0]): string | undefined => { const input = inputOf(over); return statusOf({ ...input, screen: { ...input.screen, launch } }).dial?.word; };
+    expect([word('yours', { profile: 'full-auto' }), word('sandbox', { profile: 'full-auto' }), word('yours', { profile: 'manual' }), word('yours', { profile: 'full-auto', shadowed: true })])
+      .toEqual([CHECKED_WORD, 'full-auto', 'manual', 'full-auto · not on']);
   });
 
   it('is not on the bar while you hold a terminal\'s keys: its CLI has its own modes, and shift+tab is its key (2026-10-01)', () => {

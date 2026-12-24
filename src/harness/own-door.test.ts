@@ -6,6 +6,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { lastUndo } from '../core/undo.js';
 import { AS_YOU } from '../tools/as-you.js';
+import { CHECKED } from '../providers/two-sessions.js';
 import { watchedCtx } from '../tools/fixture.js';
 import type { Permits } from './dispatch.js';
 import { createOwnDoor, putBack } from './own-door.js';
@@ -25,6 +26,18 @@ const opened = (): ReturnType<typeof watchedCtx> & { readonly bus: EventBus; rea
 const of = <T extends Stamped['type']>(events: readonly Stamped[], type: T): Extract<Stamped, { type: T }>[] => events.filter((e): e is Extract<Stamped, { type: T }> => e.type === type);
 
 describe('createOwnDoor', () => {
+  it('takes a call of the session whose turn it is not as nobody’s', async () => {
+    const { ctx } = watchedCtx('own-door'), whose: unknown[] = [];
+    let mine = true;
+    const turn = { ...ctx, turnLine: 'go on' };
+    const door = createOwnDoor({ permits: (_tool, _input, on) => { whose.push([on.turnKind, on.turnLine, on.turnFrom]); return Promise.resolve('allow'); }, context: () => turn }).apart?.(() => mine);
+    const call = { kind: 'edit', path: 'a.ts' } as const;
+    await door?.permit(call);
+    mine = false;
+    await door?.permit(call);
+    expect(whose).toEqual([['chat', 'go on', undefined], ['event', '', 'work an earlier line left running']]);
+  });
+
   it('puts each call to the dial as the tool it is, and hands back a refusal in its own words', async () => {
     const { door, decided } = opened();
     expect(await door.permit({ kind: 'shell', command: 'touch made.txt' })).toBe('denied by user: shell');
@@ -52,6 +65,12 @@ describe('createOwnDoor', () => {
     run('d');
     const rows = events.flatMap((e) => (e.type === 'tool.called' ? [e.callId] : e.type === 'turn.unmodeled' ? [e.kind] : []));
     expect(rows).toEqual(['r1', AS_YOU.kind, 'a', 'b', 'c', AS_YOU.kind, 'd']);
+  });
+
+  it('says once that what the person types runs as them, with the CLI’s own check deciding it', () => {
+    const { door, events } = opened();
+    for (const id of ['a', 'b']) door.seen(id, { kind: 'shell', command: 'npm test', asYou: true }, { name: 'shell', input: { command: 'npm test' } });
+    expect(of(events, 'turn.unmodeled').map((e) => e.text)).toEqual([CHECKED.text]);
   });
 
   it('shows a call and its answer as Briefy rows, keeps an edited file as the turn found it, and ^Z puts it back', () => {

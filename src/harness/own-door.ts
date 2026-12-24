@@ -13,7 +13,8 @@ import { taken } from '../core/taken.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
-import { askedBy, inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
+import { askedBy, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
+import { ownLaunch } from '../tools/own-launch.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
 import { heldInPlan, plannedTurn } from '../tools/planning.js';
 import { saidAsYou } from '../tools/as-you.js';
@@ -79,12 +80,10 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     return decision === 'allow' ? null : decision.refused;
   };
   const commands = ownCommands(dialled);
-  const edited = async (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
-    if (ctx.tasks.profile() === 'plan' && !asked.person) return PLANNED;
-    const scratch = !(await inFolder(ctx.cwd, call.path)) && inScratch(resolve(ctx.cwd, call.path));
-    return dialled(await ownTool(call, ctx.cwd, { scratch }), ctx, asked);
-  };
   return {
+    asYou: ownLaunch({ context: o.context, commands }),
+    // The other session's turn lends its line, its sender's reach and the dial to nothing that runs on from this one's.
+    apart: (mine) => createOwnDoor({ ...o, context: () => (mine() ? o.context() : { ...o.context(), turnKind: 'event', turnLine: '', turnFrom: 'work an earlier line left running' }) }),
     measured: async (id) => {
       const kept = commands.kept(id);
       if (kept !== null) return kept;
@@ -96,8 +95,8 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     permit: async (call, _signal, callId, asked = { reason: '', person: false }) => {
       const ctx = await plannedTurn(call, callId === undefined ? o.context() : forCall(o.context(), callId), asked);
       if (typeof ctx === 'string') return ctx;
+      if (call.kind === 'edit' && ctx.tasks.profile() === 'plan' && !asked.person) return PLANNED;
       if (call.kind === 'shell') return ownRefusal(call, onTurn(ctx)) ?? commands.permit(call, ctx, { callId, asked });
-      if (call.kind === 'edit') return edited(call, ctx, asked);
       return (call.kind === 'read' && !asked.person ? skippedRead(call, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx, asked);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
@@ -115,7 +114,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       for (const [was, left] of edits) if (left.turnId !== ctx.turnId) edits.delete(was);
       for (const was of lines.keys()) if (!open.has(was)) lines.delete(was);
       cards.started(id, call);
-      if (call.kind === 'shell') saidAsYou(ctx, { jailed: call.jailed === true });
+      if (call.kind === 'shell') saidAsYou(ctx, { jailed: call.jailed === true, checked: call.asYou === true });
       const copy = copyFor(ctx.turnId, call, ctx.cwd);
       open.set(id, { at: performance.now(), name: shown.name, turnId: ctx.turnId, copy });
       if (call.kind === 'edit') edits.set(id, { path: resolve(ctx.cwd, call.path), made: copy?.kept === null, turnId: ctx.turnId });

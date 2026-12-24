@@ -108,8 +108,9 @@ export type Screen = Named & {
   /** The front's turn that runs now (task row 100): a call of any other is never out, answered or not. */
   readonly turn: string | null;
   /** The turn whose hand-over line is being dropped (`appendDelta`): its start went, so the rest of that line goes. */
-  /** `memoryTurn`: the turn that answers a memory line, while it is the one talking: its reply is marked (`Line reply.memory`). */
-  readonly acking: string | null; readonly memoryTurn?: string | null;
+  /** `memoryTurn`: the turn that answers a memory line, while it is the one talking: its reply is marked (`Line reply.memory`).
+   *  `launch`: how the chat's CLI ran its newest turn, where it has two ways (`turn.started.launch`). */
+  readonly acking: string | null; readonly memoryTurn?: string | null; readonly launch?: Extract<Stamped, { type: 'turn.started' }>['launch'];
   /** The turn that made its bookkeeping call (`record_ledger`, `suggest_next`, on turns stored before 2026-12-13), until it
    *  ends: what it writes from there is held where it could say its answer again (`said-once.ts`). */
   readonly recorded?: string | null;
@@ -312,7 +313,7 @@ const echoed = (s: Screen, text: string): Screen => (surfaceOf(text) === 'text' 
  *  its place it was printed twice. Confirmed, it stands where its turn is, over its answer, as the row it was. The
  *  newest such echo: an older one is a line a refusal left unconfirmed. */
 const confirmed = (s: Screen, e: Extract<TurnEvent, { type: 'turn.started' }>): Screen => {
-  const busy = { ...s, busy: true, quiet: null, memoryTurn: e.kind === 'memory' ? e.turnId : null };
+  const busy = { ...s, busy: true, quiet: null, memoryTurn: e.kind === 'memory' ? e.turnId : null, ...(e.launch === undefined ? {} : { launch: e.launch }) };
   // The daemon's news, nobody's line (row 1): a quiet note, then the front's report under it as any reply.
   if (e.kind === 'event') return push(busy, { kind: 'note', text: e.input, news: e.turnId, ...(e.news === undefined ? {} : { about: e.news }) });
   const line = { kind: 'you' as const, text: e.input, at: e.at, turnId: e.turnId, ...(e.from === undefined ? {} : { from: e.from }) };
@@ -504,7 +505,7 @@ type FrontNews = Extract<Rest, { type: 'front.selected' | 'front.restarted' | 'f
 const FRONT_NEWS: ReadonlySet<string> = new Set(['front.selected', 'front.restarted', 'front.suggested']);
 const isFrontNews = (e: Rest): e is FrontNews => FRONT_NEWS.has(e.type);
 const reduceFront = (s: Screen, e: FrontNews): Screen => {
-  if (e.type === 'front.selected') { const next = { ...s, candidate: e.candidate, login: null, held: null, window: null, served: null, contextPolicy: null, lastTtftMs: null }; return e.candidate === s.candidate || e.candidate.startsWith('none:') ? next : note(next, `Chat model: ${shortOfIdentity(e.candidate)} · ${e.reason}`); }
+  if (e.type === 'front.selected') { const next = { ...s, candidate: e.candidate, login: null, held: null, window: null, served: null, contextPolicy: null, lastTtftMs: null, launch: undefined }; return e.candidate === s.candidate || e.candidate.startsWith('none:') ? next : note(next, `Chat model: ${shortOfIdentity(e.candidate)} · ${e.reason}`); }
   // Said where the gauge drops, so a bar that fell from 60 % to nothing is never a mystery (T67 row 3).
   if (e.type === 'front.restarted') return note({ ...s, held: 0 }, carriedLine(e));
   return { ...s, guess: { turnId: e.turnId, line: e.line } };

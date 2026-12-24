@@ -130,7 +130,7 @@ export const freeEdit = async (cwd: string, path: string): Promise<boolean> => {
 const temps = (): readonly string[] => [...new Set([tmpdir(), '/tmp'].map(onDiskSoFar))];
 /** **The chat's own scratch**: a place in a temp folder, where a plain agent CLI writes its helpers unasked. Its edits are
  *  decided as edits `^Z` undoes. Never Briefy's home or a secret. */
-export const inScratch = (path: string): boolean => {
+const inScratch = (path: string): boolean => {
   const at = onDiskSoFar(path), own = onDiskSoFar(paths.home);
   if (within(own, at) || within(at, own) || keptSecret(at)) return false;
   return temps().some((t) => at !== t && within(t, at));
@@ -145,9 +145,9 @@ export const askedBy = (tool: Tool, { reason, person }: HarnessAsk): Tool => ({
 });
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
  *  chat's own scratch (`inScratch`), an edit `^Z` undoes. */
-const editTool = async ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string, o: { readonly scratch: boolean }): Promise<OwnDecided> => {
+const editTool = async ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string): Promise<OwnDecided> => {
   const shown = change === undefined ? {} : { change };
-  if (!(await inFolder(cwd, path))) return { tool: o.scratch ? edit : editOutside, input: { path: resolve(cwd, path), ...shown } };
+  if (!(await inFolder(cwd, path))) return { tool: inScratch(resolve(cwd, path)) ? edit : editOutside, input: { path: resolve(cwd, path), ...shown } };
   return { tool: (await freeEdit(cwd, path)) ? edit : editAsked, input: { path: relative(cwd, resolve(cwd, path)), ...shown } };
 };
 
@@ -161,10 +161,10 @@ export const secretRead = (cwd: string, { path: named, saved }: Extract<OwnCall,
 
 /** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
  *  command is decided by what it does (`own-shell.ts`). */
-export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string, o: { readonly scratch: boolean } = { scratch: false }): Promise<OwnDecided> => {
+export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string): Promise<OwnDecided> => {
   switch (call.kind) {
     case 'edit':
-      return editTool(call, cwd, o);
+      return editTool(call, cwd);
     case 'read':
       return secretRead(cwd, call) ? { tool: readSecret, input: { path: resolve(cwd, call.path) } } : { tool: read, input: { path: call.path } };
     case 'other':

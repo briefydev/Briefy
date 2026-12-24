@@ -1,9 +1,10 @@
 // What a full thread hands the one opened in its place: its own account of itself, then its newest turns as they were —
 // what was typed, the calls and all they read — as many as fit, and the ones before them in words.
 import { FRONT } from '../core/budgets.js';
+import type { Stamped, TurnKind } from '../core/events.js';
 import { approxTokens, fitted } from '../core/tokens.js';
 import { picturesFull } from './picture.js';
-import type { ChatMessage } from './types.js';
+import type { ChatMessage, Launch } from './types.js';
 
 /** A share of the window the model says it has; where none is said, of the fixed size a thread restarts at then. */
 const share = (window: number | undefined, part: number): number => Math.round((window ?? FRONT.threadTokens) * part);
@@ -21,7 +22,7 @@ export const ACCOUNT_ASK = [
 ].join(' ');
 
 /** One turn in words: the line and its answer. `at`: where its line stands in a history kept here. */
-export type Carried = { readonly asked: string; readonly said: string; readonly at?: number };
+export type Carried = { readonly asked: string; readonly said: string; readonly at?: number | undefined; /** Who sent the line, when not the person's own composer. */ readonly from?: string | undefined; /** Which of the chat's two sessions answered it, where it has two. */ readonly launch?: Launch | undefined; /** A turn of the chat's own, told nothing of the other session's. */ readonly unasked?: true };
 
 /** Tokens a picture and a PDF's page may cost: the vendors bill them by their size on screen, never by their bytes. */
 const PICTURE = 5_000;
@@ -61,7 +62,52 @@ const saidOf = (why: string, account: string, turns: readonly string[]): string 
 };
 /** The newest turns in words, inside `room`: the oldest cut first. */
 const inWords = (recent: readonly Carried[], room: number): readonly string[] =>
-  fitted(recent.slice(-FRONT.recapTurns).map((r) => `- asked: ${r.asked}\n  you said: ${r.said}`), Math.min(FRONT.carryTokens, room));
+  fitted(recent.slice(-FRONT.recapTurns).map((r) => `- asked${r.from === undefined ? '' : ` (from ${r.from})`}: ${r.asked}\n  you said: ${r.said}`), Math.min(FRONT.carryTokens, room));
+
+/** The rows a turn is read back from. */
+export const TURN_ROWS: readonly string[] = ['turn.started', 'turn.delta', 'turn.done', 'turn.error'];
+/** How many of those rows are read back at boot: a turn is three once its words are packed (`store-events.ts`). */
+export const RECAP_ROWS = 400;
+const afterStart = (e: Stamped): e is Extract<Stamped, { type: 'turn.delta' | 'turn.done' | 'turn.error' }> => e.type === 'turn.delta' || e.type === 'turn.done' || e.type === 'turn.error';
+/** A turn's launch as its row says it: none this version knows is none. */
+const launchIn = (kept: unknown): Launch | undefined => (kept === 'sandbox' || kept === 'yours' ? kept : undefined);
+type Reading = Carried & { readonly turnId: string };
+
+/** One row read onto the chat turn it belongs to: a start opens one and closes whatever was open; words grow it; `done`
+ *  keeps it, and so does an error, said as one, so the line is not lost nor taken for a turn that changed nothing. */
+const readRow = (open: Reading | null, e: Stamped, keep: (turn: Carried) => void): Reading | null => {
+  if (e.type === 'turn.started') return e.kind === 'chat' ? { turnId: e.turnId, asked: e.input, said: '', from: e.from, launch: launchIn(e.launch) } : null;
+  if (!afterStart(e) || open?.turnId !== e.turnId) return open;
+  if (e.type === 'turn.delta') return { ...open, said: open.said + e.text };
+  if (e.type === 'turn.done') keep(open);
+  else if (e.moved !== true) keep({ ...open, said: `${open.said}${open.said === '' ? '' : ' '}(this turn failed: ${e.message})` });
+  return null;
+};
+
+/** The turns those rows hold, oldest first. */
+export const answeredIn = (rows: readonly Stamped[]): Carried[] => {
+  const turns: Carried[] = [];
+  let open: Reading | null = null;
+  for (const e of rows) open = readRow(open, e, (turn) => turns.push(turn));
+  return turns;
+};
+
+/** **What one of the chat's two sessions was not told of the other's turns**: all since the last line it answered itself,
+ *  or every one where its conversation holds none (`holds`). Null where there is none. */
+const besides = (turns: readonly Carried[], { launch, holds }: { readonly launch: Launch; readonly holds: boolean }): string | null => {
+  const missed = turns.slice(holds ? turns.findLastIndex((t) => t.launch === launch && t.unasked !== true) + 1 : 0).filter((t) => !holds || (t.launch === 'yours') !== (launch === 'yours'));
+  if (missed.length === 0) return null;
+  const said = inWords(missed, FRONT.carryTokens), left = missed.length - said.length;
+  return ['This chat also answered these lines, in its other session. Oldest first, for context only:', ...(left === 0 ? [] : [`(${String(left)} older left out: the user has them on screen)`]), ...said].join('\n');
+};
+
+/** What goes in front of a line: a new thread's recap, or what this session was not told of the other's turns. A turn the
+ *  chat takes by itself as the person is told nothing of it: another sender's words wait for a line the person types. */
+export const carriedTo = (s: { readonly carry: string | null; readonly recent: readonly Carried[] }, t: { readonly bare?: string; readonly kind: TurnKind; readonly launch?: Launch; readonly holds?: boolean }): string | null => {
+  if (t.bare !== undefined) return null;
+  if (t.launch === undefined || (t.launch === 'sandbox' && s.carry !== null)) return s.carry;
+  return t.launch === 'yours' && t.kind === 'event' ? null : besides(s.recent, { launch: t.launch, holds: t.holds !== false });
+};
 
 /** A thread with no history of its own here: its newest turns go in words, in front of the next line. */
 export const carriedInWords = (why: string, recent: readonly Carried[], { account = '', window }: { readonly account?: string; readonly window?: number | undefined } = {}): Opening => {

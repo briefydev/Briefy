@@ -904,7 +904,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   shell. The search is the vendor's own, on your key, and bills $10 per 1,000 beside the tokens. One turn makes at most
   10, each counts toward `/budget day`, and a turn gets no more than the day's money left pays for. A page an answer
   cites is linked after it.
-- **The chat's commands run in the sandbox.** On a chat with an API key or a local model (Briefy's own chat shell), on
+- **The chat's commands run in the sandbox**, but for your own lines on your plan's own CLI (below). On a chat with an API key or a local model (Briefy's own chat shell), on
   the chat on your plan's own CLI (its shell, and the hooks and servers it starts, through that CLI's own command
   prefix), and on the Codex chat on Briefy's ChatGPT plan or your OpenAI key (its whole Codex process, as a Codex worker
   runs, with a Codex home Briefy keeps for these chats, one shared by all of them (`~/.briefy/vendor/chat-codex`): your
@@ -1012,6 +1012,31 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   is read for a secret in what it would publish, and takes the card unless its line's card already named the push,
   naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's git 2.50
   does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone.
+- **What you type to the chat on your plan's own CLI runs as you.** On the installed CLI marked ✳ (not the Codex
+  chat), a line you type in a terminal at this machine runs its commands outside the sandbox, with your logins, as that
+  CLI does by itself. So does a turn the chat takes to go on with work, where all of that work leads back to such a
+  line. Your dial sets the CLI's own permission mode: full-auto is its auto mode (the status line says so beside the
+  dial), auto-edits accepts edits, manual asks, and plan plans. What its check asks about comes up on a card, on every
+  dial.
+  - **Everything else stays in the sandbox**: a line from a phone, a script, a program Briefy started, the browser's
+    side panel or a `--host` window, a turn about work that did not begin with you, and every worker. The side panel
+    and `--host` windows are yours too, but use the sandbox for now. You signed in over ssh with a terminal counts as
+    you at this machine.
+  - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
+    conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
+    told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of
+    work that began with you. The first time after this change your session has no conversation of its own yet, and
+    starts from a short recap of the chat as it was.
+  - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI's auto mode is not available to
+    you, its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
+    Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
+  - **What still asks first**: every git push, asked by git itself and read for secrets, and a publish, a secret or a
+    delete past the project that Briefy reads in the command. `^Z` puts back the files a command changed; where no copy
+    can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
+  - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins
+    are kept; a program that publishes some other way than git is checked only by the CLI's own check; a shell
+    command can write git's hooks and settings, and Briefy's own home. Use another dial, or give the work to a worker,
+    where that matters.
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without
   asking, runs here without asking; what it asks leave for, your permission mode answers. The ones that may act later
   or elsewhere, such as a schedule, a workflow or a message to another session, run only on a line you type at your own
