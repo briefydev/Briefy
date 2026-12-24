@@ -29,6 +29,13 @@ describe("the Claude Code worker's own web fetch, asked as the proxy asks", () =
     ]);
   });
 
+  it('says that nobody answered, never that the site was refused', async () => {
+    const hook = forbidHook({ forbid: () => null, allowHost: () => Promise.resolve(null), workerId: 'w1' });
+    const said = JSON.stringify(await run(hook, call('WebFetch', { url: 'https://new.example.net/', prompt: 'read' })));
+    expect(said).toContain('nobody answered its card');
+    expect(said).not.toContain('refused on its card');
+  });
+
   it('asks nothing for this machine, another tool, a call with no URL, a rule that refuses first, or a hook with no policy', async () => {
     const allowHost = vi.fn(() => Promise.resolve(false));
     const hook = forbidHook({ forbid: (tool) => (tool === 'Bash' ? 'never push' : null), allowHost, workerId: 'w1' });

@@ -217,6 +217,13 @@ const usageAtEnd = (v: Report, room: number, o: { readonly full?: boolean }): re
   return rows.length === 0 ? [] : [row('base', [p(' ')]), ...rows];
 };
 
+/** A summary of several lines, whole, since the title says the first alone: a line for each round of a build
+ *  (`harness/readied.ts overRounds`), or whatever lines a review or a report written from git has. */
+const summaryRows = (summary: string, room: number): readonly Row[] => {
+  const lines = summary.split('\n').filter((line) => line.trim() !== '');
+  return lines.length <= 1 ? [] : lines.flatMap((line) => itemRows(line, room));
+};
+
 /** What changed, and under it the lock file the list leaves out. */
 const changedSection = (v: Report, room: number): readonly Row[] => {
   const lock = v.lock ?? '';
@@ -240,6 +247,7 @@ export const reportScreen = (v: Report, width?: number, o: { readonly full?: boo
       // and a review of the task is its own line because it is its own task with its own row and its own money.
       ...head('', v.cost.split, 't4', room),
       ...v.cost.reviews.flatMap((line) => head('', line, 't4', room)),
+      ...section('What it did', summaryRows(v.summary, room), room),
       ...section('What there is', (v.unreported ?? []).flatMap((line) => plainRows(line, room)), room),
       ...changedSection(v, room),
       // **A line that does not apply is not proved** (first-time walk, 2026-11-28): the worker lists only the lines it

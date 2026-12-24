@@ -4,16 +4,16 @@ import type { OwnCall, OwnDoor } from './types.js';
 
 /** What Cursor 2026.10.22 sends of one call, and what the door heard of it. */
 const cursor = () => {
-  const seen: OwnCall[] = [], asked: OwnCall[] = [], said: unknown[] = [], ruled: unknown[] = [], failed: boolean[] = [];
+  const seen: OwnCall[] = [], asked: OwnCall[] = [], said: unknown[] = [], ruled: unknown[] = [], failed: boolean[] = [], refused: unknown[] = [];
   const own: OwnDoor = {
     forbid: (name, input) => { ruled.push([name, input]); return Promise.resolve(null); },
-    permit: (call) => { asked.push(call); return Promise.resolve(null); },
+    permit: (call) => { asked.push(call); return Promise.resolve(call.kind === 'shell' && call.command === 'git push' ? 'denied by user: shell' : null); },
     seen: (_, call) => { seen.push(call); },
-    said: (_, output, no) => { said.push(output); failed.push(no); },
+    said: (_, output, no, unrun) => { said.push(output); failed.push(no); refused.push(unrun); },
   };
   const acp = acpOwn(own, '/work');
   return {
-    seen, asked, said, ruled, failed,
+    seen, asked, said, ruled, failed, refused,
     update: (more: object): void => { acp.observe({ toolCallId: 'c1', sessionUpdate: 'tool_call_update', ...more }); },
     ask: (toolCall: object) => acp.permit('s', { sessionId: 's', toolCall: { toolCallId: 'c1', status: 'pending', ...toolCall }, options: [{ kind: 'allow_once', optionId: 'yes' }] }, new AbortController().signal),
   };
@@ -68,5 +68,12 @@ describe('a call Cursor makes', () => {
     c.update({ title: 'briefy-git', kind: 'other' });
     await asked;
     expect(c.asked).toEqual([{ kind: 'shell', command: 'git push' }]);
+  });
+
+  it('refused at the door is said as a call that never ran, and one that ran and failed is not', async () => {
+    const c = cursor();
+    await c.ask({ title: '`git push`', kind: 'execute', rawInput: { command: 'git push' } });
+    c.update({ sessionUpdate: 'tool_call', toolCallId: 'c2', title: '`npm test`', kind: 'execute', status: 'failed', rawInput: { command: 'npm test' }, rawOutput: { exitCode: 1, stdout: '', stderr: '1 failed' } });
+    expect([c.said, c.failed, c.refused]).toEqual([['denied by user: shell', '1 failed'], [true, true], [true, undefined]]);
   });
 });

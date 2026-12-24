@@ -106,7 +106,7 @@ export const draftsAtPicker = (c: KeyContext): boolean => {
 /** The picker closed, its search with it. */
 export const PICKER_SHUT = { picking: false, pick: -1, pickFor: 0, pickQuery: null } as const;
 /** **Enter on a search that found nothing**: `/role worker` typed at an open picker is a line, not a model's name. It goes
- *  to the composer as typed, for you to send; the first-run picker, which still needs its answer, stays up. */
+ *  to the composer as typed, for you to send; with no chat model chosen the picker stays up, its search cleared. */
 const lineOfSearch = (c: KeyContext): Command[] => {
   const query = c.ui.pickQuery ?? null;
   if (!c.key.return || query === null || taskModelPicker(c.ui)) return [];
@@ -142,18 +142,11 @@ const keyTaken = (list: PickerList, index: number): Command[] => {
   return [{ type: 'line', text: `/key ${offer.vendor} ${offer.state === 'off' ? 'on' : 'pick'}` }];
 };
 
-/** Esc on the picker. On the **first-run** picker — no front chosen yet — it keeps the default, and keeping it is
- *  a choice: the row already ticked is picked, so `chosen` is written and the question is asked once per install.
- *  Unwritten, it came back at every boot for ever (`harness/front.ts select` says the same of Enter on the ticked
- *  row), and every re-attach re-opened it under whatever card was up (the owner, 2026-09-16). The reference CLI
- *  never asks for a model at first run at all; asking once and taking Esc as "keep it" is the nearest honest
- *  thing. On `/model`'s picker Esc only closes it — that choice was made long ago. */
+/** Esc clears the search, goes back to the task form, or closes the picker. It never picks: with no chat model chosen,
+ *  the first line sent asks which one answers it (`providers/front.ts askWhich`), unless you said to keep the chat you had. */
 export const pickerEscape = (c: KeyContext): Command[] => {
   if ((c.ui.pickQuery ?? null) !== null) return [patch({ pickQuery: null, pick: -1 })];
-  if (taskModelPicker(c.ui)) return [patch(backToTask(c.ui))];
-  const list = c.fronts;
-  const kept = list === null || list.chosen ? -1 : pickerBar(list, -1, 'front');
-  return list?.fronts[kept] !== undefined ? [{ type: 'pick', index: kept, role: 'front' }] : [patch({ picking: false, pick: -1, pickFor: 0 })];
+  return [patch(taskModelPicker(c.ui) ? backToTask(c.ui) : PICKER_SHUT)];
 };
 
 /** **A key of a screen's table, and what it does in words** (UI slice 6a, design 286): the `?` overlay lists the table's

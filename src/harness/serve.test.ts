@@ -412,6 +412,12 @@ describe('who is on a connection', () => {
     const hello = (client: string): Promise<string> => call('hello', { wire: 1, client, capabilities: [] });
     return { call, hello, close: closed };
   };
+  /** …that said hello as `client`, where it is one that does. */
+  const greeted = async (stood: Awaited<ReturnType<typeof standUp>>, repo: string, { peer, client }: { readonly peer: Peer | undefined; readonly client: string | undefined }) => {
+    const c = await connected(stood, repo, peer);
+    if (client !== undefined) await c.hello(client);
+    return c;
+  };
 
   onHost('runs a `!` line from a terminal that said hello, in a folder that is no repo too, and none from a connection that did not', async () => {
     const bare = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-bare-')));
@@ -432,13 +438,31 @@ describe('who is on a connection', () => {
     }
   });
 
+  onHost('takes the answer to a card raised where the chat runs as the person from their terminal here alone, and it waits on', async () => {
+    const folder = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-here-')));
+    const stood = await standUp(folder);
+    try {
+      const answered = stood.shared.asker.ask('push?', ['y', 'n'], { here: true }), questionId = stood.shared.asker.pending()[0]?.questionId ?? '';
+      const waits: number[] = [];
+      for (const [peer, client] of [['unknown', TERMINAL_CLIENT], ['unknown', 'say'], [undefined, undefined], ['self', PANEL_CLIENT], ['here', TERMINAL_CLIENT]] as const) {
+        const c = await greeted(stood, folder, { peer, client });
+        const said = await c.call('question.answer', { questionId, answer: 'y' });
+        waits.push(stood.shared.asker.pending().length);
+        expect(said.includes('this card is for Briefy’s own terminal window on this machine'), `${String(peer)} ${String(client)}`).toBe(peer !== 'here');
+        await c.close();
+      }
+      expect([waits, await answered]).toEqual([[1, 1, 1, 1, 0], 'y']);
+    } finally {
+      await stood.close();
+    }
+  });
+
   onHost('takes a card’s answer from every connection but a process this daemon started', async () => {
     const folder = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-card-')));
     const stood = await standUp(folder);
     try {
       for (const [peer, client, takes] of [['child', TERMINAL_CLIENT, false], ['child', undefined, false], ['unknown', undefined, true], ['unknown', 'say', true], ['here', TERMINAL_CLIENT, true], ['self', PANEL_CLIENT, true], [undefined, undefined, true]] as const) {
-        const c = await connected(stood, folder, peer);
-        if (client !== undefined) await c.hello(client);
+        const c = await greeted(stood, folder, { peer, client });
         const answered = stood.shared.asker.ask('go on?', ['y', 'n']);
         const questionId = stood.shared.asker.pending()[0]?.questionId ?? '';
         const said = await c.call('question.answer', { questionId, answer: 'y' });

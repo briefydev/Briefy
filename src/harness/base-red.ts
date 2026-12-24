@@ -82,6 +82,7 @@ export const baseRedOn = (store: Pick<Store, 'tasks' | 'goal'>, runs: Runs = jai
   const out = await checkoutAt(git, row.repo === null || row.repo === '' ? cwd : row.repo, ask.base);
   if (!out.ok) return NONE;
   try {
+    if (out.value.has.without) return NONE;
     const runner = runs(out.value.dir);
     if (!runner.ok) return NONE;
     const each = await inSeries(ask.asked, async ({ check, run }) => {

@@ -7,6 +7,8 @@ import { sdkClaudeQuery } from './claude-sdk.js';
 /** What the stand-in CLI got, in order: each line's words, and each control. */
 const got: unknown[] = [];
 let said = channel<unknown>();
+/** The slash commands the SDK says its CLI has now. */
+let listed: readonly unknown[] = [];
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   query: ({ prompt }: { readonly prompt: AsyncIterable<SDKUserMessage> }) => {
     void (async () => { for await (const m of prompt) got.push([m.message.content, m.priority]); })();
@@ -14,6 +16,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
     return {
       next: () => out.next(), close: () => { said.close(); },
       interrupt: (o: unknown) => { got.push(['stop', o]); return Promise.resolve(); },
+      supportedCommands: () => Promise.resolve(listed),
       cancelAsyncMessage: (uuid: string) => { got.push(['cancel', uuid]); return Promise.resolve(true); },
     };
   },
@@ -60,4 +63,15 @@ it('writes a steered line before the stop, or the taking back, that follows it a
   s.q.steer?.('and yarn', line);
   expect(await s.q.unsteer?.(line)).toBe(true);
   expect(got.slice(1)).toEqual([['use pnpm', 'next'], ['stop', { cancelQueued: true }], ['and yarn', 'next'], ['cancel', line]]);
+});
+
+it('lists the slash commands its CLI has, as they are each time they are asked for', async () => {
+  const row = (name: string) => ({ name, description: `runs ${name}`, argumentHint: '' });
+  listed = [row('hello')];
+  const { q } = await session(), atStart = await q.commands?.();
+  listed = [row('hello'), row('later')];
+  expect([atStart, await q.commands?.()]).toEqual([[row('hello')], [row('hello'), row('later')]]);
+  // A list in another shape is none, as the installed CLI's is.
+  listed = ['later'];
+  expect(await q.commands?.()).toEqual([]);
 });

@@ -9,8 +9,8 @@
 // `notes/sessions/2026-09-08-commands-audit.md`; this file is only the answer it arrived at.
 //
 // **Step 1 wrote it, step 2 wired the rest of it.** The `modal` and `pane` rows are read by `derive.ts
-// screenCommand`; the `toast` rows are read by `ui/state.ts`, which keeps such an answer out of the transcript,
-// and by `engine/loop.ts`, which says it in the corner instead. Nothing is deleted in any of the three steps but
+// screenCommand`; the `toast` rows are read by `ui/state.ts`, which keeps such an answer under the line you
+// typed, and by `engine/loop.ts`, which says it in the corner too. Nothing is deleted in any of the three steps but
 // the last, so every name below is still a real command.
 import { namesTask } from '../core/task-name.js';
 
@@ -22,7 +22,7 @@ export type Surface = 'pane' | 'modal' | 'toast' | 'card' | 'text';
  *
  *  - a **pane** for what you read for a while — a change, a worker's own trail, a review;
  *  - a **modal** for what you read once and act on;
- *  - a **toast** for what happened, in the corner, because an outcome is not a conversation;
+ *  - a **toast** for what happened, in the corner, and kept in the conversation when the corner lets go;
  *  - a **card** for what needs your word before anything else moves. */
 export const SURFACE: Readonly<Record<string, Surface>> = {
   '/diff': 'pane',

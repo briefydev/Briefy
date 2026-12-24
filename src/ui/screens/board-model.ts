@@ -7,8 +7,7 @@
 // its span and its spend are written the way every screen writes them. The board is one more way of *reading*
 // the crew, so it can never say a thing about a row the sidebar or the chat would say differently.
 import { columnOf } from '../../core/board.js';
-import { followsItsWork, landsElsewhere, nothingOfYours, readyKind, reviewOut } from './board-waits.js';
-import { afterOf } from '../../core/words.js';
+import { followsItsWork, landsElsewhere, nothingOfYours, readyKind, reviewOut, waitsOn } from './board-waits.js';
 import { executionFor } from '../verification.js';
 import { forTask, offerRow, type Chip } from '../offer.js';
 import { heldDue } from '../paint/living.js';
@@ -23,13 +22,13 @@ import { lastWorkerOf, type TaskNode, type WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
 import { goalCardOnTop, goalRows } from './board-goals.js';
 import { taskChanges } from '../tree-board.js';
-import { boardFacts, boardDay, boardIndex, hasLanded, keepBoardIndex, landedAt, landedToday, nextMerge } from './board-index.js';
+import { boardFacts, boardDay, boardIndex, hasLanded, keepBoardIndex, landedAt, landedToday, nextMerge, whereSaid } from './board-index.js';
 import { boardMark } from './board-cells.js';
 import { boardAgent, boardTime, inspectorFacts, inspectorHead, inspectorInput, type InspectorInput, type InspectorTask } from './board-inspector.js';
 import type { PlanItem } from '../../core/worker-plan.js';
 import { boardView } from './board-view.js';
 import { prRow } from './board-pr.js';
-import { rowTitle } from '../work-title.js';
+import { boardTitle } from '../work-title.js';
 
 export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent'> & {
   /** A6's PR interface for the details band: the same typed snapshot the one-line row reads. */
@@ -54,6 +53,8 @@ export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' 
   readonly title: string;
   /** The one word at the right: what the row needs, or how long it has run. */
   readonly word: Cell;
+  /** The word is the reason a waiting row waits: it is drawn at every width. */
+  readonly reasoned?: boolean;
   readonly time?: Cell | undefined;
   readonly agent?: string | undefined;
   /** When the word next reads otherwise by the clock, for the list to ask only while the row is in view (`headDue`'s
@@ -143,17 +144,12 @@ const waitedSince = (t: TaskNode, kind: Kind): number => (kind === 'answer' ? (t
  *  detail's first line names. */
 const WORDS: Readonly<Record<Kind, string>> = { answer: 'asks you', asks: 'asks you', merge: 'ready', turn: 'your turn', failed: 'failed', resume: 'resume', working: 'writing', landing: 'landing', starting: 'starting', stopping: 'stopping', closed: 'closed', queued: 'queued' };
 
-/** **A queued row says what it waits on** (row 59): `after 131`, or `after 132+2` for three — the board's ids carry no
- *  `#`, and the word stays short so the titles keep their room. `queued` is left for a slot's wait. */
-const queuedWord = (t: TaskNode): string => {
-  const [first, ...more] = afterOf(t.lastAction);
-  return first === undefined ? WORDS.queued : `after ${first}${more.length === 0 ? '' : `+${String(more.length)}`}`;
-};
-
+const workingWord = (t: TaskNode, w: WorkerNode | undefined): string =>
+  t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : t.state === 'done' ? 'finishing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
 const wordText = (t: TaskNode, kind: Kind, w: WorkerNode | undefined): string => {
   if (hasLanded(t, kind)) return t.state === 'merged' ? 'landed' : 'on goal';
-  if (kind === 'working') return t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
-  return kind === 'queued' ? queuedWord(t) : WORDS[kind];
+  if (kind === 'working') return workingWord(t, w);
+  return (kind === 'queued' ? waitsOn(t) : '') || WORDS[kind];
 };
 const wordInk = (kind: Kind): Ink => kind === 'answer' || kind === 'asks' ? 'warn' : kind === 'merge' ? 'ok' : kind === 'failed' ? 'fail' : 't3';
 
@@ -171,7 +167,7 @@ const SEP = ' · ';
 /** Gate, card and settled reasons retain priority over the worker's latest words. */
 const currentWords = (input: RowInput): string => {
   const { task: t, kind } = input;
-  if (kind === 'working' && stageOf({ tasks: { [t.taskId]: t } }, t.taskId) === null) return lastVerbOf({ calls: { [t.taskId]: input.calls ?? [] } }, t.taskId, input.spoken) ?? t.lastAction;
+  if (kind === 'working' && stageOf({ tasks: { [t.taskId]: t } }, t.taskId) === null) return t.state === 'done' ? t.summary : lastVerbOf({ calls: { [t.taskId]: input.calls ?? [] } }, t.taskId, input.spoken) ?? t.lastAction;
   return SAYS_NOW.has(kind) ? t.lastAction : t.summary;
 };
 
@@ -189,13 +185,13 @@ const bodyOf = (input: RowInput): string => {
 };
 
 /** The same for the word: every row's is built, the rows in view ask (`cockpit-board.ts windowed`). */
-const worded = (input: RowInput): Pick<BoardRow, 'word' | 'wordDue' | 'time' | 'agent'> => {
+const worded = (input: RowInput): Pick<BoardRow, 'word' | 'reasoned' | 'wordDue' | 'time' | 'agent'> => {
   const time = heldDue(() => c('t4', boardTime(input.task, input.inspector.now, { landing: input.kind === 'landing' })));
-  return { word: c(input.facts.redOnMerge === true ? 'fail' : wordInk(input.kind), input.word), time: time.value, agent: input.inspector.agent, ...(Number.isFinite(time.asked) ? { wordDue: time.asked } : {}) };
+  return { word: c(input.facts.redOnMerge === true ? 'fail' : wordInk(input.kind), input.word), ...(input.kind === 'queued' && input.word !== WORDS.queued ? { reasoned: true } : {}), time: time.value, agent: input.inspector.agent, ...(Number.isFinite(time.asked) ? { wordDue: time.asked } : {}) };
 };
 
 type RowInput = {
-  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode'>;
+  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode' | 'change'>;
   readonly inspector: InspectorInput;
   readonly kind: Kind;
   readonly placement: Pick<BoardRow, 'section' | 'kind' | 'loud'>;
@@ -233,10 +229,10 @@ const rowInput = (f: FrameInput, t: TaskNode, kind: Kind, w: WorkerNode | undefi
   const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined, facts = boardFacts(f, t, kind);
   return {
     task: { taskId: t.taskId, startedAt: t.startedAt, endedAt: t.endedAt, paused: t.paused, inQueue: t.inQueue,
-      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.review === undefined ? {} : { review: t.review }) },
+      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...whereSaid(t) },
     inspector: inspectorInput(f, t, worker), kind, placement: placement(t, kind), facts,
-    // Your name, then what you asked; unnamed, its title (`work-title.ts rowTitle`, 2026-10-29).
-    title: rowTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: facts.redOnMerge === true ? 'merge red' : wordText(t, kind, worker),
+    // Your name, then what you asked; unnamed, its title (`work-title.ts boardTitle`).
+    title: boardTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: facts.redOnMerge === true ? 'merge red' : wordText(t, kind, worker),
     calls: f.watched.calls[t.taskId], spoken: w?.now, question: f.question?.taskId === t.taskId ? f.question.text : undefined, marks: f.ui.marks, alive: f.live.alive === true, execution: executionFor(f.watched.verification, t.taskId, f.watched.made),
     search: `${t.taskId} ${t.name} ${t.brief} ${boardAgent(f, w)} ${w?.model ?? ''}`.toLowerCase(),
   };

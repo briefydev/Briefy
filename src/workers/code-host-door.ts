@@ -19,6 +19,7 @@ import { answerInto } from './forward.js';
 import { tlsDoor, type Carry, type Entry } from './login-mask-tls.js';
 import type { Upstream } from './login-mask.js';
 import { roomAuthority, type Authority, type Sealed } from './room-authority.js';
+import { trustBundle } from './scratch.js';
 import { tryCatch } from '../core/result.js';
 import { pidThere } from '../pid.js';
 
@@ -61,8 +62,6 @@ const codeHostAuthority = (): Authority | null => {
 /** The same, as plain values for the egress thread. */
 export const codeHostSealed = (): Sealed | null => codeHostAuthority()?.sealed ?? null;
 
-/** Where the bundle is: under the temp dir every jail reads (the certificates are public). */
-const bundleFile = (): string => join(tmpdir(), `briefy-code-hosts-${String(process.pid)}.pem`);
 const BUNDLE = /^briefy-code-hosts-(\d+)\.pem$/u;
 /** **What a daemon that is gone left in temp** (the fourth 17-job matrix, 2026-12-01: a 182 KB bundle stayed after the
  *  daemon stopped): every bundle whose daemon no longer runs, removed. How many were. */
@@ -80,18 +79,18 @@ export const codeHostReady = (): Promise<void> => {
   if (authority === null) return Promise.resolve();
   written ??= (async () => {
     await sweepBundles();
-    await writeFile(bundleFile(), [...rootCertificates, authority.pem].join('\n'));
+    await writeFile(trustBundle(), [...rootCertificates, authority.pem].join('\n'));
   })();
   return written;
 };
 /** **The daemon stops** (`daemon.ts shutdown`): its bundle goes with it. */
-export const dropCodeHostBundle = (): Promise<void> => rm(bundleFile(), { force: true });
+export const dropCodeHostBundle = (): Promise<void> => rm(trustBundle(), { force: true });
 /** What a jailed process is told to trust: the roots Node carries and the door's authority, in one file. Empty with
  *  the door off. */
 export const codeHostTrust = (): Readonly<Record<string, string>> => {
   if (codeHostAuthority() === null) return {};
   void codeHostReady();
-  const bundle = bundleFile();
+  const bundle = trustBundle();
   return { SSL_CERT_FILE: bundle, GIT_SSL_CAINFO: bundle, CURL_CA_BUNDLE: bundle, REQUESTS_CA_BUNDLE: bundle, NODE_EXTRA_CA_CERTS: bundle, npm_config_cafile: bundle, CARGO_HTTP_CAINFO: bundle };
 };
 

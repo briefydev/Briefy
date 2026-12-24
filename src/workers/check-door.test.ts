@@ -1,13 +1,17 @@
 // A check's own door: the run reaches what it reached without it, and each host it was refused is kept.
+import { writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { homedir, networkInterfaces } from 'node:os';
+import { homedir, networkInterfaces, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runCheck } from '../harness/check-lane.js';
 import { freshStore } from '../harness/fixture.js';
 import { gateRecorder, greenGateAt, receipted, useReceipts } from '../harness/receipts.js';
 import { clean, command, type Check } from '../harness/verify.js';
 import { connectVia, unheardIn } from './mask-fixture.js';
 import { KILL } from '../core/budgets.js';
-import { atCheckDoor, checksReachBy, reachingAs, steadily, type CheckReach } from './check-door.js';
+import { directWatch } from './check-direct.js';
+import { atCheckDoor, checksReachBy, lookedInto, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
 import { listenLocal } from './env.js';
 import { gitSync, tempDir, tempRepo } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
@@ -21,6 +25,11 @@ const at = vi.hoisted(() => ({ codeHost: 0, noDoor: false }));
 vi.mock('./code-host-door.js', async (real) => {
   const own = await real<typeof import('./code-host-door.js')>();
   return { ...own, codeHostDoor: (authority: Parameters<typeof own.codeHostDoor>[0]) => own.codeHostDoor(authority, ...(at.codeHost === 0 ? [] : [() => ({ host: '127.0.0.1', port: at.codeHost, secure: false })])) };
+});
+/** Each run's watch as it is, with how often it was asked what the run tried. */
+vi.mock('./check-direct.js', async (real) => {
+  const own = await real<typeof import('./check-direct.js')>();
+  return { ...own, directWatch: vi.fn((door: number) => { const watch = own.directWatch(door), kept = { ...watch, asked: 0, said: (ended: number, signal?: AbortSignal) => { kept.asked += 1; return watch.said(ended, signal); } }; return kept; }) };
 });
 vi.mock('./egress.js', async (real) => {
   const own = await real<typeof import('./egress.js')>();
@@ -70,6 +79,17 @@ describe('the door of one run of a check', () => {
       for (const done of off.splice(0)) done();
       expect((await both(run)).lines).toEqual(['403 ', '403 ']);
     } finally { server.close(); }
+  });
+
+  // A lease's jail hides the daemon's temp folder, and npm ends at once on a `cafile` it may not read.
+  onHost('gives a run in a lease’s sandbox the certificates it names, though they lie in a temp folder in the home', async () => {
+    policy(() => Promise.resolve(false));
+    const cwd = await tempDir(), beside = join(await tempDir(), 'beside');
+    writeFileSync(beside, 'held\n');
+    const jail = jailFor({ backend: hostBackend(), worktree: cwd, writable: [], guarded: [], vendor: [], net: 'local', doors: [], home: dirname(tmpdir()), denied: [], scratch: await tempDir() });
+    const read = jail.wrap('/bin/sh', ['-c', 'head -n 1 "$npm_config_cafile"; cat "$0"; true', beside]);
+    const ran = await reachingAs(REPO, '4', () => runCheck(cwd, read, { ms: 20_000 }));
+    expect(ran.stdout).toBe('-----BEGIN CERTIFICATE-----\n');
   });
 
   /** Whether a site is let through at the door of the run it is told about. */
@@ -265,9 +285,27 @@ describe('a check in its jail', () => {
     } finally { Object.assign(KILL, { checkCardMs: whole }); }
   });
 
+  onHost('looks into a red run only once it has settled, and into none that was stopped', async () => {
+    const asked = (): unknown => vi.mocked(directWatch).mock.results.at(-1)?.value;
+    const red = await atCheckDoor(offered, () => Promise.resolve({ exit: 1 }));
+    expect(asked()).toMatchObject({ asked: 0 });
+    expect(await lookedInto(Promise.resolve(red))).toMatchObject({ exit: 1 });
+    expect(asked()).toMatchObject({ asked: 1 });
+    expect(await lookedInto(atCheckDoor(offered, () => Promise.resolve({ exit: null })), AbortSignal.abort())).toEqual({ exit: null });
+    expect(asked()).toMatchObject({ asked: 0 });
+  });
+
+  const RECORDED = { timeout: 40_000, interval: 500 } as const;
   onHost('reaches nothing around its door, and what it serves itself as before', async () => {
     const around = await checked('curl -sS --noproxy "*" --max-time 10 https://github.com/');
     expect([around.ok, around.refused]).toEqual([false, undefined]);
+    // The system log on macOS may hold a run's record only a moment after the run: asked until it does.
+    await vi.waitFor(async () => { expect(refusedSaid(await checked('curl -sS --noproxy "*" --max-time 10 https://github.com/'))).toContain('this check had no direct network here, only Briefy’s proxy, and '); }, RECORDED);
+    const words = process.platform === 'darwin' ? 'it tried to connect to another machine directly, on port 8080' : 'it tried to reach an address outside its own network directly';
+    await vi.waitFor(async () => { expect((await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/')).direct).toBe(words); }, RECORDED);
+    // Words alone are no try, and a green run says nothing of one.
+    expect((await checked('echo "could not connect to 192.0.2.7:8080"; exit 1')).direct).toBeUndefined();
+    expect((await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/; exit 0')).direct).toBeUndefined();
     if (process.platform !== 'darwin') return;
     const server = createServer((_req, res) => { res.end('mine'); }).unref();
     const port = await listenLocal(server);

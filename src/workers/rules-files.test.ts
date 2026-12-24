@@ -119,6 +119,9 @@ describe('what a worker is told to write into its commits', () => {
     const [kept, sentences, none] = await Promise.all([rulesWith(commit, conventional), rulesWith(commit, plain), rulesWith(commit)]);
     expect(kept).toContain('## Committing\nThis repo’s history writes Conventional Commits: word a commit’s subject `fix: <summary>`.\n');
     for (const rules of [sentences, none]) expect(rules).not.toContain('## Committing');
+    // A branch of no stated kind names no type, so the worker picks the one its change is.
+    const unstated = commitRules({ taskId: '58', branch: 'feat/x', model: '', commit: { brief: commit.brief, attribution: 'none' } });
+    expect(await rulesWith(unstated, conventional)).toContain('word a commit’s subject `<feat|fix|refactor|docs|test|chore>: <summary>`.\n');
     for (const rules of [kept, sentences, none]) {
       for (const habit of ['60 characters', 'imperative', 'a body when the change needs one', 'first letter', 'full stop']) expect(rules).not.toContain(habit);
     }

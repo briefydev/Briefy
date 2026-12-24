@@ -26,6 +26,8 @@ export type MemoryView = {
   /** The kind the list is filtered to, or '' for all of them — `/memory rule` is the chord `⌥C` already types. */
   readonly kind: string;
   readonly kept: readonly Kept[];
+  /** Which of them the chat does not read while it runs as the person, and why (`memory/view.ts notReadLines`). */
+  readonly notRead?: readonly string[];
   readonly grants: readonly Grant[];
   /** The row the keys act on, counted across the memories and then the grants as one list. */
   readonly at: number;
@@ -102,6 +104,7 @@ export const memoryScreen = (v: MemoryView, width = RIGHT): MemoryScreen => {
     ...(v.kept.length === 0 ? [] : heading('what you have told briefy').map((r) => drawn(r))),
     // Every line of an entry answers for it, so a press on a wrapped line walks the bar there too (M1).
     ...v.kept.flatMap((m, i) => [...keptRows(m, { on: i === at, width }).map((r) => drawn(r, i)), ...(i === at ? [drawn(keptNote(m))] : [])]),
+    ...(v.notRead ?? []).flatMap((line) => heading(line).map((r) => drawn(r))),
     ...(v.grants.length === 0 ? [] : heading('what a card was answered "always" with').map((r) => drawn(r))),
     ...v.grants.flatMap((g, i) => grantRows(g, { on: v.kept.length + i === at, width }).map((r) => drawn(r, v.kept.length + i))),
     ...keysFooter(v.keys).map((r) => drawn(r)),

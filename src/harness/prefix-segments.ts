@@ -2,7 +2,9 @@
 // repo's own notes. Compiled once per session so the bytes stay identical across turns; a new session picks up new
 // memory, and the notes as they are then.
 import { basename } from 'node:path';
-import type { Segment } from '../core/prefix.js';
+import { assemblePrefix, type Prefix, type Segment } from '../core/prefix.js';
+import { keptHere } from '../memory/store-repo.js';
+import type { Launch } from '../providers/types.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryRef } from '../memory/rules.js';
 import type { Store } from '../memory/store.js';
@@ -94,4 +96,12 @@ export const segments = (cwd: string, store: Store, repo = ''): Segment[] => {
     { name: 'project', text: `Project: ${basename(cwd)} at ${cwd}.${c.card === '' ? '' : `\n${c.card}`}` },
     { name: 'notes', text: notesOf(cwd, repo) },
   ];
+};
+
+/** **What each of the chat's two sessions opens on**, built once each until `again`: the person's own holds no memory
+ *  another sender, a worker or a program kept (`keptHere`). */
+export const openings = (o: { readonly cwd: string; readonly repo: string; readonly store: Store; readonly segments: readonly Segment[] }): { readonly of: (launch: Launch) => Prefix; readonly again: () => void } => {
+  const built = (): Record<Launch, () => Prefix> => { const box = assemblePrefix(o.segments); let own: Prefix | undefined; return { sandbox: () => box, yours: () => own ??= assemblePrefix(segments(o.cwd, keptHere(o.store), o.repo)) }; };
+  let now = built();
+  return { of: (launch) => now[launch](), again: () => { now = built(); } };
 };

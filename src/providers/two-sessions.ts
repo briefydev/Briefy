@@ -1,0 +1,173 @@
+// **One chat, two sessions of its CLI**: the person's own lines run as them (`yours`), and every other line in Briefy's
+// sandbox. Each session keeps the launch it was opened with for its whole life, so no line restarts the other's, and a
+// command one of them left running goes on. The sandbox is the default: a turn runs as the person only where it is said
+// to be theirs and the CLI took the dial's permission mode, and whatever fails on the way there runs in the sandbox.
+import { withAbort } from '../core/abort.js';
+import type { Stamped } from '../core/events.js';
+import { tryCatch } from '../core/result.js';
+import type { Launch, OpenedOn, Provider, StreamEvent } from './types.js';
+
+/** One session: `permits` puts a permission mode to it, and answers null where the CLI took it, else why not, as it said. */
+export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<string | null> };
+type Seats = {
+  /** `mine`: whether the turn running now is this session's. */
+  readonly open: (launch: Launch, on: OpenedOn, mine: () => boolean) => Seat;
+  /** The CLI's permission mode for the dial as it stands. */
+  readonly mode: () => string;
+  /** The chat's turn as it stands, by its id. */
+  readonly turn: () => string;
+};
+type Sat = Awaited<ReturnType<NonNullable<Provider['sits']>>>;
+const BOXED: Sat = { launch: 'sandbox', holds: true };
+
+/** Which session a turn runs on, on a path that has two; nothing where it has one. */
+export const satOn = async (provider: Provider, turn: Parameters<NonNullable<Provider['sits']>>[0], signal: AbortSignal): Promise<Partial<Sat>> => (await provider.sits?.(turn, signal)) ?? {};
+
+/** What the chat opens on, off the newest row a CLI's saved conversation left: both sessions', where it had two. */
+export const openedOn = (row: Stamped | undefined, by: string | undefined): OpenedOn => {
+  if (row?.type !== 'front.saved' || row.by !== by) return { resume: null };
+  const { id: resume, totals, other } = row, twin = other === undefined ? undefined : { resume: other.id, totals: other.totals };
+  if (row.launch === 'yours') return { ...(twin ?? { resume: null }), yours: { resume, totals } };
+  return { resume, totals, ...(twin === undefined ? {} : { yours: twin }) };
+};
+
+/** Said before the first command that runs so (`tools/as-you.ts`). */
+export const CHECKED = {
+  kind: 'no sandbox',
+  text: 'What you type here runs as you, with your logins, outside Briefy’s sandbox, and so does the work it leads to. Claude Code’s own permission mode decides each command and asks you on a card where it is not sure. Git asks you at every push. Briefy asks first at a publish, a secret or a delete past the project that it reads in the command itself; inside a script it can miss one.',
+} as const;
+/** The dial's word where the chat's newest turn ran as the person (`ui/status.ts`): who decides each command, or whose it is. */
+export const asYouWord = (dial: string): string => (dial === 'full-auto' ? 'full-auto · Claude checks' : `${dial} · runs as you`);
+
+/** How long the person's own session may take to start and to answer before their line runs in the sandbox. */
+const SIT_MS = 30_000;
+const boxedFor = (why: string): string => `This turn runs in Briefy’s sandbox: ${why}`;
+const refusedMode = (mode: string, why: string): string => `Claude Code did not take its ${mode} mode (${why})${mode === 'auto' ? '. On auto-edits or manual you decide each step, and your own lines’ commands run as you.' : ''}`;
+
+type Row = NonNullable<Parameters<Parameters<NonNullable<Provider['saved']>['named']>[0]>[2]>;
+type Listener<K extends 'hears' | 'speaks' | 'tune'> = Parameters<NonNullable<Provider[K]>>[0];
+type Heard = { named?: Parameters<NonNullable<Provider['saved']>['named']>[0]; hears?: Listener<'hears'>; speaks?: Listener<'speaks'>; level?: Listener<'tune'> };
+
+/** A session opened, and heard for as long as it lives. */
+const opener = (o: Seats, heard: Heard, last: () => { readonly launch: Launch; readonly turn: string }) => (launch: Launch, on: OpenedOn): Seat => {
+  const seat = o.open(launch, on, () => last().launch === launch && last().turn === o.turn()), { provider } = seat;
+  provider.hears?.((line) => { if (last().launch === launch) heard.hears?.(line); });
+  provider.speaks?.((words) => { heard.speaks?.(words); });
+  return seat;
+};
+
+/** **The person's own session**: opened for their first line, or ahead of it, on the conversation it saved; on none where
+ *  the CLI has that one no longer. One that failed is let go, and the next line opens it again on what it saved. */
+const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => Heard['level'], first: OpenedOn) => {
+  let seat: Promise<Seat> | null = null, on = first, holds = false, live: Seat | null = null;
+  const start = async (): Promise<Seat> => {
+    const opened = live = open(on);
+    const kept = await opened.provider.saved?.kept?.();
+    holds = kept === 'held';
+    if (kept === 'gone') {
+      await opened.provider.close();
+      on = { resume: null };
+      return start();
+    }
+    const at = level();
+    if (at !== undefined) await opened.provider.tune?.(at);
+    return opened;
+  };
+  const letGo = async (): Promise<void> => {
+    const gone = live;
+    [seat, live] = [null, null];
+    await tryCatch(async () => gone?.provider.close());
+  };
+  return {
+    live: () => live, on: () => on, letGo, start: () => seat ??= start(),
+    saved: (id: string, totals: OpenedOn['totals']) => { on = { resume: id, totals }; holds = true; },
+    /** Its seat once it took the dial's mode, thrown with why where it did not; tried once more on a new process where
+     *  the old one had ended. One that is only slow keeps its process once it has answered: commands it left running are in it. */
+    took: async (signal: AbortSignal): Promise<Sat> => {
+      const ask = async (): Promise<string | null> => (await (seat ??= start())).permits(mode());
+      let said = await tryCatch(() => withAbort(ask(), signal));
+      if (!said.ok && !signal.aborted) { await letGo(); said = await tryCatch(() => withAbort(ask(), signal)); }
+      if (!said.ok) {
+        if (!signal.aborted || !holds) await letGo();
+        throw said.error;
+      }
+      if (said.value !== null) throw new Error(refusedMode(mode(), said.value));
+      return { launch: 'yours', holds };
+    },
+  };
+};
+
+export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
+  const heard: Heard = {}, threads = { sandbox: {}, yours: {} }, said = new Set<string>();
+  /** The one answer to which session a turn is on, given once as it sits: whatever asks later reads it. */
+  let last: { readonly launch: Launch; readonly turn: string } = { launch: 'sandbox', turn: '' };
+  let running: Provider | null = null, closed = false, notes: string[] = [];
+  const open = opener(o, heard, () => last);
+  let boxAt: OpenedOn = { resume: on.resume, totals: on.totals };
+  const otherOf = (at: OpenedOn): Pick<Row, 'other'> => (at.resume === null ? {} : { other: { id: at.resume, totals: at.totals } });
+  const boxed = (): Seat => {
+    const seat = open('sandbox', boxAt);
+    seat.provider.saved?.named((id, totals) => { boxAt = { resume: id, totals }; heard.named?.(id, totals, otherOf(yours.on())); });
+    return seat;
+  };
+  const yours = yoursOn((from) => {
+    const seat = open('yours', from);
+    seat.provider.saved?.named((id, totals) => { yours.saved(id, totals); heard.named?.(id, totals, { launch: 'yours', ...otherOf(boxAt) }); });
+    return seat;
+  }, o.mode, () => heard.level, on.yours ?? { resume: null });
+  let box = boxed();
+  const noted = (why: string): void => { if (!said.has(why)) { said.add(why); notes.push(why); } };
+  const seated = async (turn: AbortSignal): Promise<Sat> => {
+    const sat = await tryCatch(() => yours.took(AbortSignal.any([turn, AbortSignal.timeout(SIT_MS)])));
+    if (turn.aborted) return BOXED;
+    if (!sat.ok) { noted(boxedFor(sat.error.message)); return BOXED; }
+    said.clear();
+    return sat.value;
+  };
+  const sits: NonNullable<Provider['sits']> = async ({ mine, why }, signal) => {
+    if (!mine && why !== undefined) noted(boxedFor(why));
+    const turn = o.turn(), sat = mine && !closed ? await seated(signal) : BOXED;
+    last = { launch: sat.launch, turn };
+    return sat;
+  };
+  const seat = (): Launch => (last.turn === o.turn() ? last.launch : 'sandbox');
+  const now = (): Provider => ((last.launch === 'yours' ? yours.live() : null) ?? box).provider;
+  async function* stream(...[req, signal = new AbortController().signal]: Parameters<Provider['stream']>): AsyncGenerator<StreamEvent> {
+    // A turn runs where it sat. One that did not sit here as it says sits now.
+    if (last.turn !== o.turn() || last.launch !== (req.launch ?? 'sandbox')) await sits({ mine: req.launch === 'yours' }, signal);
+    const told = notes;
+    notes = [];
+    for (const text of told) yield { type: 'unmodeled', kind: 'sandbox', text };
+    running = now();
+    try { yield* running.stream(req, signal); } finally { running = null; }
+  }
+  const { saved } = box.provider;
+  return {
+    ...box.provider,
+    stream, sits, seat, threadOf: (launch) => threads[launch ?? 'sandbox'],
+    expects: () => { if (!closed) void yours.start().catch(() => undefined); },
+    // A line joins the answer being written, whichever session writes it, and no other: between two there is none.
+    steer: (text) => running?.steer?.(text) ?? Promise.resolve(false),
+    unsteer: (text) => running?.unsteer?.(text) ?? Promise.resolve(false),
+    commands: () => now().commands?.() ?? Promise.resolve([]),
+    tune: async (level) => {
+      heard.level = level;
+      for (const seat of [box, yours.live()]) await seat?.provider.tune?.(level);
+    },
+    hears: (listener) => { heard.hears = listener; },
+    speaks: (listener) => { heard.speaks = listener; },
+    ...(saved === undefined ? {} : { saved: {
+      named: (listener) => { heard.named = listener; },
+      kept: () => box.provider.saved?.kept?.() ?? Promise.resolve('new'),
+      anew: async ({ blank }) => {
+        await tryCatch(() => box.provider.close());
+        if (blank) boxAt = { resume: null };
+        if (!closed) box = boxed();
+      },
+    } }),
+    close: async () => {
+      closed = true;
+      await Promise.all([box.provider.close(), yours.live()?.provider.close()]);
+    },
+  };
+};

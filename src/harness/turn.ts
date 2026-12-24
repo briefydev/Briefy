@@ -1,6 +1,6 @@
 // One turn on the hot path (§3): stream first, dispatch tools between rounds, emit every step, never block the first token.
 import { toolText } from '../core/tool-text.js';
-import { startedOf } from '../core/turn-started.js';
+import { byStop, startedOf } from '../core/turn-started.js';
 import { picturesOpened } from '../providers/picture.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { z } from 'zod';
@@ -8,7 +8,7 @@ import { LATENCY, RAW } from '../core/budgets.js'; import { letsGoAt, restartsAt
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { faulted, tryAgain, withCause, type Cause, type Fault } from '../core/fault.js';
-import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
+import type { ChatMessage, ChatRequest, Finish, Image, Launch, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, CAPPED, shortOf } from '../providers/models.js';
 import { untilFirstWord, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { addUsage, answered, EMPTY_USAGE } from '../providers/types.js';
@@ -31,7 +31,7 @@ export type TurnOptions = {
   readonly kind: TurnKind;
   readonly input: string;
   /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */
-  readonly from?: string;
+  readonly from?: string; /** The turn is a checked terminal's own. */ readonly here?: boolean; /** How the chat's CLI runs it, where it has two ways (`providers/two-sessions.ts`). */ readonly launch?: Launch;
   /** What the model is sent for this turn, when it is more than the line: the state in front of it
    *  (`front-state.ts`). The transcript and the history keep `input` — the line as typed — and only the model
    *  sees this. Absent, the line is the message. */
@@ -258,7 +258,7 @@ const failed = (t: TurnOptions, { error, fault, cause }: { readonly error: strin
   const moved = MOVED.safeParse(reason);
   const message = moved.success ? moved.data.moved : cutOr(t, reason, error, so);
   if (!moved.success) keepCut(t, at, message);
-  t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
+  t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...byStop(t.signal), ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
   return message === error ? faulted(message, { fault, cause }) : err(message);
 };
 const MOVED = z.object({ moved: z.string() });

@@ -21,6 +21,9 @@ export type Memory = {
   readonly confirmed: number;
   /** The repo this fact belongs to; null means every repo (A7). */
   readonly repo: string | null;
+  /** The person kept it at this machine's own terminal, or it was here before that was asked: all the chat reads while it runs as
+   *  them (`store-repo.ts keptHere`). Absent: anybody else did. */
+  readonly owner?: true | undefined;
 };
 
 export type MemoryScope =
@@ -104,7 +107,7 @@ type Scope = { readonly repo?: string; readonly here?: boolean };
  *  a row put back as it was (task row 76); now, for every other. */
 type MemoryInput = Pick<NewMemory, 'text' | 'kind'> & Partial<NewMemory> & { readonly at?: number };
 /** Application inherits broad facts; duplicate matching asks for the exact goal partition. */
-type RecallScope = { readonly goalId: string | null; readonly exact?: boolean };
+type RecallScope = { readonly goalId?: string | null; readonly exact?: boolean; /** The person's own alone (`Memory.owner`). */ readonly owner?: true };
 
 const DEFAULTS: Omit<NewMemory, 'text' | 'kind' | 'repo'> = { tags: [], source: 'unknown', provenance: 'user', confidence: 1, expiresAt: null, why: '' };
 
@@ -115,8 +118,10 @@ export type MemoryStore = {
   memoryById(id: number): Result<Memory | null, Error>;
   /** Curator only: a corrected fact replaces the old row. */
   deleteMemory(id: number): Result<void, Error>;
-  /** Curator only: the same fact came again — count it and move its expiry. `source`: whose word it is from now on. */
-  confirmMemory(id: number, expiresAt: number | null, source?: string): Result<void, Error>;
+  /** Curator only: the same fact came again — count it and move its expiry. `source`: whose word it is from now on; `why`: its reason. */
+  confirmMemory(id: number, expiresAt: number | null, from?: { readonly source?: string | undefined; readonly why?: string }): Result<void, Error>;
+  /** Curator only: the person said the same themselves, so it is theirs from now on (`Memory.owner`). */
+  ownMemory(id: number): Result<void, Error>;
   /** Curator only: move a fact's expiry and count nothing — a fact a task found wrong is shortened (row 52). */
   setExpiry(id: number, expiresAt: number | null): Result<void, Error>;
   /** Curator only: a fact's tags anew — one a task found wrong loses the files that held it up (row 52). */
@@ -176,6 +181,11 @@ export const MEMORY_SCOPE_V56: readonly string[] = [
   INDEX_GOAL_SCOPE,
 ];
 
+/** v74: whose each fact is. The store's upgrade says it once of every fact kept before anybody asked, all of them read as
+ *  the person's until then; a fact written since is theirs only where its writer said so. */
+export const MEMORY_OWNER_SCHEMA = 'CREATE TABLE IF NOT EXISTS memory_owner (memory_id INTEGER PRIMARY KEY)';
+export const MEMORY_OWNER_V74: readonly string[] = [MEMORY_OWNER_SCHEMA, 'INSERT OR IGNORE INTO memory_owner (memory_id) SELECT rowid FROM memories'];
+
 export const MEMORIES_SCHEMA =
   "CREATE VIRTUAL TABLE memories USING fts5(text, tags, kind UNINDEXED, source UNINDEXED, at UNINDEXED, provenance UNINDEXED, confidence UNINDEXED, expires_at UNINDEXED, why UNINDEXED, confirmed UNINDEXED, tokenize = 'porter unicode61');";
 
@@ -200,12 +210,12 @@ export const MEMORY_HIGH_V40: readonly string[] = [
   `INSERT INTO upkeep (name, value) SELECT '${MEMORY_HIGH}', COALESCE(MAX(n), 0) FROM (${KEPT_IDS}) WHERE true ON CONFLICT (name) DO UPDATE SET value = MAX(value, excluded.value)`,
 ];
 
-const COLUMNS = "m.rowid AS id, m.text, m.tags, m.kind, m.source, m.at, m.provenance, m.confidence, m.expires_at, m.why, m.confirmed, CASE WHEN s.goal_id IS NOT NULL THEN NULLIF(s.repo, '') ELSE s.repo END AS repo";
+const COLUMNS = "m.rowid AS id, m.text, m.tags, m.kind, m.source, m.at, m.provenance, m.confidence, m.expires_at, m.why, m.confirmed, CASE WHEN s.goal_id IS NOT NULL THEN NULLIF(s.repo, '') ELSE s.repo END AS repo, o.memory_id AS owner";
 const LIVE = '(m.expires_at IS NULL OR m.expires_at > ?)';
 /** Repository reachability and goal applicability are separate restrictions on the same scope row. */
 const SCOPED = "(? IS NULL OR s.repo IS NULL OR (s.repo = '' AND s.goal_id IS NOT NULL) OR s.repo = ?)";
 const GOAL_SCOPED = '(? = 1 OR s.goal_id IS NULL OR s.goal_id = ?)';
-const FROM = 'FROM memories m LEFT JOIN memory_scope s ON s.memory_id = m.rowid';
+const FROM = 'FROM memories m LEFT JOIN memory_scope s ON s.memory_id = m.rowid LEFT JOIN memory_owner o ON o.memory_id = m.rowid';
 
 /** Whose fact this is. A repo's own facts are its project notes and its decisions; rules, feedback and who the
  *  developer is are the developer's and stay global (`kinds.ts`) — except a line kept for this repo (`here`): one
@@ -226,6 +236,7 @@ const memoryRow = (row: Record<string, unknown>): Memory => ({
   why: typeof row['why'] === 'string' ? row['why'] : '',
   confirmed: Number(row['confirmed']),
   repo: typeof row['repo'] === 'string' ? row['repo'] : null,
+  ...(row['owner'] === null ? {} : { owner: true }),
 });
 
 /** How many OR-ed terms one MATCH may carry. FTS5's cost is quadratic in the term count — measured on this
@@ -290,12 +301,17 @@ export const memoryStore = (db: Db): MemoryStore => {
   // A scope row left by a store from before v40, when ids were reused, is replaced, never assumed absent.
   const scope = db.prepare('INSERT OR REPLACE INTO memory_scope (memory_id, repo, goal_id) VALUES (?, ?, ?)');
   const unscope = db.prepare('DELETE FROM memory_scope WHERE memory_id = ?');
-  const confirm = db.prepare('UPDATE memories SET confirmed = confirmed + 1, expires_at = ?, source = COALESCE(?, source) WHERE rowid = ?');
+  // …and so is whose it is: an id is the person's only where this fact's own writer said so.
+  const owned = db.prepare('INSERT OR IGNORE INTO memory_owner (memory_id) SELECT rowid FROM memories WHERE rowid = ?');
+  const unowned = db.prepare('DELETE FROM memory_owner WHERE memory_id = ?');
+  const own = (id: number): void => { owned.run(id); };
+  const forgotten = (id: number): void => { remove.run(id); unscope.run(id); unowned.run(id); };
+  const confirm = db.prepare('UPDATE memories SET confirmed = confirmed + 1, expires_at = ?, source = COALESCE(?, source), why = COALESCE(?, why) WHERE rowid = ?');
   const expiry = db.prepare('UPDATE memories SET expires_at = ? WHERE rowid = ?');
   const retag = db.prepare('UPDATE memories SET tags = ? WHERE rowid = ?');
   const targets = db.prepare('SELECT memory_id, target FROM memory_ratchet');
   const expired = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE m.expires_at IS NOT NULL AND m.expires_at <= ?`);
-  const search = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE memories MATCH ? AND ${LIVE} AND ${SCOPED} AND ${GOAL_SCOPED} AND (? = 0 OR s.goal_id IS ?) ORDER BY bm25(memories) LIMIT ?`);
+  const search = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE memories MATCH ? AND ${LIVE} AND ${SCOPED} AND ${GOAL_SCOPED} AND (? = 0 OR s.goal_id IS ?) AND (? = 0 OR o.memory_id IS NOT NULL) ORDER BY bm25(memories) LIMIT ?`);
   // Oldest first, and in the order written within one millisecond: a later rule is the newer word (task row 75).
   const listKind = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE m.kind = ? AND ${LIVE} AND ${SCOPED} AND ${GOAL_SCOPED} ORDER BY m.at ASC, m.rowid ASC`);
   const byId = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE m.rowid = ?`);
@@ -311,6 +327,7 @@ export const memoryStore = (db: Db): MemoryStore => {
           const repo = input.repo !== undefined && (goalId !== null || belongsToRepo(input)) ? input.repo : '';
           if (repo !== '' || goalId !== null) scope.run(id, repo, goalId);
           else unscope.run(id);
+          if (m.owner === true) own(id);
           return id;
         });
       })),
@@ -321,12 +338,12 @@ export const memoryStore = (db: Db): MemoryStore => {
       }),
     deleteMemory: (id) =>
       wrote(attempt(() => {
-        remove.run(id);
-        unscope.run(id);
+        forgotten(id);
       })),
-    confirmMemory: (id, expiresAt, source) =>
+    ownMemory: (id) => wrote(attempt(() => { own(id); })),
+    confirmMemory: (id, expiresAt, from) =>
       wrote(attempt(() => {
-        confirm.run(expiresAt, source ?? null, id);
+        confirm.run(expiresAt, from?.source ?? null, from?.why ?? null, id);
       })),
     setExpiry: (id, expiresAt) =>
       wrote(attempt(() => {
@@ -344,10 +361,7 @@ export const memoryStore = (db: Db): MemoryStore => {
     expireMemories: (now) =>
       wrote(attempt(() => {
         const rows = expired.all(now).map(memoryRow);
-        for (const r of rows) {
-          remove.run(r.id);
-          unscope.run(r.id);
-        }
+        for (const r of rows) forgotten(r.id);
         return rows;
       })),
     recall: (query, limit, repo, selection) => {
@@ -356,7 +370,7 @@ export const memoryStore = (db: Db): MemoryStore => {
       return attempt(() => {
         const goalId = selection?.goalId;
         if (goalId !== undefined) validateGoal(goalId);
-        const rows = q === '' ? [] : search.all(q, Date.now(), where, where, Number(goalId === undefined), goalId ?? null, Number(selection?.exact === true), goalId ?? null, limit).map(memoryRow);
+        const rows = q === '' ? [] : search.all(q, Date.now(), where, where, Number(goalId === undefined), goalId ?? null, Number(selection?.exact === true), goalId ?? null, Number(selection?.owner === true), limit).map(memoryRow);
         return goalId === undefined ? rows : applicable(rows, goalId);
       });
     },
