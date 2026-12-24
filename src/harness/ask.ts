@@ -27,7 +27,7 @@ type Consequences = Readonly<Record<string, string>>;
 type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true; /** It waits for a person however long they are away: the last client going leaves it up. */ readonly stands?: boolean; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string } & AskedAgain & Placed;
 /** Asked again after a restart by what raised it — a boot's scan, a goal's revive, the next attempt — so an update need
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
-type AskedAgain = { readonly kept?: true; /** Raised where the chat runs as the person: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true };
+type AskedAgain = { readonly kept?: true; /** Raised where the chat runs as the person: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
  *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. */
 type Placed = { readonly repo?: string };
@@ -41,9 +41,9 @@ export type Asker = {
    *  `id` names the card when it already has a name elsewhere — a permission request is one card, not two, and
    *  the id the client sees has to be the id that answers it (R27 session: every approval was refused). */
   readonly ask: (text: string, options: readonly string[], extra?: AskExtra) => Promise<string>;
-  /** `by`: `owner` from the door a person answers through (`handlers.ts question.answer`); Briefy closing a card
+  /** `by`: `owner` from the door a person answers through (`handlers.ts question.answer`), `here` at their own terminal; Briefy closing a card
    *  itself leaves it out, so its words are never taken as yours (`delivery.ts`). */
-  readonly answer: (questionId: string, answer: string, by?: 'owner') => boolean;
+  readonly answer: (questionId: string, answer: string, by?: 'owner' | 'here') => boolean;
   readonly pending: () => readonly PendingQuestion[];
   /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. One
    *  that `stands` stays up: its worker was already told once that nobody answered. */
@@ -181,8 +181,8 @@ const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detai
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
  *  no run waits on), and whether the dial reaching full-auto does. */
-type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: boolean; readonly stands: boolean; readonly turn: string };
-const closedBy = (extra: AskExtra | undefined): Omit<Waiting, 'resolve' | 'question'> => ({ stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes === true, stands: extra?.stands === true, turn: extra?.stopsWithTurn ?? '' });
+type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: boolean; readonly stands: boolean; readonly turn: string; readonly answeredHere: (() => void) | undefined };
+const closedBy = (extra: AskExtra | undefined): Omit<Waiting, 'resolve' | 'question'> => ({ stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes === true, stands: extra?.stands === true, turn: extra?.stopsWithTurn ?? '', answeredHere: extra?.answeredHere });
 
 /** **A card's name, given once**: its name answers it, so no two cards may ever share one, across gates and daemons — a
  *  stale card on a phone would answer the new one. Every name counts on in this process and carries when it started. */
@@ -201,7 +201,7 @@ export const createAsker = (bus: EventBus): Asker => {
   const waiting = new Map<string, Waiting>();
   const closed = new Map<string, Kept>();
   /** The card closed: whoever raised it is answered `text`, and `why` is kept for an answer that comes after. */
-  const close = (questionId: string, text: string, why: string, by?: 'owner'): boolean => {
+  const close = (questionId: string, text: string, why: string, by?: 'owner' | 'here'): boolean => {
     const entry = waiting.get(questionId);
     if (!entry) return false;
     waiting.delete(questionId);
@@ -209,14 +209,15 @@ export const createAsker = (bus: EventBus): Asker => {
     remember(closed, questionId, { ...(entry.question.taskId === undefined ? {} : { taskId: entry.question.taskId }), why: keptWhy(why, text, entry.question), ...given });
     // A secret card's words reach the one who asked and nobody else: the bus, the transcript and every replay
     // hear the mask (T43).
-    bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...(by === undefined ? {} : { by }) });
+    bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...(by === undefined ? {} : { by: 'owner' }) });
+    if (by === 'here') entry.answeredHere?.();
     entry.resolve(text);
     return true;
   };
   /** **The same answer again** (a reconnect): a client whose socket went before the daemon's ok reached it sends what it
    *  was holding once more (`card-close.ts sendsHeldAnswers`). The card it already closed takes it as said, and nothing
    *  is decided twice; any other answer to a closed card is still refused, told why. */
-  const answer = (questionId: string, text: string, by?: 'owner'): boolean => close(questionId, text, whyOf(text), by) || closed.get(questionId)?.given === seal(text);
+  const answer = (questionId: string, text: string, by?: 'owner' | 'here'): boolean => close(questionId, text, whyOf(text), by) || closed.get(questionId)?.given === seal(text);
   /** Every open card `pick` takes, closed with `text`: how many there were. */
   const closeAll = (pick: (w: Waiting) => boolean, text: string, why = whyOf(text)): number => {
     const ids = [...waiting].flatMap(([id, w]) => (pick(w) ? [id] : []));

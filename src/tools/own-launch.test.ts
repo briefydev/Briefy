@@ -31,6 +31,9 @@ const onRemote = async () => {
   return { ...pair, ...on, ...await on.asYou.start() };
 };
 
+/** One more commit in `work`, or, with `--amend`, another in place of its last. */
+const commit = (work: string, ...more: readonly string[]): Promise<boolean> => went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two', ...more], {});
+
 describe('the person’s own launch', () => {
   it('is marked as a process the daemon started, so nothing it runs is taken for the person', async () => {
     const { env, done } = await doorOn(watchedCtx('own-launch').ctx).asYou.start();
@@ -117,16 +120,41 @@ describe('the person’s own launch', () => {
     ['runs a plain push that only adds, after a yes to it', 'git push origin HEAD:line', [], 1],
   ] as const)('%s', async (_what, approved, how, asked) => {
     const { work, door, cards, env, done } = await onRemote();
-    const commit = (...more: readonly string[]): Promise<boolean> => went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two', ...more], {});
     try {
-      expect(await commit()).toBe(true);
+      expect(await commit(work)).toBe(true);
       expect(await went(work, ['push', 'origin', 'HEAD:line'], {})).toBe(true);
-      expect(await commit(...(how.length === 0 ? [] : ['--amend', '-m', 'two again']))).toBe(true);
+      expect(await commit(work, ...(how.length === 0 ? [] : ['--amend', '-m', 'two again']))).toBe(true);
       expect(await door.permit(line(approved), undefined, 'u1', { reason: '', person: true })).toBeNull();
       const refs = how.filter((h) => h.startsWith('+'));
       expect(await went(work, ['push', ...how.filter((h) => !h.startsWith('+')), 'origin', ...(refs.length === 0 ? ['HEAD:line'] : refs)], env)).toBe(true);
       expect(cards).toHaveLength(asked);
       if (asked === 2) expect(cards[1]).toContain('and replaces commits on the remote at refs/heads/line');
+    } finally { done(); }
+  });
+
+  it('runs the push that replaces a tag on the one yes it was given', async () => {
+    const { work, door, cards, env, done } = await onRemote(), push = ['push', '--force', 'origin', 'HEAD:refs/tags/v1'];
+    try {
+      expect([await went(work, push, {}), await commit(work)]).toEqual([true, true]);
+      expect(await door.permit(line(`git ${push.join(' ')}`), undefined, 'u1', { reason: '', person: true })).toBeNull();
+      expect([await went(work, push, env), cards.length]).toEqual([true, 1]);
+    } finally { done(); }
+  });
+
+  // The yes is to the commits its card named: where the remote holds another since, it asks again.
+  it.each([
+    ['a replacing push whose branch moved on the remote since its card', { first: 'HEAD:line', approved: 'git push --force origin HEAD:line', push: ['--force', 'origin', 'HEAD:line'], said: /at refs\/heads\/line \(last seen at [0-9a-f]{7}\)/u, asked: 'and replaces commits on the remote at refs/heads/line' }],
+    ['a tag that moved on the remote since its card', { first: 'HEAD:refs/tags/v1', approved: 'git push --force origin HEAD:refs/tags/v1', push: ['--force', 'origin', 'HEAD:refs/tags/v1'], said: /at refs\/tags\/v1 \(last seen at [0-9a-f]{7}\)/u, asked: 'and replaces commits on the remote at refs/tags/v1' }],
+    ['a branch deleted, by the command that names it', { first: 'HEAD:line', approved: 'git push origin :line', push: ['origin', ':line'], said: /git push origin :line/u, asked: 'git sends (delete) to refs/heads/line' }],
+    ['a branch deleted, after a yes to replace it', { first: 'HEAD:line', approved: 'git push --force origin HEAD:line', push: ['origin', ':line'], said: /at refs\/heads\/line/u, asked: 'git sends (delete) to refs/heads/line' }],
+  ] as const)('asks at the push itself for %s', async (_what, { first, approved, push, said, asked }) => {
+    const { work, door, cards, env, done } = await onRemote();
+    try {
+      expect([await commit(work), await went(work, ['push', 'origin', first], {}), await commit(work, '--amend', '-m', 'two again')]).toEqual([true, true, true]);
+      expect(await door.permit(line(approved), undefined, 'u1', { reason: '', person: true })).toBeNull();
+      expect([await went(work, ['push', '--force', 'origin', first], {}), await commit(work, '--amend', '-m', 'and again')]).toEqual([true, true]);
+      expect(await went(work, ['push', ...push], env)).toBe(true);
+      expect(cards).toEqual([expect.stringMatching(said), expect.stringContaining(asked)]);
     } finally { done(); }
   });
 
@@ -144,7 +172,7 @@ describe('the person’s own launch', () => {
         expect(await went(work, ['clone', '-q', '--bare', remote, `${remote}-2`], {})).toBe(true);
         expect(await went(work, ['remote', 'set-url', 'origin', `${remote}-2`], {})).toBe(true);
       }
-      expect(await went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two'], {})).toBe(true);
+      expect(await commit(work)).toBe(true);
       expect(await went(work, args, env)).toBe(true);
       expect(cards).toHaveLength(asked);
     } finally { done(); }

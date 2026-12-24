@@ -16,7 +16,7 @@ import { checkpointsOff } from './checkpoints.js';
 import { asLimitPatch } from '../core/limits.js';
 import { createFleet, type Fleet } from './limits.js';
 import { CALM_LOAD, createPressure, type Pressure } from './pressure.js';
-import { err, ok, toError, type Result } from '../core/result.js'; import { paths } from '../core/paths.js';
+import { err, mapOk, ok, toError, type Result } from '../core/result.js'; import { paths } from '../core/paths.js';
 import { withoutCancellation } from '../core/abort.js'; import { log } from '../core/log.js';
 import { openStore, type Store } from '../memory/store.js';
 import { folderState } from '../core/repo.js';
@@ -223,10 +223,8 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const growth: { now: Promise<Result<Growth, string>> | null; heard: boolean; failed: { readonly at: number; readonly result: Result<Growth, string> } | null } = { now: null, heard: false, failed: null };
   // The chat's `^Z` is the table's own (`handlers.ts` puts it here): built after the front, so read when it is asked.
   const undoTo: { current: Handler | null } = { current: null };
-  const undo = async (asked: UndoAsk): Promise<Result<string, string>> => {
-    const r = await (undoTo.current ?? (() => Promise.resolve(err('^Z is not served here'))))({ asked });
-    return r.ok ? ok(String(r.value)) : r;
-  };
+  const undo = async (asked: UndoAsk, by?: { readonly here?: true }): Promise<Result<string, string>> =>
+    mapOk(await (undoTo.current ?? (() => Promise.resolve(err('^Z is not served here'))))({ asked }, undefined, by?.here === true ? () => Promise.resolve('here') : undefined), String);
   const front = createFront({
     answers: (c, late) => answers(c, undefined, { late }), auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys,
     fleet: () => ({ wip: shared.slots.state(), reviews: shared.slots.reviews(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),

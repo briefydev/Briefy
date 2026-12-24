@@ -3,6 +3,7 @@ import { err } from '../core/result.js';
 import { forOwner } from '../memory/curator.js';
 import { onlyWork } from '../memory/store-repo.js';
 import type { Heard } from '../memory/work-origin.js';
+import type { ToolContext } from '../tools/types.js';
 import type { FrontOptions } from './front-options.js';
 
 const elsewhere = (what: string): string => `no ${what} in the work this turn is about`;
@@ -17,11 +18,14 @@ export const aboutOnly = (via: FrontOptions, of: ((id: string) => boolean) | und
  *  an agent's `say` and a script's line only move the dial, and hear first what that changed, so it never reads as a refusal. */
 const ONLY_YOU = 'the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy';
 const onlyYou = ({ person }: { readonly person: boolean }, tasks: FrontOptions['tasks']): Pick<FrontOptions['tasks'], 'confirmFullAuto'> => (person ? { confirmFullAuto: tasks.confirmFullAuto } : { confirmFullAuto: () => Promise.resolve(err(ONLY_YOU)) });
-/** A slash command's doors: what it says to a task goes through `heard`, and on a turn of the person's (`typedOn`) what it keeps and files is theirs. */
-export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; readonly typedOn: string | undefined; readonly ownerResume: boolean; readonly typed: boolean }): FrontOptions => ({
-  ...via, heard: o.heard, ...(o.typedOn === undefined ? {} : { typedOn: o.typedOn, curator: forOwner(via.curator, via.store) }),
+/** A slash command's doors: what it says to a task goes through `heard`, and on a turn of the person's (`typedOn`) what it files is theirs, and what it keeps
+ *  where they `asked`: not on a turn the chat took by itself. */
+export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; readonly typedOn: string | undefined; readonly ownerResume: boolean; readonly typed: boolean; readonly asked: boolean }): FrontOptions => ({
+  ...via, heard: o.heard, ...(o.typedOn === undefined ? {} : { typedOn: o.typedOn, curator: forOwner(via.curator, via.store, { typed: o.asked }) }),
   tasks: { ...via.tasks, tell: (id, text, by) => o.heard(id, () => via.tasks.tell(id, text, by)), ...onlyYou({ person: o.ownerResume && o.typed }, via.tasks), resume: (id, settled, by) => {
     const goOn = (): ReturnType<typeof via.tasks.resume> => via.tasks.resume(id, settled, by, o.ownerResume ? true : undefined);
     return settled === undefined || settled === '' ? goOn() : o.heard(id, goOn);
   } },
 });
+/** The chat's undo, told where it is the person's own session that asks: a memory of theirs comes back as theirs. */
+export const undoFor = (undo: FrontOptions['undo'], by: () => { readonly here?: true }): Pick<ToolContext, 'undo'> => (undo === undefined ? {} : { undo: (ask) => undo(ask, by()) });

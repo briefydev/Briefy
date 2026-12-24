@@ -85,5 +85,5 @@ export type FrontOptions = {
   /** The daemon's door into another folder (`boot.ts Shared.fileIn`): a line a project was made for is filed there. */
   readonly fileIn?: FileIn;
   /** `^Z`, as the key runs it (`undo-door.ts undoHandler`): the chat's `act undo`. Absent on a front no table serves. */
-  readonly undo?: ToolContext['undo'];
+  readonly undo?: (...asked: [...Parameters<NonNullable<ToolContext['undo']>>, by?: { readonly here?: true }]) => ReturnType<NonNullable<ToolContext['undo']>>;
 };

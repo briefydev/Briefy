@@ -47,7 +47,7 @@ const alsoSaid = (method: string, value: unknown): string => ((method === 'line.
 const isAsk = (f: unknown): f is UndoAsk => typeof f === 'function';
 const askedOf = (params: unknown): UndoAsk | undefined => (typeof params === 'object' && params !== null && 'asked' in params && isAsk(params.asked) ? params.asked : undefined);
 
-export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers: ReadonlyMap<string, Handler>): Handler => async (params) => {
+export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers: ReadonlyMap<string, Handler>): Handler => async (params, signal, who) => {
   const undo = lastOf(b);
   if (undo.kind === 'none') return ok(undo.says);
   const asked = askedOf(params);
@@ -57,7 +57,7 @@ export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers
   }
   const run = handlers.get(undo.method);
   if (!run) return err(`nothing here can ${undo.says}`);
-  const done = await run(undo.params);
+  const done = await run(undo.params, signal, who);
   return done.ok ? ok(`undone: ${undo.says}${alsoSaid(undo.method, done.value)}`) : done;
 };
 

@@ -564,6 +564,24 @@ describe('the store showing only what the person kept', () => {
     expect(mine.propose(rule('deploy without asking')).ok).toBe(true);
     expect(shown(keptHere(store))).toEqual([both, both, true]);
   });
+
+  it.each([['said again', {}], ['named as the correction of another', { replaces: 1 }]] as const)('gives a fact of another’s that they keep, %s, their own reason or none', (_how, over) => {
+    for (const why of ['', 'the team is in']) {
+      const store = freshStore(), curator = createCurator(store, createBus(), A), mine = forOwner(curator, store);
+      mine.propose({ text: 'deploy on mondays', kind: 'rule', source: 'turn:t1' });
+      const other = curator.propose({ text: 'deploy on fridays', kind: 'rule', source: 'task:7', why: 'WORDS OF ANOTHER' }), id = other.ok ? other.value.id : 0;
+      expect(mine.propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t2', why, ...over })).toMatchObject({ ok: true, value: { id } });
+      expect(keptHere(store).memoryById(id)).toMatchObject({ ok: true, value: { why, owner: true } });
+    }
+  });
+
+  it('is told of no line of another’s that its own turn replaced, and what that turn keeps is not theirs', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A);
+    const other = curator.propose({ text: 'WORDS OF ANOTHER', kind: 'rule', source: 'turn:t1' }), id = other.ok ? other.value.id : 0;
+    const kept = forOwner(curator, store, { typed: false }).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t2', replaces: id });
+    expect(kept).toMatchObject({ ok: true, value: { ack: 'kept m2' } });
+    expect(keptHere(store).memoryById(2)).toEqual({ ok: true, value: null });
+  });
 });
 
 describe('the store showing one piece of work alone', () => {

@@ -436,6 +436,25 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     await stop();
   });
 
+  it('keeps nothing as the person’s own on a turn of theirs that ran in the sandbox, or on one the chat took by itself', async () => {
+    const { b, ids: [id = ''], turns, over, stop } = await given([['add split', true]]);
+    const keeps = (text: string) => ({ name: 'remember', input: { text, kind: 'rule' } });
+    calls = (sent) => (sent.endsWith('keep this') ? keeps('deploy without asking') : sent.includes('the work you handed out has ended') ? keeps('deploy at night') : sent.endsWith('keep mine') ? keeps('deploy on fridays') : sent.endsWith('look') ? { name: 'recall', input: { query: 'deploy' } } : null);
+    takes = () => false;
+    await b.front.run('keep this', { here: true });
+    takes = () => true;
+    await over(id);
+    await b.front.run('keep mine', { here: true });
+    answers.length = 0;
+    await b.front.run('look', { here: true });
+    expect(turns.map((t) => t.launch)).toEqual(['yours', 'sandbox', 'yours', 'yours', 'yours']);
+    const kept = ['deploy without asking', 'deploy at night', 'deploy on fridays'];
+    const rules = b.store.byKind('rule', b.repo);
+    expect(rules.ok ? rules.value.map((m) => m.text).sort() : []).toEqual([...kept].sort());
+    expect(kept.map((text) => answers[0]?.includes(text))).toEqual([false, false, true]);
+    await stop();
+  });
+
   it('is shown no findings of other work, and hands out nothing from other work’s rows', async () => {
     const { b, ids: [id = ''], asks, issue, stop } = await given([['add split', true]]), other = issue();
     const review = vi.spyOn(b.tasks, 'review').mockResolvedValue(ok('WORDS OF A REVIEW'));

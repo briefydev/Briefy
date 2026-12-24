@@ -1029,7 +1029,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     others' work from the start. A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
   - **Your session reads only what you had Briefy remember.** A rule or fact kept from a phone, a script, a program or
     a worker is not read there; the sandbox's session and the workers read it as before. `/memory` names those lines. To
-    have one read, say it yourself in a terminal on this machine. What was kept before this version counts as yours.
+    have one read, say it yourself in a terminal on this machine. What you keep with
+    `/import` counts as yours where you typed it and answered its card there. Answered elsewhere, the lines are kept all
+    the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is
+    kept of it does not count. What was kept before this version counts as yours.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
     and the card goes on waiting.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
@@ -1042,9 +1045,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
   - **What still asks first**: every git push, asked by git itself and read for secrets (your yes is for that one push,
     to that place, and no other; a push that replaces commits on the remote asks again and says so, unless the command you
-    said yes to asked for that), and a publish, a secret or a
-    delete past the project that Briefy reads in the command. `^Z` puts back the files a command changed; where no copy
-    can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
+    said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
+    again), and a publish, a secret or a delete past the project that Briefy reads in the command. `^Z` puts
+    back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
   - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins
     are kept; a program that publishes some other way than git is checked only by the CLI's own check; a shell
     command can write git's hooks and settings, and Briefy's own home. Use another dial, or give the work to a worker,

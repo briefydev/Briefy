@@ -11,18 +11,19 @@ import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
 import { PUBLISHING } from './hard-limit.js';
-import { isPush, pushNamed, type Named } from './named-push.js';
+import { forcedSaid, isPush, pushNamed, type Named } from './named-push.js';
 import type { Push } from './push-ask.js';
 import { askedOf, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
 
 /** How a command is decided: the tool the dial reads, why it asks where it does, and the project kept before it where
  *  it may lose a file. */
-type Native = OwnDecided & { readonly snap: Snap | null; readonly why: string | null };
+type Native = OwnDecided & { readonly snap: Snap | null; readonly why: string | null; /** The push it names, read before its card, so a yes is to the commits the card said. */ readonly push: Named | null };
 
 const nativeCommand = async (call: Command, ctx: ToolContext): Promise<Native> => {
   // In the person's own launch the project was kept as the call came (`first`), and what is asked is theirs to answer.
   const { why, snap } = call.asYou === true ? { why: await limitOn(call, ctx) ?? '', snap: null } : await weighed(call, ctx);
-  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, why) }, input: { command: call.command }, snap, why };
+  const push = call.asYou === true && why === PUBLISHING ? await pushNamed(call.command, ctx.cwd) : null, said = push === null ? why : `${PUBLISHING}${forcedSaid(push)}`;
+  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, snap, why, push };
 };
 
 /** Read by the model beside the answer of a command the project was kept before: it told a user a deleted file was gone. */
@@ -48,10 +49,6 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
   /** The push each command in hand was given a yes for, by the command's call. */
   const named = new Map<string, Named>(), unkept = new Set<string>();
-  const names = async (callId: string | undefined, command: string, cwd: string): Promise<void> => {
-    const push = await pushNamed(command, cwd);
-    if (push !== null && callId !== undefined) named.set(callId, push);
-  };
   return {
     first: async (id, call, ctx) => {
       if ((await limitOn(call, ctx)) !== null) return true;
@@ -69,10 +66,10 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
       return id !== undefined && named.delete(id);
     },
     permit: async (call, ctx, { callId, asked }) => {
-      const { tool, input, snap, why } = await nativeCommand(call, ctx);
+      const { tool, input, snap, why, push } = await nativeCommand(call, ctx);
       const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input }, ctx, asked);
       if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
-      if (refused === null && call.asYou === true && why === PUBLISHING) await names(callId, call.command, ctx.cwd);
+      if (refused === null && push !== null && callId !== undefined) named.set(callId, push);
       return refused;
     },
     kept: (id) => (snaps.has(id) ? KEPT_SAID : null),

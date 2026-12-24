@@ -5,7 +5,7 @@ import { tempDir } from '../workers/fixture.js';
 import { openedAt, rewind, seedStore, valueOf } from './fixture.js';
 import { keptHere } from './store-repo.js';
 import { BASE_VERSION, EVENTS_SCHEMA, openStore, SCHEMA_VERSION, USAGE_SCHEMA } from './store.js';
-import { MEMORIES_SCHEMA, MEMORY_SCOPE_V13 } from './store-memories.js';
+import { MEMORIES_SCHEMA, MEMORY_OWNER_SCHEMA, MEMORY_SCOPE_V13 } from './store-memories.js';
 import { GOALS_V10, GOALS_V14, GOALS_V9 } from './store-goals.js';
 import { TASKS_SCHEMA, TASKS_V11, TASKS_V12, TASKS_V14, TASKS_V8 } from './store-tasks.js';
 import { compileMemory } from './compile.js';
@@ -147,6 +147,26 @@ describe('migrations forever', () => {
     const again = openedAt(path);
     expect(texts(keptHere(again))).toEqual(['an old rule']);
     again.close();
+  });
+
+  it('marks the facts kept before whole or not at all where the upgrade is cut partway, and the same when it runs again', async () => {
+    const path = join(await tempDir(), 'cut.sqlite');
+    seedStore([], path).close();
+    const db = openDb(path);
+    rewind(db, 72);
+    for (const [id, text] of [[1, 'an old rule'], [2, 'another old rule']] as const) db.prepare("INSERT INTO memories (rowid, text, tags, kind, source, at, confirmed) VALUES (?, ?, '', 'rule', 'you', 123, 1)").run(id, text);
+    // The first fact is marked and the second is where it is cut.
+    db.exec(`${MEMORY_OWNER_SCHEMA}; CREATE TRIGGER cut BEFORE INSERT ON memory_owner WHEN new.memory_id = 2 BEGIN SELECT RAISE(ABORT, 'cut'); END`);
+    const marked = (): readonly unknown[] => [Number(db.prepare('PRAGMA user_version').get()?.['user_version']), db.prepare('SELECT memory_id FROM memory_owner ORDER BY memory_id').all().map((r) => Number(r['memory_id']))];
+    expect([openStore(path).ok, marked()]).toEqual([false, [72, []]]);
+    db.exec('DROP TRIGGER cut');
+    // The second time as a store whose version was not yet written: the same step over what it did already.
+    for (const version of [72, 72]) {
+      db.exec(`PRAGMA user_version = ${String(version)}`);
+      openedAt(path).close();
+      expect(marked()).toEqual([SCHEMA_VERSION, [1, 2]]);
+    }
+    db.close();
   });
 
   it('upgrades a main v54 store without losing task exits or goal instructions', async () => {

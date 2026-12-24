@@ -100,9 +100,13 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   };
   /** A row that never expires stays so; any other is renewed. */
   const renewed = (exact: Memory, p: Proposal, now: number): number | null => (exact.expiresAt === null ? null : expiryFor(p, now));
+  /** The same fact came again. A row the person now says too is theirs with their own reason or none, never the one another gave. */
+  const said = (row: Memory, p: Proposal, expiresAt: number | null): void => {
+    const mine = p.owner === true, counted = store.confirmMemory(row.id, expiresAt, { source: saidToo(row, p), ...(mine && row.owner !== true ? { why: p.why } : {}) });
+    if (mine && counted.ok) store.ownMemory(row.id);
+  };
   const reconfirm = (exact: Memory, p: Proposal, now: number): ReturnType<Curator['propose']> => {
-    store.confirmMemory(exact.id, renewed(exact, p, now), saidToo(exact, p));
-    if (p.owner === true) store.ownMemory(exact.id);
+    said(exact, p, renewed(exact, p, now));
     bus.emit({ type: 'memory.duplicate', id: exact.id, text: p.text, source: p.source });
     return ok({ id: exact.id, kept: false, supersedes: null, replaced: [], ...holding(p, exact.id) });
   };
@@ -138,7 +142,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   /** One row off the store on purpose, said on the bus with what puts it back. */
   const dropped = (m: Memory, o: { readonly quiet?: boolean } = {}): Result<void, Error> => {
     const gone = store.deleteMemory(m.id);
-    if (gone.ok) bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, ...(o.quiet === true ? { quiet: true } : {}) });
+    if (gone.ok) bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, ...(m.owner === undefined ? {} : { owner: m.owner }), ...(o.quiet === true ? { quiet: true } : {}) });
     return gone.ok ? ok(undefined) : err(gone.error);
   };
   /** Whether a row that says the correction already can stand for it: as trusted as its source, and holding as far. */
@@ -147,8 +151,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   /** A correction another row says already: that row stands as it is, and the one corrected goes. */
   const givenWay = (old: Memory, stands: Memory, p: Proposal): ReturnType<Curator['propose']> => {
     const gone = dropped(old, { quiet: true }), replaced = [asReplaced(old)];
-    if (gone.ok) store.confirmMemory(stands.id, stands.expiresAt, saidToo(stands, p));
-    if (gone.ok && p.owner === true) store.ownMemory(stands.id);
+    if (gone.ok) said(stands, p, stands.expiresAt);
     return gone.ok ? ok({ id: stands.id, kept: true, supersedes: old.id, replaced, ...holding(p, stands.id, replaced) }) : err(gone.error.message);
   };
   /** The row a proposal says it corrects, or why it may not take that row's place. */
@@ -225,10 +228,15 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   };
 };
 
-/** The curator as the person's own turn or command has it: what it keeps is theirs, and it says back no words of a line that is not. */
-export const forOwner = (curator: Curator, store: Pick<Store, 'memoryById'>): Curator => ({
+/** The curator as the person's own session has it: it says back no words of a line that is not theirs, and what it keeps on a
+ *  turn or command they `typed` is theirs, but for a proposal whose `owner` is given as undefined, which quotes others. */
+export const forOwner = (curator: Curator, store: Pick<Store, 'memoryById'>, { typed = true }: { readonly typed?: boolean } = {}): Curator => ({
   ...curator,
-  propose: (p) => curator.propose({ ...p, owner: true }),
+  propose: (p) => {
+    if (typed) return curator.propose({ owner: true, ...p });
+    const kept = curator.propose(p);
+    return kept.ok && kept.value.replaced.some((r) => r.was?.owner !== true) ? ok({ ...kept.value, ack: keptAs(kept.value.id, []) }) : kept;
+  },
   forget: (id, o) => {
     const row = store.memoryById(id), gone = curator.forget(id, o);
     return gone.ok && !(row.ok && row.value?.owner === true) ? ok(`forgot ${memoryRef(id)}`) : gone;

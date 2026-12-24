@@ -118,8 +118,8 @@ export type MemoryStore = {
   memoryById(id: number): Result<Memory | null, Error>;
   /** Curator only: a corrected fact replaces the old row. */
   deleteMemory(id: number): Result<void, Error>;
-  /** Curator only: the same fact came again — count it and move its expiry. `source`: whose word it is from now on. */
-  confirmMemory(id: number, expiresAt: number | null, source?: string): Result<void, Error>;
+  /** Curator only: the same fact came again — count it and move its expiry. `source`: whose word it is from now on; `why`: its reason. */
+  confirmMemory(id: number, expiresAt: number | null, from?: { readonly source?: string | undefined; readonly why?: string }): Result<void, Error>;
   /** Curator only: the person said the same themselves, so it is theirs from now on (`Memory.owner`). */
   ownMemory(id: number): Result<void, Error>;
   /** Curator only: move a fact's expiry and count nothing — a fact a task found wrong is shortened (row 52). */
@@ -306,7 +306,7 @@ export const memoryStore = (db: Db): MemoryStore => {
   const unowned = db.prepare('DELETE FROM memory_owner WHERE memory_id = ?');
   const own = (id: number): void => { owned.run(id); };
   const forgotten = (id: number): void => { remove.run(id); unscope.run(id); unowned.run(id); };
-  const confirm = db.prepare('UPDATE memories SET confirmed = confirmed + 1, expires_at = ?, source = COALESCE(?, source) WHERE rowid = ?');
+  const confirm = db.prepare('UPDATE memories SET confirmed = confirmed + 1, expires_at = ?, source = COALESCE(?, source), why = COALESCE(?, why) WHERE rowid = ?');
   const expiry = db.prepare('UPDATE memories SET expires_at = ? WHERE rowid = ?');
   const retag = db.prepare('UPDATE memories SET tags = ? WHERE rowid = ?');
   const targets = db.prepare('SELECT memory_id, target FROM memory_ratchet');
@@ -341,9 +341,9 @@ export const memoryStore = (db: Db): MemoryStore => {
         forgotten(id);
       })),
     ownMemory: (id) => wrote(attempt(() => { own(id); })),
-    confirmMemory: (id, expiresAt, source) =>
+    confirmMemory: (id, expiresAt, from) =>
       wrote(attempt(() => {
-        confirm.run(expiresAt, source ?? null, id);
+        confirm.run(expiresAt, from?.source ?? null, from?.why ?? null, id);
       })),
     setExpiry: (id, expiresAt) =>
       wrote(attempt(() => {

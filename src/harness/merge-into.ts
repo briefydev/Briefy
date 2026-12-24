@@ -10,7 +10,7 @@
 //
 // **The merge in your checkout is made the same way round**: in a trial — a throwaway checkout of your branch's tip
 // (`throwaway.ts checkoutAt`) — held to the gate there, and your branch moves up to it, fast-forward, only once it is green.
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
 import type { MergeWay } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
 import { reachingAs } from '../workers/check-door.js';
@@ -147,8 +147,7 @@ const commitOf = async (git: Git, repo: string, l: Landing, tip: string): Promis
   const identity = await ensureCommitIdentity(repo);
   if (!identity.ok) return err(identity.error.message);
   const parents = l.way === 'merge' ? ['-p', tip, '-p', l.branch] : ['-p', tip];
-  const made = await git(repo, ['commit-tree', tree.value.trim().split('\n')[0] ?? '', ...parents, '-m', l.message]);
-  return made.ok ? ok(made.value.trim()) : made;
+  return mapOk(await git(repo, ['commit-tree', tree.value.trim().split('\n')[0] ?? '', ...parents, '-m', l.message]), (value) => value.trim());
 };
 
 /** The merge, landed on `into` past your checkout — checked, then moved — with the paths it changed and the gate's line. */
@@ -190,6 +189,5 @@ export const landWhere = async (o: { readonly gits: Gits; readonly repo: string;
 
 /** What a landing of `range` keeps of its commits: their task trace and every co-author, once each (`carriedOf`). */
 export const carriedTrailers = async (git: Git, repo: string, range: string): Promise<Result<readonly string[], string>> => {
-  const log = await git(repo, ['log', '--format=%(trailers:only,unfold)', range]);
-  return log.ok ? ok(carriedOf(log.value)) : log;
+  return mapOk(await git(repo, ['log', '--format=%(trailers:only,unfold)', range]), carriedOf);
 };

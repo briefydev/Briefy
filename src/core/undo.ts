@@ -167,7 +167,7 @@ const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   if (task !== null) return task;
   // The curator is the only writer, so putting a memory back is proposing it again — with what it said.
   if (e.type === 'memory.forgotten') {
-    return { kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here }, says: `remember "${e.text}" again`, confirm: '' };
+    return { kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here, ...(e.owner === undefined ? {} : { owner: e.owner }) }, says: `remember "${e.text}" again`, confirm: '' };
   }
   // A project that left briefy (E7). The row and the chat leaving started again are the whole of what leaving did, so
   // putting both back is the whole of the inverse (task row 104) — and where `remove` also gave briefy's own checkouts

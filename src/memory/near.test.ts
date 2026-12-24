@@ -9,6 +9,7 @@ import { bootHarness, offlineFront, type TestHarness } from '../harness/fixture.
 import { handlersFor } from '../harness/handlers.js';
 import { formOf } from '../ui/forms.js';
 import type { MemoryKind } from './kinds.js';
+import { forOwner } from './curator.js';
 import { keep } from './keep.js';
 
 const texts = (h: TestHarness, kind: MemoryKind): readonly string[] => {
@@ -99,5 +100,19 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     const back = store.byKind('feedback');
     expect(back.ok ? back.value.map((m) => [m.text, m.repo === null]) : []).toEqual([['review the schema before every migration', false]]);
     await b.value.stop();
+  });
+
+  it.each([
+    ['theirs again, where they undo it', true, 'here', true],
+    ['nobody’s own, where another program undoes it', true, 'program', undefined],
+    ['still not theirs, where it never was', false, 'here', undefined],
+  ] as const)('puts a forgotten fact back as %s', async (_what, was, who, owner) => {
+    const b = await offlineFront(), { curator, store } = b;
+    const kept = (was ? forOwner(curator, store) : curator).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1' });
+    curator.forget(kept.ok ? kept.value.id : 0);
+    expect(await handlersFor(b).handlers.get('undo')?.({}, undefined, () => Promise.resolve(who))).toEqual({ ok: true, value: 'undone: remember "deploy on fridays" again' });
+    const back = store.byKind('rule');
+    expect(back.ok ? back.value.map((m) => [m.text, m.owner]) : []).toEqual([['deploy on fridays', owner]]);
+    await b.stop();
   });
 });

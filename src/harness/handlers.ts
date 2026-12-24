@@ -31,7 +31,7 @@ import { readPreview } from './preview.js'; import { imageHandlers } from './tas
 import { buildStamp } from './install.js';
 import { goalAsks, readyGoals } from './goal-report.js';
 import { cancelParams, planFileParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysIn, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
-import { err, mapErr, ok, type Result } from '../core/result.js';
+import { err, mapErr, mapOk, ok, type Result } from '../core/result.js';
 import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
 import { tasksHere } from './assign.js';
@@ -55,7 +55,7 @@ import { closedLine } from './ask.js';
 import { steerHandler } from './front-steer.js';
 import { roomHandlers } from './room-handlers.js';
 import { taking, type Asked, type Handler } from './taking.js';
-import { forOwner, type Curator } from '../memory/curator.js';
+import { forOwner } from '../memory/curator.js';
 import { boardHandlers } from './board-list.js';
 import { resumeHandlers } from './resume.js';
 import { frontRequestValue } from './front-request.js';
@@ -97,9 +97,8 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // The lines answering or waiting their turn: `status.busy` until the last of them is answered — counted by attachment,
   // so the table built again for a folder grown into a repo still counts the line answering on this one (`serve.ts`).
   const turns = lines.get(b) ?? { n: 0 }; lines.set(b, turns);
-  // Whose words these are, and whose memory: the person's own at a terminal the daemon checked, else somebody else's.
+  // Whose words these are: the person's own at a terminal the daemon checked, else somebody else's.
   const heardFrom = async (who: Asked | undefined): Promise<Heard> => { const by = await who?.(); return by === 'here' ? asItIs : front.heard(by ?? 'phone'); };
-  const curatorOf = async (who: Asked | undefined): Promise<Curator> => (await who?.() === 'here' ? forOwner(b.curator, store) : b.curator);
   const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]]);
   handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayUp(), effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
   // **A second line waits its turn** (row 41): the front's lane answers them one at a time, in the order they
@@ -229,10 +228,10 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // `x` in the review pane: the finding the reviewer tied to the hunk you are on, and the reason you typed into
   // the composer. The same function `/dismiss` calls (R7) — the surface has to reach it directly, or the pass
   // could not fold the command into the pane at all.
-  handlers.set('task.dismiss', taking(dismissParams, 'task.dismiss needs {taskId, at, why}', async (p, who) => ok(dismissFinding({ store, curator: await curatorOf(who) }, p.taskId, p.at, p.why))));
+  handlers.set('task.dismiss', taking(dismissParams, 'task.dismiss needs {taskId, at, why}', (p) => ok(dismissFinding({ store, curator: b.curator }, p.taskId, p.at, p.why))));
   handlers.set('memory.restore', taking(restoreParams, `memory.restore needs {text, kind}, and text under ${String(MEMORY.textMax)} bytes — ${ONE_FACT}`, async (p, who) => {
-    const kept = (await curatorOf(who)).propose({ text: p.text, kind: asKind(p.kind) ?? 'project', tags: [], source: 'undo', here: p.here });
-    return kept.ok ? ok(`remembered again: ${p.text}`) : kept;
+    // Only what was the person's own is again, and only where they put it back themselves.
+    return mapOk((p.owner === true && await who?.() === 'here' ? forOwner(b.curator, store) : b.curator).propose({ text: p.text, kind: asKind(p.kind) ?? 'project', tags: [], source: 'undo', here: p.here }), () => `remembered again: ${p.text}`);
   }));
   handlers.set('task.resume', taking(taskParams, 'task.resume needs {taskId}', (p) => b.tasks.resume(p.taskId, undefined, undefined, true)));
   handlers.set('task.events', taking(taskEventsParams, 'task.events needs {taskId}', (p) => mapErr(store.events(p.taskId, TASK_EVENT_LIMIT, p.types, p.before), (e) => e.message)));
@@ -296,7 +295,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
     // One of the card's own answers, picked, is nobody's words.
     const heard = about === undefined || card?.options.includes(p.answer) === true ? asItIs : await heardFrom(who);
-    return heard(about ?? '', () => (asker.answer(p.questionId, p.answer, 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId)))));
+    return heard(about ?? '', () => (asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId)))));
   }));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
   // at a card: the sentence a late answer is refused with (`ask.ts closedLine`), and never a guess at it.
