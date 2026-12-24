@@ -807,6 +807,10 @@ describe('driveGoal', () => {
     expect(refused.cards[0]?.what).toBe(`browser: click e3 on button "Delete all" [e3] at https://app.example — ${removal}`);
     expect(held.why).toContain(`not pressed click e3: ${removal}`);
     expect(refused.runs).toEqual([]);
+    // Code lands on nothing the screen lists: its card says so once, then what the plan says it does.
+    const code = rig({ page: page(), plans: [{ steps: [{ step: 'code', js: 'x'.repeat(336), does: 'removes', outcome: 'every item goes' }] }], card: () => false });
+    await outcomeOf(code, edit);
+    expect(code.cards[0]?.what).toBe(`browser: code of 336 characters, run in the page at https://app.example — ${removal}`);
     // Allowed, it runs.
     const allowed = rig({ page: page(), plans: [press] });
     expect((await outcomeOf(allowed, edit)).done).toBe(true);
@@ -1726,7 +1730,7 @@ describe('driveGoal', () => {
     const blind = [[{ step: 'key', text: 'Enter', does: 'reads' }], [{ step: 'code', js: 'document.forms[0].requestSubmit()', does: 'reads' }], [{ step: 'type', ref: 'e2', text: '123' }, { step: 'code', js: 'return 1', does: 'reads' }, { step: 'key', text: 'Enter', does: 'reads' }]];
     for (const steps of blind) {
       const r = await checkedOut(checkout, steps);
-      const money = /^not pressed (?:key Enter|code \d+ chars): it pays, and nothing here prices that/u;
+      const money = /^not pressed (?:key Enter|code of \d+ characters, run in the page): it pays, and nothing here prices that/u;
       expect([r.why, r.cards.map((c) => c.blastRadius)]).toEqual([expect.stringMatching(money), [paymentReach('https://app.example')]]);
       // Neither the key nor the code reached the page: no runner step pressed, no debugger call made.
       expect([r.runs.flat().some((x) => x.step === 'key'), r.asked.some((c) => c.type === 'cdp')]).toEqual([false, false]);

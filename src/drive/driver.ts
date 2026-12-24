@@ -297,11 +297,11 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const origin = siteOf(hands.where());
     const files = unasked(s.at);
     if (files.length > 0) return filesIn(step, files, origin);
-    const line = targetOf(s.steps, s.at, s.look) ?? stepSaid(step);
+    const line = targetOf(s.steps, s.at, s.look);
     return pressAfterLook(step, { line, origin });
   };
   /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
-  const pressAfterLook = async (step: RunStep, at: { readonly line: string; readonly origin: string }): Promise<Stop | null> => {
+  const pressAfterLook = async (step: RunStep, at: { readonly line: string | null; readonly origin: string }): Promise<Stop | null> => {
     const { line, origin } = at;
     const does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look), asked: yourWords(ask) });
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
