@@ -53,6 +53,8 @@ export type BrowserAccess = {
   readonly timing?: () => ((sample: BrowserTiming) => void) | undefined;
   /** One command run outside the sandbox in the task's folder, decided on the worker's own channels (`outside.ts`). */
   readonly outside?: Outside;
+  /** Marks one call of these tools open from its start to its end, so nothing ends its worker under it (`holds.ts`). */
+  readonly calling?: <T>(work: () => Promise<T>) => Promise<T>;
 };
 
 export const BROWSER_STOPPED = 'the worker browser call was cancelled';
@@ -275,7 +277,10 @@ const fieldsReply = async (access: BrowserAccess, input: BrowserInput, signal?: 
 
 /** The worker reads its own screenshot: inline over MCP, or saved inside its facts directory by the relay client.
  *  A worker that holds no task gets the text-only reply and no image read. No eye model is involved. */
-export const runBrowserTool = async (access: BrowserAccess, input: BrowserInput, signal?: AbortSignal): Promise<BrowserReply> => {
+export const runBrowserTool = (access: BrowserAccess, input: BrowserInput, signal?: AbortSignal): Promise<BrowserReply> =>
+  access.calling === undefined ? browserReply(access, input, signal) : access.calling(() => browserReply(access, input, signal));
+
+const browserReply = async (access: BrowserAccess, input: BrowserInput, signal?: AbortSignal): Promise<BrowserReply> => {
   if (stopped(signal)) return cancelledReply();
   if (input.then !== undefined) return fieldsReply(access, input, signal);
   if (input.readAfter === true) return taskReply(access, input, signal);

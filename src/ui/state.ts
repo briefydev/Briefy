@@ -5,7 +5,7 @@ import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
 import { picturesAfter, type ChatPicture } from './chat-pictures.js';
 import { argOf, didOf, factOf, failedMade, failureOf } from './fact.js';
-import { answeredHead, askedNames, deniedForm, formOf, pausedOverDenied, placedAt, plainForm, refusedForm, rememberName, riskOf, runningForm, type Named } from './forms.js';
+import { answeredHead, askedNames, decidedForm, formOf, pausedOverDenied, placedAt, plainForm, refusedForm, rememberName, riskOf, runningForm, type Named } from './forms.js';
 import { provedAfter, type Proved } from './proved.js';
 import { surfaceOf, undoOf, type Surface } from './surfaces.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
@@ -445,9 +445,9 @@ const reducePermission = (s: Screen, e: PermissionEvent): Screen => {
       // The card you answered closes and says nothing more. A card still open when a decision arrived was
       // decided by something else — a rule, a policy, a timeout — and a refusal made that way is the one
       // decision worth a row: it is the difference between a rule that held and a worker that gave up.
-      const card = cardOf(s, e.requestId);
+      const card = cardOf(s, e.requestId), row = card === undefined ? null : decidedForm(card, e.decision);
       const left = without(s, e.requestId);
-      return card !== undefined && e.decision === 'deny' ? push(left, deniedForm(card)) : left;
+      return row === null ? left : push(left, row);
     }
   }
 };

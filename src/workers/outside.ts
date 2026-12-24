@@ -20,6 +20,7 @@ import { killGroup } from '../core/shell.js';
 import { pathWordsOf } from '../core/shell-line.js';
 import { denialOf, type PermissionRequest, type SpawnOptions } from './adapter.js';
 import type { BrowserReply } from './browser-schema.js';
+import type { BrowserAccess } from './browser-tool.js';
 import { OUTSIDE_TOOL, UNJAILED } from './describe.js';
 import { workerEnv } from './env.js';
 import { unjailed, type Jail } from './jail.js';
@@ -49,6 +50,8 @@ export const outsideRequest = (command: string, cwd: string, copy: string, run: 
 };
 
 export type Outside = (command: string, signal?: AbortSignal) => Promise<Result<string, string>>;
+/** The same way outside, each call marked open until it ends: the wait for its card and the run (`holds.ts`). */
+export const calledIn = (calling: NonNullable<BrowserAccess['calling']>, outside: Outside): Outside => (command, signal) => calling(() => outside(command, signal));
 
 const NOT_RUN = 'not run outside the sandbox: ';
 const RAN = 'ran outside the sandbox';

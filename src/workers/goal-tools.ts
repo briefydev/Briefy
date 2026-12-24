@@ -61,7 +61,8 @@ export type GoalSpec = {
 export const runGoalTool = async (spec: GoalSpec, access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<BrowserReply> => {
   if (signal?.aborted === true) return { content: [{ type: 'text', text: BROWSER_STOPPED }], isError: true };
   const worker = access.gate() !== null && (spec.name.endsWith('_do') || spec.name.endsWith('_check'));
-  return goalToolReply(await spec.run(access, input, signal), { textOnly: !worker });
+  const run = (): Promise<string> => spec.run(access, input, signal);
+  return goalToolReply(await (access.calling === undefined ? run() : access.calling(run)), { textOnly: !worker });
 };
 
 const REACH = 'the page in your own Chrome';

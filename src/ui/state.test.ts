@@ -191,10 +191,10 @@ describe('screen reducer', () => {
     expect(s.lines.some((l) => l.kind === 'note')).toBe(false);
   });
   // Walk 7, 2026-11-29: one card that timed out read as two lines, `denied · npm test` and `paused — nobody answered`.
-  it('says a card nobody answered once: the pause, with what it would have run', () => {
+  it.each(['unanswered', 'deny'] as const)('says a card nobody answered once: the pause, with what it would have run (recorded as %s)', (decision) => {
     let s = initial('x');
     s = reduce(s, { type: 'permission.request', requestId: 'p-9', taskId: '10', workerId: 'w1', tool: 'Bash', what: 'run: npm test', blastRadius: 'shell in the worktree', reversible: false, input: {}, seq: 1, at: 0, repo: '' });
-    s = reduce(s, { type: 'permission.decision', requestId: 'p-9', decision: 'deny', seq: 2, at: 0, repo: '' });
+    s = reduce(s, { type: 'permission.decision', requestId: 'p-9', decision, seq: 2, at: 0, repo: '' });
     s = reduce(s, { type: 'task.paused', taskId: '10', why: '— nobody answered its card, kept to ask again', lift: '/resume 10', seq: 3, at: 0, repo: '' });
     const pairs = s.lines.flatMap((l) => (l.kind === 'pair' ? [`${l.subject} | ${l.result}`] : []));
     expect(pairs).toEqual(['paused — nobody answered its card (npm test), kept to ask again | /resume 10']);

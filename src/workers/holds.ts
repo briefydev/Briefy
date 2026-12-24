@@ -40,6 +40,10 @@ export type Parked = {
 
 type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 
+/** Runs one call of a tool Briefy answers itself, marked open from its start to its end: a park would end the call, and
+ *  a card it waits on with it. */
+type Calling = { readonly calling: <T>(work: () => Promise<T>) => Promise<T> };
+
 /** `unused`: the answers a resume before this park saved and the worker had not spent when it parked again. */
 type Hold = { readonly lease: Leased; readonly waits: readonly Wait[]; readonly unused: ReadonlyMap<string, Decision>; readonly session: Promise<Result<string, string>> };
 
@@ -66,7 +70,7 @@ type Options = {
 export type Holds = {
   /** The two channels a new worker waits on a person through, every wait held; after a resume, a call it makes
    *  again is answered from the decision it was resumed with — spent the first time, never a second card. */
-  readonly channels: (workerId: string, o: { readonly ask: Channels; readonly decided?: ReadonlyMap<string, Decision> | undefined }) => Channels;
+  readonly channels: (workerId: string, o: { readonly ask: Channels; readonly decided?: ReadonlyMap<string, Decision> | undefined }) => Channels & Calling;
   readonly parked: (l: Leased) => Parked | null;
   readonly held: (workerId: string) => boolean;
   readonly waitOn: <T>(l: Leased, answers: Promise<T>) => Promise<T>;
@@ -94,6 +98,8 @@ export const createHolds = (o: Options): Holds => {
   const asks = new Map<string, Channels>();
   /** Parks kept for their task's `/resume`, by task id: a task has one checkout, so one park. */
   const shelf = new Map<string, Shelved>();
+  /** How many calls of Briefy's own tools each worker has open. */
+  const calls = new Map<string, number>();
 
   /** Not now, but not never: the wait is still open, so it is asked again once another `afterMs` has passed. */
   const again = (workerId: string): void => {
@@ -106,10 +112,10 @@ export const createHolds = (o: Options): Holds => {
   };
 
   /** Never over work a park would kill, nor under a terminal someone opened on this session: the terminal would write
-   *  the session file beside the resumed worker, and a sub-agent mid-run would be cut off (R20 review, B1, M2). A
-   *  terminal whose program has exited writes nothing — its picture is kept to look at, not a reason to wait (filed by
-   *  P15: it held the park until someone detached it). */
-  const tied = (l: Leased): boolean => l.worker.screen?.live() === true || o.busy(l.worker.id);
+   *  the session file beside the resumed worker, and a sub-agent mid-run, or a call of Briefy's own tool, would be cut
+   *  off (R20 review, B1, M2). A terminal whose program has exited writes nothing — its picture is kept to look at, not a
+   *  reason to wait (filed by P15: it held the park until someone detached it). */
+  const tied = (l: Leased): boolean => l.worker.screen?.live() === true || o.busy(l.worker.id) || (calls.get(l.worker.id) ?? 0) > 0;
 
   function long(workerId: string): void {
     const l = [...o.active()].find((held) => held.worker.id === workerId);
@@ -199,6 +205,14 @@ export const createHolds = (o: Options): Holds => {
           return spent === undefined ? waits.permission(req, ask.onPermission(req, signal)) : Promise.resolve(spent);
         },
         onAsk: (question, options, signal, whose) => waits.question(question, options, ask.onAsk(question, options, signal, whose)),
+        calling: async (work) => {
+          calls.set(workerId, (calls.get(workerId) ?? 0) + 1);
+          try {
+            return await work();
+          } finally {
+            calls.set(workerId, (calls.get(workerId) ?? 1) - 1);
+          }
+        },
       };
     },
     parked: (l) => {
@@ -217,6 +231,7 @@ export const createHolds = (o: Options): Holds => {
       onHold.delete(workerId);
       unspent.delete(workerId);
       asks.delete(workerId);
+      calls.delete(workerId);
       waitsOf.get(workerId)?.stop();
       waitsOf.delete(workerId);
     },
