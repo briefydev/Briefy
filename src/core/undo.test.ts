@@ -17,7 +17,7 @@ describe('undo', () => {
   it('says what undoing a merge will do before it does it', () => {
     const undo = lastUndo([merged]);
     expect(undo.kind === 'call' && undo.method).toBe('task.revert');
-    expect(undo.kind === 'call' && undo.confirm).toContain('A revert commit is added');
+    expect(undo.kind === 'call' && undo.confirm).toContain('is reverted on top of your branch; nothing is rewritten');
   });
 
   it('offers a merge taken back no second time, and the change before it instead', () => {
@@ -120,6 +120,9 @@ describe('undo', () => {
     expect(lastUndo([copied])).toMatchObject({ method: 'line.undo', params: { line: line.id, tasks: [] }, confirm: 'Take back your line “cut a short from these”? nothing was started, and the 2 copies it made go, with the commit that keeps them. Your originals stay where they are.' });
     const undone: Stamped = { type: 'line.undone', line: line.id, tasks: [], seq: 52, at: 52 };
     expect(lastUndo([copied, undone])).toEqual({ kind: 'none', says: 'nothing to undo' });
+    // Copies that came with other words under the same id take none of the first line's tasks with them.
+    const other: Stamped = { ...copied, line: { id: line.id, text: 'other words' }, seq: 53, at: 53 };
+    expect(lastUndo([filed, other])).toMatchObject({ method: 'line.undo', params: { line: line.id, tasks: [] } });
   });
 
   it('takes back the safety net Briefy set up for a line with it, said in its confirm', () => {

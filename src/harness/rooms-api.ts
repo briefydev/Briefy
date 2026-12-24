@@ -52,7 +52,7 @@ export const firstSpawn = (how: RoomOpen | undefined): { readonly first?: string
  *  takes — where its room passes them; none is its own default only. Its name and mark are how the form shows it
  *  (task row 64, `providers cliFace`); `unavailable` says why it cannot open here — a folder with no git — and is
  *  absent where it can. Where its rooms stand on a login rides with it (`room-login.ts RoomWay`, `ways`). */
-export type RoomCliOffer = { readonly id: AdapterId; readonly models: readonly { readonly model: string; readonly efforts: readonly string[] }[]; readonly name?: string; readonly mark?: string; readonly warm?: true; readonly unavailable?: string } & RoomWay;
+export type RoomCliOffer = { readonly id: AdapterId; readonly models: readonly { readonly model: string; readonly efforts: readonly string[] }[]; readonly name?: string; readonly mark?: string; readonly warm?: true; readonly unavailable?: string; /** What pays for its work, as `paysFor` says it; '' or absent where it is not known. */ readonly paid?: string } & RoomWay;
 
 /** What a room is called on the board before a prompt names it: its CLI's name, yours to drive (`core/task-name.ts`). */
 export const titled = (cli: AdapterId): string => `${cliFace(cli).name}${UNTITLED}`;

@@ -21,7 +21,7 @@ import type { TaskControls } from '../tools/types.js';
 import type { Profile } from './modes.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { fileChild, fileUnder } from './accounting-parent.js';
-import { filedAs } from '../memory/work-origin.js';
+import { filedAs, type AsPerson, type Origin } from '../memory/work-origin.js';
 import { looksOf, pickCard } from './kept-shown.js';
 
 const MIN_ATTEMPTS = 2;
@@ -34,7 +34,7 @@ export const raceOf = (row: { readonly origin?: TaskRow['origin'] }): string | n
 /** The next race's name: one more than the races this store has seen. */
 const nextRace = (rows: readonly TaskRow[]): string => `r${String(rows.filter((r) => raceOf(r) !== null).length + 1)}`;
 
-type Racing = { readonly store: Store; readonly bus: EventBus; readonly tasks: TaskControls; readonly parentRequest?: RequestIdentity | undefined; /** The card a race is agreed to on: it spends once per attempt. */ readonly ask: Pick };
+type Racing = { readonly store: Store; readonly bus: EventBus; readonly tasks: TaskControls; readonly parentRequest?: RequestIdentity | undefined; /** On a turn of the person's own: its attempts are theirs. */ readonly asPerson?: AsPerson | undefined; /** The card a race is agreed to on: it spends once per attempt. */ readonly ask: Pick };
 /** Every attempt of one race spends one request: the line's, or else the first attempt's (`accounting-parent.ts`). */
 const attemptFiled = (d: Racing, file: () => Result<string, Error>, first: string | undefined): Result<string, Error> => {
   const asked = d.parentRequest;
@@ -54,14 +54,14 @@ export const startRace = async (d: Racing, line: string): Promise<Result<string,
   if (adapters.length < MIN_ATTEMPTS) return err('a race needs a worker model signed in — this machine has none');
   const card = `Run “${line.trim()}” as ${String(adapters.length)} attempts at once, on ${[...new Set(adapters)].join(' and ')}? Each attempt spends its model’s usage, and the best by evidence goes out.`;
   if ((await d.ask(card, [RACE, CANCEL])) !== RACE) return err('no race was started');
-  const rows = taskRows(d.store);
-  const id = nextRace(rows);
+  const id = nextRace(taskRows(d.store));
   const intent = compileIntent(line.trim());
   const filed: string[] = [];
   let first: string | undefined;
   const brief = briefLine(intent);
   for (const adapter of adapters) {
-    const task = attemptFiled(d, () => d.store.addTaskFrom({ kind: 'race', ref: id, facts: { attempts: adapters.length, by: adapter } }, brief, intent.mode), first);
+    const origin: Origin = { kind: 'race', ref: id, facts: { attempts: adapters.length, by: adapter } };
+    const task = attemptFiled(d, () => d.store.addTaskFrom(d.asPerson?.(origin) ?? origin, brief, intent.mode), first);
     if (!task.ok) continue;
     first ??= task.value;
     d.tasks.pin(task.value, adapter);

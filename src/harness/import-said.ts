@@ -149,6 +149,11 @@ const saidOf = (came: readonly Came[], reach: readonly Reach[]): string => {
   return [head, ...reachLine(reach), ...kept, ...known, ...refused].join('\n');
 };
 
+/** Said where a line kept is not the person's own (`Memory.owner`): what it is not read by, and how it becomes theirs. */
+const NOT_YOURS = 'These lines count as yours only once you run /import and answer it in Briefy’s own terminal window on this machine. Until then the chat that runs as you does not read them.';
+const unowned = (store: Store, came: readonly Came[]): readonly string[] =>
+  came.some(({ result: r }) => { const row = r.ok ? store.memoryById(r.value.id) : null; return row?.ok === true && row.value !== null && row.value.owner !== true; }) ? [NOT_YOURS] : [];
+
 /** `/import`: read, shown on one card, and only on `import` kept — each line with `import:<file>` as its source. */
 export const importSaid = async (d: ImportDeps): Promise<string> => {
   if (d.repo === '') return 'this folder is not a git repo — /import reads what your CLIs were taught for a repo; start briefy inside one';
@@ -158,8 +163,10 @@ export const importSaid = async (d: ImportDeps): Promise<string> => {
   const gone = leftTheirFiles(d.store, d.repo, { files: new Set(found.taught.map((t) => t.file)), said: new Set(lines.map((l) => normalise(l.text).toLowerCase())) });
   if (lines.length + gone.length === 0) return `nothing to import: no instruction file of yours here or in your CLIs’ homes, and no note of theirs for this repo${leftOut}`;
   const consequences = { [IMPORT]: `${plural(lines.length, 'line')} kept as memory${gone.length === 0 ? '' : `, ${String(gone.length)} forgotten`}`, [NOT_NOW]: 'nothing is kept' };
-  const answer = await d.asker.ask(cardText(d.repo, lines, { left: found.left, gone }), [IMPORT, NOT_NOW], { kind: 'question', consequences });
+  const at = { here: false };
+  const answer = await d.asker.ask(cardText(d.repo, lines, { left: found.left, gone }), [IMPORT, NOT_NOW], { kind: 'question', consequences, answeredHere: () => { at.here = true; } });
   if (answer !== IMPORT) return 'nothing was kept — what you taught stays only where you wrote it';
-  const came = lines.map((line) => ({ line, result: proposeLine(d.curator, { text: line.text, kind: line.kind, source: `${IMPORTED}${line.file}`, tags: ['import'], here: line.here }) }));
-  return [saidOf(came, importedReach(d.store, d.repo)), ...forgetLeft(d.curator, gone)].join('\n');
+  // A yes from elsewhere imports the same, but only one at this machine's own terminal makes the lines the person's own.
+  const came = lines.map((line) => ({ line, result: proposeLine(d.curator, { text: line.text, kind: line.kind, source: `${IMPORTED}${line.file}`, tags: ['import'], here: line.here, ...(at.here ? { theirs: true } : {}) }) }));
+  return [saidOf(came, importedReach(d.store, d.repo)), ...forgetLeft(d.curator, gone), ...unowned(d.store, came)].join('\n');
 };

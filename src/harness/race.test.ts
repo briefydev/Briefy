@@ -8,6 +8,7 @@ import { bootHarness, noTasks, recordedHarness } from './fixture.js';
 import type { Profile } from './modes.js';
 import { NO_CLIENT, WITHDRAWN } from './ask.js';
 import { createRaces, startRace } from './race.js';
+import { ownWorkIn } from '../memory/store-goals.js';
 import { deckKept } from './task-fixture.js';
 import type { AdapterId } from '../workers/adapter.js';
 
@@ -20,6 +21,21 @@ const racing = async (h: ReturnType<typeof bootHarness>, adapters: readonly Adap
   const ask = (text: string, options: readonly string[]): Promise<string> => { cards.push([text, options]); return Promise.resolve(answer); };
   return { pins, started, cards, said: await startRace({ store: h.store, bus: h.bus, tasks, ask }, 'add a dark mode toggle') };
 };
+
+it('says of every attempt that it was filed as the person, where it was started on a turn of theirs', async () => {
+  const h = bootHarness(), tasks = { ...noTasks, adapters: (): readonly AdapterId[] => ['codex', 'raw-openai'], pin: () => ok(''), start: () => undefined };
+  const own = ownWorkIn(() => h.store, () => undefined);
+  await startRace({ store: h.store, bus: h.bus, tasks, asPerson: own.asPerson, ask: () => Promise.resolve('race') }, 'add a dark mode toggle');
+  const rows = h.store.tasks();
+  expect(rows.ok && rows.value.map((r) => r.origin)).toEqual([{ kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'codex', ranAsPerson: true } }, { kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'raw-openai', ranAsPerson: true } }]);
+});
+
+it('says nothing of the person with a race started on no turn of theirs', async () => {
+  const h = bootHarness();
+  await racing(h, ['codex', 'raw-openai']);
+  const rows = h.store.tasks();
+  expect(rows.ok && rows.value.map((r) => r.origin?.facts)).toEqual([{ attempts: 2, by: 'codex' }, { attempts: 2, by: 'raw-openai' }]);
+});
 
 const lastWord = (seen: readonly Stamped[], id: string): string => seen.filter((e): e is Extract<Stamped, { type: 'task.alert' }> => e.type === 'task.alert' && e.taskId === id).at(-1)?.detail ?? '';
 

@@ -19,7 +19,7 @@ import { sessionPlanNow, keyNow, planNow } from './keys.js';
 import { planSaid } from './plan-limits.js';
 import { offlineCandidate } from './offline.js';
 import { OPENAI_URL, openaiProvider } from './openai.js';
-import type { Billing, CliTurnOptions, Dispatch, Effort, ManagedTool, OpenedOn, OwnDoor, Provider, Usage } from './types.js';
+import type { Billing, CliTurnOptions, Dispatch, Effort, Launch, ManagedTool, OpenedOn, OwnDoor, Provider, Usage } from './types.js';
 
 export type Candidate = {
   readonly id: string;
@@ -62,6 +62,8 @@ export type Candidate = {
 
 export type CandidateContext = CliTurnOptions & {
   readonly prefix: string;
+  /** …as one of the chat's two sessions opens on it, where they are not told the same. */
+  readonly prefixFor?: (launch: Launch) => string;
   readonly cwd: string;
   readonly tools: readonly ManagedTool[];
   readonly dispatch: Dispatch;
@@ -129,7 +131,9 @@ const paidOf = (id: string): string => {
  *  (step 4): seeing `$0.00` on a key worker mid-turn, the chat told the owner it "runs on your plan login" (2026-10-12,
  *  t15). `your API key`, `your Max plan`, `this machine`; '' where it is not Briefy's to know. */
 export const paysFor = (adapter: string): string => inWords(OWN[adapter]?.paid ?? paidOf(adapter));
-const YOUR_KEY = 'your API key';
+export const YOUR_KEY = 'your API key';
+/** A key or token kept for one CLI's agents (`/drive login`): not every one is an API key. */
+export const AGENTS_KEY = 'the key you gave its agents';
 const API_WORD = 'API key', PLAN_WORD = 'plan';
 /** The short word a face or a picker row wears for what pays, in a sentence's words. */
 const inWords = (paid: string): string => {
@@ -137,8 +141,10 @@ const inWords = (paid: string): string => {
   if (paid === PLAN_WORD) return 'your plan';
   return paid === '' || paid === 'this machine' ? paid : `your ${paid} plan`;
 };
+/** What pays, beside one of several choices: said also where it is not known. */
+export const paidSaid = (pays = ''): string => (pays === '' ? 'what pays is not known here' : pays);
 /** The end of a choice's answer where what it runs on bills your key; nothing for a plan or a local model. */
-const keyNote = (pays: string): string => (pays === YOUR_KEY ? ` · paid by ${pays}` : '');
+export const keyNote = (pays = ''): string => (pays === YOUR_KEY || pays === AGENTS_KEY ? ` · paid by ${pays}` : '');
 export const workerKeyNote = (identity = ''): string => keyNote(paysFor(identity.split(':', 1)[0] ?? ''));
 /** What pays for a chat model (task row 125): your plan by its name, your key, or this machine. */
 export const frontPaid = (c: { readonly id: string; readonly quota: Billing }): string => {

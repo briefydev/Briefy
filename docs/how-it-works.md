@@ -903,8 +903,8 @@ measured.
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
 | Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days or until you revoke it, then the host is asked again; the card says so before you answer. It also answers yes on a card of the chat's already open for that site in the same repo |
-| Any other host, on every dial, full-auto too | a way out | A card: allow once (for this worker's life, and for the checks of its work), always for this repo, no, or, on a task's card, any site for this task. That last lets through every site the task asks for by name, its other waiting cards with it, until the task ends, reads a secret, or Briefy restarts; it is never saved, the task could send project files to any of those sites, and each one reached this way is said in the conversation. An address by number, or a name with no dot, still asks. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue (a check's: from when it was raised, and for the task's checks alone; also behind a card that has been up for more than 10 minutes, which no clock will close) closes as not answered: the worker is told that nobody answered and goes on without that host, nothing pauses, the row says so, and the worker's next command that wants the host asks again (a check's: the task's next resume) |
-| A site a declared check reaches | a way out | What its task may reach, through a proxy of the run's own: the two rows above, the new-site card on an unfinished task included. A goal's branch and finished work raise no card: a site not already allowed is refused, and named where the check is red |
+| Any other host, on every dial, full-auto too | a way out | A card: allow once (for this worker's life, and for the checks of its work), always for this repo, no, or, on a task's card, any site for this task. That last lets through every site the task asks for by name, its other waiting cards with it, until the task's work lands, it fails or is stopped or removed, it reads a secret, or Briefy restarts; it covers the checks of that work before it lands, the merged tree's included, and is never saved, the task could send project files to any of those sites, and each one reached this way is said in the conversation. An address by number, or a name with no dot, still asks. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue (a check's: from when it was raised, and for the task's checks alone; also behind a card that has been up for more than 10 minutes, which no clock will close) closes as not answered: the worker is told that nobody answered and goes on without that host, nothing pauses, the row says so, and the worker's next command that wants the host asks again (a check's: the task's next resume) |
+| A site a declared check reaches | a way out | What its task may reach, through a proxy of the run's own: the two rows above, the new-site card on an unfinished task included. A goal's branch and finished work raise no card: a site not already allowed is refused (a finished task's any-site answer still counts for its own work until that lands), and named where the check is red |
 
 ## What each route keeps of the CLI you know
 
@@ -1039,6 +1039,10 @@ When you open a CLI yourself, more of it is yours:
   later checkout on the same lockfile a copy that takes no disk until something is written into it. The three newest
   installs of a repo are kept. A repo that tracks its packages, or has no such lockfile, is left as it was. Briefy
   never installs into your own folder: after a merge that changes the lockfile, run your package manager there.
+  Only the packages at the top of the repo are given, so a command run in a folder below it (a workspace member, a
+  nested project) can get another version than in your main folder. Briefy looks up each such folder's packages in both
+  and names the folder and the two versions in the worker's rules, on the task's start line, and on the verdict as
+  `△ nested packages`; the merge's checks and a goal's say it too. It is a note and holds nothing back.
 - **Cleanup counts forced stops.** The daemon log's `ignored the ask and were killed` count includes processes killed
   together as a group.
 - **One closing report per worker run.** The pane combines structured report deliveries and their streamed echoes,
@@ -1198,7 +1202,9 @@ When you open a CLI yourself, more of it is yours:
   its tasks within 2 seconds of each other, new starts there are held for 15 minutes to at most half your worker
   limit, rounded down, with every running worker counted; a second time within those minutes halves it again, never
   below one. A held row says
-  `slowed: <why>` — `slowed: memory 12% free`. Load does not cut every adapter alike: once Briefy has measured an
+  `slowed: <why>` — `slowed: memory 12% free`. The board's row for a waiting task names what holds it — `plan 85% used`,
+  `4 of 4 running`, `after 15` — in place of its age where the pane is narrow; its details say the whole line. The reason
+  changes when the limit does, whether or not a task started or ended. Load does not cut every adapter alike: once Briefy has measured an
   adapter's workers (its CPU watch reads each running task's processes every minute, keeping the most one was seen to
   spend), each start of that adapter books those cores against the worker cores the load leaves, so light workers keep
   their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. Each start of an adapter not measured yet
@@ -1286,7 +1292,7 @@ When you open a CLI yourself, more of it is yours:
   card any timed-out check does.
 - **A check reaches what its task may.** Each run of one is given a proxy of its own, shut with the run. Through it go
   the hosts on Briefy's list and those you allowed always for the repo; for a task's check, also what you answered that
-  task's worker: a site allowed once, or any site for this task while that answer holds. A code host or package
+  task's worker: a site allowed once, or any site for this task while that answer holds, which is until its work lands. A code host or package
   registry is read, never written to. A new site while the task is unfinished raises the same card on that task, and
   the wait is not charged to the check's time limit, up to 3 minutes in all for one run: past that, or once the tool that
   asked has given up, the site is refused for that run. A check of a goal's branch, or of work that is over, asks nobody:
@@ -1296,7 +1302,10 @@ When you open a CLI yourself, more of it is yours:
   that was refused a site is never given to another task asking the same.
 - **A red check says what it was refused.** The red goes the way of any other, back to the worker or into the goal's one
   gap task, with the hosts its run was refused named beside what failed. This reads what the proxy refused, never the
-  check's words: a tool that ignores the proxy variables reaches nothing, and fails with only its own words. Where all of
+  check's words. A tool that ignores the proxy variables reaches nothing; a red check that had one says that it had no
+  direct network here and what was tried, read from the system's own record of the run: the sandbox's refusals in the
+  system log on macOS, the counters of the run's own network on Linux. It is a fact beside the red, never the cause, and
+  is left out where that record cannot be read, as by a macOS account that may not read the system log. Where all of
   Briefy's proxy ports are taken, the run has this machine alone, and a red one says so.
 - **A check that was already red is not the task's, unless the task asked for it to pass.** When a check refuses a
   report, Briefy runs that check once more on the commit the task started from, on the failing files alone where the
@@ -1524,7 +1533,7 @@ When you open a CLI yourself, more of it is yours:
   turns: as they were, with what they read, where Briefy keeps the conversation itself, and else in words, inside 8k tokens.
   The chat says so in one line: `new thread · the old one held 850k · carried the last 9 turns whole, 3 before them in
   words · older tool outputs were let go before that`. Asked what was said, the chat recalls every word said in this repo's chat, by words or by date, and quotes it
-  with its date and turn.
+  with its date, its turn and who sent it, or that the record does not say who.
 - **Memory is SQLite with full-text search**, one file, one writer (the curator). It keeps where every fact came from.
   The task store maintains board rows, repository counts and placement outcomes as tasks are written, moved or
   removed, so reading them does not rescan historical task bodies. It rebuilds that state when the store opens,

@@ -172,7 +172,7 @@ export type StatusResult = z.infer<typeof statusResult>;
 /** What `browser.pair` answers (T33): the human line — the state, or the one load step. `browser.key` answers the
  *  host with `protocol.ts fromHost`; `clients/browser-host.ts` reads it there. */
 export const pairingResult = z.string();
-export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional() });
+export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional(), /** Briefy selects it, not the user. */ unasked: z.boolean().optional() });
 /** `priced`: in the R23 table; a row a sign-in offers beyond it says "price unknown" on an API key (2026-09-16).
  *  `local`: a model on this machine, $0 (D18) — a client older than the word reads the row as unknown, not as paid. */
 const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: exactEnum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** That plan's windows as the chat's CLI last said them; absent before it says one, and from an older daemon. */ heard: eachOf(heardLimitSchema).optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: exactEnum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A model server's window as it says it: Ollama's as it will serve the model, a server of yours (`/model add`) as its own doors say; null where the server names none, absent for any other row. */ window: z.number().nullable().optional() });
@@ -444,7 +444,7 @@ export const foldersResult = z.array(folder);
 export type FolderWire = z.infer<typeof folder>;
 export type RepoSummaryWire = z.infer<typeof repoSummary>;
 /** Putting a forgotten memory back: the words it said and the kind it was (§12 phase 4). */
-export const restoreParams = z.object({ text: z.string().min(1).max(MEMORY.textMax), kind: z.string().default(''), here: z.boolean().default(false) });
+export const restoreParams = z.object({ text: z.string().min(1).max(MEMORY.textMax), kind: z.string().default(''), here: z.boolean().default(false), owner: z.literal(true).optional() });
 export const forgetParams = z.object({ id: z.number().int().positive() });
 
 /** The one repo a call is about, by its path — `repo.restore`, which `^Z` reaches after a project has left (E7).

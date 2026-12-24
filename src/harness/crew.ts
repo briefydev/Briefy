@@ -11,7 +11,7 @@
 // runs, back in the crew. The tasks after a finished one stay, and so do those behind a task that failed on its own.
 import type { EventBus } from '../core/events.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, mapOk, ok, type Result } from '../core/result.js';
 import { plural, stoppedBy } from '../core/words.js';
 import { FAILED_STATES, idsOf } from './landing.js';
 import { moveTask, type TaskMoves } from './task-row.js';
@@ -87,6 +87,5 @@ export const removeRow = async (d: Removing, id: string): Promise<Result<string,
     const ended = await endRoom(d, row);
     if (!ended.ok) return ended;
   }
-  const left = leaveCrew(d, id);
-  return left.ok ? ok(`#${id} left the crew${left.value} — /report ${id} and /diff ${id} still know it`) : left;
+  return mapOk(leaveCrew(d, id), (left) => `#${id} left the crew${left} — /report ${id} and /diff ${id} still know it`);
 };
