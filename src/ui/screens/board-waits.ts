@@ -1,12 +1,9 @@
 // What waits on you on the board, and what does not: the rows `board-model.ts` keeps out of needs you.
 import { taskWord } from '../../core/words.js';
 import { ASKED_AGAIN, LEFT_BEHIND } from '../../memory/short-jobs.js';
+import { nothingToMerge } from '../../core/board-row.js';
 import type { TaskNode } from '../tree.js';
 
-/** **Whether work has nothing of its own to merge**: a review, which commits nothing, and an investigation, until files of
- *  it are on its branch — the row's count of them (`row-news.ts`), read from the same commits `/merge` lands. */
-export const nothingToMerge = (t: { readonly mode?: string | undefined; readonly change?: { readonly files: number } | undefined }): boolean =>
-  t.mode === 'review' || (t.mode === 'investigate' && (t.change?.files ?? 0) === 0);
 /** **Nothing of it waits on you** (the owner, 2026-10-29: the board said "Needs you 629"): finished work that commits
  *  nothing — an investigation that wrote no file, as a review already was — or a goal's, which lands with its goal; and a job Briefy asked
  *  again itself after a restart (`short-jobs.ts LEFT_BEHIND`), which is no failure of yours. 123 investigations, 182

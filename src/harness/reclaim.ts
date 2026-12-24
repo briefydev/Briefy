@@ -167,7 +167,7 @@ const swept = async (store: Store, repo: string, now: number, { running = NOT_RU
   // …and every branch nothing can advance again leaves your list, its tip kept (`set-aside.ts setAsideSpent`): read
   // again now, after the checkouts above were given back. A name no branch is left under is free again (`heldNames`).
   const after = store.goals();
-  await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...(after.ok ? after.value : []).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
+  await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, change: t.change, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...(after.ok ? after.value : []).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
   await heldNames(repo, store);
   return so;
 };

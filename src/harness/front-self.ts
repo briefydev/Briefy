@@ -21,7 +21,7 @@ import type { Front, FrontOptions } from './front.js';
 import { waitsSaid } from '../core/wait.js';
 import { cardsOf, rowWait } from './row-wait.js';
 import { lifecycleState } from '../core/lifecycle.js';
-import { titleOf } from '../ui/work-title.js'; import { nothingToMerge } from '../ui/screens/board-waits.js';
+import { titleOf } from '../ui/work-title.js'; import { nothingToMerge } from '../core/board-row.js';
 import { keepSetting } from '../core/config.js';
 import { EVERY } from '../core/setting.js';
 import { err, ok, type Result } from '../core/result.js';

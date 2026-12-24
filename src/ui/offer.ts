@@ -16,7 +16,8 @@ import { resumeLift, stoppedByYou } from '../core/words.js';
 import type { Keyed } from './state.js';
 import type { TaskNode, Tree } from './tree.js';
 import type { Guess } from './fix-guess.js';
-import { nothingToMerge, reviewOut } from './screens/board-waits.js';
+import { reviewOut } from './screens/board-waits.js';
+import { nothingToMerge } from '../core/board-row.js';
 import { madeAsk, madeIn, type MadeHeld } from '../core/made.js';
 import type { NewsAbout } from '../core/events.js';
 

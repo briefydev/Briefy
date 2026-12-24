@@ -207,6 +207,8 @@ export const UNGATED = 'ungated — no checks ran';
  *  `.briefy.json` added beside the project's ran, and none of the project's did, so "no checks ran" stood beside a green
  *  `render-short`. Those prove the new work and never vouch for it (`harness/verify.ts gatedBy`). */
 export const UNGATED_OWN = 'ungated — none of the project’s checks ran';
+/** A finish of work that no check runs on, an investigation or a review: what its verdict holds is no pass. */
+export const NOT_CHECKED = 'not checked — no checks run on work of this kind';
 /** **A finish over red checks** (step 4, #179): the verifier refused, the judge took the report anyway (`recourse.ts`),
  *  and the row, the chat and the board said only `done`. Said beside the state wherever `UNGATED` is. */
 export const acceptedOverRed = (failing: readonly string[]): string => `accepted over red checks: ${failing.join(', ')}`;

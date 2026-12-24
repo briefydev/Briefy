@@ -776,6 +776,15 @@ it('counts actual local-day merges, keeps dismissed landings, and expires them a
   expect(later.rows.map((row) => row.key)).toEqual(['5']);
 });
 
+it('counts a merged investigation that wrote files as landed, never one without, and marks neither’s checks as passed', () => {
+  const base = frameInput(), now = new Date(2026, 9, 24, 13).getTime();
+  const wire = (id: number, files: number) => ({ ...boardRow(id, 'done'), state: 'merged', mode: 'investigate', mergedAt: now - MINUTE, change: { added: files, removed: 0, files } });
+  const verdict = (taskId: string): Stamped => ev({ type: 'task.verified', taskId, passed: true, checks: [] });
+  const watched = ['1', '2'].map(verdict).reduce(reduceWatched, base.watched);
+  const { rows } = boardOf({ ...base, watched, live: { ...base.live, tree: restoreTree([wire(0, 1), wire(1, 0)]), now } }, { focused: true });
+  expect(rows.map((row) => [row.key, row.section, row.check])).toEqual([['1', 'done today', 'not run']]);
+});
+
 describe('work landed on its goal’s branch', () => {
   const now = new Date(2026, 9, 24, 13).getTime();
   const part = (id: number, o: Partial<ReturnType<typeof boardRow>> = {}) => ({ ...boardRow(id, 'done'), goalId: 'g1', goalLandedAt: now - (id + 4) * MINUTE, ...o });
