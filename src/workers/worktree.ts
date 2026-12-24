@@ -271,7 +271,7 @@ const ignoredIn = (repo: string): Ignored => async (name) => {
   return (await asked(name)) || asked(`${name}/`);
 };
 /** Where a repo's installs are kept, one per lockfile (`kept-install.ts`): under Briefy's home, named as its worktrees' root is. */
-const keptInstalls = (repo: string): string => join(paths.home, 'installs', basename(worktreeRoot(repo)));
+export const keptInstalls = (repo: string): string => join(paths.home, 'installs', basename(worktreeRoot(repo)));
 
 /** **A checkout's packages brought to its lockfile before its own checks** (`kept-install.ts freshenedFor`): the line
  *  the verdict says of it, '' where its lockfile is the one its packages were installed from. */

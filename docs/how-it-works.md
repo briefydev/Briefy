@@ -1032,7 +1032,10 @@ When you open a CLI yourself, more of it is yours:
   the package manager's own clean install, inside the sandbox, keeps that install under its home, and gives every
   later checkout on the same lockfile a copy that takes no disk until something is written into it. The three newest
   installs of a repo are kept. A repo that tracks its packages, or has no such lockfile, is left as it was. Briefy
-  never installs into your own folder: after a merge that changes the lockfile, run your package manager there.
+  never installs into your own folder: after a merge that changes the lockfile, run your package manager there. The
+  checks of a merge run on your main folder's install where it is current, else on one Briefy made from the lockfile
+  for checks alone. Where that install fails, they run on your main folder's packages, or without them, and the
+  line with their results says so.
 - **Cleanup counts forced stops.** The daemon log's `ignored the ask and were killed` count includes processes killed
   together as a group.
 - **One closing report per worker run.** The pane combines structured report deliveries and their streamed echoes,

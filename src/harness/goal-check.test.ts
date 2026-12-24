@@ -198,7 +198,7 @@ describe('the goal’s final test check', () => {
       'src/landing.ts': 'export const landed = true;\n',
     }, 'declare the full test suite after the goal forked');
     await commitFiles(goal.path, { 'src/answer.ts': 'export const answer = 5000;\n' }, 'all tasks landed');
-    const install = vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
+    const install = vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue('');
     let lintTimeout = false;
     // Load (g217): the test run cut once by its case's own timeout, then that file's lone run, green.
     let [slowOnce, lone] = [false, false];
@@ -266,7 +266,7 @@ describe('the goal’s final test check', () => {
       verifiedTask(h, { repo, goalId: g.value, taskId: id.value, base });
       rows.push({ id: id.value, base, report: null });
     }
-    vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
+    vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue('');
     let printed = TESTS, timedOut = false, exit = 0, picked = ['src/overlap.test.ts'], left = 1;
     const ran = vi.spyOn(checkLane, 'runCheck').mockImplementation((_cwd, jailed) => {
       const line = jailed.args.at(-1) ?? '';
@@ -320,7 +320,7 @@ describe('the goal’s final test check', () => {
     h.store.updateGoal(g.value, { repo, state: 'running' });
     verifiedTask(h, { repo, goalId: g.value, taskId: id.value, base });
     gitSync(goal.path, ['merge', '-q', '--no-ff', '-m', 'Cover it', '-m', `Briefy-Task: ${id.value}`, 'task/covered']);
-    vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
+    vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue('');
     const ran = vi.spyOn(checkLane, 'runCheck').mockImplementation((_cwd, jailed) => Promise.resolve({ exit: 0, stdout: (jailed.args.at(-1) ?? '').startsWith('pick ') ? JSON.stringify({ picked: ['src/covered.test.ts'], left: 0 }) : TESTS, stderr: '', timedOut: false, peakBytes: 0, ranMs: 0 }));
     const result = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows: [{ id: id.value, base, report: null }] }, g.value, goal, 'task test passed');
     expect([result.passed, ran.mock.calls.filter(([cwd]) => cwd === goal.path).map(([, jailed]) => jailed.args.at(-1))]).toEqual([true, ["pick 'src/covered.ts'", "tests 'src/covered.test.ts'"]]);
@@ -346,7 +346,7 @@ describe('the goal’s final test check', () => {
     const v = await verification.verifyWorktree({ cwd: task, base, mode: 'implement', report: emptyReport({ summary: 'its own test', changes: [{ path: 'src/own.ts', kind: 'added', note: '' }] }), jail: unjailed() });
     h.bus.forRepo(repo).emit({ type: 'task.verified', taskId: id.value, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     gitSync(goal.path, ['merge', '-q', '--no-ff', '-m', 'Its own test', '-m', `Briefy-Task: ${id.value}`, 'task/own-test']);
-    vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
+    vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue('');
     const result = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows: [{ id: id.value, base, report: null }] }, g.value, goal, 'its own test');
     expect([v.passed, v.own?.map((c) => [c.name, c.ok]), result.text.includes(GOAL_UNCHANGED), result.checks?.find((c) => c.name === 'unit')?.evidence === GOAL_UNCHANGED]).toEqual([true, [['test', true]], false, false]);
   });
@@ -355,7 +355,7 @@ describe('the goal’s final test check', () => {
 /** A goal's branch no git touches here. */
 const standInBranch = (): Parameters<typeof verifiedGoal>[2] => {
   vi.spyOn(integration, 'goalReport').mockResolvedValue(emptyReport());
-  vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
+  vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue('');
   vi.spyOn(results, 'git').mockImplementation((_cwd, args) => Promise.resolve(ok(args[0] === 'log' ? '' : 'main')));
   vi.spyOn(diffBase, 'diffBase').mockResolvedValue(ok('base'));
   // The goal's own changed files, which its check now always reads for their tests: none on this stand-in branch.

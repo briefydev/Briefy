@@ -102,7 +102,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
   const here = await standing(gits.repo, repo);
   if (!here.ok) return err(`${row.label} did not merge — your checkout's branch could not be read: ${here.error.trim()}`);
   const { on: into, at: tip } = here.value;
-  const trial = await checkoutAt(gits.repo, repo, tip);
+  const trial = await checkoutAt(gits.repo, repo, tip, { base: tip });
   if (!trial.ok) return err(`${row.label} did not merge — no trial of the merge could be cut: ${trial.error}`);
   try {
     // The trial's commit runs the repo's own hooks: its evidence check reads the brief this merge carries, there.

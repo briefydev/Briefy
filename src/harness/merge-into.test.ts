@@ -95,7 +95,7 @@ it('lets a goal with an owner-killed task finish, reported as stopped by you, an
     notIntegrated: () => Promise.resolve([]), integratedIds: () => Promise.resolve(new Set(['2'])),
   }));
   vi.spyOn(integration, 'goalReport').mockImplementation((_goal, summary) => Promise.resolve(emptyReport({ summary })));
-  vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
+  vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue('');
   vi.spyOn(diffBase, 'diffBase').mockResolvedValue(ok('base'));
   vi.spyOn(results, 'git').mockResolvedValue(ok(''));
   const checks = vi.spyOn(verification, 'verifyWorktree').mockResolvedValue({

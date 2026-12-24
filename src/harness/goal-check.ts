@@ -58,7 +58,7 @@ export const verifiedGoal = async (o: { readonly store: Pick<Store, 'goal' | 're
   if (browser !== null) return browser;
   const report = await goalReport(goal, summary, o.rows);
   // …with the packages the branch's own lockfile names, never what its checkout was made with (`throwaway.ts`).
-  await reinstallIn(git, goal.repo, goal.path);
+  const packages = await reinstallIn(git, goal.repo, goal.path);
   // The landing checkout's current contract reaches older goals too; the fork still scopes their diffs.
   const checks = await git(goal.repo, ['rev-parse', 'HEAD']);
   if (!checks.ok) return { passed: false, text: `checks not read: ${checks.error}` };
@@ -70,5 +70,5 @@ export const verifiedGoal = async (o: { readonly store: Pick<Store, 'goal' | 're
   // only a run cut at its time that named no failure is left to the merge's full run (`verdictSaid`).
   const said = verdictSaid(v);
   const empty = v.checks.some((c) => c.tests === true && c.evidence === GOAL_UNCHANGED) ? GOAL_UNCHANGED : '';
-  return { passed: said.passed, text: [said.words, empty].filter((part) => part !== '').join(' · '), checks: [...v.checks] };
+  return { passed: said.passed, text: [said.words, empty, packages].filter((part) => part !== '').join(' · '), checks: [...v.checks] };
 };

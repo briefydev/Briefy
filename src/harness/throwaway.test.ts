@@ -1,7 +1,7 @@
 // A throwaway checkout: what a film's side is served from and what the re-gate runs a merge's checks in — code
 // nobody has read, so nothing of it runs while the checkout is cut, and nothing it writes reaches the owner's own.
-import { describe, expect, it, vi } from 'vitest';
-import { chmodSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -82,30 +82,90 @@ describe('a throwaway checkout', () => {
     expect(existsSync(join(task, 'node_modules', 'vite', 'bin', 'vite.js'))).toBe(true);
   });
 
-  // #25 and #35, 2026-12-14: main fast-forwarded to a lockfile naming `string-width` and nobody installed it, so the same
-  // lockfile text read as the same install — every recheck linked the packages from before it and did not load.
-  it('takes the install made from this lockfile, never the owner’s whose lockfile was written after it', async () => {
+  /** A repo with a lockfile committed and nothing installed; `commit` lands files on it and answers the commit's sha. */
+  const locked = async () => {
     const repo = await tempRepo();
-    const lock = '{"string-width":"8"}\n';
-    writeFileSync(join(repo, 'package-lock.json'), lock);
-    commitAll(repo, 'a lockfile nobody installed here');
+    const commit = (files: Readonly<Record<string, string>>): string => {
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
+      commitAll(repo, Object.keys(files).join(' '));
+      return gitIn(repo, ['rev-parse', 'HEAD']);
+    };
+    return { repo, commit, first: commit({ 'package-lock.json': 'lock 1' }) };
+  };
+  /** Stands in for npm: the packages written with the lockfile they came from, and what else an install writes. */
+  const installing = (o: { readonly ok?: boolean; readonly also?: string } = {}) => {
+    const npm = vi.spyOn(verifier, 'command').mockImplementation(async (dir, name) => {
+      await mkdir(join(dir, 'node_modules', 'clean'), { recursive: true });
+      writeFileSync(join(dir, 'node_modules', 'clean', 'from'), readFileSync(join(dir, 'package-lock.json')));
+      writeFileSync(join(dir, 'node_modules', '.package-lock.json'), '{}');
+      if (o.also !== undefined) writeFileSync(join(dir, o.also), 'made by the install');
+      return { name, ok: o.ok ?? true, evidence: 'a stand-in' };
+    });
+    onTestFinished(() => { npm.mockRestore(); });
+    return npm.mock.calls;
+  };
+  /** What a check at `ref` finds: the lockfile its packages came from, and what is said of them. */
+  const packagesAt = async (repo: string, ref: string, base?: string): Promise<readonly [string | null, string]> => {
+    const out = await checkoutAt(git, repo, ref, base === undefined ? {} : { base });
+    if (!out.ok) throw new Error(out.error);
+    const from = join(out.value.dir, 'node_modules', 'clean', 'from'), found = existsSync(from) ? readFileSync(from, 'utf8') : null;
+    await out.value.drop();
+    return [found, out.value.said];
+  };
+
+  // Main fast-forwarded to a lockfile nobody installed: the same lockfile text is not the same install.
+  it.each(['marked', 'unmarked'])('installs from its own lockfile, whatever the other checkouts of the repo hold (%s)', async (how) => {
+    const { repo, first } = await locked(), before = Date.now() / 1000 - 60;
     mkdirSync(join(repo, 'node_modules', 'old-only'), { recursive: true });
     writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
-    const before = Date.now() / 1000 - 60;
     utimesSync(join(repo, 'node_modules', '.package-lock.json'), before, before);
-    // Briefy's own install for that lockfile in a task's checkout: a clone keeps the time it first finished, older still.
     const task = await installedCheckout(repo);
-    writeFileSync(join(task, 'node_modules', MADE_FROM), keyOf({ file: join(task, 'package-lock.json'), text: lock }));
-    utimesSync(join(task, 'node_modules', '.package-lock.json'), before, before);
-    const install = vi.spyOn(verifier, 'command').mockResolvedValue({ name: 'install', ok: false, evidence: 'a stand-in' });
-    try {
-      const out = await cutAt(repo);
-      const at = join(out.value.dir, 'node_modules');
-      expect([existsSync(join(at, 'old-only')), existsSync(join(at, 'vite', 'bin', 'vite.js')), install.mock.calls.length]).toEqual([false, true, 0]);
-      await out.value.drop();
-    } finally {
-      install.mockRestore();
-    }
+    if (how === 'marked') writeFileSync(join(task, 'node_modules', MADE_FROM), keyOf({ file: join(task, 'package-lock.json'), text: 'lock 1' }));
+    const installs = installing(), out = await checkoutAt(git, repo, first, { base: first });
+    if (!out.ok) throw new Error(out.error);
+    const at = join(out.value.dir, 'node_modules');
+    expect([existsSync(join(at, 'old-only')), existsSync(join(at, 'vite')), existsSync(join(at, 'clean')), out.value.said, installs.length]).toEqual([false, false, true, '', 1]);
+    await out.value.drop();
+  });
+
+  it('links the main checkout’s packages where they are the ones its lockfile names, and installs nothing', async () => {
+    const { repo, first } = await locked(), installs = installing();
+    mkdirSync(join(repo, 'node_modules', 'clean'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', 'clean', 'from'), 'the main checkout');
+    writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
+    expect([await packagesAt(repo, first, first), installs.length]).toEqual([['the main checkout', ''], 0]);
+  });
+
+  it('installs once for a lockfile that landed, and once for a tree that changes it until that tree lands', async () => {
+    const { repo, commit, first } = await locked(), installs = installing();
+    const work = commit({ 'a.txt': 'work' }), added = commit({ 'package-lock.json': 'lock 2' }), after = commit({ 'a.txt': 'more' });
+    const counted = async (ref: string, base: string): Promise<readonly [string | null, number]> => [(await packagesAt(repo, ref, base))[0], installs.length];
+    expect([await counted(first, first), await counted(work, first)]).toEqual([['lock 1', 1], ['lock 1', 1]]);
+    // Not landed: kept for its own tree alone.
+    expect([await counted(added, work), await counted(added, work), await counted(after, work)]).toEqual([['lock 2', 2], ['lock 2', 2], ['lock 2', 3]]);
+    // Landed: every checkout on that lockfile has it.
+    expect([await counted(commit({ 'a.txt': 'yet more' }), added), await counted(commit({ 'a.txt': 'the last' }), added)]).toEqual([['lock 2', 3], ['lock 2', 3]]);
+  });
+
+  it('installs again where an install wrote past its packages’ folder, which a copy of that folder would lack', async () => {
+    const { repo, first } = await locked(), installs = installing({ also: 'built.txt' });
+    await packagesAt(repo, first);
+    expect([await packagesAt(repo, first), installs.length]).toEqual([['lock 1', ''], 2]);
+  });
+
+  it('says so where a clean install fails: the main checkout’s packages, or none, and never a task’s', async () => {
+    const { repo, first } = await locked();
+    await installedCheckout(repo);
+    installing({ ok: false });
+    const none = 'a clean install from package-lock.json failed: the checks ran without the packages it names';
+    const goal = await goalBeside(repo);
+    expect([await packagesAt(repo, first, first), await reinstallIn(git, repo, goal), existsSync(join(goal, 'node_modules'))]).toEqual([[null, none], none, false]);
+    mkdirSync(join(repo, 'node_modules', 'clean'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', 'clean', 'from'), 'the main checkout');
+    writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
+    utimesSync(join(repo, 'node_modules', '.package-lock.json'), 1, 1);
+    const old = 'a clean install from package-lock.json failed: the checks ran on the main checkout\'s packages, which may not be the ones it names';
+    expect([await packagesAt(repo, first, first), await reinstallIn(git, repo, goal), existsSync(join(goal, 'node_modules', 'clean'))]).toEqual([['the main checkout', old], old, true]);
   });
 
   // Proof run 9: the merge of a PR with main needed `recharts`, which no install here had; the one borrowed lacked it,

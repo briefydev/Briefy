@@ -30,6 +30,11 @@ import { fakeDone } from './completion-fixture.js';
 import { restoreTaskCompletion } from './task-completion.js';
 // onHost cases (from main's #523) need a real nested check, which a jail refuses (S168): they skip inside the jail and run on the host.
 
+it('says once what the checks’ packages were, where they may not be the ones the lockfile names', () => {
+  const packages = 'a clean install failed';
+  expect(checksLine([{ name: 'test', ok: true, evidence: '', packages }, { name: 'lint', ok: true, evidence: '', packages }])).toBe('test ✓ · lint ✓ · a clean install failed');
+});
+
 it('names the failing file, test and assertion before counts on task and goal checks', () => {
   const name = 'FAIL src/harness/front-wake.test.ts > the news a goal wakes with > names the goal that waits';
   const assertion = "AssertionError: expected 'g11 waits on #166' to be 'goal g11 waits on #166'";

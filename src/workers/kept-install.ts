@@ -38,8 +38,8 @@ let installer: Install | null = null;
 export const installsWith = (run: Install | null): void => { installer = run; failedAt.clear(); };
 
 /** Every file call here is off the daemon's loop (`daemon-loop.test.ts`): a checkout is furnished while others run. */
-const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
-const lockIn = async (dir: string): Promise<Lock | null> => {
+export const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
+export const lockIn = async (dir: string): Promise<Lock | null> => {
   const read = await Promise.all(PACKAGE_LOCKS.map(async (name) => ({ file: join(dir, name), text: await tryCatch(async () => String(await wholeWritten(join(dir, name)))) })));
   const first = read.find((r) => r.text.ok);
   return first?.text.ok === true ? { file: first.file, text: first.text.value } : null;
@@ -56,7 +56,7 @@ const right = async (o: { readonly repo: string; readonly worktree: string }, lo
 /** How many installs a repo keeps: this lockfile's, and the ones before it a branch may still be on. */
 const KEPT = 3;
 /** The older installs of a repo, past the newest `KEPT`, let go. */
-const prune = async (root: string): Promise<void> => {
+export const prune = async (root: string): Promise<void> => {
   const names = await tryCatch(() => readdir(root));
   if (!names.ok) return;
   const aged = await Promise.all(names.value.map(async (name) => ({ name, at: (await tryCatch(() => stat(join(root, name)))) })));
@@ -65,21 +65,21 @@ const prune = async (root: string): Promise<void> => {
 };
 
 /** Whether a path is a folder itself, not a link to one. */
-const ownFolder = async (path: string): Promise<boolean> => {
+export const ownFolder = async (path: string): Promise<boolean> => {
   const at = await tryCatch(() => lstat(path));
   return at.ok && at.value.isDirectory();
 };
 
 /** A checkout's finished install kept for the next one on the same lockfile: cloned beside its final name, then
- *  renamed onto it, so a reader never finds half of one. Where the disk cannot clone, or the checkout's packages are
+ *  renamed onto it, so a reader never finds half of one. Where the disk cannot clone (`full`: it is copied then), or the checkout's packages are
  *  not a folder of its own, nothing is kept. */
-const keep = async (root: string, key: string, worktree: string): Promise<void> => {
+export const keep = async (root: string, key: string, worktree: string, o: { readonly full?: true } = {}): Promise<void> => {
   const at = join(root, key), spread = join(worktree, SPREAD);
   if ((await there(at)) || !(await ownFolder(spread))) return;
   const made = await tryCatch(() => mkdir(root, { recursive: true }));
   const coming = `${at}.coming`;
   // One a daemon died on is cleared first: a copy onto a folder that is there goes inside it, and that was kept.
-  if (!made.ok || !(await outOfTheWay(coming, `install-${key}`)) || !(await cloned(spread, coming))) return;
+  if (!made.ok || !(await outOfTheWay(coming, `install-${key}`)) || !(await cloned(spread, coming, o))) return;
   if (!(await tryCatch(() => rename(coming, at))).ok) await outOfTheWay(coming, `install-${key}`);
   await prune(root);
 };
