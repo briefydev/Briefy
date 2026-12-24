@@ -1,7 +1,7 @@
 // Scalar addresses and column widths for the board's fixed-height rows. Stable task speech shares this
 // index with the next immutable row array; the pane resolves only the rows its window actually shows.
 import { widthOf } from '../paint/model.js';
-import type { Verified } from '../verification.js';
+import { redMergeOf, type Verified } from '../verification.js';
 import type { BoardKind, BoardRow, BoardSection } from './board-model.js';
 import type { FrameInput } from './frame.js';
 import type { TaskNode } from '../tree.js';
@@ -64,6 +64,8 @@ export const landedAfter = (rows: readonly BoardRow[], seen: number | undefined)
 /** A verdict's own mark: one with no check in it passes too, and that is no pass to draw. */
 const verdictSaid = (verdict: Verified | null | undefined): BoardRow['check'] =>
   verdict === null || verdict === undefined ? undefined : !verdict.passed ? 'failed' : verdict.ungated === true || verdict.checks.length === 0 ? 'not run' : 'passed';
+/** Finished work whose last merge the project's checks held back. */
+const redMergeFor = (watched: FrameInput['watched'], t: TaskNode): boolean => t.state === 'done' && redMergeOf(watched.verification?.[t.taskId]) !== null;
 /** What the quick checks last said, unless a verdict came after them. */
 const quickCheck = ({ checked, checkedSeq }: FrameInput['watched'], taskId: string, verdictSeq: number): boolean | undefined =>
   (checkedSeq?.[taskId] ?? Infinity) < verdictSeq ? undefined : checked?.[taskId];
@@ -71,16 +73,20 @@ const quickCheck = ({ checked, checkedSeq }: FrameInput['watched'], taskId: stri
  *  quick checks read before it. */
 const boardCheck = ({ watched }: Pick<FrameInput, 'watched'>, t: TaskNode): BoardRow['check'] => {
   if (t.stage === 'verify') return 'running';
+  if (redMergeFor(watched, t)) return 'failed';
   const verdict = watched.verification?.[t.taskId]?.verdict;
   const run = quickCheck(watched, t.taskId, verdict?.seq ?? 0);
   return run === undefined ? verdictSaid(verdict) : run ? 'passed' : 'failed';
 };
 
-/** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. */
-export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent' | 'check'> => {
+/** What a row carries only where its task has it. */
+export const whereSaid = (t: TaskNode): Partial<Pick<TaskNode, 'review' | 'change'>> => ({ ...(t.review === undefined ? {} : { review: t.review }), ...(t.change === undefined ? {} : { change: t.change }) });
+/** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. A red merge marks only a row
+ *  whose next move is that merge: one in review, or landing again, says what it is doing now. */
+export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined, kind?: BoardKind): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent' | 'check' | 'redOnMerge'> => {
   if (t === undefined) return {};
   const check = boardCheck(f, t);
-  return { ...factsOf(t), ...(check === undefined ? {} : { check }) };
+  return { ...factsOf(t), ...(check === undefined ? {} : { check }), ...(kind === 'merge' && redMergeFor(f.watched, t) ? { redOnMerge: true as const } : {}) };
 };
 
 export const boardIndex = (rows: readonly BoardRow[]): RowIndex => {

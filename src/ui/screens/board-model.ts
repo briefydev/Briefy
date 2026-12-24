@@ -22,7 +22,7 @@ import { lastWorkerOf, type TaskNode, type WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
 import { goalCardOnTop, goalRows } from './board-goals.js';
 import { taskChanges } from '../tree-board.js';
-import { boardFacts, boardDay, boardIndex, hasLanded, keepBoardIndex, landedAt, landedToday, nextMerge } from './board-index.js';
+import { boardFacts, boardDay, boardIndex, hasLanded, keepBoardIndex, landedAt, landedToday, nextMerge, whereSaid } from './board-index.js';
 import { boardMark } from './board-cells.js';
 import { boardAgent, boardTime, inspectorFacts, inspectorHead, inspectorInput, type InspectorInput, type InspectorTask } from './board-inspector.js';
 import type { PlanItem } from '../../core/worker-plan.js';
@@ -33,8 +33,9 @@ import { boardTitle } from '../work-title.js';
 export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent'> & {
   /** A6's PR interface for the details band: the same typed snapshot the one-line row reads. */
   readonly pr?: PrWire;
-  /** Known check news for the selected row's tabs; absent until a check speaks. Never resolves cells. */
-  readonly check?: 'passed' | 'failed' | 'running' | 'not run';
+  /** Known check news for the selected row's tabs; absent until a check speaks. Never resolves cells. `redOnMerge`:
+   *  its last merge was held back by the project's checks. */
+  readonly check?: 'passed' | 'failed' | 'running' | 'not run'; readonly redOnMerge?: true;
   /** Cheap, cached column widths; the pane never reads full offscreen words just to measure its grid. */
   readonly measure?: { readonly id: number; readonly word: number };
   /** Searchable facts, without resolving a row's presentation. */
@@ -155,7 +156,7 @@ const wordInk = (kind: Kind): Ink => kind === 'answer' || kind === 'asks' ? 'war
 /** A row's mark: the state's, breathing while the row is work in progress and motion is on. */
 const markFor = (input: RowInput): Cell => {
   const mark = markOf(KINDS[input.kind].state, input.marks);
-  return boardMark(input.kind, input.facts.plan, { now: input.inspector.now, alive: input.alive }, mark);
+  return boardMark(input.facts.redOnMerge === true ? 'failed' : input.kind, input.facts.plan, { now: input.inspector.now, alive: input.alive }, mark);
 };
 
 /** The rows whose detail says what is happening now rather than how it ended. */
@@ -186,7 +187,7 @@ const bodyOf = (input: RowInput): string => {
 /** The same for the word: every row's is built, the rows in view ask (`cockpit-board.ts windowed`). */
 const worded = (input: RowInput): Pick<BoardRow, 'word' | 'reasoned' | 'wordDue' | 'time' | 'agent'> => {
   const time = heldDue(() => c('t4', boardTime(input.task, input.inspector.now, { landing: input.kind === 'landing' })));
-  return { word: c(wordInk(input.kind), input.word), ...(input.kind === 'queued' && input.word !== WORDS.queued ? { reasoned: true } : {}), time: time.value, agent: input.inspector.agent, ...(Number.isFinite(time.asked) ? { wordDue: time.asked } : {}) };
+  return { word: c(input.facts.redOnMerge === true ? 'fail' : wordInk(input.kind), input.word), ...(input.kind === 'queued' && input.word !== WORDS.queued ? { reasoned: true } : {}), time: time.value, agent: input.inspector.agent, ...(Number.isFinite(time.asked) ? { wordDue: time.asked } : {}) };
 };
 
 type RowInput = {
@@ -225,13 +226,13 @@ const indexes = new WeakMap<FrameInput['live']['tree']['order'], TaskIndex>();
 const sameDeps = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 const fresh = <T>(kept: Kept<T> | undefined, deps: readonly unknown[], now: number): kept is Kept<T> => kept !== undefined && now >= kept.at && now < kept.until && sameDeps(kept.deps, deps);
 const rowInput = (f: FrameInput, t: TaskNode, kind: Kind, w: WorkerNode | undefined): RowInput => {
-  const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined;
+  const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined, facts = boardFacts(f, t, kind);
   return {
     task: { taskId: t.taskId, startedAt: t.startedAt, endedAt: t.endedAt, paused: t.paused, inQueue: t.inQueue,
-      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.review === undefined ? {} : { review: t.review }), ...(t.change === undefined ? {} : { change: t.change }) },
-    inspector: inspectorInput(f, t, worker), kind, placement: placement(t, kind), facts: boardFacts(f, t),
+      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...whereSaid(t) },
+    inspector: inspectorInput(f, t, worker), kind, placement: placement(t, kind), facts,
     // Your name, then what you asked; unnamed, its title (`work-title.ts boardTitle`).
-    title: boardTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: wordText(t, kind, worker),
+    title: boardTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: facts.redOnMerge === true ? 'merge red' : wordText(t, kind, worker),
     calls: f.watched.calls[t.taskId], spoken: w?.now, question: f.question?.taskId === t.taskId ? f.question.text : undefined, marks: f.ui.marks, alive: f.live.alive === true, execution: executionFor(f.watched.verification, t.taskId, f.watched.made),
     search: `${t.taskId} ${t.name} ${t.brief} ${boardAgent(f, w)} ${w?.model ?? ''}`.toLowerCase(),
   };

@@ -19,7 +19,7 @@ const at = (dial: Profile, over: Partial<ToolContext> = {}, answer = 'n'): Asked
   const { dir, ctx, events } = watchedCtx('own-shell');
   mkdirSync(join(dir, '.git'));
   const cards: string[] = [];
-  const turn: ToolContext = { ...ctx, ...over, tasks: { ...ctx.tasks, profile: () => dial }, ask: (text) => { cards.push(text); return Promise.resolve(answer); } };
+  const turn: ToolContext = { ...ctx, ...over, tasks: { ...ctx.tasks, profile: () => dial, dialledHere: () => true }, ask: (text) => { cards.push(text); return Promise.resolve(answer); } };
   return { dir, events, cards, door: createOwnDoor({ permits: askingPermits, context: () => turn }) };
 };
 const line = (command: string): OwnCall => ({ kind: 'shell', command });

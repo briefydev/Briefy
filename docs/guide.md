@@ -1047,8 +1047,13 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   chat), a line you type in a terminal at this machine runs its commands outside the sandbox, with your logins, as that
   CLI does by itself. So does a turn the chat takes to go on with work, where all of that work leads back to such a
   line. Your dial sets the CLI's own permission mode: full-auto is its auto mode, auto-edits accepts edits, manual asks,
-  and plan plans. While the chat's newest turn ran as you, the status line says so beside the dial, on every dial. What
-  the CLI's check asks about comes up on a card, on every dial.
+  and plan plans. That is so once you set the dial in Briefy's own terminal on this machine, with `/mode` or ↵ on its
+  position, and it holds from your next line, not in the answer already running. A position set anywhere else, or never
+  set, counts as manual for this session (plan stays plan), and what is asked because of it says so. The same is true of
+  full-auto set here and switched on from anywhere else. A project Briefy makes for a line you typed here counts as set
+  here too; one made for anyone else's line does not. While the chat's newest turn ran as you, the status line shows the
+  position that session reads, and that it runs as you. What the CLI's check asks about comes up on a card, on every
+  dial.
   - **Everything else stays in the sandbox**: a line from a phone, a script, a program Briefy started, the browser's
     side panel or a `--host` window, a turn about work that did not begin with you, and every worker. The side panel
     and `--host` windows are yours too, but use the sandbox for now. You signed in over ssh with a terminal counts as
@@ -1118,8 +1123,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
   paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. So does work
-  that was stopped or failed, once you resume it and it ends. Below
-  full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
+  that was stopped or failed, once you resume it and it ends. A restart of Briefy in between changes none of this.
+  Below full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
 - **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
   of the answer free to go on; what the call came to is told to the chat once you answer.
 - **A task's branch is named from its line.** It is `<type>/<the line's first words>`: `feat` for work that changes

@@ -2270,7 +2270,7 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     const merge = [{ key: 'm', label: 'Merge into main?', line: '/merge 23' }, { key: 'd', label: 'Diff', line: '/diff 23' }];
     expect(text(transcriptLines(s, 80, [], { look, offer: merge }))).toContain('  Merge #23 into main?');
     // A merge the project's checks held back says so on the card itself, until it is checked again or lands.
-    const red = reduce(s, { type: 'merge.red', workId: '23', into: 'main', checks: ['test', 'lint'], seq: 90, at: 0, repo: '' });
+    const red = reduce(s, { type: 'merge.red', taskId: '23', into: 'main', checks: ['test', 'lint'], seq: 90, at: 0, repo: '' });
     const facts = (screen: typeof s): readonly string[] => text(transcriptLines(screen, 80, [], { look, offer: merge })).filter((r) => r.includes('checks '));
     expect(facts(red)).toEqual(['  checks ✕ test, lint red on the merge into main']);
     const again = [{ type: 'task.verified' as const, taskId: '23', passed: true, checks: [] }, { type: 'task.merged' as const, taskId: '23', branch: 'feat/x', files: [], auto: false }];

@@ -2,12 +2,13 @@
 // before its end, it takes one turn of its own to go on or say how it stands: on full-auto alone, never for news it has read.
 import { onAbort } from '../core/abort.js';
 import { FRONT } from '../core/budgets.js';
-import type { EventBus } from '../core/events.js';
+import type { Event, EventBus } from '../core/events.js';
 import { workLabel } from '../core/goal.js';
 import { standing } from '../core/lifecycle.js';
 import { ok } from '../core/result.js';
 import { FRONT_ONLY, saidOnce } from '../core/words.js';
-import { rowsNamed, type Store } from '../memory/store.js';
+import { everyEvent } from '../memory/every-event.js';
+import { rowsNamed, taskRows, type Store } from '../memory/store.js';
 import { isFrom } from '../memory/work-origin.js';
 import { EVENT_PREFIX } from './front-state.js';
 import type { TaskControls } from '../tools/types.js';
@@ -16,31 +17,54 @@ import type { TaskControls } from '../tools/types.js';
 const follows = (rows: ReturnType<typeof rowsNamed>, stood: string): string =>
   `${FRONT_ONLY}${EVENT_PREFIX}the work you handed out ${stood} — ${saidOnce(rows.map((row) => ({ of: workLabel(row.id), what: row.state }))).map(({ of, what }) => `${of.join(', ')}: ${what}`).join(' · ')} — go on with what the user asked for, or say in a few lines how it stands`;
 
-export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** All of it, by id; none where its rows cannot be read. */ readonly all: () => readonly string[]; /** The line its turn answers, once each time all of it comes to rest, on news the chat has not read, else null; work told and over is let go. */ readonly rested: (o: { readonly news: boolean }) => string | null; readonly drop: () => void; /** The bus let go, as the chat closes. */ readonly stop: () => void };
-export const handedOut = (o: { readonly bus: Pick<EventBus, 'subscribe'>; readonly store: Pick<Store, 'task' | 'goal' | 'workFrom'> }): Handed => {
-  const out = new Set<string>(), turns = new Set<string>();
-  /** Work told and over, let go; and what of it a resume took up again, whose own row speaks for it: its goal's may still say how it ended. */
-  const past = new Set<string>(), again = new Set<string>();
+export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** All of it, by id; none where its rows cannot be read. */ readonly all: () => readonly string[]; /** The line its turn answers, once each time all of it comes to rest, on news the chat has not read, else null; work told and over is let go. */ readonly rested: (o: { readonly news: boolean }) => string | null; readonly drop: () => void; /** The work as its last rest was told. */ readonly told: () => Stood; /** The bus let go, as the chat closes. */ readonly stop: () => void };
+type Rows = Pick<Store, 'task' | 'goal' | 'tasks' | 'goals' | 'workFrom' | 'recent'>;
+type Stood = Extract<Event, { type: 'chat.followed' }>['work'];
+const sameAs = (now: Stood, told: Stood): boolean => now.length > 0 && now.every((n) => told.some((t) => t.id === n.id && t.state === n.state));
+
+/** The work a resume sets going, whichever door it came by; null for any other event. */
+const resumedBy = (e: Event): string | null => (e.type === 'task.resumed' ? e.taskId : e.type === 'goal.resumed' ? e.goalId : null);
+
+type Left = { readonly turns: readonly string[]; readonly past: readonly string[]; readonly again: readonly string[]; readonly told: Stood };
+/** **What the chat still followed when Briefy last stopped**: all it filed since the person last cleared or stopped it,
+ *  save what they dismissed; the turns with work of that not over; what a resume took up again; and how it stood when last told. */
+const leftOpen = (store: Rows): Left => {
+  const goals = store.goals(), rows = [...taskRows(store).filter((row) => row.dismissedAt === 0), ...(goals.ok ? goals.value : [])], filed = rows.filter((row) => isFrom(row, 'delegated'));
+  let letGo = 0, told: Stood = [];
+  const resumed = new Set<string>();
+  if (filed.length > 0) everyEvent(store, ['chat.cleared', 'turn.error', 'chat.followed', 'task.resumed', 'goal.resumed'], { from: { at: Math.min(...filed.map((row) => row.at)) } }, (e) => {
+    const id = resumedBy(e);
+    if (id !== null) { resumed.add(id); told = told.filter((t) => t.id !== id); }
+    else if (e.type === 'chat.followed') told = e.work;
+    else if (e.type === 'chat.cleared' || (e.type === 'turn.error' && e.stopped === true)) { letGo = e.at; resumed.clear(); }
+  });
+  const ours = filed.filter((row) => row.at > letGo), past = ours.map((row) => row.id), open = (row: { readonly state: string }): boolean => standing(row.state) !== 'over';
+  const again = rows.filter((row) => resumed.has(row.id) && open(row)).map((row) => rowsNamed(store, row.id).map(({ id }) => id)).filter((named) => named.some((id) => past.includes(id))).flat();
+  return { turns: ours.filter(open).map((row) => row.origin?.ref ?? ''), past, again, told };
+};
+
+export const handedOut = (o: { readonly bus: Pick<EventBus, 'subscribe'>; readonly store: Rows }): Handed => {
+  const left = leftOpen(o.store), out = new Set<string>(), turns = new Set(left.turns);
+  /** Work let go, told and over; and what a resume took up again, whose own row speaks for it: its goal's may still say how it ended. */
+  const past = new Set(left.past), again = new Set(left.again);
   const all = (): readonly string[] => [...new Set([...out, ...again, ...[...turns].flatMap((turn) => { const filed = o.store.workFrom(turn); return filed.ok ? filed.value : []; })])];
-  /** The states its last rest was told in; null while it moves. */
-  let told: string | null = null;
+  const stood = (): Stood => all().map((id) => ({ id, state: rowsNamed(o.store, id).at(again.has(id) ? -1 : 0)?.state ?? '' }));
+  /** How the work stood when its last rest was told; null while it moves. */
+  let told: Stood | null = sameAs(stood(), left.told) ? left.told : null;
   const letGo = (): void => { for (const set of [out, turns, again]) set.clear(); told = null; };
   const rested = ({ news }: { readonly news: boolean }): string | null => {
-    const ids = all(), rows = ids.map((id) => rowsNamed(o.store, id)), states = rows.map((named, i) => named.at(again.has(ids[i] ?? '') ? -1 : 0)?.state ?? ''), now = states.join(' ');
-    const stands = states.map(standing), held = stands.includes('held');
-    if (rows.length === 0 || stands.includes('moving')) { told = null; return null; }
+    const now = stood(), stands = now.map((w) => standing(w.state)), held = stands.includes('held');
+    if (now.length === 0 || stands.includes('moving')) { told = null; return null; }
     // Work told as done can merge under that very answer: unread, that is one more turn.
-    if (news && now !== told) { told = now; return follows(rows.flat(), held ? 'has stopped before its end' : 'has ended'); }
-    if (told !== null && !held) { for (const id of ids) past.add(id); letGo(); }
+    if (news && !sameAs(now, told ?? [])) { told = now; return follows(now.flatMap((w) => rowsNamed(o.store, w.id)), held ? 'has stopped before its end' : 'has ended'); }
+    if (told !== null && !held) { for (const w of now) past.add(w.id); letGo(); }
     return null;
   };
-  /** Work a resume sets going, whichever door that came by, is followed by its own row: let go already, or told as over and about to be. */
   const stop = o.bus.subscribe((e) => {
-    if (e.type !== 'task.resumed' && e.type !== 'goal.resumed') return;
-    const id = e.type === 'task.resumed' ? e.taskId : e.goalId;
+    const id = resumedBy(e);
+    if (id === null) return;
     // A goal's task is named with its goal: either may have been what was let go.
-    const named = [id, ...rowsNamed(o.store, id).map((row) => row.id)];
-    const ours = new Set([...past, ...all()]);
+    const named = [id, ...rowsNamed(o.store, id).map((row) => row.id)], ours = new Set([...past, ...all()]);
     if (named.some((one) => ours.has(one))) for (const one of named) { past.delete(one); again.add(one); }
   });
   return {
@@ -49,7 +73,7 @@ export const handedOut = (o: { readonly bus: Pick<EventBus, 'subscribe'>; readon
     filed: (turn) => () => { const work = o.store.workFrom(turn); return !work.ok || work.value.length > 0; },
     any: () => all().length > 0,
     all: () => ([...turns].every((turn) => o.store.workFrom(turn).ok) ? all() : []),
-    rested, stop,
+    rested, stop, told: () => told ?? [],
     drop: () => { past.clear(); letGo(); },
   };
 };

@@ -51,6 +51,10 @@ export const soundSaid = (film: { readonly sound: boolean }): string => (film.so
  *  that attaches mid-park reads the restored row by them rather than by a reading of prose. */
 export const PARKED_ROW = 'waiting on you · parked';
 export const RESUMING_ROW = 'resuming';
+/** What a typed line waits for before its turn, on the status row: git runs one command at a time on a repository. */
+export const WAITS_FOR_GIT = 'waiting for git in this repository';
+/** Where the checkout stands, for a turn that went on without git's answer. */
+export const CHECKOUT_UNREAD = 'not read: git did not answer in time, so another git command may still be running here; read it before you say where it stands';
 /** **A task on its way to its worker** (row 59): its slot is taken, and its spec and its worker are being made. Every
  *  step's line opens with the one word, so the board, the crew and a client that attaches mid-start read the phase
  *  off the row by it. Until this the row said nothing for the 15 s a spec takes, and no worker row stood in the crew. */

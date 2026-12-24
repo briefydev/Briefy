@@ -442,6 +442,7 @@ describe('the merge queue (root-fix step 1)', () => {
     expect(await sentBack()).toBe(`the merge queue sent task #${r.id} back: the whole suite did not pass on main with it, so main never had it — it stays done; /merge ${r.id} queues it again`);
     expect([board(r.store, r.id)?.state, board(r.store, r.id)?.landed]).toEqual(['done', '']);
     expect(deps.seen.flatMap((e) => (e.type === 'task.alert' ? [e.kind] : []))).toEqual(['queued', 'queue-out']);
+    expect(deps.seen.filter((e) => e.type === 'merge.red')).toMatchObject([{ taskId: r.id, into: 'main', checks: ['the whole suite'] }]);
     expect(said(await mergeTask(deps, r.repo, r.id))).toMatch(/ waits in the merge queue as /u);
     const entry = onOrigin(r.repo, ref);
     expect(entry).not.toBe('');

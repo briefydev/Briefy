@@ -619,6 +619,10 @@ describe('the launch the person’s own line gets', () => {
     // A call that names no mode is not known to be in the dial's.
     for (const permission_mode of ['auto', 'default', 'plan', undefined]) await says({ first: (_id, _call, drifted) => { drifts.push(drifted); return Promise.resolve(false); } }, { permission_mode });
     expect(drifts).toEqual([false, true, false, true]);
+    // The dial moved while the turn runs: the CLI is on the mode it began with until the next one.
+    drifts.length = 0;
+    for (const now of ['full-auto', 'manual'] as const) await says({ dial: () => now, first: (_id, _call, drifted) => { drifts.push(drifted); return Promise.resolve(false); } });
+    expect(drifts).toEqual([false, true]);
     // Briefy's own tools ask by themselves.
     expect(await says({ first: () => Promise.resolve(true) }, {}, 'mcp__briefy__git')).toEqual({});
   });

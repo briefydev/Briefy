@@ -22,15 +22,11 @@ import { EVENT_PREFIX } from './front-state.js';
 import { asWorkerModel, WORKER_MODELS, type ModelLine } from './worker-model.js';
 import { isPlanChat } from '../providers/logins.js';
 
-/** The developer's choices, and the way to change one. `config` was a boot-time *snapshot*, and `save` wrote the
- *  file without updating it — so anything reading `shared.config` after boot read the state the daemon started
- *  with. `/role` was invisible for the rest of the session, and a second `/role` built its patch from the stale
- *  snapshot and silently discarded the first (R20 review, blocker). It is a live value now: `save` merges the
- *  patch into it, so the reader and the writer cannot disagree. */
+/** The developer's choices, and the way to change one. `config` is a live value: `save` merges the patch into it, so the
+ *  reader and the writer cannot disagree. */
 export const choices = async (o: BootOptions, doors: Doors): Promise<Choices> => {
   const fromConfig = o.preferred === undefined;
-  // An eval or a test passes `preferred`: it must neither read nor write a developer's choices, or a saved pin
-  // would quietly change what it measures (R20 review). Tokens an older build kept in the file are sealed first, so none is held here to be written back.
+  // An eval or a test passes `preferred`: it must neither read nor write a developer's choices. Tokens an older build kept in the file are sealed first, so none is held here to be written back.
   const live = liveConfig(fromConfig ? await sealedConfig(paths.config, doors) : DEFAULT_CONFIG, async (patch) => {
     if (!fromConfig) return;
     const kept = await writeConfig(paths.config, patch);
@@ -159,15 +155,14 @@ const keptFor = <T>(by: Readonly<Record<string, T>>, from: string, to: string): 
   return said === undefined ? rest : { ...rest, [to]: said };
 };
 
-/** **A project Briefy makes for a line keeps the settings of the folder the line was typed in** (the review and the live
- *  walk of 2026-11-29): at full-auto in home, the new project opened at the dial's default and its task waited on a "Start
- *  it?" card; manual became auto-edits; and the chat chosen on the welcome card was not there — "no model", and a second
- *  card asked which CLI should chat. Every choice kept by folder goes with it: the dial and whether full-auto is switched
+/** **A project Briefy makes for a line keeps the settings of the folder the line was typed in.** Every choice kept by
+ *  folder goes with it: the dial and whether full-auto is switched
  *  on, the effort, the worker model, Briefy's own calls, each role's model (the chat's CLI among them), the pin, and the
  *  cockpit's edges. Not the folder's ties outside — a Linear team, PR reviews, a schedule — which would act twice. Built
- *  from the durable config when its turn comes (`ConfigPatch`), so a dial moved a moment before is the one carried. */
-export const carriedFrom = (from: string, to: string) => (now: Config): Partial<Config> => ({
-  dials: keptFor(now.dials, from, to), efforts: keptFor(now.efforts, from, to), workerModels: keptFor(now.workerModels, from, to),
+ *  from the durable config when its turn comes (`ConfigPatch`), so a dial moved a moment before is the one carried. That
+ *  it was set at this machine goes with it only for the user's `own` line. */
+export const carriedFrom = (from: string, to: string, { own }: { readonly own: boolean }) => (now: Config): Partial<Config> => ({
+  dials: keptFor(now.dials, from, to), dialsHere: { ...keptFor(now.dialsHere, from, to), ...(own ? {} : { [to]: '' }) }, efforts: keptFor(now.efforts, from, to), workerModels: keptFor(now.workerModels, from, to),
   roles: keptFor(now.roles, from, to), pins: keptFor(now.pins, from, to), sizes: keptFor(now.sizes, from, to),
   fullAuto: now.fullAuto.includes(from) ? [...new Set([...now.fullAuto, to])] : now.fullAuto.filter((at) => at !== to),
 });

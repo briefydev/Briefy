@@ -61,9 +61,9 @@ export type Asker = {
   /** **The cards this task's run is waiting on** (`stopsWithTask`), in the order they went up: what a tell must not cut
    *  short, and where a line that is one of its answers was meant to go (`tell-card.ts`). A lesson about the task is not one. */
   readonly waitedOn: (taskId: string) => readonly PendingQuestion[];
-  /** **The dial reached full-auto**: every card up that full-auto would not have raised (`dialTakes`) comes down and is
-   *  resolved `UNASKED`. Whether the dial has reached it is `never.ts dialMovedTo`'s to say, not decided here. */
-  readonly unask: () => number;
+  /** **The dial reached full-auto**: every card up that full-auto would not have raised (`dialTakes`) comes down as `UNASKED`,
+   *  one for this machine alone (`here`) only where the dial was set here. When it did is `never.ts dialMovedTo`'s to say. */
+  readonly unask: (dial?: { readonly here?: boolean }) => number;
   /** **Why a card is closed**, for an answer that comes after it (row 41): the task it was for and the reason — or
    *  nothing, for a card this asker never held or no longer remembers (`CLOSED_KEPT`). `closedLine` says it. */
   readonly closed: (questionId: string) => Closed | undefined;
@@ -92,9 +92,8 @@ export const UNASKED = `unasked: ${DIAL_MOVED}`;
  *  says only that nobody waits, as the task may still be running. */
 export const WITHDRAWN = 'withdrawn: nothing is waiting on an answer';
 
-/** What a card a Briefy before this one left open is closed with, at this one's boot (scale step 6d): nothing waits on
- *  it any more — the run that asked went with that daemon — and its task asks again when it goes on. Not an answer:
- *  one sent to it after is told so, and never acts (`cards-left.ts`). */
+/** What a card a Briefy before this one left open is closed with, at this one's boot: nothing waits on it any more, and its
+ *  task asks again when it goes on. Not an answer: one sent to it after is told so, and never acts (`cards-left.ts`). */
 export const RESTARTED = 'restarted: the Briefy that asked it stopped';
 
 /** Why a card closed, by what closed it, in the words an answer after it is told: a person's answer, nothing left
@@ -121,9 +120,7 @@ const STOPPED = 'its task was stopped';
  *  `no such question`, and each door wrapped that its own way — terse for a person, and silent on why. */
 export const closedLine = (c: Closed | undefined): string => (c === undefined ? 'that card is closed' : `${c.taskId === undefined ? 'briefy' : `#${c.taskId}`}'s card is closed — ${c.why}`);
 
-/** How many closed cards an asker keeps the why of: a late answer comes seconds or minutes after its card came down,
- *  and a busy repo raises fewer cards than this in a day. The oldest goes first; an answer to it is told only that
- *  the card is closed. */
+/** How many closed cards an asker keeps the why of, the oldest going first: an answer to one is told only that it is closed. */
 const CLOSED_KEPT = 256;
 /** A closed card as the asker keeps it: with a seal of the answer a person closed it with (`given`), never its words —
  *  a secret's included, so the same password sent again after a lost ok is matched without being kept (T43). */
@@ -254,7 +251,7 @@ export const createAsker = (bus: EventBus): Asker => {
     denyAll: () => closeAll((w) => !w.stands, NO_CLIENT),
     withdraw: (key, cause) => (key === '' ? 0 : closeAll((w) => w.stopsWith === key || w.turn === key, WITHDRAWN, cause === 'stopped' ? STOPPED : NOTHING_WAITS)),
     waitedOn: (taskId) => (taskId === '' ? [] : [...waiting.values()].filter((w) => w.stopsWith === taskId).map((w) => w.question)),
-    unask: () => closeAll((w) => w.dialTakes, UNASKED),
+    unask: (dial) => closeAll((w) => w.dialTakes && (dial?.here === true || w.question.here !== true), UNASKED),
     closed: (questionId) => closed.get(questionId),
     left: (questionId, taskId) => { remember(closed, questionId, { ...(taskId === undefined ? {} : { taskId }), why: whyOf(RESTARTED) }); },
   };
@@ -277,7 +274,7 @@ export const alsoAnswers = (own: Asker, shared: Asker, elsewhere: () => Iterable
     withdraw: (taskId, cause) => own.withdraw(taskId, cause),
     waitedOn: (taskId) => own.waitedOn(taskId),
     // The machine's cards — a folder offered as a repo — are no dial's: a dial is a folder's (fb53388), and there is none.
-    unask: () => own.unask(),
+    unask: (dial) => own.unask(dial),
     closed: (questionId) => every().map((a) => a.closed(questionId)).find((c) => c !== undefined),
   };
 };

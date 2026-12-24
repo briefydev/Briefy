@@ -20,7 +20,7 @@ import { emptyWatched, reduceWatched } from '../ui/screens/live-worker.js';
 import { emptyCockpit } from '../ui/cockpit-tree.js';
 import { paintRow } from '../ui/paint/paint.js';
 import { compose, renderGrid } from './grid.js';
-import { verificationRead } from '../ui/verification.js';
+import { verificationRead, redMergeSaid } from '../ui/verification.js';
 import { boardRow, observedTaskFields } from '../evals/board-fixture.js';
 import { restoreTree } from '../ui/tree.js';
 import { until } from './loop-fixture.js';
@@ -168,7 +168,7 @@ describe('Checks evidence loading', () => {
     expect(s.calls).toEqual([]);
     s.move({ watched: emptyWatched });
     s.run();
-    expect(s.calls).toEqual([{ method: 'task.events', params: { taskId: '44', types: ['task.verified'] } }]);
+    expect(s.calls).toEqual([{ method: 'task.events', params: { taskId: '44', types: ['task.verified', 'merge.red', 'task.merged'] } }]);
     const newer = asStamped({ type: 'task.verified', taskId: '44', passed: true, checks: [{ name: 'e2e', ok: true, evidence: '24 passed', rule: '' }] }, { seq: 8, at: 124 });
     s.move({ watched: reduceWatched(s.state().watched, newer) });
     s.answer(ok([VERDICT, VERDICT]));
@@ -189,8 +189,8 @@ describe('Checks evidence loading', () => {
     s.answer(ok(page));
     await tick();
     expect(s.calls).toEqual([
-      { method: 'task.events', params: { taskId: '44', types: ['task.verified'] } },
-      { method: 'task.events', params: { taskId: '44', types: ['task.verified'], before: 2 } },
+      { method: 'task.events', params: { taskId: '44', types: ['task.verified', 'merge.red', 'task.merged'] } },
+      { method: 'task.events', params: { taskId: '44', types: ['task.verified', 'merge.red', 'task.merged'], before: 2 } },
     ]);
     s.answer(ok([asStamped({ type: 'task.verified', taskId: '44', passed: false, checks: [] }, { seq: 1, at: 0 })]));
     await tick();
@@ -198,6 +198,22 @@ describe('Checks evidence loading', () => {
     expect(s.state().watched.verification?.['44']?.verdict?.seq).toBe(TASK_EVENT_LIMIT + 1);
     s.run();
     expect(s.calls).toHaveLength(2);
+  });
+
+  it('learns from the history that a merge was red, and that a landing heard meanwhile is newer', async () => {
+    const red = asStamped({ type: 'merge.red', taskId: '44', into: 'main', checks: ['e2e'] }, { seq: 9, at: 125 });
+    const s = checksStand();
+    s.run();
+    s.answer(ok([VERDICT, red]));
+    await tick();
+    expect(redMergeSaid(s.state().watched.verification?.['44'])).toBe('✗ e2e red on the merge into main');
+    expect(s.state().watched.verification?.['44']?.seqs).toEqual([7]);
+    const landing = checksStand();
+    landing.run();
+    landing.move({ watched: reduceWatched(emptyWatched, asStamped({ type: 'task.merged', taskId: '44', branch: 'fix/x', files: [], auto: false }, { seq: 10, at: 126 })) });
+    landing.answer(ok([VERDICT, red]));
+    await tick();
+    expect(redMergeSaid(landing.state().watched.verification?.['44'])).toBe('');
   });
 
   it.each([err('store unavailable'), ok({ checks: [] })].flatMap((answer) => ['none', 'attach', 'live'].map((source) => ({ answer, source }))))('keeps a failed or malformed background read beside $source evidence ($answer)', async ({ answer, source }) => {
@@ -455,7 +471,7 @@ describe('the effects', () => {
     await vi.advanceTimersByTimeAsync(150);
     fx.run();
     expect(fake.asked.filter((a) => a.method === 'task.hunks').map((a) => a.params)).toEqual([{ taskId: '1' }]);
-    expect(fake.asked.filter((a) => a.method === 'task.events').map((a) => a.params)).toContainEqual({ taskId: '1', types: ['task.verified'] });
+    expect(fake.asked.filter((a) => a.method === 'task.events').map((a) => a.params)).toContainEqual({ taskId: '1', types: ['task.verified', 'merge.red', 'task.merged'] });
     await vi.advanceTimersByTimeAsync(1_500);
     fx.run();
     await vi.advanceTimersByTimeAsync(1_500);

@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tempRepo, until } from '../workers/fixture.js';
+import { tempDir, tempRepo, until } from '../workers/fixture.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import { err, ok } from '../core/result.js';
@@ -155,8 +155,8 @@ describe('the front on a model, woken by news', () => {
   };
 
   /** A chat on `dial` that has handed out one job, and that job's id. */
-  const handedOn = async (dial: 'full-auto' | 'manual'): Promise<{ readonly b: Awaited<ReturnType<typeof chatOn>>; readonly id: string }> => {
-    const b = await chatOn(await tempRepo(), MODEL);
+  const handedOn = async (dial: 'full-auto' | 'manual', at?: { readonly repo: string; readonly db: string }): Promise<{ readonly b: Awaited<ReturnType<typeof chatOn>>; readonly id: string }> => {
+    const b = await chatOn(at?.repo ?? await tempRepo(), MODEL, at?.db);
     // With no workers a job fails as it starts, and that news could wake the chat before the test's own does.
     vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
     sent.length = 0;
@@ -223,21 +223,95 @@ describe('the front on a model, woken by news', () => {
     handsOut = false;
   });
 
+  type Kept = Awaited<ReturnType<typeof handedOn>> & { readonly at: { readonly repo: string; readonly db: string } };
+  /** A chat on full-auto that has handed out one job, on a store the next Briefy opens again. */
+  const keptChat = async (): Promise<Kept> => {
+    const at = { repo: await tempRepo(), db: join(await tempDir(), 'chat.db') };
+    return { at, ...(await handedOn('full-auto', at)) };
+  };
+
+  /** The next Briefy on what that one kept. */
+  const restarted = async ({ b, at }: Kept): ReturnType<typeof chatOn> => {
+    await b.stop();
+    const next = await chatOn(at.repo, MODEL, at.db);
+    vi.spyOn(next.tasks, 'start').mockReturnValue(undefined);
+    return next;
+  };
+
+  /** That job goes on and merges, and the one turn the model was sent since `had` is its closing one. */
+  const closesOnce = async (b: Awaited<ReturnType<typeof chatOn>>, id: string, had: number): Promise<void> => {
+    lands(b, id, ['queued', 'running', 'merged']);
+    await until(() => sent.length > had, WAIT_MS);
+    await b.front.idle();
+    // It is let go once told: another task's news brings no second turn.
+    b.bus.emit({ type: 'task.failed', taskId: '98', message: 'verifier: test failed' });
+    await b.front.idle();
+    expect(sent.slice(had).map((line) => line.includes(`handed out has ended — #${id}: merged`))).toEqual([true]);
+    await b.stop();
+  };
+
+  it.each([
+    ['running', []],
+    ['paused, and the chat had said so', ['paused']],
+  ] as const)('writes the closing words of work that was %s when Briefy restarted, once', async (_how, before) => {
+    handsOut = true;
+    const first = await keptChat(), { id } = first;
+    expect(first.b.store.updateTask(id, { state: 'running' }).ok).toBe(true);
+    for (const state of before) {
+      const had = sent.length;
+      expect(first.b.store.updateTask(id, { state }).ok).toBe(true);
+      first.b.bus.emit({ type: 'task.paused', taskId: id, why: 'its plan is spent', lift: `/resume ${id}` });
+      await until(() => sent.length > had, WAIT_MS);
+      await first.b.front.idle();
+    }
+    const b = await restarted(first), had = sent.length;
+    // Another task's news says nothing new of this one.
+    b.bus.emit({ type: 'task.failed', taskId: '99', message: 'verifier: test failed' });
+    await b.front.idle();
+    await closesOnce(b, id, had);
+    handsOut = false;
+  });
+
+  /** You stop the running job, and the chat has said so. */
+  const stopsTold = async (b: Awaited<ReturnType<typeof chatOn>>, id: string): Promise<void> => {
+    const had = sent.length, message = 'killed by you: stopped from the board';
+    for (const patch of [{ state: 'running' }, { state: 'failed', summary: message }]) expect(b.store.updateTask(id, patch).ok).toBe(true);
+    b.bus.emit({ type: 'task.failed', taskId: id, message });
+    await until(() => sent.length > had, WAIT_MS);
+    await b.front.idle();
+  };
+
+  /** …and you resume it. */
+  const resumes = (b: Awaited<ReturnType<typeof chatOn>>, id: string): void => {
+    expect(b.store.updateTask(id, { state: 'queued' }).ok).toBe(true);
+    b.bus.emit({ type: 'task.resumed', taskId: id });
+  };
+
   it('writes the closing words of work you stopped, was told of, and resumed', async () => {
     handsOut = true;
     const { b, id } = await handedOn('full-auto'), before = sent.length;
-    const turns = async (n: number): Promise<void> => { await until(() => sent.length >= before + n, WAIT_MS); await b.front.idle(); };
-    const message = 'killed by you: stopped from the board';
-    for (const patch of [{ state: 'running' }, { state: 'failed', summary: message }]) expect(b.store.updateTask(id, patch).ok).toBe(true);
-    b.bus.emit({ type: 'task.failed', taskId: id, message });
-    await turns(1);
-    expect(b.store.updateTask(id, { state: 'queued' }).ok).toBe(true);
-    b.bus.emit({ type: 'task.resumed', taskId: id });
+    await stopsTold(b, id);
+    resumes(b, id);
     // Nothing the chat reads lands between the resume and the merge.
     lands(b, id, ['running', 'merged']);
-    await turns(2);
+    await until(() => sent.length >= before + 2, WAIT_MS);
+    await b.front.idle();
     expect(sent.slice(before).map((line) => [line.includes(`handed out has ended — #${id}: failed`), line.includes(`handed out has ended — #${id}: merged`)])).toEqual([[true, false], [false, true]]);
     await b.stop();
+    handsOut = false;
+  });
+
+  it.each(['before', 'after'] as const)('writes the closing words of work you stopped and were told of, once, where you resumed it %s Briefy restarted', async (when) => {
+    handsOut = true;
+    const first = await keptChat(), { id } = first;
+    await stopsTold(first.b, id);
+    if (when === 'before') {
+      resumes(first.b, id);
+      expect(first.b.store.updateTask(id, { state: 'running' }).ok).toBe(true);
+    }
+    const b = await restarted(first), had = sent.length;
+    if (when === 'after') resumes(b, id);
+    await closesOnce(b, id, had);
     handsOut = false;
   });
 
@@ -294,6 +368,7 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     const turns: NonNullable<typeof seated> = seated = [];
     const b = await chatOn(await tempRepo(), MODEL), ids: string[] = [];
     vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+    b.tasks.setProfile(b.tasks.profile(), { here: true });
     turns.length = 0;
     for (const [line, here] of lines) {
       const ran = await b.front.run(line, here ? { here } : { from: 'a program' });
