@@ -47,7 +47,7 @@ import { unfolding } from './unfold.js';
 import { emptyTranscript, type TranscriptState } from '../ui/transcript.js';
 import { lastWorkerOf, reduceTree, restoreTree, type Tree, openRoom } from '../ui/tree.js';
 import { GUTTERS, type Size } from './grid.js';
-import { drawnMotion, motionAllowed, panelOf, SETTLED, targetsOf, trayUp, type Motion, type Targets } from './motion.js';
+import { drawnMotion, drawsAlike, motionAllowed, panelOf, SETTLED, targetsOf, trayUp, type Motion, type Targets } from './motion.js';
 import { sameFields } from '../core/json.js';
 import { clockDue, clockKeyed, steady, withDue } from '../ui/paint/living.js';
 import type { ImageProtocol } from '../ui/paint/image.js';
@@ -269,7 +269,8 @@ export const createSession = (props: ClientProps, size: Size): Session => {
 
   /** The state the memos are keyed on (S167, `living.ts clockKeyed`): a state whose clock alone moved keeps the last
    *  one's readings until the picture can have changed — a living glyph's step, a toast's end, a clock's next words. */
-  const keyed = clockKeyed(() => st);
+  // A wheel report only owes rows (`wheel.ts`): a burst of them reads one picture, not one each.
+  const keyed = clockKeyed(() => st, (was, now, field) => field === 'motion' && drawsAlike(was.motion, now.motion));
   // The tasks' rows, the deck's and whether any works, walked when the tree's tasks move — not per state (E171).
   const taskRows = keptRows();
   const deckRows = keptDeckRows();

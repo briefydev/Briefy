@@ -16,7 +16,7 @@ import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend, refusedFolders };
-import { BE_BUN } from '../core/runtime.js';
+import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
@@ -25,7 +25,7 @@ import { pinnedDirs } from './daemon-git.js';
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
-import { literals, sbNet, sbString, subpaths } from './jail-net.js';
+import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths } from './jail-net.js';
 import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, listedBy, secretsOf, type HomeLine } from './jail-home.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
@@ -81,8 +81,9 @@ export type JailSpec = Programs & Named & {
    *  reaches another's proxy port, whose password it could read (`ps`'s own call reads a process's environment). Every
    *  other loopback port stays open: a CLI's own local server, a test's, a database. Absent, the block is open too, as
    *  before (`scale.pinLocal` off). Under bubblewrap the jail's loopback is its own, so these are carried into it as the
-   *  proxy is, and nothing else is there. A check's jail names none, whatever its worker's does (`forChecks`). */
-  readonly doors?: readonly number[];
+   *  proxy is, and nothing else is there. A check's jail names none, whatever its worker's does (`forChecks`),
+   *  but for the one door a single run is given (`check-door.ts`). */
+  readonly doors?: readonly number[]; /** That one door may let something through, so the run can verify the TLS it speaks. */ readonly verifies?: boolean;
   /** This lease's private temporary directory, also carried to the keeper and every wrapped command: the one place its
    *  local sockets may live. Bubblewrap isolates filesystem sockets by mounts, not its network namespace. */
   readonly scratch?: string;
@@ -137,7 +138,7 @@ export type JailSpec = Programs & Named & {
 };
 
 /** A command to spawn instead of the one asked for. */
-export type Jailed = { readonly file: string; readonly args: readonly string[] };
+export type Jailed = { readonly file: string; readonly args: readonly string[]; /** A check's command alone: the same one in the same jail with one door of Briefy's open to it (`check-door.ts`); `open`: the door may let something through. */ readonly through?: (door: number, open: boolean) => Jailed };
 
 export type Jail = {
   readonly scratch?: string;
@@ -246,7 +247,7 @@ export const keptSecret = (path: string, home: string = homedir()): boolean => s
 const liesIn = (path: string, dirs: readonly string[]): boolean => { const at = onDiskSoFar(path); return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`)); };
 /** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptSecret` that is a secret. The
  *  temp folder is none, wherever your TMPDIR puts it. */
-export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()] }, 'dots'))(onDiskSoFar(path));
+export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || cacheLogin(home)(onDiskSoFar(path)) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()] }, 'dots'))(onDiskSoFar(path));
 /** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */
 export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && !liesIn(path, [paths.worktrees, paths.goalFiles, ...dropsIn()]);
 
@@ -316,7 +317,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     `(deny file-write* ${subpaths([real(paths.home)])})`,
     ...(kept.length === 0 ? [] : [`(allow file-read* ${subpaths(kept)})`]),
     `(allow file-read* file-write* ${subpaths(own)})`,
-    ...shutRule(s.cliOutside?.shut), ...homeRule(line),
+    ...shutRule(s.cliOutside?.shut), ...homeRule(line), ...cacheLoginRules(s.home),
     `(deny file-read* file-write* ${subpaths(secrets)})`,
     // A folder of yours a room shares lies inside a hidden one (`sharedRules`), so it is opened after them.
     ...sharedRules(sharedOf(s, hidden, secrets, line), s.programs ?? []),
@@ -331,7 +332,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
     ...heldRule(neverWritten(s), [...own, ...scratch]),
-    ...sbNet(s.net, s.doors),
+    ...sbNet(s.net, s.doors, s.verifies),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
     // Last, so no socket opened above reaches one: a container daemon's socket, and its clients (`jail-containers.ts`).
     ...containerRules(containerPaths(real, s.home)),
@@ -372,7 +373,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
   if (s.chat !== true) recordWritten(readOnly === null ? own : [...own.filter((o) => !inside(o, [readOnly.root])), ...readOnly.writable]);
   const owners = [real(paths.toolOwners)];
-  const shut = shutPaths(s.cliOutside?.shut), secret = (at: string): boolean => shut.shuts(at) || inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
+  const shut = shutPaths(s.cliOutside?.shut), login = cacheLogin(s.home), secret = (at: string): boolean => shut.shuts(at) || login(at) || inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
   const listed = new Set(listedBy(line));
   const reads = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
@@ -384,13 +385,13 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
+    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !login(p) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
-  const closedBelow = [...secrets.filter((d) => !inside(d, shared)), ...shut.folders, briefy];
+  const downloads = downloadFolders(s.home), closedBelow = [...secrets.filter((d) => !inside(d, shared)), ...shut.folders, briefy, ...downloads];
   const searches = (path: string): boolean => {
     const at = onDiskSoFar(path);
-    return reads(at) && !holdsClosed(line, at) && !closedBelow.some((d) => d !== at && inside(d, [at]) && !inside(d, own));
+    return reads(at) && !inside(at, downloads) && !holdsClosed(line, at) && !closedBelow.some((d) => d !== at && inside(d, [at]) && !inside(d, own));
   };
   return { reads, writes, searches };
 };
@@ -448,7 +449,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
   const roots = existing([s.worktree, ...s.writable, ...toolHomeOf(s)]).filter(notLink).map(realBeside);
   const ownPaths = [...roots, ...reals(existing(temp.own)).filter((d) => d !== TMP && !roots.some((r) => d === r || d.startsWith(`${r}${sep}`)))];
   const home = homeOnBwrap(s, ownPaths);
-  const hidden = existing([...secretsOf(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]).filter(home.there);
+  const hidden = existing([...secretsOf(s.home), ...cacheLoginsHidden(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]).filter(home.there);
   const dirs = reals([...existing([paths.home]), ...hidden.filter((p) => statSync(p).isDirectory())]);
   const files = reals(hidden.filter((p) => !statSync(p).isDirectory()));
   const hideFiles = files.flatMap((f) => ['--ro-bind', '/dev/null', f]);
@@ -561,7 +562,7 @@ export const jailFor = (given: JailSpec): Jail => {
   readyCaches(s);
   const confined = confinement(s);
   const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => gentle(run(file, args)); };
-  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap, { kept: false }), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailFor({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }) };
+  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: checkWrap(s, wrap(confined.wrap, { kept: false }), (door, open) => jailFor({ ...s, doors: [door], verifies: open }).wrap), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (noDoor(s) ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailFor({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }) };
   specifications.set(jail, s); return jail;
 };
 
@@ -578,7 +579,7 @@ const HOLD = `${BE_BUN}=1 "$1" -e "$2" >/dev/null 2>&1 & i=0; while [ ! -e ${REA
 /** The jail under bubblewrap: its prefix, and the forwarder its spawns hold where a port or the proxy is carried across. */
 const bubblewrapped = (s: JailSpec): Confined => {
   const bridge = s.net === 'loopback' && s.port !== undefined ? bridgeFor(s.port) : null;
-  const egress = s.net === 'proxied' && s.proxy !== undefined && s.proxy > 0 ? [...new Set([s.proxy, ...(s.doors ?? [])])].map(egressBridgeFor) : [];
+  const egress = [...new Set(carriedIn(s))].map(egressBridgeFor);
   readyBlanks(s);
   const prefix = bwrapArgs(s, bridge, egress);
   const wrap = (file: string, args: readonly string[]): Jailed => ({ file: 'bwrap', args: [...prefix, file, ...args] });

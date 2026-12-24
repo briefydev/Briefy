@@ -10,6 +10,7 @@ import type { CompletionRef } from '../core/completion.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js'; import { claimAt } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import { reachingAs } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { advanceBranch } from '../workers/head.js';
 import { keepRulesOut } from '../workers/rules-files.js';
@@ -86,10 +87,9 @@ const leftMessage = (brief: string): string => {
 };
 
 /** What the room left uncommitted, committed where its HEAD is — your first words, and a worker's trailers. Its work
- *  and nothing of Briefy's: Briefy's rules in a repo's own tracked AGENTS.md stay out of the branch (the other CLI's
- *  room committed them, and its review blocked on it), while an edit the agent made to the repo's text there lands
- *  (row 52) — it used to land as Briefy's whole compiled file in place of the repo's. What it gives back is why Briefy's
- *  co-author line was left out of that commit, for the caller to say once; '' where it was not. */
+ *  and nothing of Briefy's: Briefy's rules in a repo's own tracked AGENTS.md stay out of the branch,
+ *  while an edit the agent made to the repo's text there lands. What it gives back is why Briefy's co-author line was
+ *  left out of that commit, for the caller to say once; '' where it was not. */
 const commitLeft = async (l: Leased, row: Pick<TaskRow, 'id' | 'brief'>, store: Pick<Store, 'byKind'>): Promise<Result<string, string>> => {
   const at = l.worktree.path;
   const work = await uncommittedWork(at);
@@ -134,8 +134,7 @@ const currentRoom = async (l: Leased, completion: CompletionRef | undefined): Pr
 };
 
 /** Commit what is left, move the branch, and run the repo's checks on it in the room's own jail. What the CLI claimed
- *  is read once the work is committed: a turn's end shows on its title before its last hook says what it did, and a
- *  race sends a room to its checks at the first sign (its card said "said nothing" over a turn that had, 2026-09-30). */
+ *  is read once the work is committed: a turn's end shows on its title before its last hook says what it did. */
 const checkRoom = async (o: Pick<DoneDeps, 'store' | 'say'>, l: Leased, row: TaskRow, claimed: () => string): Promise<Result<Checked, string>> => {
   const left = await commitLeft(l, row, o.store);
   if (!left.ok) return err(`what the CLI left could not be committed: ${left.error}`);
@@ -164,7 +163,7 @@ const verifyRoom = async (store: Store, l: Leased, row: TaskRow, work: { readonl
   const before = await beforeCompletion(store, row.id, l.worktree.path);
   if (!before.ok) return before;
   if (before.value.row.workerId !== l.worker.id) return err('the room no longer owns this task');
-  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail });
+  const v = await reachingAs(l.worktree.repo, row.id, () => verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail }));
   if (!v.passed) return ok({ passed: false, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed });
   const completion = await recordCompletion({ store, cwd: l.worktree.path, at: before.value }, report, v);
   return completion.ok ? ok({ passed: true, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed, completion: completion.value }) : completion;
