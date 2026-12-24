@@ -672,7 +672,7 @@ describe.each([{ cols: 80, rows: 24 }, { cols: 120, rows: 40 }])('a worker row�
     for (let i = 0; i < ROW_MENU.worker.findIndex((item) => item.label === 'stop'); i += 1) term.feed(`${ESC}[B`);
     term.feed('\r');
     const box = frame().join('\n');
-    for (const line of ['Stop #31', 'work since the last checkpoint is lost · worktree stays', 'Stop it now?', '❯ 1. No, keep it', '2. Yes, stop it']) expect(box).toContain(line);
+    for (const line of ['Stop #31', 'stops mid-step · files stay · /resume goes on', 'Stop it now?', '❯ 1. No, keep it', '2. Yes, stop it']) expect(box).toContain(line);
     app.quit();
   });
 });
