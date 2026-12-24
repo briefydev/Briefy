@@ -187,9 +187,6 @@ export const cardHolds = (ui: Up, q: Question | null): q is Question => cardUp(u
 export const cardTakes = (ui: Pick<Ui, 'cardKeys' | 'cardHidden'>, card: OnScreen): boolean =>
   ui.cardKeys === undefined || (card.question?.secret === true && !cardWaits(ui, card.question)) || (card.question !== null && ui.cardHidden === card.question.questionId) || (ui.cardKeys.id === cardIdOf(card) && ui.cardKeys.drawn && !ui.cardKeys.held);
 
-/** The card as it reads now: one whose words name a letter says another key while letters are off. */
-export const asRead = (ui: Pick<Ui, 'draftHeld'>, q: Question): Question => (ui.draftHeld === true && q.unlettered !== undefined ? { ...q, text: q.unlettered } : q);
-
 type Addressed = Pick<Ui, 'answering' | 'choice' | 'cardHidden' | 'cardKeys' | 'draftHeld' | 'rowLeft'>;
 
 /** The card is **addressed**: the line typed next is its answer, and every letter is a letter of it. Two ways to

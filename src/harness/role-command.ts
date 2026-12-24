@@ -1,5 +1,5 @@
-// `/role <role> [model|clear]` (16.5b): one role's model shown, chosen or cleared, answered from state, never from a
-// model (R1).
+// `/role <role> [model|clear]`: one role's model shown, chosen or cleared, answered from state, never from a model.
+import { CLEAR, clearRole } from '../core/commands.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asRole, ROLES, type Role } from '../core/roles.js';
 import { roleParams } from '../core/rpc.js';
@@ -44,10 +44,10 @@ export const pinCommand = async (o: { readonly tasks: Pick<FrontOptions['tasks']
 /** Only the slash command requires an explicit clear. A pick waits for the daemon's ask as `chosenChat` does, on the pick
  *  as it will be saved, so a later read of the list knows that pick was already asked about. */
 const chosenRole = async (o: FrontOptions, front: Front, role: Role, said: string): Promise<Answer> => {
-  if (said.toLowerCase() === AUTO) return `use /role ${role} clear to clear the saved choice`;
-  if (role === 'front' && said !== 'clear') return chosenChat(front, said);
+  if (said.toLowerCase() === AUTO) return `use ${clearRole(role)} to clear the saved choice`;
+  if (role === 'front' && said !== CLEAR) return chosenChat(front, said);
   // `clear` and the worker model's own words stay what they are, whatever a row is called.
-  const row = role === 'worker' && asWorkerModel(said) !== null ? ok(said) : await namedNow(front, said === 'clear' ? '' : said, `/role ${role} <id>`);
+  const row = role === 'worker' && asWorkerModel(said) !== null ? ok(said) : await namedNow(front, said === CLEAR ? '' : said, `/role ${role} <id>`);
   if (!row.ok) return row;
   const model = roleWord(role, row.value, { now: o.tasks.roles().find((r) => r.role === role) });
   if (!model.ok) return model;
