@@ -807,6 +807,10 @@ describe('driveGoal', () => {
     expect(refused.cards[0]?.what).toBe(`browser: click e3 on button "Delete all" [e3] at https://app.example — ${removal}`);
     expect(held.why).toContain(`not pressed click e3: ${removal}`);
     expect(refused.runs).toEqual([]);
+    // Code lands on nothing the screen lists: its card says so once, then what the plan says it does.
+    const code = rig({ page: page(), plans: [{ steps: [{ step: 'code', js: 'x'.repeat(336), does: 'removes', outcome: 'every item goes' }] }], card: () => false });
+    await outcomeOf(code, edit);
+    expect(code.cards[0]?.what).toBe(`browser: code of 336 characters, run in the page at https://app.example — ${removal}`);
     // Allowed, it runs.
     const allowed = rig({ page: page(), plans: [press] });
     expect((await outcomeOf(allowed, edit)).done).toBe(true);

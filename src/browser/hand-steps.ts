@@ -76,7 +76,7 @@ export const handSaid = (s: HandStep): string => {
     case 'wheel':
       return wheeled(s);
     case 'code':
-      return `${String(s.js.length)} chars`;
+      return `of ${String(s.js.length)} characters, run in the page`;
     case 'picture':
       return 'of the page';
   }

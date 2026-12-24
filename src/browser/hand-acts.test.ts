@@ -236,7 +236,7 @@ describe('the browser\'s own hands (2026-09-24: "it should be able to do anythin
       { step: 'wheel', ref: 'e2', deltaY: 300 },
       { step: 'code', js: 'return 1' },
     ].map((s) => handStep.parse(s));
-    expect(steps.map(handSaid)).toEqual(['right e1 → 5,6', 'e4 → e9', 'e7 cv.pdf', 'focus "hi"', 'mod+z ×3', 'e2 0,300', '8 chars']);
+    expect(steps.map(handSaid)).toEqual(['right e1 → 5,6', 'e4 → e9', 'e7 cv.pdf', 'focus "hi"', 'mod+z ×3', 'e2 0,300', 'of 8 characters, run in the page']);
     expect(handStep.safeParse({ step: 'upload', ref: 'e7', files: [] }).success).toBe(false);
     const ext = readFileSync(join(import.meta.dirname, '../../extension/debug.ts'), 'utf8');
     expect(ext).toContain(`DOMAINS: readonly string[] = [${CDP_DOMAINS.map((d) => `'${d}'`).join(', ')}]`);
