@@ -20,7 +20,6 @@ import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { RowReview } from '../core/board-row.js';
-import { identityOf } from '../workers/adapter.js';
 import { arbiterOn, type Arbiter } from './arbiter.js';
 import { reviewPriced } from './estimate.js';
 import { diffRead, type DiffRead } from './branch-diff.js';
@@ -129,7 +128,7 @@ export const createReview = (o: ReviewOptions): Review => {
     if (landed !== null) return landed;
     const pending = runningReview(rows(), row.id);
     if (pending !== undefined) return ok(pending.id);
-    const wrote = row.adapter === null ? '' : identityOf(row.adapter, row.model);
+    const wrote = reviewWriter(row);
     // Only the full session may fall back to the owner's reviewer without a writer exclusion. Persist that
     // choice in its existing start event too, so recovery and /resume do not reintroduce the refusal.
     const independent = reviewerUnavailable(wrote, o.reviewerFor(wrote)) === null;
