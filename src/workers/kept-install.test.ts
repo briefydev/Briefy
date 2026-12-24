@@ -253,8 +253,9 @@ describe('the packages a task’s own checks run on', () => {
     await relocked(c, given);
     const gone = `node_modules did not match ${LOCK}, and a clean install from it failed: the checks ran without the packages it names`;
     try {
-      // Said the same by the next check, which does not ask the installer again.
-      expect([(await freshen(c)).said, (await freshen(c)).said]).toEqual([gone, gone]);
+      // The next check finds none there, and does not ask the installer again.
+      const missing = `node_modules was missing beside ${LOCK}, and a clean install from it failed in the last ten minutes, so it was not tried again: the checks ran without them`;
+      expect([(await freshen(c)).said, (await freshen(c)).said]).toEqual([gone, missing]);
       const rules = await readFile(join(c.worktree, 'AGENTS.md'), 'utf8');
       expect([rules.includes('node_modules is not installed here.'), rules.includes('linked from the main checkout'), await rulesEditedIn(c.worktree)]).toEqual([true, false, []]);
       expect(await readdir(aside[0] ?? '')).toHaveLength(1);
@@ -301,6 +302,16 @@ describe('the packages a task’s own checks run on', () => {
     expect((await freshen(c)).said).toBe(`node_modules did not match ${LOCK}, and a clean install from it failed: the checks ran on the packages the checkout had`);
     expect([(await freshen(c)).said, ran]).toEqual([`node_modules did not match ${LOCK}, and a clean install from it failed in the last ten minutes, so it was not tried again: the checks ran on the packages the checkout had`, 1]);
     expect(existsSync(join(c.worktree, 'node_modules', 'left-pad'))).toBe(true);
+    // With no packages to begin with, there is nothing that did not match and nothing the checks ran on.
+    const bare = await cut('lock 4');
+    installsWith(() => Promise.resolve(false));
+    expect([(await freshen(bare)).said, (await freshen(bare)).said]).toEqual([
+      `node_modules was missing beside ${LOCK}, and a clean install from it failed: the checks ran without them`,
+      `node_modules was missing beside ${LOCK}, and a clean install from it failed in the last ten minutes, so it was not tried again: the checks ran without them`,
+    ]);
+    const empty = await cut('lock 5');
+    installsWith(installing().run);
+    expect(await freshen(empty)).toEqual({ said: `node_modules was missing beside ${LOCK}, so it was installed afresh from it before the checks`, stops: 1 });
     // Where the folder beside the kept installs is a file, what the checkout holds cannot be moved aside.
     const { c: stuck } = await linkedOn('lock 1', installing().run);
     await writeFile(join(stuck.worktree, LOCK), 'lock 3');
