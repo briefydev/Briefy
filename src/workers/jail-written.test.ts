@@ -1,6 +1,7 @@
 // The daemon's reach into a folder a jail writes: what it takes for a file there, and what it leaves alone.
-import { describe, expect, it } from 'vitest';
-import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { appendFileSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { lstat, open, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tempDir, until } from './fixture.js';
 import { paths } from '../core/paths.js';
@@ -8,6 +9,7 @@ import { jailWritten, lastWritten, lineWritten, LOOK_NAMES, wholeWritten, WRITTE
 import { saidInLog, workerFolders } from './jail-written-fixture.js';
 
 const any = (): boolean => true;
+const isHandle = (of: object | null): of is FileHandle => of !== null && 'stat' in of;
 
 /** A folder a jail writes, and a file of yours outside it holding `text`. */
 const withYours = async (text: string): Promise<{ readonly dir: string; readonly yours: string }> => {
@@ -102,6 +104,21 @@ describe('a file a worker can write, by its path', () => {
       symlinkSync(`${dir}.aside`, dir);
       expect([await readings(file), await writtenUnder(dir), writtenUnderSync(dir)]).toEqual([NONE, [], []]);
     } finally { rmSync(dirname(dir), { recursive: true }); }
+  });
+
+  it('is read as long as it was when it was measured, though it grows meanwhile', async () => {
+    const file = join(await tempDir(), 'grows');
+    writeFileSync(file, 'abc');
+    const opened = await open(file), handle = Reflect.getPrototypeOf(opened);
+    await opened.close();
+    if (!isHandle(handle)) throw new Error('an open file has no stat of its class');
+    const grown = vi.spyOn(handle, 'stat').mockImplementation(async () => {
+      const seen = await lstat(file);
+      appendFileSync(file, 'more');
+      return seen;
+    });
+    try { expect(String(await wholeWritten(file, 7))).toBe('abcmore'); } finally { grown.mockRestore(); }
+    expect(readFileSync(file, 'utf8')).toBe('abcmoremore');
   });
 
   it('is read under a second name where it is yours, in neither', async () => {
