@@ -9,18 +9,17 @@
 // are an earlier run's — the single-daemon guard has passed, and nothing of this one exists yet. **Behind the boot**
 // (`afterBoot`): what is only disk, by age or by a row that says its task is spent.
 import { closeSync, openSync, readSync, statSync, writeFileSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { KEPT, WORKER } from '../core/budgets.js';
-import { removeTree } from '../core/files.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { forgetWorkerPlugins } from '../workers/vendor-home.js';
+import { removeWhere, setAsideBefore } from '../workers/left-behind.js';
 import { CHAT_PICTURES, CHECKOUT_PICTURES, scratchKey } from '../workers/scratch.js';
 import { namedCheckouts } from './reclaim.js';
-import { notLink } from '../workers/jail-paths.js';
 import { EDITS } from './snapshot.js';
 
 const DAY_MS = 86_400_000;
@@ -33,17 +32,6 @@ const LEFT: readonly string[] = ['briefy-checkout-', 'briefy-inspect-'];
 const RUN_DIRS: readonly string[] = ['ptys', 'jails', 'bridge', 'mcp', 'answers', 'tmp'];
 /** A task that ends here: its screenshots are read no more once it has been left a week. */
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'merged']);
-
-/** Every entry of `dir` that `spent` names, removed; the names removed. A folder that cannot be read has none. */
-const removeWhere = async (dir: string, spent: (name: string) => Promise<boolean> | boolean): Promise<readonly string[]> => {
-  if (!notLink(dir)) return [];
-  const names = await tryCatch(() => readdir(dir));
-  const gone: string[] = [];
-  for (const name of names.ok ? names.value : []) {
-    if ((await spent(name)) && (await tryCatch(() => removeTree(join(dir, name)))).ok) gone.push(name);
-  }
-  return gone;
-};
 
 /** Untouched `days` before `now`, by the entry's own modified time. */
 const olderThan = (dir: string, now: number, days: number) => async (name: string): Promise<boolean> => {
@@ -96,7 +84,7 @@ export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks' | 'goal
   const now = o.now ?? Date.now(), named = namedCheckouts(o.store), live = new Set((named ?? []).map((c) => scratchKey(c)));
   const weekOld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), olderThan(join(o.home, dir), now, WORKER.reclaimAfterDays));
   const unheld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), async (name) => named !== null && !live.has(name) && (await olderThan(join(o.home, dir), now, 0)(name)));
-  const [temp, plugins, shots, drops, chat, edits, scratch, pages] = await Promise.all([
+  const [temp, plugins, shots, drops, chat, edits, scratch, pages, aside] = await Promise.all([
     sweepTempLeftovers(o.tmp ?? tmpdir(), now),
     forgetWorkerPlugins(join(o.home, 'vendor')),
     removeWhere(join(o.home, 'shots'), spentShots(o.store, now)),
@@ -108,6 +96,7 @@ export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks' | 'goal
     // checkout holds, made before this life, goes. A store that cannot be read keeps them all.
     unheld('tmp'),
     unheld(CHECKOUT_PICTURES),
+    setAsideBefore(o.home, o.now ?? performance.timeOrigin),
   ]);
   const said: readonly { readonly names: readonly string[]; readonly what: string }[] = [
     { names: temp, what: `${plural(temp.length, 'temp folder')} an earlier daemon left` },
@@ -117,6 +106,7 @@ export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks' | 'goal
     { names: edits, what: `the copies of ${plural(edits.length, 'file')} the chat changed, kept for ^Z, a week old or more` },
     { names: scratch, what: `${plural(scratch.length, 'worker scratch folder')} no task holds` },
     { names: pages, what: `the page pictures of ${plural(pages.length, 'checkout')} no task holds` },
+    { names: aside, what: `${plural(aside.length, 'folder')} Briefy had set aside` },
   ];
   return said.flatMap(({ names, what }) => (names.length === 0 ? [] : [`boot: removed ${what} (${names.join(', ')})`]));
 };

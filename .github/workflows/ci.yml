@@ -86,6 +86,15 @@ jobs:
     runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 40
     steps:
+      # A queue build whose branch is gone speaks for no pull request: it landed, or was built again. Its machine goes to one
+      # that does. Only an answer that the branch is not there ends it; a read that failed does not.
+      - id: held
+        if: github.event_name == 'merge_group'
+        env: { GIT_TERMINAL_PROMPT: "0" }
+        run: |
+          read=0
+          git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" || read=$?
+          if [ "$read" -eq 2 ]; then echo "::error::the queue no longer holds this build: its branch is gone"; exit 1; fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0, ref: "${{ inputs.ref }}" }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -170,6 +179,15 @@ jobs:
     runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 45
     steps:
+      # A queue build whose branch is gone speaks for no pull request: it landed, or was built again. Its machine goes to one
+      # that does. Only an answer that the branch is not there ends it; a read that failed does not.
+      - id: held
+        if: github.event_name == 'merge_group'
+        env: { GIT_TERMINAL_PROMPT: "0" }
+        run: |
+          read=0
+          git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" || read=$?
+          if [ "$read" -eq 2 ]; then echo "::error::the queue no longer holds this build: its branch is gone"; exit 1; fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0, ref: "${{ inputs.ref }}" }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -215,6 +233,15 @@ jobs:
     runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 45
     steps:
+      # A queue build whose branch is gone speaks for no pull request: it landed, or was built again. Its machine goes to one
+      # that does. Only an answer that the branch is not there ends it; a read that failed does not.
+      - id: held
+        if: github.event_name == 'merge_group'
+        env: { GIT_TERMINAL_PROMPT: "0" }
+        run: |
+          read=0
+          git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" || read=$?
+          if [ "$read" -eq 2 ]; then echo "::error::the queue no longer holds this build: its branch is gone"; exit 1; fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { ref: "${{ inputs.ref }}" }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

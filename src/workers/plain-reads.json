@@ -44,6 +44,7 @@
   "opened never through a link and without waiting, and read up to a bound": {
     "src/workers/daemon-git.ts": 1,
     "src/workers/ignored-read.ts": 1,
+    "src/workers/lacked-below.ts": 1,
     "src/workers/outside-copy.ts": 1
   }
 }

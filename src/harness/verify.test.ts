@@ -8,6 +8,7 @@ import { unjailed, type Jail } from '../workers/jail.js';
 import { ended, onHost } from '../workers/jail-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { bentCheckout, branchedRepo, commitAll, commitFiles, fixtureRepo, gitSync, headSha, NO_RULES, tempDir, tempRepo } from '../workers/fixture.js';
+import { nestedCheckout } from '../workers/nested-fixture.js';
 import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
@@ -146,6 +147,23 @@ describe('verifier gate', () => {
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['a.txt']) });
     expect(v.passed).toBe(false);
     expect(verifierPrompt(v)).toBe('The verifier rejected the report. Fix these and report again:\n- committed: uncommitted:\n?? c.txt\nAlso, said and not refused — fix it with the rest:\n- summary: report omits: b.txt');
+  });
+  it('notes the packages below the top that the checkout lacks, refusing nothing and asking no repair of the next leg', async () => {
+    useReceipts(freshStore());
+    try {
+      const { path: cwd, repo, base } = await nestedCheckout({ [DECLARATION]: declarationText([{ name: 'test', run: 'true' }]) });
+      await commitFiles(cwd, { 'a.txt': 'work' }, 'the work');
+      const input = { jail: unjailed(), cwd, repo, base, mode: 'implement', report: report(['a.txt']), full: true } as const;
+      const v = await verifyWorktree(input);
+      expect([v.passed, v.checks.at(-1)]).toEqual([true, { name: 'nested packages', ok: true, warning: true, evidence: 'warning: the checks started on other package versions than the main checkout in client (vitest 4.1.12, there 3.2.7)' }]);
+      // The proof of the checks is still kept, so a merge of this tree does not run them all again.
+      expect(await greenGateHeads(cwd)).toEqual([headSha(cwd)]);
+      await writeFile(join(cwd, 'left.txt'), 'uncommitted');
+      const refused = await verifyWorktree(input);
+      expect([refused.passed, verifierPrompt(refused).includes('client')]).toEqual([false, false]);
+    } finally {
+      useReceipts();
+    }
   });
   // A clipped evidence begins at a line, never inside one (2026-09-18): cut mid-number, two rounds of the one
   // failure keyed as two (`arbiter.ts failureKey`) and the same check ran a third time.

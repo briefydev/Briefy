@@ -369,7 +369,7 @@ type Widths = { readonly wide: number; readonly dock: number; readonly menuRoom:
  *  folds (R7), with the bar where the keys left it. */
 const timelineModal = (f: FrameInput, o: Widths): Modal | null => {
   const t = f.ui.timeline;
-  return t === null ? null : timelineDialog({ taskId: t.taskId, turns: turnLines(f.watched.calls[t.taskId] ?? []), at: t.at, wide: o.wide });
+  return t === null ? null : timelineDialog({ taskId: t.taskId, turns: turnLines(f.watched.calls[t.taskId] ?? []), at: t.at, wide: o.wide, fork: t.fork === true });
 };
 
 const BUILD: Readonly<Record<ModalId, (f: FrameInput, o: Widths) => Modal | null>> = {

@@ -614,22 +614,25 @@ const lastLine = (said: string): string => said.trim().split('\n').at(-1) ?? '';
 
 describe('the step that starts a left-out queue build again, run against a stand-in gh', () => {
   type Build = { readonly id: number; readonly branch: string; readonly ended?: 'cancelled' | 'failure' | 'success'; readonly attempt?: number };
-  type Queue = { readonly conclusion: string; readonly branch: string; readonly live: readonly string[]; readonly builds: readonly Build[]; readonly refused?: boolean; readonly attemptNow?: number; readonly unread?: boolean };
-  /** The step as the runner hands it to the shell: the builds it asked to start again, in order, how it ended and its last line. */
-  const retried = (q: Queue): { readonly again: readonly string[]; readonly status: number | null; readonly last: string } => standIns((bin) => {
+  type Queue = { readonly conclusion: string; readonly branch: string; readonly live: readonly string[]; readonly builds: readonly Build[]; readonly refused?: boolean; readonly attemptNow?: number; readonly unread?: boolean; /** The branch the queue makes while the builds are being read. */ readonly made?: string };
+  /** A `gh` that answers for that queue, and writes down the builds it is asked to start or end. */
+  const ghOn = (q: Queue): string => ['#!/bin/sh', 'case "$1 $2" in', `  "api "*) ${q.unread === true ? 'exit 1' : 'cat "$FAKE/live"'} ;;`, `  "run list") cat "$FAKE/runs"; ${q.made === undefined ? '' : `echo '${q.made}' >> "$FAKE/live"`} ;;`, '  "run cancel") echo "$3" >> "$FAKE/ended" ;;', `  "run rerun") echo "$3" >> "$FAKE/asked"; ${q.refused === true ? 'exit 1' : 'exit 0'} ;;`, `  "run view") echo ${String(q.attemptNow ?? 1)} ;;`, '  *) exit 2 ;;', 'esac', ''].join('\n');
+  /** The step as the runner hands it to the shell: the builds it asked to start again, in order, those it ended if any, how
+   *  it ended itself and its last line. */
+  const retried = (q: Queue): { readonly again: readonly string[]; readonly ended?: readonly string[]; readonly status: number | null; readonly last: string } => standIns((bin) => {
     // Oldest first, as the queue made them; one with no end is still waiting or running.
     const runs = q.builds.map((b, k) => ({ databaseId: b.id, headBranch: b.branch, attempt: b.attempt ?? 1, status: b.ended === undefined ? 'in_progress' : 'completed', conclusion: b.ended ?? '', createdAt: `2026-01-01T00:00:${String(k).padStart(2, '0')}Z` }));
     writeFileSync(join(bin, 'live'), q.live.map((branch) => `${branch}\n`).join(''));
     writeFileSync(join(bin, 'runs'), JSON.stringify(runs));
-    writeFileSync(join(bin, 'asked'), '');
-    const gh = ['#!/bin/sh', 'case "$1 $2" in', `  "api "*) ${q.unread === true ? 'exit 1' : 'cat "$FAKE/live"'} ;;`, '  "run list") cat "$FAKE/runs" ;;', `  "run rerun") echo "$3" >> "$FAKE/asked"; ${q.refused === true ? 'exit 1' : 'exit 0'} ;;`, `  "run view") echo ${String(q.attemptNow ?? 1)} ;;`, '  *) exit 2 ;;', 'esac', ''];
-    writeFileSync(join(bin, 'gh'), gh.join('\n'), { mode: 0o755 });
+    for (const file of ['asked', 'ended']) writeFileSync(join(bin, file), '');
+    writeFileSync(join(bin, 'gh'), ghOn(q), { mode: 0o755 });
     // The step's waits are the queue's to need, not the test's.
     writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
     const run = spawnSync('bash', ['-c', stepRun(jobsOf(text('queue-retry.yml')).jobs.get('retry') ?? '', 'retry')], {
       encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, FAKE: bin, GITHUB_REPOSITORY: 'o/r', CONCLUSION: q.conclusion, BRANCH: q.branch },
     });
-    return { again: readFileSync(join(bin, 'asked'), 'utf8').split('\n').filter((id) => id !== ''), status: run.status, last: lastLine(run.stdout) };
+    const [again = [], ended = []] = ['asked', 'ended'].map((file) => readFileSync(join(bin, file), 'utf8').split('\n').filter((id) => id !== ''));
+    return { again, ...(ended.length === 0 ? {} : { ended }), status: run.status, last: lastLine(run.stdout) };
   });
   // Four entries: the builds of the first three were left out for the fourth's, which holds them all.
   const batch = (last: Build): readonly Build[] => [{ id: 1, branch: 'q/1', ended: 'cancelled' }, { id: 2, branch: 'q/2', ended: 'cancelled' }, { id: 3, branch: 'q/3', ended: 'cancelled' }, last];
@@ -654,6 +657,17 @@ describe('the step that starts a left-out queue build again, run against a stand
     expect(retried({ conclusion: 'success', branch: 'q/4', live: [], builds: batch({ id: 4, branch: 'q/4', ended: 'success' }) })).toEqual({ again: [], status: 0, last: 'no build was left out' });
   });
 
+  onHost('ends the builds still going whose branch is gone, first or started again, and goes on as if they were not there', () => {
+    const stale = [...batch({ id: 4, branch: 'q/4' }), { id: 5, branch: 'old/5', attempt: 2 }, { id: 6, branch: 'q/6', ended: 'cancelled' } as const];
+    expect(retried({ conclusion: 'cancelled', branch: 'q/6', live: ['q/6'], builds: stale })).toEqual({ again: ['6'], ended: ['4', '5'], status: 0, last: 'starting again: run 6' });
+    expect(retried({ conclusion: 'cancelled', branch: 'q/6', live: ['q/4', 'q/6'], builds: stale })).toEqual({ again: [], ended: ['5'], status: 0, last: '1 queue build(s) waiting or running' });
+  });
+
+  onHost('leaves alone a build whose branch was made while the builds were being read', () => {
+    const builds = batch({ id: 4, branch: 'q/4' });
+    expect(retried({ conclusion: 'cancelled', branch: 'q/3', live: ['q/3'], made: 'q/4', builds })).toEqual({ again: [], status: 0, last: '1 queue build(s) waiting or running' });
+  });
+
   onHost('asks again for a start that was refused, ends red when it stays refused, and counts one another run made as done', () => {
     const idle = { conclusion: 'success', branch: 'q/4', live: ['q/3'], builds: batch({ id: 4, branch: 'q/4', ended: 'success' }) };
     expect(retried({ ...idle, refused: true })).toEqual({ again: ['3', '3', '3'], status: 1, last: '::error::run 3 was not started again' });
@@ -663,6 +677,29 @@ describe('the step that starts a left-out queue build again, run against a stand
   onHost('ends red, and starts nothing, where the queue could not be read', () => {
     const r = retried({ conclusion: 'failure', branch: 'q/4', live: ['q/1', 'q/4'], builds: batch({ id: 4, branch: 'q/4', ended: 'failure' }), unread: true });
     expect([r.again, r.status === 0]).toEqual([[], false]);
+  });
+});
+
+describe('the first step of a job the merge queue runs', () => {
+  const NAMES = ['gates', 'tests', 'evals'] as const;
+  const { jobs } = jobsOf(text('ci.yml'));
+
+  it('is the same in every one, before anything is fetched or installed, and in the queue alone', () => {
+    const first = NAMES.map((name) => ((jobs.get(name) ?? '').split(/^ {4}steps:\n/mu)[1] ?? '').split(/^ {6}- /mu)[1] ?? '');
+    expect(new Set(first).size).toBe(1);
+    expect(first[0]).toMatch(/^id: held\n {8}if: github\.event_name == 'merge_group'\n/u);
+  });
+
+  onHost.each([
+    ['goes on while the queue holds the build', 0, 0],
+    ['gives the machine back once its branch is gone', 2, 1],
+    ['goes on where the branch could not be asked for', 128, 0],
+  ] as const)('%s', (_, git, status) => {
+    const ran = standIns((bin) => {
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\n[ "$*" = 'ls-remote --exit-code https://host/o/r refs/heads/q/1' ] || exit 3\nexit ${String(git)}\n`, { mode: 0o755 });
+      return spawnSync('bash', ['-e', '-c', stepRun(jobs.get('tests') ?? '', 'held')], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, GITHUB_SERVER_URL: 'https://host', GITHUB_REPOSITORY: 'o/r', GITHUB_REF: 'refs/heads/q/1' } });
+    });
+    expect([ran.status, lastLine(ran.stdout)]).toEqual([status, status === 0 ? '' : '::error::the queue no longer holds this build: its branch is gone']);
   });
 });
 
