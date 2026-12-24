@@ -5,7 +5,7 @@
 import { gitCallCommands } from '../core/git-calls.js';
 import { remembered } from '../core/remembered.js';
 import { isObject } from '../core/schema.js';
-import { bodiless, inlineProgramOf, outerStagesOf, outerWordsOf, stagesOf, writesAFile, writtenBy } from '../harness/shell-line.js';
+import { bodiless, inlineProgramOf, outerStagesOf, outerWordsOf, runsWithin, stagesOf, writesAFile, writtenBy } from '../harness/shell-line.js';
 import type { CommandAction } from '../providers/command-actions.js';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -401,8 +401,10 @@ const stageLook = (stage: string): Looked | null => {
 
 const joinLooks = (looks: readonly Looked[]): Looked => looks.reduce<Looked>((all, l) => ({ reads: [...all.reads, ...l.reads], searched: [...all.searched, ...l.searched], listed: [...all.listed, ...l.listed] }), NOTHING_LOOKED);
 
-/** A whole command as a look: every stage of it looks or passes text on, and one of them looks. */
+/** A whole command as a look: every stage of it looks or passes text on, and one of them looks. One that runs another
+ *  command inside a word is none: `X=$(rm -rf a) cat b` does more than read `b`. */
 const commandLook = (command: string): Looked | null => {
+  if (runsWithin(command)) return null;
   const inner = inlineProgramOf(command);
   if (inner !== null) return commandLook(inner);
   const looks = stagesOf(command).map(stageLook);

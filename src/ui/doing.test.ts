@@ -37,6 +37,13 @@ describe('the status row before a turn', () => {
   });
 });
 
+/** The conversation's rows once one call has its answer. */
+const rowsAfter = (call: { readonly name: string; readonly input: unknown }, output: unknown): readonly string[] => {
+  const called = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', ...call }));
+  const s = reduce(called, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: call.name, output, ms: 40 }));
+  return transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+};
+
 describe('the status row through a turn', () => {
   it('thinks, then says the model’s words, then the tool’s sentence, then answers — and settles in place', () => {
     let s = started();
@@ -61,9 +68,7 @@ describe('the status row through a turn', () => {
 
   // Walk 7, 2026-11-29: `⏺ Merged g1` stood over "goal g1 did not merge — it conflicts with main in README.md".
   it('says a refused act as not done, its own words under it', () => {
-    let s = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'act', input: { verb: 'merge', id: 'g10', text: '' } }));
-    s = reduce(s, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: 'act', output: { error: 'goal g10 did not merge — it conflicts with main in README.md' }, ms: 40 }));
-    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+    const rows = rowsAfter({ name: 'act', input: { verb: 'merge', id: 'g10', text: '' } }, { error: 'goal g10 did not merge — it conflicts with main in README.md' });
     expect(rows.find((r) => r.startsWith('⏺'))).toMatch(/^⏺ Could not merge /u);
     expect(rows.join('\n')).not.toMatch(/Merged/u);
   });
@@ -85,17 +90,13 @@ describe('the status row through a turn', () => {
     ['npm test # quick', 'Could not run tests'],
     ['# the suite\nnpm test; lsof -i', 'Commands did not all succeed'],
   ])('names the command that failed only where the line’s exit code is its own: %s', (command, expected) => {
-    let s = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: { command } }));
-    s = reduce(s, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: 'shell', output: { error: 'Exit code 1' }, ms: 40 }));
-    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+    const rows = rowsAfter({ name: 'shell', input: { command } }, { error: 'Exit code 1' });
     expect(rows.find((r) => r.startsWith('⏺'))?.split(' ▸')[0]).toBe(`⏺ ${expected}`);
     expect(rows.join('\n')).toContain('Exit code 1');
   });
 
   it('says a refused line of several commands as not run, its reason under it', () => {
-    let s = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: { command: 'npm test; git push' } }));
-    s = reduce(s, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: 'shell', output: { error: 'denied by user: shell', refused: true }, ms: 40 }));
-    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+    const rows = rowsAfter({ name: 'shell', input: { command: 'npm test; git push' } }, { error: 'denied by user: shell', refused: true });
     expect(rows.find((r) => r.startsWith('⏺'))?.split(' ▸')[0]).toBe('⏺ Could not run tests');
     expect(rows.join('\n')).toContain('denied by user');
   });
@@ -312,6 +313,13 @@ describe('a tool in the words a person uses', () => {
     ['cat src/a.ts > src/b.ts', null],
     ['npm test', null],
     ['cd /w', null],
+    // A command run inside a word may do more than look; the same marks in quotes are text.
+    ['X=$(rm -rf a) cat src/b.ts', null],
+    ['cat `rm a; echo b.ts`', null],
+    ['X=$(rm a) bash -lc "cat src/b.ts"', null],
+    ["bash -lc 'cat \"$(rm a)\" src/b.ts'", null],
+    ['cat src/b.ts <(rm a)', null],
+    ["grep '$(x)' src/a.ts", { reads: [], searched: ['$(x)'], listed: [] }],
   ] as const)('reads a command as a look: %s', (command, looked) => {
     expect(lookedAt({ verb: 'bash', subject: command, command })).toEqual(looked);
   });
