@@ -17,7 +17,7 @@ import { vouchingFor } from './checks.js';
 import { pinnedNote } from '../workers/check-files.js';
 import { goalDisposition, takeNoted } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
-import { remotesOf } from './checkout-now.js';
+import { remotesOf } from '../workers/repo-origin.js';
 import { createRaces, raceOf } from './race.js';
 import type { Profile } from './modes.js';
 import { findingsOf } from './findings.js';

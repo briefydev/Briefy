@@ -111,6 +111,32 @@ describe('each board row offers what a developer does with it next', () => {
     }
   });
 
+  it.each([
+    [false, []], [true, ['open a pull request']], [undefined, ['open a pull request']],
+  ] as const)('draws a pull request on finished work only where one can go: origin %s', (origin, offered) => {
+    for (const cols of [160, 120]) {
+      const { s, painter } = pointerStand({ size: { cols, rows: 44 } });
+      try {
+        s.set({ tree: restoreTree([boardRow(0, 'done')]) });
+        const repo = s.state().attached.folder;
+        s.setExtra((x) => ({ ...x, repos: [{ repo, name: 'here', attached: true, tasks: 1, counts: {}, branch: 'main', parent: '', git: 'repo', ...(origin === undefined ? {} : { origin }) }] }));
+        s.patch({ selected: null, boardAt: '1', diffPin: 'on', cockpit: focusPane(selectBoardTab(s.state().ui.cockpit, 'board'), BOARD_PANE) });
+        painter.paintNow();
+        s.patch(litMenu(s) ?? {});
+        painter.paintNow();
+        const drawn = painter.frame().join('\n');
+        expect(['merge it', 'open a pull request', 'open in editor', 'remove from the crew'].filter((label) => drawn.includes(label))).toEqual(['merge it', ...offered, 'open in editor', 'remove from the crew']);
+        // The items after the one left out still act as themselves.
+        const menu = s.state().ui.rowMenu;
+        if (menu === null) throw new Error('no menu is open');
+        const at = rowMenuLabels(menu, { room: false }).indexOf('open in editor');
+        expect(rowMenuAct(menu, at, FROM)).toEqual({ kind: 'editor', taskId: '1' });
+      } finally {
+        painter.stop();
+      }
+    }
+  });
+
   it('walks grouped actions in drawing order, skipping captions and gaps without changing their identities', () => {
     let menu: RowMenuAt = { ...on('merge'), x: 0, y: 0, at: 0 };
     const press = (key: Partial<typeof NO_KEYS>) => routeKey(keyContext({ key: { ...NO_KEYS, ...key }, ui: { ...keyContext().ui, rowMenu: menu } }));
