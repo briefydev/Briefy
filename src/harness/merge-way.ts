@@ -35,9 +35,8 @@ export type Gits = { readonly repo: Git; readonly checkout: Git };
 const SUBJECT_COLS = 60;
 const SENTENCE_END = /(?<=[.!?])\s/;
 
-/** **A task's merge onto its goal's branch is titled apart from the commit it brings** (goal g306, 2026-12-04: `git log`
- *  read each part twice, its own commit and the `--no-ff` merge of it under the very same subject). The merge says it is
- *  one, in git's own word; the task's commit keeps its subject. */
+/** **A task's merge onto its goal's branch is titled apart from the commit it brings**: `git log` lists both, and under
+ *  one subject the part reads twice. The merge says it is one, in git's own word. */
 const MERGING = 'Merge: ';
 
 /** A landing's commit message — a `/merge`'s and a task's landing on its goal alike. **The subject says what changed, in
