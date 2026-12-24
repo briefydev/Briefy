@@ -17,6 +17,9 @@ import { onHost } from './jail-fixture.js';
 import { DOORS, listenDoor, listenLocal } from './env.js';
 import { listenChannel } from '../browser/channel.js';
 import * as browserGoals from '../browser/goals.js';
+import type { GoalDeps } from '../browser/goals.js';
+import type { Flow, FlowKey } from '../drive/flows.js';
+import { ownWork } from '../memory/work-origin.js';
 import * as deviceGoals from '../device/goals.js';
 import type { Profile } from '../core/profile.js';
 import { driveGoal, type DriveDeps } from '../drive/drive.js';
@@ -40,7 +43,7 @@ const installedBrowser = { shotsFor: () => '', installed: () => Promise.resolve(
 
 const ALLOWS = { onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve('') };
 /** The daemon's own browsers over a fresh harness. */
-const hosted = (h: ReturnType<typeof bootHarness>, own: readonly string[] = [], dial: { readonly at: Profile; readonly here: boolean } = { at: 'auto-edits', here: false }): ReturnType<typeof browsersOn> => browsersOn({ ...h, ownContext: (id) => own.includes(id), dialledHere: () => dial.here }, () => dial.at);
+const hosted = (h: ReturnType<typeof bootHarness>, own: readonly string[] = [], dial: { readonly at: Profile; readonly here: boolean } = { at: 'auto-edits', here: false }): ReturnType<typeof browsersOn> => browsersOn({ ...h, ownContext: (id) => own.includes(id), traced: (id) => own.includes(id), dialledHere: () => dial.here }, () => dial.at);
 
 it('tells a browser goal of the user’s own work only what they or the repo’s files say of the site, and any other every row', () => {
   const h = bootHarness('/r'), origin = 'https://app.example.com', told: (readonly string[])[] = [];
@@ -51,6 +54,43 @@ it('tells a browser goal of the user’s own work only what they or the repo’s
   const browsers = hosted(h, ['own']);
   for (const id of ['own', 'other']) browsers.accessFor(() => id, ALLOWS).goals();
   expect(told.map((lines) => [...lines].sort())).toEqual([['app.example.com: the user’s'], ['app.example.com: ANOTHER’S', 'app.example.com: the user’s']]);
+});
+
+/** The flows a goal of each task runs on, by the daemon's own browsers. */
+const flowsOn = (h: ReturnType<typeof bootHarness>, browsers: ReturnType<typeof browsersOn>): ((id: string) => GoalDeps['flows']) => {
+  const seeds: Pick<GoalDeps, 'flows'>[] = [];
+  const pages = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => (seeds.push(seed), browserGoals.goalsOn({ ...seed, link: () => null })));
+  onTestFinished(() => { pages.mockRestore(); h.store.close(); });
+  return (id) => {
+    h.store.ensureTask(id, 'Inspect app.example.com', 'browse');
+    browsers.accessFor(() => id, ALLOWS).goals();
+    return seeds.at(-1)?.flows ?? expect.unreachable('no goals were made');
+  };
+};
+const FLOW: Flow = { start: '', steps: [], prints: [], requests: [] };
+const flowKey = (goal: string): FlowKey => ({ hands: 'browser', origin: 'https://app.example.com', goal });
+
+it('keeps no flow as the user’s own where another sender’s input is arriving or the row cannot be read', () => {
+  const h = bootHarness('/r'), facts = { ranAsPerson: true, mayOpen: true };
+  const rows = { own: { origin: { kind: 'typed', ref: 't1', facts } }, arriving: { origin: { kind: 'typed', ref: 't1', facts: { ...facts, coming: true } } }, unread: null } as const;
+  const { traced, ownContext } = ownWork({ row: (id) => new Map<string, (typeof rows)[keyof typeof rows]>(Object.entries(rows)).get(id), tasks: () => [], keep: () => true, coming: () => true, refused: () => undefined, say: () => undefined });
+  const ids = Object.keys(rows), flowsOf = flowsOn(h, browsersOn({ ...h, traced, ownContext, dialledHere: () => false }, () => 'auto-edits'));
+  // What each is told is still limited to the user's own.
+  expect(ids.map(ownContext)).toEqual([true, true, true]);
+  for (const id of ids) flowsOf(id).put(flowKey(id), FLOW);
+  expect(ids.map((id) => [flowsOf('own'), flowsOf('unlisted')].map((flows) => flows.get(flowKey(id)) !== null))).toEqual([[true, true], [false, true], [false, true]]);
+});
+
+it('runs a page or phone goal of the user’s own work on the flows of such work alone, and keeps its flow as one while the work is still theirs', () => {
+  const h = bootHarness('/r'), own = ['mine', 'later'], flowsOf = flowsOn(h, hosted(h, own));
+  const [mine, later, other] = [flowsOf('mine'), flowsOf('later'), flowsOf('other')];
+  const seen = (goal: string): readonly boolean[] => [mine, other].map((flows) => flows.get(flowKey(goal)) !== null);
+  other.put(flowKey('add milk'), FLOW);
+  mine.put(flowKey('add eggs'), FLOW);
+  // Another sender speaks to the task while its goal runs.
+  own.pop();
+  later.put(flowKey('add tea'), FLOW);
+  expect(['add milk', 'add eggs', 'add tea'].map(seen)).toEqual([[false, true], [true, true], [false, true]]);
 });
 
 /** A page that never changes, for a goal that only asks. */

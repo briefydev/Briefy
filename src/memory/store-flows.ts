@@ -35,16 +35,18 @@ export type FlowRow = {
   readonly ended: string;
   /** Whether the goal's plan declared that reaching it pays; null for a row kept before that was recorded. */
   readonly pays: boolean | null;
+  /** Work of the user's own alone ran it (`store-repo.ts keptHere`): not so of a row from before this was recorded. */
+  readonly own: boolean;
 };
 
 /** What a caller keeps: everything the row records but what the store stamps. */
-export type FlowInput = Pick<FlowRow, 'hands' | 'origin' | 'goalKey' | 'goal' | 'start' | 'steps' | 'fingerprint' | 'requests'> & { readonly ended?: string; readonly pays?: boolean };
+export type FlowInput = Pick<FlowRow, 'hands' | 'origin' | 'goalKey' | 'goal' | 'start' | 'steps' | 'fingerprint' | 'requests'> & { readonly ended?: string; readonly pays?: boolean; readonly own?: boolean };
 
 export type FlowStore = {
   /** The flow for a goal on a site: the one row not superseded, or null. */
   readonly flowOf: (hands: string, origin: string, goalKey: string) => Result<FlowRow | null, Error>;
   /** A flow that ran to done, kept: the row before it for the same goal is superseded by this one and hands
-   *  its module over; the new row counts the run that made it. */
+   *  its module over, never whose it was; the new row counts the run that made it. */
   readonly keepFlow: (flow: FlowInput, at: number) => Result<number, Error>;
   /** One more run to done. */
   readonly flowRan: (id: number, at: number) => Result<void, Error>;
@@ -78,6 +80,9 @@ export const FLOWS_V72: readonly string[] = ["UPDATE flows SET pays = NULL WHERE
 /** v73: the same for a phone's flows, from before a phone goal could take one. */
 export const FLOWS_V73: readonly string[] = ["UPDATE flows SET pays = NULL WHERE hands = 'device'"];
 
+/** Whose work ran the flow, with no default: a row from before is nobody's own. */
+export const FLOWS_OWN: readonly string[] = ['ALTER TABLE flows ADD COLUMN own INTEGER'];
+
 /** A goal's key: its words, one case, one space between them, no punctuation at the end — "Add milk." and
  *  "add  milk" are one goal. The words themselves stay: what a site module's goal is called. The end's run is
  *  matched from its first mark only: tried from each, a goal of 20k stops cost the square of it (row 41). */
@@ -106,13 +111,14 @@ const flowRow = (row: Record<string, unknown>): FlowRow => ({
   module: typeof row['module'] === 'string' ? row['module'] : null,
   ended: typeof row['ended'] === 'string' ? row['ended'] : '',
   pays: typeof row['pays'] === 'number' ? row['pays'] === 1 : null,
+  own: row['own'] === 1,
 });
 
 export const flowStore = (db: Db): FlowStore => {
   const live = db.prepare('SELECT * FROM flows WHERE hands = ? AND origin = ? AND goal_key = ? AND superseded_by IS NULL ORDER BY id DESC LIMIT 1');
   const liveAll = db.prepare('SELECT * FROM flows WHERE hands = ? AND origin = ? AND superseded_by IS NULL ORDER BY id ASC');
   const liveGoal = db.prepare('SELECT * FROM flows WHERE hands = ? AND goal_key = ? AND superseded_by IS NULL ORDER BY id ASC');
-  const insert = db.prepare('INSERT INTO flows (at, hands, origin, goal_key, goal, start, steps, fingerprint, requests, ok_runs, last_ok, module, ended, pays) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO flows (at, hands, origin, goal_key, goal, start, steps, fingerprint, requests, ok_runs, last_ok, module, ended, pays, own) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)');
   const supersede = db.prepare('UPDATE flows SET superseded_by = ? WHERE hands = ? AND origin = ? AND goal_key = ? AND superseded_by IS NULL AND id <> ?');
   const ran = db.prepare('UPDATE flows SET ok_runs = ok_runs + 1, last_ok = ? WHERE id = ?');
   const retire = db.prepare('UPDATE flows SET superseded_by = ? WHERE id = ?');
@@ -132,7 +138,7 @@ export const flowStore = (db: Db): FlowStore => {
         transact(db, () => {
           const before = live.get(f.hands, f.origin, f.goalKey);
           const module = before === undefined ? null : flowRow(before).module;
-          const id = Number(insert.run(at, f.hands, f.origin, f.goalKey, f.goal, f.start, f.steps, f.fingerprint, f.requests, at, module, f.ended ?? '', f.pays === undefined ? null : Number(f.pays)).lastInsertRowid);
+          const id = Number(insert.run(at, f.hands, f.origin, f.goalKey, f.goal, f.start, f.steps, f.fingerprint, f.requests, at, module, f.ended ?? '', f.pays === undefined ? null : Number(f.pays), f.own === true ? 1 : null).lastInsertRowid);
           supersede.run(id, f.hands, f.origin, f.goalKey, id);
           trim.run(f.hands, f.origin, FLOWS_PER_SITE);
           return id;

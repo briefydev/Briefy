@@ -6,6 +6,7 @@
 import { mapOk, ok, type Result } from '../core/result.js';
 import type { Stamped } from '../core/events.js';
 import type { Memory, Store } from './store.js';
+import type { FlowRow } from './store-flows.js';
 import { saidHere } from './store-memories.js';
 import { filedWhere } from './work-origin.js';
 import type { GoalRow } from './store-goals.js';
@@ -108,7 +109,9 @@ const views = new WeakMap<Store, Map<string | undefined, Store>>();
  *
  *  `openIn`: only what open work in that repo is told instead, which is what they kept since that was asked, and what the
  *  repo's own files say. The reason, source and tags on a row the files alone say may be another sender's, so they are left out,
- *  all but the goal it is for: that tag only narrows who is told the row. */
+ *  all but the goal it is for: that tag only narrows who is told the row. A browser or phone goal there runs the flows such work
+ *  left, by their own steps: a site's module is one file for everybody's. An element's kept name may be another sender's words,
+ *  so such a goal looks at the element again. */
 export const keptHere = (store: Store, openIn?: string): Store => {
   const made = views.get(store) ?? new Map<string | undefined, Store>(), kept = made.get(openIn);
   if (kept !== undefined) return kept;
@@ -116,8 +119,16 @@ export const keptHere = (store: Store, openIn?: string): Store => {
     if (openIn === undefined || saidHere(m)) return m.owner === true ? [m] : [];
     return m.declaredIn?.includes(openIn) === true ? [{ ...m, why: '', source: '', tags: m.tags.filter((tag) => tag.startsWith('goal:')) }] : [];
   };
+  const ownFlow = (f: FlowRow): readonly FlowRow[] => (f.own ? [{ ...f, module: null }] : []);
+  const flows: Partial<Store> = openIn === undefined ? {} : {
+    keepFlow: (f, at) => store.keepFlow({ ...f, own: true }, at),
+    flowOf: (...asked) => mapOk(store.flowOf(...asked), (f) => (f === null ? null : ownFlow(f)[0] ?? null)),
+    flowsOf: (...asked) => mapOk(store.flowsOf(...asked), (rows) => rows.flatMap(ownFlow)),
+    flowsOfGoal: (...asked) => mapOk(store.flowsOfGoal(...asked), (rows) => rows.flatMap(ownFlow)),
+    looksOf: () => ok([]),
+  };
   const view: Store = {
-    ...store,
+    ...store, ...flows,
     byKind: (...asked) => mapOk(store.byKind(...asked), (rows) => rows.flatMap(read)),
     memoryById: (id) => mapOk(store.memoryById(id), (m) => (m === null ? null : read(m)[0] ?? null)),
     recall: (query, limit, repo, scope) => mapOk(store.recall(query, limit, repo, { ...scope, ...(openIn === undefined ? { owner: true } : { openIn }) }), (rows) => rows.flatMap(read)),

@@ -6,7 +6,7 @@ import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
 import { dialOf, type Profile } from '../core/profile.js';
-import { toldFor } from '../memory/store-repo.js';
+import { keptHere, toldFor } from '../memory/store-repo.js';
 import type { SpawnOptions, WorkerRef } from '../workers/adapter.js';
 import { taskShots } from '../workers/scratch.js';
 import { createBrowsers, type Browsers, type BrowsersOptions } from '../workers/browsers.js';
@@ -67,12 +67,12 @@ export const browseChecksOn = (browsers: Browsers, channelsFor: (ref: WorkerRef)
   };
 
 /** The daemon's dial, memories, site modules, workflows and ledger: the model doors are each task's worker's. */
-const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator' | 'ownContext' | 'dialledHere'>, profile: () => Profile): NonNullable<BrowsersOptions['seed']> => {
+const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator' | 'ownContext' | 'traced' | 'dialledHere'>, profile: () => Profile): NonNullable<BrowsersOptions['seed']> => {
   const since = Date.now(), sites = sitesFor({ curator: d.curator });
-  return (taskId, { open }) => { const store = toldFor(d, taskId); return { ...storeSeed(store, d.repo, since), ...learnSeed(d.curator), sites, workflows: workflowsOn({ store, curator: d.curator }), profile: () => dialOf(profile(), { open, here: d.dialledHere() }), log }; };
+  return (taskId, { open }) => { const store = toldFor(d, taskId, open === true ? { open } : {}); return { ...storeSeed({ ...store, keepFlow: (f, at) => (d.traced(taskId) ? keptHere(d.store, d.repo) : d.store).keepFlow(f, at) }, d.repo, since), ...learnSeed(d.curator), sites, workflows: workflowsOn({ store, curator: d.curator }), profile: () => dialOf(profile(), { open, here: d.dialledHere() }), log }; };
 };
 
-export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'ownContext' | 'dialledHere'>, profile: () => Profile): Browsers =>
+export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'ownContext' | 'traced' | 'dialledHere'>, profile: () => Profile): Browsers =>
   createBrowsers({
     bus: d.bus,
     taskOf: (taskId) => {
