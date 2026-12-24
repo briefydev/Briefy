@@ -357,6 +357,10 @@ describe('whether a git runs the push signal', () => {
     const git = join(await tempDir(), 'git');
     writeFileSync(git, '#!/bin/sh\nsleep 3\nsh -c "$GIT_CONFIG_VALUE_1"\n', { mode: 0o755 });
     expect(await whyNone(pushWay(git))).toContain('it did not answer in time');
+    // For a worker that is no answer, which is asked for again; a git that ran and refused has given one.
+    await expect(workersUnasked(git, { env: workerEnv(), each: [] }, 300)).rejects.toThrow('it did not answer in time');
+    writeFileSync(git, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    expect(await workersUnasked(git, { env: workerEnv(), each: [] })).toContain('did not run a hook set in config');
   }, 20_000);
 
   describe('for a worker, in the shell its commands run in', () => {

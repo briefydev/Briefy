@@ -5,7 +5,7 @@ import { tryCatch } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
 import type { CommandShell, SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { Egress } from './egress.js';
-import { terminalUnasked, type WorkerGitResult, type WorkerShells } from './worker-git.js';
+import { answered, terminalUnasked, type WorkerGitResult, type WorkerShells } from './worker-git.js';
 import type { detectJailBackend, JailBackend } from './jail.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 import { secretsHidden } from '../providers/keys.js';
@@ -36,9 +36,10 @@ type Start = Asked & { /** Undefined for a name no adapter has. */ readonly adap
 /** A pool's starts. `jail`: what this machine confines a worker with. One that confines nothing (`BRIEFY_JAIL=off`) opens
  *  no worker: it runs work from every sender alike. `traced`: whether a task leads back to a line the user typed at this
  *  machine, and was able to open as it was filed (`memory/work-origin.ts`). `terminalOf`: the environment of the terminal it was typed in, while that is held.
- *  `started`: hears how each worker that may change a task's work is started. `sharedRun`: what the checks of whole pieces of work
+ *  `started`: hears how each worker that may change a task's work is started, a session's CLI too. `ranSandboxed`: whether one
+ *  of them was sandboxed. `sharedRun`: what the checks of whole pieces of work
  *  run with. `onPermission`: the gate a push of theirs is put to. `open`: absent, no worker opens. */
-type Pool = Machine & { readonly bus: EventBus; readonly egress?: Egress; readonly traced?: (taskId: string) => boolean; readonly terminalOf?: (taskIds: readonly string[]) => TerminalEnvironment | undefined; readonly started?: (taskId: string, as: RanAs) => void; readonly sharedRun?: (works: readonly string[]) => SharedRun; readonly onPermission?: (ref: WorkerRef, ...asked: Parameters<SpawnOptions['onPermission']>) => ReturnType<SpawnOptions['onPermission']>; readonly open?: OpenLaunch };
+type Pool = Machine & { readonly bus: EventBus; readonly egress?: Egress; readonly traced?: (taskId: string) => boolean; readonly terminalOf?: (taskIds: readonly string[]) => TerminalEnvironment | undefined; readonly started?: (taskId: string, as: RanAs) => void; readonly ranSandboxed?: (taskId: string) => boolean; readonly sharedRun?: (works: readonly string[]) => SharedRun; readonly onPermission?: (ref: WorkerRef, ...asked: Parameters<SpawnOptions['onPermission']>) => ReturnType<SpawnOptions['onPermission']>; readonly open?: OpenLaunch };
 
 /** What one launch of a worker is started with; empty for one in the sandbox. */
 export type Launched = Partial<ReturnType<OpenLaunch['launch']>> & Pick<SpawnOptions, 'terminal'>;
@@ -56,13 +57,21 @@ const kindOpens = (s: Start): boolean => s.room === undefined && !readsOnly(s);
 /** Said where a start meets no reading: the user opened their work, or the task became known as theirs, after it began. */
 const UNREAD = 'whether git asks at a push is read as a task starts, and this one had started';
 
+/** Said where nothing else keeps a start in the sandbox: what an earlier one left in the checkout is read as configuration. */
+const STAYS = 'work on this task, or work it builds on, ran in the sandbox, so it stays there; a new task starts with no sandbox';
+
 /** Said where the shells there are do not hold the one a worker's commands run in. */
 const NO_SHELL = 'there is no bash or zsh to read git in, and its commands run in one';
 
 /** Whether git asks, read in the one shell that commands run in. */
 const askedIn = (open: OpenLaunch, shell: CommandShell): OpenLaunch['unasked'] => (file, { env, each }) => {
   const own = each.filter((one) => one.shell === shell);
-  return own.length === 0 && each.length > 0 ? Promise.resolve(NO_SHELL) : open.unasked(file, { env, each: own });
+  return own.length === 0 && each.length > 0 ? Promise.resolve(NO_SHELL) : answered(() => open.unasked(file, { env, each: own }));
+};
+/** The workers' git as `read` has it, once more where that failed: a git that is not there has been read. */
+const readAgain = async (read: () => Promise<WorkerGitResult>): Promise<WorkerGitResult> => {
+  const git = await read();
+  return git.ok || git.missing === 'git' ? git : read();
 };
 /** The shell a repository's checks run in. */
 const CHECK_SHELL: CommandShell = '/bin/sh';
@@ -82,7 +91,7 @@ export const opensOn = (pool: Pool): {
   readonly opens: (s: Start) => boolean;
   readonly runsOf: (s: Start) => Runs;
   /** The workers' git as `read` has it, asked, before a claim that nothing else keeps in the sandbox, whether it asks at a
-   *  push. A rotation and a reopening go by the last reading. */
+   *  push. A rotation onto another CLI asks for its own; any other, and a reopening, go by the last reading. */
   readonly readGit: (s: Start, read: (asks?: OpenLaunch['unasked']) => Promise<WorkerGitResult>) => Promise<WorkerGitResult>;
   /** What the checks of all these pieces of work run with, asked before each checkout of theirs is cut. */
   readonly shared: (works: readonly string[]) => Promise<SharedWith>;
@@ -129,7 +138,8 @@ export const opensOn = (pool: Pool): {
   const whyNot = (s: Start, { id, mayOpen }: WorkerAdapter['capability']): string | null => {
     if (mayOpen === undefined) return `Briefy cannot run ${id} outside it yet`;
     const read = readings.get(terminalOf(s) ?? pool)?.get(mayOpen);
-    return read === undefined ? UNREAD : read;
+    if (read !== null) return read ?? UNREAD;
+    return s.taskId !== null && pool.ranSandboxed?.(s.taskId) === true ? STAYS : null;
   };
   const launchFor = (s: Start): OpenLaunch | undefined => {
     if (pool.open === undefined || s.adapter === undefined || s.taskId === null || !kindOpens(s) || !theirs(s)) return undefined;
@@ -139,7 +149,7 @@ export const opensOn = (pool: Pool): {
     return pool.open;
   };
   /** Kept with the task before the start: a start that then fails counts all the same. */
-  const starting = (s: Start, as: RanAs): void => { if (s.taskId !== null && s.room === undefined && !readsOnly(s)) pool.started?.(s.taskId, as); };
+  const starting = (s: Start, as: RanAs): void => { if (s.taskId !== null && !readsOnly(s)) pool.started?.(s.taskId, as); };
   const sharedNow = (works: readonly string[]): SharedRun => (set() ? pool.sharedRun?.(works) ?? null : null);
   return {
     opens: (s) => {
@@ -162,7 +172,7 @@ export const opensOn = (pool: Pool): {
       // Its checks run in `CHECK_SHELL`, whichever shell its commands run in: git must ask in both.
       const asks: OpenLaunch['unasked'] = async (file, shells) =>
         (await Promise.all([...new Set([shell, CHECK_SHELL])].map((each) => askedIn(open, each)(file, shells)))).find((why) => why !== null) ?? null;
-      const [git, why] = await (terminal === undefined ? read(asks).then((own) => [own, unaskedOf(own)] as const) : Promise.all([read(), terminalUnasked(pool.repo, terminal, asks)]));
+      const [git, why] = await (terminal === undefined ? readAgain(() => read(asks)).then((own) => [own, unaskedOf(own)] as const) : Promise.all([read(), terminalUnasked(pool.repo, terminal, asks)]));
       if (keep(under, shell, why) === null && s.taskId !== null) void tellOthers(s.taskId, () => open.others(pool.repo, terminal));
       return git;
     },

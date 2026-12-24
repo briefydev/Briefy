@@ -8,6 +8,7 @@ import { ownWorkIn } from '../memory/store-goals.js';
 import { holdSettings, settingPatchSchema } from '../core/setting.js';
 import { createBus } from '../core/events.js';
 import { forRepo } from '../memory/store-repo.js';
+import { filedWhere } from '../memory/work-origin.js';
 import { err, ok, tryCatch } from '../core/result.js';
 import type { WorkerAdapter } from './adapter.js';
 import type { WorkerGitResult } from './worker-git.js';
@@ -183,9 +184,11 @@ describe('whether a worker starts open', () => {
     starts.runsOf(START);
     await starts.readGit(START, reads());
     starts.runsOf(START);
-    for (const only of [{ mode: 'review' }, { answer: true }, { room: {} }, { taskId: null }] as const) starts.runsOf({ ...START, ...only });
+    for (const only of [{ mode: 'review' }, { answer: true }, { taskId: null }] as const) starts.runsOf({ ...START, ...only });
     starts.opens({ ...START, taskId: '2' });
-    expect(told).toEqual([['1', 'sandboxed'], ['1', 'open'], ['2', 'sandboxed']]);
+    // The CLI of a session, sandboxed whoever it is for.
+    starts.runsOf({ ...START, taskId: '1', room: {} });
+    expect(told).toEqual([['1', 'sandboxed'], ['1', 'open'], ['2', 'sandboxed'], ['1', 'sandboxed']]);
   });
 
   it('reads the git on the PATH of the terminal a task was typed in, and goes by that reading for that terminal alone', async () => {
@@ -242,6 +245,57 @@ describe('whether a worker starts open', () => {
     // Set back, nothing opens, and what the work's workers are told stays as it was settled.
     holdSettings({ [REPO]: { ownWork: 'sandbox' } });
     expect([await seen(before), await seen(since)]).toEqual([[false, false], [true, false]]);
+    store.close();
+  });
+
+  /** A task of the user's on a store, and the starts of a daemon over it; `again` is one more daemon's. */
+  const kept = () => {
+    const store = seedStore([]), filed = store.addTaskFrom(filedWhere(ownWorkIn(() => store, () => undefined).asPerson({ kind: 'typed', ref: 't1' }), () => true), 'tidy the parser', 'implement');
+    if (!filed.ok) throw filed.error;
+    const taskId = filed.value, start: Start = { ...START, taskId };
+    const again = (open: Partial<typeof LAUNCH> = {}): ReturnType<typeof noted> => { const own = ownWorkIn(() => store, () => undefined); return noted(open, { traced: own.traced, started: own.started, ranSandboxed: own.ranSandboxed }); };
+    const next = async ({ starts }: Pick<ReturnType<typeof noted>, 'starts'>, more: Partial<Start> = {}): Promise<boolean> => { await starts.readGit({ ...start, ...more }, reads()); return starts.runsOf({ ...start, ...more }).run.open === true; };
+    return { store, taskId, again, next };
+  };
+  const STAYS = `${SANDBOXED}work on this task, or work it builds on, ran in the sandbox, so it stays there; a new task starts with no sandbox`;
+
+  it.each<{ readonly first: string; readonly more?: Partial<Start>; readonly open?: Partial<typeof LAUNCH> }>([
+    { first: 'its adapter does not say it may', more: { adapter: { capability: CLI } } },
+    { first: 'git could not ask', open: { unasked: vi.fn<typeof LAUNCH.unasked>(() => Promise.resolve(null)).mockResolvedValueOnce(NO) } },
+    { first: 'it was a session', more: { room: {} } },
+  ])('stays the sandbox after a sandboxed start that could change the work, and says so once: $first', async ({ more, open }) => {
+    const { store, taskId, again, next } = kept(), daemon = again(open);
+    expect([await next(daemon, more), await next(daemon), await next(daemon)]).toEqual([false, false, false]);
+    expect(daemon.notes.filter(([, said]) => said === STAYS)).toEqual([[taskId, STAYS]]);
+    // The row says it to a daemon that started since.
+    const later = again();
+    expect([await next(later), later.notes]).toEqual([false, [[taskId, STAYS]]]);
+    store.close();
+  });
+
+  it('stays the sandbox for a fix of work a sandboxed start could change, and for work that takes such a fix', async () => {
+    const { store, taskId, again, next } = kept(), daemon = again();
+    const fixOf = (ref: string): string => { const id = store.addTaskFrom({ kind: 'review', ref }, 'fix the parser', 'implement'); if (!id.ok) throw id.error; return id.value; };
+    const fix = fixOf(taskId);
+    expect([await next(daemon), await next(daemon, { taskId: fix }), await next(daemon)]).toEqual([true, true, true]);
+    await next(daemon, { taskId: fix, adapter: { capability: CLI } });
+    expect([await next(daemon), await next(daemon, { taskId: fixOf(taskId) })]).toEqual([false, false]);
+    expect(daemon.notes.filter(([, said]) => said === STAYS).map(([id]) => id)).toContain(taskId);
+    store.close();
+  });
+
+  it('asks once more where a git or a shell gave no answer, and says why it stays the sandbox where neither time gave one', async () => {
+    const lost = (times: number): Partial<typeof LAUNCH> => { let left = times; return { unasked: () => ((left -= 1) >= 0 ? Promise.reject(new Error('it did not answer in time')) : Promise.resolve(null)) }; };
+    const [once, twice] = [noted(lost(1)), noted(lost(2))];
+    for (const { starts } of [once, twice]) await starts.readGit(START, reads());
+    expect([once, twice].map(({ starts }) => starts.opens(START))).toEqual([true, false]);
+    expect([once.notes.filter(([, said]) => said.startsWith(SANDBOXED)), twice.notes]).toEqual([[], [['1', `${SANDBOXED}it did not answer in time`]]]);
+  });
+
+  it('is not kept from opening by a start that only reads', async () => {
+    const { store, again, next } = kept(), daemon = again();
+    expect([await next(daemon), await next(daemon, { mode: 'review' }), await next(daemon, { answer: true }), await next(daemon)]).toEqual([true, false, false, true]);
+    expect([await next(again()), daemon.notes.filter(([, said]) => said.startsWith(SANDBOXED))]).toEqual([true, []]);
     store.close();
   });
 

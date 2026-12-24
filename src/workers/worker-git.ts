@@ -52,6 +52,12 @@ const versionIn = async (file: string, o: InShell, dir?: string): Promise<string
   return version;
 };
 
+/** What `ask` answers. Where it throws, its git or its shell gave no answer: it is asked once more, and then why is the answer. */
+export const answered = async (ask: () => Promise<string | null>): Promise<string | null> => {
+  const first = await tryCatch(ask), last = first.ok ? first : await tryCatch(ask);
+  return last.ok ? last.value : last.error.message;
+};
+
 /** The same prepared environment as a worker, including login startup, without a model or an account.
  *  Doctor reports every failure; an absent Git alone does not veto a worker lease. `asks` is asked about that git in the shells a worker's commands run in. */
 export const workerGit = async (cwd: string, asks?: (git: string, shells: WorkerShells) => Promise<string | null>): Promise<WorkerGitResult> => {
@@ -63,8 +69,7 @@ export const workerGit = async (cwd: string, asks?: (git: string, shells: Worker
       if (file === null) return null;
       const o = { cwd, env, prepared: dir !== undefined }, version = await versionIn(file, o, dir);
       if (asks === undefined) return { file, version };
-      const unasked = await tryCatch(async () => asks(file, { env, each: await shellsFor(o) }));
-      return { file, version, unasked: unasked.ok ? unasked.value : unasked.error.message };
+      return { file, version, unasked: await answered(async () => asks(file, { env, each: await shellsFor(o) })) };
     } finally {
       await rm(scratch, { recursive: true, force: true });
     }
@@ -76,10 +81,8 @@ export const workerGit = async (cwd: string, asks?: (git: string, shells: Worker
 /** What `asks` answers of the git an open worker's commands find: on the PATH, with the variables of the terminal its task
  *  was typed in, and in each shell they may run in, where Briefy prepares none. Its folder is not made yet: it is a
  *  checkout of `cwd`. */
-export const terminalUnasked = async (cwd: string, terminal: TerminalEnvironment, asks: (git: string, shells: WorkerShells) => Promise<string | null>): Promise<string | null> => {
-  const asked = await tryCatch(async () => {
+export const terminalUnasked = async (cwd: string, terminal: TerminalEnvironment, asks: (git: string, shells: WorkerShells) => Promise<string | null>): Promise<string | null> =>
+  answered(async () => {
     const env = spawnEnv({ port: 0, terminal }), file = await commandIn(cwd, 'git', env);
     return file === null ? 'there is no git on the PATH of the terminal it was typed in' : asks(file, { env, each: await shellsFor({ cwd, env, prepared: false }) });
   });
-  return asked.ok ? asked.value : asked.error.message;
-};

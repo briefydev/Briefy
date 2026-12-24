@@ -73,7 +73,7 @@ const flowKey = (goal: string): FlowKey => ({ hands: 'browser', origin: 'https:/
 it('keeps no flow as the user’s own where another sender’s input is arriving or the row cannot be read', () => {
   const h = bootHarness('/r'), facts = { ranAsPerson: true, mayOpen: true };
   const rows = { own: { origin: { kind: 'typed', ref: 't1', facts } }, arriving: { origin: { kind: 'typed', ref: 't1', facts: { ...facts, coming: true } } }, unread: null } as const;
-  const { traced, ownContext } = ownWork({ row: (id) => new Map<string, (typeof rows)[keyof typeof rows]>(Object.entries(rows)).get(id), tasks: () => [], keep: () => true, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined, filedFor: () => [], ran: () => undefined });
+  const { traced, ownContext } = ownWork({ row: (id) => new Map<string, (typeof rows)[keyof typeof rows]>(Object.entries(rows)).get(id), tasks: () => [], keep: () => true, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined, filedFor: () => [], ran: () => true });
   const ids = Object.keys(rows), flowsOf = flowsOn(h, browsersOn({ ...h, traced, ownContext, dialledHere: () => false }, () => 'auto-edits'));
   // What each is told is still limited to the user's own.
   expect(ids.map(ownContext)).toEqual([true, true, true]);

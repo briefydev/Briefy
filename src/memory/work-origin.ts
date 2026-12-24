@@ -147,6 +147,9 @@ export type OwnWork = {
   readonly terminalOf: (ids: readonly string[]) => TerminalEnvironment | undefined;
   /** A worker that may change this task's work was started, with no sandbox or in it. */
   readonly started: (id: string, as: RanAs) => void;
+  /** Whether a sandboxed one was, for this work or any that bears on it (`shared`), which holds for good: its checkout can
+   *  hold what that one wrote. So too where a worker was started and the row does not say how, or a row cannot be read. */
+  readonly ranSandboxed: (id: string) => boolean;
   /** What the checks of all of this work run with, asked at each run: open only where every task in it, beside it, or filed
    *  for it is the person's own and was worked on by no sandboxed worker. */
   readonly sharedRun: (ids: readonly string[]) => SharedRun;
@@ -165,7 +168,7 @@ const changing = (row: Kept | null | undefined): string => (row?.origin?.kind ==
  *  them, kept too, so a daemon that stops in between leaves it nobody's. `say`: hears it once, as the person reads it. `moves`:
  *  puts running work that is no longer theirs in the sandbox, answering what it moved of the work the words were for; each row is told by it (`workers/sandbox-move.ts`). Its `left` hears of such work once the words are
  *  recorded, to stop what an open session of it left running. */
-export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: { readonly input: (on: string, why: (taskId: string, how: 'on' | 'again') => string) => readonly string[]; readonly left: (on: string) => void } | undefined; /** What `OriginStore.terminalOf` holds for a row. */ readonly terminal: (id: string) => TerminalEnvironment | undefined; /** `OriginStore.filedFor`, null where it cannot be read. */ readonly filedFor: (id: string) => readonly string[] | null; /** Keeps with the row how a worker of it was started. */ readonly ran: (id: string, as: RanAs) => void }): OwnWork => {
+export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: { readonly input: (on: string, why: (taskId: string, how: 'on' | 'again') => string) => readonly string[]; readonly left: (on: string) => void } | undefined; /** What `OriginStore.terminalOf` holds for a row. */ readonly terminal: (id: string) => TerminalEnvironment | undefined; /** `OriginStore.filedFor`, null where it cannot be read. */ readonly filedFor: (id: string) => readonly string[] | null; /** Keeps with the row how a worker of it was started: whether that was kept. */ readonly ran: (id: string, as: RanAs) => boolean }): OwnWork => {
   const whys = new Map<string, string>();
   /** Work words are on their way to: nobody's until it is known. */
   const unsure: string[] = [];
@@ -223,6 +226,8 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
   };
   /** Tasks a sandboxed worker was started on here, whether or not their rows could say so. */
   const boxed = new Set<string>();
+  /** Those whose row could not say so yet, tried again at the next start of any: a restart forgets `boxed`. */
+  const unsaved = new Set<string>();
   /** This work and all that bears on it: each goal's tasks, what each was filed for, and what was filed for each. Null where
    *  any of that cannot be read. */
   const withAll = (ids: readonly string[]): readonly string[] | null => {
@@ -250,8 +255,9 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
   };
   const started: OwnWork['started'] = (id, as) => {
     if (as === 'sandboxed') boxed.add(id);
+    for (const each of unsaved) if (o.ran(each, 'sandboxed')) unsaved.delete(each);
     // An open start that is not kept leaves a row that says nothing, which counts as the sandbox.
-    o.ran(id, as);
+    if (!o.ran(id, as) && as === 'sandboxed') unsaved.add(id);
   };
   const taken = (from: Speaker, id: string, moved: readonly string[]): void => {
     const theirs = traced(id), goal = goalOf(id), why = `took words from ${sender(from)}`;
@@ -283,7 +289,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
     if (said instanceof Promise) void said.then(ended, () => { over('took'); }); else ended(said);
     return said;
   };
-  return { asPerson: ranAsPerson, asPersonIn, fromPhone, traced, shared: (id) => !alone(id), restsOn, ownContext, heard, terminalOf, started, sharedRun, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  return { asPerson: ranAsPerson, asPersonIn, fromPhone, traced, shared: (id) => !alone(id), restsOn, ownContext, heard, terminalOf, started, ranSandboxed: (id) => withAll([id])?.every(ranOpen) !== true, sharedRun, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 type Work = 'task' | 'goal';

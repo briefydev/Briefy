@@ -29,7 +29,7 @@ export type MoveOpen = { readonly open: CloseOpen; readonly input: CloseOpen; re
  *  and each row still to be told: what `own` says, where the setting moved it. A repository's chat has a part too, which ends its own session where the setting puts it in the sandbox, and tells no row. */
 export type Mover = LeftRunning & { readonly open: (input?: string) => readonly { readonly taskId: string; readonly how: Moves; readonly own?: string; readonly restsOn: (on: string) => boolean; readonly say: (detail: string, o?: Parameters<EventBus['emit']>[1]) => void }[] };
 const SET_OFF = 'your tasks now run in the sandbox (/settings own-work), so this goes on there';
-const UNCONFIRMED = 'this work could not be confirmed as yours, so it goes on in the sandbox until it can be';
+const UNCONFIRMED = 'this work could not be confirmed as yours, so it goes on in the sandbox';
 /** The move of every attached repository's pool: work of one can be spoken to, or joined, from another. Every worker is
  *  closed before a row is told: a row that cannot be saved is still shown, leaves none open, and stops nothing that asked for the move. */
 export const moveAll = (movers: ReadonlySet<Mover>): MoveOpen => ({ open: closeAll(movers), input: closeAll(movers, (mover, on) => mover.open(on)), left: leftBy(movers) });

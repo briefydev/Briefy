@@ -934,6 +934,13 @@ sandbox too:
   program such a check starts in a session of its own is not ended with the check: it keeps running with the terminal's
   variables, as it would after a command in your own terminal. The checkout made for the check is removed, and a push the
   program makes is refused.
+- **Work that ran in the sandbox stays there.** Once a worker or a CLI in a tab that could change a task's files was
+  started in the sandbox, every later worker of that task is too, and the task's row says so. So is every later worker of
+  work that shares its files: the other tasks of its goal, a fix of it, and the task a fix is for. A review or an answer
+  does not count. This holds where the reason has passed, such as git giving no answer twice in a row. A new task starts
+  with no sandbox. Work that landed on the repository's base branch is your repository from then on, whoever wrote it, so
+  a new task there starts with no sandbox and reads the project's settings as they landed. Where you leave landing to
+  Briefy, that includes sandboxed work nobody read.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.

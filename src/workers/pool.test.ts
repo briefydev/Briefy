@@ -23,7 +23,7 @@ import { createBrowsers } from './browsers.js';
 import { createPool, type Leased, type Pool, type PoolOptions } from './pool.js';
 import { createWarmth, type Warmth } from './warmth.js';
 import { adapterOf, capabilityNamed } from '../evals/kit.js';
-import type { AdapterId, Decision, SpawnOptions, WorkerEvent, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { AdapterId, CommandShell, Decision, SpawnOptions, WorkerEvent, WorkerAdapter, WorkerRef } from './adapter.js';
 import { holdSettings } from '../core/setting.js';
 import { moveAll, type Mover } from './sandbox-move.js';
 import { ownWorkIn } from '../memory/store-goals.js';
@@ -154,9 +154,11 @@ const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | '
 
 const repoForPool = async (repo: string | undefined): Promise<string> => repo ?? await tempRepo();
 
-const adaptersForPool = (adapter: WorkerAdapter, alsoNative: true | undefined): readonly WorkerAdapter[] => {
-  const capability = { ...adapter.capability, id: 'codex-native' as const };
-  return alsoNative === true ? [adapter, { ...adapter, capability, spawn: (o) => ({ ...adapter.spawn(o), capability }) }] : [adapter];
+/** Another CLI of the stand: the native one, or one that may open and runs its commands in this shell. */
+type Also = { readonly alsoNative?: true; readonly alsoOpens?: CommandShell };
+const adaptersForPool = (adapter: WorkerAdapter, { alsoNative, alsoOpens }: Also): readonly WorkerAdapter[] => {
+  const also = [...(alsoNative === true ? [{ ...adapter.capability, id: 'codex-native' as const }] : []), ...(alsoOpens === undefined ? [] : [{ ...adapter.capability, id: 'claude-code' as const, mayOpen: alsoOpens }])];
+  return [adapter, ...also.map((capability): WorkerAdapter => ({ ...adapter, capability, spawn: (o) => ({ ...adapter.spawn(o), capability }) }))];
 };
 
 /** What a stand's adapter says of itself: the scripted one's own, with what the test gives it. */
@@ -164,7 +166,7 @@ const capabilityFor = (o: Pick<WorkerAdapter['capability'], 'roomOnly' | 'mayOpe
   ...capabilityNamed(o.adapter ?? 'codex', 'plan', [MODEL, OTHER]), ...(o.roomOnly === undefined ? {} : { roomOnly: o.roomOnly }), ...(o.mayOpen === undefined ? {} : { mayOpen: o.mayOpen }), ...(o.bin === undefined ? {} : { bin: o.bin }),
 });
 
-const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly goalFiles?: PoolOptions['goalFiles']; readonly rules?: (taskId: string | null) => string; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
+const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly goalFiles?: PoolOptions['goalFiles']; readonly rules?: (taskId: string | null) => string; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Also & Daemonish): Promise<PoolStand> => {
   const spawned: Spawned[] = [];
   const askedBy: WorkerRef[] = [];
   const told: string[] = [];
@@ -202,7 +204,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
   };
   const pool = createPool({
     repo: await repoForPool(o.on),
-    adapters: adaptersForPool(adapter, o.alsoNative),
+    adapters: adaptersForPool(adapter, o),
     browsers: createBrowsers({ taskOf: () => null, shotsFor: () => '', installed: () => Promise.resolve(false) }),
     rules: (taskId) => ({ rules: o.rules?.(taskId) ?? '', card: '', feedback: '', profile: '', settings: '', dropped: {} }),
     profile: () => o.profile ?? 'auto-edits',
@@ -1094,6 +1096,16 @@ describe('whose work a worker runs', () => {
       expect(notesIn(events)).toEqual([[OWN, expect.stringContaining('is read as a task starts')]]);
       await pool.park(next.value);
       expect(kind(await start(pool, OWN))).toEqual(['off', true]);
+    } finally { await pool.close(); }
+  });
+
+  it('reads git in the shell of the CLI an open worker is switched to, before the next one starts', async () => {
+    const asked: string[] = [], open: typeof OPEN = { ...OPEN, unasked: (_git, { each }) => { asked.push(...each.map(({ shell }) => shell)); return Promise.resolve(null); } };
+    const { pool, events } = await ownOn({ alsoOpens: '$SHELL', open });
+    try {
+      const first = await start(pool, OWN), before = [...new Set(asked)], next = await pool.rotate(first, 'claude-code');
+      if (!next.ok) throw new Error(next.error);
+      expect([before, new Set(asked), kind(first), kind(next.value), notesIn(events)]).toEqual([['/bin/sh'], new Set(['/bin/sh', '$SHELL']), ['off', true], ['off', true], []]);
     } finally { await pool.close(); }
   });
 

@@ -2,7 +2,8 @@
 // through. Tasks point back with `goal_id`, so the board stays one table and the tree groups by it.
 import { transact, type Db } from './db.js';
 import { originIn, originWriter, ownWork, selectWithOrigin, type Origin, type OriginStore } from './work-origin.js';
-import { isGoalId } from '../core/goal.js';
+import { isGoalId, workLabel } from '../core/goal.js';
+import { log } from '../core/log.js';
 import { attempt, valuesOf, type Result } from '../core/result.js';
 import { taskIn, type TaskRow, type TaskStore } from './store-tasks.js';
 import type { RowHead, RowWork } from './rows.js';
@@ -60,7 +61,7 @@ export const rowsNamed = (store: Pick<TaskStore, 'task'> & Pick<GoalStore, 'goal
 
 /** `ownWork` on the store as it stands. */
 export const ownWorkIn = (store: () => Pick<TaskStore, 'task' | 'goalTasks'> & Pick<GoalStore, 'goal'> & Pick<OriginStore, 'heardOthers' | 'othersComing' | 'othersRefused' | 'terminalOf' | 'taskRan' | 'filedFor'>, say: (id: string, line: string) => void, moves?: Parameters<typeof ownWork>[0]['moves']): ReturnType<typeof ownWork> => ownWork({
-  say, moves, keep: (id) => store().heardOthers(id).ok, coming: (id) => store().othersComing(id).ok, refused: (id) => { store().othersRefused(id); }, terminal: (id) => store().terminalOf(id), ran: (id, as) => { store().taskRan(id, as); }, filedFor: (id) => { const filed = store().filedFor(id); return filed.ok ? filed.value : null; },
+  say, moves, keep: (id) => store().heardOthers(id).ok, coming: (id) => store().othersComing(id).ok, refused: (id) => { store().othersRefused(id); }, terminal: (id) => store().terminalOf(id), ran: (id, as) => { const kept = store().taskRan(id, as); if (!kept.ok) log(`${workLabel(id)}: could not save that its worker was started ${as}: ${kept.error.message}`); return kept.ok; }, filedFor: (id) => { const filed = store().filedFor(id); return filed.ok ? filed.value : null; },
   row: (id) => { const row = isGoalId(id) ? store().goal(id) : store().task(id); return row.ok ? row.value ?? undefined : null; },
   tasks: (goalId) => { const rows = store().goalTasks(goalId); return rows.ok ? rows.value.map((r) => r.id) : null; },
 });

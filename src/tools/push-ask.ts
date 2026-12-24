@@ -170,16 +170,26 @@ const waysOnce = async (probe: Probe, version: string): Promise<Way | null> => {
   return way;
 };
 type Asking = { /** For all it is asked. */ readonly limit?: number; readonly started?: Runs };
-/** **How `git` asks at a push** of a run in `env`, the first of `ways` it has, or why it would ask at none. */
-export const pushWay = async (git: string, env: NodeJS.ProcessEnv = workerEnv(), ways: readonly Way[] = ['config', 'folder'], { limit = GIT_PROBE_MS, started = directly }: Asking = {}): Promise<Result<Way, string>> => {
+/** Whether what failed ran and refused, which leaves its exit's number. */
+const ranOf = (error: Error): boolean => 'code' in error && typeof error.code === 'number';
+/** The first of `ways` in which `git` asks at a push of a run in `env`, or why it would ask at none. Thrown where the git, or
+ *  the shell it was asked in, gave no answer: it was too slow, or it did not start. */
+const probed = async (git: string, env: NodeJS.ProcessEnv, ways: readonly Way[], { limit = GIT_PROBE_MS, started = directly }: Asking): Promise<Result<Way, string>> => {
   const late = AbortSignal.timeout(limit), probe = { git, env, ways, late, started }, version = await versionOf(probe);
   const tried = await tryCatch(() => waysOnce(probe, version));
-  if (!tried.ok) return err(noWay(git, version, ways, late.aborted ? 'it did not answer in time' : errorSaidBy(tried.error)));
-  return tried.value === null ? err(noWay(git, version, ways, '')) : ok(tried.value);
+  if (tried.ok) return tried.value === null ? err(noWay(git, version, ways, '')) : ok(tried.value);
+  const why = noWay(git, version, ways, late.aborted ? 'it did not answer in time' : errorSaidBy(tried.error));
+  if (!late.aborted && ranOf(tried.error)) return err(why);
+  throw new Error(why);
+};
+/** **How `git` asks at a push** of a run in `env`, the first of `ways` it has, or why it would ask at none. */
+export const pushWay = async (git: string, env: NodeJS.ProcessEnv = workerEnv(), ways: readonly Way[] = ['config', 'folder'], asking: Asking = {}): Promise<Result<Way, string>> => {
+  const said = await tryCatch(() => probed(git, env, ways, asking));
+  return said.ok ? said.value : err(said.error.message);
 };
 /** Why a worker's `git` would run no push hook set in its config, or null where it does. */
-const pushUnasked = async (git: string, env?: NodeJS.ProcessEnv, asking?: Asking): Promise<string | null> => {
-  const way = await pushWay(git, env, ['config'], asking);
+const configUnasked = async (git: string, env: NodeJS.ProcessEnv, asking: Asking): Promise<string | null> => {
+  const way = await probed(git, env, ['config'], asking);
   return way.ok ? null : way.error;
 };
 
@@ -207,14 +217,17 @@ const wayOf = async (first: OnPath | undefined, env: NodeJS.ProcessEnv): Promise
 /** The same of the git that a run in `folder` finds first. */
 export const firstWay = async (from: From): Promise<Result<Way, string>> => wayOf((await gitsOn(from))[0], from.env);
 
-/** The same of a worker's commands, in each shell given: a shell's startup may change git's environment. */
+/** The same of a worker's commands, in each shell given: a shell's startup may change git's environment. Thrown where none
+ *  says that it would go unasked and one gave no answer. */
 export const workersUnasked = async (git: string, { env, each }: WorkerShells, limit = GIT_PROBE_MS): Promise<string | null> => {
-  if (each.length === 0) return pushUnasked(git, env, { limit });
-  const why = await Promise.all(each.map((shell) => pushUnasked(git, env, {
+  if (each.length === 0) return configUnasked(git, env, { limit });
+  const said = await Promise.allSettled(each.map((shell) => configUnasked(git, env, {
     limit,
     started: (file, args, o) => withAbort(shell.run([file, ...args].map(quoted).join(' '), Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined))), o.signal),
   })));
-  return why.find((said) => said !== null) ?? null;
+  const why = said.find((one) => one.status === 'fulfilled' && one.value !== null) ?? said.find((one) => one.status === 'rejected');
+  if (why?.status === 'rejected') throw why.reason;
+  return why?.value ?? null;
 };
 
 /** Where a push would go unasked: `worker` as `workersUnasked` has it of the workers' own `file`. Each line begins with the
