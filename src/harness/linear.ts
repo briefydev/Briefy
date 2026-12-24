@@ -7,12 +7,9 @@
 import { markedIssues, openIssues, sayOnIssue, type Dial, type LinearIssue as Issue } from '../clients/linear.js';
 import { fitted } from '../core/fit.js';
 import { ok, type Result } from '../core/result.js';
-import { ON_IT, takeFrom, type FileIssue, type Tracker } from './issues.js';
+import { BODY_CHARS, EVERY_MS, ISSUE_LABEL, ON_IT, takeFrom, type FileIssue, type Tracker } from './issues.js';
 import { everyLook, type Looks } from './looks.js';
 
-const LABEL = 'briefy';
-const EVERY_MS = 120_000;
-const BODY_CHARS = 4000;
 /** The sealed store's name for the key. */
 export const LINEAR_DOOR = 'linear';
 
@@ -28,10 +25,10 @@ export type LinearDeps = Parameters<typeof takeFrom>[0] & { readonly key: () => 
 /** The team's issues as the intake reads them. Which carry another Briefy's words is asked once a look, of Linear's own filter. */
 const linear = (at: { readonly key: string; readonly dial: Dial }, team: string): Tracker<Issue> => {
   let marked: Promise<Result<ReadonlySet<string>, string>> | null = null;
-  const everyMarked = async (): Promise<Result<ReadonlySet<string>, string>> => { const r = await markedIssues(at, { team, label: LABEL, mark: ON_IT }); return r.ok ? ok(new Set(r.value.map((i) => i.id))) : r; };
+  const everyMarked = async (): Promise<Result<ReadonlySet<string>, string>> => { const r = await markedIssues(at, { team, label: ISSUE_LABEL, mark: ON_IT }); return r.ok ? ok(new Set(r.value.map((i) => i.id))) : r; };
   return {
     about: `Linear issues of ${team}`,
-    open: () => openIssues(at, { team, label: LABEL }),
+    open: () => openIssues(at, { team, label: ISSUE_LABEL }),
     ref: (i) => ({ tracker: 'linear', id: i.id, closes: `Fixes ${i.identifier}` }),
     name: (i) => i.identifier,
     line: lineOf,

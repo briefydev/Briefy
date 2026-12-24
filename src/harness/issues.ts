@@ -4,25 +4,28 @@
 // comment can be edited or deleted. The comment tells people, and a Briefy on another machine, whose store is its own.
 import { z } from 'zod';
 import { fitted } from '../core/fit.js';
+import { git } from '../core/git-output.js';
 import { featureOn, heldConfig } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { IssueRef, Store } from '../memory/store.js';
 import { paths } from '../core/paths.js';
+import { repoRoot } from '../core/repo.js';
 import { repoKey } from '../core/same-path.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK } from './pr-read.js';
+import { originPlace } from './pr-publication-remote.js';
 import { noteOnce } from '../memory/store-notices.js';
 import { everyLook, type Away, type Looks } from './looks.js';
 
-const ISSUE_LABEL = 'briefy';
+export const ISSUE_LABEL = 'briefy';
 /** The line a task filed from an issue carries, so its worker knows the issue; its PR closes it from the kept issue. */
 export const issueRef = (n: number): string => `GitHub issue #${String(n)}`;
 
-const EVERY_MS = 120_000;
+export const EVERY_MS = 120_000;
 /** Issues taken at one look: a burst is taken over several, not all at once. */
 const AT_A_LOOK = 2;
-const BODY_CHARS = 4000;
+export const BODY_CHARS = 4000;
 /** Every page of one of GitHub's lists, or why it cannot be read. As JSON: `gh --jq` writes `<` as `\u003c`, which no text search for the mark matches. */
 export const everyPage = async <T>(gh: Gh, cwd: string, path: string, item: z.ZodType<T>): Promise<Result<readonly T[], string>> => {
   const said = await gh(cwd, ['api', path, '--paginate', '--slurp']);
@@ -80,8 +83,16 @@ const github = (gh: Gh, cwd: string): Tracker<Issue> => ({
 /** Whether the intake runs here: `/settings issues off` stops it everywhere, the folder in `issuesOff` here alone. */
 const intakeOn = async (path: string, folder: string): Promise<boolean> => { const config = await heldConfig(path); return featureOn(config, 'issues') && !config.issuesOff.includes(folder); };
 
+/** Whether git names a place that may be GitHub: a folder that is no repo, or one with no remote but folders of this
+ *  computer, has no issues to read. Read at each look, so a remote added later is found; where git cannot tell, GitHub is asked. */
+const mayBeOnGithub = async (cwd: string): Promise<boolean> => {
+  const remotes = await git(cwd, ['remote', '-v']);
+  if (!remotes.ok) { const root = await repoRoot(cwd); return !root.ok || root.value !== ''; }
+  return remotes.value.split('\n').some((line) => line !== '' && originPlace(line.split('\t')[1] ?? '') !== 'folder');
+};
+
 /** `file` is the front's door; absent — no front up — nothing is taken. The config is read at each look. */
 export const takeIssues = (d: Intake & { readonly gh: Gh; readonly cwd: string; readonly file: () => FileIssue | null; readonly everyMs?: number; readonly config?: string }): Looks => everyLook(async (away) => {
   const file = d.file();
-  if (file !== null && (await away(intakeOn(d.config ?? paths.config, repoKey(d.cwd))))) await takeFrom(d, github(d.gh, d.cwd), file, away);
+  if (file !== null && (await away(intakeOn(d.config ?? paths.config, repoKey(d.cwd)))) && (await away(mayBeOnGithub(d.cwd)))) await takeFrom(d, github(d.gh, d.cwd), file, away);
 }, d.everyMs ?? EVERY_MS, 'issues');
