@@ -45,7 +45,7 @@ describe('browser tool', () => {
 
   it('keeps what a goal learned on the person’s turn as no line of theirs, new or said before, and their next turn does not read it', async () => {
     const base = toolCtx(), site = 'https://shop.example/', first = 'orders close at noon', again = 'orders open at nine';
-    const typed = { ...base, store: keptHere(base.store), curator: forOwner(base.curator, base.store) };
+    const typed = { ...base, store: keptHere(base.store), goalStore: base.store, curator: forOwner(base.curator, base.store) };
     handsSeed(base).learn?.(site, again);
     for (const fact of [first, again]) handsSeed(typed).learn?.(site, fact);
     const rows = base.store.byKind('project');
@@ -56,6 +56,8 @@ describe('browser tool', () => {
       return ['orders ship on friday', first, again].flatMap((words) => [found.includes(words), listed.includes(words)]);
     };
     expect(await read(typed)).toEqual([true, true, false, false, false, false]);
+    // A goal of theirs is planned on both all the same.
+    expect([...handsSeed(typed).memory(site)].sort()).toEqual([`shop.example: ${first}`, `shop.example: ${again}`]);
     expect((await read(base)).filter((_, i) => i % 2 === 0)).toEqual([true, true, true]);
   });
 

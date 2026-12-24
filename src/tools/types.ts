@@ -191,6 +191,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
 
 /** The chat's one confirm on an undo (`act undo`): what it takes back, and the key's own confirm words or ''. */
 export type UndoAsk = (undo: { readonly says: string; readonly confirm: string }) => Promise<boolean>;
+/** Who asks it: `here`, the person's own session; `own`, whether a turn ran as the person. */
+export type UndoBy = { readonly here?: true; readonly own?: (turn: string) => boolean };
 
 export type ToolContext = {
   /** The repo the front serves. `list_files` and `search` never leave it; `read_file` may — a person dropping
@@ -200,6 +202,9 @@ export type ToolContext = {
   readonly repo: string;
   readonly bus: EventBus;
   readonly store: Store;
+  /** What a browser or app goal reads, planned by a worker in the sandbox: every memory, where `store` shows the chat only
+   *  the person's own. Absent, `store` is the whole of it. */
+  readonly goalStore?: Store;
   readonly curator: Curator;
   /** Fire-and-forget: the brief travels to a warm worker while the front is still streaming (§3). */
   readonly tasks: TaskControls;

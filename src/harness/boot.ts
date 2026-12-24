@@ -49,7 +49,7 @@ import { DEFAULT_PROFILE, shadowState, switchedOn, type ShadowState } from './sh
 import type { Tellers } from './tell-anywhere.js';
 import { closeInOrder, fromWorkers, type BootOptions, type Booted, type Growth, type RoleDeps } from './booted.js';
 import type { Handler } from './taking.js';
-import type { UndoAsk } from '../tools/types.js';
+import type { UndoAsk, UndoBy } from '../tools/types.js';
 import { bootBody, type Body, type Shell } from './attach-body.js';
 import type { Dial } from './task-controls.js';
 
@@ -223,8 +223,8 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const growth: { now: Promise<Result<Growth, string>> | null; heard: boolean; failed: { readonly at: number; readonly result: Result<Growth, string> } | null } = { now: null, heard: false, failed: null };
   // The chat's `^Z` is the table's own (`handlers.ts` puts it here): built after the front, so read when it is asked.
   const undoTo: { current: Handler | null } = { current: null };
-  const undo = async (asked: UndoAsk, by?: { readonly here?: true }): Promise<Result<string, string>> =>
-    mapOk(await (undoTo.current ?? (() => Promise.resolve(err('^Z is not served here'))))({ asked }, undefined, by?.here === true ? () => Promise.resolve('here') : undefined), String);
+  const undo = async (asked: UndoAsk, by?: UndoBy): Promise<Result<string, string>> =>
+    mapOk(await (undoTo.current ?? (() => Promise.resolve(err('^Z is not served here'))))({ asked, own: by?.own }, undefined, by?.here === true ? () => Promise.resolve('here') : undefined), String);
   const front = createFront({
     answers: (c, late) => answers(c, undefined, { late }), auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys,
     fleet: () => ({ wip: shared.slots.state(), reviews: shared.slots.reviews(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),

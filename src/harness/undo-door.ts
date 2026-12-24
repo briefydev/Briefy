@@ -50,7 +50,7 @@ const askedOf = (params: unknown): UndoAsk | undefined => (typeof params === 'ob
 export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers: ReadonlyMap<string, Handler>): Handler => async (params, signal, who) => {
   const undo = lastOf(b);
   if (undo.kind === 'none') return ok(undo.says);
-  const asked = askedOf(params), says = asked === undefined ? undo.says : await saysTo(undo, who);
+  const asked = askedOf(params), says = asked === undefined ? undo.says : await saysTo(undo, params, who);
   if (asked !== undefined || undo.confirm !== '') {
     if (!(await (asked === undefined ? confirmed(b, undo.confirm) : asked(undo)))) return ok(`nothing was undone, the answer was no: ${says}`);
     if (JSON.stringify(lastOf(b)) !== JSON.stringify(undo)) return ok(NEWER);

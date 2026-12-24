@@ -3,7 +3,7 @@ import { err } from '../core/result.js';
 import { forOwner } from '../memory/curator.js';
 import { onlyWork } from '../memory/store-repo.js';
 import type { Heard } from '../memory/work-origin.js';
-import type { ToolContext } from '../tools/types.js';
+import type { ToolContext, UndoBy } from '../tools/types.js';
 import type { FrontOptions } from './front-options.js';
 
 const elsewhere = (what: string): string => `no ${what} in the work this turn is about`;
@@ -27,5 +27,5 @@ export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; read
     return settled === undefined || settled === '' ? goOn() : o.heard(id, goOn);
   } },
 });
-/** The chat's undo, told where it is the person's own session that asks: a memory of theirs comes back as theirs. */
-export const undoFor = (undo: FrontOptions['undo'], by: () => { readonly here?: true }): Pick<ToolContext, 'undo'> => (undo === undefined ? {} : { undo: (ask) => undo(ask, by()) });
+/** The chat's undo, told where it is the person's own session that asks, and which turns ran as them: a memory of theirs comes back as theirs. */
+export const undoFor = (undo: FrontOptions['undo'], by: () => UndoBy): Pick<ToolContext, 'undo'> => (undo === undefined ? {} : { undo: (ask) => undo(ask, by()) });

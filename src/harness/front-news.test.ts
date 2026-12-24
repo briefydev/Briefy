@@ -17,6 +17,10 @@ import { keepRefusals } from './retry-limits.js';
 import type { Stamped } from '../core/events.js';
 import { transcriptLines } from '../ui/conversation.js';
 import { initial, reduce } from '../ui/state.js';
+import { learnSeed } from '../browser/goals.js';
+import { browser } from '../tools/browser.js';
+import { handsSeed } from '../tools/hands.js';
+import { handlersFor } from './handlers.js';
 
 const WAIT_MS = 5_000;
 /** Every message the model was sent, one a turn. */
@@ -433,6 +437,38 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     expect(answers.map(shows)).toEqual([[true, false], [true, true]]);
     const rulesOf = (sent: string | undefined): string => sent?.split('rules kept since')[1] ?? '';
     expect([turns[2]?.launch, shows(rulesOf(turns[2]?.sent)), turns[3]?.launch, shows(rulesOf(turns[3]?.sent))]).toEqual(['yours', [true, false], 'sandbox', [true, true]]);
+    await stop();
+  });
+
+  it('hands a goal of the person’s turn what earlier goals learned of a site, and shows none of it to their session', async () => {
+    const { b, turns, stop } = await given([]), site = 'https://shop.example/', goal = 'find the hours';
+    const fact = 'shop.example: orders close at noon', workflow = `workflow “${goal}” — browser, learned on 2 sites (a.example, b.example): []`;
+    learnSeed(b.curator).learn(site, 'orders close at noon');
+    b.curator.propose({ text: workflow, kind: 'workflow', source: 'workflows', provenance: 'curator', here: false });
+    const handed: unknown[] = [], opened = vi.spyOn(browser, 'invoke').mockImplementation((_raw, ctx) => { const seed = handsSeed(ctx); handed.push(seed.memory(site), seed.workflows?.offered('browser', goal)); return Promise.resolve(ok('opened')); });
+    calls = (sent) => (sent.endsWith('open the shop') ? { name: 'browser', input: { read: site } } : sent.endsWith('look') ? { name: 'recall', input: { query: 'orders hours' } } : null);
+    for (const line of ['open the shop', 'look']) await b.front.run(line, { here: true });
+    expect(handed).toEqual([[fact], [workflow]]);
+    expect([turns.map((t) => t.launch), answers.length]).toEqual([['yours', 'yours'], 2]);
+    expect([...answers, ...turns.map((t) => t.sent)].filter((text) => text.includes('orders close') || text.includes('a.example'))).toEqual([]);
+    opened.mockRestore();
+    await stop();
+  });
+
+  it.each([
+    ['by its task alone, where another sender sent it', false, 'nothing was undone, the answer was no: take back a line not known to be the user’s own: #'],
+    ['in its words, where it is theirs', true, 'nothing was undone, the answer was no: take back your line “add split”: #'],
+  ] as const)('names the line an undo takes back to the person’s session %s, and quotes it on the card', async (_how, here, said) => {
+    const { b, ids: [id = ''], carded, stop } = await given([['add split', here]]);
+    handlersFor(b);
+    calls = (sent) => (sent.endsWith('undo that') ? { name: 'act', input: { verb: 'undo' } } : null);
+    answers.length = 0;
+    const running = b.front.run('undo that', { here: true });
+    const card = await carded();
+    expect(card?.text).toBe(`Take back your line “add split”? #${id} stops.`);
+    b.asker.answer(card?.questionId ?? '', 'n');
+    await running;
+    expect([answers, answers[0]?.includes('add split')]).toEqual([[expect.stringContaining(`${said}${id} stops`)], here]);
     await stop();
   });
 

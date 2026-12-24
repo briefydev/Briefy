@@ -13,7 +13,7 @@ import type { Store } from '../memory/store.js';
 import type { AuthStatus, ConfiguredEndpoint } from '../providers/auth.js'; import type { Candidate } from '../providers/index.js';
 import type { KeyDoor } from './front-refit.js';
 import type { Registry } from '../tools/registry.js';
-import type { TaskControls, ToolContext } from '../tools/types.js';
+import type { TaskControls, ToolContext, UndoBy } from '../tools/types.js';
 import type { Asker } from './ask.js';
 import type { Offer } from './offer-init.js';
 import type { Elsewhere } from './repo-rows.js';
@@ -85,5 +85,5 @@ export type FrontOptions = {
   /** The daemon's door into another folder (`boot.ts Shared.fileIn`): a line a project was made for is filed there. */
   readonly fileIn?: FileIn;
   /** `^Z`, as the key runs it (`undo-door.ts undoHandler`): the chat's `act undo`. Absent on a front no table serves. */
-  readonly undo?: (...asked: [...Parameters<NonNullable<ToolContext['undo']>>, by?: { readonly here?: true }]) => ReturnType<NonNullable<ToolContext['undo']>>;
+  readonly undo?: (...asked: [...Parameters<NonNullable<ToolContext['undo']>>, by?: UndoBy]) => ReturnType<NonNullable<ToolContext['undo']>>;
 };

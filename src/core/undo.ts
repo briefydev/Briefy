@@ -9,7 +9,7 @@ import type { Stamped } from './events.js';
 import { err, ok, type Result } from './result.js';
 
 export type Undo =
-  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** `says` for the person's own session, where it quotes a line that is not theirs. */ readonly unquoted?: string }
+  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** `says` for the person's own session, where it quotes a line that is not theirs (`saysTo`). */ readonly unquoted?: string }
   | { readonly kind: 'none'; readonly says: string };
 
 /** A repo's rows set aside because its folder turned out to hold a different repo (`renew.ts`): the inverse is
@@ -61,7 +61,7 @@ const lineInverse = (line: Line, lines: Lines, tasks: readonly string[]): Undo =
   const stops = tasks.length === 0 ? 'nothing was started' : `${named} ${tasks.length === 1 ? 'stops' : 'stop'}`;
   const made = lines.made.get(line.id);
   const born = lines.born.get(line.id);
-  return { kind: 'call', method: 'line.undo', params: { line: line.id, tasks: [...tasks], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }) }, says: `take back your line ${quoted(line.text)}: ${stops}`, confirm: `Take back your line ${quoted(line.text)}? ${stops}${backSaid(made, born, lines.copied.get(line.id))}.` };
+  return { kind: 'call', method: 'line.undo', params: { line: line.id, tasks: [...tasks], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }) }, says: `take back your line ${quoted(line.text)}: ${stops}`, unquoted: `take back a line not known to be the user’s own: ${stops}`, confirm: `Take back your line ${quoted(line.text)}? ${stops}${backSaid(made, born, lines.copied.get(line.id))}.` };
 };
 
 const createdInverse = (e: Extract<Stamped, { type: 'task.created' }>, lines: Lines): Undo | null =>
@@ -165,9 +165,15 @@ const forgetInverse = (e: Extract<Stamped, { type: 'memory.forgotten' }>): Undo 
   ...(e.owner === true ? {} : { unquoted: `remember m${String(e.id)} again, a line that is not the user’s own` }),
 });
 
-/** What an undo says to the chat that asked: in the person's own session (`here`), a line not theirs by its number alone. */
-export const saysTo = async (undo: Undo, who: (() => Promise<string>) | undefined): Promise<string> =>
-  (undo.kind === 'call' && undo.unquoted !== undefined && await who?.() === 'here' ? undo.unquoted : undo.says);
+/** Whether the line an undo takes back was sent on a turn that ran as the person, as the asker's `own` knows it. */
+const isOwn = (f: unknown): f is (turn: string) => boolean => typeof f === 'function';
+const ownLine = (undo: Extract<Undo, { kind: 'call' }>, params: unknown): boolean => {
+  const own = typeof params === 'object' && params !== null && 'own' in params ? params.own : undefined, line = undo.params['line'];
+  return undo.method === 'line.undo' && typeof line === 'string' && isOwn(own) && own(line);
+};
+/** What an undo says to the chat that asked: in the person's own session (`here`), a line not known to be theirs by its number alone. */
+export const saysTo = async (undo: Undo, params: unknown, who: (() => Promise<string>) | undefined): Promise<string> =>
+  (undo.kind === 'call' && undo.unquoted !== undefined && !ownLine(undo, params) && await who?.() === 'here' ? undo.unquoted : undo.says);
 
 const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   if (e.type === 'repo.renewed') return renewInverse(e);

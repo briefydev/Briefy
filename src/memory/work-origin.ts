@@ -72,6 +72,8 @@ const SPOKE: Partial<Readonly<Record<Speaker, string>>> = {
 type OwnWork = {
   /** A turn that ran as the person, given back. */
   readonly add: (turn: string) => string;
+  /** Whether a turn is one of them. */
+  readonly ran: (turn: string) => boolean;
   /** Whether a task or a goal leads back to one of them, door by door. */
   readonly traced: (id: string) => boolean;
   /** **Words for a task or a goal from anybody but the person here**: once they were taken, and not where they were refused, it
@@ -121,7 +123,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
     if (said instanceof Promise) void said.then(over, () => undefined); else over(said);
     return said;
   };
-  return { add: (turn) => { turns.add(turn); return turn; }, traced, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  return { add: (turn) => { turns.add(turn); return turn; }, ran: (turn) => turns.has(turn), traced, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is
