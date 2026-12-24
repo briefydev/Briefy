@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { createBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { createSemaphore } from '../core/semaphore.js';
+import { toolCtx } from '../tools/fixture.js';
+import { chatHands } from '../tools/hands.js';
 import { workerDrive } from '../drive/worker.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { seedStore } from '../memory/fixture.js';
@@ -16,7 +18,9 @@ import { goalToolReply, runBrowserTool, type BrowserAccess, type BrowserReply } 
 import { tempRepo } from '../workers/fixture.js';
 import { jailForCheckout } from '../workers/jail.js';
 import type { Leased, Pool } from '../workers/pool.js';
+import { createAsker } from './ask.js';
 import { browseRefusal, chatBrowseOn, type BrowseWorkers } from './chat-browse.js';
+import { forCall } from './dispatch.js';
 import { nativeSessionRevision } from './native-authority.js';
 import { git } from './task-fixture.js';
 
@@ -65,7 +69,7 @@ const browseRig = (o: { readonly capability: Partial<Worker['capability']> & Pic
   const lease: Leased = { worker, adapter: capability.id, taskId: null, mode: 'browse', model: null, worktree: { repo: '/repo', path: '/repo/task', branch: 'briefy/side', base: 'main' }, jail: jailForCheckout('off', '/repo/task', { writable: [], guarded: [] }), port: 0, warm: true };
   const env = {
     pool: { acquire: vi.fn((p: Parameters<Pool['acquire']>[0]): Promise<Result<Leased, string>> => Promise.resolve(ok({ ...lease, taskId: p.taskId }))), release: vi.fn(() => Promise.resolve()) },
-    slots: { take: vi.fn(() => Promise.resolve()), release: vi.fn(), cancel: vi.fn(() => false) },
+    slots: { take: vi.fn(() => Promise.resolve()), release: vi.fn(), cancel: vi.fn(() => false), stepAside: vi.fn(), stepBack: vi.fn() },
     browsers: { accessFor: vi.fn(() => access), close: vi.fn(() => Promise.resolve()), bind: vi.fn((): Result<void, string> => ok(undefined)) },
     assign: { rank: vi.fn(() => [{ adapter: capability.id, model: null }]) },
     adapters: () => [{ capability, spawn: () => worker }], bus,
@@ -217,6 +221,7 @@ describe('a chat drive on the browse lease', () => {
     const env = {
       ...r.env,
       slots: {
+        ...queue,
         take: vi.fn((...args: Parameters<typeof queue.take>) => queue.take(...args)),
         release: vi.fn((...args: Parameters<typeof queue.release>) => { queue.release(...args); }),
         cancel: vi.fn((id: string) => queue.cancel(id)),
@@ -233,6 +238,43 @@ describe('a chat drive on the browse lease', () => {
     expect(r.ended).toEqual([]);
     expect(env.slots.release).toHaveBeenCalledTimes(0);
     queue.release('/repo', 'occupied');
+  });
+
+  /** One worker's place in all: a chat's browser goal in repository A holds it, and `raise` puts up the goal's card. */
+  const carded = async (raise: (h: { readonly ask: () => Promise<string>; readonly workerAsk: () => Promise<string> }) => Promise<string>) => {
+    const r = browseRig({ capability: { id: 'codex' } });
+    const slots = createSemaphore({ all: () => 1, here: () => 1 });
+    const asker = createAsker(r.bus);
+    const up = new Promise<string>((resolve) => { r.bus.subscribe((e) => { if (e.type === 'question.asked') resolve(e.questionId); }); });
+    const drive = chatBrowseOn({ repo: '/a', store: r.store }, { ...r.env, slots })({ turnId: 'carded-chat' });
+    const call = forCall({ ...toolCtx(), bus: r.bus, drive, ask: (text, options, extra) => asker.ask(text, options, extra) }, 'call-1');
+    const answers = ['allow', 'deny'];
+    const goal = chatHands(call, async () => ok(await raise({
+      ask: () => call.ask('Send the form?', answers),
+      workerAsk: () => asker.ask('Open the site?', answers, { taskId: r.env.pool.acquire.mock.calls[0]?.[0].taskId ?? '' }),
+    })));
+    return { slots, asker, goal, card: await up };
+  };
+
+  it.each([['the goal’s own card', 'ask'], ['its worker’s card', 'workerAsk']] as const)('lets a build in another repository start while %s is open, and goes on at once when it is answered', async (_, by) => {
+    const { slots, asker, goal, card } = await carded((h) => h[by]());
+    const build = slots.take('5', '/b');
+    expect(slots.state()).toMatchObject({ taken: 1, waiting: 0 });
+    await build;
+    asker.answer(card, 'allow');
+    expect(slots.state().taken).toBe(2);
+    expect(await goal).toEqual(ok('allow'));
+    expect(slots.state().taken).toBe(1);
+  });
+
+  it('gives its place back once where it ends with its card still open', async () => {
+    const { slots, goal } = await carded((h) => { void h.ask(); return Promise.resolve('ended'); });
+    await slots.take('5', '/b');
+    expect(await goal).toEqual(ok('ended'));
+    const next = slots.take('6', '/b');
+    expect(slots.state()).toMatchObject({ taken: 1, waiting: 1 });
+    slots.release('/b', '5');
+    await next;
   });
 
   it.each([

@@ -362,7 +362,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   before new build work, unless you have put a task ahead with `/first`.
 - **A task parked on your card holds no slot.** Its row says `waiting on you · parked` and other work runs meanwhile.
   Once you answer, it goes on at once in the same session, even one over your limit; only a machine short of memory or
-  cores can hold it, and its row then says so.
+  cores can hold it, and its row then says so. A browser or phone goal you asked for in the chat gives its place to
+  other work while its card is open, too, and goes on at once when you answer.
 - **Done needs a change or your checks' word, and a review needs a change.** A task whose branch changes no file has
   nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
   checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red

@@ -1226,7 +1226,9 @@ When you open a CLI yourself, more of it is yours:
   process, the row says `waiting on you · parked` and its slot goes to the next task, in any repo. Once you
   answer, the task goes on in the same session at once, ahead of everything waiting, even where that makes one more
   than your limit. Its new process needs memory and cores as any start does: where the machine has none left, its row
-  says so until it has. While the process is still there, the slot stays taken.
+  says so until it has. While the process is still there, the slot stays taken, except for a browser or phone goal the
+  chat started: its worker only waits for the goal, so its place goes to the queue while the goal's card is open, and is
+  taken again at the answer, even one over the limit. Its memory and cores stay booked all the while.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
   with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
   then to build work. A review waits only behind other reviews, for a review place:

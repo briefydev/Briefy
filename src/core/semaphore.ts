@@ -130,6 +130,11 @@ export type Semaphore = {
   /** A slot taken back by work whose person has just answered: at once, past every count, ahead of every waiter. It books
    *  what any start books, and only the machine's own bytes and cores can keep it waiting. */
   readonly back: (id: string, group: string, start?: () => Start | undefined) => Promise<void>;
+  /** A running start's place in the counts, given to the queue while it waits on a person with its process alive: its
+   *  bytes, cores and login stay booked. Nothing where it holds none. */
+  readonly stepAside: (id: string) => void;
+  /** That place taken again once they have answered: at once, even one over the count. */
+  readonly stepBack: (id: string) => void;
   /** A unit of the ceiling for a **sub-agent** (P15): taken now or not at all, because a worker mid-turn cannot
    *  queue. It never takes a slot a waiting task could have: a free slot is always granted to a waiter that has room
    *  the moment it frees, so whatever is still queued while one is free is held by its own repo's cap. Given back
@@ -435,6 +440,11 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       books.release(group, id);
       freed(group);
     }),
+    stepAside: once((id) => {
+      const group = books.stepAside(id);
+      if (group !== null) freed(group);
+    }),
+    stepBack: books.stepBack,
     admit,
     state: once(() => placesOf('work')),
     reviews: once(() => placesOf('review')),
