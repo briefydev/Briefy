@@ -11,6 +11,7 @@ import { err } from '../core/result.js';
 import { installedIn, installInto, MADE_FROM, sharedRule, withShared, type Git, type Installed } from './deps.js';
 import { rulesEditedIn, writeRulesFiles } from './rules-files.js';
 import { diskClones } from './fixture.js';
+import { onHost } from './jail-fixture.js';
 import { ONE_RULE as compiled } from '../memory/fixture.js';
 import { freshenedFor, installsWith, providedFor } from './kept-install.js';
 import { readOnlyInside } from './unremovable-fixture.js';
@@ -214,22 +215,25 @@ describe('the packages a task’s own checks run on', () => {
   });
 
   // Whatever stands in the mark's place, the look ends, and the packages beside it are taken for no lockfile's.
-  it.each(['a pipe', 'a link', 'nothing in it', 'more than a mark'])('are installed afresh where the mark Briefy left holds %s', async (left) => {
+  const afreshOver = async (place: (mark: string, was: { readonly key: string; readonly repo: string }) => unknown): Promise<void> => {
     const c = await cut('lock 1'), install = installing();
     installsWith(install.run);
     await provide(c);
     const mark = join(c.worktree, 'node_modules', MADE_FROM), key = await readFile(mark, 'utf8');
     await rm(c.kept, { recursive: true, force: true });
     await rm(mark);
-    if (left === 'a pipe') execFileSync('mkfifo', [mark]);
-    else if (left === 'a link') {
-      await writeFile(join(c.repo, 'key'), key);
-      await symlink(join(c.repo, 'key'), mark);
-    } else await writeFile(mark, left === 'nothing in it' ? '' : `${key}${' '.repeat(100)}`);
+    await place(mark, { key, repo: c.repo });
     expect(await freshen(c)).toEqual({ said: `node_modules did not match ${LOCK}, so it was installed afresh from it before the checks`, stops: 1 });
     expect([install.ran.length, (await lstat(mark)).isFile(), await readFile(mark, 'utf8')]).toEqual([2, true, key]);
     expect((await freshen(c)).stops).toBe(0);
-  });
+  };
+  onHost('are installed afresh where the mark Briefy left is a pipe', () => afreshOver((mark) => execFileSync('mkfifo', [mark])));
+  it('are installed afresh where the mark Briefy left is a link', () => afreshOver(async (mark, { key, repo }) => {
+    await writeFile(join(repo, 'key'), key);
+    await symlink(join(repo, 'key'), mark);
+  }));
+  it('are installed afresh where the mark Briefy left is empty', () => afreshOver((mark) => writeFile(mark, '')));
+  it('are installed afresh where the mark Briefy left holds more than a mark', () => afreshOver((mark, { key }) => writeFile(mark, `${key}${' '.repeat(100)}`)));
 
   it('install nothing and stop nothing where the lockfile did not change', async () => {
     const install = installing(), { c } = await linkedOn('lock 1', install.run);
