@@ -113,7 +113,7 @@ const noRole = (front: Front, asked: string): string => {
 };
 
 /** `/model` says the chat, the worker and the reviewer, one row each; `/model worker` the worker alone. */
-export const modelRowsText = (o: FrontOptions, front: Front, asked = ''): string => {
+export const modelRowsText = (o: { readonly tasks: Pick<FrontOptions['tasks'], 'roles'> }, front: Front, asked = ''): string => {
   const rows = o.tasks.roles();
   const chat = asked === '' || asked === 'chat' || asked === ROLE_LABEL.front || asked === 'front' ? [`chat: ${chatName(front)} — /use changes it`] : [];
   const roles = rows.filter((r) => r.role !== 'front' && (asked === '' ? r.role === 'worker' || r.role === 'reviewer' : r.role === asked));

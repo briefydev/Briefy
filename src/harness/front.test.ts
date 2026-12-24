@@ -148,7 +148,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const row = (id: string, name: string, quota: providers.Candidate['quota']): providers.Candidate => ({ ...offlineCandidate(), id, model: name, short: name, quota, open: () => model([]) });
     const both = ['codex-thread:gpt-5.6-luna', 'openai-api:gpt-5.6-luna'] as const;
     vi.mocked(providers.candidates).mockReturnValue([row('ollama:qwen3:8b', 'qwen3:8b', 'local'), row(both[0], 'gpt-5.6-luna', 'plan'), row(both[1], 'gpt-5.6-luna', 'api')]);
-    const asked = (word: string): string => modelRowsText({ tasks: noTasks } as unknown as FrontOptions, front, word);
+    const asked = (word: string): string => modelRowsText({ tasks: noTasks }, front, word);
     expect(asked('qwen3:8b')).toBe('/model only shows what answers · /use qwen3:8b changes the chat’s model');
     for (const line of ['/use', '/role front']) {
       const several = turnText(await front.run(`${line} gpt-5.6-luna`));
