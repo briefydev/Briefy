@@ -9,7 +9,7 @@ import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
 import { err, type Result } from '../core/result.js';
-import { NO_CLIENT, WITHDRAWN } from '../harness/ask.js';
+import { ownAnswer } from '../harness/ask.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { DeviceGoalDeps } from '../device/goals.js';
 import type { Sites } from '../drive/keep.js';
@@ -29,16 +29,16 @@ export const noHands = (repo: string): string =>
 
 /** A chat's do and check run on a browse worker's lease: none free refuses, and nothing falls through to a supervisor. */
 export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Promise<Result<T, string>>): Promise<Result<T, string>> =>
-  ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive), ctx);
+  ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive), ctx.progress, ctx.callId);
 
 /** A read plans nothing and judges nothing: a goal's plan and its check are a browse worker's (`chatHands`). */
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));
 
 export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal'> => ({
-  ...storeSeed(ctx.store, ctx.repo, Date.now()),
+  ...storeSeed(ctx.goalStore ?? ctx.store, ctx.repo, Date.now()),
   ...learnSeed(ctx.curator),
   sites: sitesFor({ curator: ctx.curator }),
-  workflows: workflowsOn({ store: ctx.store, curator: ctx.curator }),
+  workflows: workflowsOn({ store: ctx.goalStore ?? ctx.store, curator: ctx.curator }),
   once: worker?.once ?? NO_WORKER,
   cheap: worker?.once ?? NO_WORKER,
   zoom: worker?.zoom ?? null,
@@ -47,13 +47,13 @@ export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGo
   mode: 'browse',
   card: async (req) => {
     const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY]);
-    return said === ALLOW ? 'allowed' : said === NO_CLIENT ? 'unanswered' : 'refused';
+    return said === ALLOW ? 'allowed' : ownAnswer(said) ? 'refused' : 'unanswered';
   },
-  // A card taken down with its turn (Esc, the next line) is nobody's answer: the goal stops, it never reads the
-  // word as one.
+  // A card nobody answered — taken down with its turn, or no client left — is no answer: the goal stops, it never
+  // reads the closing word as one.
   question: async (what) => {
     const said = await ctx.ask(what, [SKIP], { kind: 'question' });
-    return said === SKIP || said === WITHDRAWN ? '' : said;
+    return said === SKIP || !ownAnswer(said) ? '' : said;
   },
   choose: (what, options) => ctx.ask(what, options, { kind: 'question' }),
   // A line somebody typed has somebody there: the own window is headed for them, whatever the dial (`backend.ts`).

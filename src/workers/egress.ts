@@ -31,8 +31,9 @@ import type { Entry } from './login-mask-tls.js';
 
 /** Who asks to reach which host. */
 export type EgressAsk = { readonly host: string; /** '' for no one: a caller without its worker's password, told for the record alone. */ readonly workerId: string; /** Plain HTTP always names its port; a CONNECT to 443 omits it. */ readonly port?: number };
-/** Whether that worker may reach that host — the policy's to answer, and it may ask you first. */
-export type EgressPolicy = (ask: EgressAsk, /** Aborted when the caller hangs up first, for a proxy that follows its callers (`Follows`). */ left?: AbortSignal) => Promise<boolean>;
+/** Whether that worker may reach that host — the policy's to answer, and it may ask you first. Null lets nothing through
+ *  either: nobody answered the card, which the caller is told apart from a no. */
+export type EgressPolicy = (ask: EgressAsk, /** Aborted when the caller hangs up first, for a proxy that follows its callers (`Follows`). */ left?: AbortSignal) => Promise<boolean | null>;
 /** What takes a worker's connection to a host, where a door answers as it; else null, and it is tunnelled. */
 export type DoorOf = (host: string, workerId: string) => Entry | null;
 /** How the proxy holds each worker to its own: a password per worker in its address (`tokens`), and the tunnels it may
@@ -108,6 +109,10 @@ export const onList = (host: string, port?: number): boolean => (port === undefi
 
 const FORBIDDEN = 403;
 const REFUSED = 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n';
+/** The reason of a refusal nobody chose, which a client prints beside the code. */
+const UNANSWERED = 'Nobody answered the prompt for this site';
+const NOT_ANSWERED = `HTTP/1.1 403 ${UNANSWERED}\r\nContent-Length: 0\r\n\r\n`;
+const refusalOf = (may: false | null): string => (may === null ? NOT_ANSWERED : REFUSED);
 const UNREADABLE = 'Request refused: no readable host and port.\n';
 const BAD_TARGET = `HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${String(Buffer.byteLength(UNREADABLE))}\r\n\r\n${UNREADABLE}`;
 const OPENED = 'HTTP/1.1 200 Connection Established\r\n\r\n';
@@ -160,7 +165,7 @@ const whoIn =
 
 /** The policy for one request: the whole policy for a worker the proxy knows; for no one, the list — told to the policy
  *  too, as no one (''), to be recorded as a worker's first reach is, and never waited on: it decides nothing for no one. */
-const allowed = (ways: Ways, host: string, who: Who, { port, left }: { readonly port?: number; readonly left?: AbortSignal | undefined }): Promise<boolean> => {
+const allowed = (ways: Ways, host: string, who: Who, { port, left }: { readonly port?: number; readonly left?: AbortSignal | undefined }): Promise<boolean | null> => {
   const ask = { host, workerId: who.known ? who.workerId : '', ...(port === undefined ? {} : { port }) };
   if (who.known) return ways.policy(ask, left);
   const listed = onList(host, port);
@@ -207,9 +212,10 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
     client.end(ASK_LOGIN);
     return;
   }
-  if (port !== HTTPS || !(await allowed(ways, host, who, { left: ways.follows ? leftBy(client) : undefined }))) {
+  const may = port === HTTPS && (await allowed(ways, host, who, { left: ways.follows ? leftBy(client) : undefined }));
+  if (may !== true) {
     ways.refused(host);
-    client.end(REFUSED);
+    client.end(refusalOf(may));
     return;
   }
   const door = doorOfWho(ways, host, who);
@@ -245,9 +251,11 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
     return;
   }
   // A host any door answers as is reached over https alone, whoever asks.
-  if (ways.doorOf(host, who.workerId) !== null || !(await allowed(ways, host, who, { port, left: ways.follows ? leftBy(res) : undefined }))) {
+  const may = ways.doorOf(host, who.workerId) === null && (await allowed(ways, host, who, { port, left: ways.follows ? leftBy(res) : undefined }));
+  if (may !== true) {
     ways.refused(host);
-    res.writeHead(FORBIDDEN).end();
+    if (may === null) res.writeHead(FORBIDDEN, UNANSWERED, { 'content-type': 'text/plain' }).end(`${UNANSWERED}.\n`);
+    else res.writeHead(FORBIDDEN).end();
     return;
   }
   // The proxy's own user goes no further than the proxy.

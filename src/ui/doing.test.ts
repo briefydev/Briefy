@@ -37,6 +37,13 @@ describe('the status row before a turn', () => {
   });
 });
 
+/** The conversation's rows once one call has its answer. */
+const rowsAfter = (call: { readonly name: string; readonly input: unknown }, output: unknown): readonly string[] => {
+  const called = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', ...call }));
+  const s = reduce(called, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: call.name, output, ms: 40 }));
+  return transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+};
+
 describe('the status row through a turn', () => {
   it('thinks, then says the model’s words, then the tool’s sentence, then answers — and settles in place', () => {
     let s = started();
@@ -61,11 +68,37 @@ describe('the status row through a turn', () => {
 
   // Walk 7, 2026-11-29: `⏺ Merged g1` stood over "goal g1 did not merge — it conflicts with main in README.md".
   it('says a refused act as not done, its own words under it', () => {
-    let s = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'act', input: { verb: 'merge', id: 'g10', text: '' } }));
-    s = reduce(s, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: 'act', output: { error: 'goal g10 did not merge — it conflicts with main in README.md' }, ms: 40 }));
-    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+    const rows = rowsAfter({ name: 'act', input: { verb: 'merge', id: 'g10', text: '' } }, { error: 'goal g10 did not merge — it conflicts with main in README.md' });
     expect(rows.find((r) => r.startsWith('⏺'))).toMatch(/^⏺ Could not merge /u);
     expect(rows.join('\n')).not.toMatch(/Merged/u);
+  });
+
+  // A line's exit code is its last command's: tests that passed before a lookup that found nothing did not fail.
+  it.each([
+    ['npm test', 'Could not run tests'],
+    ['cd /w && npm test 2>&1', 'Could not run tests'],
+    ['npm run build; npx eslint src/a.ts', 'Commands did not all succeed'],
+    ["bash -lc 'cd /w; npm test'", 'Could not run tests'],
+    ["bash -lc 'npm test; which chromium'", 'Commands did not all succeed'],
+    ['npm test 2>&1 | tail -30; npm run typecheck; lsof -nP -iTCP:4310', 'Commands did not all succeed'],
+    ['npm test 2>&1 | grep FAIL', 'Commands did not all succeed'],
+    ['npm test && which chromium', 'Commands did not all succeed'],
+    // A substitution is part of its command, and a comment is none.
+    ['npm test -- $(ls a; ls b)', 'Could not run tests'],
+    ['# the suite; all of it\nnpm test', 'Could not run tests'],
+    ['npm test\n# then; the rest', 'Could not run tests'],
+    ['npm test # quick', 'Could not run tests'],
+    ['# the suite\nnpm test; lsof -i', 'Commands did not all succeed'],
+  ])('names the command that failed only where the line’s exit code is its own: %s', (command, expected) => {
+    const rows = rowsAfter({ name: 'shell', input: { command } }, { error: 'Exit code 1' });
+    expect(rows.find((r) => r.startsWith('⏺'))?.split(' ▸')[0]).toBe(`⏺ ${expected}`);
+    expect(rows.join('\n')).toContain('Exit code 1');
+  });
+
+  it('says a refused line of several commands as not run, its reason under it', () => {
+    const rows = rowsAfter({ name: 'shell', input: { command: 'npm test; git push' } }, { error: 'denied by user: shell', refused: true });
+    expect(rows.find((r) => r.startsWith('⏺'))?.split(' ▸')[0]).toBe('⏺ Could not run tests');
+    expect(rows.join('\n')).toContain('denied by user');
   });
 
   // The 17-job matrix, 2026-11-30: `⏺ Opened the pull request for #1` stood over a push to a folder, with no PR anywhere.
@@ -207,6 +240,14 @@ describe('a tool in the words a person uses', () => {
     ['bash', 'node --test money.test.js 2>&1 | head -20', 'done', 'Ran tests · money.test.js'],
     // Changed on purpose: a program that runs or writes a file says which, from the command's own words.
     ['bash', 'node scripts/build.js', 'done', 'Ran node build.js'],
+    // A script says its name with no extension on it too, from where the program takes its script.
+    ['bash', 'bash ./build', 'running', 'Running bash build'],
+    ['bash', 'cd /w && env CI=1 /bin/sh scripts/release --dry-run v1.2', 'done', 'Ran sh release'],
+    ['bash', 'python3 tools/gen notes.md', 'done', 'Ran python3 gen'],
+    ['bash', 'bash -x ./build', 'done', 'Ran bash'],
+    ['bash', 'bash < build', 'done', 'Ran bash'],
+    ['bash', 'bash $(which x)', 'done', 'Ran bash'],
+    ['bash', 'sh $SCRIPT', 'done', 'Ran sh'],
     ['bash', 'python3 -u tools/gen.py --out=x.json 2> err.log', 'running', 'Running python3 gen.py'],
     ['bash', "cat > src/app.py <<'EOF'\nimport os.path\nprint(1) > old.txt\nEOF", 'running', 'Running cat > app.py'],
     ['bash', "python3 - <<'EOF'\nopen('notes.md')\nEOF", 'running', 'Running python3'],
@@ -219,6 +260,17 @@ describe('a tool in the words a person uses', () => {
     ['bash', 'chmod +x scripts/soak.sh && time ./scripts/soak.sh', 'running', 'Running soak.sh'],
     ['bash', 'cd /w && env CI=1 npm test', 'done', 'Ran tests'],
     ['bash', 'mkdir -p out', 'done', 'Ran mkdir'],
+    // A value set from a command, or with a blank in it, is one word: what runs is named by the command after it.
+    ['bash', 't=$(mktemp -d) && cp src/gen.py "$t/" && python3 "$t/gen.py" && cmp "$t/a.js" src/a.js && echo same; grep -c x src/a.js', 'done', 'Ran cp gen.py'],
+    ['bash', 'n=$(ls src | wc -l; echo ")") && npm test', 'done', 'Ran tests'],
+    ['bash', 'd=`git rev-parse --show-toplevel` npx eslint src', 'done', 'Ran lint checks'],
+    ['bash', 'NODE_OPTIONS="--a --b" npm test', 'done', 'Ran tests'],
+    ['bash', '# why; it matters\nnpm test', 'done', 'Ran tests'],
+    ['bash', '"$t/bin/gen.sh" --all', 'done', 'Ran gen.sh'],
+    // Where the line does not spell its program out, the row names none.
+    ['bash', 'version=$(node -p "1 + 1")', 'done', 'Ran a command'],
+    ['bash', '$(which node) x', 'done', 'Ran a command'],
+    ['bash', '(cd a && npm test)', 'done', 'Ran a command'],
     ['bash', 'npx jest src/a.test.ts', 'done', 'Ran tests · a.test.ts'],
     ['bash', 'cargo test', 'done', 'Ran tests'],
     // A check is said as what it did; how it came out is the row's dot (the design, 2026-10-22).
@@ -269,6 +321,13 @@ describe('a tool in the words a person uses', () => {
     ['cat src/a.ts > src/b.ts', null],
     ['npm test', null],
     ['cd /w', null],
+    // A command run inside a word may do more than look; the same marks in quotes are text.
+    ['X=$(rm -rf a) cat src/b.ts', null],
+    ['cat `rm a; echo b.ts`', null],
+    ['X=$(rm a) bash -lc "cat src/b.ts"', null],
+    ["bash -lc 'cat \"$(rm a)\" src/b.ts'", null],
+    ['cat src/b.ts <(rm a)', null],
+    ["grep '$(x)' src/a.ts", { reads: [], searched: ['$(x)'], listed: [] }],
   ] as const)('reads a command as a look: %s', (command, looked) => {
     expect(lookedAt({ verb: 'bash', subject: command, command })).toEqual(looked);
   });

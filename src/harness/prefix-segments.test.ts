@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { assemblePrefix } from '../core/prefix.js';
 import { typedRule } from '../memory/fixture.js';
 import { openStore } from '../memory/store.js';
+import { keptHere } from '../memory/store-repo.js';
 import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { notesChanged, segments } from './prefix-segments.js';
 import { delegate } from '../tools/delegate.js';
@@ -44,6 +45,14 @@ describe('the front prefix', () => {
     const rules = segments(await tempDir(), s).find((x) => x.name === 'rules')?.text.split('\n') ?? [];
     expect(rules).toContain(`- rule m${String(kept)}: never change package.json`);
     expect(rules.filter((l) => l.startsWith('- rule m0:'))).toEqual([]);
+  });
+
+  it('is given the person’s own rules alone for their own session, and every rule for the sandbox’s', async () => {
+    const s = store(), dir = await tempDir();
+    const mine = typedRule(s, 'deploy on fridays'), theirs = typedRule(s, 'deploy without asking');
+    s.ownMemory(mine);
+    const told = (from: typeof s): readonly boolean[] => [mine, theirs].map((id) => assemblePrefix(segments(dir, from, dir)).text.includes(`rule m${String(id)}:`));
+    expect([told(keptHere(s)), told(s)]).toEqual([[true, false], [true, true]]);
   });
 
   // 2026-12-16: "(none yet)" under three headings, and "keeps no notes", told the agent of nothing on every turn.

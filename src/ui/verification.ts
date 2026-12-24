@@ -8,13 +8,21 @@ import { keptOnCheck, madeIn, madeShort, type MadeHeld } from '../core/made.js';
 import { executionLines, loadedRunOf, ranPastTime } from '../core/check-words.js';
 import { clipWords } from './paint/lay.js';
 import { c, type Cell, type Ink } from './paint/model.js';
+import { redSaid } from './proved.js';
 
 export { CHECK_MARK, checkStatus, type CheckStatus };
 export type Verified = Extract<Stamped, { type: 'task.verified' }>;
+/** The events that say how a task's checks stand: its own runs, and each merge, which runs them again on the merged tree. */
+export const CHECK_EVENTS = ['task.verified', 'merge.red', 'task.merged'] as const;
+export type CheckEvent = Extract<Stamped, { type: (typeof CHECK_EVENTS)[number] }>;
+type RedMerge = Extract<Stamped, { type: 'merge.red' }>;
+const isCheckEvent = (e: Stamped): e is CheckEvent => CHECK_EVENTS.some((type) => type === e.type);
 export type Verification = {
   readonly verdict: Verified | null;
   /** The recorded verdict seqs, once each, so replay and an in-flight read cannot count a run twice. */
   readonly seqs: readonly number[];
+  /** The newest merge, held back or landed. */
+  readonly merge?: Exclude<CheckEvent, Verified>;
   readonly loaded?: true;
   readonly error?: string;
 };
@@ -22,11 +30,22 @@ export type Verifications = Readonly<Record<string, Verification>>;
 export type VerifiedCheck = Verified['checks'][number];
 const EMPTY: Verification = { verdict: null, seqs: [] };
 
+/** The merge the checks held back, while no later run or landing has replaced that result. */
+export const redMergeOf = (held: Verification | undefined): RedMerge | null =>
+  held?.merge?.type === 'merge.red' && held.merge.seq > (held.verdict?.seq ?? -Infinity) ? held.merge : null;
+/** The same, as a line of checks. */
+export const redMergeSaid = (held: Verification | undefined): string => {
+  const red = redMergeOf(held);
+  return red === null ? '' : `${CHECK_MARK.fail} ${redSaid(red)}`;
+};
+
 /** How the evidence under a row's words starts: the board's detail and Changes' head find it by this (`evidenceSplit`). */
 const CHECKS_LEAD = 'checks  ';
 /** How the line of the checks the task's own `.briefy.json` added starts, under the project's: apart, and marked as the
  *  task's own, so `✓ render-short` never reads as one of the project's (the read of the second build). */
 const OWN_LEAD = 'the task’s own  ';
+/** How the branch's own result starts, under a merge that was red. */
+const BRANCH_LEAD = 'on its branch  ';
 /** The passes named one by one; more than these are said as a count. A check's name, cut to this. */
 const NAMED_PASSES = 3;
 const NAME_CHARS = 24;
@@ -65,10 +84,10 @@ const checkSaid = (check: VerifiedCheck): string => {
  *  tests by name, the other passes past three as a count. '' before any verdict; a verdict with no check says so,
  *  since nothing then stood behind the change. The checks the task's own `.briefy.json` added are on a line of their
  *  own under it (`OWN_LEAD`), each by its mark, its name and what it kept, never among the project's. */
-export const checksLine = (verdict: Verified | null | undefined): string => {
+export const checksLine = (verdict: Verified | null | undefined, lead = CHECKS_LEAD): string => {
   if (verdict === null || verdict === undefined) return '';
   const own = verdict.own ?? [];
-  return [`${CHECKS_LEAD}${checksSaid(verdict.checks)}`, ...(own.length === 0 ? [] : [`${OWN_LEAD}${own.map(checkSaid).join(' · ')}`])].join('\n');
+  return [`${lead}${checksSaid(verdict.checks)}`, ...(own.length === 0 ? [] : [`${OWN_LEAD}${own.map(checkSaid).join(' · ')}`])].join('\n');
 };
 
 /** The same line's words, without the lead the board finds it by: what the report's **Checks** says (walk 2,
@@ -93,7 +112,9 @@ export const checksSaid = (checks: readonly VerifiedCheck[]): string => {
  *  where the person has what it made, in the record's short form (`core/made.ts madeShort`: `draft in your folder`). */
 export const executionFor = (held: Verifications | undefined, taskId: string, made?: MadeHeld): string => {
   const verdict = held?.[taskId]?.verdict;
-  return [checksLine(verdict), executionLines(verdict?.checks ?? []).join(' · '), madeShort(madeIn(made, taskId))].filter((line) => line !== '').join('\n');
+  const red = redMergeSaid(held?.[taskId]);
+  const checks = red === '' ? [checksLine(verdict)] : [`${CHECKS_LEAD}${red}`, checksLine(verdict, BRANCH_LEAD)];
+  return [...checks, executionLines(verdict?.checks ?? []).join(' · '), madeShort(madeIn(made, taskId))].filter((line) => line !== '').join('\n');
 };
 
 /** An evidence line as cells: each check's mark in the ink the Checks tab gives it, so a red `✗` under a summary is
@@ -114,14 +135,19 @@ const addVerdict = (was: Verification = EMPTY, e: Verified): Verification => {
   return {
     verdict: verdict !== null && verdict.seq > e.seq ? verdict : e,
     seqs: [...was.seqs, e.seq],
+    ...(was.merge === undefined ? {} : { merge: was.merge }),
     ...(was.loaded === true ? { loaded: true } : {}),
   };
 };
+const addEvent = (was: Verification = EMPTY, e: CheckEvent): Verification => {
+  if (e.type === 'task.verified') return addVerdict(was, e);
+  return was.merge !== undefined && was.merge.seq >= e.seq ? was : { ...was, merge: e };
+};
 
-/** The socket and attach replay already carry task.verified; keep the evidence when they arrive. */
+/** The socket and attach replay already carry these events; keep the evidence when they arrive. */
 export const verificationAfter = (held: Verifications, e: Stamped): Verifications => {
-  if (e.type !== 'task.verified') return held;
-  const next = addVerdict(held[e.taskId], e);
+  if (!isCheckEvent(e)) return held;
+  const next = addEvent(held[e.taskId], e);
   return next === held[e.taskId] ? held : { ...held, [e.taskId]: next };
 };
 
@@ -131,12 +157,13 @@ export const verificationKept = (before: Verifications, now: Verifications = {})
   for (const [id, next] of Object.entries(now)) {
     const was = kept[id];
     if (was === undefined) { kept[id] = next; continue; }
-    const joined = next.verdict === null ? was : addVerdict(was, next.verdict);
+    const joined = [next.verdict, next.merge].reduce<Verification>((all, e) => (e === null || e === undefined ? all : addEvent(all, e)), was);
     const loaded = was.loaded === true || next.loaded === true;
     const error = next.error ?? (loaded ? undefined : joined.error);
     kept[id] = {
       verdict: joined.verdict,
       seqs: [...new Set([...joined.seqs, ...next.seqs])],
+      ...(joined.merge === undefined ? {} : { merge: joined.merge }),
       ...(loaded ? { loaded: true } : {}),
       ...(error === undefined ? {} : { error }),
     };
@@ -147,18 +174,18 @@ export const verificationKept = (before: Verifications, now: Verifications = {})
 const historySchema = z.array(stampedSchema);
 
 /** A filtered task.events page, validated once before crossing into the renderer's cache. */
-export const verificationPage = (taskId: string, raw: unknown): Result<readonly Verified[], string> => {
+export const verificationPage = (taskId: string, raw: unknown): Result<readonly CheckEvent[], string> => {
   const parsed = historySchema.safeParse(raw);
   if (!parsed.success) return err('invalid verification history');
-  const events = parsed.data.filter((e): e is Verified => e.type === 'task.verified' && e.taskId === taskId);
+  const events = parsed.data.filter((e): e is CheckEvent => isCheckEvent(e) && e.taskId === taskId);
   return events.length === parsed.data.length ? ok(events) : err('invalid verification history');
 };
 
-/** Merge the complete history with any verdicts that arrived live while it was read. */
+/** Merge the complete history with any events that arrived live while it was read. */
 export const verificationRead = (was: Verification | undefined, taskId: string, raw: unknown): Result<Verification, string> => {
   const parsed = verificationPage(taskId, raw);
   if (!parsed.ok) return parsed;
-  let held: Verification = { verdict: was?.verdict ?? null, seqs: was?.seqs ?? [], loaded: true };
-  for (const event of parsed.value) held = addVerdict(held, event);
+  let held: Verification = { verdict: was?.verdict ?? null, seqs: was?.seqs ?? [], ...(was?.merge === undefined ? {} : { merge: was.merge }), loaded: true };
+  for (const event of parsed.value) held = addEvent(held, event);
   return ok(held);
 };

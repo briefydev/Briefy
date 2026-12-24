@@ -13,9 +13,7 @@ import { pickForReload, reloadPick } from './reload-form.js';
 import type { Session, State } from './session.js';
 import { answeredHere } from './local-card.js';
 
-export const OLDER = 'Briefy updated — press R to reload';
-/** Its words while a line you had begun is held, when the letter is that line's. */
-export const OLDER_BY_NUMBER = 'Briefy updated — press 1 to reload';
+export const OLDER = 'Briefy updated — press 1 to reload';
 const UPDATE_CARD = '@briefy/client-update';
 const pane = z.object({ subject: z.string().nullable(), back: z.number(), unseen: z.number().optional(), left: z.number().optional() }).transform(({ subject, back, unseen, left }) => ({ subject, back, ...(unseen === undefined ? {} : { unseen }), ...(left === undefined ? {} : { left }) }));
 const tab = z.object({ id: z.string(), tree: cockpitSizes.shape.tree.unwrap(), panes: z.record(z.string(), pane), focused: z.string(), zoomed: z.string().nullable(), label: z.string().optional(), pending: z.boolean().optional() }).transform(({ label, pending, ...rest }) => ({ ...rest, ...(label === undefined ? {} : { label }), ...(pending === undefined ? {} : { pending }) }));
@@ -28,7 +26,7 @@ export type ReloadState = z.infer<typeof reloadState>;
 /** The local card shares the ordinary card stack, focus, arrows, click and answer paths. No daemon question. */
 export const updateCard = (s: Session, problem?: string): void => {
   const questions = openCards(s.state().screen).filter((q) => q.questionId !== UPDATE_CARD);
-  s.dispatch({ type: 'local.restore', questions: [...questions, { questionId: UPDATE_CARD, text: problem ?? OLDER, ...(problem === undefined ? { unlettered: OLDER_BY_NUMBER } : {}), options: ['R'] }] });
+  s.dispatch({ type: 'local.restore', questions: [...questions, { questionId: UPDATE_CARD, text: problem ?? OLDER, options: ['R'] }] });
 };
 
 /** Only local view/draft data; daemon sessions and running work are fetched again through the normal attach. */

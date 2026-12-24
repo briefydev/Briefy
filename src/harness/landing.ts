@@ -47,6 +47,8 @@ export type LandingOptions = {
   /** A landing's message as it goes in, Briefy's co-author line too where it may (`credit.ts creditedWhereTaken`), and
    *  why that line was left out — '' where it was not. */
   readonly credit: (message: string) => Promise<{ readonly message: string; readonly omitted: string }>;
+  /** What a landing of several commits is titled (`ui/work-title.ts landingTitleOf`). */
+  readonly titleOf: (row: TaskRow) => string;
   /** That message as the repo's commit-msg hook takes it, in short where it refuses the whole (`merge-way.ts worded`, a
    *  task merge's own): the goal's merge runs no hook of the repo's (`landBranch`), so a brief's words went in unasked
    *  (task #319's landing quoted a vendor's name). `from..branch` are the commits read for the IDs a short form cites. */
@@ -130,7 +132,7 @@ export const createLanding = (o: LandingOptions): Landing => {
   const landOne = async (goalId: string, goal: Worktree, row: TaskRow & { readonly branch: string }): Promise<void> => {
     attempted.add(row.id);
     behindFix.delete(row.id);
-    const credited = await said(goalId, await messageFor((args) => daemonGit(goal.path, args), row, goal.branch, { beyond: await o.landsOn?.(), merging: true }));
+    const credited = await said(goalId, await messageFor((args) => daemonGit(goal.path, args), row, goal.branch, { beyond: await o.landsOn?.(), merging: true, title: () => o.titleOf(row) }));
     const asked = await o.worded(credited.message, { from: goal.branch, branch: row.branch });
     const landed = asked.ok ? await landBranch(goal, row.branch, asked.value.message) : err(asked.error.said);
     if (!landed.ok) {

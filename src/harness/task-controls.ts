@@ -30,9 +30,9 @@ import type { ShadowStatus } from './shadow.js';
 import type { RoleDeps, Workers } from './booted.js';
 
 /** `dial` is the live holder for what boots after the controls do: the profile knob and the goal runner. */
-export type Dial = { profile: Profile; /** The effort chosen here, or null for none. */ effort: Effort | null; goals: Goals | null; review: Review | null; disposition: Disposition | null; loop: Loop | null };
+export type Dial = { profile: Profile; /** Whether the user set it at this machine's own terminal, and no other client has moved it since. */ here: boolean; /** How often it was moved, or switched on from elsewhere, since the boot. */ moves: number; /** The effort chosen here, or null for none. */ effort: Effort | null; goals: Goals | null; review: Review | null; disposition: Disposition | null; loop: Loop | null };
 
-type TaskDeps = { readonly store: Store; readonly bus: EventBus; readonly dial: Dial; readonly noPool: string; readonly folder: string; /** '' on a bare folder: nothing can be planned there, whichever door the line came through. */ readonly repo: string; readonly roles: RoleDeps; /** What this machine has signed in, pool or no pool: what the no-pool role table is answered from. */ readonly installed: () => readonly WorkerAdapter[]; readonly onNoPool: (taskId: string) => void; readonly setProfile: (p: Profile) => void; readonly setEffort: TaskControls['setEffort']; readonly setFast: (word: string) => Promise<string>; /** The `/suggest` word (task row 96). */ readonly suggestMode: () => SuggestMode; readonly setSuggestMode: (m: SuggestMode) => Promise<void>; readonly shadow: () => ShadowStatus; readonly confirmFullAuto: () => Promise<Result<string, string>>; /** A tell this repo's runner refused, given to the project the task is in. */ readonly tellAnywhere: (taskId: string, text: string, said: Result<string, string>, by?: TellBy) => Result<string, string> };
+type TaskDeps = { readonly store: Store; readonly bus: EventBus; readonly dial: Dial; readonly noPool: string; readonly folder: string; /** '' on a bare folder: nothing can be planned there, whichever door the line came through. */ readonly repo: string; readonly roles: RoleDeps; /** What this machine has signed in, pool or no pool: what the no-pool role table is answered from. */ readonly installed: () => readonly WorkerAdapter[]; readonly onNoPool: (taskId: string) => void; readonly setProfile: TaskControls['setProfile']; readonly setEffort: TaskControls['setEffort']; readonly setFast: (word: string) => Promise<string>; /** The `/suggest` word (task row 96). */ readonly suggestMode: () => SuggestMode; readonly setSuggestMode: (m: SuggestMode) => Promise<void>; readonly shadow: () => ShadowStatus; readonly confirmFullAuto: TaskControls['confirmFullAuto']; /** A tell this repo's runner refused, given to the project the task is in. */ readonly tellAnywhere: (taskId: string, text: string, said: Result<string, string>, by?: TellBy) => Result<string, string> };
 
 /** **What the plan dial does to a resumed task, said where it resumes** (the walk, 2026-11-30): the chat said "the end card
  *  is going onto the Short", resumed #2 under plan, and learnt only a turn later that plan refused every edit
@@ -51,7 +51,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   attach: (taskId) => (workers ? workers.runner.attach(taskId) : err(noPool)),
   detach: (taskId) => (workers ? workers.runner.detach(taskId) : err(noPool)), holding: () => [...(workers?.runner.holding() ?? []), ...(workers?.rooms.holding() ?? [])],
   // `/pause g1` pauses a goal and holds its queued tasks until `/resume g1` (S197); `/pause 3` pauses a task, queued or running.
-  leaveForUpdate: (taskId) => workers?.runner.leaveForUpdate(taskId) ?? Promise.resolve(), pause: (taskId, why) => (isGoalId(taskId) ? (dial.goals?.pause(taskId) ?? err('no goal runner yet')) : workers ? workers.runner.pause(taskId, why) : err(noPool)), first: (taskId) => (workers ? workers.runner.first(taskId) : err(noPool)), hold: (taskId, why) => workers?.runner.hold(taskId, why) ?? false,
+  leaveForUpdate: (taskId) => workers?.runner.leaveForUpdate(taskId) ?? Promise.resolve(), pause: (taskId, why) => (isGoalId(taskId) ? (dial.goals?.pause(taskId) ?? err('no goal runner yet')) : workers ? workers.runner.pause(taskId, why) : err(noPool)), pausing: (taskId) => workers?.runner.pausing(taskId) === true, first: (taskId) => (workers ? workers.runner.first(taskId) : err(noPool)), hold: (taskId, why) => workers?.runner.hold(taskId, why) ?? false,
   // `/kill g1` stops a goal; `/kill 3` stops a task. Both tell the truth about what stopped (M11.5).
   kill: (id, door) => (isGoalId(id) ? (dial.goals?.kill(id) ?? err('no goal runner yet')) : workers ? workers.runner.kill(id, door) : err(noPool)),
   ...roomControls(workers?.rooms ?? null, noPool, () => (d.repo === '' ? greyedClis(roomAdapters(d.installed()).filter((a) => a.room?.onPath?.() !== false)) : [])),
@@ -67,7 +67,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   setReviewMode: (m) => dial.review?.setReviewMode(m) ?? Promise.resolve(),
   effort: () => dial.effort, setEffort: d.setEffort, setFast: d.setFast,
   suggestMode: d.suggestMode, setSuggestMode: d.setSuggestMode,
-  profile: () => dial.profile, setProfile: d.setProfile,
+  profile: () => dial.profile, dialledHere: () => dial.here, dialMoves: () => dial.moves, setProfile: d.setProfile,
   shadow: d.shadow, confirmFullAuto: d.confirmFullAuto,
   capabilities: async () => ({ browser: (await workers?.browser()) ?? false }),
   billedStart: (mode) => workers?.assign.rank({ taskId: '', mode })[0]?.billed === true,

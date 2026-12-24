@@ -2,14 +2,14 @@
 // never the checkout's: even a reviewer may write here without opening the files it is reviewing.
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
-import { chmod, mkdir, rm } from 'node:fs/promises';
+import { chmod, mkdir } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
-import { removeBehind } from '../core/files.js';
 import { attempt } from '../core/result.js';
 import { existing, notLink, real, realBeside, realFolders } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
+import { outOfTheWay, removeBehind } from './left-behind.js';
 import type { Jail, Jailed } from './jail.js';
 import { SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 
@@ -39,7 +39,7 @@ export const makeGoalFiles = async (goalId: string, root: string = paths.goalFil
   await chmod(root, PRIVATE);
   await chmod(dir, PRIVATE);
 };
-export const dropGoalFiles = (goalId: string, root?: string): Promise<void> => rm(goalFilesOf(goalId, root), { recursive: true, force: true });
+export const dropGoalFiles = async (goalId: string, root?: string): Promise<void> => { await outOfTheWay(goalFilesOf(goalId, root), `goal-${goalId}`); };
 /** A task's goal files folder, by its id: null for a task of no goal (`goal-waits.ts goalFilesOfTask`). */
 export type GoalFiles = (taskId: string) => string | null;
 /** …as a worker's jail takes it (`jail.ts`: writable, and named in its environment). */
@@ -152,6 +152,10 @@ export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: bo
  *  A worker's is its checkout's, kept and dropped with its scratch: a warm spare's jail is drawn before it has a task. */
 export const CHECKOUT_PICTURES = join('shots', 'pages');
 export const picturesOf = (checkout: string): string => join(paths.home, CHECKOUT_PICTURES, scratchKey(checkout));
+/** The certificates a sandboxed command is told to trust (`code-host-door.ts codeHostTrust`): in the daemon's temp folder, which
+ *  a lease's jail hides, so each jail opens this one file of it. Public, and named for this daemon. */
+export const trustBundle = (): string => join(tmpdir(), `briefy-code-hosts-${String(process.pid)}.pem`);
+
 /** …and the chat's. */
 export const CHAT_PICTURES = join('shots', 'chat');
 export const chatPictures = (): string => join(paths.home, CHAT_PICTURES);
@@ -168,9 +172,9 @@ export const scratchKey = (checkout: string, chars: number = KEY_CHARS): string 
 
 /** A checkout's scratch taken off the disk, whoever made it — this daemon's pool or one that crashed (`drop-work.ts`). */
 export const dropScratch = async (checkout: string): Promise<void> => {
-  await rm(picturesOf(checkout), { recursive: true, force: true });
-  const at = attempt(() => scratchOf(checkout));
-  if (at.ok) await rm(at.value.dir, { recursive: true, force: true });
+  const key = scratchKey(checkout), at = attempt(() => scratchOf(checkout));
+  await outOfTheWay(picturesOf(checkout), `pages-${key}`);
+  if (at.ok) await outOfTheWay(at.value.dir, `scratch-${key}`);
 };
 
 /** Where a checkout's scratch goes, refused before anything is made when a socket in it would not fit. `leased` when it

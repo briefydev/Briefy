@@ -5,6 +5,7 @@ import { workerFill } from '../usage.js';
 import { contextBar, contextCells, GLYPHS } from './parts.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { taskWord } from '../../core/words.js';
+import type { Returned } from '../../core/check-mark.js';
 import { clipWords } from '../paint/lay.js';
 import { burn } from '../paint/meters.js';
 import { c, p, type Cell } from '../paint/model.js';
@@ -76,16 +77,17 @@ export const momentOf = (live: Pick<LiveInput, 'now' | 'alive'>): Moment => ({ n
  *  gate refused deps`, S4), the branch a finished row waits on. Null when the row's fact is its worker. */
 /** A paused row's reason is the pause, in the ink a thing you press wears: its worker is gone, so the adapter
  *  and the burn this column draws for a live row are the last daemon's news (the drive's row 3). */
-const reasonOf = (state: string, group: Group, why: string, branch: string): readonly Cell[] | null => {
+type RowState = { readonly state: string; readonly group: Group; readonly returned: Returned | null };
+const reasonOf = ({ state, group, returned }: RowState, why: string, branch: string): readonly Cell[] | null => {
   if (state === 'paused') return [c('you', why === '' ? 'paused' : why)];
   if (group === 'ready' && branch !== '') return [c('t3', branch)];
   if (group === 'failed') return why === '' ? [] : [c('fail', why)];
-  return why.startsWith('gate refused') ? [c('fail', why)] : null;
+  return returned === null ? null : [c(returned.once ? 'warn' : 'fail', why)];
 };
 
-const midOf = (w: WorkerNode | null, o: { readonly state: string; readonly group: Group }, waitingWhy = '', branch = ''): readonly Cell[] => {
+const midOf = (w: WorkerNode | null, o: RowState, waitingWhy = '', branch = ''): readonly Cell[] => {
   const { group } = o;
-  const reason = reasonOf(o.state, group, waitingWhy, branch);
+  const reason = reasonOf(o, waitingWhy, branch);
   if (reason !== null) return reason;
   // The reason a row waits belongs on the row (AUDIT §2: thirteen minutes at `queued` with the reason printed
   // everywhere except here).
@@ -119,8 +121,8 @@ const subOf = (w: WorkerNode | null): Task['sub'] | undefined => {
 const subFor = (w: WorkerNode | null, group: Group, why: string): Task['sub'] | undefined => (group === 'ready' && why !== '' ? { text: clipWords(why, HOLD), right: [] } : subOf(w));
 
 /** The row's stable facts, defaulted once: an id the tree does not know draws as a blank queued row. */
-type Facts = { readonly state: string; readonly brief: string; readonly why: string; readonly branch: string; readonly review: boolean };
-const NO_FACTS: Facts = { state: 'queued', brief: '', why: '', branch: '', review: false };
+type Facts = { readonly state: string; readonly brief: string; readonly why: string; readonly branch: string; readonly review: boolean; readonly returned: Returned | null };
+const NO_FACTS: Facts = { state: 'queued', brief: '', why: '', branch: '', review: false, returned: null };
 
 /** A failed task's reason is its summary's first line — never a worker's story whole; every other row's reason is its last action. A paused row's two are
  *  the same sentence, written together (`tree.ts ended`, `whyRestored`), so it needs no rule of its own. */
@@ -133,7 +135,7 @@ const factsOf = (i: LiveInput, taskId: string): Facts => {
   const t = i.tree.tasks[taskId];
   // A stop, yours or Briefy's own (an early review no longer wanted), is not a failure (`words.ts taskWord`): it leaves the
   // red group, as it leaves the board (`board-waits.ts nothingOfYours`). 15 of Briefy's 20 stops of 2026-12-05 read red here.
-  return t === undefined ? NO_FACTS : { state: taskWord(t), brief: t.brief.split('\n')[0] ?? '', why: whyOf(t), branch: waitsOn(t), review: t.reviewOf !== null };
+  return t === undefined ? NO_FACTS : { state: taskWord(t), brief: t.brief.split('\n')[0] ?? '', why: whyOf(t), branch: waitsOn(t), review: t.reviewOf !== null, returned: t.returned?.said === t.lastAction ? t.returned : null };
 };
 
 const taskOf = (i: LiveInput, taskId: string): Task => {
@@ -141,7 +143,7 @@ const taskOf = (i: LiveInput, taskId: string): Task => {
   const w = lastWorkerOf(i.tree, taskId);
   const group = groupOf({ state: facts.state, waiting: i.waiting.has(taskId), review: facts.review });
   const sub = subFor(w, group, facts.why);
-  const row: Task = { id: taskId, brief: facts.brief, group, mid: midOf(w, { state: facts.state, group }, clipWords(facts.why, DOING), facts.branch), right: rightOf(i, taskId, w) };
+  const row: Task = { id: taskId, brief: facts.brief, group, mid: midOf(w, { state: facts.state, group, returned: facts.returned }, clipWords(facts.why, DOING), facts.branch), right: rightOf(i, taskId, w) };
   return decorated(row, { sub, focused: i.selected === taskId, mark: markOf(i, taskId, group) });
 };
 

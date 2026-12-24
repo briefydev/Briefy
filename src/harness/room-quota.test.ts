@@ -29,7 +29,7 @@ const unanswered = (): { readonly asker: ReturnType<typeof createAsker>; readonl
 
 /** A room #3 on `from` at rest in a real checkout, the CLIs a room opens on here, and every card answered `answer`
  *  ('' leaves them up). What the rooms were asked to do is written to `calls`. */
-const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly AdapterId[]; readonly answer: string; readonly signedIn: readonly AdapterId[] }) => {
+const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly AdapterId[]; readonly answer: string; readonly signedIn: readonly AdapterId[]; readonly paid?: Readonly<Partial<Record<AdapterId, string>>> }) => {
   const { w } = await workedCheckout();
   const store = openStore(':memory:');
   if (!store.ok) throw store.error;
@@ -42,7 +42,7 @@ const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly A
   };
   const said: string[] = [];
   const rooms: Pick<Rooms, 'clis' | 'ledger' | 'said' | 'carry'> = {
-    clis: () => [o.from, ...o.clis].map((id) => ({ id, models: [] })),
+    clis: () => [o.from, ...o.clis].map((id) => ({ id, models: [], ...(o.paid?.[id] === undefined ? {} : { paid: o.paid[id] }) })),
     ledger: () => ok({ id: '3', ledger: turnLedger(w), state: 'idle', room: w, adapter: o.from }),
     said: () => null,
     carry: (id, to) => did(`carry ${id} to ${to.adapter ?? ''}: ${to.first?.split('\n')[0] ?? ''} | ${to.handed?.typed.split('\n')[0] ?? ''}`, 'said' as const),
@@ -53,7 +53,7 @@ const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly A
 
 describe('a room whose CLI is out of quota', () => {
   it('is recorded where quota is read, and offered on one card to the signed-in CLIs with quota left, the most headroom first', async () => {
-    const r = await refusing({ from: 'codex', clis: ['raw-openai', 'gemini', 'raw-ollama'], answer: 'go on in raw-ollama', signedIn: ['raw-openai', 'raw-ollama'] });
+    const r = await refusing({ from: 'codex', clis: ['raw-openai', 'gemini', 'raw-ollama'], answer: 'go on in raw-ollama (this machine)', signedIn: ['raw-openai', 'raw-ollama'], paid: { 'raw-ollama': 'this machine' } });
     // The other API's vendor said no a moment ago: it has no quota to take the room on.
     r.bus.emit({ type: 'worker.quota', adapter: 'raw-openai', status: 'rejected', utilization: null, resetsAt: null, window: 'five_hour' });
     r.heard('3', 'codex', { kind: 'refused', words: WORDS });
@@ -63,9 +63,17 @@ describe('a room whose CLI is out of quota', () => {
       expect(r.calls).toHaveLength(1);
     });
     // Task row 113: the same agent goes on in the other CLI, in its own tab — nothing is closed, no new agent is filed.
-    expect(r.cards.map((c) => [c.text, c.options])).toEqual([[`#3's Codex is out of quota: ${WORDS}\ncarry it on in another CLI — the same agent, in its own tab, with your asks, the answers and the work`, ['go on in raw-ollama', 'not now']]]);
+    expect(r.cards.map((c) => [c.text, c.options])).toEqual([[`#3's Codex is out of quota: ${WORDS}\ncarry it on in another CLI — the same agent, in its own tab, with your asks, the answers and the work`, ['go on in raw-ollama (this machine)', 'not now']]]);
     // Task row 122: the CLI is handed the chat, and told to go on with the turn that was refused.
     expect(r.calls[0]).toMatch(/^carry 3 to raw-ollama: Go on from where it stopped\. \| You are taking over this work from Codex, in the checkout it worked in/u);
+  });
+
+  it('says beside each CLI what pays for it, also where that is not known', async () => {
+    const r = await refusing({ from: 'codex', clis: ['copilot', 'gemini'], answer: 'not now', signedIn: ['copilot', 'gemini'], paid: { copilot: 'the key you gave its agents', gemini: '' } });
+    r.heard('3', 'codex', { kind: 'refused', words: WORDS });
+    await vi.waitFor(() => { expect(r.cards).toHaveLength(1); });
+    expect([...(r.cards[0]?.options ?? [])].sort()).toEqual(['go on in Copilot (the key you gave its agents)', 'go on in Gemini (what pays is not known here)', 'not now']);
+    expect(r.calls).toEqual([]);
   });
 
   it('is left as it is on "not now", and says so on its row where no CLI can take it — with no card', async () => {

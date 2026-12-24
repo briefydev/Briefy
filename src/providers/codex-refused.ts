@@ -13,9 +13,17 @@ const calledIn = (params: Readonly<Record<string, unknown>>): string => {
   return command === '' ? 'The call' : JSON.stringify(command.length > SHOWN_CHARS ? `${command.slice(0, SHOWN_CHARS)}…` : command);
 };
 
-/** Tells the thread that asked, a sub-agent's too, why its call is refused. One that cannot be told is refused as before. */
-export const tellRefused = async (server: Pick<AppServer, 'call'>, params: Readonly<Record<string, unknown>>, why: string): Promise<void> => {
-  const text = `${calledIn(params)} did not run: ${why}`;
-  const told = await server.call('thread/inject_items', { threadId: params['threadId'], items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] }] });
-  if (!told.ok) log(`codex thread not told why a call was refused: ${told.error}`);
+const noted = async (server: Pick<AppServer, 'call'>, params: Readonly<Record<string, unknown>>, note: { readonly text: string; readonly what: string }): Promise<void> => {
+  const told = await server.call('thread/inject_items', { threadId: params['threadId'], items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: note.text }] }] });
+  if (!told.ok) log(`codex thread not told ${note.what}: ${told.error}`);
 };
+
+/** Tells the thread that asked, a sub-agent's too, why its call is refused. One that cannot be told is refused as before. */
+export const tellRefused = async (server: Pick<AppServer, 'call'>, params: Readonly<Record<string, unknown>>, why: string): Promise<void> =>
+  noted(server, params, { text: `${calledIn(params)} did not run: ${why}`, what: 'why a call was refused' });
+
+/** Tells the thread a failed command ran in that a card for a site held it (`OwnDoor.waited`). Said as the command ends, it
+ *  comes after the request that carries the command's result: Codex 0.166.0 then makes one more request before it ends the
+ *  turn, so the model reads it in the same turn, and the command is named. */
+export const tellWaited = async (server: Pick<AppServer, 'call'>, params: Readonly<Record<string, unknown>>, o: { readonly item: Readonly<Record<string, unknown>>; readonly said: string }): Promise<void> =>
+  noted(server, params, { text: `${calledIn(o.item)}: ${o.said}`, what: 'of a wait on a card' });

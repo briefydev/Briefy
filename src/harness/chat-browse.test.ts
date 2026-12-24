@@ -5,6 +5,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
+import { GOAL } from '../core/budgets.js';
+import { admission, type Start } from '../core/pressure.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { toolCtx } from '../tools/fixture.js';
 import { chatHands } from '../tools/hands.js';
@@ -25,6 +27,8 @@ import { nativeSessionRevision } from './native-authority.js';
 import { git } from './task-fixture.js';
 
 const replyText = (reply: BrowserReply | undefined): string => reply?.content.flatMap((p) => p.type === 'text' ? [p.text] : []).join('\n') ?? '';
+
+const WEEK_MS = 604_800_000;
 
 /** A worker that answers each decision of a drive, and the pool, slots and browser tool a chat borrows it through. */
 const browseRig = (o: { readonly capability: Partial<Worker['capability']> & Pick<Worker['capability'], 'id'> }) => {
@@ -69,7 +73,8 @@ const browseRig = (o: { readonly capability: Partial<Worker['capability']> & Pic
   const lease: Leased = { worker, adapter: capability.id, taskId: null, mode: 'browse', model: null, worktree: { repo: '/repo', path: '/repo/task', branch: 'briefy/side', base: 'main' }, jail: jailForCheckout('off', '/repo/task', { writable: [], guarded: [] }), port: 0, warm: true };
   const env = {
     pool: { acquire: vi.fn((p: Parameters<Pool['acquire']>[0]): Promise<Result<Leased, string>> => Promise.resolve(ok({ ...lease, taskId: p.taskId }))), release: vi.fn(() => Promise.resolve()) },
-    slots: { take: vi.fn(() => Promise.resolve()), release: vi.fn(), cancel: vi.fn(() => false), stepAside: vi.fn(), stepBack: vi.fn() },
+    slots: { ...createSemaphore({ all: () => 1, here: () => 1 }), take: vi.fn(() => Promise.resolve()), release: vi.fn(), cancel: vi.fn(() => false) },
+    limits: { holds: () => 8, slowed: () => '' },
     browsers: { accessFor: vi.fn(() => access), close: vi.fn(() => Promise.resolve()), bind: vi.fn((): Result<void, string> => ok(undefined)) },
     assign: { rank: vi.fn(() => [{ adapter: capability.id, model: null }]) },
     adapters: () => [{ capability, spawn: () => worker }], bus,
@@ -275,6 +280,76 @@ describe('a chat drive on the browse lease', () => {
     expect(slots.state()).toMatchObject({ taken: 1, waiting: 1 });
     slots.release('/b', '5');
     await next;
+  });
+
+  /** A chat goal on a machine whose memory holds one worker, and that one at work. */
+  const heldByMemory = async () => {
+    const r = browseRig({ capability: { id: 'codex' } });
+    const slots = createSemaphore({ all: () => 4, here: () => 4, memory: { budget: () => 1, cost: () => 1 } });
+    await slots.take('4', '/repo');
+    const memory = { free: 21 };
+    const env = { ...r.env, slots, limits: { holds: () => 8, slowed: () => `memory ${String(memory.free)}% free` } };
+    const said: string[] = [];
+    const drive = chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'held-chat', signal: new AbortController().signal });
+    return { r, slots, memory, said, start: (work: Parameters<typeof drive<number>>[0]) => drive(work, (line) => { said.push(line); }) };
+  };
+
+  it('says what holds a waiting goal, again when that changes, and that it starts', async () => {
+    const h = await heldByMemory();
+    const result = h.start(() => Promise.resolve(ok(1)));
+    expect(h.said).toEqual(['queued · next for a slot · slowed: memory 21% free']);
+    const moved = (): void => { h.r.bus.emit({ type: 'wip.changed', taken: 1, waiting: 1, limit: 1 }); };
+    moved();
+    expect(h.said).toHaveLength(1);
+    h.memory.free = 20;
+    moved();
+    expect(h.said.slice(1)).toEqual(['queued · next for a slot · slowed: memory 20% free']);
+    h.slots.release('/repo', '4');
+    expect(await result).toEqual(ok(1));
+    expect(h.said.slice(2)).toEqual(['starting']);
+    moved();
+    expect(h.said).toHaveLength(3);
+  });
+
+  /** A plan spent ahead of its week, which leaves tasks one place, and that place taken in another repository. */
+  const pacedPlan = async () => {
+    const r = browseRig({ capability: { id: 'codex' } });
+    const now = Date.now();
+    const quota = [{ adapter: 'codex', status: 'allowed', utilization: 0.9, resetsAt: now + WEEK_MS, window: 'seven_day', heardAt: now }] as const;
+    const met = (start?: Start) => admission(4, { quota, now }, start);
+    const slots = createSemaphore({ all: (start) => met(start).cap, here: () => 4 });
+    await slots.take('4', '/other', 'build', () => ({ adapter: 'codex' }));
+    const said: string[] = [];
+    const goal = (line?: string) => chatBrowseOn({ repo: '/repo', store: r.store }, { ...r.env, slots, limits: { holds: () => 8, slowed: (start) => met(start).why } })({ turnId: 'paced-chat', ...(line === undefined ? {} : { line }) })(() => Promise.resolve(ok(slots.state().taken)), (words) => { said.push(words); });
+    return { slots, said, goal };
+  };
+
+  it('starts a goal of a line the user sent at once, past the plan’s pace that holds a task', async () => {
+    const { slots, said, goal } = await pacedPlan();
+    const task = slots.take('5', '/repo', 'build', () => ({ adapter: 'codex' }));
+    expect(await goal('open the pricing page')).toEqual(ok(2));
+    expect([said, slots.state().taken, slots.positionOf('5')]).toEqual([[], 1, 1]);
+    slots.release('/other', '4');
+    await task;
+  });
+
+  it.each([['no line', undefined], ['an empty line', '']])('holds a goal of a turn Briefy started itself, with %s, to the plan’s pace', async (_, line) => {
+    const { slots, said, goal } = await pacedPlan();
+    const result = goal(line);
+    expect([said, slots.state().waiting]).toEqual([['queued · next for a slot · slowed: plan 90% used'], 1]);
+    slots.release('/other', '4');
+    expect(await result).toEqual(ok(1));
+  });
+
+  it('takes nothing of a goal’s time for its wait: past the most a goal may take, it still starts', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const h = await heldByMemory();
+    const result = h.start(() => Promise.resolve(ok(1)));
+    await vi.advanceTimersByTimeAsync(GOAL.mostMs + 1);
+    expect(h.slots.state().waiting).toBe(1);
+    h.slots.release('/repo', '4');
+    expect(await result).toEqual(ok(1));
   });
 
   it.each([

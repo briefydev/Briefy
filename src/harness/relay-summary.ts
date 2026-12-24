@@ -20,7 +20,7 @@ const EVERY_MS = 60_000;
 /** APNs takes a collapse id of at most 64 bytes. */
 const COLLAPSE_CHARS = 64;
 /** The events a summary counts. */
-const SUMMARY_EVENTS: readonly string[] = ['task.merged', 'goal.landed', 'task.failed', 'question.asked', 'question.answered'];
+const SUMMARY_EVENTS: readonly string[] = ['task.merged', 'goal.merged', 'goal.landed', 'task.failed', 'question.asked', 'question.answered'];
 /** How many projects a summary names: a Lock Screen shows a few lines, and the box is small (`BOX_MAX` at the gateway). */
 const REPOS_SHOWN = 4;
 const NAME_CHARS = 40;
@@ -29,22 +29,22 @@ type Summary = { readonly headline: string; readonly lines: readonly string[] };
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 
-/** How many landed in each project, the most first: `shop: 2 landed`. */
+/** How many landed in each project, tasks and goals alike, the most first: `shop: 2 landed`. */
 const byProject = (landed: readonly Stamped[]): readonly string[] => {
   const by = new Map<string, number>();
   for (const e of landed) if (e.repo !== undefined && e.repo !== '') by.set(e.repo, (by.get(e.repo) ?? 0) + 1);
   return [...by].sort((a, b) => b[1] - a[1]).slice(0, REPOS_SHOWN).map(([repo, n]) => `${basename(repo).slice(0, NAME_CHARS)}: ${String(n)} landed`);
 };
 
-/** What these events say happened: tasks landed, tasks failed, and cards still unanswered; null where none did. */
+/** What these events say happened: tasks landed, whole goals landed, tasks failed, and cards still unanswered; null where none did. */
 export const summaryOf = (events: readonly Stamped[]): Summary | null => {
   const answered = new Set(events.flatMap((e) => (e.type === 'question.answered' ? [e.questionId] : [])));
-  const landed = events.filter((e) => e.type === 'task.merged');
+  const landed = events.filter((e) => e.type === 'task.merged'), goals = events.filter((e) => e.type === 'goal.merged');
   const tasksOf = (type: 'task.failed' | 'goal.landed') => new Set(events.flatMap((e) => (e.type === type && (e.type !== 'goal.landed' || e.outcome === 'landed') ? [`${e.repo ?? ''}#${e.taskId}`] : []))).size;
   const waiting = new Set(events.flatMap((e) => (e.type === 'question.asked' && !answered.has(e.questionId) ? [e.questionId] : [])));
-  const said = [[landed.length, `${String(landed.length)} landed`], [tasksOf('goal.landed'), `${String(tasksOf('goal.landed'))} landed on a goal’s branch`], [tasksOf('task.failed'), `${String(tasksOf('task.failed'))} failed`], [waiting.size, `${plural(waiting.size, 'card')} waiting on you`]] as const;
+  const said = [[landed.length, `${String(landed.length)} landed`], [goals.length, `${plural(goals.length, 'goal')} landed`], [tasksOf('goal.landed'), `${String(tasksOf('goal.landed'))} landed on a goal’s branch`], [tasksOf('task.failed'), `${String(tasksOf('task.failed'))} failed`], [waiting.size, `${plural(waiting.size, 'card')} waiting on you`]] as const;
   const words = said.filter(([n]) => n > 0).map(([, word]) => word);
-  return words.length === 0 ? null : { headline: `Today: ${words.join(' · ')}`, lines: byProject(landed) };
+  return words.length === 0 ? null : { headline: `Today: ${words.join(' · ')}`, lines: byProject([...landed, ...goals]) };
 };
 
 /** A day's events for a summary, every project's: the newest of them, a busy day's with room to spare. */

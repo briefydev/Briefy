@@ -94,7 +94,7 @@ describe('the digest’s reversal promises', () => {
     ]);
     expect(lastUndo([merge])).toEqual({
       kind: 'call', method: 'task.revert', params: { taskId: '3' }, says: 'undo the merge of #3',
-      confirm: 'Undo the merge of #3? A revert commit is added to your branch; nothing is rewritten.',
+      confirm: 'Undo the merge of #3? What it landed is reverted on top of your branch; nothing is rewritten.',
     });
     expect([park, push].map((e) => lastUndo([e]))).toEqual([
       { kind: 'none', says: 'nothing to undo' },

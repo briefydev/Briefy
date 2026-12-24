@@ -1,0 +1,225 @@
+// The launch the person's own line gets: what the CLI starts with, what Briefy asks about before the CLI's own check,
+// and a push asked at git's own signal, whatever started it.
+import { BORN } from '../workers/owner-mark.js';
+import { branchesIn, remotePair, toolCtx, watchedCtx, went } from './fixture.js';
+import { ownLaunch } from './own-launch.js';
+import type { ToolContext } from './types.js';
+import type { OwnCall } from '../providers/types.js';
+import { createOwnDoor } from '../harness/own-door.js';
+import { askingPermits } from '../harness/dispatch.js';
+import { lastUndo } from '../core/undo.js';
+import { NOT_DIALLED_HERE, type Profile } from '../core/profile.js';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+
+const line = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true });
+/** The reason as a prompt says it, whether or not it opens a sentence. */
+const WHY = NOT_DIALLED_HERE.slice(1);
+const NO_COMMANDS = { first: () => Promise.resolve(false), pushNamed: () => Promise.resolve(false) };
+/** The door on `ctx`, a checked terminal's turn on full-auto, every card kept and answered `y`. */
+const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
+  const cards: string[] = [], at = { turn: ctx.turnId };
+  const turn: ToolContext = { ...ctx, turnHere: true, turnLine: 'go on', tasks: { ...ctx.tasks, profile: (): Profile => 'full-auto', dialledHere: () => true }, ask: (text) => { cards.push(text); return Promise.resolve('y'); }, ...over };
+  const door = createOwnDoor({ permits: askingPermits, context: () => ({ ...turn, turnId: at.turn }) });
+  if (door.asYou === undefined) throw new Error('the door has no launch of the person’s own');
+  return { cards, door, asYou: door.asYou, at };
+};
+
+/** The person's launch started on a folder with a remote. */
+const onRemote = async () => {
+  const pair = await remotePair(), on = doorOn(toolCtx(pair.work));
+  return { ...pair, ...on, ...await on.asYou.start() };
+};
+
+/** One more commit in `work`, or, with `--amend`, another in place of its last. */
+const commit = (work: string, ...more: readonly string[]): Promise<boolean> => went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two', ...more], {});
+
+describe('the person’s own launch', () => {
+  it('is marked as a process the daemon started, so nothing it runs is taken for the person', async () => {
+    const { env, done } = await doorOn(watchedCtx('own-launch').ctx).asYou.start();
+    done();
+    expect(env[BORN]).toBe('1');
+  });
+
+  it('is not given where git asks at no push', async () => {
+    const launch = ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(false) });
+    await expect(launch.start()).rejects.toThrow('this git runs no hook set in config');
+  });
+
+  it.each(['full-auto', 'auto-edits', 'manual', 'plan'] as const)('has the CLI check as %s says', (dial) => {
+    const { ctx } = watchedCtx('own-launch');
+    expect(doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => dial, dialledHere: () => true } }).asYou.dial()).toBe(dial);
+  });
+
+  it('has the CLI ask at each call from when another client moves the dial, a turn that is running included, until it is set at this machine', async () => {
+    const { ctx } = watchedCtx('own-launch'), dial: { profile: Profile; here: boolean } = { profile: 'full-auto', here: true };
+    const { asYou, door, cards } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => dial.profile, dialledHere: () => dial.here } });
+    const session = door.apart?.(() => true, 'yours'), edit = { kind: 'edit', path: 'a.ts' } as const, handed = { reason: '', person: true };
+    if (session === undefined) throw new Error('the door has no session of its own');
+    // What the CLI hands back is the user's to answer on every dial; only the reason differs.
+    const says = async (): Promise<readonly unknown[]> => { cards.length = 0; await session.permit(edit, undefined, 'u1', handed); return [asYou.dial(), cards.map((card) => card.includes(WHY))]; };
+    expect(await says()).toEqual(['full-auto', [false]]);
+    dial.here = false;
+    expect(await says()).toEqual(['manual', [true]]);
+    // The same position, set again at this machine.
+    dial.here = true;
+    expect(await says()).toEqual(['full-auto', [false]]);
+    Object.assign(dial, { profile: 'plan', here: false });
+    expect(asYou.dial()).toBe('plan');
+  });
+
+  it('gives that reason only where the position in force would have let the call through', async () => {
+    const { ctx } = watchedCtx('own-launch'), { door, cards } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'full-auto', dialledHere: () => false, shadow: () => ({ state: 'shadow', line: '', mayConfirm: true }) } });
+    const session = door.apart?.(() => true, 'yours'), handed = { reason: 'it may write', person: true };
+    for (const call of [line('npm test'), { kind: 'edit', path: 'a.ts' } as const]) await session?.permit(call, undefined, 'u1', handed);
+    expect(cards.map((card) => card.includes(WHY))).toEqual([false, true]);
+  });
+
+  it('says why a call the CLI’s own check hands over is asked, where the dial was set elsewhere', async () => {
+    const { ctx } = watchedCtx('own-launch'), { door, cards } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'full-auto', dialledHere: () => false } });
+    await door.apart?.(() => true, 'yours').permit(line('npm test'), undefined, 'u1', { reason: 'it may write', person: true });
+    expect(cards).toEqual([expect.stringContaining(WHY)]);
+  });
+
+  it('asks before the CLI’s check at a publish and a secret, and leaves every other call to it', async () => {
+    const { dir, ctx } = watchedCtx('own-launch'), { asYou } = doorOn(ctx);
+    mkdirSync(join(dir, '.git'));
+    writeFileSync(join(dir, '.env'), 'KEY=1\n');
+    const first = (call: OwnCall, drifted = false): Promise<boolean> => asYou.first('u1', call, drifted);
+    expect([await first(line('git push origin main')), await first(line('cat .env')), await first({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') })]).toEqual([true, true, true]);
+    expect([await first(line('ls')), await first(line('npm test')), await first({ kind: 'read', path: 'a.ts' }), await first({ kind: 'edit', path: 'a.ts' })]).toEqual([false, false, false, false]);
+    // In another mode than the dial's, all but a look is asked.
+    expect([await first(line('ls'), true), await first(line('npm test'), true), await first({ kind: 'edit', path: 'a.ts' }, true)]).toEqual([false, true, true]);
+  });
+
+  it('asks about all but a look on plan', async () => {
+    const { ctx } = watchedCtx('own-launch'), { asYou } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'plan', dialledHere: () => true } });
+    expect([await asYou.first('u1', line('ls'), false), await asYou.first('u1', line('npm test'), false)]).toEqual([false, true]);
+  });
+
+  it('keeps the project before a command that may write, so ^Z reaches it with no card', async () => {
+    const { dir, ctx, events } = watchedCtx('own-launch'), { door, asYou, cards } = doorOn(ctx);
+    mkdirSync(join(dir, '.git'));
+    writeFileSync(join(dir, 'notes.md'), 'mine\n');
+    door.seen('u1', line('rm notes.md'), { name: 'shell', input: { command: 'rm notes.md' } });
+    expect(await asYou.first('u1', line('rm notes.md'), false)).toBe(false);
+    rmSync(join(dir, 'notes.md'));
+    door.said('u1', '', false);
+    await vi.waitFor(() => { expect(events.filter((e) => e.type === 'chat.ran')).toHaveLength(1); });
+    expect([cards, lastUndo(events).kind]).toEqual([[], 'call']);
+  });
+
+  it('asks at a push whatever started it, and once where the command’s own card already named it', async () => {
+    const { work, remote, door, asYou, cards, env, done } = await onRemote();
+    try {
+      expect(await went(work, ['push', 'origin', 'HEAD:by-a-script'], env)).toBe(true);
+      expect(cards).toEqual([expect.stringContaining('it publishes: git sends HEAD to refs/heads/by-a-script')]);
+      const named = line('git push origin HEAD:named');
+      expect(await asYou.first('u2', named, false)).toBe(true);
+      expect(await door.permit(named, undefined, 'u2', { reason: '', person: true })).toBeNull();
+      expect(cards).toHaveLength(2);
+      expect(await went(work, ['push', 'origin', 'HEAD:named'], env)).toBe(true);
+      expect(cards).toHaveLength(2);
+      // The yes was for that one push.
+      expect(await went(work, ['push', 'origin', 'HEAD:another'], env)).toBe(true);
+      expect(cards).toHaveLength(3);
+      expect(branchesIn(remote).split('\n').sort()).toEqual(['another', 'by-a-script', 'named']);
+    } finally { done(); }
+  });
+
+  it('takes a yes for the one push it named: another that starts first asks by itself, and leaves that yes as it was', async () => {
+    const { work, remote, door, asYou, cards, env, done } = await onRemote();
+    try {
+      const approved = line('git push -u origin HEAD:mine');
+      await asYou.first('u1', approved, false);
+      expect([await door.permit(approved, undefined, 'u1', { reason: '', person: true }), cards.length]).toEqual([null, 1]);
+      // The approved command is the only one running here; the push that starts is a script's, left running before it.
+      expect(await went(work, ['push', 'origin', 'HEAD:other'], env)).toBe(true);
+      expect(cards).toEqual([cards[0], expect.stringContaining('git sends HEAD to refs/heads/other')]);
+      expect(await went(work, ['push', '-u', 'origin', 'HEAD:mine'], env)).toBe(true);
+      expect([cards.length, branchesIn(remote).split('\n').sort()]).toEqual([2, ['mine', 'other']]);
+    } finally { done(); }
+  });
+
+  it('ends a yes with the turn it was given in: after a command that was stopped, the same push asks again', async () => {
+    const { work, remote, door, at, cards, env, done } = await onRemote();
+    try {
+      const push = line('git push origin HEAD:mine'), shown = { name: 'shell', input: {} };
+      door.seen('u1', push, shown);
+      expect(await door.permit(push, undefined, 'u1', { reason: '', person: true })).toBeNull();
+      // Stopped: no answer of it ever came back.
+      at.turn = 't2';
+      door.seen('u2', line('ls'), shown);
+      expect([await went(work, ['push', 'origin', 'HEAD:mine'], env), cards.length, branchesIn(remote)]).toEqual([true, 2, 'mine']);
+    } finally { done(); }
+  });
+
+  it.each([
+    ['asks where a yes to a plain push is followed by one that replaces commits', 'git push origin HEAD:line', ['--force'], 2],
+    ['asks the same where the ref itself is forced', 'git push origin HEAD:line', ['+HEAD:line'], 2],
+    ['runs the replacing push a yes was given to, by its flag', 'git push --force origin HEAD:line', ['--force'], 1],
+    ['…or by its ref', 'git push origin +HEAD:line', ['+HEAD:line'], 1],
+    ['asks where the yes was to replace commits at another ref', 'git push --force-with-lease=other origin HEAD:line', ['--force'], 2],
+    ['runs a plain push that only adds, after a yes to it', 'git push origin HEAD:line', [], 1],
+  ] as const)('%s', async (_what, approved, how, asked) => {
+    const { work, door, cards, env, done } = await onRemote();
+    try {
+      expect(await commit(work)).toBe(true);
+      expect(await went(work, ['push', 'origin', 'HEAD:line'], {})).toBe(true);
+      expect(await commit(work, ...(how.length === 0 ? [] : ['--amend', '-m', 'two again']))).toBe(true);
+      expect(await door.permit(line(approved), undefined, 'u1', { reason: '', person: true })).toBeNull();
+      const refs = how.filter((h) => h.startsWith('+'));
+      expect(await went(work, ['push', ...how.filter((h) => !h.startsWith('+')), 'origin', ...(refs.length === 0 ? ['HEAD:line'] : refs)], env)).toBe(true);
+      expect(cards).toHaveLength(asked);
+      if (asked === 2) expect(cards[1]).toContain('and replaces commits on the remote at refs/heads/line');
+    } finally { done(); }
+  });
+
+  it('runs the push that replaces a tag on the one yes it was given', async () => {
+    const { work, door, cards, env, done } = await onRemote(), push = ['push', '--force', 'origin', 'HEAD:refs/tags/v1'];
+    try {
+      expect([await went(work, push, {}), await commit(work)]).toEqual([true, true]);
+      expect(await door.permit(line(`git ${push.join(' ')}`), undefined, 'u1', { reason: '', person: true })).toBeNull();
+      expect([await went(work, push, env), cards.length]).toEqual([true, 1]);
+    } finally { done(); }
+  });
+
+  // The yes is to the commits its card named: where the remote holds another since, it asks again.
+  it.each([
+    ['a replacing push whose branch moved on the remote since its card', { first: 'HEAD:line', approved: 'git push --force origin HEAD:line', push: ['--force', 'origin', 'HEAD:line'], said: /at refs\/heads\/line \(last seen at [0-9a-f]{7}\)/u, asked: 'and replaces commits on the remote at refs/heads/line' }],
+    ['a tag that moved on the remote since its card', { first: 'HEAD:refs/tags/v1', approved: 'git push --force origin HEAD:refs/tags/v1', push: ['--force', 'origin', 'HEAD:refs/tags/v1'], said: /at refs\/tags\/v1 \(last seen at [0-9a-f]{7}\)/u, asked: 'and replaces commits on the remote at refs/tags/v1' }],
+    ['a branch deleted, by the command that names it', { first: 'HEAD:line', approved: 'git push origin :line', push: ['origin', ':line'], said: /git push origin :line/u, asked: 'git sends (delete) to refs/heads/line' }],
+    ['a branch deleted, after a yes to replace it', { first: 'HEAD:line', approved: 'git push --force origin HEAD:line', push: ['origin', ':line'], said: /at refs\/heads\/line/u, asked: 'git sends (delete) to refs/heads/line' }],
+  ] as const)('asks at the push itself for %s', async (_what, { first, approved, push, said, asked }) => {
+    const { work, door, cards, env, done } = await onRemote();
+    try {
+      expect([await commit(work), await went(work, ['push', 'origin', first], {}), await commit(work, '--amend', '-m', 'two again')]).toEqual([true, true, true]);
+      expect(await door.permit(line(approved), undefined, 'u1', { reason: '', person: true })).toBeNull();
+      expect([await went(work, ['push', '--force', 'origin', first], {}), await commit(work, '--amend', '-m', 'and again')]).toEqual([true, true]);
+      expect(await went(work, ['push', ...push], env)).toBe(true);
+      expect(cards).toEqual([expect.stringMatching(said), expect.stringContaining(asked)]);
+    } finally { done(); }
+  });
+
+  it.each([
+    ['by the branch’s own name', ['push', '-u', 'origin', 'HEAD'], [], 1],
+    ['with nothing named, where the branch has its place', ['push'], ['-u'], 1],
+    ['to a second address', ['push', 'origin', 'HEAD:x'], ['elsewhere'], 2],
+  ] as const)('knows the push a yes was for %s', async (_how, args, setup, asked) => {
+    const { work, remote, door, cards, env, done } = await onRemote();
+    try {
+      if (setup[0] === '-u') expect(await went(work, ['push', '-u', 'origin', 'HEAD'], {})).toBe(true);
+      const call = line(`git ${args.join(' ')}`);
+      expect(await door.permit(call, undefined, 'u1', { reason: '', person: true })).toBeNull();
+      if (setup[0] === 'elsewhere') {
+        expect(await went(work, ['clone', '-q', '--bare', remote, `${remote}-2`], {})).toBe(true);
+        expect(await went(work, ['remote', 'set-url', 'origin', `${remote}-2`], {})).toBe(true);
+      }
+      expect(await commit(work)).toBe(true);
+      expect(await went(work, args, env)).toBe(true);
+      expect(cards).toHaveLength(asked);
+    } finally { done(); }
+  });
+});

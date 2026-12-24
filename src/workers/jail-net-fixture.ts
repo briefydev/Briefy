@@ -1,10 +1,22 @@
 // Briefy's doors as a jail's test asks of them. Apart from `jail-fixture.ts`, which the test door block loads before it says
 // which block is the test's (`door-fixture.ts`): the doors read there are the daemon's own.
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { DOORS } from './env.js';
 import { sbNet } from './jail-net.js';
 
 const DIAL_MS = 60_000;
+
+/** A program that dials the socket named after it, and says how that ended. */
+const DIALS = 'require("node:net").connect(process.argv[1]).once("connect", () => { console.log("reached"); process.exit(0); }).once("error", () => { console.log("refused"); process.exit(0); })';
+/** The command that dials `socket`, for a shell or a jail to run. */
+export const dialling = (socket: string): readonly [string, ...string[]] => [process.execPath, '-e', DIALS, socket];
+/** `use` run while something answers on `socket`, as the daemon does. */
+export const answeringOn = async (socket: string, use: () => Promise<void>): Promise<void> => {
+  const server = createServer((c) => { c.end(); });
+  await new Promise<void>((resolve, reject) => { server.once('error', reject).listen(socket, resolve); });
+  try { await use(); } finally { await new Promise((resolve) => { server.close(resolve); }); }
+};
 
 /** Whether this Mac's own sandbox refuses a door its rules deny, asked of a profile written here: macOS 27.2 leaves about
  *  half of them open to the `localhost:*` before them, the same ones each time for the same rules (measured 2026-11-24:

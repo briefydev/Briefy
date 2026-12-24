@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { EventBus, Stamped } from '../core/events.js';
 import { heardBack, KEYS, planBack, spentHold, spentSaid, useKeyRing, useSessionPlan, type KeyRow, type KeySpec } from '../providers/keys.js';
 import { planOut, plansBack, SPENT_PLAN } from '../providers/openai-fixture.js';
-import { planHeard, planSpent, USAGE_LIMIT } from '../providers/plan-limits.js';
+import { planHeard, planSaid, planSpent, USAGE_LIMIT } from '../providers/plan-limits.js';
 import { spill } from './spill.js';
 
 type Event = Parameters<EventBus['emit']>[0];
@@ -102,6 +102,15 @@ describe('your plan’s window shut', () => {
     planHeard({ adapter: SPEC.plan.adapter, status: 'rejected', utilization: 100, resetsAt: d.resets, window: 'five_hour' });
     await settled();
     expect([d.asked.length, d.lent]).toEqual([1, [`${SPEC.family}:m1`]]);
+  });
+
+  it('keeps a worker’s word on the plan for the clients that ask later, the one starts are paced by', () => {
+    const d = daemon();
+    const weekly = (utilization: number): readonly (number | null)[] => {
+      d.emit({ type: 'worker.quota', adapter: SPEC.plan.adapter, status: 'allowed_warning', utilization, resetsAt: d.resets, window: 'seven_day' });
+      return planSaid(SPEC.plan.adapter).filter((h) => h.window === 'seven_day').map((h) => h.utilization);
+    };
+    expect([weekly(0.86), weekly(0.91)]).toEqual([[0.86], [0.91]]);
   });
 
   it('keeps "always" for good, and then moves without a card', async () => {

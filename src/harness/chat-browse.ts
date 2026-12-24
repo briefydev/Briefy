@@ -5,6 +5,7 @@ import { freeWhileAsked } from '../core/card-slot.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Semaphore } from '../core/semaphore.js';
+import { takeAloud } from '../core/slot-wait.js';
 import { driveInSession, type DriveRoute, type WorkerDrive } from '../drive/worker.js';
 import type { Store } from '../memory/store.js';
 import { taskRequest } from '../memory/task-completion.js';
@@ -16,10 +17,12 @@ import type { Assign, Placement } from './assign.js';
 import { ownedChatBrowse, type ChatTurn } from './chat-browse-owner.js';
 import { nativeRequestAuthority } from './native-authority.js';
 import { legEffort, type Effort } from './effort.js';
+import type { Fleet } from './limits.js';
 
 export type BrowseWorkers = {
   readonly pool: Pick<Pool, 'acquire' | 'release'>;
-  readonly slots: Pick<Semaphore, 'take' | 'release' | 'cancel' | 'stepAside' | 'stepBack'>;
+  readonly slots: Pick<Semaphore, 'take' | 'release' | 'cancel' | 'stepAside' | 'stepBack' | 'state' | 'here' | 'positionOf' | 'blockedBy'>;
+  readonly limits: Pick<Fleet, 'holds' | 'slowed'>;
   readonly browsers: Pick<Browsers, 'accessFor' | 'close' | 'bind'>;
   readonly assign: Pick<Assign, 'rank'>;
   readonly adapters: () => readonly WorkerAdapter[];
@@ -140,22 +143,16 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
 };
 
 /** A chat goal borrows the browse pool and a worker's continuation while the chat call owns its result. */
-const runChat = async <T>(d: ChatDeps, o: BrowseWorkers, turn: ChatTurn,
-  work: (drive: WorkerDrive) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
+const runChat = async <T>({ d, o, turn, work }: Omit<ChatJob<T>, 'id' | 'pick'>, tell: (text: string) => void): Promise<Result<T, string>> => {
   if (chatStopped(turn)) return err(stopLine);
   const id = `chat-${randomUUID()}`;
   const pick = chatPick(o, id);
   if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
   const slot = `chat-browse:${id}`;
-  const stopWaiting = (): void => { o.slots.cancel(slot); };
-  turn.signal?.addEventListener('abort', stopWaiting, { once: true });
   try {
-    if (chatStopped(turn)) return err(stopLine);
-    await o.slots.take(slot, d.repo, 'review');
+    await takeAloud(o, { id: slot, group: d.repo, start: (turn.line ?? '') === '' ? pick : { ...pick, asked: true }, signal: turn.signal }, tell);
   } catch (error) {
     return err(chatStopped(turn) ? stopLine : `cannot start a chat drive: ${error instanceof Error ? error.message : String(error)}`);
-  } finally {
-    turn.signal?.removeEventListener('abort', stopWaiting);
   }
   const unwatch = freeWhileAsked(o, slot, (card) => card.taskId === id || (card.callId !== undefined && card.callId === turn.callId));
   try {
@@ -168,7 +165,7 @@ const runChat = async <T>(d: ChatDeps, o: BrowseWorkers, turn: ChatTurn,
 };
 
 export const chatBrowseOn = (d: ChatDeps, o: BrowseWorkers): ((turn: ChatTurn) => DriveRoute) =>
-  (turn) => (work, { callId } = {}) => runChat(d, o, { ...turn, ...(callId === undefined ? {} : { callId }) }, work);
+  (turn) => (work, tell = () => undefined, callId) => runChat({ d, o, turn: { ...turn, ...(callId === undefined ? {} : { callId }) }, work }, tell);
 
 export const chatBrowseOption = (d: ChatDeps, o?: BrowseWorkers): { readonly chatDrive?: (turn: ChatTurn) => DriveRoute } =>
   o === undefined ? {} : { chatDrive: chatBrowseOn(d, o) };

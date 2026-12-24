@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { briefLine } from '../core/intent.js';
 import { fitted } from '../core/fit.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, mapOk, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { filedAs, isFrom } from '../memory/work-origin.js';
 import type { StartTask } from '../tools/types.js';
@@ -34,8 +34,7 @@ type Ask = { readonly id: number; readonly body: string; readonly by: string };
 
 /** One of the PR's lists of comments, each with who said it (`pr-read.ts speaker`). */
 const spoken = async (gh: Gh, cwd: string, list: string) => {
-  const said = await everyPage(gh, cwd, `repos/{owner}/{repo}/${list}?per_page=100`, z.object({ id: z.number(), body: z.string().default(''), path: z.string().default(''), line: z.number().nullish(), author_association: z.string().default(''), user: z.object({ login: z.string(), type: z.string().default('') }).nullish() }));
-  return said.ok ? ok(said.value.map((c) => ({ ...c, by: speaker(c.user?.login ?? '', c.user?.type ?? '', c.author_association) }))) : said;
+  return mapOk(await everyPage(gh, cwd, `repos/{owner}/{repo}/${list}?per_page=100`, z.object({ id: z.number(), body: z.string().default(''), path: z.string().default(''), line: z.number().nullish(), author_association: z.string().default(''), user: z.object({ login: z.string(), type: z.string().default('') }).nullish() })), (value) => value.map((c) => ({ ...c, by: speaker(c.user?.login ?? '', c.user?.type ?? '', c.author_association) })));
 };
 
 /** The newest `@briefy fix` from someone with a say in the repo, where Briefy has not answered since. */
