@@ -197,7 +197,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // wait on them, under the repo's own ledger; in shadow, also the rate the dial dialog offers the switch with.
   '/decisions': (o) => `${ledgerText(o.store, o.repo)}\n\n${digestText(o.store, o.repo, Date.now(), shadowDigestLine(o.store, o.repo, o.tasks.shadow().state))}`,
   // Typed, off the menu (S155): `x` in the review pane, for the chat, `briefy say` and an MCP host, which have no pane.
-  '/dismiss': (o, _front, rest) => dismissSaid({ store: o.store, curator: o.curator }, rest),
+  '/dismiss': (o, _front, rest) => dismissSaid({ store: o.store, curator: o.curator, heard: o.heard }, rest),
   '/forget': (o, _front, rest) => {
     const typed = rest[0] ?? '';
     const id = memoryIdOf(typed);

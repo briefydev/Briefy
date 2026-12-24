@@ -216,7 +216,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('task.hunks', paneHandler({ store, bus: b.bus, inRepo }));
   handlers.set('task.reject', taking(hunkParams, 'task.reject needs {taskId, file, lines}', async (p, who) => (await heardFrom(who))(p.taskId, () => inRepo((root) => rejectHunk({ store, bus: b.bus }, root, p.taskId, { file: p.file, lines: p.lines })))));
   // `x` in the review pane: the finding on the hunk you are on, and the reason you typed; `/dismiss` calls the same.
-  handlers.set('task.dismiss', taking(dismissParams, 'task.dismiss needs {taskId, at, why}', (p) => ok(dismissFinding({ store, curator: b.curator }, p.taskId, p.at, p.why))));
+  handlers.set('task.dismiss', taking(dismissParams, 'task.dismiss needs {taskId, at, why}', async (p, who) => ok(dismissFinding({ store, curator: b.curator, heard: await heardFrom(who) }, p.taskId, p.at, p.why))));
   handlers.set('memory.restore', taking(restoreParams, `memory.restore needs {text, kind}, and text under ${String(MEMORY.textMax)} bytes — ${ONE_FACT}`, async (p, who) => {
     // Only where the person puts it back themselves is it theirs again, and only their word says what recorded it.
     const here = await who?.() === 'here';
