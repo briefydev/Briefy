@@ -10,7 +10,7 @@ import type { TerminalEnvironment } from './terminal-env.js';
 /** The row of a session that keeps its sandbox though it was asked for without one: restarting it could lose its context. */
 export const STAYS_SANDBOXED = 'runs in the sandbox until it is opened again';
 export const NO_ENVIRONMENT = 'your terminal’s environment was not available, so it started with the one Briefy gives a session';
-const PROXY = 'the proxy your environment names is not used, since Briefy can use only HTTP proxies';
+const PROXY = 'the proxy your environment names is not used, since Briefy can use only HTTP and SOCKS5 proxies';
 /** Its variables name Briefy's own proxy, which cannot send its traffic on through the user's. */
 export const PASSES_PROXY = `${PROXY}: this session’s web traffic goes out without it`;
 export const LOGIN_PASSES_PROXY = `${PROXY}: the login calls Briefy forwards for this session go out without it`;

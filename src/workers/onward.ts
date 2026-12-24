@@ -1,24 +1,25 @@
-// The way out of an open session's traffic that Briefy carries: through the user's own HTTP proxy, and trusting the
+// The way out of an open session's traffic that Briefy carries: through the user's own HTTP or SOCKS5 proxy, and trusting the
 // user's own certificate authorities, where the session's environment names them. Kept by worker id, since one proxy and
 // one login forwarder serve many sessions.
-import { realpath } from 'node:fs/promises';
+import { readdir, realpath } from 'node:fs/promises';
 import { Agent, request, type ClientRequest, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 import { Agent as SecureAgent } from 'node:https';
 import { BlockList, connect, isIP, isIPv4, isIPv6, type Socket } from 'node:net';
-import { resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { connect as tlsConnect, rootCertificates, type ConnectionOptions, type TLSSocket } from 'node:tls';
 import { attempt, tryCatch } from '../core/result.js';
 import { answerInto } from './forward.js';
 import { wholeWritten } from './jail-written.js';
+import { bare, isSocks5, loginOf, tunnelled, type Address } from './proxy-handshake.js';
 
-export type Address = { readonly host: string; readonly port: number };
+export type { Address } from './proxy-handshake.js';
 type Variables = Readonly<Record<string, string>>;
 export type Onward = {
   /** The user's proxy for this address, or null where it is reached directly. */
   readonly proxyFor: (to: Address, plain?: 'http') => URL | null;
   /** The certificates of the user's own authorities, beside the public roots. */
   readonly authorities: readonly string[];
-  /** Whether the environment names a proxy that is not used here: of another kind, or by an address that cannot be read. */
+  /** Whether the environment names a proxy that is not used here: of another kind, as SOCKS4 is, or by an address that cannot be read. */
   readonly unused: boolean;
   /** Aborted at the session's end, which closes what it still has open. */
   readonly ended: AbortSignal;
@@ -30,12 +31,11 @@ const PLAIN = ['http_proxy', 'HTTP_PROXY', 'all_proxy', 'ALL_PROXY'] as const;
 const BYPASS = ['no_proxy', 'NO_PROXY'] as const;
 /** The files the CLIs and their tools read authorities from. */
 const AUTHORITIES = ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE', 'CODEX_CA_CERTIFICATE'] as const;
+const AUTHORITY_DIRS = 'SSL_CERT_DIR';
 const LOOPBACK = 'localhost,127.0.0.1,::1';
 const HTTP_PORT = 80;
 const HTTPS_PORT = 443;
-const ANSWER_MS = 30_000;
-const LONGEST_ANSWER = 65_536;
-const HEAD_END = '\r\n\r\n';
+const SOCKS_PORT = 1080;
 
 const first = (env: Variables, names: readonly string[]): string => names.map((name) => env[name]?.trim() ?? '').find((value) => value !== '') ?? '';
 
@@ -44,8 +44,7 @@ const addressOf = (said: string): URL | null => {
   const full = said.includes('://') ? said : `http://${said}`;
   return said !== '' && URL.canParse(full) ? new URL(full) : null;
 };
-const overHttp = (proxy: URL | null): URL | null => (proxy?.protocol === 'http:' || proxy?.protocol === 'https:' ? proxy : null);
-const bare = (host: string): string => host.replace(/^\[|\]$/gu, '').toLowerCase();
+const used = (proxy: URL | null): URL | null => (proxy !== null && (proxy.protocol === 'http:' || proxy.protocol === 'https:' || isSocks5(proxy)) ? proxy : null);
 
 const inRange = (range: string): ((to: Address) => boolean) => {
   const [net = '', bits = ''] = range.split('/'), list = new BlockList();
@@ -64,21 +63,27 @@ const isLoopback = (host: string): boolean => host === 'localhost' || host.endsW
 
 const PEM = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu;
 /** A file that cannot be read adds nothing, as it adds nothing for the CLI. Read by its real path: a system's bundle is
- *  often a link to it. */
+ *  often a link to it, and each file of its folder is. */
 const certificatesIn = async (file: string): Promise<readonly string[]> => {
   const read = await tryCatch(async () => (await wholeWritten(await realpath(file))).toString('utf8'));
   return read.ok ? read.value.match(PEM) ?? [] : [];
 };
-/** The user's own authorities, beside the public roots: those in the files `env` names, for a session in `cwd`. */
+const filesIn = async (dir: string): Promise<readonly string[]> => {
+  const names = await tryCatch(() => readdir(dir));
+  return names.ok ? names.value.map((name) => join(dir, name)) : [];
+};
+/** The user's own authorities, beside the public roots: those in the files and folders `env` names, for a session in `cwd`. */
 export const authoritiesOf = async (env: Variables, cwd: string): Promise<readonly string[]> => {
-  const files = new Set(AUTHORITIES.map((name) => env[name] ?? '').filter((file) => file !== '').map((file) => resolve(cwd, file)));
+  const paths = (said: readonly string[]): readonly string[] => said.filter((path) => path !== '').map((path) => resolve(cwd, path));
+  const inFolders = await Promise.all(paths((env[AUTHORITY_DIRS] ?? '').split(delimiter)).map(filesIn));
+  const files = new Set([...paths(AUTHORITIES.map((name) => env[name] ?? '')), ...inFolders.flat()]);
   const known = new Set(rootCertificates.map((pem) => pem.trim()));
   return [...new Set((await Promise.all([...files].map(certificatesIn))).flat())].filter((pem) => !known.has(pem));
 };
 
 /** The way out that `env` names, trusting `authorities` too. */
 export const onwardOf = (env: Variables, authorities: readonly string[] = [], ended: AbortSignal = new AbortController().signal): Onward => {
-  const named = [first(env, SECURE), first(env, PLAIN)] as const, [secure, plain] = [overHttp(addressOf(named[0])), overHttp(addressOf(named[1]))];
+  const named = [first(env, SECURE), first(env, PLAIN)] as const, [secure, plain] = [used(addressOf(named[0])), used(addressOf(named[1]))];
   const past = first(env, BYPASS).split(/[\s,]+/u).filter((entry) => entry !== '').map(bypassOf);
   return {
     proxyFor: (to, over) => {
@@ -118,54 +123,14 @@ const opened = <S extends Socket>(socket: S, event: 'connect' | 'secureConnect')
   });
 });
 
-/** The proxy's login, from its address: sent to the proxy and never said. */
-const loginOf = (proxy: URL): Readonly<Record<string, string>> => {
-  if (proxy.username === '' && proxy.password === '') return {};
-  const plain = (part: string): string => { const read = attempt(() => decodeURIComponent(part)); return read.ok ? read.value : part; };
-  return { 'proxy-authorization': `Basic ${Buffer.from(`${plain(proxy.username)}:${plain(proxy.password)}`).toString('base64')}` };
-};
-const portOf = (proxy: URL): number => Number(proxy.port || (proxy.protocol === 'https:' ? HTTPS_PORT : HTTP_PORT));
+/** The proxy's port, or the one its scheme stands for. */
+const portOf = (proxy: URL): number => Number(proxy.port || (isSocks5(proxy) ? SOCKS_PORT : proxy.protocol === 'https:' ? HTTPS_PORT : HTTP_PORT));
 const serverName = (host: string): Pick<ConnectionOptions, 'servername'> => (isIP(host) === 0 ? { servername: host } : {});
 
 const toProxy = (way: Onward, proxy: URL): Promise<Socket> => {
   const host = bare(proxy.hostname), port = portOf(proxy);
   return proxy.protocol === 'https:' ? opened(tlsConnect({ host, port, ...serverName(host), ...trusted(way) }), 'secureConnect') : opened(connect({ host, port }), 'connect');
 };
-
-/** A tunnel to `to` asked of the proxy: `socket` is that tunnel once this resolves. */
-const tunnelled = (socket: Socket, to: Address, proxy: URL): Promise<void> => new Promise((done, failed) => {
-  let got = Buffer.alloc(0);
-  const over = (why?: Error): void => {
-    clearTimeout(late);
-    socket.off('data', read).off('error', over).off('close', cut);
-    if (why === undefined) { done(); return; }
-    socket.destroy();
-    failed(why);
-  };
-  const cut = (): void => { over(new Error('your proxy closed the connection')); };
-  const late = setTimeout(() => { over(new Error('your proxy did not answer in time')); }, ANSWER_MS);
-  const read = (bytes: Buffer): void => {
-    got = Buffer.concat([got, bytes]);
-    const end = got.indexOf(HEAD_END);
-    if (end < 0) {
-      if (got.length > LONGEST_ANSWER) over(new Error('your proxy sent an answer that could not be read'));
-      return;
-    }
-    const status = /^HTTP\/1\.[01] (\d{3})/u.exec(got.toString('latin1', 0, end))?.[1] ?? 'something else than HTTP';
-    if (!status.startsWith('2')) { over(new Error(`your proxy answered ${status}`)); return; }
-    over();
-    const rest = got.subarray(end + HEAD_END.length);
-    if (rest.length === 0) return;
-    // What the other end already said waits for whoever reads the tunnel. Paused only then: Bun's HTTP client does not
-    // resume a socket it is given.
-    socket.pause();
-    socket.unshift(rest);
-  };
-  socket.on('data', read).once('error', over).once('close', cut);
-  const authority = `${isIPv6(to.host) ? `[${to.host}]` : to.host}:${String(to.port)}`;
-  const login = Object.entries(loginOf(proxy)).map(([name, value]) => `${name}: ${value}\r\n`).join('');
-  socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${login}\r\n`);
-});
 
 const closedWith = <S extends Socket>(socket: S, signal: AbortSignal): S => {
   const end = (): void => { socket.destroy(); };
@@ -177,13 +142,15 @@ const closedWith = <S extends Socket>(socket: S, signal: AbortSignal): S => {
   return socket;
 };
 
-/** A connection to `to`, through the user's proxy where it applies. */
-export const dial = async (way: Onward, to: Address): Promise<Socket> => {
-  const proxy = way.proxyFor(to);
-  if (proxy === null) return closedWith(await opened(connect({ host: to.host, port: to.port }), 'connect'), way.ended);
+const through = async (way: Onward, to: Address, proxy: URL): Promise<Socket> => {
   const socket = closedWith(await toProxy(way, proxy), way.ended);
   await tunnelled(socket, to, proxy);
   return socket;
+};
+/** A connection to `to`, through the user's proxy where it applies. */
+export const dial = async (way: Onward, to: Address): Promise<Socket> => {
+  const proxy = way.proxyFor(to);
+  return proxy === null ? closedWith(await opened(connect({ host: to.host, port: to.port }), 'connect'), way.ended) : through(way, to, proxy);
 };
 
 /** The same, with TLS to `to` itself inside it. */
@@ -202,12 +169,14 @@ export const onSecure = (socket: TLSSocket): SecureAgent => Object.assign(new Se
 
 type Sent = { readonly method: string; readonly headers: OutgoingHttpHeaders };
 const BAD_GATEWAY = 502;
-/** A plain HTTP request for `url`, answered into `res`: to the user's proxy by its whole address where that applies. */
+/** A plain HTTP request for `url`, answered into `res`: to the user's HTTP proxy by its whole address, or in a SOCKS proxy's tunnel. */
 const plainOnward = async (way: Onward, url: URL, as: Sent, res: ServerResponse): Promise<ClientRequest> => {
+  const answer = answerInto(res);
   const to = { host: bare(url.hostname), port: Number(url.port || HTTP_PORT) }, proxy = way.proxyFor(to, 'http');
-  if (proxy === null) return request(url, as, answerInto(res));
+  if (proxy === null) return request(url, as, answer);
+  if (isSocks5(proxy)) return request(url, { ...as, agent: onSocket(await through(way, to, proxy)) }, answer);
   const socket = closedWith(await toProxy(way, proxy), way.ended);
-  return request({ host: bare(proxy.hostname), port: portOf(proxy), path: url.href, method: as.method, headers: { ...as.headers, ...loginOf(proxy) }, agent: onSocket(socket) }, answerInto(res));
+  return request({ host: bare(proxy.hostname), port: portOf(proxy), path: url.href, method: as.method, headers: { ...as.headers, ...loginOf(proxy) }, agent: onSocket(socket) }, answer);
 };
 /** The same, or null where the user's proxy could not be reached, which `res` then says. */
 const requestOnward = async (way: Onward, url: URL, as: Sent, res: ServerResponse): Promise<ClientRequest | null> => {
