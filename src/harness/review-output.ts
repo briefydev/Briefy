@@ -79,6 +79,8 @@ export const answerIn = (report: Report | null): Result<{ readonly findings: rea
 };
 /** Whether the reviewer asked for a session: the report's own field, or the JSON answer an older one left in notes. */
 const asksSession = (report: Report): boolean => report.session ?? reviewJson(report.notes ?? '', z.object({ session: z.literal(true) })) !== null;
+/** Whether this finished review of commit `head` asked for a full one: it wanted a session, or named what it could not read. */
+export const askedInFull = (row: TaskRow, head: string): boolean => { const said = row.state === 'done' && (row.inputState?.head ?? row.base ?? '') === head ? reportOf(row) : null; return said !== null && (asksSession(said) || unreadIn(said) !== ''); };
 
 export const notesOf = (store: Store, row: TaskRow, answer: 'notes' | 'findings'): Result<string, string> => {
   const report = reportOf(row);
