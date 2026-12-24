@@ -124,7 +124,7 @@ const conversation = (input: Asked, ctx: ToolContext): Result<readonly Said[], s
 export const recall = defineTool({
   name: 'recall',
   description:
-    'Search stored memories by words; returns the best matches first. With in: "conversation", search everything said in this repo\'s chat since its first turn instead — by words (each must appear), by dates (from/to: a day YYYY-MM-DD or a moment), or both, or with neither for the last things said — and get the exact words back with their date, turn, seq and who said them (only `you` is the user), oldest first, the first `limit` of them; for more, ask the same way with after: the last seq. Quote them as they are.',
+    'Search stored memories by words, best matches first. With in: "conversation", search everything said in this repo\'s chat since its first turn instead — by words (each must appear), by dates (from/to: a day YYYY-MM-DD or a moment), or both, or neither for the last things said — and get the exact words with their date, turn, seq and who said them (only `you` is the user), oldest first, the first `limit`; for more, ask the same way with after: the last seq. Quote them as they are.',
   schema: z.object({
     query: z.string().default(''),
     limit: z.number().int().positive().default(DEFAULT_LIMIT),
