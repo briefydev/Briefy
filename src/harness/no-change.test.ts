@@ -7,9 +7,11 @@ import { describe, expect, it } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { WITHDRAWN } from './ask.js';
 import { adapterOf, mustBoot, NO_AUTH, rowOf } from '../evals/kit.js';
+import { newestVerdict, verdictGate } from './nothing-ran.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { commitAll, fixtureRepo, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
 import { emptyReport, type Report } from '../workers/report.js';
+import { UNGATED } from '../core/words.js';
 import { ok } from '../core/result.js';
 import type { JudgeModel } from './arbiter.js';
 
@@ -55,7 +57,7 @@ const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' |
 };
 
 /** `line` run as task 1 in `repo` (absent, one that declares no check): what the worker was sent, where the row ended and what was said on it. */
-const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; readonly notes: readonly string[]; readonly cards: readonly string[]; readonly judged: number }> => {
+const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; /** What its verdict says no check vouched for. */ readonly gate: string | null; readonly notes: readonly string[]; readonly cards: readonly string[]; readonly judged: number }> => {
   const cwd = await (repo ?? fixtureRepo({ 'a.txt': 'a\n' }, 'base'));
   const sent: string[] = [], notes: string[] = [], cards: string[] = [];
   let judged = 0;
@@ -69,10 +71,10 @@ const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promi
   asGoalPart(b.store, line, held);
   if (held?.mustPass !== undefined) b.store.addTaskFrom({ kind: 'delegated', ref: 't1' }, line, 'implement', { mustPass: held.mustPass });
   await b.runner.run('1', line, 'implement');
-  const row = rowOf(b, '1');
+  const row = rowOf(b, '1'), gate = verdictGate(newestVerdict(b.store, '1'));
   await b.stop();
   if (row === null) throw new Error('the run left no task row');
-  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, notes, cards, judged };
+  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, gate, notes, cards, judged };
 };
 
 describe('a line that asks for no change', () => {
@@ -88,6 +90,8 @@ describe('a line that asks for no change', () => {
     expect(out.state).toBe('done');
     expect(out.summary).toBe('nothing to do here: the line is a greeting and asks for no repo change');
     expect(out.failedChecks).toContainEqual(expect.stringContaining('nothing was committed'));
+    // No red check was passed over: the report said there was nothing to commit, and there was not.
+    expect(out.gate).toBe(UNGATED);
   });
 
   // The owner, 2026-12-05: a filed task is never dropped as "nothing to change"; it runs, with a note.

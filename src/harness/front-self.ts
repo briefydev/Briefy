@@ -7,6 +7,7 @@ import { PROFILES } from './modes.js';
 import { dialSaid } from './shadow.js';
 import { humanTokens } from './front-format.js';
 import { eyeModelRow } from '../browser/eye-said.js';
+import { changesNothing } from '../core/board-row.js';
 import type { TaskRow, UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid } from '../providers/keys.js';
@@ -271,7 +272,7 @@ const chatWaitsText = (o: FrontOptions, front: Front): readonly string[] => {
  *  stood done and ready to land): a task of its own that has something to merge; a goal's tasks land with their goal. */
 const NOTHING_TO_MERGE: ReadonlySet<string> = new Set(['investigate', 'review', 'plan']);
 const readyText = (o: FrontOptions): readonly string[] => {
-  const ready = tasksOf(o).rows.filter((r) => r.state === 'done' && r.goalId === null && r.dismissedAt === 0 && !NOTHING_TO_MERGE.has(r.mode)).map((r) => `#${r.id}`);
+  const ready = tasksOf(o).rows.filter((r) => r.state === 'done' && r.goalId === null && r.dismissedAt === 0 && !NOTHING_TO_MERGE.has(r.mode) && !changesNothing(r)).map((r) => `#${r.id}`);
   const goals = o.store.goals();
   const done = (goals.ok ? goals.value : []).filter((g) => g.state === 'done').map((g) => g.id);
   const all = [...ready, ...done];

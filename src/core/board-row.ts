@@ -17,6 +17,8 @@ export const rowReview = z.object({ state: wireEnum(['none', 'reviewed', 'failed
 /** Its worker's plan: the steps done of all it holds (`worker-plan.ts`). */
 export const rowPlan = z.object({ done: count, total: count });
 export type RowChange = z.infer<typeof rowChange>;
+/** Whether a task's branch was counted and changes no file. Not counted yet is unknown, never nothing. */
+export const changesNothing = (row: { readonly change?: RowChange | undefined }): boolean => row.change?.files === 0;
 export type RowReview = z.infer<typeof rowReview>;
 export type RowPlan = z.infer<typeof rowPlan>;
 type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly goalLandedAt?: number; readonly tokensSpent?: number };
