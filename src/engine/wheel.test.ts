@@ -153,13 +153,14 @@ describe('the wheel over a pane', () => {
     const step = createStepper(s);
     for (let i = 0; i < LINES; i += 1) w.spin();
     s.set({ motion: flashed(s.state().motion, 'row', 'ok') });
-    const TICKS = 4;
+    const FRAMES = 2;
+    const TICKS = FRAMES * Math.round(FRAME_MS / WHEEL_MS);
     for (let i = 1; i <= TICKS; i += 1) {
       const owed = w.owed();
       step(i * WHEEL_MS);
       expect(w.owed()).toBeLessThan(owed);
     }
-    expect(s.state().motion.flashes['row']?.left).toBe(FLASH_FRAMES - TICKS / 2);
+    expect(s.state().motion.flashes['row']?.left).toBe(FLASH_FRAMES - FRAMES);
   });
 
   it('lights the scroll mark of the region it moved, and of none it could not move', () => {
