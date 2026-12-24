@@ -1144,7 +1144,8 @@ sandbox too:
     them as yours. Lines learned from a pull request or a review are not listed there. Your own work filed where it may
     run without Briefy's sandbox is told only the lines that are yours or that the repo's own files state; the first
     task of it says on its row how many lines it was not told, how many of those `/import` can make yours, and which
-    tasks of others run beside it.
+    tasks of others run beside it. The same holds for the servers of `/context`: that work uses the ones you added at a
+    terminal on this machine, and `/import` lists the others beside those lines.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
     and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's sandbox.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved

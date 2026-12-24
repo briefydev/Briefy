@@ -1,13 +1,10 @@
-// Every row change, said (scale step 6b, design §4.6 "every row change emits"): the store tells each write of a task's
-// row from the one place every write passes (`store-tasks.ts onRow`), and here it becomes one `task.row` on that repo's
-// bus — the row as the board answers it, its saved report's body never in it (`board.report` reads that). A step writes a row several times in one go (its action, its tokens, its
-// state), so the writes of one turn of the loop are said once each, after it: the newest row, never a write's own
-// stack. Live, as a worker's words are: a client that was away reads the board again, and only the connections that said they read rows hear these (`serve.ts forThisClient`).
+// Every row change, said: the store tells each write of a task's row from the one place every write passes
+// (`store-tasks.ts onRow`), and here it becomes one `task.row` on that repo's bus — the row as the board answers it, its saved
+// report's body never in it (`board.report` reads that). A step writes a row several times in one go, so the writes of one turn
+// of the loop are said once each, after it: the newest row. Live, as a worker's words are: a client that was away reads the board again, and only the connections that said they read rows hear these (`serve.ts forThisClient`).
 //
-// From the same place, each row's facts beside its words (board data, 2026-10-24): how much its work changed, counted
-// off git at a report or after its writes settle — never when a listing reads it — and how far its worker's plan has got. Both are written
-// on the row, so `board.list` and the `task.row` above read them off the kept row (`task-state.ts keep`): no body
-// parsed and no git asked, on a board of any length.
+// From the same place, each row's facts beside its words: how much its work changed, counted off git at a report or after its
+// writes settle, and how far its worker's plan has got. Both are written on the row, so no listing parses a body or asks git.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { resumeTaskRow } from './task-stop.js';
@@ -20,6 +17,7 @@ import { handedPlan, planCounts, planned, type Plans } from '../core/worker-plan
 import { taskIn, type Store } from '../memory/store.js';
 import type { TaskPatch, TaskRow } from '../memory/store-tasks.js';
 import { keptBefore, notTold } from '../memory/keep.js';
+import { countOf, unmarkedIn } from './import-said.js';
 import { liveBeside } from './brief.js';
 import { boardRowOf, hands } from './board-list.js';
 import { changeOf } from './branch-diff.js';
@@ -27,10 +25,8 @@ import { parseCheckpoint, type TaskRunnerOptions } from './legs.js';
 import type { WorkerRef } from '../workers/adapter.js';
 import type { ExecutorExit } from '../workers/native-executor.js';
 
-/** What a row says while it is still waiting, said to both readers: the board seeds the next client to attach,
- *  the bus reaches the one already open (R16, R29). The gate learnt this about its own two waits — `queued`,
- *  then `starting`; this is the third, the boot a warm pool could not hide (P14), which wrote the row alone. The
- *  compile's spec and a goal's `after #N` say theirs through it too (row 59), so it asks only for the two readers. */
+/** What a row says while it is still waiting, said to both readers: the board seeds the next client to attach, and the bus
+ *  reaches the one already open. */
 export const waiting = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: EventBus }, taskId: string, line: string, more: { readonly wait?: Extract<Stamped, { type: 'task.alert' }>['wait'] | undefined; readonly why?: string | undefined; readonly dropped?: string | undefined; readonly routeHold?: Extract<Stamped, { type: 'task.alert' }>['routeHold'] } = {}): void => {
   o.store.updateTask(taskId, { lastAction: line });
   o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: line, ...(more.wait === undefined ? {} : { wait: more.wait }), ...(more.why === undefined ? {} : { why: more.why }), ...(more.dropped === undefined ? {} : { dropped: more.dropped }), ...(more.routeHold === undefined ? {} : { routeHold: more.routeHold }) });
@@ -49,15 +45,15 @@ const saidLeftOut = (store: Store, taskId: string): boolean => {
   return read.ok && read.value.some((e) => e.type === 'task.alert' && e.detail.startsWith(NOT_TOLD));
 };
 /** What this work is not told of, and what changes that; '' where it is told everything. */
-const leftOutOf = (o: Pick<TaskRunnerOptions, 'store' | 'repo' | 'traced'>, row: TaskRow): string => {
-  const rows = notTold(o.store, o.repo, row.goalId), old = new Set(keptBefore(o.store, o.repo).map(({ id }) => id)), before = rows.filter(({ id }) => old.has(id)).length;
+const leftOutOf = (o: Pick<TaskRunnerOptions, 'store' | 'repo' | 'traced' | 'config'>, row: TaskRow): string => {
+  const rows = notTold(o.store, o.repo, row.goalId), old = new Set(keptBefore(o.store, o.repo).map(({ id }) => id)), before = rows.filter(({ id }) => old.has(id)), servers = unmarkedIn(o.config?.().context);
   const others = liveBeside(o.store, row.id, (id) => o.traced?.(id) !== true).map(({ id }) => `#${id}`);
-  const what = [...(rows.length === 0 ? [] : [`${plural(rows.length, 'line')} of memory not recorded as yours`]), ...(others.length === 0 ? [] : [`${others.join(', ')}, running beside it for others, which may change the same files`])];
-  const then = [...(before === 0 ? [] : [`\`/import\` at this machine’s own terminal makes ${String(before)} of the lines yours`]), ...(rows.length === before ? [] : ['a line you say at this machine is used'])];
+  const what = [...(rows.length === 0 ? [] : [`${plural(rows.length, 'line')} of memory not recorded as yours`]), ...(others.length === 0 ? [] : [`${others.join(', ')}, running beside it for others, which may change the same files`]), ...(servers.length === 0 ? [] : [`${countOf({ rows: [], servers })} not recorded as added by you`])];
+  const then = [...(before.length + servers.length === 0 ? [] : [`\`/import\` at this machine’s own terminal makes ${countOf({ rows: before, servers })} of these yours`]), ...(rows.length === before.length ? [] : ['a line you say at this machine is used'])];
   return [...(what.length === 0 ? [] : [what.join(', nor of ')]), ...(then.length === 0 ? [] : [then.join('; ')])].join('. ');
 };
 /** What the user's own work is not told, said once for a task, or for all of a goal's; a review is told by the work it reads. */
-export const sayLeftOut = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'repo' | 'ownContext' | 'traced'>, taskId: string): void => {
+export const sayLeftOut = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'repo' | 'ownContext' | 'traced' | 'config'>, taskId: string): void => {
   const row = o.ownContext?.(taskId) === true ? taskIn(o.store, taskId) : undefined;
   if (row?.reviewOf !== null) return;
   const beside = row.goalId === null ? ok([row]) : o.store.goalTasks(row.goalId), left = leftOutOf(o, row);

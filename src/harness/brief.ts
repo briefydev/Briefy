@@ -75,8 +75,7 @@ const NETS: Readonly<Record<Net, string>> = {
 /** Seatbelt's own limit: macOS refuses a sandbox started inside one, so a check that starts its own
  *  reads as having run nothing. */
 const NESTED: Partial<Record<JailBackend, string>> = { seatbelt: ' macOS refuses a sandbox nested inside it, so a check that starts one cannot run here.' };
-/** The mark and the expected outputs: a check the jail cannot run is the jail's, said as host-only — never a reason to
- *  clear the mark that lets the suite skip it, or to rewrite what the check expects to what the jail produced. */
+/** A check the jail cannot run is said as host-only: never a reason to clear the mark or to rewrite what it expects. */
 const jailSaid = ({ jail, net, open }: HostEvidence): string =>
   jail === 'off'
     ? `This worker runs unconfined: ${open === true ? 'its work was typed at this machine' : 'the jail is off'}. ${NETS[net]}`
@@ -165,13 +164,11 @@ const ownersWordOf = (store: Store, taskId: string | undefined, queued: readonly
   return said === '' ? [] : [{ text: keptWhole(`${OWNERS_PRECEDENCE}\n${said}`), priority: TASK_PRIORITY }];
 };
 
-/** The task's own spec, split off the line it was filed with (M17 E1). It rides its own segment rather than the
- *  task's: the card and the rules above it are the bytes a vendor caches between tasks, and the spec is the part
- *  that changes every time — and a segment is what lets it be capped, named and read back by `contextOf`. */
+/** The task's own spec, split off the line it was filed with: a segment of its own, below the card and the rules a vendor
+ *  caches between tasks, so it can be capped, named and read back by `contextOf`. */
 const SPEC_PRIORITY = 900;
-/** **The owner's words, the task and its spec are never cut, and a brief is never failed for its size**: what gives way
- *  is the context, each cut said with where the whole of it is (`workers/brief-rest.ts`). One hard limit stays, half a
- *  200k-token window: a pasted log past it would fail on the vendor's "prompt too long" as if the worker had. */
+/** **The owner's words, the task and its spec are never cut**: what gives way is the context, each cut said with where the
+ *  whole of it is (`workers/brief-rest.ts`). One hard limit stays, half a 200k-token window, or the vendor refuses the prompt. */
 const WHOLE = 100_000;
 const WHOLE_CHARS = WHOLE * CHARS_PER_TOKEN;
 /** Room left under the limit for the cut's own line. */
