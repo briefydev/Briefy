@@ -84,6 +84,14 @@ describe('a landing is titled by the work: its first commit, else what it was as
     expect(titleOf(message)).toBe('add search command matching title or url');
   });
 
+  // A whole migration landed on main as `test: pin the HTTP API before the Fastify migration`, the first of its three commits.
+  it('is titled by what the task is called where several commits land as one, each listed under it', async () => {
+    const title = 'Migrate the HTTP layer from Express to Fastify', several = 'test: pin the HTTP API\nfeat: migrate the HTTP layer\nchore: declare the checks\n';
+    expect(await messageFor(gitSaying(several), row, 'main', { title })).toBe(`${title}\n\n- test: pin the HTTP API\n- feat: migrate the HTTP layer\n- chore: declare the checks\n\nBriefy-Task: 45`);
+    // One commit is the whole work: its own subject says it.
+    expect(titleOf(await messageFor(gitSaying('feat: migrate the HTTP layer\n'), row, 'main', { title }))).toBe('feat: migrate the HTTP layer');
+  });
+
   // Goal g306, 2026-12-04: `git log` read each part twice, its commit and the merge of it onto the goal's branch.
   it('titles its merge onto the goal’s branch apart from the commit it brings, its whole line kept where cut', async () => {
     const merged = await messageFor(gitSaying('add typecheck line to README tests section\n'), row, 'goal/g1', { merging: true });
