@@ -663,7 +663,7 @@ describe('the board’s rows', () => {
     expect(keys(f)).toEqual(['needs you:1']);
     expect(needsYou(boardOf(f, { focused: false }))).toBe(1);
     // An investigation of its own that wrote files waits on the merge that lands them, and says so on its row.
-    const wrote = reduceTree(tree, ev({ type: 'task.row', taskId: '3', row: { ...boardRow(2, 'done'), mode: 'investigate', change: { added: 9, removed: 0, files: 1 } } }));
+    const wrote = [...rows.slice(0, 2), { ...boardRow(2, 'done'), mode: 'investigate', change: { added: 9, removed: 0, files: 1 } }].reduce((t, row) => reduceTree(t, ev({ type: 'task.row', taskId: row.id, row })), filed);
     const shown = boardOf({ ...f, live: { ...f.live, tree: wrote } }, { focused: false });
     expect([needsYou(shown), shown.rows.find((r) => r.key === '3')?.chips.map((chip) => chip.line)]).toEqual([2, ['/merge 3', '/review 3']]);
     // Its goal's merge marks the plan merged with it: landed work it is not, so "Done today" does not count it.
