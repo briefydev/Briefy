@@ -186,12 +186,12 @@ describe('a check’s own files', () => {
   it('hold this repo’s check scripts, what its package scripts run and the config its tools find', async () => {
     const read = (path: string): Promise<string> => readFile(new URL(`../../${path}`, import.meta.url), 'utf8'), cwd = await tempRepo();
     await commitFiles(cwd, { 'package.json': await read('package.json') }, 'the manifest');
-    const touched = ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/tsc.sh', 'scripts/near.mts', 'scripts/import-boundary.mts', 'scripts/vitest-start-reporter.ts', 'src/test-near.ts', 'src/workers/owner-mark.ts', 'vitest.config.ts', 'eslint.config.js', 'tsconfig.json', 'src/a.ts', 'src/cli.ts'];
+    const touched = ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/tsc.sh', 'scripts/near.mts', 'scripts/import-boundary.mts', 'scripts/vitest-start-reporter.ts', 'scripts/even-shards.ts', 'src/test-near.ts', 'src/workers/owner-mark.ts', 'vitest.config.ts', 'eslint.config.js', 'tsconfig.json', 'src/a.ts', 'src/cli.ts'];
     const checks = declarationOf(await read(DECLARATION))?.checks ?? [];
     const each = await ownChangedEach(checks, { cwd, from: 'HEAD', to: () => Promise.resolve('HEAD') }, () => Promise.resolve(touched));
     const of = (name: string): readonly string[] | null | undefined => [...each].find(([c]) => c.name === name)?.[1];
     expect(['test', 'lint', 'typecheck', 'boot', 'dup', 'skills', 'knip', 'product'].map(of)).toEqual([
-      ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/near.mts', 'scripts/vitest-start-reporter.ts', 'src/test-near.ts', 'src/workers/owner-mark.ts', 'vitest.config.ts', 'tsconfig.json'],
+      ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/near.mts', 'scripts/vitest-start-reporter.ts', 'scripts/even-shards.ts', 'src/test-near.ts', 'src/workers/owner-mark.ts', 'vitest.config.ts', 'tsconfig.json'],
       ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/near.mts', 'scripts/import-boundary.mts', 'src/test-near.ts', 'eslint.config.js', 'tsconfig.json'],
       ['.npmrc', 'scripts/tsc.sh', 'tsconfig.json'],
       // The program boot runs is its own file too: a task that changes it meets boot as it left it as well (`pinnedCheck`).

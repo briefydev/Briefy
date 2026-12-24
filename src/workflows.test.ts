@@ -566,7 +566,7 @@ jobs:
     // No budget of its own: a worker's check picks the same tests (`near.mts` NEAR_TESTS_MS).
     expect(near).not.toContain('BRIEFY_NEAR_MS');
     expect(near).toContain('run: bun scripts/near.mts test');
-    expect(near).toMatch(/scripts\/near\\\.mts\|src\/test-near\\\.ts\|\\\.github\/workflows\//u);
+    expect(near).toMatch(/scripts\/near\\\.mts\|scripts\/even-shards\\\.ts\|src\/test-near\\\.ts\|\\\.github\/workflows\//u);
     const suspects = jobs.get('suspects') ?? '';
     expect(suspects).toContain('bun scripts/near.mts suspects');
     // A job's log is coloured, and `gh api` prints nothing for a body with escape codes: the red files are read by curl.
