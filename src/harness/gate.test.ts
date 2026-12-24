@@ -684,14 +684,18 @@ describe('a task whose worker is parked on a card', () => {
     park(one, parked);
     await started;
     expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 0 });
-    // Its answer is in: it waits in the queue as started work, its row saying for what.
+    // A new build asks first, then its answer is in: it waits ahead of that build, its row saying for what.
+    const build = filedTask(one, 'add an about screen');
+    const behind = one.gate.slotFor(asked(build));
     const again = one.gate.slotAgain(parked);
-    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 1 });
-    expect(taskIn(one.store, parked)).toMatchObject({ state: 'running', lastAction: 'queued · build · next for a slot · 1 of 1 running' });
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 2 });
+    expect(taskIn(one.store, parked)).toMatchObject({ state: 'running', lastAction: 'queued · next for a slot · 1 of 1 running' });
     beside.freeSlot(other);
     await again;
-    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 0 });
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 1 });
     one.gate.freeSlot(parked);
+    await behind;
+    one.gate.freeSlot(build);
     expect(one.slots.state()).toMatchObject({ taken: 0, waiting: 0 });
   });
 

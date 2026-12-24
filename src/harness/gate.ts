@@ -90,8 +90,7 @@ export type Gate = {
    *  a resume, a wait carried over a restart, a goal's own answer — which the queue's bound never refuses
    *  (`Semaphore.rejoin`); a new build start past it rejects in the bound's words (`QUEUE_FULL`). */
   readonly slotFor: (task: AssignTask, rank?: Rank, expectedStopRevision?: number, place?: { readonly kept: boolean }) => Promise<void>;
-  /** The slot a parked task gave back, taken again through the queue before its worker is; at once where it gave none.
-   *  Its row says what holds it. Rejects when the wait is cut (`Semaphore.cancel`). */
+  /** The slot a parked task gave back, taken again ahead of new builds, its row saying what holds it. Rejects when cut. */
   readonly slotAgain: (taskId: string) => Promise<void>;
   /** The task is over: its slot goes back, and every row behind it is re-read. */
   readonly freeSlot: (taskId: string) => void;
@@ -216,6 +215,7 @@ export const createGate = (o: GateOptions): Gate => {
     o.store.updateTask(taskId, { lastAction: STARTING_ROW });
     o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
   };
+  const rankSaid = (id: string): Rank | null => (ours.gave(id) === undefined ? o.slots.rankOf(id) : null);
   const restamp = (): void => {
     const all = placesNow(o.slots);
     const here = o.slots.here(o.repo);
@@ -225,7 +225,7 @@ export const createGate = (o: GateOptions): Gate => {
       const place = o.slots.positionOf(id);
       const held = o.slots.heldBy(id);
       const lane = o.slots.laneOf(id);
-      const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed, blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }) : '');
+      const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed, blocked: o.slots.blockedBy(id), rank: rankSaid(id) }) : '');
       if (line === '') continue;
       // Started work waiting to go on keeps its state: only what holds it is said.
       if (!board(o, id, ours.gave(id) !== undefined ? { lastAction: line } : { state: 'queued', fromStates: ['queued'], lastAction: line }).ok) continue;
@@ -316,7 +316,7 @@ export const createGate = (o: GateOptions): Gate => {
       const had = ours.gave(taskId);
       if (had === undefined) return;
       starts.set(taskId, had.start);
-      const again = ours.takeAgain(taskId);
+      const again = ours.takeAgain(taskId, 'review');
       waiting.add(taskId);
       restamp();
       try {

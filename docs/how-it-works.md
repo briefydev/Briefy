@@ -1223,9 +1223,9 @@ When you open a CLI yourself, more of it is yours:
   `~/.briefy/config.json`, by project (`""` for every project). A rule that names one of these is
   told to agents as text and sets nothing. The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
 - **A task that waits on you holds no slot.** Once a worker has waited on your card long enough for Briefy to end its
-  process, the row says `waiting on you · parked` and its slot goes to the next task, in any repo. Your answer puts the
-  task back in the queue in the rank it started in, its row saying what it waits for, and the same session goes on when
-  it has a slot. While the process is still there, the slot stays taken.
+  process, the row says `waiting on you · parked` and its slot goes to the next task, in any repo. Once you
+  answer, the task takes the next free slot, ahead of new build work, and the same session goes on. Until one is free
+  its row says what it waits for. While the process is still there, the slot stays taken.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
   with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
   then to build work. A review waits only behind other reviews, for a review place:

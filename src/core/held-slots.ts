@@ -12,8 +12,9 @@ export type HeldSlots<S> = {
   readonly giveBack: (id: string) => boolean;
   /** How the slot this task gave back was taken; undefined where it gave none. */
   readonly gave: (id: string) => Holding<S> | undefined;
-  /** Takes a slot again, kept: a full queue never strands started work. Nothing where it gave none back. */
-  readonly takeAgain: (id: string) => Promise<void>;
+  /** Takes a slot again, in `rank` or the one it started in, and kept: a full queue never strands started work. Nothing
+   *  where it gave none back. */
+  readonly takeAgain: (id: string, rank?: Rank) => Promise<void>;
   /** The task is over: its slot freed, unless it is already given back. */
   readonly free: (id: string) => void;
 };
@@ -32,10 +33,10 @@ export const heldSlots = <S extends Start>(o: { readonly slots: Pick<Semaphore, 
       return true;
     },
     gave: (id) => given.get(id),
-    takeAgain: async (id) => {
+    takeAgain: async (id, rank) => {
       const had = given.get(id);
       if (had === undefined) return;
-      await o.slots.lane(had.lane).rejoin(id, o.group, o.rank(id, had.asked), had.start);
+      await o.slots.lane(had.lane).rejoin(id, o.group, rank ?? o.rank(id, had.asked), had.start);
       given.delete(id);
       holding.set(id, had);
     },
