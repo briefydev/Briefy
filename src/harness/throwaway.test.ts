@@ -86,7 +86,7 @@ describe('a throwaway checkout', () => {
 
   it('says a virtualenv is the main checkout’s, but where it was made for the same lockfile', async () => {
     const repo = await tempRepo(), said: string[] = [];
-    const commit = (text: string): void => { writeFileSync(join(repo, 'uv.lock'), text); utimesSync(join(repo, 'uv.lock'), 1, 1); commitAll(repo, text); };
+    const commit = (text: string): void => { writeFileSync(join(repo, 'uv.lock'), text); commitAll(repo, text); utimesSync(join(repo, 'uv.lock'), 1, 1); };
     writeFileSync(join(repo, '.gitignore'), '.venv\n');
     commit('lock 1');
     venvInMain(repo);

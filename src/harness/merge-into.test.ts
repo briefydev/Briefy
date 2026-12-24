@@ -182,7 +182,7 @@ describe('work lands on the branch your setting names, past your checkout (row 9
   });
 
   it('lands nothing, and calls no check red, where the checks lack packages to run on', async () => {
-    const repo = await repoWith({ 'work.sh': 'exit 0\n' }), dev = tip(repo, 'dev'), red = vi.fn();
+    const repo = await repoWith({ 'y.txt': 'y\n' }), dev = tip(repo, 'dev'), red = vi.fn();
     const beside = join(mkdtempSync(join(tmpdir(), 'briefy-task-')), 'wt');
     sh(repo, ['worktree', 'add', '-q', '--detach', beside, 'dev']);
     mkdirSync(join(beside, 'node_modules'));
