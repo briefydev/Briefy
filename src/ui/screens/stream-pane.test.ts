@@ -122,6 +122,75 @@ describe('a worker pane, with the worker running headless', () => {
     expect(callRow(at + 15_001)).not.toContain('⇣');
   });
 
+  // The live line said `Running python3…` right under the row that said `Running python3 ▸`. A call in view is said by its
+  // row, and the line keeps the clock and the cost; the crew's row, with no row above it, keeps the words.
+  describe('says a call that is out once', () => {
+    const [created, start] = STREAM;
+    if (created === undefined || start === undefined) throw new Error('no task');
+    const out = (id: string, name: string, input: unknown, seq: number): Stamped => ({ type: 'worker.tool', id, taskId: TASK, workerId: WORKER, name, input, parent: null, seq, at: at + seq, repo: '' });
+    const spent: Stamped = { type: 'worker.usage', taskId: TASK, workerId: WORKER, usage: { input: 1_000, output: 200, cacheRead: 0, cacheWrite: 0 }, contextTokens: 114_000, costUsd: 0, model: null, window: 200_000, seq: 4, at: at + 4, repo: '' };
+    const python = [created, start, spent, out('p1', 'Bash', { command: 'python3 build.py' }, 5)];
+    const words = (cells: readonly { readonly text: string }[]): string => cells.map((cell) => cell.text).join('');
+    const pane = (events: readonly Stamped[], over: Partial<StreamPane> = {}): { readonly rows: string; readonly living: string } => {
+      const f = frameOn(events);
+      const p = streamPane({ tree: f.live.tree, watched: f.watched, taskId: TASK, now: at + 5_000, waiting: null, still: true, to: 100, ...over });
+      return { rows: p.rows.map(words).join('\n'), living: words(p.living) };
+    };
+
+    it.each([120, 60, 30])('on its row, and the clock and the cost on the line under it, at width %i', (to) => {
+      const p = pane(python, { to });
+      expect(p.rows).toContain('Running python3');
+      expect(p.living).toMatch(/^\S 0m05s · 114k ctx(?: +context .*)?$/u);
+    });
+
+    it('for an edit and for a run of looking, whose rows are drawn their own way', () => {
+      const edit = pane([created, start, out('e1', 'Edit', { file_path: 'src/a.ts', old_string: 'a', new_string: 'b' }, 5)]);
+      expect(edit.rows).toContain('Editing a.ts');
+      expect(edit.living).toMatch(/^\S 0m05s(?: +context .*)?$/u);
+      const looks = [created, start, out('r1', 'Read', { file_path: 'src/a.ts' }, 5), out('g1', 'Grep', { pattern: 'owing' }, 6)];
+      expect(pane(looks).rows).toContain('Reading a.ts, searching for "owing"');
+      expect(pane(looks).living).toMatch(/^\S 0m05s(?: +context .*)?$/u);
+      // Opened, the run draws each look on a row of its own, and the one still out is there.
+      const opened = pane(looks, { details: true });
+      expect(opened.rows).toContain('Searching for owing');
+      expect(opened.living).toMatch(/^\S 0m05s(?: +context .*)?$/u);
+    });
+
+    it('and keeps the words of every step no row says', () => {
+      const answer: Stamped = { type: 'worker.result', taskId: TASK, workerId: WORKER, id: 'p1', tail: 'ok', ok: true, lines: ['ok'], seq: 6, at: at + 6, repo: '' };
+      expect(pane([...python, answer]).living).toMatch(/^\S Reading the result… \(0m05s · 114k ctx\)/u);
+      const thinking: Stamped = { type: 'worker.thinking', taskId: TASK, workerId: WORKER, subject: '', ended: false, tokens: 0, seq: 6, at: at + 6, repo: '' };
+      expect(pane([...python, thinking]).living).toMatch(/^\S Thinking… \(0m05s/u);
+      const verifying: Stamped = { type: 'task.verifying', taskId: TASK, checks: ['test'], seq: 6, at: at + 6, repo: '' };
+      expect(pane([...python, verifying]).living).toMatch(/^\S Verify · test… \(0m05s/u);
+    });
+
+    it('on the line again once its row is scrolled out of view', () => {
+      const lines = Array.from({ length: 5 }, (_, n) => `built ${String(n + 1)}`);
+      const printing: readonly Stamped[] = [...python, { type: 'worker.progress', taskId: TASK, workerId: WORKER, id: 'p1', lines, seq: 6, at: at + 6, repo: '' }];
+      expect(pane(printing, { room: 6 }).living).toMatch(/^\S 0m05s/u);
+      expect(pane(printing, { room: 5 }).living).toMatch(/^\S Running python3… \(0m05s/u);
+      expect(pane(python, { room: 2, back: 1 }).living).toMatch(/^\S Running python3… \(0m05s/u);
+      expect(pane(python, { room: 20, back: 9 }).living).toMatch(/^\S 0m05s/u);
+    });
+
+    it('on the whole screen: the crew’s row keeps it, and the pane read back from its end says it on its line', () => {
+      const earlier = Array.from({ length: 40 }, (_, n) => [out(`b${String(n)}`, 'Bash', { command: 'npm run build' }, 10 + n * 2), { type: 'worker.result', taskId: TASK, workerId: WORKER, id: `b${String(n)}`, tail: 'ok', ok: true, lines: ['ok'], seq: 11 + n * 2, at: at + 11 + n * 2, repo: '' } satisfies Stamped]).flat();
+      const events = [created, start, ...earlier, out('p1', 'Bash', { command: 'python3 build.py' }, 100)];
+      const screen = (back: number): readonly string[] => {
+        const view = cockpitFrom(paneOnWorker({ events, taskId: TASK, now: at + 5_000, back, diffOff: true }));
+        expect(view.sidebar.workers[0]?.label).toBe('Running python3…');
+        return [...view.panes.flatMap((p) => (p.living === undefined ? [] : [words(p.living)])), rowTexts(cockpitScreen(view)).join('\n')];
+      };
+      const [line, drawn] = screen(0);
+      expect(line).toMatch(/^\S 0m05s/u);
+      expect(drawn).toMatch(/Running python3 ▸/u);
+      const [readBack, above] = screen(20);
+      expect(readBack).toMatch(/^\S Running python3… \(0m05s/u);
+      expect(above).not.toMatch(/Running python3 ▸/u);
+    });
+  });
+
   it('a worker that has stopped keeps what it did, and says it has stopped', () => {
     const ended: readonly Stamped[] = [...STREAM, { type: 'task.done', taskId: TASK, summary: 'done', confidence: 1, workerId: WORKER, kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: false, reviewOf: null, seq: 5, at: at + 3, repo: '' }];
     // The owner, 2026-10-22: a finished task reads as its answer, its work folded to one line under it.
