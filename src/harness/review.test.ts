@@ -8,7 +8,7 @@ import { err, ok } from '../core/result.js';
 import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fixture.js';
 import type { Arbiter } from './arbiter.js';
 import { bootHarness, filedTask, judgeSaying, recordedHarness, reportJson, settled } from './fixture.js';
-import { fakeDone } from './completion-fixture.js';
+import { fakeDone, fakeWorkerDone } from './completion-fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { findingsOf, foundLines, reviewOnRecord, reviewRead } from './findings.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
@@ -18,7 +18,7 @@ import { boardResult } from '../core/rpc.js';
 import { taskIn, taskRows, type TaskPatch } from '../memory/store.js';
 import { reportOf } from './results.js';
 import * as results from './results.js';
-import { type KeptFile, type Stamped } from '../core/events.js';
+import { createBus, type KeptFile, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
 import { emptyReport, type Report } from '../workers/report.js';
 import { unjailed } from '../workers/jail.js';
@@ -1510,6 +1510,32 @@ describe('a review that could not read the change (row 4)', () => {
   it('files the review again once when nobody is asked, and on a watched dial does not', async () => {
     const [auto, watched] = [await ended(null, done, undefined, { unattended: true }), await ended(null, done)];
     expect([auto.started.length, auto.unread, watched.started.length, watched.unread]).toEqual([1, 0, 0, 0]);
+  });
+
+  it('asks once more for each commit the task finishes on, and ends unread only after that second ask', async () => {
+    const h = bootHarness(), started: string[] = [];
+    const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
+    gitSync(repo, ['checkout', '-q', BRANCH]);
+    const review = reviewing(h, started, { repo, unattended: true });
+    const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, adapter: 'vendor-cli', model: 'model-a' });
+    // Its done is kept and not announced: the reviews below are the only ones asked for.
+    const finishes = (): void => { h.store.updateTask(id, { state: 'queued' }); expect(fakeWorkerDone(h.store, id, createBus()).ok).toBe(true); };
+    const fails = (reviewId: string): void => { h.store.updateTask(reviewId, { state: 'failed' }); h.bus.emit({ type: 'task.failed', taskId: reviewId, message: 'it timed out' }); };
+    const first = (): string => filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH });
+    const again = (): string => taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '';
+    const now = (): readonly number[] => [started.length, h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length];
+    try {
+      finishes();
+      fails(first());
+      expect(now()).toEqual([1, 0]);
+      h.store.updateTask(again(), { state: 'dropped' });
+      await commitFiles(repo, { 'src/cart.cjs': 'exports.total = 2;\n' }, 'more work');
+      finishes();
+      fails(first());
+      expect(now()).toEqual([2, 0]);
+      fails(again());
+      expect(now()).toEqual([2, 1]);
+    } finally { await review.drain(); h.store.close(); }
   });
 
   /** A review's report taken as the runner takes it: verified, its completion saved, then read back as its done commits. */

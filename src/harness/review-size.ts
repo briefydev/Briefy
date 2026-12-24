@@ -190,12 +190,12 @@ export const unreadOn = async (d: Pick<WorkDeps, 'repo'>, row: TaskRow): Promise
 };
 
 /** **With nobody to ask, a review that gave no answer is filed again once**; with none again, the work ends unread, which
- *  full-auto takes with that note (`disposition.ts nobodyRead`). The same review's two endings count once. */
-export const readsAgain = (d: { readonly unattended: (() => boolean) | undefined; readonly rowOf: (id: string) => TaskRow | null; readonly start: (row: TaskRow) => unknown; readonly unread: (row: TaskRow) => void }): ((id: string, reviewTaskId: string) => void) => {
+ *  full-auto takes with that note (`disposition.ts nobodyRead`). Each finish has its own second ask, by the commit it finished on; the same review's two endings count once. */
+export const readsAgain = (d: { readonly finished: (id: string) => string; readonly unattended: (() => boolean) | undefined; readonly rowOf: (id: string) => TaskRow | null; readonly start: (row: TaskRow) => unknown; readonly unread: (row: TaskRow) => void }): ((id: string, reviewTaskId: string) => void) => {
   const first = new Map<string, string>();
   return (id, reviewTaskId) => {
-    const row = d.rowOf(id), was = first.get(id);
-    if (d.unattended?.() === true && row?.state === 'done' && (was !== reviewTaskId || was === '')) { if (was === undefined) { first.set(id, reviewTaskId); d.start(row); } else d.unread(row); }
+    const row = d.rowOf(id), at = `${id} ${d.finished(id)}`, was = first.get(at);
+    if (d.unattended?.() === true && row?.state === 'done' && (was !== reviewTaskId || was === '')) { if (was === undefined) { first.set(at, reviewTaskId); d.start(row); } else d.unread(row); }
   };
 };
 /** A finished task nothing will read (`review.ts unreviewed`): a waived review is said on the row, with the command that reads

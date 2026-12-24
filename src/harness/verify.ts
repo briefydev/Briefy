@@ -333,12 +333,10 @@ const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name,
 const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput, 'cwd' | 'base' | 'report' | 'sentBack'> & { readonly repo: string | undefined }): Promise<Verification> => {
   // Committing is changing: a reviewer that commits its edits would otherwise pass the gate meant to stop it.
   const commits = await committedSince({ cwd, base, wants: 'no commit' });
-  const found = `${String(report.findings.length)} finding${report.findings.length === 1 ? '' : 's'} at confidence ${confidenceOf(report.confidence)}`;
+  const found = `${String(report.findings.length)} finding${report.findings.length === 1 ? '' : 's'} at confidence ${confidenceOf(report.confidence)}`, ran = reviewRan(report), name = 'read the change';
   // One that names what it could not read has answered: the review loop retries it and says it (`review.ts conclude`).
-  const ran = reviewRan(report), name = 'read the change';
   const read = unreadIn(report) !== '' ? warned(name, `${notRead(report)} · ${found}`, '') : { name, ok: ran, evidence: ran ? `the reviewer stands behind its reading — ${found}` : notRead(report) };
-  const kept = onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack });
-  const checks = [read, kept];
+  const checks = [read, onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack })];
   return { passed: noneRed(checks), checks };
 };
 

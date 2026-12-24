@@ -43,8 +43,7 @@ export const notRead = (r: ReviewClaim): string => {
 export const noAnswer = (r: Report | null): string | null =>
   r === null ? 'the review left no readable report' : unreadIn(r) !== '' || reviewRan(r) ? null : notRead(r);
 
-/** The one sentence the reviewed task is told where its review gave no verdict: the row, the reason and the door back.
- *  What the reviewer read is its own to say, in the reason: one that read everything can still end without a verdict. */
+/** The one sentence the reviewed task is told where its review gave no verdict: the row, the reason and the door back. */
 const BUYS_ANOTHER = ' again buys another';
 export const reviewMissing = (o: { readonly taskId: string; readonly reviewTaskId: string; readonly why: string }): string =>
   `review: ${o.reviewTaskId === '' ? '' : `task #${o.reviewTaskId} gave `}no verdict — ${o.why} · this change is not reviewed · /review ${o.taskId}${BUYS_ANOTHER}`;
