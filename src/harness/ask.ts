@@ -98,7 +98,7 @@ export const RESTARTED = 'restarted: the Briefy that asked it stopped';
 const ANSWERED = 'it was already answered';
 const NOTHING_WAITS = 'nothing waits on its answer any more';
 const WHY_OF: Readonly<Record<string, string>> = { [WITHDRAWN]: NOTHING_WAITS, [NO_CLIENT]: 'nobody was there to answer it', [UNASKED]: DIAL_MOVED, [RESTARTED]: 'Briefy restarted while it was up — its task asks again when it goes on' };
-const whyOf = (text: string): string => WHY_OF[text] ?? ANSWERED;
+export const whyOf = (text: string): string => WHY_OF[text] ?? ANSWERED;
 /** How much of the answer that closed a card a later answer is told: a label whole, a question's long answer cut. */
 const SHOWN_ANSWER_CHARS = 80;
 /** **What a later answer is told the card closed with** (front-door E2): two doors answering one card at once, the one

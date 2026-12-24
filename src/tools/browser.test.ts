@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { err } from '../core/result.js';
 import { device } from './device.js';
-import { NO_CLIENT } from '../harness/ask.js';
+import { NO_CLIENT, UNASKED, WITHDRAWN } from '../harness/ask.js';
 import { handsSeed, noHands } from './hands.js';
 import { browser } from './browser.js';
 import { toolCtx } from './fixture.js';
@@ -36,6 +36,11 @@ describe('browser tool', () => {
     const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
     const said = (answer: string): Promise<string> => handsSeed({ ...toolCtx(), ask: () => Promise.resolve(answer) }).card(press);
     expect(await Promise.all(['allow', 'deny', NO_CLIENT].map(said))).toEqual(['allowed', 'refused', 'unanswered']);
+  });
+
+  it('gives a goal the user’s answer to its question, and none where nobody gave one', async () => {
+    const said = (answer: string): Promise<string> => handsSeed({ ...toolCtx(), ask: () => Promise.resolve(answer) }).question('which plan?');
+    expect(await Promise.all(['the small one', NO_CLIENT, UNASKED, WITHDRAWN].map(said))).toEqual(['the small one', '', '', '']);
   });
 
   it('says why a goal has no hands and the way out, and that a browser from the shell crashes', async () => {

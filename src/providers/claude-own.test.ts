@@ -190,10 +190,10 @@ describe('wholeHarness', () => {
   describe('the CLI’s own question tool', () => {
     const which = { question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: 'one file' }, { label: 'postgres', description: 'a server', preview: 'docker run postgres' }] };
     const checks = { question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'lint', description: '' }, { label: 'types', description: '' }] };
-    const put = async (profile: Profile, input: Record<string, unknown>) => {
+    const put = async (profile: Profile, input: Record<string, unknown>, answers: readonly string[] = []) => {
       const { ctx, dir } = watchedCtx('own-question');
       const cards: { readonly text: string; readonly options: readonly string[] }[] = [];
-      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options) => { cards.push({ text, options }); return Promise.resolve(options[0] ?? ''); } }) });
+      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options) => { cards.push({ text, options }); return Promise.resolve(answers[cards.length - 1] ?? options[0] ?? ''); } }) });
       return { cards, said: await wholeHarness(door, '', dir).options.canUseTool?.('AskUserQuestion', input, ask) };
     };
 
@@ -206,10 +206,17 @@ describe('wholeHarness', () => {
       expect(said).toEqual({ behavior: 'allow', updatedInput: { questions: [which, checks], answers: { 'Which store?': 'sqlite', 'Which checks?': 'lint (the card takes one choice, so this is the only one they could pick; others may hold too)' } } });
     });
 
-    it('asks nobody on full-auto, in the words Briefy’s own question tool says it', async () => {
-      const { cards, said } = await put('full-auto', { questions: [which] });
+    // The CLI words whatever is in `answers` as the user's own, so what nobody said goes back as a refusal's message.
+    it('asks nobody on full-auto, and says once that Briefy’s setting decided it, never the user', async () => {
+      const { cards, said } = await put('full-auto', { questions: [which, checks] });
       expect(cards).toEqual([]);
-      expect(JSON.stringify(said)).toContain('nobody is asked on a card here (full-auto)');
+      expect(said).toEqual({ behavior: 'deny', message: expect.stringMatching(/^"Which store\?", "Which checks\?": Briefy did not put this question to the user, so this is not their answer: Briefy is set to full-auto.*Otherwise decide yourself/u) as unknown });
+    });
+
+    it.each([['the last client went', NO_CLIENT], ['the turn was stopped', WITHDRAWN], ['the dial reached full-auto', UNASKED]])('hands back only the answer the person gave where %s before the next', async (_why, closed) => {
+      const { cards, said } = await put('auto-edits', { questions: [which, checks] }, ['postgres', closed]);
+      expect(cards).toHaveLength(2);
+      expect(said).toEqual({ behavior: 'deny', message: expect.stringMatching(/^The user answered "Which store\?" with "postgres"\.\n"Which checks\?": the user has not answered: /u) as unknown });
     });
 
     it('says so where a question cannot be read, and never answers it empty', async () => {
@@ -273,6 +280,10 @@ describe('wholeHarness', () => {
       expect(await at('auto-edits', 'keep planning').done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('keep planning') as unknown });
       expect(await at('manual', 'use sqlite').done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('They said: use sqlite') as unknown });
       expect(await yes.done({})).toMatchObject({ behavior: 'deny' });
+    });
+
+    it.each([NO_CLIENT, WITHDRAWN, UNASKED])('holds a plan whose card closed with “%s”, and never as the user’s words', async (closed) => {
+      expect(await at('auto-edits', closed).done()).toEqual({ behavior: 'deny', message: expect.stringMatching(/^the user has not answered: (?!.*They said)/u) as unknown });
     });
 
     it('offers no way past the dial at plan, and asks nobody on full-auto', async () => {
