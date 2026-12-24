@@ -1,34 +1,41 @@
-// **The chat hears the end of the work it handed out.** Once everything its answers handed out has come to rest, it takes
-// one turn of its own to go on or to say how it ended: on full-auto alone, and never for news it has already read.
+// **The chat hears the end of the work it handed out.** Once everything its answers handed out is over, or stopped
+// before its end, it takes one turn of its own to go on or say how it stands: on full-auto alone, never for news it has read.
 import { onAbort } from '../core/abort.js';
 import { FRONT } from '../core/budgets.js';
-import { isGoalId } from '../core/goal.js';
+import { workLabel } from '../core/goal.js';
+import { standing } from '../core/lifecycle.js';
 import { ok } from '../core/result.js';
-import { goalIn, taskIn, type Store } from '../memory/store.js';
+import { saidOnce } from '../core/words.js';
+import { rowsNamed, type Store } from '../memory/store.js';
 import { isFrom } from '../memory/work-origin.js';
 import type { TaskControls } from '../tools/types.js';
 
-const GOING: ReadonlySet<string> = new Set(['planning', 'queued', 'running', 'waiting', 'blocked']);
-
 /** The line that turn answers: drawn as news until its answer stands in its place (`ui/screens/news-said.ts`). */
-export const FOLLOWS = 'the work you handed out has ended: go on with what the user asked for, or say in a few lines how it ended';
+const follows = (rows: ReturnType<typeof rowsNamed>, stood: string): string =>
+  `the work you handed out ${stood} — ${saidOnce(rows.map((row) => ({ of: workLabel(row.id), what: row.state }))).map(({ of, what }) => `${of.join(', ')}: ${what}`).join(' · ')} — go on with what the user asked for, or say in a few lines how it stands`;
 
-export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** True once, when all of it has come to rest. */ readonly rested: () => boolean; readonly drop: () => void };
+export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** The line its turn answers, once each time all of it comes to rest, on news the chat has not read, else null; work told and over is let go. */ readonly rested: (o: { readonly news: boolean }) => string | null; readonly drop: () => void };
 export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'workFrom'> }): Handed => {
   const out = new Set<string>(), turns = new Set<string>();
   const all = (): readonly string[] => [...out, ...[...turns].flatMap((turn) => { const filed = o.store.workFrom(turn); return filed.ok ? filed.value : []; })];
-  const going = (id: string): boolean => {
-    const row = isGoalId(id) ? undefined : taskIn(o.store, id), goal = isGoalId(id) ? id : row?.goalId ?? '';
-    return GOING.has((goal === '' ? undefined : goalIn(o.store, goal))?.state ?? row?.state ?? '');
+  /** The states its last rest was told in; null while it moves. */
+  let told: string | null = null;
+  const drop = (): void => { out.clear(); turns.clear(); told = null; };
+  const rested = ({ news }: { readonly news: boolean }): string | null => {
+    const rows = all().map((id) => rowsNamed(o.store, id)), states = rows.map(([first]) => first?.state ?? ''), now = states.join(' ');
+    const stands = states.map(standing), held = stands.includes('held');
+    if (rows.length === 0 || stands.includes('moving')) { told = null; return null; }
+    // Work told as done can merge under that very answer: unread, that is one more turn.
+    if (news && now !== told) { told = now; return follows(rows.flat(), held ? 'has stopped before its end' : 'has ended'); }
+    if (told !== null && !held) drop();
+    return null;
   };
-  const dropped = (): true => { out.clear(); turns.clear(); return true; };
   return {
     add: (ids) => { for (const id of ids) out.add(id); },
     by: (turn) => { turns.add(turn); },
     filed: (turn) => () => { const work = o.store.workFrom(turn); return !work.ok || work.value.length > 0; },
     any: () => all().length > 0,
-    rested: () => all().length > 0 && !all().some(going) && dropped(),
-    drop: () => { dropped(); },
+    rested, drop,
   };
 };
 
@@ -36,11 +43,6 @@ export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'wo
 type WorkerQuestion = { readonly taskId: string; readonly question: string; readonly options: readonly string[] };
 /** The chat's answer in its own words; null where it was asked and gave none, undefined where the work is none it filed. */
 export type AskChat = (q: WorkerQuestion, signal?: AbortSignal) => Promise<string | null | undefined>;
-/** Whether the chat filed this task, or the goal it is part of. */
-const chatFiled = (store: Pick<Store, 'task' | 'goal'>, taskId: string): boolean => {
-  const row = taskIn(store, taskId), goal = row?.goalId ?? '';
-  return [row, goal === '' ? undefined : goalIn(store, goal)].some((filed) => filed !== undefined && isFrom(filed, 'delegated'));
-};
 const asked = (q: WorkerQuestion): string =>
   `the worker on task #${q.taskId} asks: “${q.question}”${q.options.length === 0 ? '' : ` · it offers: ${q.options.join(' | ')}`}\nIf what the user asked for settles it, /tell ${q.taskId} your answer. If it does not, tell the worker nothing and say you do not know: the question goes on without you.`;
 
@@ -51,7 +53,7 @@ type ChatAnswers = { readonly ask: AskChat; /** Whether the turn running is the 
 export const chatAnswers = (o: { readonly store: Pick<Store, 'task' | 'goal'>; readonly turn: (line: string, begun: () => boolean) => Promise<unknown> }): ChatAnswers => {
   const open = new Map<string, (answer: string | null) => void>();
   const ask: AskChat = async (q, signal) => {
-    if (!chatFiled(o.store, q.taskId)) return undefined;
+    if (!rowsNamed(o.store, q.taskId).some((row) => isFrom(row, 'delegated'))) return undefined;
     const { promise, resolve } = Promise.withResolvers<string | null>(), nothing = (): void => { resolve(null); };
     const over = AbortSignal.any([AbortSignal.timeout(FRONT.answerMs), ...(signal === undefined ? [] : [signal])]), detach = onAbort(over, nothing);
     void o.turn(asked(q), () => { if (!over.aborted) open.set(q.taskId, resolve); return !over.aborted; }).then(nothing, nothing);

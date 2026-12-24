@@ -20,6 +20,7 @@
 // A daemon that restarted between a task's review and its goal's last task has no verdict for it and **holds**,
 // naming the task: the alternative is merging a goal on the strength of a review nothing in this process saw.
 import { attempt } from '../core/result.js';
+import { saidOnce } from '../core/words.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { NOT_TAKEN } from '../memory/goal-completion.js';
 import { DECLARATION, vouchingFor } from './checks.js';
@@ -56,15 +57,16 @@ export const disposeGoal = (i: GoalInput): Verdict => {
   if (i.profile !== 'full-auto') return { take: false, why: `profile ${i.profile} — ready to take, /merge ${i.goalId} lands it` };
   if (i.state !== 'done') return { take: false, why: `it is ${i.state}, and only finished work merges` };
   if (i.branch === null || i.branch === '') return { take: false, why: 'this work never got a branch, so nothing was integrated' };
-  // Each task's notes (`disposition.ts placed`): a review not independent or that did not read it, must-fix left standing.
-  const notes = i.tasks.flatMap((t) => ((t.verdict?.note ?? '') === '' ? [] : [`task #${t.id}: ${t.verdict?.note ?? ''}`]));
-  const how = `every task verified and reviewed · ${i.declaredChecks === 0 ? 'no checks declared' : `the goal branch passes ${DECLARATION}`}`;
-  return heldBy(i.tasks, i.goalId) ?? takeNoted(how, notes);
+  // Each task's notes (`disposition.ts placed`), one they share said once so it hides no other: a review not independent or
+  // that did not read it, must-fix left standing.
+  const facts = saidOnce(i.tasks.flatMap((t) => (t.verdict?.notes ?? []).map((what) => ({ of: `#${t.id}`, what }))))
+    .map(({ what, of }) => `${of.length === 1 ? `task ${of.join('')}` : of.length === i.tasks.length ? `each of its ${String(of.length)} tasks` : `tasks ${of.join(', ')}`}: ${what}`);
+  return heldBy(i.tasks, i.goalId) ?? takeNoted(`every task verified and reviewed · ${i.declaredChecks === 0 ? 'no checks declared' : `the goal branch passes ${DECLARATION}`}`, facts);
 };
 
 /** A take whose notes are said on its merge line and kept on the verdict. */
 export const takeNoted = (why: string, notes: readonly string[]): Verdict =>
-  ({ take: true, why: `${why}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) });
+  ({ take: true, why: `${why}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { notes, note: notes.join(' · ') }) });
 
 /** The first of a goal's tasks that is not takeable on its own, said in that task's own words — or null when
  *  every one of them is. A task this process never saw reviewed is the same answer as a task that was held: not
@@ -84,7 +86,6 @@ export type GoalDeps = DispositionOptions & {
   readonly taskVerdict: (taskId: string) => Verdict | undefined | Promise<Verdict | undefined>;
 };
 
-/** The goal rows this goal planned, in the order the board holds them. */
 /** A goal's own tasks. A review's own task and the fix it asks for are the loop's, never work the developer asked
  *  for: the goal's report does not count them and neither does anything here (`goals.ts report`, `mine`). */
 const ownTasks = (store: Store, goalId: string): readonly TaskRow[] => {

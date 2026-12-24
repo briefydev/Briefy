@@ -38,7 +38,7 @@ import { createActions, createLater, endedNews, forcedKind, holds, isAction, lat
 import { filingIn } from './turn-filed.js'; import { createLane, type Caller, type Filing, type Own } from './front-lane.js';
 import { keptLines } from './turn-join.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
-import { chatAnswers, FOLLOWS, handedOut, type AskChat } from './front-follow.js';
+import { chatAnswers, handedOut, type AskChat } from './front-follow.js';
 import { frontRequestAnswer, frontRequestValue } from './front-request.js';
 import { log } from '../core/log.js'; import { steering } from './front-steer.js'; import { pictured } from './front-images.js'; import { showing } from '../providers/picture.js';
 import { local, saidIn, answeredHere, doorOf } from './front-local.js';
@@ -272,17 +272,17 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   const awake = (): boolean => !closed && !held() && session.provider.toolMode !== 'none';
   const alone = (): boolean => awake() && inForce(o.tasks.profile(), o.tasks.shadow().state) === 'full-auto';
-  /** A turn of the chat's own, on `line`, unless `goes` says no by the time the lane reaches it. */
-  const ownTurn = (line: string, goes: () => boolean): Promise<unknown> => withoutCancellation(() => answered(undefined, undefined, () => {
-    if (!goes()) return Promise.resolve(err('nothing to go on with'));
+  /** A turn of the chat's own, on what `says` gives by the time the lane reaches it, unless that is null. */
+  const ownTurn = (says: () => string | null): Promise<unknown> => withoutCancellation(() => answered(undefined, undefined, () => {
+    const line = says();
+    if (line === null) return Promise.resolve(err('nothing to go on with'));
     begin('event', '', 'here');
     return onModel('event', `${EVENT_PREFIX}${line}`);
   })).catch((e: unknown) => { log(`the chat could not go on by itself: ${e instanceof Error ? e.message : String(e)}`); });
   // A worker waits on this one, on every dial: it goes ahead of the work coming to rest.
-  const questions = chatAnswers({ store: { task: (id) => o.store.task(id), goal: (id) => o.store.goal(id) }, turn: (line, begun) => ownTurn(line, () => awake() && begun()) });
+  const questions = chatAnswers({ store: { task: (id) => o.store.task(id), goal: (id) => o.store.goal(id) }, turn: (line, begun) => ownTurn(() => (awake() && begun() ? line : null)) });
   const follow = (): void => {
-    if (!handed.any() || !alone()) return;
-    void ownTurn(FOLLOWS, () => alone() && unheard(session.provider).length > 0 && handed.rested());
+    if (handed.any() && alone()) void ownTurn(() => (alone() ? handed.rested({ news: unheard(session.provider).length > 0 }) : null));
   };
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
   const proved = async (c: Candidate): Promise<void> => {
