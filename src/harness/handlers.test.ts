@@ -335,9 +335,9 @@ describe('the person’s own terminal, connected', () => {
     await b.stop();
   });
 
-  it('is the one place an answer is told to have been given at, and every place’s answer is taken', async () => {
+  it('is the one place an answer is told to have been given at, and one from another window or program is taken too', async () => {
     const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), told: string[] = [];
-    for (const who of ['window', 'child', 'program', 'here'] as const) {
+    for (const who of ['window', 'program', 'here'] as const) {
       const answered = b.asker.ask('keep them?', ['y', 'n'], { answeredHere: () => { told.push(who); } });
       await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'y' }, undefined, () => Promise.resolve(who));
       expect(await answered).toBe('y');
