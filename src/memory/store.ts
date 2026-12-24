@@ -326,7 +326,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
     const scoped = (order: 'ASC' | 'DESC'): Readonly<Record<Scope, ReturnType<typeof recentIn>>> => ({ all: recentIn(order, 'all'), repo: recentIn(order, 'repo'), unstamped: recentIn(order, 'unstamped') });
     const selectRecent = { newest: scoped('DESC'), oldest: scoped('ASC') };
     const memories = memoryStore(db);
-    const { rekeyTasks, removeTask, refreshTask, ...tasks } = taskStore(db, close); const goals = goalStore(db), prs = prStore(db), receipts = receiptStore(db);
+    const { rekeyTasks, removeTask, refreshLanded, ...tasks } = taskStore(db, close); const goals = goalStore(db), prs = prStore(db), receipts = receiptStore(db);
     const keep = outageKeep(db, path, { onLost, onBack: o.onBack ?? (() => undefined) });
     const ledger = usageStore(db, keep), invocations = invocationStore(db, keep);
     const requests = requestStore(db), workRequests = workRequestStore(db);
@@ -356,7 +356,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
         // Reserving a seq alone, or a live event's, is no proof that writes land again.
         const seq = keep(() => events.nextSeq(event, o), { proves: event !== undefined && o?.persist !== false && !LIVE_EVENTS.has(event.type) });
         if (!seq.ok) throw seq.error;
-        if (event?.type === 'goal.landed') refreshTask(event.taskId);
+        if (event?.type === 'goal.landed') refreshLanded(event.taskId);
         return seq.value;
       },
       appendEvent: (event) => keep(() => { persistEvent(event); }, { proves: true }),

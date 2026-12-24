@@ -919,7 +919,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
   site in a turn, unless you allowed the site always for this repo on a worker's card; the card names the command, or
   each it may be where that CLI runs several, and nothing reads what passes there, so it says a yes lets the command
-  write there too. The wait for your answer, up to three minutes, does not count against the time limit of Briefy's own
+  write there too. Once every command it may be for has ended, the card closes by itself with the site refused, and a
+  later command that wants the site asks again. The wait for your answer, up to three minutes, does not count against the time limit of Briefy's own
   chat shell; a limit the command or that CLI sets itself does run, and the chat's model is told that it waited on you. A code
   host's or registry's write is refused at the request whatever script, alias or program makes it, and no login rides
   there, so a private repo is not fetched either; with the door off (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards

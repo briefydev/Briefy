@@ -168,6 +168,23 @@ describe('wholeHarness', () => {
     expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true', 'u2 "Permission denied. Reason: It deletes a branch." true', 'u3 "Permission denied." true']);
   });
 
+  // The answers' shapes are Claude Code 2.1.358's own.
+  it('hears a command the CLI moved to the background as still running, before its answer, and no other', () => {
+    const { h, door } = heardDoor(), { heard } = wholeHarness({ ...door, left: (id) => { h.said.push(`${id} left`); } }, '', '/repo');
+    const answers = (id: string, result: object): void => { heard({ type: 'user', parent_tool_use_id: null, tool_use_result: { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: false, ...result }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'out', is_error: false }] } } as unknown as Parameters<typeof heard>[0]); };
+    answers('u1', { backgroundTaskId: 'b078cbj1u', timedOutAfterMs: 3000 });
+    answers('u2', {});
+    expect(h.said).toEqual(['u1 left', 'u1 "out" false', 'u2 "out" false']);
+  });
+
+  it('hears a command left running end, by the call that started it', () => {
+    const { door } = heardDoor(), over: string[] = [], { heard } = wholeHarness({ ...door, over: (id) => { over.push(id); } }, '', '/repo');
+    const ends = (call: object): void => { heard({ type: 'system', subtype: 'task_notification', task_id: 't', status: 'completed', output_file: '', summary: '', ...call } as unknown as Parameters<typeof heard>[0]); };
+    ends({ tool_use_id: 'u1' });
+    ends({});
+    expect(over).toEqual(['u1']);
+  });
+
   it('binds the never-rules on every call before it runs, and shows each in Briefy’s words but Briefy’s own', async () => {
     const { h, door } = heardDoor();
     const [forbid, , seen] = wholeHarness(door, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks ?? [];
