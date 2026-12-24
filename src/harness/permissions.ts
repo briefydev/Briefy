@@ -8,7 +8,7 @@ import type { EventBus } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
-import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
+import { cardId, EDIT_PREFIX, NO_CLIENT, ownAnswer, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { browserChangesTheWorld, commandOf, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
 import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS } from './floors.js';
@@ -62,7 +62,7 @@ const grantRepo = (deps: Deps, req: PermissionRequest): string => (sessionReachO
 
 /** Nobody refused this: the card timed out, or the last client went. Saying "denied by the user" for either is
  *  the same lie as saying it for a rule — and so is naming a consequence that does not follow: the call was not
- *  run, the leg carries on (R20 review, 2026-09-03). The words are the worker side's, which a park reads (S57). */
+ *  run, the leg carries on (R20 review, 2026-09-03). The words are the worker side's. */
 const PARKED = UNANSWERED_CALL;
 /** Nobody refused this either: the task was stopped while its card was up, and the card came down with it. */
 const STOPPED = 'the task was stopped before anyone answered the card, so this was not run';
@@ -121,20 +121,25 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *  leaves behind. A card nobody answers parks the task instead of freezing it overnight (pain 7) — and says so,
  *  rather than reporting a refusal that never happened.
  *
+ *  **Told once, then it waits**: a worker whose last card met silence raises one that stands, with no clock, until a
+ *  person answers. Told again each time, it would spend turns all night on a step only they can allow.
+ *
  *  On full-auto only a run outside the sandbox raises one. One already up when the dial gets there comes down where full-auto would have
  *  allowed the call (`dialTakes`), and is allowed and listed. */
-const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined }, req: PermissionRequest): Promise<Decision> => {
-  const options = optionsFor(req);
+const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
+  const options = optionsFor(req), stands = o.silent.has(o.workerId);
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
-  const answered = deps.asker.ask(`${o.workerId}: ${req.what}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, ...o.takes });
+  const answered = deps.asker.ask(`${o.workerId}: ${req.what}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, stands, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
   const parked = new Promise<string>((resolve) => {
     setTimeout(() => {
       resolve(NO_CLIENT);
     }, WORKER.askTimeoutMs).unref();
   });
-  const answer = await Promise.race([answered, parked]);
+  const answer = await (stands ? answered : Promise.race([answered, parked]));
+  if (answer === NO_CLIENT) o.silent.add(o.workerId);
+  else if (ownAnswer(answer)) o.silent.delete(o.workerId);
   if (answer === UNASKED) sayTaken(deps, o, req);
   const said = abandoned() ? { refused: ABANDONED } : toDecision(answer);
   // A typed `always` still arrives where none was offered — answers are free text — and there it is the allow it says.
@@ -241,6 +246,8 @@ const nobodyHere = (deps: Deps): boolean => nobodyAskedFor(deps.dial?.() ?? deps
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {
   // The grants already said, by task and target (`sayGranted`).
   const granted = new Set<string>();
+  // The workers whose last card met silence: an id is one worker's, kept when a park reopens it and never given again.
+  const silent = new Set<string>();
   const taint = deps.taint ?? createTaint();
   const there = thereFor(deps.store);
   // **Where taint arms**: this gate is the vendor's ask surface, and a plain `Read` of `.env` resolves to allow and
@@ -260,7 +267,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
-      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req), signal }, req);
+      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req), signal, silent }, req);
     };
     // At full-auto nobody is asked: what would raise a card parks or is allowed and listed instead.
     const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card, signal };

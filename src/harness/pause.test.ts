@@ -407,6 +407,16 @@ describe('a pause taken between legs', () => {
     expect([holds.over('1'), cuts]).toEqual([{ unsent: false }, []]);
   });
 
+  it('is asked of the leg after a card nobody answered: no answered call is left to run first', () => {
+    let card = true;
+    const { holds } = afterALeg(() => card);
+    holds.hold('1');
+    card = false;
+    holds.nobody('1');
+    holds.leg('1', true);
+    expect(holds.over('1')).toEqual({ unsent: false });
+  });
+
   it('waits out a card, and one never sent past it leaves the leg’s own failure its own (S112)', () => {
     let card = true;
     const { bus, holds, cuts } = afterALeg(() => card);

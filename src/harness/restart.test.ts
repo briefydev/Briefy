@@ -63,7 +63,6 @@ import { reservationIdentity, closedProducer, openCall } from './spend-reservati
 import { reserveDayTokens } from './spend.js';
 import { BUDGET } from '../core/budgets.js';
 import { heldByTheDay } from './park.js';
-import { SHELVED } from './parking.js';
 import { refusedLogin } from './login-refused.js';
 import { daemonRound, restartRandom, runsIn } from './restart-crash-fixture.js';
 import { CRASH_PARTS } from './restart-crash-part-fixture.js';
@@ -1370,7 +1369,7 @@ describe('work a restart interrupted', () => {
   it.each([
     pausedOutcome(FOR_AN_UPDATE), pausedOutcome(BY_A_RESTART),
     pausedOutcome(heldByTheDay('daily budget', 'raise the daily limit')),
-    quotaPause(), SHELVED,
+    quotaPause(), pausedOutcome('— nobody answered its card, kept to ask again'),
   ])('ends short jobs with %s, preserves owner holds, and asks the review again', (summary) => {
     const store = freshStore();
     const { bus, seen } = recording();

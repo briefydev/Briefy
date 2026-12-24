@@ -9,7 +9,7 @@ import { PARKED_ROW, RESUMING_ROW, stopWords } from '../core/words.js';
 import type { Parked } from '../workers/holds.js';
 import type { Leased } from '../workers/pool.js';
 import { CHECKPOINT_PROMPT, type Checkpoint, type Report } from '../workers/report.js';
-import { board, fromCheckout, leg, pausedOf, pausedOutcome, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js';
+import { board, fromCheckout, leg, pausedOf, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js';
 import { startupFailed } from './silence.js';
 
 type Next = { readonly p: Progress; readonly input: string };
@@ -48,16 +48,10 @@ export type Checkpointed = { readonly p: Progress; readonly paused: Paused | nul
  *  already ride the continuation. */
 const CONTINUE = 'Continue.';
 
-/** Who paused a task whose card nobody answered, in `pausedOutcome`'s words (S57). */
-const UNANSWERED = '— nobody answered its card, kept to ask again';
-
-/** The outcome of a park put on the shelf (S57): wherever it was waited out, the task pauses on it. */
-export const SHELVED = pausedOutcome(UNANSWERED);
-
 /** A checkpoint the runner asked for, marked as one: it cut the worker's turn short to ask (`legs.ts cutShort`). */
 const asked = (paused: Paused | null): Paused | null => (paused === null ? null : { ...paused, asked: true });
 
-export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) => string | undefined): Parking => {
+export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) => string | undefined, nobody: (taskId: string) => void): Parking => {
   const wakes = new Map<string, () => void>();
   /** Per task, the resume whose leg is running: when that leg ends without another park, the answers it did not use
    *  go (`holds.ts`, R20 pass 8). */
@@ -86,9 +80,8 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     const byYou = stopped(taskId);
     return byYou === undefined ? null : stopWords(byYou, `killed by you: ${byYou}`);
   };
-  /** **A park whose card nobody answered is never resumed into the refusal** (S57): every caller — the runner's loop,
-   *  a wait between legs, the checkpoint ask — gets it back shelved, as `SHELVED`, and the task pauses on
-   *  it, to raise that card again on `/resume`. */
+  /** A park waited out and its session opened again, with every answer it got or that nobody gave one: every caller — the
+   *  runner's loop, a wait between legs, the checkpoint ask — goes on from here. */
   const resumed = async (p: Progress): Promise<Result<Next, string> | null> => {
     const parked = o.pool.parked(p.lease);
     // A leg that ended without a park ends the resume it ran on — and so does a task that stops here.
@@ -100,7 +93,6 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     wakes.delete(p.taskId);
     const killed = killedBy(p.taskId);
     if (killed !== null) return err(killed);
-    if (await parked.shelve()) return err(SHELVED);
     return reopened(p, parked);
   };
   /** The parked session opened again, its answers in, on the words it reads first. */
@@ -109,6 +101,7 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     o.bus.emit({ type: 'worker.resuming', taskId: p.taskId, workerId: p.lease.worker.id });
     const back = await parked.resume();
     if (back.ok) resumes.set(p.taskId, back.value.over);
+    if (back.ok && back.value.nobody) nobody(p.taskId);
     return back.ok ? ok({ p: { ...p, lease: back.value.lease }, input: back.value.said === '' ? CONTINUE : back.value.said }) : back;
   };
   return {

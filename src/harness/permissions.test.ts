@@ -223,6 +223,54 @@ describe('a card nobody answered in time', () => {
     expect(denialOf(await decision)).toBe('the task was stopped before anyone answered the card, so this was not run');
   });
 
+  /** The first card, met by silence, then a second for another command. */
+  const silentOnce = async (g: Gate): Promise<Decision> => {
+    const first = g.ask(REF);
+    g.asker.denyAll();
+    await first;
+    return g.ask(REF, OTHER);
+  };
+  const OTHER = describePermission('Bash', { command: 'npm publish' }, '/w/slot-1');
+  const up = (g: Gate): readonly string[] => g.asker.pending().map((q) => q.questionId);
+
+  it('is told once: the worker’s next card, whatever it asks, stands past the clock and the last client until a person answers', async () => {
+    vi.useFakeTimers();
+    const g = gateFor('manual', null);
+    const first = g.ask(REF);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    await nobodyAnswered(g, first);
+    const second = g.ask(REF, OTHER), card = up(g);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 100);
+    expect([g.asker.denyAll(), up(g), g.decisions()]).toEqual([0, card, ['unanswered']]);
+    expect(g.asker.answer(card[0] ?? '', 'allow', 'owner')).toBe(true);
+    expect(await second).toBe('allow');
+  });
+
+  it('is told again after a person answered one between, a no as much as a yes', async () => {
+    for (const answer of ['allow', 'deny']) {
+      const g = gateFor('manual', null);
+      const second = silentOnce(g);
+      await vi.waitFor(() => { expect(g.asked()).toHaveLength(2); });
+      g.asker.answer(up(g)[0] ?? '', answer, 'owner');
+      await second;
+      const third = g.ask(REF, OTHER);
+      expect(g.asker.denyAll(), answer).toBe(1);
+      await nobodyAnswered(g, third);
+    }
+  });
+
+  it('is one worker’s: another’s card, and a call allowed with no card, change nothing of it', async () => {
+    const g = gateFor('auto-edits', null), outside = outsideRequest('swift build', '/w/slot-1', '/copy');
+    const first = g.ask(REF, outside);
+    await vi.waitFor(() => { expect(g.asker.denyAll()).toBe(1); });
+    await nobodyAnswered(g, first);
+    expect(await g.ask(REF, WRITE)).toBe('allow');
+    void g.ask(REF, outside);
+    void g.ask({ ...REF, workerId: 'w2' }, outside);
+    await vi.waitFor(() => { expect(g.asked()).toHaveLength(3); });
+    expect([g.asked().length, g.asker.denyAll(), up(g).length]).toEqual([3, 1, 1]);
+  });
+
   // Loose-ends filing #2's gate half, confirmed rather than changed: the last client going is nobody's refusal either.
   it('left open by the last client, is told to the worker as nobody’s answer and writes no grant', async () => {
     const g = gateFor('manual', null);

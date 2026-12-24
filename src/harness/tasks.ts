@@ -18,7 +18,7 @@ import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } f
 import { handBack, requeueLight } from './relight.js';
 import { STARTUP_HOLD, startupFailure } from './silence.js'; import { loadedRefusals, clearRefusal, creationRefusal, owedCorrection, prepareRetryAdmission, startupCorrection, finishRetryAttempt, endedStartup } from './retry-limits.js';
 import { createGate } from './gate.js'; import { quotaWaiting, retryQuota, type Failed } from './quota.js'; import { causeIn } from '../core/fault.js';
-import { createParking, SHELVED, type Checkpointed } from './parking.js';
+import { createParking, type Checkpointed } from './parking.js';
 import { afterRefusal, onto, type Next as Judged, type Refusals } from './recourse.js';
 import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
 import { overRounds, readied } from './readied.js'; import { inputBasis, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, unsaid, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
@@ -98,7 +98,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // queue's rows say while none of the three has let this task through (P14, `gate.ts`).
   const gate = createGate(o);
   // A worker that waited long enough on a person gave its process back; this is how its task comes back (P15).
-  const parking = createParking(o, (taskId) => userKills.get(taskId));
+  const parking = createParking(o, (taskId) => userKills.get(taskId), (taskId) => { holds.nobody(taskId); });
 
   // What one rotation is — the checkpoint saved before the next worker exists, which the task holds at once (`rotation.ts`).
   const rotation = createRotation({ o, active });
@@ -277,7 +277,6 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // Every leg lands its lifecycle before a spec correction can ask for another.
     const left = await stopped(p, r, sent);
     // The checkpoint ask's own turns are this leg's spend (`parking.checkpoint`).
-    if (left.leg.error === SHELVED) return { outcome: err(SHELVED) };
     return lands(p.taskId, left, sent) ? pausedHere(left.p, l, left.paused, left.leg.error) : onward(left, l); };
   const afterLeg = async (p: Progress, r: Leg, l: Loop): Promise<Stepped> => { const cleanup = await holds.stopped(p.taskId, r.cleanup); if (cleanup === null) return afterStopped(p, r, l); l.touched = true; return { outcome: cleanup }; };
 
@@ -307,12 +306,11 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     if (acquired.ok) { board(o, taskId, { worktree: acquired.value.worktree.path, branch: acquired.value.worktree.branch }); await o.pool.park(acquired.value); } announce(o, taskId, outcome, acquired.ok ? acquired.value.worker.id : ''); return { outcome: err('stopped while starting'), touched: false };
   };
 
-  /** What the first leg runs on: the brief — or, back from `/resume` on a park it shelved
-   *  (S57), the session reopened on the answers its cards raised again got, the task pausing on them once more if none
-   *  came. A tell said once the task started is queued for the next leg (`tell-card.ts`), never in this
-   *  brief as well (E26); one said while it was paused is this leg's (S46), once, as `## from the user`, on either. */
+  /** What the first leg runs on: the brief — or nothing, for a task stopped since it started. A tell said once the task
+   *  started is queued for the next leg (`tell-card.ts`), never in this brief as well (E26); one said while it was paused
+   *  is this leg's (S46), once, as `## from the user`. */
   // A brief that cannot be built is this task's failure, ended as every one is (`finish`): thrown past it, the run kept its worker and its followers (the third walk, 2026-11-28).
-  const opening = async (began: Progress, l: Loop, again?: Kept): Promise<Attempt | Next> => { const prepared = preparedProgress(o.store, began, again); const p: Progress = { ...prepared, progress: await progressFor(began.taskId, began.lease) }; const shelved = await parking.afterLeg(p); const owed = taken(kept, p.taskId, tells); if (shelved !== null) return 'outcome' in shelved ? finish(p, { outcome: shelved.outcome, touched: true }, l) : { ...shelved.next, input: `${shelved.next.input}${fromTheUser(owed)}` }; const first = needsFreshInput(again) ? await tryCatch(() => briefFor(o, p, () => [...owed, ...(told.get(p.taskId) ?? [])])) : ok(reopenInput(again, p.handoffText)); return first.ok ? { p, input: `${first.value}${owedCorrection(o.store, p.taskId)}${fromTheUser(owed)}` } : finish(p, { outcome: err(`${OWN_FAULT}${first.error.message}`), touched: true }, l); };
+  const opening = async (began: Progress, l: Loop, again?: Kept): Promise<Attempt | Next> => { const prepared = preparedProgress(o.store, began, again); const p: Progress = { ...prepared, progress: await progressFor(began.taskId, began.lease) }; const killed = parking.killed(p.taskId); const owed = taken(kept, p.taskId, tells); if (killed !== null) return finish(p, { outcome: err(killed), touched: true }, l); const first = needsFreshInput(again) ? await tryCatch(() => briefFor(o, p, () => [...owed, ...(told.get(p.taskId) ?? [])])) : ok(reopenInput(again, p.handoffText)); return first.ok ? { p, input: `${first.value}${owedCorrection(o.store, p.taskId)}${fromTheUser(owed)}` } : finish(p, { outcome: err(`${OWN_FAULT}${first.error.message}`), touched: true }, l); };
 
   /** What the first leg runs on — or, for a task whose checks an update cut (`update-leave.ts`), those checks again on the
    *  report they were on, no new leg. */
