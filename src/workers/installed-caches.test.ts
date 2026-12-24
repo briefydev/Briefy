@@ -40,9 +40,9 @@ describe('what you installed under a cache', () => {
   });
 
   it('opens the packages your package managers downloaded, with no variable set, and never a tool’s home around them', async () => {
-    const shared = ['.cargo/registry', '.cargo/git', 'go/pkg/mod', '.bun/install/cache', '.bun/install/global', `${CACHES}/pip`, '.cache/uv', `${CACHES}/pypoetry`, `${CACHES}/${process.platform === 'darwin' ? 'Yarn' : 'yarn'}`, '.yarn/berry/cache', `${CACHES}/pnpm`];
-    const home = await homeWith([...shared, '.cargo/bin', 'go/bin', '.bun/bin', '.cache/other']);
-    expect(installedCaches(home, {})).toEqual(shared.map((dir) => ({ dir: join(home, dir) })));
+    const shared = ['.cargo/registry', '.cargo/git', 'go/pkg/mod', '.bun/install/cache', '.bun/install/global', `${CACHES}/pip`, '.cache/uv', `${CACHES}/pypoetry`, '.yarn/berry/cache', `${CACHES}/pnpm`];
+    const home = await homeWith([...shared, '.cargo/bin', 'go/bin', '.bun/bin', '.cache/other', `${CACHES}/Yarn`, `${CACHES}/yarn`]);
+    expect(installedCaches(home, {}).map(({ dir, name }) => (name === undefined ? { dir } : { dir, name }))).toEqual(shared.map((dir) => ({ dir: join(home, dir) })));
   });
 
   it('follows the folders you moved your package managers to', async () => {

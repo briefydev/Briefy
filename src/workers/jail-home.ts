@@ -19,6 +19,7 @@ import type { JailSpec } from './jail.js';
 import { CONTAINER_HOMES } from './jail-containers.js';
 import { sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
+import { seeCacheLogins } from './cache-logins.js';
 import { installedCaches } from './installed-caches.js';
 import { installedPrograms, lookForInstalled } from './installed-programs.js';
 import { jailTemps, NPM_CONTENT } from './scratch.js';
@@ -148,8 +149,9 @@ export const homeLine = (home: string, owned: Owned, entries: Entries, shown: re
   return { entries, homes, configs, open, through, shown: unique([...shown, ...installed.folders]).filter((p) => !homes.includes(p)), exact };
 };
 
-/** Looks again for the programs in your data folder (`installed-programs.ts`): as the daemon starts, and before a worker. */
-export const seeInstalled = (home: string = homedir()): Promise<void> => lookForInstalled(home, secretsOf(home));
+/** Looks again for the programs in your data folder (`installed-programs.ts`), and for the logins among your downloads where
+ *  the sandbox needs their paths (`cache-logins.ts`): as the daemon starts, and before a worker. */
+export const seeInstalled = async (home: string = homedir()): Promise<void> => { await Promise.all([lookForInstalled(home, secretsOf(home)), ...(process.platform === 'darwin' ? [] : [seeCacheLogins(home)])]); };
 
 /** **A folder on your PATH is opened itself**, never the folder it lies in: `~/.fly/bin` opens, `~/.fly`'s settings stay
  *  closed, and `~/Documents/bin` opens none of `~/Documents`. A link in one runs what it names, and that lies with its

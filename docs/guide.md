@@ -819,9 +819,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   layout does, only what Python can import from it opens: its packages, modules and project files. A workspace
   package linked in `node_modules` points at the task's own copy of it. Also open, to read: the packages your
   package managers downloaded (npm's in `.npm/_cacache`, Cargo's registry and git checkouts, Go's modules, Bun's cache and global
-  packages, pip's, uv's, Poetry's, Yarn's and pnpm's caches, each where you set its variable or at its own default, and
+  packages, pip's, uv's, Poetry's, pnpm's and Yarn 2 and later's caches, each where you set its variable or at its own default, and
   Maven's and Gradle's), never the settings and logins kept beside them, such as `~/.cargo/config.toml` and
-  `~/.cargo/credentials.toml`; `rustup`'s toolchains; what tools
+  `~/.cargo/credentials.toml`, nor a login among the packages themselves: a git clone's own `config` and files such as
+  `.npmrc`, `.netrc` and `credentials.toml` stay closed there. So Cargo cannot build a git dependency offline from your
+  own `~/.cargo`; with the network it fetches it again. Yarn 1's cache stays closed whole; `rustup`'s toolchains; what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
   `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
@@ -912,6 +914,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
   Briefy's own home it reads the logs alone. Of your home it reads what a worker does: the packages your package managers
   downloaded, and none of your logins or other dot-files. A command that opens a downloaded package is not asked about.
+  Its own file search does not look through those folders; a command can.
   Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
   (git's editor, its session, Bun's options), never one shaped like a key or token, whether Briefy's environment or
   that CLI's settings set it. On that CLI the same holds for its hooks and the servers it starts: a server's own `env`

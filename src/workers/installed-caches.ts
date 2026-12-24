@@ -29,17 +29,18 @@ type At = (env: NodeJS.ProcessEnv, home: string) => string | null;
 /** **The packages your package managers downloaded**, where each keeps them: read as you read them, a dependency's source
  *  among them. Opened with no variable set, since a jailed command's own downloads go to Briefy's tool home
  *  (`scratch.ts toolHomeEnv`). Each is the packages' folder alone, never the tool's home around it: Cargo's holds
- *  `credentials.toml` and a `config.toml` that may name a token. */
-const DOWNLOADED: readonly At[] = [
+ *  `credentials.toml` and a `config.toml` that may name a token. `stores`: where a tool keeps bare git clones by names of its
+ *  own (`cache-logins.ts`). Not Yarn 1's cache: it writes the address of a git package, a password in it too, beside each
+ *  package, in a file it reads itself. */
+const DOWNLOADED: readonly (At | { readonly at: At; readonly stores: string })[] = [
   (env, home) => folderIn(cargoHome(env, home), 'registry'),
-  (env, home) => folderIn(cargoHome(env, home), 'git'),
-  goModules,
+  { at: (env, home) => folderIn(cargoHome(env, home), 'git'), stores: 'db' },
+  { at: goModules, stores: 'cache/vcs' },
   (env, home) => namedOr(env, 'BUN_INSTALL_CACHE_DIR', () => folderIn(bunInstall(env, home), 'cache')),
   (env, home) => folderIn(bunInstall(env, home), 'global'),
   (env, home) => namedOr(env, 'PIP_CACHE_DIR', () => join(userCache(env, home), 'pip')),
   (env, home) => namedOr(env, 'UV_CACHE_DIR', () => join(xdgCache(env, home), 'uv')),
   (env, home) => namedOr(env, 'POETRY_CACHE_DIR', () => join(userCache(env, home), 'pypoetry')),
-  (env, home) => namedOr(env, 'YARN_CACHE_FOLDER', () => join(userCache(env, home), process.platform === 'darwin' ? 'Yarn' : 'yarn')),
   (env, home) => folderIn(namedOr(env, 'YARN_GLOBAL_FOLDER', () => join(home, '.yarn', 'berry')), 'cache'),
   (env, home) => join(userCache(env, home), 'pnpm'),
 ];
@@ -51,7 +52,7 @@ const DOWNLOADED: readonly At[] = [
  *  source), huggingface_hub's hub — never `HF_HOME` whole, which holds the token — and torch.hub's home. node-gyp's
  *  headers on macOS (env-paths) are opened alone: npm warns on every command that names its `devdir`, and on Linux they
  *  follow the jail's own XDG cache. */
-const INSTALLED: readonly { readonly name?: string; readonly at: At }[] = [
+const INSTALLED: readonly { readonly name?: string; readonly at: At; readonly stores?: string }[] = [
   { name: 'PLAYWRIGHT_BROWSERS_PATH', at: (env, home) => namedOr(env, 'PLAYWRIGHT_BROWSERS_PATH', () => join(userCache(env, home), 'ms-playwright')) },
   { name: 'CYPRESS_CACHE_FOLDER', at: (env, home) => namedOr(env, 'CYPRESS_CACHE_FOLDER', () => join(userCache(env, home), 'Cypress')) },
   { name: 'DENO_DIR', at: (env, home) => namedOr(env, 'DENO_DIR', () => join(userCache(env, home), 'deno')) },
@@ -63,12 +64,12 @@ const INSTALLED: readonly { readonly name?: string; readonly at: At }[] = [
   })) },
   { name: 'TORCH_HOME', at: (env, home) => namedOr(env, 'TORCH_HOME', () => join(xdgCache(env, home), 'torch')) },
   { at: (_, home) => (process.platform === 'darwin' ? join(home, 'Library', 'Caches', 'node-gyp') : null) },
-  ...DOWNLOADED.map((at) => ({ at })),
+  ...DOWNLOADED.map((d) => (typeof d === 'function' ? { at: d } : d)),
 ];
 
 /** The variables `INSTALLED` names: a worker's environment keeps them as you set them (`env.ts`), a relative one too. */
 export const INSTALLED_NAMES: readonly string[] = INSTALLED.flatMap((i) => i.name ?? []);
 
 /** The folders of `INSTALLED` that are there, each with the variable that names it, read off the daemon's environment. */
-export const installedCaches = (home: string, env: NodeJS.ProcessEnv = process.env): readonly { readonly name?: string; readonly dir: string }[] =>
-  INSTALLED.flatMap(({ name, at }) => { const dir = at(env, home); return dir !== null && existing([dir]).length > 0 ? [{ ...(name === undefined ? {} : { name }), dir }] : []; });
+export const installedCaches = (home: string, env: NodeJS.ProcessEnv = process.env): readonly { readonly name?: string; readonly dir: string; readonly stores?: string }[] =>
+  INSTALLED.flatMap(({ name, at, stores }) => { const dir = at(env, home); return dir !== null && existing([dir]).length > 0 ? [{ ...(name === undefined ? {} : { name }), ...(stores === undefined ? {} : { stores }), dir }] : []; });
