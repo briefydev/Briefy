@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { openLimits, tightest } from '../core/meter.js';
 import { cacheWords, lengthWords, levelOf, limitName, limitUsed, resetWords, sharePercent } from './usage.js';
 import { emptyTree, reduceTree, restoreTree } from './tree.js';
+import { chatHeard } from './usage-readings.js';
 import type { BoardRow } from '../core/rpc.js';
 
 const MINUTE = 60_000;
@@ -11,6 +12,18 @@ const at = (h: number, m: number, dayOffset = 0): number => {
   const d = new Date(2026, 9, 10 + dayOffset, h, m);
   return d.getTime();
 };
+
+it('gives a chat the limits on every model and on its own, and all of them where its CLI chooses the model', () => {
+  const heard = ['seven_day', 'seven_day_opus', 'seven_day_sonnet', 'monthly_pool'].map((window) => ({ window, status: 'allowed' as const, utilization: 0.5, resetsAt: 9, at: 1 }));
+  const on = (model: string): readonly string[] => {
+    const front = { id: 'a', model, mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, heard };
+    return chatHeard({ chosen: true, fronts: [front], roles: [] }, 'a').map((h) => h.window);
+  };
+  expect(on('opus-5-5')).toEqual(['seven_day', 'seven_day_opus', 'monthly_pool']);
+  expect(on('sonnet-5')).toEqual(['seven_day', 'seven_day_sonnet', 'monthly_pool']);
+  expect(on('haiku-4-5')).toEqual(['seven_day', 'monthly_pool']);
+  expect(on('default')).toEqual(heard.map((h) => h.window));
+});
 
 describe('the words', () => {
   it('a share’s level: quiet, then yellow from three quarters, red from nine tenths', () => {
