@@ -180,9 +180,10 @@ describe('a worker pane, with the worker running headless', () => {
     it('on the line again once its row is scrolled out of view', () => {
       const lines = Array.from({ length: 5 }, (_, n) => `built ${String(n + 1)}`);
       const printing: readonly Stamped[] = [...python, { type: 'worker.progress', taskId: TASK, workerId: WORKER, id: 'p1', lines, seq: 6, at: at + 6, repo: '' }];
-      expect(pane(printing, { room: 6 }).living).toMatch(/^\S 0m05s/u);
-      expect(pane(printing, { room: 5 }).living).toMatch(/^\S Running python3 build\.py… \(0m05s/u);
-      expect(pane(python, { room: 2, back: 1 }).living).toMatch(/^\S Running python3 build\.py… \(0m05s/u);
+      // With no next step under the line the pane shows one row more than `room`: the call may be the topmost of them.
+      expect(pane(printing, { room: 5 }).living).toMatch(/^\S 0m05s in all/u);
+      expect(pane(printing, { room: 4 }).living).toMatch(/^\S Running python3 build\.py… \(0m05s/u);
+      expect(pane(python, { room: 1, back: 1 }).living).toMatch(/^\S Running python3 build\.py… \(0m05s/u);
       expect(pane(python, { room: 20, back: 9 }).living).toMatch(/^\S 0m05s/u);
     });
 

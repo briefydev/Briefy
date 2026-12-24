@@ -41,7 +41,7 @@ export type StreamPane = StatusInput & {
   readonly details?: boolean;
   /** How this terminal draws a picture (row 9). */
   readonly images?: ImageProtocol;
-  /** The rows the pane shows, which a grown picture may fill. */
+  /** The rows the pane shows with a next step under its live line, which a grown picture may fill. */
   readonly room?: number | undefined;
   /** How many rows the pane is scrolled back from its live end. */
   readonly back?: number;
@@ -205,8 +205,8 @@ export const streamPane = (i: StreamPane): { readonly rows: readonly (readonly C
   const running = task === undefined ? !isGoalId(i.taskId) : task.state === 'running';
   // Paged back, the pane draws the stretch it is reading; its living row still says what the worker is doing now.
   const rows = rowsOf({ ...i, watched: pageShown(i.watched, i.taskId) }, { running });
-  const living = statusRow({ ...i, rowSays: callInView(i, rows) });
   const next = running ? nextRow(i.watched.plans?.[i.taskId], i.to ?? RIGHT) : null;
+  const living = statusRow({ ...i, rowSays: callInView(i, rows, next) });
   const card = rows.length === 0 ? cardOf(i) : [];
   // The card opens at its live end, as the timeline that replaces it does (the review of task #693): one `back`, one
   // wheel and one anchor across the handover, so a pane scrolled on the card is where it was when the first call lands.
@@ -221,12 +221,13 @@ export const streamPane = (i: StreamPane): { readonly rows: readonly (readonly C
 
 /** **Whether the live line's call is drawn on a row the pane shows**, in its running words: its own row, or the live run of
  *  looking, which holds every look still out. Read off the drawn rows and the pane's window, so a call scrolled away, or
- *  folded into a line that says it as done, is still said by the live line. */
-const callInView = (i: StreamPane, rows: readonly Row[]): boolean => {
+ *  folded into a line that says it as done, is still said by the live line. With no `next` step under
+ *  the live line, the pane has that row back. */
+const callInView = (i: StreamPane, rows: readonly Row[], next: ReturnType<typeof nextRow>): boolean => {
   const call = stepCall(i.watched, i.taskId, i.now, i.tree);
   if (call === null) return false;
   const at = rows.findIndex(({ hit }) => hit?.kind === 'call' && (hit.id === call.id || (hit.inline === true && hit.blink === true)));
-  const shown = i.room ?? rows.length;
+  const shown = i.room === undefined ? rows.length : i.room + (next === null ? 1 : 0);
   const top = topOf({ total: rows.length, shown, back: i.back ?? 0 });
   return at >= top && at < top + shown;
 };
