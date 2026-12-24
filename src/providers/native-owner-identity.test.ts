@@ -8,7 +8,7 @@ import * as sockets from './codex-socket.js';
 import { writeNativeFile } from './native-files.js';
 import { err, ok } from '../core/result.js';
 import { tellRefused } from './codex-refused.js';
-import { nativeOwner, nativeOwnerIdentity } from './native-owner.js';
+import { nativeOwner, nativeOwnerIdentity, stopNativeOwner } from './native-owner.js';
 import { pipedNativeProcess, scriptedNativeServer } from '../workers/native-fixture.js';
 import * as fences from '../workers/keeper-lock.js';
 import * as owned from '../workers/owned.js';
@@ -23,7 +23,7 @@ vi.mock('./native-files.js', () => ({
   readNativeFile: (file: string) => files.has(file) ? Promise.resolve(files.get(file)) : Promise.reject(new Error('missing')),
   writeNativeFile: vi.fn((file: string, value: string) => { files.set(file, value); return Promise.resolve(); }),
 }));
-vi.mock('../workers/owned.js', () => ({ heldTable: () => Promise.resolve(ok([])), ownerLives: vi.fn(() => true), sweepStrays: vi.fn(() => Promise.resolve(ok({ count: 0, kb: 0, forced: 0 }))) }));
+vi.mock('../workers/owned.js', () => ({ heldTable: vi.fn(() => Promise.resolve(ok([]))), ownerLives: vi.fn(() => true), sweepStrays: vi.fn(() => Promise.resolve(ok({ count: 0, kb: 0, forced: 0 }))) }));
 vi.mock('../workers/owner-mark.js', async (original) => ({ ...(await original<typeof import('../workers/owner-mark.js')>()), thisOwner: () => ({ pid: 600, start: 42 }), markOf: () => 'fixture-owner' }));
 vi.mock('../workers/env.js', () => ({ freePort: () => Promise.resolve(12345) }));
 
@@ -40,17 +40,18 @@ const transport = () => {
 /** No owner holds the profile, so a call starts one. */
 const freeToLaunch = () => {
   vi.spyOn(fences, 'lifetimeLock').mockImplementation(() => Promise.resolve(ok({ fd: 3, close: () => undefined })));
-  vi.mocked(processes.spawn).mockReset().mockImplementation(() => pipedNativeProcess());
+  const child = pipedNativeProcess();
+  vi.mocked(processes.spawn).mockReset().mockReturnValueOnce(child).mockImplementation(() => pipedNativeProcess());
   vi.spyOn(process, 'kill').mockImplementation(() => { throw new Error('old child is absent'); });
+  return child;
 };
 
 /** An owner this daemon starts on a profile of its own. */
 const startedHere = async () => {
-  const wire = transport();
-  freeToLaunch();
+  const wire = transport(), child = freeToLaunch();
   const spec = { profile: await tempDir(), bin: '/pinned/codex', generation: 'pinned', config: {} }, first = await nativeOwner(spec);
   if (!first.ok) throw new Error(first.error);
-  return { wire, spec, first };
+  return { wire, spec, first, child };
 };
 
 it('binds a fresh nonsecret launch identity after authentication and changes it on replacement', async () => {
@@ -75,6 +76,8 @@ it('binds a fresh nonsecret launch identity after authentication and changes it 
 const receiptOf = (profile: string): string => `${profile}/briefy-owner.json`;
 /** The receipt of an owner an earlier build started. */
 const LEFT = { pid: 601, owner: { pid: 700, start: 42 }, generation: `pinned:${createHash('sha256').update('{}').digest('hex')}`, capability: 'a'.repeat(64), url: 'ws://127.0.0.1:12345' };
+/** The process the receipt names, as the table has it. */
+const row = (mark: string | null): owned.Held => ({ pid: LEFT.pid, ppid: 1, kb: 0, start: 42, mark, name: 'codex' });
 /** An owner runs, and holds the profile's lock. */
 const heldLock = () => {
   vi.spyOn(fences, 'lifetimeLock').mockResolvedValue(err({ kind: 'busy', message: 'held' }));
@@ -95,8 +98,8 @@ it('holds the control token in memory alone, and clears the files of earlier bui
   expect(old.filter((file) => existsSync(file))).toEqual([]);
 });
 
-it('joins its own running owner again after the connection went, and starts no second one', async () => {
-  const { wire, spec, first } = await startedHere();
+it('joins its own running owner again after the connection went, starts no second one, and can stop it', async () => {
+  const { wire, spec, first, child } = await startedHere();
   const token = vi.mocked(sockets.codexSocket).mock.lastCall?.[1];
   wire.die();
   transport();
@@ -106,6 +109,9 @@ it('joins its own running owner again after the connection went, and starts no s
   expect(vi.mocked(sockets.codexSocket).mock.lastCall?.[1]).toBe(token);
   expect(nativeOwnerIdentity(again.value)).toEqual(nativeOwnerIdentity(first.value));
   expect(processes.spawn).toHaveBeenCalledTimes(1);
+  const kill = vi.spyOn(child, 'kill').mockImplementation(() => child.emit('exit', null, 'SIGKILL'));
+  expect((await stopNativeOwner(again.value)).ok).toBe(true);
+  expect(kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
 });
 
 it('shares the one owner it starts between two calls that find none', async () => {
@@ -133,6 +139,23 @@ it('refuses an owner another running Briefy started, and says which holds it', a
   expect(existsSync(kept)).toBe(true);
   expect(sockets.codexSocket).not.toHaveBeenCalled();
   expect(spawn).not.toHaveBeenCalled();
+});
+
+it.each<readonly [string, typeof owned.heldTable, 'starts' | 'refuses']>([
+  ['starts where the last owner’s process id is another program’s now', () => Promise.resolve(ok([row(null)])), 'starts'],
+  ['refuses while the last owner still runs, and says how that ends', () => Promise.resolve(ok([row('fixture-owner')])), 'refuses'],
+  ['refuses where the processes cannot be read, and says how that ends', () => Promise.resolve(err('no table')), 'refuses'],
+])('%s', async (_name, table, does) => {
+  transport();
+  freeToLaunch();
+  vi.spyOn(process, 'kill').mockReturnValue(true);
+  // Read once for what the last daemon left, then for the process itself.
+  vi.mocked(owned.heldTable).mockResolvedValueOnce(ok([])).mockImplementationOnce(table);
+  const profile = await tempDir();
+  files.set(receiptOf(profile), JSON.stringify(LEFT));
+  const next = await nativeOwner({ profile, bin: '/pinned/codex', generation: 'pinned', config: {} });
+  expect(next.ok ? 'starts' : next.error).toEqual(does === 'starts' ? 'starts' : expect.stringMatching(/Restart Briefy.+process 601.+end it yourself/u));
+  expect(processes.spawn).toHaveBeenCalledTimes(does === 'starts' ? 1 : 0);
 });
 
 it('starts an owner of its own after a restart, once the one its last daemon left is cleaned up', async () => {

@@ -23,9 +23,9 @@ const receipt = z.object({
   generation: z.string().min(1), launchId: z.uuid().optional(), url: z.string().regex(/^ws:\/\/127\.0\.0\.1:\d+$/u),
 });
 type Receipt = z.infer<typeof receipt>;
-/** The control token of the owner this daemon started for each profile: kept here alone, so the owner takes control
+/** The owner this daemon started for each profile, with its control token: kept here alone, so the owner takes control
  *  from this daemon alone. */
-const tokens = new Map<string, { readonly launchId: string; readonly token: string }>();
+const started = new Map<string, { readonly launchId: string; readonly token: string; readonly child: ChildProcess }>();
 const RECEIPT_FILE = 'briefy-owner.json';
 /** Files of earlier builds, which nothing reads any more. */
 const oldFile = (name: string): boolean => name === 'briefy-control-token' || /^briefy-(?:control-token|owner\.json)\..+\.new$/u.test(name);
@@ -106,14 +106,16 @@ const heldElsewhere = async ({ owner }: Receipt): Promise<string | null> => {
 
 /** The running owner, where this daemon started it, or why it is not to be used; null while neither can be said. */
 const joined = async (profile: string, generation: string, current: Receipt): Promise<Result<AppServer, string> | null> => {
-  const held = tokens.get(profile);
+  const held = started.get(profile);
   if (held === undefined || held.launchId !== current.launchId) {
     const elsewhere = await heldElsewhere(current);
     return elsewhere === null ? null : err(elsewhere);
   }
   if (current.generation !== generation) return err('Briefy’s Codex policy changed while its owner is running. Restart Briefy before retrying; no second owner was started.');
   const connected = await attached(current, held.token);
-  return connected.ok ? connected : null;
+  if (!connected.ok) return null;
+  ownedNative.set(connected.value, held.child);
+  return connected;
 };
 
 /** Keep contending while a crashed owner's helpers drain. A stale receipt never strands a now-free fence. */
@@ -135,7 +137,14 @@ const ownerFence = async (spec: NativeSpec, generation: string): Promise<Result<
 };
 
 const stopped = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null;
-const unfencedOwnerLives = (old: Receipt | null): boolean => old !== null && attempt(() => process.kill(old.pid, 0)).ok;
+/** Why no owner starts while the one of the last receipt may still run; null where it is gone, or its process id is now
+ *  another program's. */
+const unfencedOwner = async (old: Receipt | null): Promise<string | null> => {
+  if (old === null || !attempt(() => process.kill(old.pid, 0)).ok) return null;
+  const table = await heldTable();
+  if (table.ok && !table.value.some((row) => row.pid === old.pid && row.mark === markOf(old.owner))) return null;
+  return `Briefy found a native Codex process without its lifetime fence. Restart Briefy before retrying. If that does not help, process ${String(old.pid)} still has that Codex’s id: wait for it to end, or end it yourself, then retry.`;
+};
 
 const launchNative = (spec: NativeSpec, generation: string, fd: number) => tryCatch(async () => {
     const file = join(spec.profile, RECEIPT_FILE);
@@ -154,9 +163,9 @@ const launchNative = (spec: NativeSpec, generation: string, fd: number) => tryCa
     if (child.pid === undefined) throw new Error('The pinned native Codex could not start; restore the runtime and retry.');
     const next: Receipt = { pid: child.pid, owner, generation, launchId, url };
     // Held before the receipt names it, so whoever reads the receipt here can join.
-    tokens.set(spec.profile, { launchId, token });
+    started.set(spec.profile, { launchId, token, child });
     try { await writeNativeFile(file, JSON.stringify(next)); }
-    catch (cause) { tokens.delete(spec.profile); attempt(() => process.kill(-next.pid, 'SIGKILL')); throw cause; }
+    catch (cause) { started.delete(spec.profile); attempt(() => process.kill(-next.pid, 'SIGKILL')); throw cause; }
     return { next, child, token };
   });
 
@@ -173,9 +182,10 @@ const startOwner = async (spec: NativeSpec, generation: string): Promise<Result<
   if ('server' in acquired.value) return ok(acquired.value.server);
   const lock = acquired.value.lock;
   // Even an invalid owner implementation cannot be duplicated just because it lost its descriptor.
-  if (unfencedOwnerLives(await privateReceipt(file))) {
+  const unfenced = await unfencedOwner(await privateReceipt(file));
+  if (unfenced !== null) {
     lock.close();
-    return err('Briefy found a native Codex process without its lifetime fence. Restart Briefy before retrying.');
+    return err(unfenced);
   }
   const launched = await launchNative(spec, generation, lock.fd);
   lock.close();
