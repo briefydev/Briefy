@@ -23,8 +23,9 @@ import { inForce } from './shadow.js';
 import { declaredChecks } from './checks.js';
 import { WAITS_FOR_START } from '../core/words.js';
 import { alreadyFiled, fileTask } from './identity.js';
+import { taskIn } from '../memory/store.js';
 import { commitsSeparate } from '../memory/task-filing.js';
-import { landingSaid } from './merge-way.js';
+import { landingSaid, wayFor } from './merge-way.js';
 import { compileMemory } from '../memory/compile.js';
 import { dependencyGoal } from './goal-stack.js';
 import { ensureCommitIdentity, gitIn, IDENTITY_FAILED } from '../workers/worktree.js';
@@ -338,19 +339,15 @@ const unknownChecks = async (o: Filing, said: Said, at: string): Promise<string>
 /** Whether the chat is told how the work lands: only of work it chose, where a piece of it writes files. */
 const toldLanding = (said: Said): boolean => said.waits === true && (said.plan?.tasks.map((t) => t.mode) ?? [said.mode ?? 'implement']).includes('implement');
 
-/** How what is filed will land: joined to a goal, as that goal does, whose other tasks may have asked for separate commits. */
-const landsFor = async (o: Filing, said: Said, on: string | null): Promise<Result<string, string>> => {
-  const asked = said.commits === 'separate', separate = asked || on === null ? ok(asked) : commitsSeparate(o.store, on);
-  return separate.ok ? ok(await landingSaid(o.repo, { kind: isPlan(said) || on !== null ? 'goal' : 'task', separate: separate.value })) : err(`not filed: ${separate.error}`);
-};
-
 /** What is said beside the ack, or '': a page no worker can be granted, and to the chat, how the work will land and that no
  *  declared check will gate it. The row says that to the person, but only the ack reaches the chat, which tells them what the work lands on. */
-const noteOf = async (o: Filing, said: Said, on: string | null, at: string): Promise<Result<string, string>> => {
-  if (said.mode === 'browse') return ok((await o.tasks.capabilities()).browser ? '' : NO_BROWSER_HERE);
-  if (!toldLanding(said)) return ok('');
-  const [lands, { source, checks, note }] = await Promise.all([landsFor(o, said, on), declaredChecks(o.repo, at)]);
-  return !lands.ok || source === 'malformed' || checks.length > 0 ? lands : ok(`${lands.value}\n${note}`);
+const noteOf = async (o: Filing, said: Said, on: string | null, at: string): Promise<string> => {
+  if (said.mode === 'browse') return (await o.tasks.capabilities()).browser ? '' : NO_BROWSER_HERE;
+  if (!toldLanding(said)) return '';
+  // Joined to a goal, it lands as that goal does, whose other tasks may have asked for separate commits.
+  const asked = said.commits === 'separate' || on === null ? { separate: said.commits === 'separate' } : commitsSeparate(o.store, on);
+  const [lands, { source, checks, note }] = await Promise.all([landingSaid(o.repo, { kind: isPlan(said) || on !== null ? 'goal' : 'task', ...asked }), declaredChecks(o.repo, at)]);
+  return source === 'malformed' || checks.length > 0 ? lands : `${lands}\n${note}`;
 };
 
 /** What a filing reads before it writes anything: HEAD, the line read as an intent, the goal it joins, and what is said
@@ -372,7 +369,7 @@ const readFor = async (o: Filing, input: string, said: Said): Promise<Result<Rea
   const head = taken.value.input === input && taken.value.said === said ? first : await cards(taken.value, () => headOf(o.repo));
   if (!head.ok) return err(head.error.message);
   const note = await noteOf(o, said, on.value, landsAt(o, on.value, head.value));
-  return note.ok ? ok({ base: head.value, ...taken.value, intent: intentOf(taken.value.input, taken.value.said), on: on.value, note: note.value }) : note;
+  return ok({ base: head.value, ...taken.value, intent: intentOf(taken.value.input, taken.value.said), on: on.value, note });
 };
 
 /** The unmerged goal a task joins (`goal-stack.ts`): only the one the chat named, itself or through the tasks it depends
@@ -433,15 +430,14 @@ const typedBy = (input: string, said: Said): { readonly owner?: string } => {
   return typed === '' || typed === input.trim() ? {} : { owner: typed };
 };
 
-/** The task a line already is. The chat is told how that one lands, by its own filing: what this one asked for differently
- *  was not applied to it. */
+/** The task a line already is. The chat is told how that one lands, with its goal where it is part of one, and where that
+ *  squashes what this line asked to keep apart, that the request was not on it. */
 const filedBefore = async (o: Filing, said: Said, { id, hash }: { readonly id: string; readonly hash: string }): Promise<string> => {
   const ack = alreadyFiled(id, hash);
   if (!toldLanding(said)) return ack;
-  const kept = commitsSeparate(o.store, id);
-  if (!kept.ok) return `${ack}\n${kept.error}`;
-  const without = said.commits === 'separate' && !kept.value ? `#${id} was filed without the separate commits asked for now\n` : '';
-  return `${ack}\n${without}${await landingSaid(o.repo, { kind: 'task', separate: kept.value })}`;
+  const goal = taskIn(o.store, id)?.goalId ?? null, kept = commitsSeparate(o.store, goal ?? id), row = { kind: goal === null ? 'task' : 'goal', ...kept } as const;
+  const lost = said.commits === 'separate' && !kept.separate && (await wayFor(o.repo, row)) === 'squash';
+  return `${ack}\n${lost ? `#${id} was filed without the separate commits asked for now\n` : ''}${await landingSaid(o.repo, row)}`;
 };
 /** A task of its own: its row, then its setup. */
 const fileAlone = (o: Filing, { input, said, intent, base }: Read): Written => {

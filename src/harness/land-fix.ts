@@ -81,7 +81,7 @@ const pathsSaid = (files: readonly string[]): string => `${files.slice(0, SHOWN)
 const tipBound = (files: readonly string[], said: string): boolean => files.length > 0 || said.includes(` — ${ABORTED}: `);
 
 /** Why a landing was refused: every path it conflicts in and who settles it — or git's own words where it is no conflict. */
-export const refusedLanding = async (deps: { readonly store: Store; readonly bus: EventBus }, at: { readonly repo: string; readonly onto: string }, row: Landable & { readonly separate?: boolean }, said: string): Promise<string> => {
+export const refusedLanding = async (deps: { readonly store: Store; readonly bus: EventBus }, at: { readonly repo: string; readonly onto: string }, row: Landable, said: string): Promise<string> => {
   const { repo, onto } = at;
   const files = await conflictsIn(repo, onto, row.branch);
   const work = workOf(deps.store, row.id);

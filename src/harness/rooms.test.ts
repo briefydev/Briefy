@@ -157,6 +157,11 @@ describe('a room', () => {
       h.store.appendEvent(event);
       expect([fileRoomTask(h, 'the room', { id: from.value }).ok, fileRoomTask(h, 'another room').ok]).toEqual([true, true]);
       expect(h.seen.flatMap((e) => (e.type === 'task.created' ? [e.commits] : []))).toEqual(['separate', undefined]);
+      // A request that cannot be read opens the room all the same, its commits kept and that said on it.
+      const store = { ...h.store, events: () => err(new Error('disk I/O error')) };
+      expect(fileRoomTask({ ...h, store }, 'a third room', { id: from.value }).ok).toBe(true);
+      expect(h.seen.flatMap((e) => (e.type === 'task.created' ? [e.commits] : [])).at(-1)).toBe('separate');
+      expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toEqual([expect.stringContaining('could not be read (disk I/O error)')]);
     } finally { h.store.close(); }
   });
 

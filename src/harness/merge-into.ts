@@ -184,7 +184,7 @@ export const landWhere = async (o: { readonly gits: Gits; readonly repo: string;
   if (!carried.ok) return err(`${row.label} did not merge: its commits could not be read for the co-authors a squash keeps — ${carried.error.trim()}`);
   const message = secretsHidden(withCredit(withTrailers(o.message, carried.value), credit));
   const landed = o.into === null ? await landHere(o.gits, o.repo, row, { message, way, still: o.still, queue, onRed: o.onRed }) : await landElsewhere(o.gits.repo, o.repo, { branch: row.branch, id: row.id, label: row.label, into: o.into, way, message, still: o.still, queue, onRed: o.onRed, brief: row.brief ?? null });
-  return landed.ok ? ok({ ...landed.value, omitted: uncredited(credit) }) : landed;
+  return landed.ok ? ok({ ...landed.value, line: [landed.value.line, row.unread ?? ''].filter((part) => part !== '').join(' · '), omitted: uncredited(credit) }) : landed;
 };
 
 /** What a landing of `range` keeps of its commits: their task trace and every co-author, once each (`carriedOf`). */

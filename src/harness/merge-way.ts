@@ -15,12 +15,13 @@ import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
 import { settleDocs } from './docs-append.js';
 import { placeOfOrigin } from './lands-on.js';
+import type { Separate } from '../memory/task-filing.js';
 import { checkoutAt } from './throwaway.js';
 import { worktreesPruned } from '../workers/daemon-git.js';
 
 /** Enough of a row to land it: which branch, the checkout to replay in where it still has one, and what to call it
  *  in a sentence the developer reads. */
-export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string; /** Separate commits were asked for (`delegate` `commits`). */ readonly separate?: boolean };
+export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string } & Partial<Separate>;
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 /** git in the developer's repo, and git in the task's own checkout — the worker's directory, whose git is the
@@ -343,26 +344,27 @@ const reworded = async (git: Gits, repo: string, way: MergeWay, o: { readonly ro
   return again.ok ? asked : err(again.error);
 };
 
-type Way = { readonly way: MergeWay; readonly by: 'repo' | 'asked' | 'setting' | 'default' };
+type Way = { readonly way: MergeWay; readonly by: 'repo' | 'asked' | 'unread' | 'setting' | 'default' };
 /** **How this branch lands, and what decides it**: the team's word in `.briefy.json`, then separate commits asked for this
- *  work, then your `way` setting, which is for merges made here and not on GitHub, then the unit's own default: a task
- *  squashes, a goal keeps its merge commit. */
-const decided = async (repo: string, row: Pick<Landable, 'kind' | 'separate'>, o: { readonly onGitHub?: true } = {}): Promise<Way> => {
+ *  work, then your `way` setting, then the unit's own default: a task squashes, a goal keeps its merge commit. A `rebase`
+ *  setting keeps the commits separate already, so it stands over the request. The setting is for merges made here, not on GitHub. */
+const decided = async (repo: string, row: Pick<Landable, 'kind' | keyof Separate>, o: { readonly onGitHub?: true } = {}): Promise<Way> => {
   const { merge } = await declaredIdentity(repo);
   if (merge !== null) return { way: merge, by: 'repo' };
-  if (row.separate === true) return { way: 'merge', by: 'asked' };
   const set = o.onGitHub === true ? null : settingIn('way', repo);
+  if (row.separate === true && set?.value !== 'rebase') return { way: 'merge', by: row.unread === undefined ? 'asked' : 'unread' };
   return set === null ? { way: row.kind === 'goal' ? 'merge' : 'squash', by: 'default' } : { way: set.value, by: 'setting' };
 };
 export const wayFor = async (...at: Parameters<typeof decided>): Promise<MergeWay> => (await decided(...at)).way;
 
 const LANDS: Readonly<Record<MergeWay, string>> = { squash: 'as one squashed commit', merge: 'as separate commits under a merge commit', rebase: 'as separate commits replayed onto the branch, with no merge commit' };
-const DECIDED: Readonly<Record<Way['by'], string>> = { repo: `set by \`merge\` in this repository’s ${DECLARATION}`, asked: 'as the user asked', setting: 'the user’s Merge method setting; a pull request merged on GitHub does not use it', default: 'Briefy’s default' };
+const DECIDED: Readonly<Record<Way['by'], string>> = { repo: `set by \`merge\` in this repository’s ${DECLARATION}`, asked: 'as the user asked', unread: 'Briefy’s choice', setting: 'the user’s Merge method setting; a pull request merged on GitHub does not use it', default: 'Briefy’s default' };
 /** How work will land, said as it is filed and decided as its landing decides it, an overridden request named. */
-export const landingSaid = async (repo: string, row: Pick<Landable, 'kind' | 'separate'>): Promise<string> => {
+export const landingSaid = async (repo: string, row: Pick<Landable, 'kind' | keyof Separate>): Promise<string> => {
   const { way, by: decider } = await decided(repo, row);
   const forPr = decider === 'asked' && (await placeOfOrigin(repo)) === 'github' ? '; a pull request needs merge commits allowed on GitHub' : '';
-  return `lands ${LANDS[way]} (${DECIDED[decider]}${forPr})${row.separate === true && way === 'squash' ? ' — this overrides the separate commits the user asked for' : ''}`;
+  const overridden = row.separate === true && way === 'squash' ? ' — this overrides the separate commits the user asked for' : '';
+  return `lands ${LANDS[way]} (${DECIDED[decider]}${forPr})${row.unread === undefined ? overridden : ` — ${row.unread}`}`;
 };
 
 /** What landed: its paths, which way it moved the declaration, and — where yours was kept — the worker's own tip,

@@ -322,8 +322,12 @@ describe('work the chat chose starts at once', () => {
     expect(await lands('why is it slow', { ...asked, mode: 'investigate' })).toEqual([]);
     expect(await lands('add a NOTICE', { waits: false })).toEqual([]);
     holdSettings({ [f.o.repo]: { way: 'rebase' } });
-    expect(await lands('add a CHANGELOG')).toEqual(['lands as separate commits replayed onto the branch, with no merge commit (the user’s Merge method setting; a pull request merged on GitHub does not use it)']);
-    expect(await lands('add a CONTRIBUTING', asked)).toEqual([`${apart} (as the user asked)`]);
+    // Rebase keeps the commits separate already, so the request leaves it in force.
+    const replayed = 'lands as separate commits replayed onto the branch, with no merge commit (the user’s Merge method setting; a pull request merged on GitHub does not use it)';
+    expect(await lands('add a CHANGELOG')).toEqual([replayed]);
+    expect(await lands('add a CONTRIBUTING', asked)).toEqual([replayed]);
+    holdSettings({ [f.o.repo]: { way: 'squash' } });
+    expect(await lands('add a CODEOWNERS', asked)).toEqual([`${apart} (as the user asked)`]);
     await commitFiles(f.o.repo, { [checks.DECLARATION]: JSON.stringify({ checks: [], merge: 'squash' }) }, 'land by squash');
     expect(await lands('add a SECURITY', asked)).toEqual(['lands as one squashed commit (set by `merge` in this repository’s .briefy.json) — this overrides the separate commits the user asked for']);
     await f.stop();
@@ -341,6 +345,19 @@ describe('work the chat chose starts at once', () => {
     expect(await again('add a LICENSE', asked)).toEqual([apart]);
     expect(await again('add a README', { ...asked, waits: false })).toEqual([]);
     expect(f.started).toEqual(['1', '2']);
+    // Part of a goal, it lands as the goal does.
+    const goal = f.o.store.addGoal('write the docs');
+    if (!goal.ok) throw goal.error;
+    expect(f.o.store.updateTask('1', { goalId: goal.value }).ok).toBe(true);
+    expect(await again('add a README', asked)).toEqual(['lands as separate commits under a merge commit (Briefy’s default)']);
+    await f.stop();
+  });
+
+  it('says that the commits are kept where a request made before cannot be read', async () => {
+    const f = await repoFiling();
+    await delegated(f.o, 'add a README', said);
+    const store = { ...f.o.store, events: () => err(new Error('disk I/O error')) };
+    expect(await delegated({ ...f.o, store }, 'add a README', said)).toContain('\nlands as separate commits under a merge commit (Briefy’s choice) — whether separate commits were asked for could not be read (disk I/O error)');
     await f.stop();
   });
 

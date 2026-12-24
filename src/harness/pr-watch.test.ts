@@ -1408,6 +1408,20 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
+  it('merges by a merge commit where the request cannot be read, and says so', async () => {
+    const s = await stand();
+    const read = s.store.events.bind(s.store);
+    // Only the request's read fails: a completion's reads the whole log for the same event.
+    const events = vi.spyOn(s.store, 'events').mockImplementation((...at) => (at[2]?.join() === 'task.created' && at[1] < Number.MAX_SAFE_INTEGER ? err(new Error('disk I/O error')) : read(...at)));
+    try {
+      expect((await mergeOnGreen(s))[3]).toBe('--merge');
+      expect(s.said.join('\n')).toContain('PR #12: whether separate commits were asked for could not be read (disk I/O error)');
+    } finally {
+      events.mockRestore();
+      closeStand(s);
+    }
+  });
+
   it('leaves the Merge method setting out of a pull request nobody asked to land as separate commits', async () => {
     onTestFinished(() => { holdSettings({}); });
     const s = await stand();

@@ -258,13 +258,17 @@ describe('separate commits asked for on the task', () => {
     expect(fakeDone(r.store, r.id).ok).toBe(true);
     return r;
   };
-  /** Merged by `/merge`: how many parents the landing has, and the subjects main gained below it, oldest first. */
+  /** How many parents the landing has, and the subjects main gained below it since `from`, oldest first. */
+  const landedSince = (r: Ready, from: string): { readonly parents: number; readonly own: readonly string[] } => {
+    const read = (args: readonly string[]): readonly string[] => sh(r.repo, args).trim().split('\n').filter((l) => l !== '');
+    return { parents: read(['log', '-1', '--format=%P', 'main']).join(' ').split(' ').length, own: read(['log', '--no-merges', '--reverse', '--format=%s', `${from}..main`]) };
+  };
+  /** Merged by `/merge`, and what landed. */
   const landedAs = async (r: Ready): Promise<{ readonly parents: number; readonly own: readonly string[] }> => {
     const from = tip(r.repo, 'main');
     const done = await mergeTask({ bus: createBus(), store: r.store }, r.repo, r.id);
     expect(done.ok, done.ok ? '' : done.error).toBe(true);
-    const read = (args: readonly string[]): readonly string[] => sh(r.repo, args).trim().split('\n').filter((l) => l !== '');
-    return { parents: read(['log', '-1', '--format=%P', 'main']).join(' ').split(' ').length, own: read(['log', '--no-merges', '--reverse', '--format=%s', `${from}..main`]) };
+    return landedSince(r, from);
   };
   const setting = (r: Ready, way: MergeWay): void => { holdSettings({ [r.repo]: { way } }); onTestFinished(() => { holdSettings({}); }); };
   const SEPARATE = { parents: 2, own: ['work', 'second', 'third'] };
@@ -283,6 +287,12 @@ describe('separate commits asked for on the task', () => {
     const plain = await three({ asked: false });
     setting(plain, 'merge');
     expect(await landedAs(plain)).toEqual(SEPARATE);
+  });
+
+  it('leaves a rebase setting in force, which keeps the commits separate with no merge commit', async () => {
+    const r = await three({ asked: true });
+    setting(r, 'rebase');
+    expect(await landedAs(r)).toEqual({ ...SEPARATE, parents: 1 });
   });
 
   it('gives way to the repository’s .briefy.json', async () => {
@@ -307,26 +317,25 @@ describe('separate commits asked for on the task', () => {
     expect(fakeDone(r.store, r.id).ok).toBe(true);
     writeFileSync(join(r.repo, 'a.txt'), 'yours\n');
     commitAll(r.repo, 'yours');
-    // The setting says rebase, whose conflicts are the user's: the request decides here too, so a fix is filed.
-    holdSettings({ [r.repo]: { way: 'rebase' } });
-    onTestFinished(() => { holdSettings({}); });
     const { bus } = recording(r.store);
     const fixer = createLandFix({ store: r.store, bus, repo: r.repo, tasks: { start: () => undefined, join: () => ok('') } });
     onTestFinished(() => { fixer.stop(); });
     expect((await mergeTask({ bus, store: r.store }, r.repo, r.id)).ok).toBe(false);
     const fix = r.store.tasks();
     const id = fix.ok ? fix.value.find((t) => t.origin?.kind === 'land')?.id ?? '' : '';
-    expect([commitsSeparate(r.store, r.id), commitsSeparate(r.store, id)]).toEqual([ok(true), ok(true)]);
+    expect([commitsSeparate(r.store, r.id), commitsSeparate(r.store, id)]).toEqual([{ separate: true }, { separate: true }]);
   });
 
-  it('refuses the merge where the request cannot be read, never squashing it', async () => {
-    const r = await three({ asked: true });
-    const before = tip(r.repo, 'main');
-    // Only the request's read fails: a completion's reads the whole log for the same event, and answers as it did.
-    const store = { ...r.store, events: (...at: Parameters<typeof r.store.events>) => (at[2]?.join() === 'task.created' && at[1] < Number.MAX_SAFE_INTEGER ? err(new Error('disk I/O error')) : r.store.events(...at)) };
-    const merged = await mergeTask({ bus: createBus(), store }, r.repo, r.id);
-    expect(merged.ok ? '' : merged.error).toContain('whether separate commits were asked for could not be read: disk I/O error');
-    expect(tip(r.repo, 'main')).toBe(before);
+  it('keeps the commits where the request cannot be read, and says so, unless the repository squashes', async () => {
+    for (const [before, landed] of [[undefined, SEPARATE], [declares('squash'), { parents: 1 }]] as const) {
+      const r = await three({ asked: false, ...(before === undefined ? {} : { before }) });
+      const from = tip(r.repo, 'main');
+      // Only the request's read fails: a completion's reads the whole log for the same event, and answers as it did.
+      const store = { ...r.store, events: (...at: Parameters<typeof r.store.events>) => (at[2]?.join() === 'task.created' && at[1] < Number.MAX_SAFE_INTEGER ? err(new Error('disk I/O error')) : r.store.events(...at)) };
+      const merged = await mergeTask({ bus: createBus(), store }, r.repo, r.id);
+      expect(merged.ok ? merged.value : merged.error).toContain('whether separate commits were asked for could not be read (disk I/O error), so they are kept unless .briefy.json says squash');
+      expect(landedSince(r, from)).toMatchObject(landed);
+    }
   });
 });
 

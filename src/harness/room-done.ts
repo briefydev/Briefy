@@ -70,16 +70,17 @@ const git = async (cwd: string, args: readonly string[]): Promise<Result<string,
 /** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. `of`: the work it
  *  carries on, whose separate commits stay asked for. */
 export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction' | 'events' | 'task' | 'goalTasks'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string, of?: Pick<TaskRow, 'id'>): Result<string, string> => {
-  const separate = of === undefined ? ok(false) : commitsSeparate(d.store, of.id);
-  if (!separate.ok) return separate;
   const filed = d.store.transaction(() => {
     const added = d.store.addTaskFrom({ kind: 'room', ref: '' }, brief, 'implement');
     if (!added.ok) return added;
     const stamped = d.store.updateTask(added.value, { repo: d.repo });
     return stamped.ok ? added : stamped;
   });
-  if (filed.ok) d.bus.forRepo(d.repo).emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...(separate.value ? { commits: 'separate' as const } : {}) });
-  return filed.ok ? ok(filed.value) : err(filed.error.message);
+  if (!filed.ok) return err(filed.error.message);
+  const asked = of === undefined ? { separate: false } : commitsSeparate(d.store, of.id), bus = d.bus.forRepo(d.repo);
+  bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...(asked.separate ? { commits: 'separate' as const } : {}) });
+  if (asked.unread !== undefined) bus.emit({ type: 'task.alert', taskId: filed.value, kind: 'room', detail: asked.unread });
+  return filed;
 };
 
 const oneLine = (text: string): string => lineOf(text, LINE_CHARS);

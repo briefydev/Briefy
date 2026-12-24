@@ -124,9 +124,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     if (wanted === null && paused.fresh !== true) return handed(await parking.inPlace(p, paused.cp, `Continue.\n${handoff(paused.cp, p.prev).text}\n${extra}`));
     const rotated = await rotation.rotate(p, paused, wanted);
     if (!rotated.ok) return rotated;
-    const built = rotated.value.retaken === true ? ok(RETAKEN) : await tryCatch(() => inputFor(rotated.value));
-    if (!built.ok) return err(`${OWN_FAULT}${built.error.message}`);
-    const input = `${built.value}\n${extra}`;
+    const input = `${rotated.value.retaken === true ? RETAKEN : await inputFor(rotated.value)}\n${extra}`;
     // A kill said once the next worker took the task — on `worker.rotated`, or while its brief was built — sends it nothing.
     const killed = parking.killed(p.taskId);
     return killed === null ? handed(ok({ p: rotated.value, input })) : err(killed);

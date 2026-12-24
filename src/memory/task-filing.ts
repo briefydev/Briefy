@@ -2,7 +2,7 @@
 // the fields its row has no column for, as `work-origin.ts` and `must-pass.ts` keep theirs beside it.
 import type { Stamped } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
-import { attempt, mapErr, type Result } from '../core/result.js';
+import { attempt } from '../core/result.js';
 import { taskIn, type Store } from './store.js';
 
 /** Events of a task read to find its filing: it is among a task's first few. */
@@ -32,6 +32,10 @@ const askedSeparate = (store: Filings, id: string): boolean => {
   const origin = taskIn(store, id)?.origin;
   return origin?.kind === 'land' && !isGoalId(origin.ref) && askedSeparate(store, origin.ref);
 };
-/** Whether separate commits were asked for. A store that cannot be read is an error, never a no: a no squashes them. */
-export const commitsSeparate = (store: Filings, id: string): Result<boolean, string> =>
-  mapErr(attempt(() => askedSeparate(store, id)), (e) => `whether separate commits were asked for could not be read: ${e.message}`);
+/** `unread`: why the request could not be read, said wherever the work's landing is. */
+export type Separate = { readonly separate: boolean; readonly unread?: string };
+/** Whether separate commits were asked for. Where that cannot be read they are kept, since a squash loses them for good. */
+export const commitsSeparate = (store: Filings, id: string): Separate => {
+  const asked = attempt(() => askedSeparate(store, id));
+  return asked.ok ? { separate: asked.value } : { separate: true, unread: `whether separate commits were asked for could not be read (${asked.error.message}), so they are kept unless .briefy.json says squash` };
+};

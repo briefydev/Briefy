@@ -249,10 +249,7 @@ const writtenBy = async (repo: string, branch: string): Promise<Result<readonly 
 type MergeDeps = OwnDeps & { readonly reviewing?: (taskId: string) => boolean };
 
 /** A take's notes, and what the owner's /merge says of a review still running on the work (`merge-wait.ts reviewingNote`). */
-const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): { readonly note?: string } => {
-  const note = [by.note ?? '', by.auto === true ? '' : reviewingNote(deps.store, id, deps.reviewing)].filter((n) => n !== '').join(' · ');
-  return note === '' ? {} : { note };
-};
+const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): string => [by.note ?? '', by.auto === true ? '' : reviewingNote(deps.store, id, deps.reviewing)].filter((n) => n !== '').join(' · ');
 export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: string, id: string, by: MergeBy = {}): Promise<Result<string, string>> =>
   whileMerging(id, () => oneAtATime(repo, () => withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
     const onWord = (reply: Result<string, string>): Result<string, string> => reply.ok ? ok(`${ownerMergeWord(row, by)}${reply.value}`) : reply;
@@ -272,9 +269,6 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     // What the last read compares with the merge's start: the reviews, the branch's tip and — automatic — the dial (`by.dial`).
     const reviews = { before: await clearCarried(deps, repo, row), now: () => clearCarried(deps, repo, row), tip: { began: await tipOf(repo, row.branch), now: () => tipOf(repo, row.branch) } };
     const still = stillClear(deps.store, { id: row.id, label: label(row) }, { ...reviews, ...by }, deps.reviewing);
-    // Read before anything of yours is set aside, so a store that cannot be read leaves the checkout as it was.
-    const separate = commitsSeparate(deps.store, row.id);
-    if (!separate.ok) return err(`${label(row)} did not merge: ${separate.error}`);
     const clear = await clearedToMerge(deps, repo, row, { ...by, into, reviews: reviews.before });
     if (!clear.ok) return clear;
     const { onto, cleared } = clear.value;
@@ -284,12 +278,13 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     // squashes, a goal keeps `--no-ff` — and the paths it landed come back with it, with the commit and the repo's own
     // gate on the merged tree (T72), run on a trial of the merge before the branch moves (S121): a red check, or a blocker
     // filed meanwhile (`still`), leaves the branch where it was and the row `done`, the state a second `/merge` needs.
-    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', workId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: untitled(row.brief) ? '' : wholeTitleOf(row.id, deps.store) }) }, { ...row, label: label(row), separate: separate.value, brief: evidenceBriefOf(deps.store, row) });
+    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', workId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: untitled(row.brief) ? '' : wholeTitleOf(row.id, deps.store) }) }, { ...row, label: label(row), ...commitsSeparate(deps.store, row.id), brief: evidenceBriefOf(deps.store, row) });
     // What the card set aside goes back as soon as the merge is over, landed or not (S20): nothing touched your checkout
     // before the fast-forward, so it goes back on whatever the merge left.
     const back = await putAsideBack(git, repo, cleared.stash);
-    if (!landed.ok) return err(`${await refusedLanding(deps, { repo, onto }, { ...row, separate: separate.value }, landed.error)}${said(back)}`);
-    const was = { onto, into: landing.value, auto: by.auto === true, ...mergeNote(deps, row.id, by), said: [cleared.said, back], landed: landed.value, tip: reviews.tip.began };
+    if (!landed.ok) return err(`${await refusedLanding(deps, { repo, onto }, row, landed.error)}${said(back)}`);
+    const note = mergeNote(deps, row.id, by);
+    const was = { onto, into: landing.value, auto: by.auto === true, ...(note === '' ? {} : { note }), said: [cleared.said, back], landed: landed.value, tip: reviews.tip.began };
     if (queue.ref !== null) return onWord(await queuedSaid(deps, repo, row, { ...was, ref: queue.ref, said: [behind, ...was.said] }));
     return onWord(await mergedSaid(deps, repo, row, was));
   }))));

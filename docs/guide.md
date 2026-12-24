@@ -460,14 +460,16 @@ Briefy uses the first of these that applies:
 1. The repository's `.briefy.json`, where the team sets one way for everyone: `"merge": "squash"`, `"merge": "merge"` or
    `"merge": "rebase"`. Any other value is ignored. It is read from the last commit, so commit the change.
 2. Separate commits you asked for. Ask the chat for them on a task or on planned work ("one commit per helper"), and it
-   merges by `merge`. Planned work lands as one: asked for on any task of it, separate commits apply to all of it, over
-   your Merge method setting. Commits the worker made to correct its own work are kept too.
+   merges by `merge`. A **Merge method** of `rebase` keeps commits separate already, so it stays in force. Planned work
+   lands as one: asked for on any task of it, separate commits apply to all of it. Commits the worker made to correct its
+   own work are kept too.
 3. **Merge method** in `/settings`: `squash`, `merge commit` or `rebase`, for this repository or for every one.
 4. The default, `standard` in `/settings`: a task is squashed, and planned work keeps a merge commit.
 
 The chat is told how work will land when it files it, before the work starts. Where `.briefy.json` says `squash` and you
 asked for separate commits, that answer says so. The same request filed again is the task that already exists: the
-answer says how that task will land, and separate commits asked for only the second time are not added to it.
+answer says how that task will land, and separate commits asked for only the second time are not added to it. Where
+Briefy cannot read whether you asked for them, it keeps the commits and says so.
 
 Pull requests that Briefy merges on GitHub follow the same order without the Merge method setting, and GitHub must allow
 the way chosen. A `rebase` needs your checkout to be on the branch the work lands on. Only the final result is checked,
