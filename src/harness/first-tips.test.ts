@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { startTips } from './first-tips.js';
 import { briefLines } from './doctor.js';
@@ -78,9 +80,26 @@ describe('one-time tips (task row 54)', () => {
 
   it('names only what is red where work no check proves is refused for something else too', () => {
     const { bus, tips } = tipping(), app = bus.forRepo('/app');
-    app.emit({ type: 'task.verified', taskId: '3', passed: false, ungated: true, checks: [{ name: 'committed', ok: false, evidence: 'uncommitted: ?? c.txt', rule: '' }, { name: 'proven', ok: false, evidence: UNPROVEN, rule: '' }] });
+    app.emit({ type: 'task.verified', taskId: '3', passed: false, ungated: true, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '' }, { name: 'proven', ok: false, evidence: UNPROVEN, rule: '', once: true }] });
     app.emit({ type: 'task.failed', taskId: '3', message: 'verifier: committed failed' });
-    expect(tips.map((t) => t.text)).toEqual(['committed ✗ (uncommitted: ?? c.txt), so task #3 is not done — nothing reaches your branch until your own checks pass']);
+    expect(tips.map((t) => t.text)).toEqual(['committed ✗ (nothing was committed), so task #3 is not done — nothing reaches your branch until your own checks pass']);
+  });
+
+  // The verdict is the verifier's own: the project's check is green, and one file was left out of the commit.
+  it('says of a file left uncommitted that the task goes on after one return, and keeps the red tip for a red check', async () => {
+    const dir = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'echo ok' }] }) }, 'base'), base = headSha(dir), { bus, tips } = tipping(), app = bus.forRepo('/app');
+    await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
+    await writeFile(join(dir, 'c.txt'), 'left out');
+    const judge = (sentBack: (check: string) => boolean) => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: emptyReport({ summary: 'add sum', changes: [{ path: 'sum.js', kind: 'added', note: '' }] }), sentBack });
+    const [first, again] = [await judge(() => false), await judge(() => true)];
+    expect([first.passed, again.passed]).toEqual([false, true]);
+    app.emit({ type: 'task.verified', taskId: '4', passed: first.passed, ungated: false, ...verifiedRows(first) });
+    app.emit({ type: 'task.verified', taskId: '4', passed: again.passed, ungated: false, ...verifiedRows(again) });
+    const text = 'committed ✗ (uncommitted: ?? c.txt). Task #4 goes back to its worker once for this, then goes on with a note saying so — that alone does not stop it';
+    expect(tips.map((t) => t.text)).toEqual([text]);
+    app.emit({ type: 'task.verified', taskId: '5', passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'ℹ pass 5\nℹ fail 1', rule: '', declared: true }] });
+    app.emit({ type: 'task.failed', taskId: '5', message: 'verifier: test failed' });
+    expect(tips.map((t) => t.text)).toEqual([text, 'test ✗ (tests: 1 failed, 5 passed), so task #5 is not done — nothing reaches your branch until your own checks pass']);
   });
 
   // The third 17-job matrix, 2026-11-30: the tip said "not done" at the verdict, and the throw-probe then found the only red

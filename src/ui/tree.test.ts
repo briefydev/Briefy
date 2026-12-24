@@ -337,6 +337,15 @@ describe('the row wears what the conversation no longer says (UITodo C, R29 live
     expect(t.tasks['12']?.lastAction).toBe('');
   });
 
+  it('says what went back once as that, and a refusal where any red of it is the project’s', () => {
+    const once = { name: 'committed', ok: false, evidence: 'uncommitted: ?? c.txt', rule: '', once: true as const }, red = { name: 'test', ok: false, evidence: '1 failed', rule: '' };
+    const worn = (checks: readonly (typeof once | typeof red)[]): string | undefined => reduceTree(
+      reduceTree(emptyTree(), { type: 'task.created', taskId: '12', brief: 'x', compiled: null, seq: 1, at, repo: '' }),
+      { type: 'task.verified', taskId: '12', passed: false, checks: [...checks], seq: 2, at, repo: '' },
+    ).tasks['12']?.lastAction;
+    expect([worn([once]), worn([once, red])]).toEqual(['went back once for committed', 'gate refused committed · test']);
+  });
+
   it('lets the last alert go when the task finishes — a hold said after the finish stays (T66 row 3)', () => {
     let t = reduceTree(filedTree('4'), { type: 'task.started', taskId: '4', workerId: 'w4', adapter: 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: '', light: false, seq: 1, at, repo: '' });
     t = reduceTree(t, { type: 'task.alert', taskId: '4', kind: 'no-start', detail: 'tester: 1 file committed, failing — the builder may not touch it', seq: 2, at, repo: '' });

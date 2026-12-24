@@ -16,3 +16,8 @@ export const checkStatus = (check: CheckRow): CheckStatus => {
   if (!check.ok) return 'fail';
   return check.warning === true ? 'noted' : 'ok';
 };
+
+/** What a task's row wears after a verdict that did not pass, from its red rows: what goes back only once
+ *  (`harness/verify.ts onceOnly`) is no refusal. */
+export const refusedSaid = (red: readonly { readonly name: string; readonly once?: true | undefined }[]): string =>
+  `${red.length > 0 && red.every((row) => row.once === true) ? 'went back once for' : 'gate refused'} ${red.map((row) => row.name).join(' · ')}`;

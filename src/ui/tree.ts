@@ -1,5 +1,5 @@
 // The agent tree and board (R16): tasks → workers, each with state, elapsed, tokens, cost. Pure reducer over events.
-import { KILL } from '../core/budgets.js';
+import { refusedSaid } from '../core/check-mark.js'; import { KILL } from '../core/budgets.js';
 import { joinSaid } from '../core/sentences.js';
 import { isStartingRow, pausedLine, roomHead } from '../core/words.js';
 import type { Stamped, Unknown } from '../core/events.js';
@@ -467,7 +467,7 @@ const reduceWorkerEvent = (t: Tree, e: WorkerEvent): Tree => {
  *  its worker (or to the judge's card, which outranks the stage on the row); a pass keeps `verify` until the
  *  finish, which is the next event on the bus. */
 const reduceOutcome = (t: Tree, e: Extract<Stamped, { type: 'task.verified' | 'task.answered' }>): Tree => {
-  if (e.type === 'task.verified') return e.passed ? t : withTask(t, e.taskId, { lastAction: `gate refused ${e.checks.filter((k) => !k.ok).map((k) => k.name).join(' · ')}`, stage: 'worker', checks: [] });
+  if (e.type === 'task.verified') return e.passed ? t : withTask(t, e.taskId, { lastAction: refusedSaid(e.checks.filter((k) => !k.ok)), stage: 'worker', checks: [] });
   return e.from === 'parked' ? withTask(t, e.taskId, { lastAction: `parked on a question: ${clip(e.question, NOW_CHARS)}` }) : t;
 };
 

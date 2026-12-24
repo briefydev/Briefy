@@ -1,5 +1,6 @@
-// The first time each of four moments happens for real, one line says what it is and what answers it, then never again on
-// any repo: a worker asking before it acts, a check coming back red, work no check proves, and a task ready to take.
+// The first time each of five moments happens for real, one line says what it is and what answers it, then never again on
+// any repo: a worker asking before it acts, a check coming back red, work no check proves, work sent back once for
+// something else of Briefy's own, and a task ready to take.
 import type { Config } from '../core/config.js';
 import { taskOfEvent, type EventBus, type Stamped } from '../core/events.js';
 import type { ConfigPatch } from './choices.js';
@@ -24,20 +25,24 @@ type Row = Extract<Stamped, { type: 'task.verified' }>['checks'][number];
 /** Briefy's own row for work no declared check ran on (`verify.ts UNPROVEN`), which goes back once and then on. */
 const unproven = (c: Row): boolean => c.name === PROVEN && c.declared !== true;
 const redIn = (e: Stamped): readonly Row[] => (e.type === 'task.verified' && !e.passed ? e.checks.filter((c) => !c.ok && c.warning !== true) : []);
-const onlyUnproven = (e: Stamped): boolean => { const red = redIn(e); return red.length > 0 && red.every(unproven); };
+/** Every red of it goes back once and then on (`verify.ts onceOnly`): none is the project's, and none holds the work. */
+const goesOn = (e: Stamped): boolean => { const red = redIn(e); return red.length > 0 && red.every((c) => c.once === true); };
+const onlyUnproven = (e: Stamped): boolean => goesOn(e) && redIn(e).every(unproven);
+const linesOf = (red: readonly Row[]): string => checksLine(red.map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence })));
 const unprovenText = (e: Stamped): string => `no declared check of this repo ran on what task #${taskOfEvent(e)} changed, so nothing proves it. It goes back to its worker once, then goes on with a note saying so — that alone does not stop it landing. /checks ci has your agent declare the checks`;
 
 /** **A red tip names its check and what it said**, in the verdict's own words for its red checks (`merge-after.ts
  *  checksLine`), as a goal's wait names them (`goal-block.ts refusedBy`). */
 const redText = (e: Stamped): string => {
-  const red = checksLine(redIn(e).filter((c) => !unproven(c)).map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence })));
+  const red = linesOf(redIn(e).filter((c) => c.once !== true));
   return `${red === '' ? 'a check came back red' : red}, so task #${taskOfEvent(e)} is not done — nothing reaches your branch until your own checks pass`;
 };
 
 const TIPS: readonly Tip[] = [
   { name: 'card', when: (e) => e.type === 'question.asked' && e.kind === 'permission', text: () => 'a worker asks before it acts outside its rules: y once · a always (kept as a rule) · n no — Esc puts the card away for later' },
-  { name: 'red', when: (e) => e.type === 'task.verified' && !e.passed && !onlyUnproven(e), text: redText, settles: true },
+  { name: 'red', when: (e) => e.type === 'task.verified' && !e.passed && !goesOn(e), text: redText, settles: true },
   { name: 'unproven', when: onlyUnproven, text: unprovenText, settles: true },
+  { name: 'sent-back', when: (e) => goesOn(e) && !onlyUnproven(e), text: (e) => `${linesOf(redIn(e))}. Task #${taskOfEvent(e)} goes back to its worker once for this, then goes on with a note saying so — that alone does not stop it`, settles: true },
   { name: 'ready', when: (e, d) => { const id = offered(e); return id !== null && (d.own?.(id) ?? true); }, text: () => READY, task: (e) => offered(e) ?? '' },
 ];
 
