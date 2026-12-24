@@ -4,6 +4,7 @@
 // (§12). A grant is none of those things: it is one tool, one exact target, one repo, until a date — and, for the
 // one card that covers a whole session rather than a call, one machine (`EVERY_REPO`, T61).
 import type { Db } from './db.js';
+import { GRANT } from '../core/budgets.js';
 import { siteOf } from '../core/site.js';
 import { localDate } from '../core/time.js';
 import { attempt, type Result } from '../core/result.js';
@@ -85,7 +86,7 @@ export const grantStore = (db: Db): GrantStore => {
 export const EGRESS_GRANT = 'egress';
 /** The tool an "any site for this task" is recorded under (`any-site.ts`): its target is the task. */
 export const ANY_SITE_GRANT = 'any-site';
-/** The end of a grant its task ends, not a date. */
+/** The end of a grant its task's close ends, not a date. */
 export const NO_DATE = Number.MAX_SAFE_INTEGER;
 export const siteTarget = (host: string, port: number): string => `${host.includes(':') ? `[${host}]` : host}:${String(port)}`;
 const HTTP = 80, HTTPS = 443;
@@ -97,8 +98,21 @@ export const siteGranted = (store: Pick<GrantStore, 'matchGrant'>, { repo, host,
     return g.ok && g.value !== null;
   });
 
+/** The sites a card asks about, and the repo whose grants of them are its yes. */
+export type SitesAsked = { readonly repo: string; readonly at: readonly { readonly host: string; readonly port: number }[] };
+type Cards = { readonly pending?: () => readonly { readonly questionId: string; readonly sites?: SitesAsked }[]; readonly answer?: (questionId: string, answer: string) => boolean };
+/** **Your "always for this repo" for a site**, kept, and the yes of every card up whose sites this repo's grants now all
+ *  cover: a card for one more site than that still asks. A card that cannot be answered stays up. */
+export const allowSite = (d: { readonly store: Pick<GrantStore, 'grant' | 'matchGrant'>; readonly asker: Cards; readonly repo: string }, { host, port, source }: { readonly host: string; readonly port: number; readonly source: string }): void => {
+  const now = Date.now(), { store, asker, repo } = d;
+  store.grant({ repo, tool: EGRESS_GRANT, target: siteTarget(host, port), createdAt: now, expiresAt: now + GRANT.ttlMs, source });
+  for (const { questionId, sites } of [...(asker.pending?.() ?? [])]) {
+    if (sites?.repo === repo && sites.at.length > 0 && sites.at.every((at) => siteGranted(store, { repo, ...at }))) attempt(() => asker.answer?.(questionId, 'y'));
+  }
+};
+
 /** Whether a grant still holds, in the few words a person needs: revoked, run out on its own, or good until a date or
- *  its task's end. One owner, because `/grants` says it in a line and the memory modal says it in a column (R7). */
+ *  the landing of its task's work. One owner, because `/grants` says it in a line and the memory modal says it in a column (R7). */
 export const grantState = (g: Grant, now: number): string =>
-  g.revokedAt !== null ? 'revoked' : g.expiresAt === NO_DATE ? 'until its task ends' : g.expiresAt <= now ? 'expired' : `until ${localDate(g.expiresAt)}`;
+  g.revokedAt !== null ? 'revoked' : g.expiresAt === NO_DATE ? 'until its work lands' : g.expiresAt <= now ? 'expired' : `until ${localDate(g.expiresAt)}`;
 

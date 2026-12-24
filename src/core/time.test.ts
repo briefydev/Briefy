@@ -34,7 +34,7 @@ describe('the wall clock, in the viewer\'s own zone', () => {
   it('dates a grant, a replaced rule and a memory\'s birth locally', () => {
     const grant = { id: 1, repo: '/r', tool: 'shell', target: 'npm test', createdAt: AT - 1, expiresAt: AT, used: 0, lastUsedAt: null, revokedAt: null, source: 'w-3' };
     expect(grantState(grant, AT - 1)).toBe('until 2026-09-14');
-    expect(grantState({ ...grant, expiresAt: NO_DATE }, AT)).toBe('until its task ends');
+    expect(grantState({ ...grant, expiresAt: NO_DATE }, AT)).toBe('until its work lands');
     expect(keptAs(4, [{ id: 3, text: 'never use --no-verify', at: AT }])).toContain('from 2026-09-14');
     const why = screenFromEvent(asStamped({ type: 'memory.why', id: 3, kind: 'rule', text: 'never use --no-verify', bornAt: AT, source: 'user', provenance: 'user', why: '', corrections: [], target: 'judge', targetDetail: '', fired: 0, lastFiredAt: null, overrides: 0, scope: null }, { seq: 1, at: AT }));
     expect(why?.kind === 'why' ? why.why.born.date : null).toBe('2026-09-14');

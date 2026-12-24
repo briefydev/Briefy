@@ -46,13 +46,18 @@ describe('the timeline overlay', () => {
     expect(none.some((c) => c.type === 'say')).toBe(true);
   });
 
-  it('walks with the arrows, jumps with ↵, and forks with `f` through the front — as one line the supervisor files', () => {
+  it('walks with the arrows, jumps with ↵, and forks with `f` and ↵ through the front — as one line the supervisor files', () => {
     const open = { taskId: TASK, at: 2 };
     const c = keyContext({ watched, ui: { ...keyContext().ui, timeline: open } });
     expect(timelineKey({ ...c, key: { ...NO_KEYS, upArrow: true } }, open)).toEqual([{ type: 'patch', patch: { timeline: { taskId: TASK, at: 1 } } }]);
     expect(timelineKey({ ...c, key: { ...NO_KEYS, downArrow: true } }, open)).toEqual([{ type: 'patch', patch: { timeline: { taskId: TASK, at: 2 } } }]);
     expect(timelineKey({ ...c, key: { ...NO_KEYS, return: true } }, { ...open, at: 1 })).toEqual([{ type: 'jump-turn', taskId: TASK, turn: 1 }, { type: 'patch', patch: { timeline: null } }]);
-    const forked = timelineKey({ ...c, input: 'f' }, { ...open, at: 1 });
+    // `f` files nothing: it says what ↵ now does, until the bar moves.
+    const lit = { ...open, at: 1, fork: true as const };
+    expect(timelineKey({ ...c, input: 'f' }, { ...open, at: 1 })).toEqual([{ type: 'patch', patch: { timeline: lit } }]);
+    expect(timelineDialog({ taskId: TASK, turns, at: 1, wide: 80, fork: true }).keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↵ fork', '↑↓ walk', 'esc close']);
+    expect(timelineKey({ ...c, key: { ...NO_KEYS, upArrow: true } }, lit)).toEqual([{ type: 'patch', patch: { timeline: { taskId: TASK, at: 0 } } }]);
+    const forked = timelineKey({ ...c, key: { ...NO_KEYS, return: true } }, lit);
     expect(forked[0]).toEqual({ type: 'patch', patch: { timeline: null } });
     expect(forked[2]).toEqual({ type: 'submit' });
     const line = forkLine(TASK, second, turns.slice(0, 2));

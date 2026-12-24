@@ -57,7 +57,7 @@ describe('what the daemon wakes the front with', () => {
     // One that changed no file has nothing to land, nor to throw away.
     expect(wakeLine(stamped({ ...done, taskId: '78', branch: 'feat/read', changed: 0 }))).toBe(`task #78 done — added split · /report 78 has the details\n${FRONT_ONLY}its branch is feat/read`);
     // A goal's task lands with its goal (the owner's screenshot, 2026-10-27 21:24: "/merge 2188 lands it" under g176's audit).
-    expect(wakeLine(stamped({ ...done, taskId: '2188', branch: 'chore/audit-board-rows' }), new Map(), (id) => ({ goal: id === '2188' ? 'g176' : null, landing: 'yours' }))).toBe(
+    expect(wakeLine(stamped({ ...done, taskId: '2188', branch: 'chore/audit-board-rows' }), new Map(), (id) => ({ goal: id === '2188' ? 'g176' : null, landing: 'yours', resumes: false }))).toBe(
       `task #2188 done — added split · /report 2188 has the details\n${FRONT_ONLY}its branch is chore/audit-board-rows; it lands with goal g176; the branch goes once it lands`,
     );
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '77', message: 'verifier: test failed' }))).toBe('task #77 failed — verifier: test failed · /resume 77 tries again from its checkpoint');
@@ -248,6 +248,23 @@ describe('what the daemon wakes the front with', () => {
     await until(() => w.pushed.length === 2, WAIT_MS);
     expect(w.routine).toEqual([true, false]);
     w.wake.stop();
+  });
+});
+
+describe('a task you stopped, as the chat is told of it', () => {
+  const line = (row: Parameters<typeof standsOf>[0], shut = false): string | null =>
+    wakeLine(stamped({ type: 'task.failed', taskId: '12', message: 'killed by you: stopped from the board' }), new Map(), () => standsOf(row, { takes: true, shut }));
+  const said = 'task #12 stopped by you from the board';
+
+  it('names the resume the stop box named, on the line that is not drawn', () => {
+    const told = line({ state: 'failed', room: '', dismissedAt: 0 }) ?? '';
+    expect(told).toBe(`${said}\n${FRONT_ONLY}/resume 12 goes on from where it stopped, when the user asks for it`);
+    expect(shownNews(told)).toBe(said);
+  });
+
+  it('names none for work a resume does not take up: gone on already, a closed room, a removed row, a dropped goal', () => {
+    const over = { state: 'failed', room: '', dismissedAt: 0 };
+    expect([line({ ...over, state: 'running' }), line({ ...over, room: 'session-1' }), line({ ...over, dismissedAt: 5 }), line(over, true)]).toEqual([said, said, said, said]);
   });
 });
 

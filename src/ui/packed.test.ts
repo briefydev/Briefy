@@ -1,7 +1,7 @@
 // 2026-09-25: the store packs a finished answer's words into one row (`store-events.ts packWords`), because 362 of the
 // 400 events a client replays on connect were such pieces. The only thing that may not change is the screen: the
 // conversation a client rebuilds from the packed stream is the one it rebuilt from the pieces — around an ack under
-// a task's block, an ack streamed in pieces, tool calls between words, another task's news mid-answer, and a quiet
+// a task's block, an ack streamed in pieces, tool calls between words, another task's news mid-answer, and a corner
 // command's answer.
 import { describe, expect, it } from 'vitest';
 import { ackOf, compileIntent } from '../core/intent.js';
@@ -42,7 +42,7 @@ const HISTORY: readonly Stamped[] = [
   ev({ type: 'turn.delta', turnId: 't4', text: ' implement #2 · ' }, 26),
   ev({ type: 'turn.delta', turnId: 't4', text: 'done when: it answers' }, 27),
   ev({ type: 'turn.done', turnId: 't4', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 2 }, 28),
-  // A quiet command: its words never join the conversation, packed or not.
+  // A command the corner answers: its line and its words join the conversation, packed or not.
   ev({ type: 'turn.started', turnId: 't3', kind: 'command', input: '/merge 1' }, 29),
   ev({ type: 'turn.delta', turnId: 't3', text: 'merged ' }, 30),
   ev({ type: 'turn.delta', turnId: 't3', text: '#1' }, 31),

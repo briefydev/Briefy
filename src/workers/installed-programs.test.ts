@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { INSTALLED_PROGRAMS } from '../core/budgets.js';
@@ -10,6 +10,7 @@ import { preparedFor, seeYours } from './pool-shared.js';
 import { hostBackend, onHost, plainSpec, shellIn } from './jail-fixture.js';
 import { bwrapArgs, jailFor, jailRules, seatbeltProfile } from './jail.js';
 import { tempDir } from './fixture.js';
+import { lateLooks } from './unreached.js';
 
 const DATA = process.platform === 'darwin' ? 'Library/Application Support' : '.local/share';
 const yours = vi.hoisted(() => ({ at: '' }));
@@ -52,14 +53,25 @@ const livedIn = async () => {
   return { ...made, logged: (words: string) => written.mock.calls.filter(([line]) => String(line).includes(words)) };
 };
 
+/** A `find` that waits as one does on a folder that never answers, until `finds.go` is there. */
+const finds = { go: '' };
+const findHangs = async (): Promise<void> => {
+  const bin = realpathSync(await tempDir());
+  finds.go = join(bin, 'go');
+  put(join(bin, 'find'), 0o755, `#!/bin/sh\nwhile [ -d '${bin}' ] && [ ! -e '${finds.go}' ]; do sleep 0.05; done\nexec /usr/bin/find "$@"\n`);
+  vi.stubEnv('PATH', [bin, process.env['PATH'] ?? ''].join(delimiter));
+};
+const findAnswers = (): void => { if (finds.go !== '' && existsSync(dirname(finds.go))) writeFileSync(finds.go, ''); };
+
 /** Four workers begun while the folder `at` does not answer, the last after the others; and the folder answering again. */
 const fourStartOn = async (at: string): Promise<void> => {
+  await findHangs();
   stuck.at = at;
   const scratch = await tempDir();
   await Promise.all([1, 2, 3].map(() => preparedFor(scratch, {})));
   await preparedFor(scratch, {});
 };
-const answers = (): void => { stuck.at = ''; stuck.letGo(); };
+const answers = (): void => { stuck.at = ''; findAnswers(); stuck.letGo(); };
 
 afterEach(() => { vi.unstubAllEnvs(); yours.at = ''; answers(); stuck.asked = 0; vi.restoreAllMocks(); });
 
@@ -171,11 +183,36 @@ describe('the programs your tools keep in your data folder', () => {
     await fourStartOn(data);
     expect([stuck.asked, installedPrograms(home).found]).toEqual([1, 1]);
     expect(unreachedSaid(home)).toContain('did not answer');
+    expect(lateLooks(home)).toContain(unreachedSaid(home));
     expect(logged('the 1 program last found in it')).toHaveLength(4);
     // Once it answers, the look left waiting is what the next worker starts on.
     answers();
     await vi.waitFor(() => { expect(installedPrograms(home).found).toBe(2); });
-    expect(unreachedSaid(home)).toBe('');
+    expect([unreachedSaid(home), lateLooks(home).some((said) => said.includes('user data folder'))]).toEqual(['', false]);
+  });
+
+  it('are looked for again once the folder answers, though the look left waiting never ends', async () => {
+    const { home, data } = await livedIn(), scratch = await tempDir();
+    await fourStartOn(data);
+    expect([stuck.asked, installedPrograms(home).found]).toEqual([1, 0]);
+    // The folder is back; the first look stays lost.
+    stuck.at = '';
+    findAnswers();
+    for (const [version, found] of [['2.0', 2], ['3.0', 3]] as const) {
+      put(join(data, 'tool', version, 'run'), 0o755);
+      await preparedFor(scratch, {});
+      expect([installedPrograms(home).found, unreachedSaid(home)]).toEqual([found, '']);
+    }
+  });
+
+  it('leave two looks waiting at most, where the folder answers and no look at it ends', async () => {
+    const { home, data } = await livedIn(), scratch = await tempDir();
+    stuck.at = data;
+    for (const asked of [1, 2, 2, 2]) {
+      await preparedFor(scratch, {});
+      expect(stuck.asked).toBe(asked);
+    }
+    expect(unreachedSaid(home)).toContain('did not answer');
   });
 
   it('do not hold the daemon’s start where the folder never answers', async () => {
@@ -198,6 +235,7 @@ describe('the programs your tools keep in your data folder', () => {
     await fourStartOn(bin);
     expect([stuck.asked, new Set(opens())]).toEqual([1, new Set([agent])]);
     expect(logged('workers start with the programs last found in it until it does')).toHaveLength(4);
+    expect(lateLooks(home)).toContain('A folder you moved an agent CLI to, or one on your PATH, did not answer when Briefy last looked there: a CLI that reads as missing may be installed.');
     answers();
     await vi.waitFor(() => { expect(new Set(opens())).toEqual(new Set([agent, added])); });
   });

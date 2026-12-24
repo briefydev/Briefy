@@ -8,7 +8,7 @@ import { GOALS_HIGH_V70, GOALS_V10, GOALS_V14, GOALS_V15, GOALS_V28, GOALS_V36, 
 import { MEMORIES_SCHEMA, MEMORY_HIGH_V40, MEMORY_SCOPE_V13, MEMORY_SCOPE_V55, MEMORY_SCOPE_V56, memoryStore, type Memory, type MemoryContext, type MemoryStore } from './store-memories.js';
 import { GRANTS_V18, grantStore, type GrantStore } from './grants.js';
 import { MARKS_V21, markStore, type MarkStore } from './store-marks.js';
-import { FLOWS_V23, FLOWS_V31, FLOWS_V71, FLOWS_V72, flowStore, type FlowStore } from './store-flows.js';
+import { FLOWS_V23, FLOWS_V31, FLOWS_V71, FLOWS_V72, FLOWS_V73, flowStore, type FlowStore } from './store-flows.js';
 import { LOOKS_V25, lookStore, type LookStore } from './store-looks.js';
 import { SESSIONS_V24, sessionStore, type SessionStore } from './store-sessions.js';
 import { dirname, join } from 'node:path';
@@ -136,7 +136,7 @@ const RATCHET_V17: readonly string[] = [
   'CREATE TABLE IF NOT EXISTS memory_ratchet (memory_id INTEGER PRIMARY KEY, target TEXT NOT NULL, fired INTEGER NOT NULL DEFAULT 0, last_fired_at INTEGER, overrides INTEGER NOT NULL DEFAULT 0, pending_override INTEGER NOT NULL DEFAULT 0, last_override TEXT NOT NULL DEFAULT \'\', corrections TEXT NOT NULL DEFAULT \'[]\')',
 ];
 
-export const SCHEMA_VERSION = 72;
+export const SCHEMA_VERSION = 73;
 /** A store with no file: the tests' and the evals'. */
 const MEMORY = ':memory:';
 /** The login key's name beside the store's file (T43). */
@@ -261,6 +261,7 @@ export const STEPS: readonly { readonly version: number; readonly sql: readonly 
   { version: 70, sql: [...TASKS_HIGH_V70, ...GOALS_HIGH_V70] },
   { version: 71, sql: FLOWS_V71 },
   { version: 72, sql: FLOWS_V72 },
+  { version: 73, sql: FLOWS_V73 },
 ];
 
 /** Each step is its own transaction and stamps its own version: a step that fails leaves the database at the
@@ -324,7 +325,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
     const scoped = (order: 'ASC' | 'DESC'): Readonly<Record<Scope, ReturnType<typeof recentIn>>> => ({ all: recentIn(order, 'all'), repo: recentIn(order, 'repo'), unstamped: recentIn(order, 'unstamped') });
     const selectRecent = { newest: scoped('DESC'), oldest: scoped('ASC') };
     const memories = memoryStore(db);
-    const { rekeyTasks, removeTask, refreshTask, ...tasks } = taskStore(db, close); const goals = goalStore(db), prs = prStore(db), receipts = receiptStore(db);
+    const { rekeyTasks, removeTask, refreshLanded, ...tasks } = taskStore(db, close); const goals = goalStore(db), prs = prStore(db), receipts = receiptStore(db);
     const keep = outageKeep(db, path, { onLost, onBack: o.onBack ?? (() => undefined) });
     const ledger = usageStore(db, keep), invocations = invocationStore(db, keep);
     const requests = requestStore(db), workRequests = workRequestStore(db);
@@ -354,7 +355,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
         // Reserving a seq alone, or a live event's, is no proof that writes land again.
         const seq = keep(() => events.nextSeq(event, o), { proves: event !== undefined && o?.persist !== false && !LIVE_EVENTS.has(event.type) });
         if (!seq.ok) throw seq.error;
-        if (event?.type === 'goal.landed') refreshTask(event.taskId);
+        if (event?.type === 'goal.landed') refreshLanded(event.taskId);
         return seq.value;
       },
       appendEvent: (event) => keep(() => { persistEvent(event); }, { proves: true }),

@@ -1,11 +1,11 @@
 // **Your "any site for this task", kept for as long as the task may use it**: a grant row names the task, so the answer
-// is there after a restart, listed and revoked with the rest. It ends with the task, at its first read of a secret, or
-// when you revoke it. A row found at a start is taken up only where the task's own log shows none of those since. A room's
+// is there after a restart, listed and revoked with the rest. It ends once the task's work lands or is given up, not when
+// it is merely done, at the task's first read of a secret, or when you revoke it. A row found at a start is taken up only where the task's own log shows none of those since. A room's
 // is kept in this process alone: what its CLI reads is not in that log.
 import type { Taint } from '../tools/taint.js';
 import { ANY_SITE_GRANT, NO_DATE } from './grants.js';
 import type { Store } from './store.js';
-import { endedSince, isOver } from './task-end.js';
+import { closedSince, isClosed } from './task-end.js';
 
 type AnySite = {
   /** You said it on a card of this task's, raised by `workerId`. */
@@ -84,7 +84,7 @@ export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grant
   const kept = store.grants(repo);
   for (const g of kept.ok ? kept.value.filter((row) => row.repo === repo && row.tool === ANY_SITE_GRANT && row.revokedAt === null) : []) {
     const taskId = g.target.slice(1);
-    if (!said.has(taskId) && headless(taskId) && !isOver(store, taskId) && !endedSince(store, taskId, g.createdAt)) said.set(taskId, { row: g.id, held: false });
+    if (!said.has(taskId) && headless(taskId) && !isClosed(store, taskId) && !closedSince(store, taskId, g.createdAt)) said.set(taskId, { row: g.id, held: false });
     else owed.add(g.id);
   }
   settle();

@@ -8,7 +8,7 @@ import type { Store } from '../memory/store.js';
 import type { Gh } from './gh.js';
 import { publicationEvidence, type PublicationProof } from './pr-publication-evidence.js';
 import { remoteErr } from './pr-offline.js';
-import { originPlace } from './pr-publication-remote.js';
+import { hostOf, originPlace } from '../core/git-host.js';
 import { git } from './results.js';
 import { secretPushing } from '../workers/landed-secrets.js';
 
@@ -35,7 +35,6 @@ const publicationTransport = async (repo: string): Promise<Result<string, string
 };
 /** **Where origin is no GitHub repository, a pull request has no place** : its origin and why there is no PR, a folder on
  *  this computer or a host that is no GitHub and that `gh` cannot find. Null where origin is on GitHub, or cannot be read. */
-const hostOf = (origin: string): string => (/^git@([\w.-]+):/u.exec(origin)?.[1] ?? (URL.canParse(origin) ? new URL(origin).hostname : '')).toLowerCase();
 export const notOnGithub = async (gh: Gh, repo: string): Promise<{ readonly origin: string; readonly why: string } | null> => {
   const transport = await publicationTransport(repo);
   if (!transport.ok) return null;

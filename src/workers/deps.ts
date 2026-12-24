@@ -25,18 +25,17 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, statSync, type Dirent } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { platform } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { LOCK_FILES } from '../core/changes.js';
-import { removeBehind } from '../core/files.js';
-import { paths } from '../core/paths.js';
 import { reached } from './git-pins.js';
 import { real } from './jail-paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
-import { shortWritten } from './jail-written.js';
+import { shortWritten, wholeWritten } from './jail-written.js';
+import { outOfTheWay } from './left-behind.js';
 
 const run = promisify(execFile);
 
@@ -90,7 +89,7 @@ const holdsPackages = async (repo: string, name: string): Promise<boolean> => {
   return entries.ok && entries.value.some(aPackage);
 };
 
-const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
+export const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
 
 /** **A link of the install points where it points from the checkout**: what it names in the repo's tree is the
  *  checkout's own. A workspace package (`node_modules/@app/ui -> ../../packages/ui`) is the checkout's `packages/ui`,
@@ -255,7 +254,7 @@ export const withShared = (c: Compiled, installed: Installed): Compiled => {
 export const cloned = async (from: string, to: string): Promise<boolean> => {
   const args = platform() === 'darwin' ? ['-c', '-H', '-R', from, to] : ['-H', '-R', '--reflink=always', from, to];
   if ((await tryCatch(() => run('cp', args))).ok) return true;
-  await rm(to, { recursive: true, force: true });
+  await outOfTheWay(to, basename(to));
   return false;
 };
 
@@ -289,19 +288,6 @@ const finishedAt = async (dir: string, name: string): Promise<number> => {
     return read.ok ? read.value.mtimeMs : 0;
   }));
   return Math.max(0, ...at);
-};
-
-/** A folder out of the checkout at once — renamed into Briefy's own trash, same disk — and removed behind it, off
- *  the claim's path; where the rename cannot be made, removed where it stands. */
-export const outOfTheWay = async (dir: string, label: string): Promise<void> => {
-  const trash = join(paths.home, 'trash');
-  await mkdir(trash, { recursive: true });
-  const moved = join(trash, `${label}-${String(Date.now())}`);
-  if (!(await tryCatch(() => rename(dir, moved))).ok) {
-    await rm(dir, { recursive: true, force: true });
-    return;
-  }
-  removeBehind(moved);
 };
 
 /** **A finished task's installed folders, out of its checkout** before it is made a slot (`slots.ts slotFrom`): its
@@ -359,12 +345,18 @@ const lockOf = (dir: string): Lock | null => {
  *  without a guess — a clone keeps the time its install first finished, older than the lockfile of the checkout it is in. */
 export const MADE_FROM = '.briefy-lock';
 const KEY_CHARS = 16;
+/** The most a mark is read: a key, and room for a line's end. */
+const MARK_BYTES = 64;
 /** A lockfile as the name its install is kept under: which manager's, and its bytes. */
 export const keyOf = (lock: Lock): string => createHash('sha256').update(`${basename(lock.file)}\n${lock.text}`).digest('hex').slice(0, KEY_CHARS);
-/** The key Briefy marked the install in `dir/name` with; '' where it placed none there. */
-export const madeFrom = async (dir: string, name: string): Promise<string> => {
-  const read = await tryCatch(() => readFile(join(dir, name, MADE_FROM), 'utf8'));
-  return read.ok ? read.value.trim() : '';
+/** The key Briefy marked the install in `dir/name` with; '' where nothing stands in the mark's place. Null where what stands
+ *  there is not a short plain file with a key in it, or cannot be looked at: no lockfile is taken to name that install. */
+export const madeFrom = async (dir: string, name: string): Promise<string | null> => {
+  const mark = join(dir, name, MADE_FROM);
+  const there = await tryCatch(() => lstat(mark));
+  if (!there.ok) return 'code' in there.error && there.error.code === 'ENOENT' ? '' : null;
+  const read = await tryCatch(async () => String(await wholeWritten(mark, MARK_BYTES)).trim());
+  return read.ok && read.value !== '' ? read.value : null;
 };
 
 /** **Whether the install in `dir/name` is the one `lock` names**: Briefy's own placing for it, else one beside the same
@@ -425,7 +417,7 @@ const fromSibling = async (git: Git, repo: string, worktree: string): Promise<bo
   if (exact === null) return false;
   const before = markOf(exact, PACKAGES);
   if ((await cloned(join(exact, PACKAGES), join(worktree, PACKAGES))) && before !== null && markOf(exact, PACKAGES) === before) return true;
-  await rm(join(worktree, PACKAGES), { recursive: true, force: true });
+  await outOfTheWay(join(worktree, PACKAGES), `${basename(worktree)}-${PACKAGES}`);
   return false;
 };
 

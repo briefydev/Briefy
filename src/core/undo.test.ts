@@ -17,7 +17,7 @@ describe('undo', () => {
   it('says what undoing a merge will do before it does it', () => {
     const undo = lastUndo([merged]);
     expect(undo.kind === 'call' && undo.method).toBe('task.revert');
-    expect(undo.kind === 'call' && undo.confirm).toContain('A revert commit is added');
+    expect(undo.kind === 'call' && undo.confirm).toContain('is reverted on top of your branch; nothing is rewritten');
   });
 
   it('offers a merge taken back no second time, and the change before it instead', () => {
