@@ -6,6 +6,8 @@ import { FRAME_MS } from '../ui/coalesce.js';
 import { fakeClient } from '../evals/frame-fixture.js';
 import { clientLogFrom, mount, noRun, oneRun, send, sgrReport, until } from './loop-fixture.js';
 import { UI } from '../core/budgets.js';
+import { WHEEL_MS } from './wheel.js';
+import type { Stamped } from '../core/events.js';
 import * as clientStalls from '../core/stalls.js';
 import { LAG_SAMPLE_MS } from './stalls.js';
 import { TEST_CAPS } from '../evals/frame-fixture.js';
@@ -14,6 +16,8 @@ import * as inspector from '../ui/screens/board-inspector.js';
 import { widthOf } from '../ui/paint/model.js';
 
 const ESC = '\u001b';
+/** The SGR button code of a wheel notch up. */
+const WHEEL_UP = 64;
 /** The SGR button code of a wheel notch down. */
 const WHEEL = 65;
 /** How far the held clock jumps after each input's budget: far past anything a paint could take. */
@@ -314,6 +318,30 @@ describe('the client on the engine', () => {
     expect(wrote.length).toBeLessThan(200);
     expect(wrote).toContain('a');
     app.quit();
+  });
+
+  it('writes one frame for a burst of wheel reports, and pays the rest on the wheel’s own clock', async () => {
+    vi.useFakeTimers();
+    try {
+      const { term, app } = mount({ tail: Array.from({ length: 100 }, (_, i): Stamped => ({ type: 'turn.started', turnId: `t${String(i)}`, kind: 'chat', input: `line ${String(i)}`, seq: i + 1, at: i })) });
+      app.flush();
+      await vi.advanceTimersByTimeAsync(UI.inputPaintMs);
+      const up = sgrReport(WHEEL_UP, 40, 10);
+      const back = (): number => app.regionAt(40, 10)?.back ?? 0;
+      let frames = 0;
+      const off = term.onWrite(() => { frames += 1; });
+      term.feed(up.repeat(40));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(frames).toBe(1);
+      expect(back()).toBe(UI.wheelLines);
+      await vi.advanceTimersByTimeAsync(WHEEL_MS);
+      expect(frames).toBe(2);
+      expect(back()).toBeGreaterThan(UI.wheelLines);
+      off();
+      app.quit();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('repaints everything after a resize and after a hand-over', async () => {

@@ -23,7 +23,7 @@ import { inSeries } from '../core/series.js';
  *  the refused checks are run on the commit the task started from. */
 type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked'> & { readonly onBase?: ReadBase; /** The owner's own word sent it back: its attempts start over. */ readonly renew?: () => void };
 type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>;
-import { claimedBy, refusedBy, verifierPrompt, type Check, type Verification } from './verify.js';
+import { claimedBy, refusedBy, verifierPrompt, withRefused, type Check, type Verification } from './verify.js';
 import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED } from '../core/words.js';
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
@@ -94,7 +94,7 @@ const cardOf = async (o: Deps, p: Task, { v, round }: { readonly v: Verification
   const refused = v.checks.filter((c) => !c.ok);
   // The check by name and the last lines it printed — the card is the gate's face (fix 5). No `Task #n:` — the
   // dialog's chip says whose it is — and no sentence about the keys: each row says what it does under itself.
-  const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => `${c.name}:\n${tailOf(c.evidence)}`)].join('\n');
+  const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => `${c.name}:\n${tailOf(withRefused(c))}`)].join('\n');
   const answer = await cardSaid(o, p, { id: `verify-${p.taskId}-${String(round)}`, text, choices: CHOICES, does: DOES });
   if (wordOf(answer)?.kind === 'retry') o.renew?.();
   return answer;

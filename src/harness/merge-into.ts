@@ -13,6 +13,7 @@
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { MergeWay } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
+import { reachingAs } from '../workers/check-door.js';
 import { ensureCommitIdentity } from '../workers/worktree.js';
 import { carriedOf } from '../workers/coauthor.js';
 import { DECLARATION, declaredChecks } from './checks.js';
@@ -62,11 +63,11 @@ export type Landed2 = Placed & { readonly omitted: string };
  *
  *  **A merge the queue takes is checked once, by the queue**, on the whole suite. Queued, the trial merge (a conflict) and
  *  the blockers (`still`) still hold it; the gate is the queue's. */
-const gated = async (git: Git, repo: string, g: { readonly label: string; readonly into: string; readonly tip: string; readonly sha: string; readonly still: Still; readonly queued: boolean; readonly onRed?: OnRed | undefined; readonly move: () => Promise<Result<string, string>> }): Promise<Result<{ readonly line: string; readonly gated: Gated | undefined }, string>> => {
+const gated = async (git: Git, repo: string, g: { readonly id: string; readonly label: string; readonly into: string; readonly tip: string; readonly sha: string; readonly still: Still; readonly queued: boolean; readonly onRed?: OnRed | undefined; readonly move: () => Promise<Result<string, string>> }): Promise<Result<{ readonly line: string; readonly gated: Gated | undefined }, string>> => {
   const secret = await secretLanding(git, repo, [`${g.tip}..${g.sha}`]);
   if (secret !== null) return err(`${g.label} did not merge into ${g.into}: ${secret}; nothing landed`);
   const contract = g.queued ? null : await declaredChecks(repo, g.tip);
-  const ran = contract === null || contract.checks.length === 0 ? [] : await ranIn(git, repo, { sha: g.sha, from: g.tip, checks: contract.checks });
+  const ran = contract === null || contract.checks.length === 0 ? [] : await reachingAs(repo, g.id, () => ranIn(git, repo, { sha: g.sha, from: g.tip, checks: contract.checks }));
   // Only the checks the project declared run here, and a red one holds the merge back.
   const red = ran.filter((c) => !c.ok).map((c) => c.name);
   if (red.length > 0) { g.onRed?.(g.into, red); return err(`${g.label} did not merge into ${g.into}: red on the merged tree — ${checksLine(ran)}; nothing landed`); }
@@ -121,7 +122,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     if (!made.ok) return made;
     const sha = made.value.trim();
     const move = (): Promise<Result<string, string>> => (how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha }));
-    const line = await gated(gits.repo, repo, { label: row.label, into, tip, sha, still: how.still, queued: how.queue !== null, onRed: how.onRed, move });
+    const line = await gated(gits.repo, repo, { id: row.id, label: row.label, into, tip, sha, still: how.still, queued: how.queue !== null, onRed: how.onRed, move });
     return line.ok ? ok({ ...merged.value, sha, line: line.value.line, gated: line.value.gated }) : line;
   } finally {
     await trial.value.drop();
@@ -165,7 +166,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
     const moved = await git(repo, ['update-ref', `refs/heads/${l.into}`, sha.value, tip.value]);
     return moved.ok ? ok('') : err(`${l.label} did not merge: ${l.into} moved while the merge was checked — /merge ${l.id} again`);
   };
-  const line = await gated(git, repo, { label: l.label, into: l.into, tip: tip.value, sha: sha.value, still: l.still, queued: typeof l.queue === 'string', onRed: l.onRed, move });
+  const line = await gated(git, repo, { id: l.id, label: l.label, into: l.into, tip: tip.value, sha: sha.value, still: l.still, queued: typeof l.queue === 'string', onRed: l.onRed, move });
   if (!line.ok) return line;
   const files = await git(repo, ['diff', '--name-only', tip.value, sha.value]);
   return ok({ sha: sha.value, files: files.ok ? files.value.trim().split('\n').filter((f) => f !== '') : [], line: line.value.line, gated: line.value.gated, moved: null, theirs: '', dropped: said.value.dropped, why: said.value.why });

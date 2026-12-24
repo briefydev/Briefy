@@ -1,6 +1,7 @@
 // A tell is never lost between legs. S46: one said to a paused task was refused as "not running", and the words were
 // gone by the time it was resumed. S150: one said while a task was handed from one worker to the next interrupted the
 // worker taking over, and reached it only a leg late.
+import { reachNow } from '../workers/check-door.js';
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import type { AdapterId, SpawnOptions } from '../workers/adapter.js';
@@ -178,8 +179,10 @@ it('retains a saved session before work and completion are published', async () 
 it('delivers an approved verifier retry once on the same task and session', async () => {
   const { inputs, b, seen, runner } = await feedbackHarness('verifier-feedback', {});
   const evidence = 'src/sum.ts:7 expected number, got string';
+  // The gate runs under the site policy the booted repo made for its workers, as this task: '' is none.
+  let reach = '';
   const checks = vi.spyOn(verification, 'verifyWorktree')
-    .mockResolvedValueOnce({ passed: false, checks: [{ name: 'typecheck', ok: false, evidence }] })
+    .mockImplementationOnce(() => { reach = reachNow(); return Promise.resolve({ passed: false, checks: [{ name: 'typecheck', ok: false, evidence }] }); })
     .mockResolvedValue({ passed: true, checks: [] });
   try {
     const result = await runner.run('1', 'implement arithmetic', 'implement');
@@ -191,6 +194,7 @@ it('delivers an approved verifier retry once on the same task and session', asyn
     expect(seen.filter((e) => e.type === 'task.started').map((e) => e.taskId)).toEqual(['1']);
     expect(seen.filter((e) => e.type === 'worker.rotated')).toEqual([]);
     expect(b.store.tasks()).toMatchObject({ ok: true, value: [{ id: '1', state: 'done' }] });
+    expect(reach).toBe('[[],[],false]');
     expect(checks).toHaveBeenCalledTimes(2);
   } finally { checks.mockRestore(); await b.stop(); }
 });

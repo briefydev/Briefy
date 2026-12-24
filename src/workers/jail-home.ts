@@ -3,10 +3,11 @@
 // `~/Downloads`, a token saved as a file in the home stayed open). So the line is drawn the other way, through every
 // entry of the home: all of it closed, and only these open — the jail's own paths (its checkout, the git store it shares
 // and the installed folders linked into it), what a package manager caches, what a version manager installs and reads,
-// git's settings, what you installed under a cache, and the folders your PATH runs programs from. Not `.cache`, where
-// tools keep logins too: what runs in the jail caches in a folder of its jail's own. It is a line, not a list: an entry
-// made after a worker started is closed to it too. Seatbelt denies every entry but the opened ones (`homeRule`);
-// bubblewrap shows the home as a fresh tmpfs with the opened ones bound back read-only (`homeLayout`).
+// git's settings, what you installed or your package managers downloaded under a cache (`installed-caches.ts`), and the
+// folders your PATH runs programs from. Not the rest of `.cache`, where tools keep logins too: what runs in the jail
+// caches in a folder of its jail's own. It is a line, not a list: an entry made after a worker started is closed to it
+// too. Seatbelt denies every entry but the opened ones (`homeRule`); bubblewrap shows the home as a fresh tmpfs with the
+// opened ones bound back read-only (`homeLayout`).
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readlinkSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -18,6 +19,7 @@ import type { JailSpec } from './jail.js';
 import { CONTAINER_HOMES } from './jail-containers.js';
 import { sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
+import { seeCacheLogins } from './cache-logins.js';
 import { installedCaches } from './installed-caches.js';
 import { installedPrograms, lookForInstalled } from './installed-programs.js';
 import { jailTemps, NPM_CONTENT } from './scratch.js';
@@ -147,8 +149,9 @@ export const homeLine = (home: string, owned: Owned, entries: Entries, shown: re
   return { entries, homes, configs, open, through, shown: unique([...shown, ...installed.folders]).filter((p) => !homes.includes(p)), exact };
 };
 
-/** Looks again for the programs in your data folder (`installed-programs.ts`): as the daemon starts, and before a worker. */
-export const seeInstalled = (home: string = homedir()): Promise<void> => lookForInstalled(home, secretsOf(home));
+/** Looks again for the programs in your data folder (`installed-programs.ts`), and for the logins among your downloads where
+ *  the sandbox needs their paths (`cache-logins.ts`): as the daemon starts, and before a worker. */
+export const seeInstalled = async (home: string = homedir()): Promise<void> => { await Promise.all([lookForInstalled(home, secretsOf(home)), ...(process.platform === 'darwin' ? [] : [seeCacheLogins(home)])]); };
 
 /** **A folder on your PATH is opened itself**, never the folder it lies in: `~/.fly/bin` opens, `~/.fly`'s settings stay
  *  closed, and `~/Documents/bin` opens none of `~/Documents`. A link in one runs what it names, and that lies with its
