@@ -9,6 +9,7 @@ import { emptyReport, NO_REPORT } from '../workers/report.js';
 import { changesOf, keep, keptLine, keptOn, salvaged } from './salvage.js';
 import { createAsker } from './ask.js';
 import { createBus } from '../core/events.js';
+import { stoppedBy } from '../core/words.js';
 import { useKeptOut } from '../core/secrets.js';
 import { git } from '../core/git-output.js';
 import { secretLanding } from '../workers/landed-secrets.js';
@@ -87,7 +88,7 @@ describe('keep', () => {
     if (capped) {
       expect(gitIn(cwd, ['show', 'HEAD:a.txt'])).toBe('preserved');
       expect(result.ok ? '' : result.error).toContain(stop);
-    } else expect(result).toEqual(outcome);
+    } else expect(result).toEqual(stop === 'killed by you' ? err('killed by you — 1 changed file uncommitted, kept in its worktree') : outcome);
   });
 
   // Bench task h-7f106085 (2026-12-03): the fix was made and its test passed, then the CLI was ended (exit 143) before it
@@ -102,9 +103,21 @@ describe('keep', () => {
     const { cwd, base } = await leftWith({ 'a.txt': 'fixed\n' });
     const result = await keptOn(err(stop), { cwd, taskId: '7', byYou: new Map('byYou' in how ? [['7', stop]] : []), died: !('untouched' in how) });
     expect(gitIn(cwd, ['rev-list', '--count', `${base}..HEAD`])).toBe(keeps ? '1' : '0');
-    if (!keeps) { expect(result).toEqual(err(stop)); return; }
+    if (!keeps) { expect(result).toEqual(err('byYou' in how ? `${stop} — 1 changed file uncommitted, kept in its worktree` : stop)); return; }
     expect([gitIn(cwd, ['show', 'HEAD:a.txt']), gitIn(cwd, ['log', '-1', '--format=%s']), gitIn(cwd, ['rev-parse', 'main'])]).toEqual(['fixed', 'Work in progress: kept when its worker stopped', base]);
     expect(result).toEqual(err(`${stop} — its uncommitted work is kept as ${headSha(cwd).slice(0, 8)} on its branch`));
+  });
+
+  // The chat said nothing was built over 21 new files in one new folder, which git's status names as one line.
+  it('says how many files a kill left uncommitted, each file of a new folder counted, and nothing over a clean checkout', async () => {
+    const { cwd, base } = await leftWith({ 'a.txt': 'a2\n', 'ignored.log': 'x\n' }), stop = 'killed by you: stopped with /kill';
+    mkdirSync(join(cwd, 'src'));
+    for (const name of ['parse.ts', 'check.ts', 'print.ts']) writeFileSync(join(cwd, 'src', name), 'x\n');
+    const killed = (at: string): ReturnType<typeof keptOn> => keptOn(err(stop), { cwd: at, taskId: '7', byYou: new Map([['7', stop]]), died: true });
+    const said = await killed(cwd), message = said.ok ? '' : said.error;
+    expect([message, headSha(cwd)]).toEqual([`${stop} — 4 changed files uncommitted, kept in its worktree`, base]);
+    expect(stoppedBy(message)).toBe('by you with /kill — 4 changed files uncommitted, kept in its worktree');
+    expect(await killed((await leftWith({ 'ignored.log': 'x\n' })).cwd)).toEqual(err(stop));
   });
 
   it('keeps a stopped task’s uncommitted work as one commit on the HEAD its branch follows, never an ignored file', async () => {
@@ -213,7 +226,7 @@ describe('keep', () => {
     const bus = createBus(), asker = createAsker(bus), byYou = new Map<string, string>();
     bus.subscribe((e) => { if (e.type === 'question.asked') { byYou.set('7', 'killed by you'); asker.withdraw('7', 'stopped'); } });
     const { cwd, base } = await leftWith({ 'a.txt': 'a2\n', '.env': 'PORT=1\n' });
-    expect([await keptOn(err('exit 143'), { cwd, taskId: '7', died: true, byYou, asker }), headSha(cwd)]).toEqual([err('exit 143'), base]);
+    expect([await keptOn(err('exit 143'), { cwd, taskId: '7', died: true, byYou, asker }), headSha(cwd)]).toEqual([err('exit 143 — 2 changed files uncommitted, kept in its worktree'), base]);
   });
   it('asks before committing a file of any name that holds a credential in its vendor’s format', async () => {
     const no = answering('leave out'), left = await leftWith({ 'a.txt': 'a2\n', 'deploy.sh': `export GH=ghp_${'c'.repeat(36)}\n` });

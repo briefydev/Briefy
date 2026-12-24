@@ -349,9 +349,16 @@ export const ownPaths = async (path: string): Promise<readonly string[]> => [...
  *  (row 52): git leaves Briefy's block in it alone, and an edit the task made to the repo's text is staged first, so
  *  it is named here rather than hidden with the block. So is an edit to a file the checkout could not hold as its
  *  commit has it, which git is told to leave alone and never names (`unfaithful.ts`). */
-export const uncommittedWork = async (path: string): Promise<Result<string, Error>> => {
+export const uncommittedWork = async (path: string, o: { readonly eachNew?: true } = {}): Promise<Result<string, Error>> => {
   const tracked = await keepRulesOut(path);
-  return withUnfaithfulEdits(path, await daemonGit(path, ['status', '--porcelain', '--', '.', ...(await ownPaths(path)).filter((p) => !tracked.includes(p)).map((p) => `:!${p}`)], { raw: true }));
+  return withUnfaithfulEdits(path, await daemonGit(path, ['status', '--porcelain', ...(o.eachNew === true ? ['--untracked-files=all'] : []), '--', '.', ...(await ownPaths(path)).filter((p) => !tracked.includes(p)).map((p) => `:!${p}`)], { raw: true }));
+};
+
+/** How many files of a checkout hold the worker's uncommitted work: a new folder counts by its files, which git's status
+ *  names as one line. */
+export const uncommittedFiles = async (path: string): Promise<Result<number, Error>> => {
+  const work = await uncommittedWork(path, { eachNew: true });
+  return work.ok ? ok(work.value.split('\n').filter((line) => line !== '').length) : work;
 };
 
 /** Briefy's own files, handed back before a removal that may not use `--force`: each link is unlinked, never what

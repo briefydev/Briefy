@@ -79,6 +79,25 @@ describe('the board tool (know)', () => {
     expect(text).toContain(`#${task.value} · stopped ·`);
   });
 
+  // The chat said there was nothing yet over a stopped task's whole work: its branch held no commit, and the row named only that.
+  it('says what a stopped or failed task left uncommitted, where it is and how to go on, and nothing of a clean checkout', async () => {
+    const c = toolCtx();
+    const ended = async (state: string, files: readonly string[]): Promise<{ readonly id: string; readonly at: string }> => {
+      const id = c.store.addTask('write the checker', 'implement'), at = await tempRepo();
+      if (!id.ok) throw new Error('no row');
+      mkdirSync(join(at, 'src'));
+      for (const file of files) await writeFile(join(at, 'src', file), 'x\n');
+      c.store.updateTask(id.value, { state, summary: 'killed by you while paused', branch: 'feat/checker', worktree: at });
+      return { id: id.value, at };
+    };
+    const stopped = await ended('failed', ['parse.ts', 'check.ts']), clean = await ended('failed', []), live = await ended('running', ['a.ts']);
+    const said = async (input: { readonly id?: string }): Promise<string> => { const r = await board.invoke(input, c); return r.ok ? String(r.value) : r.error; };
+    const line = `#${stopped.id} left 2 changed files uncommitted, on no branch: kept in ${stopped.at} — /resume ${stopped.id} goes on from there`;
+    expect((await said({ id: stopped.id })).split('\n').at(-1)).toBe(line);
+    expect((await said({})).split('\n').filter((l) => l.includes('uncommitted, on no branch'))).toEqual([line]);
+    for (const { id } of [clean, live]) expect(await said({ id })).not.toContain('uncommitted');
+  });
+
   // Row 41 (2026-10-01): a task no check gated finished as plain "done" here, its last action empty, so the front —
   // asked about it later — never saw that nothing gated it. Its line says so, read off its newest verdict.
   it('says a finished task is ungated where its newest verdict ran no check, and only there', () => {
