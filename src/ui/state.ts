@@ -263,7 +263,7 @@ const finishReply = (s: Screen, turnId: string, o: { readonly whole: boolean }):
  *  replay that spans two holds an earlier `t1` long done — and a quiet command numbered `t1` in the later one drew
  *  an end under that old answer as if it were its own (task row 104, a `^Z` that put a chat back). */
 const ownWords = (s: Screen, turnId: string): boolean => s.lines.some((l) => l.kind === 'reply' && l.turnId === turnId && !l.done);
-const ended = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Screen => push(s, { kind: 'ended', turnId: e.turnId, ...workedOf(s.waits ?? [], e.totalMs, e.at), tokens: e.usage.input + e.usage.output, at: e.at, ...(e.receipt === undefined ? {} : { receipt: e.receipt }), ...(answeredBy(e) === '' ? {} : { model: answeredBy(e) }) });
+const ended = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Screen => push(s, { kind: 'ended', turnId: e.turnId, ...workedOf(s, e), tokens: e.usage.input + e.usage.output, at: e.at, ...(e.receipt === undefined ? {} : { receipt: e.receipt }), ...(answeredBy(e) === '' ? {} : { model: answeredBy(e) }) });
 
 
 type TurnEvent = Extract<Stamped, { type: 'turn.started' | 'turn.delta' | 'turn.done' | 'turn.error' | 'turn.retry' | 'turn.doing' | 'turn.thinking' | 'turn.calling' | 'turn.steered' | 'turn.unmodeled' }>;
