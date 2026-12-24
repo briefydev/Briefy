@@ -105,7 +105,7 @@ export const landedFrom = (sha: string): string => `refs/briefy/landed-from/${sh
 
 /** The merge in your checkout: landed in a trial of its tip (`merge-way.ts`), held to the gate there, and only then
  *  your branch moved up to it. A merge that fails is the trial's to throw away: your checkout was never touched. */
-const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id: string; readonly brief?: string }, how: { readonly message: string; readonly preferred: MergeWay | null; readonly still: Still; readonly queue: string | null; readonly onRed?: OnRed | undefined }): Promise<Result<Placed, string>> => {
+const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id: string; readonly brief?: string }, how: { readonly message: string; readonly way: MergeWay; readonly still: Still; readonly queue: string | null; readonly onRed?: OnRed | undefined }): Promise<Result<Placed, string>> => {
   const here = await standing(gits.repo, repo);
   if (!here.ok) return err(`${row.label} did not merge — your checkout's branch could not be read: ${here.error.trim()}`);
   const { on: into, at: tip } = here.value;
@@ -119,7 +119,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     // **A replay lands the branch as it stands then** (`merge-way.ts replay`), and leaves the branch at the merge's own
     // commit, which the last read takes as the work it checked: so the tip is asked before anything is replayed — work
     // resumed meanwhile, or still running, is refused here and never replayed into the merge (front-door E4, D30).
-    const replays = (await wayFor(trial.value.dir, row, how.preferred)) === 'rebase';
+    const replays = how.way === 'rebase';
     const held = replays ? await how.still() : null;
     if (held !== null) return err(`${row.label} did not merge: ${held}; nothing landed`);
     const merged = await landWork(gits, trial.value.dir, row, how);
@@ -186,8 +186,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
 /** **Where and how this merge lands** (task row 93): on your checkout's branch as it always did, or on your setting's
  *  branch past it — the way it lands (`wayFor`) the team's word, then yours, then the unit's own. */
 export const landWhere = async (o: { readonly gits: Gits; readonly repo: string; readonly into: string | null; readonly message: string; readonly still: Still; readonly queue?: string | null; readonly onRed?: OnRed }, row: Landable & { readonly id: string; readonly brief?: string }): Promise<Result<Landed2, string>> => {
-  const preferred = settingIn('way', o.repo)?.value ?? null;
-  const way = await wayFor(o.repo, row, preferred);
+  const way = await wayFor(o.repo, row);
   const queue = o.queue ?? null;
   // Briefy's co-author line where the credit allows it (`credit.ts`), after what a squash keeps of the commits it folds;
   // a hook that refuses the message lands the merge in short.
@@ -195,8 +194,8 @@ export const landWhere = async (o: { readonly gits: Gits; readonly repo: string;
   const carried = way === 'squash' ? await carriedTrailers(o.gits.repo, o.repo, `${o.into ?? 'HEAD'}..${row.branch}`) : ok<readonly string[]>([]);
   if (!carried.ok) return err(`${row.label} did not merge: its commits could not be read for the co-authors a squash keeps — ${carried.error.trim()}`);
   const message = secretsHidden(withCredit(withTrailers(o.message, carried.value), credit));
-  const landed = o.into === null ? await landHere(o.gits, o.repo, row, { message, preferred, still: o.still, queue, onRed: o.onRed }) : await landElsewhere(o.gits.repo, o.repo, { branch: row.branch, id: row.id, label: row.label, into: o.into, way, message, still: o.still, queue, own: row.worktree, onRed: o.onRed, brief: row.brief ?? null });
-  return landed.ok ? ok({ ...landed.value, omitted: uncredited(credit) }) : landed;
+  const landed = o.into === null ? await landHere(o.gits, o.repo, row, { message, way, still: o.still, queue, onRed: o.onRed }) : await landElsewhere(o.gits.repo, o.repo, { branch: row.branch, id: row.id, label: row.label, into: o.into, way, message, still: o.still, queue, own: row.worktree, onRed: o.onRed, brief: row.brief ?? null });
+  return landed.ok ? ok({ ...landed.value, line: [landed.value.line, row.unread ?? ''].filter((part) => part !== '').join(' · '), omitted: uncredited(credit) }) : landed;
 };
 
 /** What a landing of `range` keeps of its commits: their task trace and every co-author, once each (`carriedOf`). */
