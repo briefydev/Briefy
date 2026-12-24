@@ -42,6 +42,9 @@ npm run rules:size         # the rules code in src/harness must not grow
 bun scripts/blocks.mts     # stops Briefy itself causes; include in every PR
 ```
 
+CI and releases run the Bun version pinned in `.github/workflows/ci.yml`. A test that is green on another Bun has not
+run on what ships: run a change to sockets, the proxy, processes or streams on the pinned version as well.
+
 ## Design principles
 
 - Briefy orchestrates agent CLIs; it does not reimplement them. A CLI's own features reach the user by passing
