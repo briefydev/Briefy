@@ -34,6 +34,7 @@ import { verifyWorktree, type Check } from './verify.js';
 import { plural, unmarked } from '../core/words.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { landsWord } from './lands-on.js';
+import { remotesOf } from './checkout-now.js';
 import { beforeCompletion, completionRevision, recordCompletion } from './task-completion.js';
 import { moveTask, rowSaved } from './task-row.js';
 import { saveDraft } from './kept-saved.js';
@@ -246,10 +247,11 @@ export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked
     await take('itself');
     return;
   }
-  d.say(row.id, `ready — ${blocking === 0 ? 'nothing blocks' : `${String(blocking)} blocking`} · /merge ${row.id} lands it on ${landsWord(row.landsOn)}, /pr ${row.id} opens a PR`);
+  const origin = (await remotesOf(d.repo)).includes('origin');
+  d.say(row.id, `ready — ${blocking === 0 ? 'nothing blocks' : `${String(blocking)} blocking`} · /merge ${row.id} lands it on ${landsWord(row.landsOn)}${origin ? `, /pr ${row.id} opens a PR` : ''}`);
   // What an answer makes true, said once it is taken — so never a merge or a push before it ran (task row 102): the card
   // said "taken into your branch" while the merge it started conflicted and was undone. Their ends are said after them.
-  const answer = await d.asker.ask(readyText(row, c, r), [TAKE, PUBLISH, BACK], { taskId: row.id, outcomes: { [TAKE]: `taking it into ${landsWord(row.landsOn)} — said here once it lands`, [PUBLISH]: 'pushing it and opening a pull request — said here once it is up', [BACK]: 'the agent is yours again' } });
+  const answer = await d.asker.ask(readyText(row, c, r), [TAKE, ...(origin ? [PUBLISH] : []), BACK], { taskId: row.id, outcomes: { [TAKE]: `taking it into ${landsWord(row.landsOn)} — said here once it lands`, [PUBLISH]: 'pushing it and opening a pull request — said here once it is up', [BACK]: 'the agent is yours again' } });
   if (answer === TAKE) {
     await take('card');
     return;

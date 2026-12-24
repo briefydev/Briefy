@@ -17,6 +17,7 @@ import { PICTURE_ENDS } from '../core/files.js';
 import { goalDropState, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
 import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
 export { shownNews } from '../core/words.js';
+import { UNGATED_HERE } from '../core/prefer.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
 import { verdictGate } from './nothing-ran.js';
@@ -38,15 +39,20 @@ const NOTES_CHARS = 4000;
 type Of<K extends Stamped['type']> = Extract<Stamped, { readonly type: K }>;
 /** What each task's newest verdict says beside `done`, by task id. */
 type Gates = ReadonlyMap<string, string>;
-/** The goal a task belongs to, read off its row (`goal_id`); null for a task of its own. */
-type GoalOf = (taskId: string) => string | null;
-const NO_GOAL: GoalOf = () => null;
+/** Where a piece of work stands as a line of it is said: the goal it lands with, or null, and whose its landing is:
+ *  yours, Briefy's or, once merged or gone on, nobody's. */
+type Stands = (id: string) => { readonly goal: string | null; readonly landing: 'yours' | 'briefy' | 'none' };
+/** The next step finished work has, off where it stands: never a merge of what is merged, or is being merged. */
+const landsNext = (id: string, stands: Stands, yours: string, lead = ''): string => (yours === '' ? '' : { yours, briefy: `${lead}Briefy lands it next, or says why not`, none: '' }[stands(id).landing]);
 /** **A picture the line carried is said as a picture** (the phone, 2026-11-25): a sent one is named by its Mac path
  *  (`sent-pictures.ts`), which the goal's news quoted as the user's words; a file of the repo, by its own path, stays. */
 const PICTURE_PATH = new RegExp(String.raw`(^|\s)@\/\S+${PICTURE_ENDS}(?=\s|$)`, 'giu');
 const ownWords = (words: string): string => clip(oneLine(words).replace(PICTURE_PATH, '$1(a picture)'), WORDS_CHARS);
 /** A task's row as the wake reads it: its goal, its mode and what it last said; null where it has none. */
 type TaskOf = (taskId: string) => { readonly goalId: string | null; readonly mode: string; readonly lastAction?: string } | null;
+/** Off a row and the dial: only finished work lands, and on full-auto Briefy takes all but a room's, its driver's. */
+export const standsOf = (row: { readonly state: string; readonly goalId?: string | null; readonly room?: string } | undefined, { takes }: { readonly takes: boolean }): ReturnType<Stands> =>
+  ({ goal: row?.goalId ?? null, landing: row !== undefined && row.state !== 'done' ? 'none' : takes && (row?.room ?? '') === '' ? 'briefy' : 'yours' });
 /** A line's first row, whole. */
 const firstLine = (text: string): string => text.split('\n')[0] ?? '';
 const head = (text: string): string => clip(firstLine(text), SUMMARY_CHARS);
@@ -63,18 +69,19 @@ const wholeWhy = (text: string, id: string): string => {
 /** **A finish no check ran is not news of a pass** (row 41, 2026-10-01): its row said `ungated`, and the front — told
  *  only "done" — reported done. Nor is one the judge took over red checks (step 4, #179). `gates`: what each task's
  *  newest verdict says beside `done` (`createWake` keeps them, `nothing-ran.ts verdictGate`). */
-const doneLine = (e: Of<'task.done'>, gates: Gates, goalOf: GoalOf): string | null => {
+const doneLine = (e: Of<'task.done'>, gates: Gates, stands: Stands): string | null => {
   // A review speaks through `task.reviewed`; its own done line would be the same news twice.
   if (e.reviewOf !== null) return null;
   const said = gates.get(e.taskId);
   const gate = said === undefined ? '' : ` · ${said}`;
+  const goalOf = (id: string): string | null => stands(id).goal;
   // A goal's task lands with its goal, never by itself (2026-10-27: "/merge 2188" offered one piece of g176). The news says
   // the title, the result and the next command (walk 3, 2026-11-28: "show only whats needed"); the branch, and the goal it
   // lands with, go on the front's own line, never drawn (`words.ts FRONT_ONLY`).
   const goal = goalOf(e.taskId);
   const lands = e.branch === '' || goal !== null || e.changed === 0 ? '' : ` · /merge ${e.taskId} lands it, /drop ${e.taskId} discards it`;
   const known = e.branch === '' ? '' : `\n${FRONT_ONLY}its branch is ${e.branch}${goal === null ? '' : `; it lands with goal ${goal}`}`;
-  return `task #${e.taskId} done — ${head(e.summary)}${gate}${lands} · /report ${e.taskId} has the details${known}`;
+  return `task #${e.taskId} done — ${head(e.summary)}${gate}${landsNext(e.taskId, stands, lands, ' · ')} · /report ${e.taskId} has the details${known === '' || e.changed === 0 ? known : `${known}; the branch goes once it lands`}`;
 };
 
 /** A stop you made is said as yours (task row 113: "failed — killed by you" woke the model, which told the owner a stopped
@@ -92,7 +99,8 @@ const nextAfter = (e: Of<'task.failed'>): string => (e.message.startsWith('kille
  *  its own tool's name, on the first run (2026-09-30). A merge that lists no files says nothing of them (task row 62,
  *  2026-10-04): GitHub's merge of a PR is one (`pr-watch.ts landed` has no checkout to list), and "nothing to list"
  *  sent the model off to explain it — "merged into main via PR #4". The PR's own words are on its row (`sayPr`). */
-const mergedLine = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${e.auto ? ' by Briefy' : ''}${e.files.length === 0 ? '' : ` — ${String(e.files.length)} file${e.files.length === 1 ? '' : 's'} landed ${e.into === undefined ? 'in the checkout' : `on ${e.into}`}`}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)} · /report ${e.taskId} has the details`;
+const mergedLine = (e: Of<'task.merged'>): string => `${mergedSaid(e)}${e.branch === '' ? '' : `\n${FRONT_ONLY}its branch ${e.branch} goes with the merge: read the work on ${e.into ?? 'the branch it landed on'}, or with /diff ${e.taskId}`}`;
+const mergedSaid = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${e.auto ? ' by Briefy' : ''}${e.files.length === 0 ? '' : ` — ${String(e.files.length)} file${e.files.length === 1 ? '' : 's'} landed ${e.into === undefined ? 'in the checkout' : `on ${e.into}`}`}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)} · /report ${e.taskId} has the details`;
 
 /** A goal merged, and where: the branch it went into where the event knows it, and the checkout only where Briefy made
  *  the merge commit there — a PR GitHub merged landed nothing in it. */
@@ -131,8 +139,8 @@ const parkedWhy = (why: string): string => head(why.startsWith(NOT_STARTED) ? wh
 
 /** The task landings, each the line the front is woken with. An event not read here is not news. A pause's lift ends
  *  in "carries on" only where it is a resume. Your own pause is no news (walk 8): its row says it, and news outlives it. */
-const taskLine = (e: Stamped, gates: Gates, goalOf: GoalOf): string | null => {
-  if (e.type === 'task.done') return doneLine(e, gates, goalOf);
+const taskLine = (e: Stamped, gates: Gates, stands: Stands): string | null => {
+  if (e.type === 'task.done') return doneLine(e, gates, stands);
   if (e.type === 'task.failed') return failedLine(e);
   if (e.type === 'task.paused') return e.why === BY_YOU ? null : `task #${e.taskId} ${pausedLine(e.why, liftSaid(e.lift))}`;
   if (e.type === 'task.merged') return mergedLine(e);
@@ -149,17 +157,18 @@ const answeredLine = (e: Extract<Stamped, { type: 'task.answered' }>): string | 
 
 /** What one event says, in the words the front is woken with — or nothing, for an event that is not a landing.
  *  Each line names the next step in the product's own commands, so the front can offer it in the same breath. */
-export const wakeLine = (e: Stamped, gates: Gates = NO_GATES, goalOf: GoalOf = NO_GOAL): string | null => {
+export const wakeLine = (e: Stamped, gates: Gates = NO_GATES, stands: Stands = () => standsOf(undefined, { takes: false })): string | null => {
   // A goal done says its tally and two commands, never its summary: every task's own, said as each landed, read as noise
   // glued in one paragraph (the first-time walk, 2026-11-28). Failed, its why first (task row 102: cut off, the chat named
   // a cause of its own). Merged, it is said once: the `/merge` that asked for it says nothing more (`endedNews`).
-  if (e.type === 'goal.done') return e.failed === 0 ? `goal ${e.goalId} done · ${goalTally(e)} — /merge ${e.goalId} lands it, /diff ${e.goalId} reads it${leftOpen(e)}` : `goal ${e.goalId} failed — ${wholeWhy(e.summary, e.goalId)} · ${goalTally(e)}${leftOpen(e)}`;
+  if (e.type === 'goal.done') return e.failed === 0 ? goalDoneLine(e, stands) : `goal ${e.goalId} failed — ${wholeWhy(e.summary, e.goalId)} · ${goalTally(e)}${leftOpen(e)}`;
   if (e.type === 'goal.merged') return goalMergedLine(e);
   if (e.type === 'goal.dropped') return interruption(e);
   if (e.type === 'goal.waiting') return waitingLine(e);
   if (e.type === 'task.answered') return answeredLine(e);
-  return taskLine(e, gates, goalOf);
+  return taskLine(e, gates, stands);
 };
+const goalDoneLine = (e: Of<'goal.done'>, stands: Stands): string => `goal ${e.goalId} done · ${goalTally(e)} — ${[landsNext(e.goalId, stands, `/merge ${e.goalId} lands it`), `/diff ${e.goalId} reads it`].filter((part) => part !== '').join(', ')}${leftOpen(e)}`;
 /** A goal's wait. The user's own words ride along for the front (plan step 3): a side of a conflict they never wrote is
  *  Briefy's to settle. On a line of the front's own, never drawn (`words.ts FRONT_ONLY`). */
 const waitingLine = (e: Of<'goal.waiting'>): string =>
@@ -179,8 +188,8 @@ const routine = (e: Stamped): boolean => {
   return e.type === 'goal.done' ? e.failed === 0 && (e.open ?? []).length === 0 : SAID_AS_IS.has(e.type);
 };
 
-/** One line of the front's news, and whether it is routine (`routine`). */
-type News = { readonly line: string; readonly routine: boolean; readonly about: readonly NewsAbout[] };
+/** One line of the front's news, made as it is said — work moves on while its line waits — and whether it is routine (`routine`). */
+type News = { readonly line: () => string; readonly routine: boolean; readonly about: readonly NewsAbout[] };
 
 /** What a line of news is about, off its event: the task it names, and whether the work failed. */
 const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 'taskId' in e && typeof e.taskId === 'string' ? { taskId: e.taskId } : {}), ...(e.type === 'task.failed' || (e.type === 'goal.done' && e.failed > 0) ? { failed: true as const } : {}) });
@@ -189,7 +198,7 @@ const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 
 const heardVerdict = (gates: Map<string, string>, e: Of<'task.verified'>): void => {
   const gate = verdictGate(e);
   if (gate === null) gates.delete(e.taskId);
-  else gates.set(e.taskId, gate);
+  else gates.set(e.taskId, e.firstUngated === true ? `${gate} · ${UNGATED_HERE}` : gate);
 };
 /** **What the take and the publication said after the verdict**: a red already red on the base is still red, as before
  *  (`recourse.ts answered`), and Briefy's word on the pull request (`lands-on.ts sayPublished`) rides the done line. */
@@ -203,7 +212,7 @@ export type Wake = { readonly stop: () => void };
 /** `push` runs one turn on the front with the lines as its input and resolves when it is over; the wake never
  *  runs two at once, and lines that land during one wait for it. `routine`: every line of the batch is, so the front
  *  says it without its model (`routine`); one line that is not sends the whole batch to the model. */
-export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[]) => Promise<void>; readonly taskOf?: TaskOf };
+export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[]) => Promise<void>; readonly taskOf?: TaskOf; readonly stands?: Stands };
 
 /** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered (2026-09-30: "merge it
  *  with /merge 5" over a room still racing); as it settles, the winner. */
@@ -272,13 +281,13 @@ const reviewing = (late: (news: News) => void, taskOf: TaskOf): { readonly heard
 };
 
 /** A done line and what ended its wait for the review, as one report: routine only where both are. */
-const joined = (done: News, news: News | null): News => (news === null ? done : { line: `${done.line}\n${news.line}`, routine: done.routine && news.routine, about: [...done.about, ...news.about] });
+const joined = (done: News, news: News | null): News => (news === null ? done : { line: () => `${done.line()}\n${news.line()}`, routine: done.routine && news.routine, about: [...done.about, ...news.about] });
 
 /** What one event says, and whether it is routine. A race's own word (`raced`) is never: it settles who won. */
-const newsOf = (e: Stamped, raced: string | null | undefined, gates: Gates, reads: { readonly goalOf: GoalOf }): News | null => {
-  if (raced !== undefined) return raced === null ? null : { line: raced, routine: false, about: [aboutOf(e)] };
-  const line = wakeLine(e, gates, reads.goalOf);
-  return line === null ? null : { line, routine: routine(e), about: [aboutOf(e)] };
+const newsOf = (e: Stamped, raced: string | null | undefined, gates: Gates, stands: Stands): News | null => {
+  if (raced !== undefined) return raced === null ? null : { line: () => raced, routine: false, about: [aboutOf(e)] };
+  const said = new Map(gates), line = wakeLine(e, said, stands);
+  return line === null ? null : { line: () => wakeLine(e, said, stands) ?? line, routine: routine(e), about: [aboutOf(e)] };
 };
 
 export const createWake = (o: WakeOptions): Wake => {
@@ -291,7 +300,7 @@ export const createWake = (o: WakeOptions): Wake => {
     running = true;
     const batch = waiting.splice(0);
     try {
-      await o.push(`${EVENT_PREFIX}${batch.map((n) => n.line).join('\n')}`, batch.every((n) => n.routine), batch.flatMap((n) => n.about));
+      await o.push(`${EVENT_PREFIX}${batch.map((n) => n.line()).join('\n')}`, batch.every((n) => n.routine), batch.flatMap((n) => n.about));
     } finally {
       running = false;
     }
@@ -305,14 +314,14 @@ export const createWake = (o: WakeOptions): Wake => {
     setImmediate(() => void drain());
   };
   const taskOf: TaskOf = o.taskOf ?? (() => null);
-  const reads = { goalOf: (id: string) => taskOf(id)?.goalId ?? null };
+  const stands: Stands = o.stands ?? ((id) => ({ goal: taskOf(id)?.goalId ?? null, landing: 'yours' }));
   const reviews = reviewing(land, taskOf);
   // A task's newest verdict comes before its finish; the finish is said once, and lets it go.
   const gates = new Map<string, string>();
   const off = o.bus.subscribe((e) => {
     if (e.type === 'task.verified') heardVerdict(gates, e);
     heardAfter(gates, e);
-    const news = reviews.heard(e, newsOf(e, races.heard(e), gates, reads));
+    const news = reviews.heard(e, newsOf(e, races.heard(e), gates, stands));
     if (e.type === 'task.done') gates.delete(e.taskId);
     if (news !== null) land(news);
   });

@@ -12,7 +12,7 @@ import { atPlan, calledAs, shownOn, type Permission, type Tool, type ToolContext
 import { nobodyAskedFor } from './never.js';
 import { cardRefused, KILLED_BY_YOU } from '../core/words.js';
 import { startupFailed } from './silence.js';
-import { inForce } from './shadow.js';
+import { fullAutoOn } from './shadow.js';
 
 /** Allowed, or refused in the words the model reads back as the call's result — never a bare `deny`, because the
  *  front has to be able to say what happened and why in the same breath (R27). */
@@ -24,7 +24,7 @@ export type Permits = (tool: Tool, input: unknown, ctx: ToolContext) => Promise<
 /** **Nobody typed this turn**: the chat going on by itself once the work it handed out has ended (`front-follow.ts`), which
  *  it does on full-auto alone. Where the dial has been moved below that since, an act is a card again; a shadowed
  *  full-auto runs as auto-edits, so the chat never widens its own reach. */
-const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) !== 'full-auto';
+const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && !fullAutoOn(ctx.tasks);
 
 /** **Behind the dial** (tasks 2026-09-17 row 1): a `write` is a card — unless the dial as asked for says nobody is
  *  asked (`never.ts nobodyAskedFor`), which is the one reading every card in the product is decided by (R7). An
@@ -118,7 +118,7 @@ const dialed = async (tool: Tool, input: unknown, ctx: ToolContext, permission: 
 
 /** **On full-auto a clone or a fetch runs unasked**: it only brings something in. Any other outward call is the card. */
 const broughtOrCarded = (tool: Tool, input: unknown, ctx: ToolContext): Decision | Promise<Decision> =>
-  inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) === 'full-auto' && personTyped(ctx) && tool.bringsIn?.(input) === true ? 'allow' : carded(tool, input, ctx);
+  fullAutoOn(ctx.tasks) && personTyped(ctx) && tool.bringsIn?.(input) === true ? 'allow' : carded(tool, input, ctx);
 
 export const askingPermits: Permits = (tool, input, ctx) => {
   const refused = fromAPhone(tool, input, ctx);

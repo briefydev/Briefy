@@ -471,6 +471,18 @@ describe('a correction on the default loop goes back into the writer’s session
     } finally { loop.stop(); h.store.close(); }
   });
 
+  // A trial's chat asked for a review two seconds after the merge: it was filed on the branch the merge had removed.
+  it('files no review of work that has landed, and says it is merged', async () => {
+    const h = recordedHarness(), { id, start } = reviewedWriter(h, tip, []);
+    const loop = createReview({ ...h, repo: '/repo', judge: judgeSaying({ depth: 'none' }).judge, runner: sessionRunner(null), start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+    try {
+      expect(h.store.updateTask(id, { state: 'merged' }).ok).toBe(true);
+      const before = h.seen.length;
+      expect(await loop.review(id)).toEqual(err(`task #${id} is merged already, so no review of it was started — /report ${id} has the details`));
+      expect([start.mock.calls.length, h.seen.length - before]).toEqual([0, 0]);
+    } finally { loop.stop(); h.store.close(); }
+  });
+
   it.each([null, 'its checkout is not the one it ran in'])('a must-fix verdict goes to the saved session once, or files exactly one fix (refusal: %s)', async (refusal) => {
     const runner = sessionRunner(refusal);
     const r = reviewed(runner);

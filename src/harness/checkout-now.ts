@@ -53,9 +53,13 @@ const whereSaid = (c: CheckoutNow): string => {
   return c.branch === '(detached)' ? `detached HEAD at ${c.head.slice(0, SHORT)}` : `${c.branch} at ${c.head.slice(0, SHORT)}`;
 };
 
+/** The names of this repo's remotes, none where git would not say: what a push or a pull request can go to at all. */
+export const remotesOf = async (repo: string): Promise<readonly string[]> =>
+  daemonGit(repo, ['remote']).then((read) => (read.ok ? read.value.split('\n').filter((name) => name !== '') : []));
+
 /** The upstream is said as last fetched: this read asks no remote, so it says what the checkout knows of it. */
-const upstreamSaid = (c: CheckoutNow): string => {
-  if (c.upstream === '') return 'no upstream';
+const upstreamSaid = (c: CheckoutNow, remotes: readonly string[]): string => {
+  if (c.upstream === '') return remotes.length === 0 ? 'no remote, so no push or pull request' : 'no upstream';
   if (!c.upstreamFound) return `upstream ${c.upstream} not found`;
   return c.ahead === 0 && c.behind === 0 ? `level with ${c.upstream} as last fetched` : `${String(c.ahead)} ahead and ${String(c.behind)} behind ${c.upstream} as last fetched`;
 };
@@ -84,5 +88,5 @@ export const checkoutLine = async (repo: string): Promise<string> => {
   const [status, merge] = await Promise.all([daemonGit(repo, [...SHUT_PAST_CLOSED, ...overrides, '--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--ignore-submodules=dirty'], { raw: true }), daemonGit(repo, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])]);
   if (!status.ok) return '';
   const c = parsed(status.value, merge.ok ? merge.value.trim() : '');
-  return `${whereSaid(c)} · ${upstreamSaid(c)} · ${treeSaid(c)}`;
+  return `${whereSaid(c)} · ${upstreamSaid(c, c.upstream === '' ? await remotesOf(repo) : [])} · ${treeSaid(c)}`;
 };

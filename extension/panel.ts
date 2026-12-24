@@ -112,7 +112,7 @@ const hear = (m: ToPanel): void => {
   if (m.type === 'line') card(m);
   else if (m.type === 'answered') taken(m.questionId, m.answer);
   else if (m.type === 'turn') {
-    lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
+    if (m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
     lines.push({ who: 'briefy', text: '', turnId: m.turnId, open: true });
   } else if (m.type === 'delta') replied(m.turnId, m.text);
   else if (m.type === 'done') replied(m.turnId, null);

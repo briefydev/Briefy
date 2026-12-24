@@ -395,7 +395,7 @@ describe('the offer to make a folder a repo', () => {
     execFileSync('git', ['init', '-q', unborn]);
     const said = await prepare(unborn);
     expect(said.ok ? said.value : '').toContain('git repo, no commits yet');
-    expect(said.ok ? said.value : '').toContain('the first task will ask to make the first commit');
+    expect(said.ok ? said.value : '').toContain('your first task needs a first commit: Briefy asks before it makes one, or on full-auto makes it and says so');
     expect(said.ok ? said.value : '').not.toContain('no git yet');
   });
 

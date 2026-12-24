@@ -88,7 +88,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
 1. **Open it in your project.** `cd your-project && briefy` starts a background daemon and opens the cockpit. Not a
    git repo yet? Your first task sets up its safety net (git) itself, on a disk inside your Mac, and says so; `^Z`
    takes it back. A network share is refused; a USB stick, `/Users/Shared`, an iCloud Desktop or Documents folder, a
-   folder over 2 GB, or a repo with no commits that you made yourself is asked on a card. `/init` makes one any time.
+   folder over 2 GB, or a repo with no commits that you made yourself is asked on a card; on full-auto Briefy makes it, or its first
+   commit, and says so. `/init` makes one any time.
    Your home folder, a whole disk and a synced folder are never offered.
 2. **Watch the dry run.** On the first open, choose who answers you; the welcome card then says what it found.
    <kbd>Enter</kbd> runs one whole task on a throwaway repo with a scripted worker: free, and nothing of yours is
@@ -199,7 +200,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
   `prettier --check`), and the task's own verdict runs them before they land, as the task's own. Every worker is told
   never to change or remove a declared check. Where none is declared and the branch brings none, the work goes back
-  once to ask for the check that proves it, and then goes on with a note that nothing did. A standalone task's check commands
+  once to ask for the check that proves it, and then goes on with a note that nothing did; the first such work in a repo says so on its done line, with
+  `/checks ci`. A standalone task's check commands
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
   planned work, or one with no landing branch, reads them at the commit it started from. A check the task's own
   branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
@@ -758,7 +760,7 @@ When a reply offers numbered next steps, a number takes a step that only reads o
 
 In `/mode`, arrows preview a choice, Enter applies it, and Esc keeps the current mode. Long results open in reading tabs. Use Page Up/Page Down to read and Esc to return to the form or Settings. Memory and model lists support `/` to search. Settings offers `?` for the full help or error message.
 
-In the terminal UI, `/review <task>` opens the saved findings and diff without starting a reviewer; `/review` alone does the same for the task whose tab you are on, and elsewhere asks which. Whether finished tasks are reviewed at all is a setting: Review finished tasks in `/settings`, or `/review on|off`. Use `/review <task> again` when you want a fresh review that spends usage.
+In the terminal UI, `/review <task>` opens the saved findings and diff without starting a reviewer; `/review` alone does the same for the task whose tab you are on, and elsewhere asks which. Whether finished tasks are reviewed at all is a setting: Review finished tasks in `/settings`, or `/review on|off`. Use `/review <task> again` when you want a fresh review that spends usage. Work that is merged already gets none: its branch went with the merge.
 For a long review, Page Up and Page Down move through its contents; Home and End reach either end. The review facts and action keys stay visible. Arrow keys move between hunks and start each new hunk at the top.
 
 Command text fields keep the full text you paste, including line breaks and indentation. Arrow keys move the cursor, Home/End reach the line's ends, and Shift highlights text for replacement. Delete removes the next character; Backspace removes the previous one. Shift+Enter adds a line, and Enter keeps the field. Long fields scroll with the cursor so their controls stay visible when you resize the window.

@@ -19,7 +19,7 @@ import { isObject } from '../core/schema.js';
 import { seal, sealContext, unseal } from '../core/seal.js';
 import { took } from '../ui/paint/units.js';
 import { neverBegan } from './front-lane.js';
-import { phoneLine, phoneWords } from './phone-words.js';
+import { phoneLine, phoneWords } from '../core/phone-words.js';
 import { relayReached } from './relay-reach.js';
 
 export type DialInput = {
