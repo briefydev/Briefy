@@ -45,7 +45,7 @@ import { createTour } from './tour.js';
 import { cornerAnswered, cornerNamed, cornerSaid, createCall, createSay, type Say } from './say.js';
 import { modalScroller } from './modal.js';
 import { decodeStream } from './decode-stream.js'; import type { Input } from './input.js';
-import { paste } from './pty-input.js';
+import { createInputs } from './inputs.js';
 import { createEffects } from './effects.js';
 import { clientStallWatch, inputWord, LAG_SAMPLE_MS, timedClient } from './stalls.js';
 import { alone, applied, survive } from './survive.js';
@@ -258,7 +258,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   const onEvent = (e: Stamped): void => {
     // An outcome command's answer, said in the corner rather than pushed into the conversation (pass 4 §2).
     // Before the reducers, and why, in `say.ts`.
-    cornerSaid(s, e, { say: actions.say, reader: props.caps.reader });
+    cornerSaid(s, e, actions.say);
     live(e);
     repoEvent(e);
     cornerNamed(s, e, actions.say);
@@ -312,26 +312,21 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     const line = away.changed(focused);
     if (line !== null) actions.say(line);
   };
+  const inputs = createInputs(s, { ...actions, ready });
   const handle = (i: Input): void => {
     watch.input(inputWord(i));
     boardRestInput(s, i.kind);
     // The machine's folder picker is modal: while it is out nothing you do reaches the cockpit but Esc (§C11).
     if (actions.pickerHolds(i)) return;
-    if (i.kind === 'key') {
-      if (i.input.length > 1) {
-        ready.burst(i.input);
-        if (actions.insertDrop(i.input)) return;
-      }
-      ready.key(i);
-      actions.apply(i.input, i);
-    } else if (i.kind === 'paste') { ready.pasted(i.text); paste(s, i.text, actions); }
+    if (i.kind === 'key') inputs.key(i);
+    else if (i.kind === 'paste') inputs.pasted(i.text);
     else if (i.kind === 'mouse') actions.onMouse(i.report);
     else if (i.kind === 'focus') focusChanged({ focused: i.focused });
     else { painter.reply(i.text); ready.reply(i.text); trace?.reply(i.text); }
   };
   const keys = decodeStream({ onInput: (i) => { alone(() => { handle(i); }); }, onSettle: () => { alone(settle); }, escapeMs: ESCAPE_MS, pasteMs: PASTE_MS });
-  // The clock runs at the pace the screen needs and stops when nothing moves (2.1d iv, `clock-pace.ts`): sixty a second
-  // while the wheel owes rows, thirty while a value is mid-flight, eight while a glyph lives, four while work runs;
+  // The clock runs at the pace the screen needs and stops when nothing moves (2.1d iv, `clock-pace.ts`): every `WHEEL_MS`
+  // while the wheel owes rows, thirty a second while a value is mid-flight, eight while a glyph lives, four while work runs;
   // stopped, it wakes for a clock drawn.
   const cadence = (): number | null => {
     if (props.caps.reader) return null;

@@ -7,8 +7,9 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { nameOf, nameRefusal, sameName, suggestedName } from '../core/task-name.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import { asItIs, type Heard } from '../memory/work-origin.js';
 
-type Renaming = { readonly store: Pick<Store, 'tasks' | 'updateTask'>; readonly bus: EventBus };
+type Renaming = { readonly store: Pick<Store, 'tasks' | 'updateTask'>; readonly bus: EventBus; /** Words of anybody's but the person's here go through it (`memory/work-origin.ts heard`). */ readonly heard?: Heard | undefined };
 
 /** What it is called and how to change it — or, with no name, one to take, or how to give it one. */
 const shownName = (row: TaskRow): string => {
@@ -32,7 +33,7 @@ const named = (d: Renaming, rows: readonly TaskRow[], row: TaskRow, said: string
   const holder = rows.find((r) => r.id !== row.id && r.dismissedAt === 0 && sameName(r.name, name));
   const why = nameRefusal(name, holder === undefined ? null : holder.id);
   if (why !== '') return err(why);
-  return name === row.name ? ok(`#${row.id} is already ${name}`) : written(d, row, name, `#${row.id} is now ${name}`);
+  return name === row.name ? ok(`#${row.id} is already ${name}`) : (d.heard ?? asItIs)(row.id, () => written(d, row, name, `#${row.id} is now ${name}`));
 };
 
 /** `words`: the task — its number, which a name of it already is by now (`front-commands.ts byNumber`) — then the name. */

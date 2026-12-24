@@ -356,7 +356,7 @@ const cropsOn =
     return shot.ok && shot.value.of === 'capture' ? (shot.value.crops ?? []) : clips.map(() => '');
   };
 
-/** The caller's tab shut (T42): a task's at its end, a replay's; the front's stays for the daemon's life. */
+/** The caller's tab shut (T42): a task's at its end, a replay's; the front's stays, and the own Chrome with it, for the daemon's life. */
 export const closeTab = (link: Link, caller: string): Promise<Result<Answer, string>> => link.ask({ type: 'close', caller });
 
 /** A tab on the URL — the caller's own in Briefy's window (T42) — settled or given up on. The eye (T6) is built

@@ -3,7 +3,7 @@
 // for the four reactions that share the same three actions.
 import { basename } from 'node:path';
 import type { Stamped } from '../core/events.js';
-import { latestHeard } from '../core/meter.js';
+import { latestHeard, saysPlan } from '../core/meter.js';
 import { chatFollowed, leftBriefy } from '../core/repo.js';
 import { pathId } from '../core/same-path.js';
 import { standsIn, type FileTask } from './file-task.js';
@@ -120,9 +120,9 @@ const readAgain = (s: Session, a: Actions, e: Stamped): void => {
   if (e.type === 'chat.restored' && e.repo === here) a.rechat();
 };
 
-/** The chat's CLI said where its plan stands: this client's copy of the list takes it, so the list is not asked for again. */
+/** A CLI on the chat's plan, its own or a worker's, said where that plan stands: this client's copy of the list takes it, so the list is not asked for again. */
 const limitHeard = (s: Session, e: Stamped): void => {
-  if (e.type !== 'worker.quota' || e.chat !== true) return;
+  if (e.type !== 'worker.quota' || !saysPlan(e)) return;
   s.setExtra((x) => (x.fronts === null ? x : { ...x, fronts: { ...x.fronts, fronts: x.fronts.fronts.map((f) => (f.allowanceAdapter === e.adapter ? { ...f, heard: latestHeard(f.heard ?? [], e, e.at) } : f)) } }));
 };
 

@@ -32,7 +32,8 @@ import { frameInput, frontList } from '../evals/frame-fixture.js';
 import { planFrame } from '../ui/screens/frame.js';
 import { compose, renderGrid } from '../engine/grid.js';
 import { THEMES } from '../core/theme.js';
-import { chooseFront, startingFront, nativePickerNotice } from './front.js';
+import { chooseFront, startingFront } from './front.js';
+import { nativePickerNotice } from './logins.js';
 import { tempDir } from '../workers/fixture.js';
 
 vi.mock('node:child_process', async (original) => ({ ...await original<typeof import('node:child_process')>(), spawn: vi.fn() }));
@@ -524,7 +525,7 @@ describe('installed ACP chat', () => {
     expect(forbid.mock.calls.map(([tool]) => tool)).toEqual(['shell', 'git']);
     forbid.mockReturnValueOnce('never read .env');
     expect(await allowed('e', 'briefy-shell', 'execute')).toEqual(no);
-    expect(said).toHaveBeenCalledExactlyOnceWith('e', 'never read .env', true);
+    expect(said).toHaveBeenCalledExactlyOnceWith('e', 'never read .env', true, true);
     expect([permit.mock.calls.length, seen.mock.calls.length]).toEqual([0, 1]);
     // Another server's tool, and a command that only bears the name, are asked of as before.
     expect([await allowed('c', 'other-git', 'other'), await allowed('d', 'briefy-git', 'execute', 'execute')]).toEqual([no, no]);

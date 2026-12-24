@@ -1,0 +1,38 @@
+// What stands in front of a line where the chat has two sessions: each is told what the other was asked and answered.
+import { describe, expect, it } from 'vitest';
+import { FRONT } from '../core/budgets.js';
+import { carriedTo, type Carried } from './thread-carry.js';
+
+const turn = (asked: string, launch?: Carried['launch'], over: Partial<Carried> = {}): Carried => ({ asked, said: `answer to ${asked}`, launch, ...over });
+const to = (turns: readonly Carried[], launch: 'sandbox' | 'yours', over: { readonly holds?: boolean; readonly kind?: 'chat' | 'event' } = {}): string => carriedTo({ carry: null, recent: turns }, { kind: 'chat', launch, ...over }) ?? '';
+
+describe('what one session of the chat is told of the other', () => {
+  it('is the lines the other answered since this one’s last, with who sent each, and nothing where there are none', () => {
+    const turns = [turn('one', 'sandbox'), turn('two', 'yours'), turn('three', 'sandbox', { from: 'a script' })];
+    const told = to(turns, 'yours');
+    expect(told).toContain('- asked (from a script): three\n  you said: answer to three');
+    expect([told.includes('one'), told.includes('two')]).toEqual([false, false]);
+    expect(to(turns, 'sandbox')).toBe('');
+    expect(to([...turns, turn('four', 'yours')], 'sandbox')).toContain('- asked: four');
+  });
+
+  it('is the whole chat where its conversation holds none of it', () => {
+    const turns = [turn('before there were two'), turn('mine', 'yours')];
+    expect(['before there were two', 'mine'].map((asked) => to(turns, 'yours', { holds: false }).includes(asked))).toEqual([true, true]);
+  });
+
+  it('leaves out, for the sandbox’s session, what it answered before there were two', () => {
+    expect(to([turn('before there were two')], 'sandbox')).toBe('');
+  });
+
+  it('is nothing on a turn the chat takes by itself as the person, and such a turn hides nothing from their next line', () => {
+    const turns = [turn('mine', 'yours'), turn('theirs', 'sandbox'), turn('went on', 'yours', { unasked: true })];
+    expect(carriedTo({ carry: 'a recap', recent: turns }, { kind: 'event', launch: 'yours' })).toBeNull();
+    expect(to(turns, 'yours')).toContain('- asked: theirs');
+  });
+
+  it('says how many it left out', () => {
+    const turns = Array.from({ length: FRONT.recapTurns + 3 }, (_, i) => turn(`line ${String(i)}`, 'sandbox'));
+    expect(to(turns, 'yours')).toContain('(3 older left out: the user has them on screen)');
+  });
+});

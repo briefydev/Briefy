@@ -18,7 +18,7 @@ const backAfter = async (dir: string, ran: () => void, later: () => void = () =>
   const snap = await takeSnap(dir);
   if (!snap.ok) throw new Error(snap.error);
   ran();
-  await settleSnap(snap.value, 'the line', bus, 't1');
+  await settleSnap(snap.value, 'the line', { bus, turnId: 't1' });
   later();
   const kept = events.find((e) => e.type === 'chat.ran');
   const back = await putProjectBack({ id: kept?.type === 'chat.ran' ? kept.id : '' }, bus);

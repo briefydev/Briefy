@@ -17,12 +17,13 @@ import type { Ask, Opened } from './screens/opened.js';
 import type { Report } from './screens/report.js';
 import type { Hint } from './screens/parts.js';
 import type { Client } from './client.js';
-import { CHECK_MARK, verificationRead, type VerifiedCheck } from './verification.js';
+import { CHECK_EVENTS, CHECK_MARK, redMergeSaid, verificationRead, type VerifiedCheck } from './verification.js';
 import { madeBy, madeLines, MADE_TYPES } from '../core/made.js';
 import { stampedSchema } from '../core/events.js';
 import { eachOf } from '../core/schema.js';
 import { NO_BLOCKERS, verdictSaid } from './forms.js';
 import { waitsOnMerge } from './offer.js';
+import { notReadLines } from '../memory/view.js';
 import { shortOfIdentity } from '../providers/models.js';
 
 /** All three need is one verb. Asking for the whole client would let this file attach or close a socket it has
@@ -154,10 +155,10 @@ const findingsFor = async (client: Asking, id: string, own: z.infer<typeof repor
   return reviewed.length > 0 ? reviewed : (own?.findings ?? []);
 };
 
-const checksFor = async (client: Asking, id: string): Promise<readonly VerifiedCheck[]> => {
-  const history = await client.call('task.events', { taskId: id, types: ['task.verified'] });
+const checksFor = async (client: Asking, id: string): Promise<{ readonly checks: readonly VerifiedCheck[]; readonly redMerge: string }> => {
+  const history = await client.call('task.events', { taskId: id, types: [...CHECK_EVENTS] });
   const verification = history.ok ? verificationRead(undefined, id, history.value) : null;
-  return verification?.ok === true ? verification.value.verdict?.checks ?? [] : [];
+  return verification?.ok === true ? { checks: verification.value.verdict?.checks ?? [], redMerge: redMergeSaid(verification.value) } : { checks: [], redMerge: '' };
 };
 
 /** A task's events as asked for by type: made once, so each read replaces the count of what it could not read. */
@@ -176,8 +177,8 @@ const reviewFor = async (client: Asking, id: string): Promise<string> => {
 
 /** The footer of a task's report: `m merge it` only while a merge is its next move, by the chat chip's own rule
  *  (`offer.ts waitsOnMerge`) — the report of a merged task said "m merge it" (the fifth walk, 2026-11-29). */
-const reportKeys = (row: Board[number]): readonly Hint[] =>
-  waitsOnMerge({ state: row.state, goal: row.goalId ?? '', mode: row.mode, reviewing: row.reviewing === true }) ? REPORT_KEYS : REPORT_KEYS.filter((k) => k.key !== KEY.merge);
+const reportKeys = (row: Board[number], o: { readonly red: boolean }): readonly Hint[] =>
+  waitsOnMerge({ state: row.state, goal: row.goalId ?? '', mode: row.mode, ...(row.change === undefined ? {} : { change: row.change }), reviewing: row.reviewing === true }) ? REPORT_KEYS.map((k) => (o.red && k.key === KEY.merge ? { ...k, label: 'merge it again' } : k)) : REPORT_KEYS.filter((k) => k.key !== KEY.merge);
 /** **What the task made** (`core/made.ts`), off its own record: the report's Kept says it in the record's own lines. */
 const madeFor = async (client: Asking, id: string): Promise<readonly string[]> =>
   madeLines(madeBy(parsed(await client.call('task.events', { taskId: id, types: [...MADE_TYPES] }), taskEvents) ?? [], id));
@@ -190,18 +191,18 @@ const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
   if (named === undefined) return { kind: 'report', report: { id, summary: id === '' ? 'nothing has finished in this repo yet' : `no task #${id} on this board`, branch: '', worktree: '', ...EMPTY, keys: BACK } };
   const text = await reportText(client, id);
   const body = text.ok ? bodyOf(text.value) : null;
-  const checks = await checksFor(client, id);
-  const head = { id, branch: named.branch ?? '', worktree: named.worktree ?? '', checks, made: await madeFor(client, id), review: await reviewFor(client, id), cost: await costFor(client, id) };
+  const { checks, redMerge } = await checksFor(client, id);
+  const head = { id, branch: named.branch ?? '', worktree: named.worktree ?? '', checks, redMerge, made: await madeFor(client, id), review: await reviewFor(client, id), cost: await costFor(client, id) };
   // Asked for even where the report cannot be read: a review's findings are the reviewer's, and they stand
   // whether or not the worker wrote a report a schema recognises.
   const findings = await findingsFor(client, id, body);
   if (body === null) return { kind: 'report', report: { ...head, ...(await withoutReport(client, named, text)), ...EMPTY, cost: head.cost, findings, keys: BACK } };
   const changed = await changesFor(client, id, body.changes);
-  return { kind: 'report', report: { ...head, summary: body.summary, ...changed, doneWhen: body.done_when, decisions: body.decisions, lessons: body.lessons, needsAnswer: body.needs_answer, openQuestions: body.open_questions, risks: body.risks, findings, keys: reportKeys(named) } };
+  return { kind: 'report', report: { ...head, summary: body.summary, ...changed, doneWhen: body.done_when, decisions: body.decisions, lessons: body.lessons, needsAnswer: body.needs_answer, openQuestions: body.open_questions, risks: body.risks, findings, keys: reportKeys(named, { red: redMerge !== '' }) } };
 };
 
 /** What a memory row carries that the list draws: the fact, its kind, where it came from and how long it holds. */
-const memoryJson = z.array(z.object({ id: z.number(), kind: z.string(), text: z.string(), source: z.string(), provenance: z.string().default(''), repo: z.string().nullable().optional(), expiresAt: z.number().nullable().default(null) }));
+const memoryJson = z.array(z.object({ id: z.number(), kind: z.string(), text: z.string(), source: z.string(), provenance: z.string().default(''), repo: z.string().nullable().optional(), expiresAt: z.number().nullable().default(null), owner: z.literal(true).optional() }));
 
 const DAY_MS = 86_400_000;
 const heldFor = (expiresAt: number | null, now: number): string => (expiresAt === null ? 'kept' : `expires in ${String(Math.max(0, Math.round((expiresAt - now) / DAY_MS)))}d`);
@@ -214,6 +215,7 @@ const memoryOf = async (client: Asking, arg: string, now: number): Promise<Opene
     memory: {
       kind: arg,
       kept: kept.map((m) => ({ id: m.id, kind: m.kind, text: m.text, source: `${m.source} (${m.provenance})`, note: `${heldFor(m.expiresAt, now)} · ${m.repo === undefined ? 'scope not reported' : (m.repo ?? '') || 'every repo'}` })),
+      notRead: notReadLines(kept),
       grants: [...grants],
       at: 0,
       keys: MEMORY_KEYS,

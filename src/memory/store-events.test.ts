@@ -51,6 +51,20 @@ describe('a task read by its id', () => {
     store.close();
   });
 
+  it('replays a red merge stored with its task under `workId` as the same fact, with the rows around it', async () => {
+    const { path, store: fresh } = await onDisk();
+    put(fresh, [tool('4', 1), tool('4', 3)]);
+    fresh.close();
+    const db = openDb(path), old = { type: 'merge.red', workId: '4', into: 'main', checks: ['test'], seq: 2, at: 2, repo: '/r' };
+    db.prepare('INSERT INTO events (seq, at, type, body) VALUES (2, 2, ?, ?)').run(old.type, JSON.stringify(old));
+    db.close();
+    const { store } = await onDisk(path);
+    const replayed = store.recent(['worker.tool', 'merge.red'], 10, '/r');
+    expect(replayed.ok ? replayed.value : replayed.error).toEqual([tool('4', 1), { type: 'merge.red', taskId: '4', into: 'main', checks: ['test'], seq: 2, at: 2, repo: '/r' }, tool('4', 3)]);
+    expect(seqs(store.events('4', 10))).toEqual([1, 3]);
+    store.close();
+  });
+
   it('takes a v31 store’s rows with it: they are read by id the moment it opens', async () => {
     const { path, store: fresh } = await onDisk();
     put(fresh, [tool('4', 1)]);

@@ -65,6 +65,9 @@ const inputOf = (raw: Raw, call: Call): unknown => {
   return raw['type'] === 'fileChange' ? { changes: fileChangesOf(raw) } : call.input;
 };
 
+/** What a call gave back. `declined` is the CLI's own status for a command or a change refused before it ran. */
+const gaveOf = (raw: Raw, call: Call): Call['gave'] => (call.gave !== null && raw['status'] === 'declined' ? { ...call.gave, refused: true } : call.gave);
+
 /** A call from its start (the owner, 2026-10-21: a call showed only once it had ended): the call as it begins, its
  *  answer under it as it ends — both at once for one whose start was never heard. `calling` puts the call first. */
 const callStep = (notice: Notice, started: Set<string>): Relayed | null => {
@@ -73,7 +76,7 @@ const callStep = (notice: Notice, started: Set<string>): Relayed | null => {
   const item = itemOf(raw);
   const call = item === null ? null : callOf(item);
   if (call === null) return null;
-  const events = calling({ ...call, input: inputOf(raw, call), gave: notice.method === 'item/started' ? null : call.gave });
+  const events = calling({ ...call, input: inputOf(raw, call), gave: notice.method === 'item/started' ? null : gaveOf(raw, call) });
   if (notice.method === 'item/started') started.add(call.id);
   else if (started.delete(call.id)) return { type: 'relayed', events: events.slice(1) };
   return { type: 'relayed', events };

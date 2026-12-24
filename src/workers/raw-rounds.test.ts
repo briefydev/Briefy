@@ -24,8 +24,8 @@ const workerOn = async (provider: Provider, o: { readonly id?: AdapterId; readon
 
 /** Words the round's output cap cut. */
 type Cut = { readonly cut: string };
-/** A leg of a model whose round `n` (from 1) does `said(n)`: what the leg ended on, and every request it was sent. */
-const legOf = async (said: (n: number) => ToolCall | string | Cut, tree?: { readonly path: string; readonly base: string }): Promise<{ readonly end: WorkerEvent | undefined; readonly sent: readonly ChatRequest[] }> => {
+/** A leg of a model whose round `n` (from 1) does `said(n)`: what the leg ended on, every request it was sent, and each call and result by its id. */
+const legOf = async (said: (n: number) => ToolCall | string | Cut, tree?: { readonly path: string; readonly base: string }): Promise<{ readonly end: WorkerEvent | undefined; readonly sent: readonly ChatRequest[]; readonly calls: readonly (readonly string[])[] }> => {
   const sent: ChatRequest[] = [];
   const provider = standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
     const now = said(sent.push(request)), words = typeof now === 'string' ? now : 'cut' in now ? now.cut : null;
@@ -34,9 +34,13 @@ const legOf = async (said: (n: number) => ToolCall | string | Cut, tree?: { read
   });
   const worker = await workerOn(provider, { cwd: tree?.path });
   let end: WorkerEvent | undefined;
+  const calls: string[][] = [];
   const events = tree === undefined ? worker.send('do a thing') : reportingEvents(worker, 'do a thing', { signal: new AbortController().signal, tree });
-  for await (const e of events) end = e;
-  return { end, sent };
+  for await (const e of events) {
+    end = e;
+    if (e.type === 'tool' || e.type === 'result') calls.push([e.type, e.id]);
+  }
+  return { end, sent, calls };
 };
 
 /** A report's notes, one paragraph each. */
@@ -48,6 +52,12 @@ it('runs past forty rounds, never told a last one, and what it hands back is its
   expect(leg.sent).toHaveLength(PAST_FORTY);
   expect(leg.sent.some((r) => JSON.stringify(r.messages).includes('last round'))).toBe(false);
   expect(leg.end).toMatchObject({ type: 'output', output: { kind: 'checkpoint', done: ['all of it'] } });
+});
+
+// A call with no id and no end could not hold the turn's silence clock, so a long build was ended with its worker.
+it('says each call by its id and its end, so a command still running is seen to run', async () => {
+  const leg = await legOf((n) => (n === 1 ? LISTS : { id: 'c2', name: 'report', input: emptyReport({ summary: 'did it' }) }));
+  expect(leg.calls).toEqual([['tool', 'c1'], ['result', 'c1'], ['tool', 'c2'], ['result', 'c2']]);
 });
 
 // A local model wrote its report as JSON in its answer, and the leg ended with no report.

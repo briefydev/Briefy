@@ -37,7 +37,7 @@ describe('one command outside the sandbox', () => {
     const [req] = c.shown;
     expect([req?.tool, req?.input, req?.what, req !== undefined && isUnjailed(req)]).toEqual(['Bash', { command: 'swift build', cwd: dir }, 'run outside the sandbox: swift build', true]);
     // The card names the copy it would run in, and the copy is gone once it is answered.
-    expect(req?.blastRadius).toContain(`in ${copyPlaceOf(dir)}: a copy of ${dir} made as this card came up`);
+    expect(req?.blastRadius).toContain(`outside the sandbox, for up to 24 hours, in ${copyPlaceOf(dir)}: a copy of ${dir} made as this card came up`);
     expect(existsSync(copyPlaceOf(dir))).toBe(false);
   });
 
@@ -47,6 +47,7 @@ describe('one command outside the sandbox', () => {
     expect(await outsideIn(dir, channels('allow'), unjailed(), run)('swift build')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(dir)}, a copy of this folder\nBuild complete!`));
     const [cwd, command, jail, o] = run.mock.calls[0] ?? [];
     expect([cwd, command, jail?.backend, o?.ms]).toEqual([copyPlaceOf(dir), 'swift build', 'off', RAW.outsideMs]);
+    expect(RAW.outsideMs).toBe(86_400_000);
   });
 
   it('asks again for the same line on an unchanged folder', async () => {

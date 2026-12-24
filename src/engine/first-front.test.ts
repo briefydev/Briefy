@@ -20,7 +20,7 @@ describe('the first run keeps a signed-in default', () => {
   it('selects the ticked plan row, marks the list chosen and names it with the way to change', async () => {
     const c = client();
     const kept = await keepSignedIn(c, fresh('plan'));
-    expect(c.calls).toEqual([['front.select', { id: 'v:small' }]]);
+    expect(c.calls).toEqual([['front.select', { id: 'v:small', unasked: true }]]);
     expect(kept.list?.chosen).toBe(true);
     expect(kept.note).toBe('Chat model: small · /model to change');
   });

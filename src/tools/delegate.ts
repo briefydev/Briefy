@@ -12,6 +12,7 @@ const CHECKS = z.array(z.string().min(1)).default([]);
  *  their own are a call each, and nothing here counts them. One piece, as the chat wrote it: its whole brief, its mode, and the pieces it builds on. */
 const piece = z.object({
   task: z.string().min(1).describe('this piece’s whole brief — its worker reads only this, never the other pieces or the line'),
+  title: z.string().optional().describe('two to five words that tell this piece from the others'),
   mode: z.enum(MODES).optional(),
   after: z.array(z.number().int().min(1)).default([]).describe('numbers of earlier pieces in this list (1 is the first) whose work this piece builds on; omit for independent work'),
   checks: CHECKS.describe('names of the project’s declared checks this piece is to turn green; empty otherwise'),
@@ -19,7 +20,7 @@ const piece = z.object({
 
 /** Two or more pieces are linked tasks on one goal; one or none is a plain task. */
 const linked = (pieces: readonly z.infer<typeof piece>[]): Plan | null =>
-  pieces.length <= 1 ? null : parsePlan({ tasks: pieces.map((p) => ({ line: p.task, mode: p.mode ?? 'implement', depends_on: p.after.map((n) => n - 1), ...(p.checks.length === 0 ? {} : { checks: p.checks }), adapter: null })) });
+  pieces.length <= 1 ? null : parsePlan({ tasks: pieces.map((p) => ({ line: p.task, title: p.title, mode: p.mode ?? 'implement', depends_on: p.after.map((n) => n - 1), ...(p.checks.length === 0 ? {} : { checks: p.checks }), adapter: null })) });
 
 /** The checks a lone task is to turn green, a single listed piece's among them; a goal's stay on its pieces. Refused where
  *  they would be run on nothing: beside a goal's pieces, or on work with no change to check. */

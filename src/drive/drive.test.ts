@@ -731,6 +731,68 @@ describe('driveGoal', () => {
     expect(r.logged[0]).toBe('browser: after the last step, wait: idle did not come within 5000 ms');
   });
 
+  describe('a check that missed', () => {
+    const adds = { step: 'click', ref: 'e2', does: 'reads' };
+    const settles = { step: 'wait', signal: 'idle' };
+    const expects = (value: string) => ({ step: 'expect', fact: 'text', value });
+    const NOT_YET = '{"pass": false, "reason": "the list is still empty"}';
+    const MET = '{"pass": true}';
+    /** One goal whose batches each miss the checks named for them, and whose validator answers in order. */
+    const goal = async (o: { readonly plans: readonly unknown[]; readonly misses: readonly (string | null)[]; readonly verdicts: readonly string[] }): Promise<{ readonly outcome: Outcome; readonly acts: number; readonly verdicts: number }> => {
+      let batches = 0;
+      let verdicts = 0;
+      const r = rig({ page: page(), plans: o.plans, run: (steps) => {
+        const missed = o.misses[batches] ?? null;
+        batches += 1;
+        const at = steps.findIndex((s) => s.step === 'expect' && s.value === missed);
+        return at === -1 ? allDone(steps) : { of: 'run', done: at, error: `step ${String(at + 1)} expect: expected text ${String(missed)}, and it does not hold`, facts: [] };
+      } });
+      const cheap = (): Promise<Result<string, string>> => { verdicts += 1; return Promise.resolve(ok(o.verdicts[verdicts - 1] ?? NOT_YET)); };
+      const outcome = await outcomeOf({ ...r, deps: { ...r.deps, cheap } });
+      return { outcome, acts: r.runs.flat().filter((s) => s.step === 'click').length, verdicts };
+    };
+
+    it.each([
+      ['another plan replaced it', [expects('milk')], [{ check: 'expect text milk', ok: true }]],
+      ['the planner answered that nothing is left to do', [], []],
+    ])('does not outvote the validator once %s, and the act runs once', async (_why, next, held) => {
+      const { outcome, acts, verdicts } = await goal({ plans: [{ steps: [adds, settles, expects('Saved')] }, { steps: next }], misses: ['Saved'], verdicts: [NOT_YET, MET] });
+      expect(outcome.done).toBe(true);
+      expect(outcome.line).toMatch(/^done: add milk to the list/u);
+      expect(outcome.findings).toEqual([...held, { check: 'add milk to the list', ok: true }]);
+      expect([acts, verdicts]).toEqual([1, 2]);
+      expect(outcome.line).toContain(' · missed on the way, in a plan since replaced: expect text Saved');
+    });
+
+    it('is answered when the same check holds later, in the same plan or the next', async () => {
+      const same = await goal({ plans: [{ steps: [adds, settles, expects('milk'), settles, expects('milk')] }], misses: ['milk'], verdicts: [MET] });
+      expect([same.outcome.done, same.acts]).toEqual([true, 1]);
+      const next = await goal({ plans: [{ steps: [adds, settles, expects('milk')] }, { steps: [settles, expects('milk')] }], misses: ['milk'], verdicts: [NOT_YET] });
+      expect([next.outcome.done, next.acts, next.verdicts]).toEqual([true, 1, 1]);
+      expect(next.outcome.findings).toEqual([{ check: 'expect text milk', ok: true }]);
+    });
+
+    it('is not answered by the same words after another act: the validator is asked, and the miss stands', async () => {
+      const second = { step: 'click', ref: 'e1', does: 'reads' };
+      const both = { steps: [adds, settles, expects('Saved'), second, settles, expects('Saved')] };
+      const same = await goal({ plans: [both], misses: ['Saved'], verdicts: [MET] });
+      expect([same.outcome.done, same.acts, same.verdicts]).toEqual([false, 2, 1]);
+      expect(same.outcome.findings.map((f) => f.ok)).toEqual([false, true, true]);
+      // In the next plan too, so its closing check is not the only proof.
+      const next = await goal({ plans: [{ steps: [adds, settles, expects('Saved')] }, { steps: [second, settles, expects('Saved')] }], misses: ['Saved'], verdicts: [NOT_YET, NOT_YET] });
+      expect([next.outcome.done, next.verdicts > 1]).toEqual([false, true]);
+    });
+
+    it('still fails the goal when it is the last plan’s, whatever the validator says', async () => {
+      const only = await goal({ plans: [{ steps: [adds, settles, expects('milk')] }], misses: ['milk'], verdicts: [MET] });
+      expect([only.outcome.done, only.acts]).toEqual([false, 1]);
+      expect(only.outcome.why).toContain('expected text milk');
+      const last = await goal({ plans: [{ steps: [adds, settles, expects('Saved')] }, { steps: [settles, expects('milk')] }], misses: ['Saved', 'milk'], verdicts: [NOT_YET, MET] });
+      expect([last.outcome.done, last.acts]).toEqual([false, 1]);
+      expect(last.outcome.why).toContain('expected text milk');
+    });
+  });
+
   it('keeps what the planner learned about the site for its next goal there, and nothing when it learned nothing (task row 10)', async () => {
     const p = page();
     const learnt: (readonly [string, string])[] = [];
@@ -807,6 +869,10 @@ describe('driveGoal', () => {
     expect(refused.cards[0]?.what).toBe(`browser: click e3 on button "Delete all" [e3] at https://app.example — ${removal}`);
     expect(held.why).toContain(`not pressed click e3: ${removal}`);
     expect(refused.runs).toEqual([]);
+    // Code lands on nothing the screen lists: its card says so once, then what the plan says it does.
+    const code = rig({ page: page(), plans: [{ steps: [{ step: 'code', js: 'x'.repeat(336), does: 'removes', outcome: 'every item goes' }] }], card: () => false });
+    await outcomeOf(code, edit);
+    expect(code.cards[0]?.what).toBe(`browser: code of 336 characters, run in the page at https://app.example — ${removal}`);
     // Allowed, it runs.
     const allowed = rig({ page: page(), plans: [press] });
     expect((await outcomeOf(allowed, edit)).done).toBe(true);
@@ -1726,7 +1792,7 @@ describe('driveGoal', () => {
     const blind = [[{ step: 'key', text: 'Enter', does: 'reads' }], [{ step: 'code', js: 'document.forms[0].requestSubmit()', does: 'reads' }], [{ step: 'type', ref: 'e2', text: '123' }, { step: 'code', js: 'return 1', does: 'reads' }, { step: 'key', text: 'Enter', does: 'reads' }]];
     for (const steps of blind) {
       const r = await checkedOut(checkout, steps);
-      const money = /^not pressed (?:key Enter|code \d+ chars): it pays, and nothing here prices that/u;
+      const money = /^not pressed (?:key Enter|code of \d+ characters, run in the page): it pays, and nothing here prices that/u;
       expect([r.why, r.cards.map((c) => c.blastRadius)]).toEqual([expect.stringMatching(money), [paymentReach('https://app.example')]]);
       // Neither the key nor the code reached the page: no runner step pressed, no debugger call made.
       expect([r.runs.flat().some((x) => x.step === 'key'), r.asked.some((c) => c.type === 'cdp')]).toEqual([false, false]);
