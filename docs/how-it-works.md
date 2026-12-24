@@ -179,7 +179,8 @@ is filed on the repo it became in the same call: "… is a repo now — 3 files 
 on a disk inside this machine (apfs or hfs marked local in `mount`; on Linux ext4, btrfs, xfs or zfs), up to 2 GB, and
 outside `/Users/Shared` and an iCloud-synced Desktop or Documents. A network share is refused in words, with nothing
 written; a FAT or exFAT disk, a folder over 2 GB, a repo you `git init`-ed yourself with no commit, `/init`, and a folder
-whose safety net a `^Z` took back keep the card. A secret that would be committed, by its name or by what the file
+whose safety net a `^Z` took back keep the card. On full-auto nobody is asked: the first task makes the first commit
+and says so. A secret that would be committed, by its name or by what the file
 holds (a secret Briefy knows by where it came from, or a credential in its vendor's format), keeps its ⚠ card on every dial,
 and so does a file too large to read for secrets in time: the files are read smallest first up to 256 MiB in all, and
 the card names the largest left unread; Esc

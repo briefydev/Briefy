@@ -4,8 +4,9 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bentCheckout, commitAll, fixtureRepo, tempDir, workedCheckout } from '../workers/fixture.js';
-import { addDeclaredCheck, checkLimitMs, commitOnly, contractHolds, covered, DECLARATION, declarationOf, declaredChecks, declaredPolicy, declaredSelf, declarationText, LOOP_REMOVED, NONE_DECLARED, scopedRun, scopedWith, taskChecks, testsOf, vouchingFor, widerRun } from './checks.js';
+import { addDeclaredCheck, checkLimitMs, commitOnly, contractHolds, covered, DECLARATION, declarationOf, declaredChecks, declaredPolicy, declaredSelf, declarationText, LOOP_REMOVED, scopedRun, scopedWith, taskChecks, testsOf, vouchingFor, widerRun } from './checks.js';
 import { repoChecks } from './verify.js';
+import { NONE_DECLARED } from '../core/prefer.js';
 import { unjailed } from '../workers/jail.js';
 import { onHost } from '../workers/jail-fixture.js';
 

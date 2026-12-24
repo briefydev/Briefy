@@ -27,7 +27,7 @@ type Actions = {
 /** A folder become a repo where this client stands: made by hand (T32), or on the card. Nothing is promised: the line
  *  that raised the card was filed in its own call, and its answer says so (piece 10 of the cards step). */
 const bornSaid = (e: Extract<Stamped, { type: 'repo.initialised' }>): string =>
-  e.how === 'hand' ? `${e.folder} is a git repo now${e.kept === true ? '' : ' — briefy attached to it again'}` : `${e.folder} is a git project now (first commit: ${String(e.files)} file${e.files === 1 ? '' : 's'}${e.ignored ? ', and a .gitignore' : ''})`;
+  e.how === 'hand' ? `${e.folder} is a git repo now${e.kept === true ? '' : ' — briefy attached to it again'}` : `${e.folder} is a git project now — Briefy made its first commit (${String(e.files)} file${e.files === 1 ? '' : 's'}${e.ignored ? ', and a .gitignore' : ''})`;
 
 /** The folder this client is sitting in just became a repo, on the card. The daemon has dropped the attachment
  *  that was decided when it was not one, so re-attaching is what gives this session a pool — and it is the

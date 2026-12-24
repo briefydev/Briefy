@@ -17,6 +17,7 @@ import { toolReq } from './fixture.js';
 import { rulingUnder } from './modes.js';
 import { worldChangeReach } from '../workers/describe.js';
 import * as checks from './checks.js';
+import { NONE_DECLARED } from '../core/prefer.js';
 import { PREPARING_ROW, PREPARING_SAID } from '../core/words.js';
 import { commitFiles, until } from '../workers/fixture.js';
 import { taskRows } from '../memory/store.js';
@@ -27,8 +28,9 @@ import { DISKS } from './copied-in.js';
 const delegated = (o: Filing, input: string, said: Omit<Said, 'origin'> & Partial<Pick<Said, 'origin'>>): Promise<string> => filedThrough(o, input, { origin: { kind: 'delegated', ref: 't1' }, ...said });
 
 /** A front booted in a folder that is not a repo yet. */
-const bareFront = async (): Promise<{ readonly bare: string; readonly r: Extract<Awaited<ReturnType<typeof bootFront>>, { ok: true }> }> => {
+const bareFront = async (o: { readonly unborn?: true } = {}): Promise<{ readonly bare: string; readonly r: Extract<Awaited<ReturnType<typeof bootFront>>, { ok: true }> }> => {
   const bare = mkdtempSync(join(tmpdir(), 'briefy-stale-'));
+  if (o.unborn === true) execFileSync('git', ['init', '-q', bare]);
   const r = await bootFront({ cwd: bare, db: ':memory:', preferred: null, auth: { ...NO_AUTH, codexLogin: false } });
   if (!r.ok) throw new Error(r.error);
   return { bare, r };
@@ -58,6 +60,14 @@ describe('a front decided before its folder was a repo', () => {
     const said = await r.value.front.run('delegate: add a README');
     const [ack = '', ...born] = (said.ok ? said.value.text : '').split('\n');
     expect({ ack: ack.startsWith('→ '), born: born.join('\n').includes('is a repo now') }).toEqual({ ack: true, born: true });
+    await r.value.stop();
+  });
+
+  it('in a repo with no commits at full-auto, it says Briefy made the first commit', async () => {
+    const { r } = await bareFront({ unborn: true });
+    r.value.tasks.setProfile('full-auto');
+    const said = await r.value.front.run('delegate: add a README');
+    expect(said.ok ? said.value.text : '').toMatch(/^→ [\s\S]+^Briefy made the first commit in .+ — 0 files in the first commit\. .+ · set up without asking: the dial is at full-auto$/mu);
     await r.value.stop();
   });
 });
@@ -273,7 +283,7 @@ describe('work the chat chose starts at once', () => {
       acks.push(await delegated(f.o, brief, said));
     }
     expect([f.asked.length, f.started.length]).toEqual([0, 4]);
-    expect(acks.filter((ack, i) => ack.endsWith(` · /kill ${f.started[i] ?? ''} stops it\n${checks.NONE_DECLARED}`))).toHaveLength(4);
+    expect(acks.filter((ack, i) => ack.endsWith(` · /kill ${f.started[i] ?? ''} stops it\n${NONE_DECLARED}`))).toHaveLength(4);
     await f.stop();
   });
 
@@ -281,7 +291,7 @@ describe('work the chat chose starts at once', () => {
   it('tells the chat no check gates the work where none is declared where it lands, and only then', async () => {
     const f = await repoFiling();
     const pieces: Plan = { tasks: [{ line: 'add the api', mode: 'implement', depends_on: [], adapter: null }, { line: 'add its page', mode: 'implement', depends_on: [0], adapter: null }] };
-    const told = async (line: string, how: Partial<Said>): Promise<boolean> => (await delegated(f.o, line, how)).includes(checks.NONE_DECLARED);
+    const told = async (line: string, how: Partial<Said>): Promise<boolean> => (await delegated(f.o, line, how)).includes(NONE_DECLARED);
     expect(await told('add a README', said)).toBe(true);
     expect(await told('add an api and its page', { ...said, plan: pieces })).toBe(true);
     // Nothing of an investigation lands, and a line the person typed has the fact on its own row.
@@ -309,7 +319,7 @@ describe('work the chat chose starts at once', () => {
     // One line on its start, naming no second way to start it; then that no check is declared here.
     const [first, ...rest] = ack.split('\n');
     expect(first).toMatch(/^→ implement #\d+ · waits for your start on its card$/u);
-    expect(rest).toEqual([checks.NONE_DECLARED]);
+    expect(rest).toEqual([NONE_DECLARED]);
     expect(f.asked.map((c) => c.options)).toEqual([['start', 'not yet']]);
     // Each item on its own line under its label (the owner, 2026-10-14: the `·`-joined card was one dense block).
     expect(f.asked[0]?.text.split('\n')).toEqual(['#1 runs on your API key, which is paid per call.', 'build a snake game in plain HTML and JS', 'Done when:', '· arrow keys steer it', 'Limits:', '· plain JS, no build step', 'Briefy’s chat wrote these, not you.', 'Start it?']);
@@ -578,7 +588,7 @@ describe('a filing whose setup outlives its answer', () => {
     expect(await until(() => f.started.length === 1, WAIT_MS)).toBe(true);
     // Nothing is assumed on the row: `preparing` goes, and the row says again the fact its setup wrote about its checks —
     // none declared, which is a note, never a stop — so an open screen drops `preparing` too.
-    expect([rowWith(f.o, 'later.txt').lastAction, rows.at(-1), news]).toEqual([checks.NONE_DECLARED, checks.NONE_DECLARED, []]);
+    expect([rowWith(f.o, 'later.txt').lastAction, rows.at(-1), news]).toEqual([NONE_DECLARED, NONE_DECLARED, []]);
     await f.stop();
   });
 

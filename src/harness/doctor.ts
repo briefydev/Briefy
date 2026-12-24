@@ -34,7 +34,7 @@ import { countStalls, STALL_WINDOW_MS } from '../core/stalls.js';
 import { answersLine, probeTerminal } from '../engine/terminal-probe.js';
 import { capsLine, capsOf } from '../ui/caps.js';
 import { foldRow } from '../ui/markdown.js';
-import { folderState, repoRoot } from '../core/repo.js';
+import { FIRST_COMMIT_NEXT, folderState, repoRoot } from '../core/repo.js';
 import { placeSaid, STARTS_HERE } from '../core/refuse-init.js';
 import { repoKey, folderKey } from '../core/same-path.js';
 import { workerSetupCheck } from '../workers/worker-setup.js';
@@ -213,9 +213,8 @@ export const storeCheck = (where: Pick<typeof paths, 'home' | 'db'> = paths): Ch
   return { name: 'store', ok: true, detail: `v${String(SCHEMA_VERSION)} · ${String(tasks.ok ? tasks.value.length : 0)} tasks · ${String(goals.ok ? goals.value.length : 0)} planned work` };
 };
 
-/** What a repo with no commit says after its path: a task branches from the last commit, and the first task's card
- *  offers to make the first one (`offer-init.ts`). The row said nothing of it. */
-const UNBORN = ' · no commits yet — your first task asks to make the first commit';
+/** What a repo with no commit says after its path: a task branches from the last commit, so the first needs one made. */
+const UNBORN = ` · no commits yet — ${FIRST_COMMIT_NEXT}`;
 const DIRTY = ' · uncommitted changes (a merge will refuse until they are in)';
 
 /** **A folder that is not a repo is where you stand, not something broken**: Briefy opens in such a folder and offers
@@ -224,7 +223,7 @@ const DIRTY = ' · uncommitted changes (a merge will refuse until they are in)';
 const repoCheck = async (cwd: string, git: string): Promise<Check> => {
   const state = await folderState(cwd);
   if (!state.ok) return { name: 'repo', ok: false, detail: state.error };
-  if (state.value === 'fresh') return { name: 'repo', ok: true, detail: placeSaid(cwd, homedir()) ?? `${cwd} is not a git repo yet — \`briefy\` opens here all the same, and your first task (or \`/init\`) offers to make it one` };
+  if (state.value === 'fresh') return { name: 'repo', ok: true, detail: placeSaid(cwd, homedir()) ?? `${cwd} is not a git repo yet — \`briefy\` opens here all the same, and your first task (or \`/init\`) makes it one` };
   const top = await tryCatch(() => run(git, ['-C', cwd, 'rev-parse', '--show-toplevel']));
   const dirty = await tryCatch(() => run(git, ['-C', cwd, 'status', '--porcelain']));
   const clean = dirty.ok && dirty.value.stdout.trim() === '';

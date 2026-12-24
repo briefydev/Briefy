@@ -125,6 +125,15 @@ describe('what the daemon wakes the front with', () => {
     expect(about).toEqual([{ taskId: '3' }, { taskId: '4', failed: true }]);
   });
 
+  it('says on the done line of a repo’s first work no check gated that none is declared, and how to get them', async () => {
+    const { bus, pushed, wake } = woken();
+    bus.emit({ type: 'task.verified', taskId: '3', passed: true, ungated: true, firstUngated: true, checks: [] });
+    bus.emit({ ...done, taskId: '3', branch: '' });
+    await until(() => pushed.length === 1, WAIT_MS);
+    wake.stop();
+    expect(pushed).toEqual([`${EVENT_PREFIX}task #3 done — added split · ungated — no checks ran · no check is declared in .briefy.json, so only a review, where one runs, gates work here: /checks ci has your agent write them · /report 3 has the details`]);
+  });
+
   // Row 41 (2026-10-01): the row said `ungated` and the front, told only "done", reported a pass.
   it('says ungated on the done line of a task whose newest verdict ran no check, and nothing of it where one ran', async () => {
     const { bus, pushed, wake } = woken();

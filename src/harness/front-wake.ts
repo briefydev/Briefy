@@ -17,6 +17,7 @@ import { PICTURE_ENDS } from '../core/files.js';
 import { goalDropState, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
 import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
 export { shownNews } from '../core/words.js';
+import { UNGATED_HERE } from '../core/prefer.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
 import { verdictGate } from './nothing-ran.js';
@@ -189,7 +190,7 @@ const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 
 const heardVerdict = (gates: Map<string, string>, e: Of<'task.verified'>): void => {
   const gate = verdictGate(e);
   if (gate === null) gates.delete(e.taskId);
-  else gates.set(e.taskId, gate);
+  else gates.set(e.taskId, e.firstUngated === true ? `${gate} · ${UNGATED_HERE}` : gate);
 };
 /** **What the take and the publication said after the verdict**: a red already red on the base is still red, as before
  *  (`recourse.ts answered`), and Briefy's word on the pull request (`lands-on.ts sayPublished`) rides the done line. */

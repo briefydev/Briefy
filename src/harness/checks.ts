@@ -18,7 +18,7 @@ import { asLimitPatch, type LimitPatch } from '../core/limits.js';
 import { KILL } from '../core/budgets.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { ProposalInput } from '../memory/kinds.js';
-import { DECLARATION, declarationOf, FILES, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, REUSE_HOURS_MAX, TESTS, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
+import { DECLARATION, declarationOf, EMPTY_DECLARED, FILES, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, NONE_DECLARED, REUSE_HOURS_MAX, TESTS, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
 import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
 import { BRIEFY_COAUTHOR, coauthorLine } from '../workers/coauthor.js';
 import { isObject } from '../core/schema.js';
@@ -143,9 +143,6 @@ export type Declared = { readonly checks: readonly DeclaredCheck[]; readonly slo
 /** What `briefy doctor` says once about a file that still names `loop`: one plain sentence, and nothing else changes. */
 export const LOOP_REMOVED = `the lean loop was removed: ${DECLARATION}'s "loop" key is ignored and this repo runs the default path`;
 
-/** The note for a repo with no declaration: nothing blocks, and the one way to get checks is said. */
-export const NONE_DECLARED = `no checks declared in ${DECLARATION}, so Briefy runs none of this project’s tests before work lands and checks only the commit and its summary; /checks ci has your agent declare them`;
-
 /** Whether a task here may be judged at all: a declaration it can read — or none, which holds with its note and is
  *  said `ungated` on the verdict. Only a declaration the parser cannot read fails it. */
 export const contractHolds = (d: Declared): boolean => d.source !== 'malformed';
@@ -209,7 +206,7 @@ const fromDeclaration = (text: string): Declared => {
   const decl = declarationOf(text);
   if (decl === null) return { checks: [], source: 'malformed', note: `${DECLARATION} doesn't read as a checks list (each entry needs a name and a run command, and may give minutes from 1 to ${String(MINUTES_MAX)}, a scoped command with ${FILES} or ${TESTS} in it, a wider one with ${FILES}, and reuse as false or hours from 1 to ${String(REUSE_HOURS_MAX)}; optional slowChecks entries need a name and a verdict path)` };
   const names = decl.checks.map((c) => c.name).join(' · ');
-  return { checks: decl.checks, slowChecks: decl.slowChecks ?? [], ...(namesRemovedLoop(text) ? { loopRemoved: true } : {}), source: 'declared', note: decl.checks.length === 0 ? `${DECLARATION} declares no checks` : `${DECLARATION}: ${names}` };
+  return { checks: decl.checks, slowChecks: decl.slowChecks ?? [], ...(namesRemovedLoop(text) ? { loopRemoved: true } : {}), source: 'declared', note: decl.checks.length === 0 ? EMPTY_DECLARED : `${DECLARATION}: ${names}` };
 };
 
 /** The checks a checkout declares, read at `ref` — a task's base commit, or HEAD for the developer's own. None where

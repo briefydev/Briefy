@@ -23,6 +23,7 @@ import { guardedForReview, jailFor, type Jail, type JailBackend } from './jail.j
 import { answersFor, factsHeld, vendorHomeFor } from './vendor-home.js';
 import { existsSync } from 'node:fs';
 import { bornWithConsent } from './born.js';
+import { headOf } from '../core/repo.js';
 import { createWorktree, gitIn, movedHead, rebaseWorktree, removeWorktree, renameBranch, worktreeRoot, type Worktree } from './worktree.js'; import { gitWritableOf } from './checkout-common.js';
 import { join } from 'node:path';
 import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import { toTask, type Said } from './ignored-aside.js';
@@ -312,7 +313,8 @@ export const createPool = (o: PoolOptions): Pool => {
     const id = adapter.capability.id; const count = (): number => spares.get(id)?.length ?? 0;
     // Nothing said where nothing is short: a refill with nothing to do said `ready` again for every CLI at every line
     // begun in the composer, 618 kept events in 50 minutes at rest (developer drive, 2026-12-10).
-    if (!isShort(adapter)) return;
+    // Nor in a repo with no commits: a spare would make its first one, and that is the first task's to ask about or say.
+    if (!isShort(adapter) || !headOf(o.repo).born) return;
     o.bus.emit({ type: 'pool.state', adapter: id, state: 'warming', spares: count() });
     while (isShort(adapter)) {
       const booted = await boot(adapter);
@@ -371,7 +373,9 @@ export const createPool = (o: PoolOptions): Pool => {
   const readyFor = async (id: AdapterId, taskId: string, mode: Mode): Promise<Result<WorkerAdapter, string>> => {
     const adapter = byId.get(id);
     if (!adapter) return err(`no adapter ${id}`);
+    const unborn = !headOf(o.repo).born;
     const born = await bornWithConsent(o.repo, (req) => o.onPermission({ workerId: 'briefy', taskId, mode }, req));
+    if (born.ok && unborn) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: `Briefy made the first commit in ${o.repo}: work branches from the last one` });
     return born.ok ? ok(adapter) : err(born.error.message);
   };
 

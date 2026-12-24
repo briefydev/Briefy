@@ -19,7 +19,7 @@ import { plural } from '../core/words.js';
 import { refusedInit, refusedPlace, startsProject } from '../core/refuse-init.js';
 import { pastedPath, recoveryLine, recoveryOf, type Recovery } from '../core/recovery.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { goneFrom, underHome, type FolderState } from '../core/repo.js';
+import { FIRST_COMMIT_NEXT, goneFrom, underHome, type FolderState } from '../core/repo.js';
 import { plainly } from '../core/sentences.js';
 import type { EventBus } from '../core/events.js';
 import { UNASKED, type Asker } from './ask.js';
@@ -231,9 +231,8 @@ export const createPrepare = (d: OfferDeps): Prepare => async (folder) => {
   // **An empty folder joins as it is** (row 12). It was born a repo here — `git init` and an empty first commit,
   // no card — so a folder made with the dialog's own New Folder button was a repo in one step; the owner read
   // that as never having been asked. The git question belongs to the first task line, whatever the folder holds.
-  // **A `git init` with nothing committed has git** (task row 129): the owner's `!git init` worked, and the re-attach
-  // it set off still said "no git yet" — only the first commit is missing, and that is what the first task asks.
-  if (state === 'unborn') return ok(`${shorten(at, d.home)} · git repo, no commits yet — chat works here; the first task will ask to make the first commit`);
+  // **A `git init` with nothing committed has git**: only the first commit is missing.
+  if (state === 'unborn') return ok(`${shorten(at, d.home)} · git repo, no commits yet — chat works here; ${FIRST_COMMIT_NEXT}`);
   return ok(`${shorten(at, d.home)} · no git yet — chat works here; the first task sets up its safety net (git)`);
 };
 
@@ -250,6 +249,8 @@ const heldBy = ({ risky }: { readonly risky: boolean }): { readonly dialTakes?: 
 /** The line a birth is for, where the filing carries one — only where Briefy runs `git init` itself (`fresh`): a folder the
  *  person ran it in (`unborn`) keeps its `.git` when the line is taken back, so no line owns it (`made-back.ts bornBack`). */
 const keyOn = (by: Asked, state: FolderState): { readonly key?: string } => (by.line === undefined || state !== 'fresh' ? {} : { key: by.line });
+/** What a birth made of the folder: a repo, or the first commit of one the person had. */
+const bornOf = (state: FolderState, where: string): string => (state === 'unborn' ? `Briefy made the first commit in ${where}` : `${where} is a repo now`);
 /** Past this, a folder's first commit asks once (the owner, 2026-11-30). */
 const OWN_SETUP_BYTES = 2_147_483_648;
 
@@ -278,7 +279,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
       // On the folder's own stream (the owner, 2026-11-30): what `^Z` there reads. It still reaches every client (`serve.ts`).
       d.bus.forRepo(folder).emit({ type: 'repo.initialised', folder, files: made.value.files, ignored: made.value.ignored, how: 'card', ...(b.made === undefined ? { kept: true as const } : { made: b.made }), ...(b.key === undefined ? {} : { setup: { line: b.key, ignore: isEmpty(what) ? '' : what.ignore } }) });
       const why = b.unasked === null ? '' : ` · set up without asking: ${unaskedBy(b.unasked)}`;
-      return ok(`${shorten(folder, d.home)} is a repo now — ${plural(made.value.files, 'file')} in the first commit${made.value.ignored ? ', and a .gitignore' : ''}. tasks can run here${why}`);
+      return ok(`${bornOf(b.state, shorten(folder, d.home))} — ${plural(made.value.files, 'file')} in the first commit${made.value.ignored ? ', and a .gitignore' : ''}. tasks can run here${why}`);
     } finally {
       making.delete(folder);
     }

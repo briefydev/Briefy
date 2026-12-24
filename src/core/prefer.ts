@@ -15,6 +15,12 @@ export const COAUTHOR_OFF = 'never add co-author lines';
 
 /** The team's own file, where a repo declares its checks, its attribution and the rules it ships (`harness/checks.ts`). */
 export const DECLARATION = '.briefy.json';
+/** The note for a repo with no declaration: nothing blocks, and the one way to get checks is said. */
+export const NONE_DECLARED = `no checks declared in ${DECLARATION}, so Briefy runs none of this project’s tests before work lands and checks only the commit and its summary; /checks ci has your agent declare them`;
+/** The note for a declaration that names no check. */
+export const EMPTY_DECLARED = `${DECLARATION} declares no checks`;
+/** Said once in a repo, on its first finished work that no check gated. */
+export const UNGATED_HERE = `no check is declared in ${DECLARATION}, so only a review, where one runs, gates work here: /checks ci has your agent write them`;
 
 /** Where a scoped form takes changed files or their tests, shell-quoted. */
 export const FILES = '{files}';
