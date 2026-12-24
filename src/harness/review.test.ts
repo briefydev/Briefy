@@ -27,7 +27,7 @@ import { withSpec, type Spec } from './spec.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { REVIEW } from '../core/budgets.js';
 import * as prove from './prove.js';
-import { NO_CHECK } from './round-check.js';
+import { NO_CHECK, roundLine, roundNotes } from './round-check.js';
 
 import { leftUnfixed } from './severity.js';
 import { boardHandlers } from './board-list.js';
@@ -290,7 +290,7 @@ describe('review decisions', () => {
     try {
       expect(verdictsOf(r.h)).toMatchObject([{ blockers: 1, blocking: 1, inSession: true }]);
       expect(r.runner.tell).toHaveBeenCalledWith(r.id, expect.stringContaining(r.finding.claim), 'briefy');
-      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · not shown fixed: src/storage.ts:9 shutdown loses an unsaved update · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+      expect(r.notes()).toEqual([`one fix round done: 1 came with no check Briefy can run · not shown fixed: src/storage.ts:9 shutdown loses an unsaved update · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
       expect(findingsOf(r.h.store, r.id)).toEqual([leftUnfixed(r.finding, UNSHOWN)]);
       expect([r.ran.mock.calls.length, r.runner.resume.mock.calls.length, r.start.mock.calls.length, taskIn(r.h.store, r.id)?.review?.blocking, r.h.asker.pending()]).toEqual([0, 1, 1, 0, []]);
     } finally { r.close(); }
@@ -305,15 +305,24 @@ describe('review decisions', () => {
     } finally { r.close(); }
   });
 
-  // Hono's task 49 (2026-12-16) merged with "0 of 1 must-fix now pass their check": a check that could not be run read as
+  // Hono's task 49 (2026-12-16) merged with "0 of 1 must-fix now pass their check": a check that gave no result read as
   // one that failed. It is said apart, and like any round's end it holds nothing.
-  it('a check that could not be run after the round is said so, never as failed', async () => {
+  it('a check that gave no result after the round is said so with why, and is in no count of what passes', async () => {
     const r = await oneRound('unloaded');
     try {
-      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · not shown fixed: src/storage.ts:9 shutdown loses an unsaved update · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
-      expect(findingsOf(r.h.store, r.id).map((f) => [f.severity, f.claim])).toEqual([['nit', `not a blocker, as ${ROUND_SPENT} and its check could not be run — ${r.finding.claim}\nIts check printed:\n${PRINTED.unloaded}`]]);
+      expect(r.notes()).toEqual([`one fix round done: check gave no result for 1 (${PRINTED.unloaded}) · not shown fixed: src/storage.ts:9 shutdown loses an unsaved update · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+      expect(findingsOf(r.h.store, r.id).map((f) => [f.severity, f.claim])).toEqual([['nit', `not a blocker, as ${ROUND_SPENT} and its check gave no result — ${r.finding.claim}\nIts check printed:\n${PRINTED.unloaded}`]]);
       expect([taskIn(r.h.store, r.id)?.review?.blocking, r.h.asker.pending()]).toEqual([0, []]);
     } finally { r.close(); }
+  });
+
+  it('counts only the checks that gave a result, and names what stopped the others', async () => {
+    const at = (line: number, checked = true) => ({ path: 'src/a.ts', line, severity: 'must-fix' as const, claim: `defect ${String(line)}`, ...(checked ? { check: CHECK } : {}) });
+    const why = 'curl: (6) Could not resolve host: example.com';
+    const verdicts = ['passed', 'unloaded', 'unloaded'] as const;
+    vi.spyOn(prove, 'runChecks').mockImplementation((_cwd, _head, claims) => Promise.resolve(claims.map(({ path, line, claim }, i) => ({ claim: { path, line, claim, suggestion: '' }, verdict: verdicts[i] ?? 'none', test: null, evidence: `independent check execution unknown: a.sh failed and no test case was counted\n${why}`, printed: why }))));
+    const notes = await roundNotes('/repo', ok('head'), [at(1), at(2), at(3), at(4, false)], undefined);
+    expect(roundLine('9', notes, [ok(''), ok('head')])).toBe(`one fix round done: 1 of 1 must-fix now pass their check · check gave no result for 2 (the first: ${why}) · 1 came with no check Briefy can run · not shown fixed: src/a.ts:2 defect 2, and 2 more · what stands is a note, and the work goes on — /review 9 reads them`);
   });
 
   it('keeps its note once across a restart, and runs no further round by itself', async () => {
@@ -1208,7 +1217,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(r.verdicts[0]).toMatchObject({ blockers: 1, blocking: 1, fixTaskId: r.fixId });
     expect(r.started[0]).toContain('the line is misspelled');
     expect(r.findings).toEqual([{ ...leftUnfixed({ path: 'README.md', line: 2, severity: 'must-fix', claim: 'the line is misspelled' }, UNSHOWN), fix: r.fixId }]);
-    expect(r.noted).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · not shown fixed: README.md:2 the line is misspelled · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+    expect(r.noted).toEqual([`one fix round done: 1 came with no check Briefy can run · not shown fixed: README.md:2 the line is misspelled · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
   });
 
   it('no second round: a check still red after the one round reaches the owner as a note with what it printed', async () => {
