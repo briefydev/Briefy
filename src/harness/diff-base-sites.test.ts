@@ -9,7 +9,7 @@ import { SCRIPTED } from '../evals/scripted.js';
 import { seedStore } from '../memory/fixture.js';
 import type { SpawnOptions, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
-import { emptyReport } from '../workers/report.js';
+import { emptyReport, reportIn, type Report } from '../workers/report.js';
 import { board, roomDoneAt } from './task-fixture.js';
 import { DECLARATION, declarationText } from './checks.js';
 import { reclaimSpent } from './reclaim.js';
@@ -52,6 +52,24 @@ const started = async (adapter: (repo: string) => WorkerAdapter, seam: { readonl
   const { b, seen } = await booted(adapter(repo), repo, seam);
   if (b.runner === null) throw new Error('this boot has no runner');
   return { b, seen, running: b.runner.run('1', 'write mine.ts', 'implement') };
+};
+
+/** Task 1 stopped with `row`, then resumed with `told`: resolves once it has ended. */
+const resumedToEnd = async (b: Observed['b'], row: Parameters<Observed['b']['store']['updateTask']>[1], told?: string): Promise<void> => {
+  b.store.ensureTask('1', 'write mine.ts', 'implement');
+  b.store.updateTask('1', { landsOn: 'main', ...row });
+  const over = untilEvent(b, (e) => e.type === 'task.done' || e.type === 'task.failed');
+  expect((await b.tasks.resume('1', told)).ok).toBe(true);
+  await over;
+};
+
+/** `feat/mine-ts` with one commit past `main`, and the checkout on a branch cut from its tip, so a resume's lease starts there. */
+const committedBefore = async (repo: string): Promise<{ readonly branch: string; readonly base: string }> => {
+  const base = headSha(repo), branch = 'feat/mine-ts';
+  gitIn(repo, ['checkout', '-qb', branch]);
+  await commitFiles(repo, { 'mine.ts': 'mine\n' }, 'the task');
+  gitIn(repo, ['checkout', '-qb', 'dev']);
+  return { branch, base };
 };
 
 describe('the verifier reads a task’s diff from where its branch left main', () => {
@@ -105,10 +123,7 @@ describe('a silent leg’s fresh session hands the verifier a task’s diff from
   // wrote nothing; now that leg goes on from its checkout and the verifier reads the commit.
   it('hands the work a resumed task committed to the verifier when its clock runs out', async () => {
     const repo = await tempRepo();
-    const forkedAt = headSha(repo);
-    gitIn(repo, ['checkout', '-qb', 'feat/mine-ts']);
-    await commitFiles(repo, { 'mine.ts': 'mine\n' }, 'the task');
-    gitIn(repo, ['checkout', '-qb', 'dev']);
+    const had = await committedBefore(repo);
     let turns = 0;
     const worker = adapterOf(async function* send(_o, _input, signal) {
       turns += 1;
@@ -119,14 +134,37 @@ describe('a silent leg’s fresh session hands the verifier a task’s diff from
       });
     });
     const { b, seen } = await booted(worker, repo, { turnMs: TURN_MS });
-    b.store.ensureTask('1', 'write mine.ts', 'implement');
-    b.store.updateTask('1', { state: 'paused', branch: 'feat/mine-ts', landsOn: 'main', base: forkedAt, summary: 'paused by a restart — /resume 1' });
-    const over = untilEvent(b, (e) => e.type === 'task.done' || e.type === 'task.failed');
-    expect((await b.tasks.resume('1')).ok).toBe(true);
-    await over;
+    await resumedToEnd(b, { state: 'paused', ...had, summary: 'paused by a restart — /resume 1' });
     await b.stop();
     expect(seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : [])).filter((said) => said.includes('no checkpoint came'))).toEqual([]);
     expect(seen.some((e) => e.type === 'task.verified')).toBe(true);
+  }, 60_000);
+});
+
+describe('a resumed task’s report names the files its branch changed since it left main', () => {
+  /** Task 1 resumed on a branch that already has a commit, its lease based at that commit: what `turn` does and reports. */
+  const resumed = async (turn: (cwd: string, forkedAt: string) => WorkerEvent): Promise<{ readonly state: string | undefined; readonly summary: string | undefined; readonly report: Report | null; readonly alerts: readonly string[] }> => {
+    const repo = await declaredRepo(), had = await committedBefore(repo);
+    const { b, seen } = await booted(adapterOf(async function* send(o) { yield await Promise.resolve(turn(o.cwd, had.base)); }), repo);
+    await resumedToEnd(b, { state: 'failed', ...had, summary: 'its check failed' }, 'take it out if it is not needed');
+    const row = board(b.store, '1');
+    const ended = { state: row?.state, summary: row?.summary, report: reportIn(row?.report ?? null) };
+    await b.stop();
+    return { ...ended, alerts: seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : [])) };
+  };
+
+  it('ends with its reason where the work was taken back out and the report claims no change', async () => {
+    const { state, summary, alerts } = await resumed((cwd, forkedAt) => {
+      gitIn(cwd, ['reset', '-q', '--hard', forkedAt]);
+      return { type: 'output', output: emptyReport({ summary: 'No change is needed' }) };
+    });
+    expect([state, summary]).toEqual(['done', 'No change is needed']);
+    expect(alerts.filter((said) => said.startsWith('nothing to do here'))).toEqual(['nothing to do here: “No change is needed” — finished with no change; ran passed on the unchanged tree']);
+  }, 60_000);
+
+  it('names the work it had before the resume', async () => {
+    const { report } = await resumed(() => WROTE_MINE);
+    expect([report?.changes.map((c) => [c.path, c.kind, c.added]), report?.unheld]).toEqual([[['mine.ts', 'added', 1]], undefined]);
   }, 60_000);
 });
 
