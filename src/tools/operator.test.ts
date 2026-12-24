@@ -445,20 +445,30 @@ describe('the git tool (know and act)', () => {
   });
 
   it.each([
-    [['switch', '-c', 'x'], ['-c', 'protocol.file.allow=always', 'submodule', 'add', '../lib', 'lib'], '“-c protocol.file.allow” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git switch -c x && git -c protocol.file.allow=always submodule add ../lib lib” in this checkout?'],
-    [['--no-pager', '--exec-path=/tmp', 'log'], null, 'Briefy does not know that “--exec-path” only changes how git’s output looks, and an option before the git command can have git run another program, outside the sandbox. Run “git --no-pager --exec-path=/tmp log” in this checkout?'],
-    [['config', '--global', 'core.pager', 'less'], null, '“git config core.pager” changes git’s settings, and a setting can name a program for git to run outside the sandbox. Run “git config --global core.pager less” in this checkout?'],
-    [['--version'], null, 'Briefy does not know that “--version” only changes how git’s output looks, and an option before the git command can have git run another program, outside the sandbox. Run “git --version” in this checkout?'],
-    [['--config-env=diff.external=EDITOR', 'diff'], null, '“--config-env diff.external” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git --config-env=diff.external=EDITOR diff” in this checkout?'],
-    [['config', '--global', 'set', 'core.pager', 'less'], null, '“git config core.pager” changes git’s settings, and a setting can name a program for git to run outside the sandbox. Run “git config --global set core.pager less” in this checkout?'],
-    [['config', '--global', '-e'], null, '“git config” changes git’s settings, and a setting can name a program for git to run outside the sandbox. Run “git config --global -e” in this checkout?'],
+    [['switch', '-c', 'x'], ['-c', 'protocol.file.allow=always', 'submodule', 'add', '../lib', 'lib'], 'Briefy does not know “-c protocol.file.allow” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git switch -c x && git -c protocol.file.allow=always submodule add ../lib lib” in this checkout?'],
+    [['--no-pager', '--exec-path=/tmp', 'log'], null, 'Briefy does not know “--exec-path” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git --no-pager --exec-path=/tmp log” in this checkout?'],
+    [['config', '--global', 'core.pager', 'less'], null, 'Briefy does not know “git config core.pager” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git config --global core.pager less” in this checkout?'],
+    [['--config-env=diff.external=EDITOR', 'diff'], null, 'Briefy does not know “--config-env diff.external” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git --config-env=diff.external=EDITOR diff” in this checkout?'],
+    [['config', '--global', 'set', 'core.pager', 'less'], null, 'Briefy does not know “git config core.pager” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git config --global set core.pager less” in this checkout?'],
+    [['config', '--global', '-e'], null, 'Briefy does not know “git config” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git config --global -e” in this checkout?'],
     [['rebase', '--exec=make', 'main'], null, '“git rebase --exec” can have git run another program, outside the sandbox. Run “git rebase --exec=make main” in this checkout?'],
     [['submodule', 'foreach', 'ls'], null, '“git submodule foreach” can have git run another program, outside the sandbox. Run “git submodule foreach ls” in this checkout?'],
     [['difftool', 'HEAD'], null, '“git difftool” can have git run another program, outside the sandbox. Run “git difftool HEAD” in this checkout?'],
+    [['-c', 'user.name=x', '-c', 'core.pager=less', 'log'], null, 'Briefy does not know “-c core.pager” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git -c user.name=x -c core.pager=less log” in this checkout?'],
+    [['-c', 'status.submoduleSummary=true', 'status'], null, 'Briefy does not know “-c status.submoduleSummary” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git -c status.submoduleSummary=true status” in this checkout?'],
+    [['-c', 'rebase.instructionFormat=%s', 'rebase', 'main'], null, 'Briefy does not know “-c rebase.instructionFormat” to be harmless, and some git options and settings have git run another program, outside the sandbox. Run “git -c rebase.instructionFormat=%s rebase main” in this checkout?'],
   ] as const)('says why it asks about %j then %j', async (args, then, said) => {
     const input = { args: [...args], ...(then === null ? {} : { then: [[...then]] }) };
     expect(await git.askedOf?.(input)).toBe(said);
     expect(git.permissionOf(input)).toBe('outward');
+  });
+
+  it('judges a line with a plain setting before it as the line alone, and asks nothing for the version or the usage', async () => {
+    const lines = [['--version'], ['-v'], ['--help'], ['-h'], ['-c', 'color.ui=always', 'status'], ['-c', 'user.name=x', '-c', 'user.email=x@y.z', 'commit', '-m', 'one'], ['--config-env=user.name=NAME', 'commit', '-m', 'one'], ['-c', 'user.name=x', 'push'], ['--help', 'log']];
+    expect(lines.map((args) => gitPermission(args))).toEqual(['read', 'read', 'read', 'read', 'read', 'write', 'write', 'outward', 'write']);
+    for (const args of lines) expect(await git.askedOf?.({ args })).toBe(`run “git ${args.join(' ')}” in this checkout?`);
+    const input = { args: ['-c', 'user.name=x', 'commit', '-m', 'one'] };
+    expect(git.programOf?.(input)).toBeNull();
   });
 
   // The developer drive, 2026-12-10: "run “git push -u origin main” in this checkout?" said neither where origin points

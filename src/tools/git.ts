@@ -4,7 +4,7 @@
 import { access, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { GIT_VALUES, gitReadActs, grepPager, spells } from '../harness/shell-line.js';
+import { gitReadActs, grepPager, spells } from '../harness/shell-line.js';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
@@ -17,7 +17,7 @@ import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
 import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
 import { gitPlaces } from './held-places.js';
-import { optionSaid, programSaid } from './git-program-said.js';
+import { type Line, programSaid, settingSaid, unknownOption, verbOf } from './git-program-said.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
 
@@ -57,19 +57,6 @@ const ELSEWHERE = /^(?:-C|--git-dir(?:=.*)?|--work-tree(?:=.*)?)$/u;
 /** …or into a nested repo, whose config a shell line can write (`git-shut.ts NESTED`). */
 const elsewhere = (args: readonly string[]): boolean => args.some((a) => ELSEWHERE.test(a) || NESTED.test(a));
 const WRITES_A_FILE = /^(?:-o|--output(?:=.*)?)$/u;
-
-/** git's own options that only change how it looks. Any other before the verb — `-c`, `--config-env`, `--exec-path`,
- *  `--attr-source` — hands git a program or a place to find one: `-c core.fsmonitor=<cmd> status` runs <cmd>. */
-const LOOKS: ReadonlySet<string> = new Set(['--no-pager', '-P', '--no-replace-objects', '--no-optional-locks', '--no-lazy-fetch', '--no-advice', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs']);
-
-type Line = { readonly verb: string; readonly lead: readonly string[]; readonly rest: readonly string[] };
-
-/** The verb, past git's own leading options and the values the closed set says they take: `-c k=v push` is a push. */
-const verbOf = (args: readonly string[]): Line => {
-  let at = 0;
-  while (at < args.length && (args[at] ?? '').startsWith('-')) at += 1 + Number(GIT_VALUES.has(args[at] ?? ''));
-  return { verb: args[at] ?? '', lead: args.slice(0, at), rest: args.slice(at + 1) };
-};
 
 /** What one git line needs of the dial. Unknown verbs are writes: a verb this table has not read is not proven to
  *  only look, and the price of a card on `git gc` is one card. */
@@ -124,7 +111,7 @@ const configSetsAProgram = (rest: readonly string[]): string | undefined => {
  *  <cmd>`, `-c alias.x='!<cmd>' x`, or `config core.fsmonitor <cmd>` and then any `status` — Briefy's own included —
  *  runs <cmd> as the owner, unjailed, where a worker's runs in its jail. A card on every dial, as a push is: <cmd> can
  *  leave the machine, and full-auto was never consent to that (§13). Never a phone's, whose `!` line is refused for
- *  the same reason. Only look-only options may come before the verb: `-c`, `--config-env`, `--exec-path` name one. */
+ *  the same reason. Before the verb only look-only options and plain settings pass (`unknownOption`). */
 const PROGRAM_VERBS: ReadonlySet<string> = new Set(['difftool', 'mergetool', 'filter-branch']);
 /** By verb, the word of the line that does it; '' where the verb alone does. */
 const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => string | undefined> = new Map<string, (rest: readonly string[]) => string | undefined>([
@@ -138,8 +125,8 @@ const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => string | u
 /** **What in a line hands git a program**, as its card says it, or null where nothing does: one reading, so a line that is
  *  asked about for this always says so. */
 const programIn = ({ verb, lead, rest }: Line): string | null => {
-  const at = lead.findIndex((a) => !LOOKS.has(a));
-  if (at !== -1) return optionSaid(lead.slice(at));
+  const option = unknownOption(lead, PLAIN_KEY);
+  if (option !== null) return settingSaid(option);
   const word = PROGRAM_VERBS.has(verb) ? '' : PROGRAM_FLAGS.get(verb)?.(rest);
   return word === undefined ? null : programSaid(verb, word);
 };
@@ -162,13 +149,16 @@ const bringsIn = ({ verb, lead, rest }: Line): boolean =>
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
 const INIT_ALONE = 'nothing ran: the steps chained after `git init` were the problem. Send `git init` alone first (this tool, no arguments, no other steps): it sets the repo up through briefy’s own card, with a first commit; then send the other steps';
 
+/** Verbs that are something else with no words after them. `init` is the offer's own card (`/init`, T32): a question with
+ *  its own consent, or the dial's word that nobody is asked, and never a permission card on top of it. `help` prints git's
+ *  usage; with a command it opens a manual, in a program the config names. */
+const ALONE: ReadonlyMap<string, Permission> = new Map([['init', 'ask'], ['help', 'read']]);
 export const gitPermission = (args: readonly string[]): Permission => {
   const line = verbOf(args);
   const { verb, rest } = line;
   if (leaves(verb, rest) || handsAProgram(line)) return 'outward';
-  // `git init`, alone, is the offer's own card (`/init`, T32): a question with its own consent — or the dial's
-  // word that nobody is asked — and never a permission card on top of it. With arguments it is an ordinary write.
-  if (verb === 'init' && rest.length === 0) return 'ask';
+  const alone = rest.length === 0 ? ALONE.get(verb) : undefined;
+  if (alone !== undefined) return alone;
   // A file named by `--output` is written whatever the verb: a stash's, a reflog's and a note's listings take log options.
   if (rest.some((a) => WRITES_A_FILE.test(a) || gitReadActs(verb, a))) return 'write';
   if (LISTS_UNLESS.has(verb)) return listsOnly(verb, rest) && listing(verb, rest) ? 'read' : 'write';
