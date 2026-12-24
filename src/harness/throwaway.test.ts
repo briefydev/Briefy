@@ -187,6 +187,8 @@ describe('a throwaway checkout', () => {
 
   it('tries a failing install once for the commit work lands on and once for its own tree', async () => {
     const { repo, commit, first } = await locked(), work = commit({ 'a.txt': 'work' }), installs = installing({ ok: false });
+    await packagesAt(repo, first, first);
+    expect(installs.length).toBe(1);
     const each = [await packagesAt(repo, work, first), await packagesAt(repo, work, first)];
     expect([each[0]?.[1], each[1], installs.length]).toEqual(['a clean install from package-lock.json failed: the checks ran without the packages it names', each[0], 2]);
   });

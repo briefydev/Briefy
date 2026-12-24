@@ -110,15 +110,19 @@ const promoted = async (from: string, entry: string): Promise<boolean> => {
   return moved.ok && there(entry);
 };
 
-/** An install made in one more checkout of `base`, kept at `entry`. */
-const madeAt = async (at: At, base: string, entry: string): Promise<boolean> => {
-  const cut = await at.fresh?.cut(base);
-  if (cut?.ok !== true) return false;
-  try { return (await at.install(cut.value.dir)) && (await keptAt(at, entry, cut.value.dir)); } finally { await cut.value.drop(); }
-};
-
 /** Entries whose install failed, or for `landed` could not be kept: not made again while this daemon runs. */
 const failed = new Set<string>();
+
+/** An install made in one more checkout of `base`, kept at `entry`; one that fails is not tried for that tree again, `tried`. */
+const madeAt = async (at: At, base: string, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => {
+  const cut = await at.fresh?.cut(base);
+  if (cut?.ok !== true) return false;
+  try {
+    if (await at.install(cut.value.dir)) return await keptAt(at, o.entry, cut.value.dir);
+    failed.add(o.tried);
+    return false;
+  } finally { await cut.value.drop(); }
+};
 
 /** Whether `landed` holds the entry, made first where the commit work lands on installs the same. */
 const landedAt = (at: At, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => oneAtATime(`install:${o.entry}`, async () => {
@@ -127,7 +131,7 @@ const landedAt = (at: At, o: { readonly entry: string; readonly tried: string })
   if (on === null) return false;
   if (await promoted(`${o.tried}-${on.tree}`, o.entry)) return true;
   if (failed.has(o.entry)) return false;
-  const made = await madeAt(at, on.base, o.entry);
+  const made = await madeAt(at, on.base, { entry: o.entry, tried: `${o.tried}-${on.tree}` });
   if (!made) failed.add(o.entry);
   return made;
 });
