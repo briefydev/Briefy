@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { pageOf } from '../core/fit.js';
 import { VERSION, type Latest } from '../core/latest-release.js';
 import { downloadSigned, partIn, sha256Of, unpacked, type Download } from '../core/resumed-download.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
@@ -53,7 +54,7 @@ const pointLink = async (l: Layout, version: string): Promise<Result<void, strin
 const prune = async (l: Layout, running: string | null): Promise<void> => {
   const held = await snapshotsInUse();
   if (!held.ok) return;
-  const kept = new Set([...versionsOn(l).slice(0, KEEP), linked(l), running, ...held.value.map((file) => versionIn(l, file))]);
+  const kept = new Set([...pageOf(versionsOn(l), 0, KEEP).items, linked(l), running, ...held.value.map((file) => versionIn(l, file))]);
   for (const name of existsSync(l.versions) ? readdirSync(l.versions) : []) {
     const leftover = name.startsWith('.') && name.endsWith('.partial') && Date.now() - statSync(join(l.versions, name)).mtimeMs > LEFT_MS;
     if (leftover || (VERSION.test(name) && !kept.has(name))) await rm(join(l.versions, name), { recursive: true, force: true });
