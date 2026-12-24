@@ -4,7 +4,7 @@ import type { Config } from '../core/config.js';
 import { taskOfEvent, type EventBus, type Stamped } from '../core/events.js';
 import type { ConfigPatch } from './choices.js';
 import { checksLine } from './merge-after.js';
-import { PROVEN } from './verify.js';
+import { PROJECT_CHECK } from './verify.js';
 
 type Tip = { readonly name: string; readonly when: (e: Stamped, d: Pick<TipsDeps, 'own'>) => boolean; readonly text: (e: Stamped) => string; /** Said once its task's next step shows the verdict stood. */ readonly settles?: true; /** The task the tip is about, which its line goes with (`news-said.ts`). */ readonly task?: (e: Stamped) => string };
 
@@ -22,7 +22,7 @@ const READY = 'ready to take: ↓ onto its offer · d shows the diff · m merges
 
 type Row = Extract<Stamped, { type: 'task.verified' }>['checks'][number];
 /** Briefy's own row for work no declared check ran on (`verify.ts UNPROVEN`), which goes back once and then on. */
-const unproven = (c: Row): boolean => c.name === PROVEN && c.declared !== true;
+const unproven = (c: Row): boolean => c.name === PROJECT_CHECK && c.declared !== true;
 const redIn = (e: Stamped): readonly Row[] => (e.type === 'task.verified' && !e.passed ? e.checks.filter((c) => !c.ok && c.warning !== true) : []);
 /** Every red of it goes back once and then on (`verify.ts onceOnly`): none is the project's, and none holds the work. */
 const goesOn = (e: Stamped): boolean => { const red = redIn(e); return red.length > 0 && red.every((c) => c.once === true); };

@@ -57,6 +57,8 @@ describe('a PR body a reviewer reads', () => {
       checksIn({ checks: ['committed', 'summary', 'checks'].map((name): { readonly name: string } => ({ name })).concat(checks).map((c) => ({ ...c, ok: true, evidence: '', rule: '' })) });
     const unproven = { name: 'proven', warning: true } as const, test = { name: 'test', declared: true } as const;
     expect([line(unproven), line(test, unproven), line(test), line({ name: 'proven', declared: true })]).toEqual(['- checks: none declared — this repo names no checks', '- checks: test ✓', '- checks: test ✓', '- checks: proven ✓']);
+    // An older verdict names the row `proven`; a check the project declares under either name is still its own.
+    expect([line({ ...unproven, name: 'project check' }), line({ name: 'project check', declared: true })]).toEqual(['- checks: none declared — this repo names no checks', '- checks: project check ✓']);
   });
 
   // The verdict is the verifier's own, in a repo whose one check covers only its docs.
