@@ -66,7 +66,7 @@ const looks = boundedLook<Installed>('your user data folder', (last = NONE) =>
 /** **Looks for them**, but in the `closed` places, which hold logins. */
 export const lookForInstalled = async (home: string, closed: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> =>
   looks.look(home, async () => { const at = dataFolder(home, env); return at === null ? NONE : look(at.root, new Set([...at.closed, ...closed])); },
-    () => [dataFolder(home, env)?.root ?? home, '-maxdepth', String(INSTALLED_PROGRAMS.depth), '-perm', '-111']);
+    () => [dataFolder(home, env)?.root ?? home, '-maxdepth', '1', '-perm', '-111']);
 /** **The programs in your data folder**, as last found: the disk is not asked. */
 export const installedPrograms = (home: string): Installed => looks.last(home) ?? NONE;
 

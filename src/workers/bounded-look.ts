@@ -7,8 +7,8 @@ import { within } from '../core/time.js';
 
 export type BoundedLook<T> = {
   /** Looks, or joins the look still going on at `home`. One past the limit may never end, though its folder is back: once
-   *  the folders answer again, a new one is begun beside it. `reach`: those folders and how deep they are read, as `find`
-   *  is asked. */
+   *  the folders answer again, a new one is begun beside it. `reach`: those folders as `find` is asked, no deeper than
+   *  what lies in them, so a large folder that answers is not taken for a stuck one. */
   readonly look: (home: string, begin: () => Promise<T>, reach: () => readonly string[]) => Promise<void>;
   /** What was last found there: the disk is not asked. */
   readonly last: (home: string) => T | undefined;
@@ -42,11 +42,12 @@ const begunAt = <T>(h: Looks<T>, begin: () => Promise<T>): Promise<void> => {
 };
 
 /** Whether to begin another beside `newest`: it outlived the limit, few enough are left waiting, and the folders answer,
- *  asked once for all who need them now. */
+ *  asked by one process at a time. One already asking may have begun before they were back, so its no is asked again. */
 const again = async <T>(h: Looks<T>, newest: Going, reach: () => readonly string[]): Promise<boolean> => {
   if (performance.now() - newest.since < YOUR_FOLDERS_MS || h.going.length >= YOUR_FOLDERS_LOOKS) return false;
-  h.asked ??= answers(reach()).finally(() => { h.asked = null; });
-  return (await h.asked) && h.going.at(-1) === newest;
+  const joined = h.asked !== null;
+  const ask = (): Promise<boolean> => (h.asked ??= answers(reach()).finally(() => { h.asked = null; }));
+  return ((await ask()) || (joined && await ask())) && h.going.at(-1) === newest;
 };
 
 /** `what` is looked at, and what workers start with meanwhile, as the log says a look that did not answer in time; `told`
