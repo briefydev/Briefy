@@ -538,6 +538,7 @@ describe('a codex worker asks Briefy before every call', () => {
     await sent;
     const [call, result] = events;
     expect(call).toEqual({ type: 'tool', id: 'exec-1', name: 'file_change', input: [{ path: join(cwd, 'note.txt') }, { path: join(cwd, 'src/kept.ts') }], parent: null });
+    expect(result).toMatchObject({ type: 'result', refused: true });
     expect(result?.type === 'result' && result.id === 'exec-1' && !result.ok && [result.tail, ...result.lines].join('\n').includes(`Constraint: ${KEPT}`)).toBe(true);
   });
 
