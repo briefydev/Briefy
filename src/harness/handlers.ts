@@ -196,8 +196,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   }));
   const byTask = (name: string, fn: (taskId: string) => Promise<Result<unknown, string>> | Result<unknown, string>): void => { handlers.set(name, taking(taskParams, `${name} needs {taskId}`, (p) => fn(p.taskId))); };
   byTask('task.diff', (id) => inRepo((root) => diffOf(store, root, id, 'shown')));
-  // A worker's pane for a client that was not there when it ran — a restart, a reconnect, a switch back (2026-09-25) —
-  // and, a page at a time, what it scrolled back past (2026-10-22).
+  // A worker's pane for a client that was not there when it ran, and, a page at a time, what it scrolled back past.
   // Its tape read on the jobs thread first (scale step 1): the page is then read here from what the thread decoded.
   handlers.set('task.timeline', taking(timelineParams, 'task.timeline needs {taskId}', async (p) => {
     await warmTape(store, p.taskId);
@@ -206,29 +205,23 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   byTask('task.merge', (id) => inRepo((root) => mergeTask({ store, bus: b.bus, asker, reviewing: b.tasks.reviewing }, root, id)));
   byTask('task.pr', (id) => inRepo((root) => prTask({ store, asker, bus: b.bus }, root, id)));
   byTask('task.report', (id) => reportSaid(store, id));
-  // What the board row does not carry, one door each, data rather than prose (R25), each off its one reader (R7) and neither
-  // through `task.hunks`, which runs a diff first where `/report` is the slowest modal already (row 20).
-  // What the **review** found: the row's `report` column is the *worker's own* report, so the modal built from it
-  // drew 13 green ticks and no findings section while three `must-fix` stood against the branch (row 2).
-  // What the task **cost**, all of it: the row's `costUsd` is the whole task's, but it cannot say whose the money
-  // was — and `builder $0.78 · fix $0.24` is what a developer deciding whether to keep going is reading, not
-  // one worker's `$0.24` (row 6).
+  // What the board row does not carry, as data and never through `task.hunks`, which runs a diff first: what the review
+  // found, where the row's `report` is the worker's own, and what each worker of the task cost, where its `costUsd` is
+  // the whole task's.
   for (const [name, read] of [['task.findings', findingsOf], ['task.cost', taskCost]] as const) byTask(name, (id) => ok(read(store, id)));
   byTask('task.drop', (id) => dropTask({ store, bus: b.bus, tasks: b.tasks, asker: b.asker }, id));
-  // The row leaves the crew (row 20): the row menu's `remove from the crew`, `^A X` on the row. An agent's room is
-  // closed for good first — its CLI stays open on the board until you say you are done with it (2026-10-05).
+  // `remove from the crew` in the row menu, `^A X` on the row: an agent's room is closed for good first.
   byTask('task.remove', (id) => removeRow({ store, bus: b.bus, ...(b.tasks.roomClose === undefined ? {} : { close: b.tasks.roomClose }) }, id));
   byTask('task.revert', (id) => inRepo((root) => revertMerge({ store, bus: b.bus }, root, id)));
   // The change one piece at a time, and taking one back: what the review pane steps through (`diff-pane.ts`).
   handlers.set('task.hunks', paneHandler({ store, bus: b.bus, inRepo }));
   handlers.set('task.reject', taking(hunkParams, 'task.reject needs {taskId, file, lines}', async (p, who) => (await heardFrom(who))(p.taskId, () => inRepo((root) => rejectHunk({ store, bus: b.bus }, root, p.taskId, { file: p.file, lines: p.lines })))));
-  // `x` in the review pane: the finding the reviewer tied to the hunk you are on, and the reason you typed into
-  // the composer. The same function `/dismiss` calls (R7) — the surface has to reach it directly, or the pass
-  // could not fold the command into the pane at all.
+  // `x` in the review pane: the finding on the hunk you are on, and the reason you typed; `/dismiss` calls the same.
   handlers.set('task.dismiss', taking(dismissParams, 'task.dismiss needs {taskId, at, why}', (p) => ok(dismissFinding({ store, curator: b.curator }, p.taskId, p.at, p.why))));
   handlers.set('memory.restore', taking(restoreParams, `memory.restore needs {text, kind}, and text under ${String(MEMORY.textMax)} bytes — ${ONE_FACT}`, async (p, who) => {
-    // Only what was the person's own is again, and only where they put it back themselves.
-    return mapOk((p.owner === true && await who?.() === 'here' ? forOwner(b.curator, store) : b.curator).propose({ text: p.text, kind: asKind(p.kind) ?? 'project', tags: [], source: 'undo', here: p.here, theirs: true }), () => `remembered again: ${p.text}`);
+    // Only where the person puts it back themselves is it theirs again, and only their word says what recorded it.
+    const here = await who?.() === 'here';
+    return mapOk((p.owner === true && here ? forOwner(b.curator, store) : b.curator).propose({ text: p.text, kind: asKind(p.kind) ?? 'project', tags: [], source: here ? p.source : 'undo', here: p.here, theirs: true, ...(p.kept === 'here' ? {} : { before: true }) }), () => `remembered again: ${p.text}`);
   }));
   handlers.set('task.resume', taking(taskParams, 'task.resume needs {taskId}', (p) => b.tasks.resume(p.taskId, undefined, undefined, true)));
   handlers.set('task.events', taking(taskEventsParams, 'task.events needs {taskId}', (p) => mapErr(store.events(p.taskId, TASK_EVENT_LIMIT, p.types, p.before), (e) => e.message)));
@@ -240,8 +233,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('rules.write', taking(rulesParams, 'rules.write needs {dir, project}', async (p) => {
     const dir = await realDirIn(paths.worktrees, p.dir);
     if (dir === '') return err(`rules.write only writes under ${paths.worktrees}`);
-    // `writeRulesFiles` opens O_NOFOLLOW, so a rules file someone replaced with a symlink comes back as ELOOP
-    // rather than a write through it. That is the answer, not a raw errno on screen (R17, bugs.md, 2026-09-05).
+    // `writeRulesFiles` opens O_NOFOLLOW: a rules file that is a symlink is refused with ELOOP, said in words.
     return mapErr(await writeRulesFiles(compileMemory(store, b.repo), dir, p.project.replace(/[\r\n]+/gu, ' ')), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
   }));
   // `^Z` (`undo-door.ts`), and the one inverse that is a door of its own: a line you sent, taken back whole.

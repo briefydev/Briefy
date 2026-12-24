@@ -3,14 +3,16 @@
 import { describe, expect, it } from 'vitest';
 import { outbound } from '../clients/outbound.js';
 import type { Stamped } from '../core/events.js';
+import { MEMORY } from '../core/budgets.js';
+import { DECLARATION } from '../core/prefer.js';
 import { localDate } from '../core/time.js';
 import { lastUndo } from '../core/undo.js';
 import { bootHarness, offlineFront, type TestHarness } from '../harness/fixture.js';
 import { handlersFor } from '../harness/handlers.js';
 import { formOf } from '../ui/forms.js';
-import type { MemoryKind } from './kinds.js';
+import { DISMISS, GITHUB, type MemoryKind } from './kinds.js';
 import { forOwner } from './curator.js';
-import { keep } from './keep.js';
+import { keep, keptBefore } from './keep.js';
 
 const texts = (h: TestHarness, kind: MemoryKind): readonly string[] => {
   const rows = h.store.byKind(kind);
@@ -102,17 +104,47 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     await b.value.stop();
   });
 
+  it('puts a line from before anybody was asked back with what recorded it, so /import lists no more than it did', async () => {
+    const b = await offlineFront(), { curator, store } = b, long = 'x'.repeat(MEMORY.ruleChars + 1);
+    const rows = [{ text: 'a finding is no bug here', source: `${DISMISS}4` }, { text: 'pin the base image', source: `${GITHUB}pr:7` }, { text: long, source: 'turn:t1' }];
+    for (const row of rows) store.insertMemory({ ...row, kind: 'rule', owner: true, before: true });
+    const read = (): readonly unknown[] => { const kept = store.byKind('rule'); return kept.ok ? kept.value.map((m) => [m.text, m.source, m.before]).sort() : []; };
+    const before = read(), listed = (): readonly string[] => keptBefore(store, b.repo).map((m) => m.text);
+    expect([before.length, listed()]).toEqual([rows.length, [long]]);
+    for (const { text } of rows) {
+      const all = store.byKind('rule'), row = all.ok ? all.value.find((m) => m.text === text) : undefined;
+      curator.forget(row?.id ?? 0);
+      expect((await handlersFor(b).handlers.get('undo')?.({}, undefined, () => Promise.resolve('here')))?.ok).toBe(true);
+    }
+    expect([read(), listed()]).toEqual([before, [long]]);
+    await b.stop();
+  });
+
+  it('takes what recorded a fact put back from this machine’s terminal alone', async () => {
+    const b = await offlineFront(), restored: unknown[] = [];
+    for (const who of ['here', 'program', undefined] as const) {
+      const text = `deploy as ${String(who)} says`;
+      await handlersFor(b).handlers.get('memory.restore')?.({ text, kind: 'rule', here: true, source: DECLARATION }, undefined, who === undefined ? undefined : () => Promise.resolve(who));
+      const rows = b.store.byKind('rule', b.repo);
+      restored.push(rows.ok ? rows.value.find((m) => m.text === text)?.source : rows);
+    }
+    expect(restored).toEqual([DECLARATION, 'undo', 'undo']);
+    await b.stop();
+  });
+
   it.each([
-    ['theirs again, where they undo it', true, 'here', true],
-    ['nobody’s own, where another program undoes it', true, 'program', undefined],
-    ['still not theirs, where it never was', false, 'here', undefined],
-  ] as const)('puts a forgotten fact back as %s', async (_what, was, who, owner) => {
+    ['theirs again, where they undo it', 'here', 'here', [true, undefined]],
+    ['theirs from before anybody was asked, where it was that', 'before', 'here', [true, true]],
+    ['nobody’s own, where another program undoes it', 'here', 'program', [undefined, undefined]],
+    ['still not theirs, where it never was', undefined, 'here', [undefined, undefined]],
+  ] as const)('puts a forgotten fact back as %s', async (_what, was, who, whose) => {
     const b = await offlineFront(), { curator, store } = b;
-    const kept = (was ? forOwner(curator, store) : curator).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', theirs: true });
+    const kept = (was === undefined ? curator : forOwner(curator, store)).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', theirs: true });
+    if (was === 'before') store.ownMemory(kept.ok ? kept.value.id : 0, was);
     curator.forget(kept.ok ? kept.value.id : 0);
     expect(await handlersFor(b).handlers.get('undo')?.({}, undefined, () => Promise.resolve(who))).toEqual({ ok: true, value: 'undone: remember "deploy on fridays" again' });
     const back = store.byKind('rule');
-    expect(back.ok ? back.value.map((m) => [m.text, m.owner]) : []).toEqual([['deploy on fridays', owner]]);
+    expect(back.ok ? back.value.map((m) => [m.text, m.owner, m.before]) : []).toEqual([['deploy on fridays', ...whose]]);
     await b.stop();
   });
 });

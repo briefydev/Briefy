@@ -8,6 +8,7 @@ import { BRIEF } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { createCurator, forOwner, type Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
+import { keptHere } from '../memory/store-repo.js';
 import { listMemories } from '../memory/view.js';
 import { tempDir } from '../workers/fixture.js';
 import { writeRulesFiles } from '../workers/rules-files.js';
@@ -125,6 +126,39 @@ describe('/import', () => {
       const said = await importSaid({ repo: REPO, store: s.store, curator: forOwner(s.curator, s.store), asker: { ask: s.ask }, taught: () => FOUND });
       expect(listMemories(s.store).map((m) => m.owner)).toEqual([owner, owner, owner, owner, owner]);
       expect(said.split('\n').filter((l) => l.startsWith('These lines count as yours only once'))).toHaveLength(here === true ? 0 : 1);
+    }
+  });
+
+  it('shows what was kept before anybody was asked who keeps a line, and makes it the person’s as it stands on a yes at their terminal here alone', async () => {
+    for (const [here, told, says] of [[true, ['decide by numbers', 'deploy on fridays'], 'counted as yours from now on: m1, m2'], [undefined, [], 'not counted as yours yet: m1, m2 — run /import']] as const) {
+      const s = standing('mine', here), before = { owner: true, before: true } as const;
+      s.store.insertMemory({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', why: 'the team is in', ...before });
+      s.store.insertMemory({ text: 'decide by numbers', kind: 'user', source: 'turn:t1', provenance: 'chat', ...before });
+      s.store.insertMemory({ text: 'the api has no tests', kind: 'project', source: 'task:7', provenance: 'worker', repo: REPO, ...before });
+      s.store.insertMemory({ text: 'kept by another', kind: 'rule', source: 'turn:t2' });
+      // Learned from a pull request or a review, whoever approved it.
+      for (const [i, source] of ['github:pr-12', 'github:pr#5 @ana', 'dismiss:7'].entries()) s.store.insertMemory({ text: `taught by a review ${String(i)}`, kind: 'feedback', source, ...before });
+      const run = (): Promise<string> => importSaid({ repo: REPO, store: s.store, curator: forOwner(s.curator, s.store), asker: { ask: s.ask }, taught: () => ({ taught: [], left: [] }) });
+      const said = await run(), card = s.cards[0]?.text ?? '';
+      expect(card.split('\n').filter((l) => l.startsWith('  m'))).toEqual(['  m1 rule · deploy on fridays — why: the team is in · from turn:t1', '  m2 user · decide by numbers · from turn:t1']);
+      expect(said).toContain(says);
+      expect(listMemories(keptHere(s.store, REPO)).map((m) => m.text).sort()).toEqual(told);
+      expect(s.store.memoryById(1)).toMatchObject({ ok: true, value: { why: 'the team is in' } });
+      // Once they are the person's there is nothing left to ask.
+      expect((await run()).startsWith('nothing to import')).toBe(here === true);
+    }
+  });
+
+  it('asks of the lines kept before apart from what the CLIs were taught, so a yes to either says nothing of the other', async () => {
+    for (const [yes, before, imported] of [['mine', undefined, false], ['import', true, true]] as const) {
+      const s = standing(yes, true);
+      s.store.insertMemory({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', owner: true, before: true });
+      await importSaid({ repo: REPO, store: s.store, curator: forOwner(s.curator, s.store), asker: { ask: s.ask }, taught: () => FOUND });
+      expect(s.cards.map((c) => c.options)).toEqual([['mine', 'not now'], ['import', 'not now']]);
+      expect(s.cards.map((c) => c.text.includes('deploy on fridays'))).toEqual([true, false]);
+      const row = s.store.memoryById(1);
+      expect(row.ok && row.value?.before).toBe(before);
+      expect(listMemories(s.store).some((m) => m.source.startsWith('import:'))).toBe(imported);
     }
   });
 

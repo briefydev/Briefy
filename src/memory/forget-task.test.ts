@@ -72,6 +72,26 @@ describe('what a taken-back task corrected comes back', () => {
     expect(forgetTaught({ store, bus }, '1')).toEqual({ forgot: 0, back: 0 });
   });
 
+  // A worker noted each and the person said it too, so a later worker may still correct it.
+  it('puts back who kept a line as it was: before anybody was asked is not made since', () => {
+    const { store, bus } = kept();
+    for (const before of [true, undefined] as const) store.insertMemory({ text: before ? SAID : 'invoices are numbered per customer', kind: 'decision', source: 'turn:t1', provenance: 'worker', why: WHY, repo: REPO, owner: true, ...(before ? { before } : {}) });
+    decide({ store, bus }, CORRECTED, '2', SAID);
+    decide({ store, bus }, 'invoices are numbered per country', '2', 'invoices are numbered per customer');
+    expect(forgetTaught({ store, bus }, '2')).toEqual({ forgot: 2, back: 2 });
+    const rows = store.byKind('decision', REPO);
+    expect(rows.ok && Object.fromEntries(rows.value.map((m) => [m.text, [m.owner, m.before]]))).toEqual({ [SAID]: [true, true], 'invoices are numbered per customer': [true, undefined] });
+  });
+
+  it('reads a line the log says was the person’s, and not since when, as kept before anybody was asked', () => {
+    const store = freshStore(), { bus } = recording();
+    bus.subscribe((e) => void store.appendEvent(e.type === 'memory.written' ? { ...e, replaced: e.replaced.map((r) => (r.was === undefined ? r : { ...r, was: { ...r.was, kept: undefined } })) } : e));
+    store.insertMemory({ text: SAID, kind: 'decision', source: 'turn:t1', provenance: 'worker', why: WHY, repo: REPO, owner: true });
+    decide({ store, bus }, CORRECTED, '2', SAID);
+    expect(forgetTaught({ store, bus }, '2')).toEqual({ forgot: 1, back: 1 });
+    expect(store.byKind('decision', REPO)).toMatchObject({ ok: true, value: [{ text: SAID, owner: true, before: true }] });
+  });
+
   it('never puts back the task’s own earlier word, one that ran out, or one a later row already says', () => {
     const own = kept();
     decide(own, SAID, '2');

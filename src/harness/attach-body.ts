@@ -15,7 +15,7 @@ import { err, ok, toError, type Result } from '../core/result.js';
 import { compileMemory } from '../memory/compile.js';
 import { createCurator, normalise, type Curator } from '../memory/curator.js';
 import type { Memory, Store } from '../memory/store.js';
-import { forRepo } from '../memory/store-repo.js';
+import { forRepo } from '../memory/store-repo.js'; import { saidHere } from '../memory/store-memories.js';
 import type { AuthStatus } from '../providers/auth.js';
 import type { TaskControls } from '../tools/types.js';
 import { type WorkerAdapter } from '../workers/adapter.js';
@@ -69,18 +69,19 @@ const spelt = (text: string): string => normalise(text).toLowerCase();
 type Team = Pick<WorkerDeps, 'store' | 'curator' | 'bus'> & { readonly repo: string };
 type TeamFile = { readonly ask: readonly string[]; readonly listed: readonly string[] | null; readonly landsOn: string };
 
-/** This repo's rows from the team's file whose line the file no longer holds; none where the file was not read. */
+/** This repo's rows the team's file said and no longer holds; none where the file was not read. */
 const leftTheFile = (team: Team, listed: readonly string[] | null): readonly Memory[] => {
   const rows = listed === null || team.repo === '' ? null : team.store.byKind('rule', team.repo);
   const held = new Set((listed ?? []).map(spelt));
-  return (rows?.ok === true ? rows.value : []).filter((m) => m.source === DECLARATION && m.repo === team.repo && !held.has(spelt(m.text)));
+  return (rows?.ok === true ? rows.value : []).filter((m) => ((m.source === DECLARATION && m.repo === team.repo) || m.declaredIn?.includes(team.repo) === true) && !held.has(spelt(m.text)));
 };
 
-/** **The team's rules as its file holds them now**: a row whose line left the file is forgotten, then every line it
- *  holds is proposed — one still there finds its own row and keeps it. */
+/** **The team's rules as its file holds them now**: a row whose line left the file is forgotten, or
+ *  stays where the user kept it too or somebody else kept it first, then every line it holds is proposed and finds its own row. */
 const teamRulesAt = (team: Team, file: TeamFile): void => {
   for (const m of leftTheFile(team, file.listed)) {
-    if (team.curator.forget(m.id, { quiet: true }).ok) team.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `the team’s ${DECLARATION} no longer holds this rule, here or on ${file.landsOn}: “${m.text}” — it no longer applies` });
+    if (m.source !== DECLARATION || m.repo !== team.repo || saidHere(m)) team.curator.undeclare(m.id);
+    else if (team.curator.forget(m.id, { quiet: true }).ok) team.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `the team’s ${DECLARATION} no longer holds this rule, here or on ${file.landsOn}: “${m.text}” — it no longer applies` });
   }
   for (const line of file.ask) team.curator.propose(declaredRule(line));
 };
@@ -123,12 +124,9 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // it is the thing that remembers a late answer, so a second one would ask the developer twice for the same
     // question and each would keep half the memory of it (R7).
     const answerer = createAnswerer({ store: deps.store, asker: deps.asker, bus: deps.bus, repo: deps.repo, supervisor: SUPERVISOR, dial: deps.profile, tell: (id, text, by) => runner.tell(id, text, by), askChat: deps.askChat });
-    // **What a worker may do reads the dial *in force*, never the dial as asked for** (part E item 3, split 3).
-    // In shadow the owner has asked for full-auto and not yet taken it, so the gate, the pool and the spares all
-    // behave as the position below it — one function, read in every place that acts, rather than a `full-auto`
-    // test spread across three modules that would each have to remember shadow exists (R7). **Whether anyone is asked
-    // reads the dial as asked for** (the owner, 2026-09-14): the gate is handed it beside the dial in force, as the
-    // answerer and the compiler are, so full-auto asks nobody in shadow either (`boot-wires.test.ts`).
+    // **What a worker may do reads the dial *in force*, never the dial as asked for**: in shadow the gate, the pool and the
+    // spares behave as the position below full-auto. **Whether anyone is asked reads the dial as asked for**, handed to the
+    // gate, the answerer and the compiler beside it, so full-auto asks nobody in shadow either (`boot-wires.test.ts`).
     const acting = (): Profile => inForce(deps.profile(), deps.shadow());
     // **One judge at the three gates** (fix 3, `arbiter.ts`): its one model call rides the chat's own model as an aside, so
     // no provider of its own. Whether anyone is asked is the dial as asked for, read once here for the compiler's card

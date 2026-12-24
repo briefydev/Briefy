@@ -211,12 +211,10 @@ export const declaredChecks = async (cwd: string, ref: string): Promise<Declared
   return shown.ok ? fromDeclaration(shown.value) : { checks: [], source: 'none', note: NONE_DECLARED };
 };
 
-/** **Where a task's checks are read** (2026-10-14): the tip of the branch it lands on, which its own branch cannot
- *  change either, so a checks change made there reaches the tasks already running — #192, #195 and #200, based before
- *  c2f284fa scoped the test check, still ran the full fifteen-minute suite read at their base. The base where no
- *  landing branch is named or that branch is not there. Where git failed it rejects in git's words: a failure read as
- *  the base would judge a task by checks its landing branch has since changed, and say nothing. Read through the
- *  pinned git (§1.51). */
+/** **Where a task's checks are read**: the tip of the branch it lands on, which its own branch cannot change either, so a
+ *  change to the checks there reaches the tasks already running. The base where no landing branch is named or there. Where
+ *  git failed it rejects in git's words: read as the base, a failure would judge the task by checks since changed, and
+ *  say nothing. */
 const checksAt = async (cwd: string, landsOn: string | null | undefined, base: string): Promise<string> => {
   const tip = await landingTip(cwd, landsOn);
   if (!tip.ok) throw new Error(`checks not read: ${tip.error}`);
@@ -235,12 +233,10 @@ export const taskChecks = async (lease: { readonly worktree: { readonly path: st
 /** Whether `ref` declares a check named `name`. */
 const declares = async (cwd: string, ref: string, name: string): Promise<boolean> => (await declaredChecks(cwd, ref)).checks.some((c) => c.name === name);
 
-/** **A check newer than the task's branch** (S109, 2026-10-15): the commit after `fork` and up to `at` — the landing tip
- *  its checks are read at — that added the `name` `at` declares: the oldest of the declaring commits running back from
- *  `at`, so a check added, dropped and added again is named by its last add. Null where the fork point declared it
- *  already or no commit between did. The screens check landed on main at 26f720e4; #253, forked before it, had no
- *  `screens:near` script, and `npm run -s` says nothing of a missing one, so it was refused as "screens exited 1, saying
- *  nothing". Where git failed, its words. */
+/** **A check newer than the task's branch**: the commit after `fork` and up to `at`, the landing tip its checks are read
+ *  at, that added the `name` `at` declares, so one dropped and added again is named by its last add. Null where the fork
+ *  point declared it already or no commit between did: a check the branch never had cannot run there, and its bare exit
+ *  code would not say why. Where git failed, its words. */
 const addedAfter = async (cwd: string, fork: string, at: string, name: string): Promise<Result<string | null, string>> => {
   if (fork === '' || fork === at || (await declares(cwd, fork, name))) return ok(null);
   const listed = await daemonGit(cwd, ['rev-list', `${fork}..${at}`, '--', DECLARATION]);
@@ -330,12 +326,10 @@ const tipsAt = async (cwd: string, branch: string): Promise<{ readonly here: str
 /** Every line of these lists, once — or null where any one of them was not read. */
 const together = (lists: readonly Listed[]): Listed => (lists.includes(null) ? null : [...new Set(lists.flatMap((l) => l ?? []))]);
 
-/** **The lines the team's file still holds, wherever the team holds it** (the independent read of 2026-11-25): HEAD's
- *  list, the list on the branch this repo lands on (`daemon-git.ts defaultBranch`) and the folder's own. HEAD alone is
- *  whatever is checked out — a branch cut before the team added a line, a bisect, a stopped rebase — and read alone it
- *  took a rule main still holds out of force. Null where any of the three was not read, or the landing branch is not
- *  here; where HEAD is at that branch's commit, its file is read once. `landsOn`: that branch, '' where HEAD's list
- *  was not read and nothing more was asked. */
+/** **The lines the team's file still holds, wherever the team holds it**: HEAD's list, the list on the branch this repo
+ *  lands on (`daemon-git.ts defaultBranch`) and the folder's own, for a branch cut before the team added a line does not
+ *  take it out of force. Null where any of the three was not read, or the landing branch is not here; where HEAD is at
+ *  that branch's commit, its file is read once. `landsOn`: that branch, '' where HEAD's list was not read. */
 const teamHolds = async (cwd: string, head: Listed): Promise<{ readonly listed: Listed; readonly landsOn: string }> => {
   if (head === null) return { listed: null, landsOn: '' };
   const landsOn = await defaultBranch(cwd);
@@ -373,12 +367,9 @@ export const declaredIdentity = async (cwd: string): Promise<{ readonly merge: M
   };
 };
 
-/** **Everything a repo declares about itself, in one read** (P14): how heavy a worker it wants (P16), the
- *  standing rules it ships (P11), and what it may run at once. The three used to be two `declaredAt` calls and
- *  would have been three — two git invocations each, on the boot path, all answering out of the same file. One
- *  read, so a malformed declaration cannot be read three ways and the boot pays for it once (R7, R1). */
-/** `listed` tells "read, and the team's file holds these lines" from "not read" (`teamHolds`): `ask`, HEAD's own, is
- *  empty for both, and a rule the file no longer holds goes only on the first (`attach-body.ts teamRulesAt`). */
+/** **Everything a repo declares about itself, in one read**, so a malformed declaration cannot be read two ways. `listed`
+ *  tells "read, and the team's file holds these lines" from "not read" (`teamHolds`): `ask`, HEAD's own, is empty for
+ *  both, and a rule the file no longer holds goes only on the first (`attach-body.ts teamRulesAt`). */
 export const declaredSelf = async (cwd: string): Promise<{ readonly policy: RepoPolicy; readonly ask: readonly string[]; readonly listed: readonly string[] | null; readonly landsOn: string; readonly limits: LimitPatch }> => {
   const { decl, listed } = await readAt(cwd, 'HEAD');
   return {
@@ -391,7 +382,7 @@ export const declaredSelf = async (cwd: string): Promise<{ readonly policy: Repo
 
 /** **A rule the repo ships is a rule of that repo alone**: proposed with `here`, so it is kept for the repo that
  *  committed it and told to no other repo's agents. */
-export const declaredRule = (text: string): ProposalInput => ({ text, kind: 'rule', tags: [], source: DECLARATION, provenance: 'user', confidence: 1, why: 'declared by this repo', here: true });
+export const declaredRule = (text: string): ProposalInput => ({ text, kind: 'rule', tags: [], source: DECLARATION, provenance: 'user', confidence: 1, why: 'declared by this repo', here: true, declared: true });
 
 const INDENT = 2;
 

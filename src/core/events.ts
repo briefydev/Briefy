@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { exactEnum, isUnknown, rawOf, unreadFrom, wireEnum, type Unknown } from './schema.js';
 export { isUnknown, rawOf, type Unknown };
-import { MEMORY_KINDS, memoryKind as knownKind, provenance } from '../memory/kinds.js';
+import { keptWhen, MEMORY_KINDS, memoryKind as knownKind, provenance } from '../memory/kinds.js';
 
 /** A memory's kind as an event tells it: a newer build may know more kinds. */
 const memoryKind = wireEnum(MEMORY_KINDS);
@@ -28,7 +28,7 @@ const replacedRow = z.object({
   id: z.number(),
   text: z.string(), at: z.number(),
   // The row as it was, which a take-back writes into the store again: one this build cannot read whole is none to put back.
-  was: z.object({ kind: knownKind, source: z.string(), provenance, confidence: z.number(), expiresAt: z.number().nullable(), why: z.string(), tags: z.array(z.string()).readonly(), repo: z.string().nullable(), owner: z.literal(true).optional() }).optional().catch(undefined),
+  was: z.object({ kind: knownKind, source: z.string(), provenance, confidence: z.number(), expiresAt: z.number().nullable(), why: z.string(), tags: z.array(z.string()).readonly(), repo: z.string().nullable(), owner: z.literal(true).optional(), kept: keptWhen.optional() }).optional().catch(undefined),
 });
 
 /** **A test run, read off what a command printed** (design #286 slice 9, block 5): its counts, how long it took where
@@ -327,7 +327,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** A rule did not fit the brief's cap, so it never reached the worker (A3). Without this a dropped rule is
    *  indistinguishable from an obeyed one — the count existed, the names did not, and nothing was emitted. */
   z.object({ type: z.literal('memory.dropped'), taskId: z.string(), rules: z.array(z.string()) }),
-  z.object({ type: z.literal('memory.forgotten'), id: z.number(), kind: memoryKind, text: z.string(), /** Kept for its repo alone: ^Z puts it back there, never everywhere (row 53). */ here: z.boolean().default(false), /** It was the person's own (`store-memories.ts Memory.owner`), and is again once put back. */ owner: z.literal(true).optional(), /** Forgotten by the settings dialog, which shows the value where it stands: no line in the chat (task row 97). */ quiet: z.boolean().optional() }),
+  z.object({ type: z.literal('memory.forgotten'), id: z.number(), kind: memoryKind, text: z.string(), /** Kept for its repo alone: ^Z puts it back there, never everywhere (row 53). */ here: z.boolean().default(false), /** It was the person's own (`store-memories.ts Memory.owner`), and is again once put back, kept when it was. */ owner: z.literal(true).optional(), kept: keptWhen.optional(), /** What recorded it, which one kept `before` has again. */ source: z.string().optional(), /** Forgotten by the settings dialog, which shows the value where it stands: no line in the chat (task row 97). */ quiet: z.boolean().optional() }),
   z.object({ type: z.literal('task.answered'), taskId: z.string(), question: z.string(), answer: z.string(), from: wireEnum(['memory', 'user', 'chat', 'supervisor', 'parked']), /** The chat that filed the work was asked first, and did not know. */ chatAsked: z.literal(true).optional() }),
   /** **Briefy answered something itself, because nobody is asked at full-auto** (P12). One of these per row of the
    *  escalation contract that would otherwise have been a card — a worker's question, a grey-zone action, an

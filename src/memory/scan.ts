@@ -7,6 +7,7 @@ import { tryCatch } from '../core/result.js';
 import { walkFiles } from '../core/walk.js';
 import { normalise, type Curator } from './curator.js';
 import { DEPENDENCIES, DEV_TOOLING, NPM_SCRIPTS } from './scan-facts.js';
+import { saidHere } from './store-memories.js';
 import type { Store } from './store.js';
 
 const SKIP: ReadonlySet<string> = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', 'target', '.next', 'vendor']);
@@ -106,6 +107,9 @@ export const refreshCard = async (deps: { readonly store: Store; readonly curato
   // took the fact out from under the bus, so no surface learned the card had changed — and a delete is a write.
   // Quietly: a fact the scan wrote leaves as it came, with no line in the chat (`ui/forms.ts`, as an expired note).
   // The Reel rehearsal, 2026-11-29: a merge changed the folder and a new user read "# forgot: files by type: mp4 6…".
-  if (old.ok) for (const m of old.value.filter((x) => x.provenance === 'scan' && !seen.has(normalise(x.text)))) deps.curator.forget(m.id, { quiet: true });
-  return facts.filter((text) => deps.curator.propose({ text, kind: 'project', tags: ['scan'], source: 'scan', provenance: 'scan', confidence: SCAN_CONFIDENCE, why: '' }).ok).length;
+  for (const m of (old.ok ? old.value : []).filter((x) => !seen.has(normalise(x.text)))) {
+    if (m.provenance === 'scan' && !saidHere(m)) deps.curator.forget(m.id, { quiet: true });
+    else if (m.declaredIn?.includes(repo) === true) deps.curator.undeclare(m.id);
+  }
+  return facts.filter((text) => deps.curator.propose({ text, kind: 'project', tags: ['scan'], source: 'scan', provenance: 'scan', confidence: SCAN_CONFIDENCE, why: '', declared: true }).ok).length;
 };
