@@ -1299,4 +1299,10 @@ it('keeps out of needs you what waits on nobody: an investigation, a goal’s ta
   const f = frameInput();
   const board = boardOf({ ...f, live: { ...f.live, tree: crew.reduce(reduceTree, emptyTree()) } }, { focused: false });
   expect(board.rows.filter((r) => r.section === 'needs you').map((r) => r.key).sort()).toEqual(['90', '94']);
+  // An empty branch has nothing in it to merge; a count of no files alone may be a lock file's change.
+  const waiting = (unchanged: { readonly unchanged?: true }): readonly string[] => {
+    const row = ev({ type: 'task.row', taskId: '90', row: { ...boardRow(90, 'done'), change: { added: 0, removed: 0, files: 0 }, ...unchanged } });
+    return boardOf({ ...f, live: { ...f.live, tree: [...crew, row].reduce(reduceTree, emptyTree()) } }, { focused: false }).rows.filter((r) => r.section === 'needs you').map((r) => r.key).sort();
+  };
+  expect([waiting({ unchanged: true }), waiting({})]).toEqual([['94'], ['90', '94']]);
 });
