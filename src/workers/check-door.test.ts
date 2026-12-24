@@ -8,7 +8,7 @@ import { clean, command, type Check } from '../harness/verify.js';
 import { connectVia, unheardIn } from './mask-fixture.js';
 import { KILL } from '../core/budgets.js';
 import { directWatch } from './check-direct.js';
-import { atCheckDoor, checksReachBy, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
+import { atCheckDoor, checksReachBy, lookedInto, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
 import { listenLocal } from './env.js';
 import { gitSync, tempDir, tempRepo } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
@@ -26,7 +26,7 @@ vi.mock('./code-host-door.js', async (real) => {
 /** Each run's watch as it is, with how often it was asked what the run tried. */
 vi.mock('./check-direct.js', async (real) => {
   const own = await real<typeof import('./check-direct.js')>();
-  return { ...own, directWatch: vi.fn((door: number) => { const watch = own.directWatch(door), kept = { ...watch, asked: 0, said: (signal?: AbortSignal) => { kept.asked += 1; return watch.said(signal); } }; return kept; }) };
+  return { ...own, directWatch: vi.fn((door: number) => { const watch = own.directWatch(door), kept = { ...watch, asked: 0, said: (ended: number, signal?: AbortSignal) => { kept.asked += 1; return watch.said(ended, signal); } }; return kept; }) };
 });
 vi.mock('./egress.js', async (real) => {
   const own = await real<typeof import('./egress.js')>();
@@ -271,11 +271,14 @@ describe('a check in its jail', () => {
     } finally { Object.assign(KILL, { checkCardMs: whole }); }
   });
 
-  onHost('looks into no run that was stopped', async () => {
-    const stop = new AbortController(), ran = await atCheckDoor(offered, () => { stop.abort(); return Promise.resolve({ exit: null }); }, stop.signal);
-    expect([ran.direct, vi.mocked(directWatch).mock.results.at(-1)?.value]).toEqual([undefined, expect.objectContaining({ asked: 0 })]);
-    await atCheckDoor(offered, () => Promise.resolve({ exit: 1 }));
-    expect(vi.mocked(directWatch).mock.results.at(-1)?.value).toMatchObject({ asked: 1 });
+  onHost('looks into a red run only once it has settled, and into none that was stopped', async () => {
+    const asked = (): unknown => vi.mocked(directWatch).mock.results.at(-1)?.value;
+    const red = await atCheckDoor(offered, () => Promise.resolve({ exit: 1 }));
+    expect(asked()).toMatchObject({ asked: 0 });
+    expect(await lookedInto(Promise.resolve(red))).toMatchObject({ exit: 1 });
+    expect(asked()).toMatchObject({ asked: 1 });
+    expect(await lookedInto(atCheckDoor(offered, () => Promise.resolve({ exit: null })), AbortSignal.abort())).toEqual({ exit: null });
+    expect(asked()).toMatchObject({ asked: 0 });
   });
 
   const RECORDED = { timeout: 40_000, interval: 500 } as const;

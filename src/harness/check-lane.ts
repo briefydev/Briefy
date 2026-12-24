@@ -12,7 +12,7 @@ import { paths, writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { createSemaphore, type Rank, type Semaphore } from '../core/semaphore.js';
 import { endedGroupIn, endedState } from '../pid.js';
-import { atCheckDoor, refusalsOf, type RefusedHosts } from '../workers/check-door.js';
+import { atCheckDoor, lookedInto, refusalsOf, type RefusedHosts } from '../workers/check-door.js';
 import { checkEnv, freePort } from '../workers/env.js';
 import type { Jailed } from '../workers/jail.js';
 import { psLines } from '../workers/owned.js';
@@ -296,12 +296,12 @@ export type CheckOptions = { readonly ms: number; readonly signal?: AbortSignal;
  *  Never in `checkEnv` itself, which a receipt's key reads (`receipts.ts`). */
 export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Promise<CheckRun> => cancellationIO(async (signal) => {
   const o = signal === undefined ? asked : { ...asked, signal: asked.signal === undefined ? signal : AbortSignal.any([signal, asked.signal]) };
-  return inLane(cwd, async () => {
+  return lookedInto(inLane(cwd, async () => {
     const start = minuteLoad();
-    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => grouped(cwd, at, o, { told: { ...door, PORT: String(await freePort()) }, waited, started }), o.signal);
+    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => grouped(cwd, at, o, { told: { ...door, PORT: String(await freePort()) }, waited, started }));
     if (ran.peakBytes > 0) weigher(ran.peakBytes);
     return { ...ran, load: { start, end: minuteLoad() } };
-  }, o.signal);
+  }, o.signal), o.signal);
 });
 
 /** A run as the words that read it see it, without its colours (`check-words.ts failedBy`): killed at its cap, or cut by its `until`. */

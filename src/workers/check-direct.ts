@@ -13,21 +13,23 @@ import { isObject } from '../core/schema.js';
 import { directMark, RESOLVER_SOCKET } from './jail-net.js';
 
 /** `started`: the run's first process. `said`: what it tried, in words that follow "and", no count among them, as a
- *  failure is told from the last by its words; null for nothing known, and once `signal` stops the read. */
-export type DirectWatch = { readonly started: (pid: number) => void; readonly said: (signal?: AbortSignal) => Promise<string | null>; readonly off: () => Promise<void> };
+ *  failure is told from the last by its words; null for nothing known, and once `signal` stops the read. `ended`: when
+ *  the run was over; its door may be another run's since. */
+export type DirectWatch = { readonly started: (pid: number) => void; readonly said: (ended: number, signal?: AbortSignal) => Promise<string | null>; readonly off: () => Promise<void> };
 
 const run = promisify(execFile);
 /** The longest a red check waits for the system log: some seconds of it are read for each half hour the check ran. */
 const LOG_READ = { timeout: 10_000, maxBuffer: 32_000_000 } as const;
 
-/** Where one line of the log says a connection was refused to; '' for any other line. */
-const refusedTo = (line: string): string => {
-  const row = attempt((): unknown => JSON.parse(line)), said = row.ok && isObject(row.value) ? row.value['eventMessage'] : undefined;
+/** Where one line of the log says a connection was refused to by `ended`; '' for any other line. */
+const refusedTo = (line: string, ended: number): string => {
+  const read = attempt((): unknown => JSON.parse(line)), row = read.ok && isObject(read.value) ? read.value : {}, said = row['eventMessage'];
+  if (!(Date.parse(String(row['timestamp'])) <= ended)) return '';
   return typeof said === 'string' ? (said.split('\n', 1).join('').split(' network-outbound ')[1] ?? '') : '';
 };
 /** What the marked refusals in the log's `lines` come to. This machine is never refused, so an address is another's. */
-export const triedOnMac = (lines: string): string | null => {
-  const to = lines.split('\n').map(refusedTo), ports = [...new Set(to.filter((t) => t.startsWith('remote:')).map((t) => t.slice(t.lastIndexOf(':') + 1)))].sort((a, b) => Number(a) - Number(b));
+export const triedOnMac = (lines: string, ended: number): string | null => {
+  const to = lines.split('\n').map((line) => refusedTo(line, ended)), ports = [...new Set(to.filter((t) => t.startsWith('remote:')).map((t) => t.slice(t.lastIndexOf(':') + 1)))].sort((a, b) => Number(a) - Number(b));
   if (ports.length > 0) return `it tried to connect to another machine directly, on port ${ports.join(', ')}`;
   return to.includes(RESOLVER_SOCKET) ? 'a name look-up it made itself was refused (one of localhost counts)' : null;
 };
@@ -37,10 +39,10 @@ const onMac = (door: number): DirectWatch => {
   const since = Math.floor(Date.now() / SECOND_MS);
   return {
     started: () => undefined,
-    said: async (signal) => {
+    said: async (ended, signal) => {
       const read = await tryCatch(() => run('/usr/bin/log', ['show', '--start', `@${String(since)}`, '--style', 'ndjson', '--predicate', `process == "kernel" AND sender == "Sandbox" AND eventMessage CONTAINS "${directMark(door)}"`], { ...LOG_READ, ...(signal === undefined ? {} : { signal }) }));
       if (!read.ok && signal?.aborted !== true) log(`egress: the system log did not say whether a check tried the network directly: ${read.error.message}`);
-      return read.ok ? triedOnMac(read.value.stdout) : null;
+      return read.ok ? triedOnMac(read.value.stdout, ended) : null;
     },
     off: () => Promise.resolve(),
   };

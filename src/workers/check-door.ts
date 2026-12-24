@@ -140,16 +140,36 @@ const trustFor = async ({ open }: { readonly open: boolean }): Promise<Readonly<
 };
 
 type Run<T> = (at: Jailed, told: Readonly<Record<string, string>>, waited: () => number, started?: (pid: number) => void) => Promise<T>;
-/** What a red run tried around its door: nothing for one that carries no exit, or that `signal` stopped, as nobody waits
- *  for why. */
-const triedIn = async (ran: object, watch: DirectWatch, signal: AbortSignal | undefined): Promise<Pick<RefusedHosts, 'direct'>> => {
-  const direct = 'exit' in ran && ran.exit !== 0 && signal?.aborted !== true ? await watch.said(signal) : null;
-  return direct === null ? {} : { direct };
+/** What reads how a run tried the network around its door, once; none for a run that is not red. */
+type Look = { readonly tried?: (signal?: AbortSignal) => Promise<Pick<RefusedHosts, 'direct'>> };
+const lookAt = (watch: DirectWatch, ended: number): Look => ({
+  tried: async (signal) => {
+    try {
+      const direct = signal?.aborted === true ? null : await watch.said(ended, signal);
+      return direct === null ? {} : { direct };
+    } finally { await watch.off(); }
+  },
+});
+/** `run` under the watch of its door, which a red one hands on in its `tried`. */
+const watched = async <T extends object>(door: number, run: (started: (pid: number) => void) => Promise<T>): Promise<T & Look> => {
+  const watch = directWatch(door);
+  let red = false;
+  try {
+    const ran = await run(watch.started);
+    red = 'exit' in ran && ran.exit !== 0;
+    return red ? { ...ran, ...lookAt(watch, Date.now()) } : ran;
+  } finally { if (!red) await watch.off(); }
+};
+/** A run with what it tried around its door, read once `run` has settled and so holds nothing another run waits for. One
+ *  `signal` stopped is not looked into: nobody waits for why. */
+export const lookedInto = async <T extends Look>(run: Promise<T>, signal?: AbortSignal): Promise<Omit<T, 'tried'> & RefusedHosts> => {
+  const { tried, ...ran } = await run;
+  return { ...ran, ...(await tried?.(signal)) };
 };
 /** One run of a check with its door, shut again when the run ends. `run` is handed the command, wrapped in the jail that
  *  opens that door alone, the variables naming it, the time spent waiting on an answer, and what to tell its process to.
- *  A command whose jail offers no door runs as it is. */
-export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>, signal?: AbortSignal): Promise<T & RefusedHosts> => {
+ *  A command whose jail offers no door runs as it is. A red run comes with its `tried`, for `lookedInto`. */
+export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T & RefusedHosts & Look> => {
   if (jailed.through === undefined) return run(jailed, {}, () => 0);
   const scope = running.getStore(), open = (scope?.reach ?? null) !== null, hosts = new Set<string>(), clock = waitClock();
   // A site still asked for as the run ends was never let through, though its refusal has not been answered yet.
@@ -165,12 +185,9 @@ export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>,
     const port = (await door.listening?.()) ?? 0;
     if (port === 0) return refusing(await run(jailed, {}, () => 0), [EVERY_SITE]);
     const own = ownNames(), trust = await trustFor({ open });
-    const watch = directWatch(port);
-    try {
-      const ran = await run(jailed.through(port, open), { ...door.env(CHECK), NO_PROXY: own, no_proxy: own, ...trust }, clock.waited, watch.started);
-      const direct = await triedIn(ran, watch, signal);
-      return refusing({ ...ran, ...direct }, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
-    } finally { await watch.off(); }
+    const at = jailed.through(port, open), told = { ...door.env(CHECK), NO_PROXY: own, no_proxy: own, ...trust };
+    const ran = await watched(port, (started) => run(at, told, clock.waited, started));
+    return refusing(ran, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
   } finally {
     door.close?.();
   }
