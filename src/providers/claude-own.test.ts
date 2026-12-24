@@ -3,7 +3,7 @@
 import type { CanUseTool, HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Profile } from '../core/profile.js';
@@ -14,7 +14,7 @@ import { createOwnDoor } from '../harness/own-door.js';
 import { endTurn } from '../harness/turn-scratch.js';
 import { toolCtx, watchedCtx } from '../tools/fixture.js';
 import { STORE_SHUT } from '../tools/sandbox.js';
-import { fixtureRepo, gitIn } from '../workers/fixture.js';
+import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
 import { insideJail, sandboxBuilt } from '../workers/jail-fixture.js';
 import { detectJailBackend } from '../workers/jail.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
@@ -440,6 +440,27 @@ describe('the chat’s own commands', () => {
       // Its push is the door's to refuse, so the dial lets the call run with no card read off its words.
       expect(await harness.options.canUseTool?.('Bash', { command: 'git push origin main' }, ask)).toMatchObject({ behavior: 'allow' });
       expect(asked).toEqual([]);
+    } finally { harness.done?.(); await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  inSandbox('run the CLI’s own `rm` from its home and `nice`, and read or write nothing else there', async () => {
+    const dir = await fixtureRepo({ 'gone.txt': 'one\n' }, 'base'), home = realpathSync(await tempDir()), guard = join(home, 'rm-guard', 's1');
+    mkdirSync(guard, { recursive: true });
+    for (const file of ['.credentials.json', 'settings.json', 'history.jsonl', 'rm-guardian']) writeFileSync(join(home, file), 'held');
+    writeFileSync(join(guard, 'rm'), '#!/bin/sh\necho guarded\nexec /bin/rm "$@"\n', { mode: 0o755 });
+    symlinkSync(join(home, '.credentials.json'), join(guard, 'leads-out'));
+    vi.stubEnv('CLAUDE_CONFIG_DIR', home);
+    const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) }), '', dir);
+    const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
+    vi.unstubAllEnvs();
+    const run = (line: string): Promise<string> => new Promise((resolve) => { execFile(prefix, [line], { cwd: dir, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
+    try {
+      expect([await run(`PATH="${guard}:$PATH" && rm gone.txt`), existsSync(join(dir, 'gone.txt'))]).toEqual(['guarded\n', false]);
+      expect(await run('nice -n 5 echo ran')).toBe('ran\n');
+      const refused = [...['.credentials.json', 'settings.json', 'history.jsonl', 'rm-guardian'].map((file) => join(home, file)), join(guard, 'leads-out')];
+      expect((await run(refused.map((file) => `cat "${file}"`).join('; '))).includes('held')).toBe(false);
+      await run(`echo x >> "${join(guard, 'rm')}"; echo x > "${join(guard, 'new')}"`);
+      expect([readFileSync(join(guard, 'rm'), 'utf8').endsWith('"$@"\n'), existsSync(join(guard, 'new'))]).toEqual([true, false]);
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
   }, 60_000);
 

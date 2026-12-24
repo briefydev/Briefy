@@ -890,7 +890,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
-  names). A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
+  names). Of that CLI's own home a command reads and runs one folder, where the CLI keeps the `rm` it puts in front of the
+  system's; its login, settings and history stay closed. A command can lower its own priority (`nice`), never another
+  program's. A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
   project brings, or on Linux one it makes there) is moved after the line into `~/.briefy/set-aside`, never deleted,
   and the line's answer and a row of yours in the chat say where; one that could not be moved is named on that row,
   in red, with why. A `.git` you had before the line stays as it is, wherever the line moves the folder that holds it.
