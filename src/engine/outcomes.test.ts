@@ -78,18 +78,16 @@ describe('a theme switch names the agents that keep their old colours', () => {
   });
 });
 
-describe('an outcome is a toast, not a paragraph', () => {
-  it('answers /pause in the corner and leaves the conversation alone', () => {
+describe('an outcome is a toast, and stays in the conversation', () => {
+  it('keeps /pause and its answer in the conversation', () => {
     const m = mount();
     type(m, '/pause 3');
     expect(m.fake.calls).toContain('turn.run');
     answered(m, { kind: 'command', input: '/pause 3', text: 'paused #3' });
     const frame = m.frame().join('\n');
-    // Said — somewhere on the screen, which for an outcome is the corner.
+    // Its line and its answer: said by the conversation, the corner has nothing to repeat (`dock-above.ts unsaid`).
+    expect(frame).toContain('❯ /pause 3');
     expect(frame).toContain('paused #3');
-    // …and neither half of the turn is in the conversation. Both, or neither: a `❯` row with nothing under it
-    // reads as a turn that failed, and the commands that open a pane or a modal leave the transcript alone.
-    expect(frame).not.toContain('❯ /pause 3');
   });
 
   it('carries what ^Z would take back, on the one command where it would', () => {
@@ -101,13 +99,30 @@ describe('an outcome is a toast, not a paragraph', () => {
     // `^Z undoes the merge` is written by nothing but a toast (the welcome's own `^Z undoes them` is another line), so
     // its presence is what proves *where* this was said.
     expect(frame).toContain('^Z undoes the merge');
-    expect(frame).not.toContain('❯ /merge 4');
+    expect(frame).toContain('❯ /merge 4');
     // …and never over a merge still running when it answered (front-door E1): nothing landed yet to take back.
     const taken = mount();
     type(taken, '/merge 5');
     answered(taken, { kind: 'command', input: '/merge 5', text: `/merge 5 ${TAKEN}` });
     expect(taken.frame().join('\n')).toContain('/merge 5 accepted');
     expect(taken.frame().join('\n')).not.toContain('^Z undoes the merge');
+  });
+
+  it.each([120, 80, 50])('draws the line and its answer once each at %i columns, and says a running merge was accepted', (cols) => {
+    const m = mount({ size: { cols, rows: 40 } });
+    answered(m, { kind: 'command', input: '/pause 3', text: 'paused #3' });
+    const paused = m.frame();
+    expect([paused.filter((r) => r.includes('❯ /pause 3')).length, paused.filter((r) => r.includes('paused #3')).length]).toEqual([1, 1]);
+    answered(m, { kind: 'command', input: '/merge 4', text: `/merge 4 ${TAKEN}` });
+    const taken = m.frame();
+    expect([taken.filter((r) => r.includes('❯ /merge 4')).length, taken.filter((r) => r.includes('/merge 4 accepted')).length]).toEqual([1, 1]);
+  });
+
+  it('says the answer once to a screen reader', () => {
+    const m = mount({ caps: { reader: true } });
+    answered(m, { kind: 'command', input: '/pause 3', text: 'paused #3' });
+    m.frame();
+    expect(m.term.written.join('').split('paused #3').length - 1).toBe(1);
   });
 
   it('says a refusal in the corner too, rather than nowhere at all', () => {

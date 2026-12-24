@@ -431,7 +431,7 @@ describe('review jobs on the existing worker path', () => {
       reportDone(r.h, id);
     } } };
     const result = await reviewOneLine(job);
-    expect(result).toEqual(err('the reviewer did not read the change — repository reads were refused · the reviewer reported no confidence in it'));
+    expect(result).toEqual(err('the reviewer gave no usable answer — repository reads were refused · the reviewer reported no confidence in it'));
   });
 });
 
