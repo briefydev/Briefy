@@ -15,12 +15,12 @@ import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
-export { real, realBeside, detectJailBackend, refusedFolders };
+export { real, realBeside, detectJailBackend, ledFolders, refusedFolders };
 import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
-import { namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
+import { ledFolders, namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundle } from './scratch.js';
 import { viewingOf } from './jail-view.js';
@@ -246,8 +246,9 @@ export const keptSecret = (path: string, home: string = homedir()): boolean => s
  *  is /private/tmp's on macOS. */
 const liesIn = (path: string, dirs: readonly string[]): boolean => { const at = onDiskSoFar(path); return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`)); };
 /** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptSecret` that is a secret. The
- *  temp folder is none, wherever your TMPDIR puts it. */
-export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || cacheLogin(home)(onDiskSoFar(path)) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()] }, 'dots'))(onDiskSoFar(path));
+ *  temp folder is none, wherever your TMPDIR puts it. `secretToRead`: the same of a read alone, to which a dot folder you
+ *  named is open; a change there still asks. */
+export const secretPlace = (path: string, home: string = homedir(), exact: readonly string[] = []): boolean => liesIn(path, secretsOf(home)) || cacheLogin(home)(onDiskSoFar(path)) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()], exact }, 'dots'))(onDiskSoFar(path)); export const secretToRead = (path: string): boolean => secretPlace(path, homedir(), namedFolders());
 /** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */
 export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && !liesIn(path, [paths.worktrees, paths.goalFiles, ...dropsIn()]);
 
@@ -343,13 +344,14 @@ export const seatbeltProfile = (s: JailSpec): string => {
 /** **A folder of yours a room shares** (task row 52), resolved beside itself as every root a worker writes is — and
  *  only one that holds nothing hidden: a folder holding a secret, Briefy's home or the home itself would open it whole.
  *  Asked of each path as written and as resolved, so no spelling of one hides that it holds the other. */
-const sharedOf = (s: JailSpec, hidden: readonly string[], secrets: readonly string[], line: HomeLine): readonly string[] => {
+const sharedOf = (s: JailSpec, hidden: readonly string[], secrets: readonly string[], drawn: HomeLine): readonly string[] => {
   // Nothing to ask for a jail that shares nothing — every worker's: each path resolved is a call to the disk, and asking
   // these of every spawn made each profile a third slower (0.7 s to 1.0 s here, 2026-10-03).
   // A CLI you keep in a folder you moved is opened by its package, as its login beside it stays closed (`programs`).
   const asked = [...(s.shared ?? []), ...(s.programs ?? []).map((p) => p.real)];
   if (asked.length === 0) return [];
-  const kept = [...hidden, ...secrets, ...[paths.home, s.home].flatMap((k) => [k, real(k)])];
+  // A folder you named beside or in one opens more, and closes nothing that was shared without it (`line`).
+  const kept = [...hidden, ...secrets, ...[paths.home, s.home].flatMap((k) => [k, real(k)])], line = (s.named ?? []).length === 0 ? drawn : lineOf({ ...s, named: [] });
   const holds = (d: string): boolean => kept.some((k) => k === d || k.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
   return asked.filter((d) => [d, realBeside(d)].every((p) => !holds(p) && !entryClosed(line, p) && !holdsClosed(line, p))).map(realBeside);
 };

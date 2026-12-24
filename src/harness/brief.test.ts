@@ -21,7 +21,7 @@ import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';
 import * as environment from '../workers/env.js';
 import { briefOf } from '../core/goal.js';
-import { bootHarness, recording } from './fixture.js';
+import { bootHarness, recordedHarness, recording } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { legProgress } from './task-fixture.js';
 import { briefFor, pausedOutcome } from './legs.js';
@@ -607,6 +607,23 @@ describe('buildBrief', () => {
       const brief = await briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), line: 'add a route' });
       expect(brief).toContain('- test: `npm test` · covers src/**\n- lint: `npx eslint .`');
       expect(brief.indexOf('- test: `npm test`')).toBeLessThan(brief.indexOf('add a route'));
+    });
+  });
+
+  it('tells the worker its work lands as separate commits only where they were asked for and the repository keeps them', async () => {
+    const h = recordedHarness();
+    const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
+    const told = async (repo: string, commits?: 'separate'): Promise<boolean> => {
+      const filed = h.store.addTask('add a route', 'implement');
+      if (!filed.ok) throw filed.error;
+      h.bus.emit({ type: 'task.created', taskId: filed.value, brief: 'add a route', compiled: null, commits });
+      const lease = { ...held, mode: 'implement' as const, taskId: filed.value, worktree: { ...held.worktree, path: repo, base: 'HEAD' } };
+      return (await briefFor({ ...answerRunner(h, lease).options, repo }, { ...legProgress(filed.value, lease), line: 'add a route' })).includes('This work lands as separate commits.');
+    };
+    const plain = await fixtureRepo({ 'a.txt': 'a\n' }, 'first');
+    const squashes = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [], merge: 'squash' }) }, 'land by squash');
+    await withLegReads(h, async () => {
+      expect([await told(plain, 'separate'), await told(plain), await told(squashes, 'separate')]).toEqual([true, false, false]);
     });
   });
 

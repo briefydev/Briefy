@@ -7,7 +7,7 @@ import type { Parked } from '../workers/holds.js';
 import type { Leased } from '../workers/pool.js';
 import { CHECKPOINT_PROMPT, type Checkpoint, type Report } from '../workers/report.js';
 import { board, fromCheckout, leg, pausedOf, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js';
-import { startupFailed } from './silence.js';
+import { startupFailed } from './silence.js'; import { sandboxedNow } from './brief.js';
 
 type Next = { readonly p: Progress; readonly input: string };
 /** What the runner does after a leg: the task's outcome, or the next leg to run (`tasks.ts afterLeg`). */
@@ -104,7 +104,7 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     const back = await parked.resume();
     if (back.ok) resumes.set(p.taskId, back.value.over);
     if (back.ok && back.value.nobody) nobody(p.taskId);
-    return back.ok ? ok({ p: { ...p, lease: back.value.lease }, input: back.value.said === '' ? CONTINUE : back.value.said }) : back;
+    return back.ok ? ok({ p: { ...p, lease: back.value.lease }, input: `${sandboxedNow(p.lease, back.value.lease)}${back.value.said === '' ? CONTINUE : back.value.said}` }) : back;
   };
   return {
     afterLeg: async (p) => {
@@ -124,7 +124,7 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
       board(o, p.taskId, { checkpoint: JSON.stringify(cp) });
       const back = await resumed(p);
       if (back === null) return ok({ p: { ...p, prev: cp }, input });
-      return back.ok ? ok({ p: { ...back.value.p, prev: cp }, input }) : back;
+      return back.ok ? ok({ p: { ...back.value.p, prev: cp }, input: `${sandboxedNow(p.lease, back.value.p.lease)}${input}` }) : back;
     },
     // **A park inside the checkpoint the runner asked for** (R20 pass 8, B5). A `/tell`, a pause, a switch or a
     // ceiling rotation interrupts a leg and asks for a checkpoint, and that leg can itself wait on a card long enough

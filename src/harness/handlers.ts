@@ -221,7 +221,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   byTask('task.revert', (id) => inRepo((root) => revertMerge({ store, bus: b.bus }, root, id)));
   // The change one piece at a time, and taking one back: what the review pane steps through (`diff-pane.ts`).
   handlers.set('task.hunks', paneHandler({ store, bus: b.bus, inRepo }));
-  handlers.set('task.reject', taking(hunkParams, 'task.reject needs {taskId, file, lines}', (p) => inRepo((root) => rejectHunk({ store, bus: b.bus }, root, p.taskId, { file: p.file, lines: p.lines }))));
+  handlers.set('task.reject', taking(hunkParams, 'task.reject needs {taskId, file, lines}', async (p, who) => (await heardFrom(who))(p.taskId, () => inRepo((root) => rejectHunk({ store, bus: b.bus }, root, p.taskId, { file: p.file, lines: p.lines })))));
   // `x` in the review pane: the finding the reviewer tied to the hunk you are on, and the reason you typed into
   // the composer. The same function `/dismiss` calls (R7) — the surface has to reach it directly, or the pass
   // could not fold the command into the pane at all.
@@ -253,9 +253,9 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('chat.unrun', (params) => putProjectBack(params, b.bus));
   // `^Z` on an answer the supervisor gave a worker instead of asking you (part E item 3). The whole of what a
   // reversal *is* lives in `harness/answerer.ts`; this is the terminal path to it, which is all a handler is.
-  handlers.set('decision.reverse', taking(taskParams, 'decision.reverse needs {taskId}', (p) => {
+  handlers.set('decision.reverse', taking(taskParams, 'decision.reverse needs {taskId}', async (p, who) => {
     const tail = store.recent(UNDOABLE, UNDO_TAIL);
-    return reverseDecision({ tail: tail.ok ? tail.value : [], taskId: p.taskId, now: Date.now(), bus: b.bus, tell: (taskId, text, by) => b.tasks.tell(taskId, text, by) });
+    return (await heardFrom(who))(p.taskId, () => reverseDecision({ tail: tail.ok ? tail.value : [], taskId: p.taskId, now: Date.now(), bus: b.bus, tell: (taskId, text, by) => b.tasks.tell(taskId, text, by) }));
   }));
   // `^Z` after `/repo archive` or `/repo remove` (E7): the row comes back. Archiving wrote two fields of one
   // config file, so this writes them the other way round — no path on disk is opened by either direction.

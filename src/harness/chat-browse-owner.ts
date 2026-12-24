@@ -9,7 +9,7 @@ import { requestTaskStop } from './task-stop.js';
 import { ownedTaskRun } from './work-owner.js';
 import { board } from './task-row.js';
 
-export type ChatTurn = { readonly turnId: string; readonly line?: string; readonly parentRequest?: RequestIdentity; readonly signal?: AbortSignal };
+export type ChatTurn = { readonly turnId: string; readonly callId?: string; readonly line?: string; readonly parentRequest?: RequestIdentity; readonly signal?: AbortSignal };
 type Context = { readonly store: Store; readonly repo: string; readonly bus: EventBus };
 const STOPPED = 'Browser chat turn was stopped.';
 

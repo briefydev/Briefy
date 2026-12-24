@@ -124,7 +124,7 @@ const resultOf = (verdict: NonNullable<Verification['verdict']>): string => {
   const failed = verdict.checks.find((check) => checkStatus(check) === 'fail');
   if (failed !== undefined) return `failed at ${clean(failed.name)}`;
   if (!verdict.passed) return 'failed';
-  return verdict.ungated === true ? 'not run' : 'passed';
+  return verdict.ungated === true || verdict.checks.length === 0 ? 'no project check ran' : 'passed';
 };
 
 const contextOf = (v: ChecksPane): string => {

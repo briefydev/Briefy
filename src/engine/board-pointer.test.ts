@@ -559,6 +559,16 @@ describe('the board under the pointer', () => {
     expect(went).toEqual(['/w/kanban']);
   });
 
+  it('brings up the card of a chat’s row on the second press, one put away included, and opens no task', () => {
+    const { s, rowOf, click } = standing();
+    s.event({ type: 'question.asked', questionId: 'q1', text: 'reach unpkg.com?', options: ['y', 'n'], seq: 30, at });
+    s.patch({ cardHidden: 'q1' });
+    click(rowOf('reach'));
+    expect(s.state().ui.cardHidden).toBe('q1');
+    click(rowOf('reach'));
+    expect([s.state().ui.cardHidden, s.state().ui.summoned, s.state().ui.selected, s.state().ui.cockpit.front]).toEqual([null, 'q1', null, true]);
+  });
+
   it('moves the light rather than opening, when the press is on another row', () => {
     const { s, rowOf, click } = litOn('61');
     click(rowOf('60'));

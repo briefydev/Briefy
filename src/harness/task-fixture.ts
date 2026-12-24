@@ -91,8 +91,8 @@ export type Ready = { readonly repo: string; readonly store: Store; readonly pat
 export const branchOf = (r: Ready): string => board(r.store, r.id)?.branch ?? '';
 
 /** A store of its own, with one task filed in it. */
-export const filedTask = (brief: string): { readonly store: Store; readonly id: string } => {
-  const opened = openStore(':memory:');
+export const filedTask = (brief: string, db = ':memory:'): { readonly store: Store; readonly id: string } => {
+  const opened = openStore(db);
   if (!opened.ok) throw new Error('no store');
   const filed = opened.value.addTask(brief, 'run');
   if (!filed.ok) throw new Error('no task');
@@ -108,10 +108,10 @@ export const landsByRebase = (more: (repo: string) => void = () => undefined) =>
 
 /** `before` shapes the repo before the task's checkout is cut from it — what a test about the repo's own files needs.
  *  `verification` is what its completion records its checks ran and kept: a pass with no checks unless said. */
-export const readyTask = async (o: { readonly before?: (repo: string) => void; readonly verification?: Verification } = {}): Promise<Ready> => {
+export const readyTask = async (o: { readonly before?: (repo: string) => void; readonly verification?: Verification; /** The store's file, for a test that opens it again. */ readonly db?: string } = {}): Promise<Ready> => {
   const repo = await tempRepo();
   o.before?.(repo);
-  const { store, id } = filedTask('add a file');
+  const { store, id } = filedTask('add a file', o.db);
   // The shape the pool cuts (§5): `<type>/<slug>`, the industry's and not Briefy's. A bare `task-1` is a name
   // the product cannot produce any more — and one whose ref sits straight in `refs/heads`, which is the one
   // place a worker is never opened for (`workers/own-refs.ts`), so a fixture using it would prove nothing.

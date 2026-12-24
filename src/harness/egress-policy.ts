@@ -15,14 +15,15 @@
 import { isIP } from 'node:net';
 import { GRANT_LASTS, SITE_CARD_MS, WORKER } from '../core/budgets.js';
 import type { Config } from '../core/config.js';
-import type { EventBus, Stamped } from '../core/events.js';
-import { LIFECYCLE } from '../core/lifecycle.js';
+import type { EventBus } from '../core/events.js';
 import { log } from '../core/log.js';
 import { attempt } from '../core/result.js';
 import { siteOf } from '../core/site.js';
+import { anySiteAnswers } from '../memory/any-site.js';
 import { allowSite, EGRESS_GRANT, siteGranted, siteTarget } from '../memory/grants.js';
 import type { Store } from '../memory/store.js';
 import type { TaskRow } from '../memory/store-tasks.js';
+import { closesTask, endsTask, isClosed, isKill, isOver } from '../memory/task-end.js';
 import type { Taint } from '../tools/taint.js';
 import { EGRESS_RULES, onList, TUNNELS_PER_WORKER, type Egress, type EgressAsk, type EgressPolicy, type EgressRules } from '../workers/egress.js';
 import { checksReachBy, type CheckReach } from '../workers/check-door.js';
@@ -31,12 +32,12 @@ import { ownAnswer, WITHDRAWN, type Asker } from './ask.js';
 
 export const ONCE = 'allow once';
 export const ALWAYS = 'always for this repo';
-/** Kept in memory until the task's work lands or is given up, or it reads a secret (`isClosed`), and never a grant. Offered only on a card of a task's. */
+/** Kept until the task's work lands or is given up, or it reads a secret, a restart between or not (`any-site.ts`). Offered only on a card of a task's. */
 export const ANY = 'any site for this task';
 const NO = 'no';
 const HTTPS = 443;
 
-export type EgressDeps = { readonly store: Pick<Store, 'grant' | 'grants' | 'matchGrant' | 'task' | 'tasks' | 'goalTasks'>; readonly asker: Pick<Asker, 'ask' | 'withdraw'> & Partial<Pick<Asker, 'pending' | 'answer'>>; /** What a task has read that is a secret; absent, `ANY` is never offered. */ readonly taint?: Pick<Taint, 'of'>; readonly bus: Pick<EventBus, 'emit' | 'subscribe'>; readonly repo: string; /** How the proxy holds each worker to its own (`egressRulesOf`); absent, Briefy's own. */ readonly rules?: EgressRules };
+export type EgressDeps = { readonly store: Pick<Store, 'grant' | 'grants' | 'matchGrant' | 'revokeGrant' | 'events' | 'onRow' | 'task' | 'tasks' | 'goalTasks'>; readonly asker: Pick<Asker, 'ask' | 'withdraw'> & Partial<Pick<Asker, 'pending' | 'answer'>>; /** What a task has read that is a secret; absent, `ANY` is never offered. */ readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'>; readonly bus: Pick<EventBus, 'emit' | 'subscribe'>; readonly repo: string; /** How the proxy holds each worker to its own (`egressRulesOf`); absent, Briefy's own. */ readonly rules?: EgressRules };
 /** A check that asks: the task its reach is said on, and the task or goal whose work it runs. */
 type ByCheck = { readonly taskId: string; readonly work: string; /** Its run waits on no card any more. */ readonly unasked?: (() => boolean) | undefined };
 type Requester = { readonly workerId: string; readonly taskId: string | null; readonly port: number; readonly plain: boolean; readonly check?: ByCheck | undefined };
@@ -51,25 +52,6 @@ const taskOf = (store: EgressDeps['store'], workerId: string): string | null => 
   return (rows.ok ? rows.value.find((r) => r.workerId === workerId && r.state === 'running') : undefined)?.id ?? null;
 };
 
-const UNFINISHED: ReadonlySet<string> = new Set(LIFECYCLE.task.unfinished);
-/** Whether a task is over for good, or stopped by you and only winding down. One that cannot be read is not said to be. */
-const isOver = (store: EgressDeps['store'], taskId: string): boolean => {
-  const row = store.task(taskId);
-  return row.ok && (row.value === null || !UNFINISHED.has(row.value.state) || (row.value.stopReason ?? '') !== '');
-};
-const ENDS: ReadonlySet<string> = new Set(['task.done', 'task.failed', 'task.dismissed', 'task.merged']);
-const isKill = (e: Stamped): boolean => e.type === 'task.alert' && e.kind === 'kill';
-/** Whether this event ends this task: a kill too, yours or a watch's. A room's `/done` as well: its CLI, still open, is
- *  refused this once and asks again on a card that names no task, which nothing takes down. */
-const endsTask = (e: Stamped, taskId: string): boolean => 'taskId' in e && e.taskId === taskId && (ENDS.has(e.type) || isKill(e));
-/** Whether nothing of a task's is left to land: over, and not merely done. Work that is done is still checked, on the
- *  merged tree and before its pull request merges, so what you answered for the task holds until then. */
-const isClosed = (store: EgressDeps['store'], taskId: string): boolean => {
-  const row = store.task(taskId);
-  const awaitsLanding = row.ok && row.value?.state === 'done' && row.value.dismissedAt === 0 && (row.value.stopReason ?? '') === '';
-  return !awaitsLanding && isOver(store, taskId);
-};
-const closesTask = (e: Stamped, taskId: string): boolean => e.type !== 'task.done' && endsTask(e, taskId);
 /** The key a task's cards go up under, for its end alone to take down. Never its run's (`stopsWithTask`): such a card holds
  *  a pause and a tell behind it — and this one has no clock — and comes down when a room is at work again or the daemon stops. */
 const cardsOf = (taskId: string): string => `egress:${taskId}`;
@@ -146,7 +128,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     const by = askerOf(o);
     const reach: Reach = { taskId: taskFor(o.workerId, o.check) ?? '', kind: o.why.kind, detail: `${by}reached ${siteTarget(o.site, o.port)} without asking — ${o.why.words}`, why: siteTarget(o.host, o.port) };
     const again = `${reach.taskId}\u0000${reach.detail}`; if (reach.taskId === '' || !told.has(again)) unkept.push(reach); told.add(again);
-    keep();
+    keep(); if (o.why === ANY_WHY) anyFor.used(reach.taskId);
     if (unkept.includes(reach)) log(`egress: ${reach.detail} (${reach.why}); its record could not be written yet`);
     return true;
   };
@@ -186,17 +168,17 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     return null;
   };
   /** The tasks you said `ANY` to. */
-  const anyFor = new Set<string>();
+  const anyFor = anySiteAnswers(d);
   /** Whether `ANY` may cover this: a site by name, never an address or this machine's own, for a task that has read no
    *  secret, nor may have — what leaves after one is asked about site by site. */
-  const mayCover = (taskId: string | null, host: string): taskId is string => taskId !== null && isIP(host) === 0 && host.includes('.') && d.taint?.of(taskId) === null;
-  const anySite = (taskId: string | null, host: string): boolean => mayCover(taskId, host) && anyFor.has(taskId);
+  const mayCover = (taskId: string | null, host: string): taskId is string => taskId !== null && isIP(host) === 0 && host.includes('.') && anyFor.clear(taskId);
+  const anySite = (taskId: string | null, host: string): boolean => mayCover(taskId, host) && anyFor.stands(taskId);
   /** `ANY` said on a card: the task's other cards that offered it take it too, each site said, as nobody named it. The
    *  card's own site is let through as once — all the yes comes to where a secret was read while the card was up. */
   const openTo = (taskId: string, reach: Omit<Parameters<typeof through>[0], 'why'>): typeof ONCE => {
     if (!mayCover(taskId, reach.host)) return ONCE;
-    if (anyFor.has(taskId)) through({ ...reach, why: ANY_WHY });
-    anyFor.add(taskId);
+    if (anyFor.stands(taskId)) through({ ...reach, why: ANY_WHY });
+    else anyFor.say(taskId, reach.workerId);
     for (const { questionId, options } of [...(d.asker.pending?.() ?? [])]) if (questionId.startsWith(`${cardsOf(taskId)}:`) && options.includes(ANY)) d.asker.answer?.(questionId, ANY);
     return ONCE;
   };
@@ -255,14 +237,15 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
   };
   const released = (): void => {
     for (const { taskId, key, gone } of [...asking.values()]) if (taskId !== null && isOver(d.store, taskId)) takeDown(key, gone);
-    for (const taskId of anyFor) if (isClosed(d.store, taskId)) anyFor.delete(taskId);
+    for (const taskId of anyFor.tasks()) if (isClosed(d.store, taskId)) anyFor.end(taskId);
   };
   // A resumed task is asked again for each site its card lapsed on, and so is a worker that has gone on to another call.
-  const stop = d.bus.subscribe((e) => {
+  const unhear = d.bus.subscribe((e) => {
     if (e.type === 'task.resumed') ofChecks.delete(e.taskId);
     if (e.type === 'task.resumed' || e.type === 'worker.tool') lapsed.delete(e.taskId);
-    for (const taskId of anyFor) if (closesTask(e, taskId)) anyFor.delete(taskId);
+    if ('taskId' in e && typeof e.taskId === 'string' && closesTask(e, e.taskId)) anyFor.end(e.taskId);
   });
+  const stop = (): void => { unhear(); anyFor.stop(); };
   const saidKey = (workerId: string, site: string, port: number): string => `${workerId}\u0000${siteTarget(site, port)}`;
   const decided = async ({ host, workerId, port }: EgressAsk, check?: ByCheck): Promise<boolean | null> => {
     const plain = port !== undefined;
@@ -272,12 +255,15 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     if (listed) return through({ host, site, port, workerId, check, why: LIST_WHY });
     if (workerId === '') return false;
     // What the worker was told comes first: an install's hundreds of connections never read every task row (the review).
-    const known = said.get(saidKey(workerId, site, port));
-    if (known !== undefined) return known;
-    const taskId = taskFor(workerId, check);
+    return said.get(saidKey(workerId, site, port)) ?? unsaid(host, site, { workerId, taskId: taskFor(workerId, check), port, plain, check });
+  };
+  /** A site its worker was not told of yet, decided once what its task read before this process is known. */
+  const unsaid = async (host: string, site: string, o: Requester): Promise<boolean | null> => {
+    const { workerId, taskId, port, check } = o, recalled = taskId === null ? undefined : anyFor.recall(taskId);
+    if (recalled !== undefined) await recalled;
     if (passes({ host, site, port, workerId, taskId, check }) === true) return true;
     if (isLapsed(taskId, siteTarget(site, port), check)) return null;
-    const allowed = await decide(host, site, { workerId, taskId, port, plain, check });
+    const allowed = await decide(host, site, o);
     // Under `ANY` nothing is kept for the worker: a secret read, or the task's end, is met at its next reach.
     if (allowed !== null && !(allowed && anySite(taskId, host))) said.set(saidKey(workerNow(workerId, check), site, port), allowed);
     return toldAs(allowed, taskId, siteTarget(site, port), check);
@@ -310,13 +296,14 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
       if (last.id === work && workerId !== '' && !over(work)) return decided({ ...ask, workerId }, check);
       const { host } = ask, port = ask.port ?? HTTPS, site = siteOf(host), reach = { host, site, port, workerId, check };
       if (onList(host, ask.port)) return through({ ...reach, why: LIST_WHY });
+      await anyFor.recall(work);
       return passes({ ...reach, taskId: toLand(work, last) }) ?? (onceOfAll(rows).includes(siteTarget(site, port)) && through({ ...reach, why: ONCE_WHY }));
     },
     refused: (host) => said.get(saidKey(workOf(work).at(-1)?.workerId ?? '', siteOf(host), HTTPS)) === false,
     answers: () => {
       const grants = d.store.grants(d.repo), now = Date.now();
       const always = grants.ok ? grants.value.filter((g) => g.tool === EGRESS_GRANT && g.revokedAt === null && g.expiresAt > now).map((g) => g.target) : [];
-      return JSON.stringify([[...new Set(always)].toSorted(), onceOfAll(workOf(work)).toSorted(), anyFor.has(work) && !isClosed(d.store, work) && d.taint?.of(work) === null]);
+      return JSON.stringify([[...new Set(always)].toSorted(), onceOfAll(workOf(work)).toSorted(), anyFor.stands(work) && !isClosed(d.store, work) && anyFor.clear(work)]);
     },
   });
   const allows: EgressPolicy = (ask) => decided(ask);

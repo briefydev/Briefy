@@ -14,9 +14,12 @@ const chat = () => {
   vi.useFakeTimers();
   onTestFinished(() => { vi.useRealTimers(); });
   const asker = createAsker(createBus()), ctx = toolCtx();
-  const cards = harnessCards(() => ({ ...ctx, ask: (text, options, extra) => asker.ask(text, options, { ...extra, stopsWithTurn: TURN }) }));
+  const calls: (string | undefined)[] = [];
+  const cards = harnessCards(() => ({ ...ctx, ask: (text, options, extra) => { calls.push(extra?.callId); return asker.ask(text, options, { ...extra, stopsWithTurn: TURN }); } }));
   return {
     asker, cards,
+    /** The call each card asked so far names. */
+    calls,
     /** An “always for this repo” given on some other card. */
     allow: (host: string): void => { allowSite({ store: ctx.store, asker, repo: ctx.repo }, { host, port: 443, source: 'egress:w-1' }); },
     runs: (id: string, background = false): void => { cards.started(id, { kind: 'shell', command: `run ${id}`, ...(background ? { background: true } : {}) }); },
@@ -63,6 +66,16 @@ describe('a site’s card and the command it is for', () => {
     expect(await c.up()).toEqual([both]);
     c.cards.ended('c', false);
     expect([c.asker.pending(), await asked, await joined]).toEqual([[], false, false]);
+  });
+
+  it('names the call of the one command that waits on it, and none where two do', async () => {
+    const { c } = wanting('one.example');
+    // Running by the time the card goes up, and waiting on nothing.
+    c.runs('b');
+    const alone = await c.up();
+    c.answer('n');
+    void c.reach('two.example');
+    expect([alone, await c.up(), c.calls]).toEqual([[card(['one.example'], 'a')], [card(['two.example'], 'a', 'b')], ['a', undefined]]);
   });
 
   it('stands past the answer of a command left running, until that command is over', async () => {

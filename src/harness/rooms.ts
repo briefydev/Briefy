@@ -313,7 +313,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     if (!on.ok) return on;
     const carried = how?.of === undefined ? undefined : rowOf(how.of);
     const brief = titleOf(cli, carried);
-    const filed = fileRoomTask(o, brief);
+    const filed = fileRoomTask(o, brief, carried);
     if (!filed.ok) return filed;
     const taskId = filed.value;
     const session = randomUUID();

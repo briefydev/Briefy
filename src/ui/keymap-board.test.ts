@@ -144,6 +144,20 @@ it('answers and opens words for the selected pending plan beyond the hidden olde
   expect([yourDraft(session.state()).text, words.editor.text]).toEqual(['keep this draft', '']);
 });
 
+it('takes no answer on the row of a chat’s card, and brings that card up on Enter, put away or behind another', () => {
+  const first = { questionId: 'q-first', text: 'reach a.example:443?', options: ['y', 'n'], repo: '/project' };
+  const second = { ...first, questionId: 'q-second', text: 'Run this outside the sandbox?\nmake deploy' };
+  for (const key of [first.questionId, second.questionId]) {
+    const session = sessionHere();
+    for (const [seq, question] of [first, second].entries()) session.event({ ...question, type: 'question.asked', seq: seq + 1, at: seq + 1 });
+    session.patch({ cockpit: onBoard, boardAt: key, cardHidden: first.questionId });
+    for (const digit of ['1', '2']) expect(routeKey(session.keyContext(digit, NO_KEYS)).filter((c) => c.type === 'call')).toEqual([]);
+    for (const command of routeKey(session.keyContext('', { ...NO_KEYS, return: true }))) if (command.type === 'patch') session.patch(command.patch);
+    const up = session.keyContext('', NO_KEYS);
+    expect([up.question?.questionId, up.ui.cardHidden, tabOf(up.ui.cockpit).focused]).toEqual([key, null, DOCK_PANE]);
+  }
+});
+
 it('routes Changes arrows and Enter locally, then Esc returns to Board with its row intact', () => {
   const base = at();
   const context = at({

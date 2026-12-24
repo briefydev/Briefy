@@ -63,6 +63,8 @@ export type FrameInput = {
    *  selected (17.3). Wrapped by the client, and memoised there: re-wrapping four hundred lines inside every
    *  frame is what E36 measures, and the room has always had its own rows handed to it the same way. */
   readonly talk: readonly Row[];
+  /** How many rows have left its top with lines the room no longer keeps (`cockpit-talk.ts rewrapped`). */
+  readonly talkRetired: number;
   readonly ui: Ui;
   readonly editor: Editor;
   /** Your own draft while a card has the line (`engine/card-line.ts`), and what you left typed in cards' rows. */

@@ -25,6 +25,7 @@ import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { chatReads, detectJailBackend, jailFor, type JailBackend } from '../workers/jail.js';
+import { seeNamed } from '../workers/named-folders.js';
 import { realFoldersAsync } from '../workers/jail-paths.js';
 import { chatPictures } from '../workers/scratch.js';
 import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
@@ -178,7 +179,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   if (shut === null) await madeBefore(say.blanks);
   const caches = chatCaches();
   // Bubblewrap hides only what is there: a login among the downloads is looked for as the line starts.
-  await readyCacheLogins(backend.value);
+  await Promise.all([readyCacheLogins(backend.value), seeNamed()]);
   // The tool home is opened only where it is there; named in `cache`, its tools build there as a worker's do.
   await realFoldersAsync(paths.home, toolHome());
   const jail = jailFor({

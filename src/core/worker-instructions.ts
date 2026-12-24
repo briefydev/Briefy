@@ -11,3 +11,5 @@ export const FINAL_MESSAGE_RULE = 'When finished, give your final message. For u
 export const CHECKOUT_RECOVERY = 'Read git status, git diff and the commits in this checkout; preserve completed work and continue the task. The previous session stopped responding.';
 /** …and where it took up that one's conversation, whose brief is in it. */
 export const RETAKEN = 'Your last turn stopped responding and was ended there, so a command it was running may not have finished. Read git status and git diff in this checkout, then go on with the task from where you were.';
+/** …and where it was ended because the task goes on in the sandbox. */
+export const MOVED = 'Your last turn was ended there, so a command it was running may not have finished. Read git status and git diff in this checkout, then go on with the task from where you were.';

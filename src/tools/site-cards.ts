@@ -58,8 +58,12 @@ export const cardOf = (sites: readonly string[], running: readonly Running[]): s
 const commandsOf = (card: Card): readonly Running[] => [...new Map([...card.sites.values()].flatMap(({ waiting }) => [...waiting]))].flatMap(([id, command]) => (id === UNHEARD ? [] : [{ id, command }]));
 
 /** `running`: the commands that may be what reaches a site now. `hold`: told of each wait on a card, for the clock that
- *  would end the command meanwhile. */
-export const siteCards = (context: () => ToolContext, running: () => readonly Running[], hold: (until: Promise<unknown>) => void = () => undefined): SiteCards => {
+ *  would end the command meanwhile. `asking`: the turn a card asks in, by the commands that wait on it. */
+export const siteCards = (
+  context: () => ToolContext,
+  running: () => readonly Running[],
+  { hold = () => undefined, asking = (ctx) => ctx }: { readonly hold?: (until: Promise<unknown>) => void; readonly asking?: (ctx: ToolContext, ids: readonly string[]) => ToolContext } = {},
+): SiteCards => {
   /** Each site's answer in this turn, and the card that has yet to give it. */
   const said = new Map<string, Promise<string>>(), open = new Map<string, Card>();
   let waits: Wait[] = [], turn = '', next: Gathering | null = null, last: Promise<unknown> = Promise.resolve();
@@ -70,11 +74,11 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
   };
   /** A card goes up for its sites as they stand, never to change: its answer is for the sites the person read. */
   const putUp = async (ctx: ToolContext, card: Card): Promise<string> => {
-    const sites = [...card.sites.keys()];
+    const sites = [...card.sites.keys()], waiting = commandsOf(card);
     card.up = true;
     for (const site of sites) open.set(site, card);
     try {
-      return await ctx.ask(cardOf(sites, commandsOf(card)), sites.length === 1 ? ['y', 'n'] : ['y', 'n', EACH], { signal: card.close.signal, sites: { repo: ctx.repo, at: [...card.sites.values()].map(({ at }) => at) } });
+      return await asking(ctx, waiting.map(({ id }) => id)).ask(cardOf(sites, waiting), sites.length === 1 ? ['y', 'n'] : ['y', 'n', EACH], { signal: card.close.signal, sites: { repo: ctx.repo, at: [...card.sites.values()].map(({ at }) => at) } });
     } finally { for (const site of sites) if (open.get(site) === card) open.delete(site); }
   };
   const granted = (ctx: ToolContext, at: Site): boolean => siteGranted(ctx.store, { repo: ctx.repo, ...at });
@@ -155,11 +159,16 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
   };
 };
 
+/** The turn as the one command waiting on a card asks in it: its card names its call, whose row then says it waits on you. None is
+ *  named where it may be another's. */
+const askingAs = (ctx: ToolContext, [id, ...others]: readonly string[]): ToolContext =>
+  id === undefined || others.length > 0 ? ctx : { ...ctx, ask: (text, options, extra) => ctx.ask(text, options, { ...extra, callId: id }) };
+
 /** **The cards of a harness that runs its own commands**, one way out for all of them: told as each starts and ends. One
  *  left running stays among those a site may be for until its harness says it is over. */
 export const harnessCards = (context: () => ToolContext): SiteCards & { readonly started: (id: string, call: OwnCall) => void; readonly left: (id: string) => void; readonly ended: (id: string, failed: boolean) => void } => {
   const running = new Map<string, { readonly command: string; readonly left: boolean; readonly turnId: string }>();
-  const cards = siteCards(context, () => [...running].map(([id, { command }]) => ({ id, command })));
+  const cards = siteCards(context, () => [...running].map(([id, { command }]) => ({ id, command })), { asking: askingAs });
   const over = (id: string): void => { running.delete(id); cards.over(id); };
   return {
     ...cards,

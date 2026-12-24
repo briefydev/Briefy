@@ -1,6 +1,6 @@
 // The anchor: a region you scrolled up to stays where it is while rows arrive below it (the owner: the reply
-// moved under the pointer). One rule, `anchoredBack`, and the regions that keep it — the conversation, and
-// every pane of the current tab, which had none, so a running worker's pane walked under the pointer (§2).
+// moved under the pointer). One rule, `anchoredBack`, and the regions that keep it: the conversation in the dock, and
+// every pane of the current tab.
 //
 // It lived in `loop.ts settle()`, and a settle follows an input or a batch of events. But rows do not only
 // arrive that way: a worker's screen lands from the daemon on a promise and paints at once, `say` puts a line
@@ -20,17 +20,12 @@ import type { Session } from './session.js';
 export const atRest = (c: Cockpit): boolean => Object.values(tabOf(c).panes).every((p) => p.back === 0 && (p.unseen ?? 0) === 0);
 
 export const createAnchor = (s: Session): (() => void) => {
-  /** How many rows the conversation held on the last pass, and how many each pane had retired — the client's
-   *  own bookkeeping, kept here because `ui/` is pure and must not carry it. */
-  let talkRows = 0;
-  /** Null while every pane rests at its live end: nothing was counted, and the next count is the baseline. */
+  /** The rows each region had ever had on the last pass (`paneRowsOf`), kept here because `ui/` is pure and must not
+   *  carry it. Null while every pane rests at its live end: nothing was counted, and the next count is the baseline. */
   let paneRows: PaneRows | null = null;
   let anchored: FrameInput | null = null;
   return () => {
     if (s.frame() === anchored) return;
-    const rows = s.talkRows();
-    if (s.state().ui.scroll > 0 && rows > talkRows) s.patch({ scroll: s.state().ui.scroll + rows - talkRows });
-    talkRows = rows;
     // **Nothing scrolled back, nothing to keep** (2026-10-23): a pane at its live end with nothing unseen comes out
     // of `anchorPanes` as it went in, yet every pane's rows were counted and every pane's room laid out on each
     // keystroke — 18% of a key's cost on a 200-row board. Counted again from the pass a pane is first read back on.
