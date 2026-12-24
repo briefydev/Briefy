@@ -26,7 +26,7 @@ import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows } f
 import { overRounds, readied } from './readied.js'; import { inputBasis, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, unsaid, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
 import { keptTells, letGo, queuedTells, tellPaused, tellRunning } from './tell-card.js';
 import { drained, earlyStep, fromTheUser, owe, notHeard, owedTo, owing, taken, unanswered, type Step } from './early-ask.js';
-import { rideOut } from './offline.js';
+import { rideOut } from './offline.js'; import { clearRole } from '../core/commands.js';
 import { diedBuilding, keptOn } from './salvage.js';
 import type { Alert } from './watch.js';
 import { createSwitcher, type SwitchOn, type Wanted } from './task-switch.js';
@@ -90,7 +90,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   /** What holds a task before its first placement: your word on a move off the worker you chose, then a refused route. */
   const heldBefore = async (wanted: AssignTask, input: Parameters<typeof refusals.check>[0]): Promise<Result<Report, string> | null> => {
     const lost = o.assign.lost?.(wanted) ?? null;
-    return lost === null || (await mayMove(lost)) ? refusals.check(input) : err(pausedOutcome(`${lost.why}; this folder waits for it — /role ${lost.role} clear runs it on what is here`));
+    return lost === null || (await mayMove(lost)) ? refusals.check(input) : err(pausedOutcome(`${lost.why}; this folder waits for it — ${clearRole(lost.role)} runs it on what is here`));
   };
   /** What a resume, or a run, of a task already under way is told (row 41): running once a worker holds it, else starting. */
   const busy = (taskId: string): string => `task #${taskId} is already ${active.has(taskId) ? 'running' : 'starting'}`;
