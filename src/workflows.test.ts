@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { nightlyDecision } from '../scripts/ci-nightly.mjs';
 import { err, ok } from './core/result.js';
 import type { Gh } from './harness/gh.js';
@@ -130,9 +131,9 @@ describe('the workflows', () => {
     }
   });
 
-  it('batch full CI on changed main, preserve quick checks and restore landings with one switch', () => {
+  it('leave the whole suite to the queue, run macOS weekly on changed main, and restore full landings with one switch', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
-    expect([...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1])).toEqual(['0 */2 * * *', '0 22 * * 6']);
+    expect([...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1])).toEqual(['0 22 * * 6']);
     expect(top).toMatch(/^ {2}workflow_dispatch:/mu);
     const cases = [
       ['push', '', 'false', false, false, ['gates']],
@@ -146,7 +147,7 @@ describe('the workflows', () => {
       ['workflow_call', '', 'false', false, false, ['gates', 'tests', 'evals']],
       ['pull_request', '', 'false', false, false, ['gates', 'near', 'landable']],
       ['pull_request', '', 'false', true, false, ['gates', 'near', 'tests', 'landable']],
-      // The queue's commit is the one main gets: everything a full run has, whatever the batch's switch says.
+      // The queue's commit is the one main gets: everything a full run has, whatever the landings' switch says.
       ['merge_group', '', 'false', false, false, ['gates', 'tests', 'evals', 'landable']],
       ['merge_group', 'true', 'true', false, true, ['gates', 'tests', 'evals', 'landable']],
     ] as const;
@@ -464,8 +465,8 @@ jobs:
     expect(text('ci.yml')).toMatch(/^ {2}workflow_dispatch:/mu);
   });
 
-  // A pull request runs static gates and its nearest tests; main runs the whole suite and evals in a batch.
-  // Red main names its suspects so they are reverted first. A pull request that changes how
+  // A pull request runs static gates and its nearest tests; the merge queue runs the whole suite and evals.
+  // A red weekly run names its suspects so they are reverted first. A pull request that changes how
   // the suite is built or picked runs the whole suite. macOS runs on its weekly cron, or on demand beside Linux.
   // Machines: GitHub's own, or the one CI_RUNNER names.
   it('land on main only what one always-run check saw pass whole: the gates, the suite and the evals of the queue’s own commit', () => {
@@ -557,6 +558,30 @@ const stepRun = (job: string, id: string): string => {
   const step = job.split(/^ {6}- /mu).find((part) => part.startsWith(`id: ${id}\n`)) ?? '';
   return (/run: \|\n((?: {10}.*\n|\n)+)/u.exec(step)?.[1] ?? '').replace(/^ {10}/gmu, '');
 };
+
+describe('the static checks', () => {
+  /** The checks run with an npm that fails the ones in `red`: what it was asked to run, and how the run ended. */
+  const ran = (names: readonly string[], red: readonly string[]): { readonly asked: readonly string[]; readonly status: number | null; readonly last: string } => {
+    const bin = mkdtempSync(join(tmpdir(), 'briefy-checks-'));
+    try {
+      writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho "asked $2"\ncase " ${red.join(' ')} " in *" $2 "*) exit 1 ;; esac\n`, { mode: 0o755 });
+      const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'each-check.mts'), ...names], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}` } });
+      return { asked: [...r.stdout.matchAll(/^asked (.+)$/gmu)].map((m) => m[1] ?? ''), status: r.status, last: `${r.stdout}${r.stderr}`.trim().split('\n').at(-1) ?? '' };
+    } finally { rmSync(bin, { recursive: true, force: true }); }
+  };
+
+  it('run every one after a red one, name each that failed, and pass only when all do', () => {
+    const names = ['typecheck', 'dup', 'knip'];
+    expect(ran(names, ['typecheck', 'knip'])).toEqual({ asked: names, status: 1, last: 'failed: typecheck, knip (2 of 3 checks)' });
+    expect(ran(names, [])).toEqual({ asked: names, status: 0, last: 'all 3 checks passed' });
+    expect(ran([], []).status).toBe(1);
+  });
+
+  it('hold every static check the package has', () => {
+    const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')));
+    expect(scripts['check:static']).toBe('bun scripts/each-check.mts typecheck lint dup knip knip:product skills:check tests:policy rules:size');
+  });
+});
 
 describe('the daily SDK job\'s push, run on a local origin', () => {
   const JOB = 'sdks@briefy.local', OWNER = 'owner@example.com';
@@ -697,7 +722,7 @@ describe('scheduled CI on unchanged main (ported from bec49d06)', () => {
     expect(reader).toHaveBeenCalledTimes(2);
   });
 
-  it('runs changed main using the older full green as the entire batch boundary', async () => {
+  it('runs changed main from the older full green on', async () => {
     const older = 'a'.repeat(40);
     for (const event of ['push', 'schedule', 'workflow_dispatch', 'workflow_call']) {
       const reader = ciReader([
@@ -723,6 +748,13 @@ describe('scheduled CI on unchanged main (ported from bec49d06)', () => {
       const reader = ciReader([previousRun()], { 1: completeJobs(platform) });
       expect(await nightlyDecision(reader, '.', { ...NIGHTLY, CI_NIGHTLY_OS: 'macos-latest' })).toMatchObject(ok({ run: !skip }));
     }
+  });
+
+  it('reads no landing for macOS, which no landing runs, and finds the green weekly run behind them', async () => {
+    const landings = Array.from({ length: 5 }, (_, i) => ({ ...previousRun(9 - i), event: 'push' }));
+    const reader = ciReader([...landings, previousRun(1)], { 1: completeJobs('macos-latest') });
+    expect(await nightlyDecision(reader, '.', { ...NIGHTLY, CI_NIGHTLY_OS: 'macos-latest' })).toMatchObject(ok({ green: MAIN }));
+    expect(reader).toHaveBeenCalledTimes(2);
   });
 
   it('rejects missing, red, skipped, running, duplicate or different-commit checks as green receipts', async () => {

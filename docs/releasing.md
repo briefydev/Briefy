@@ -23,16 +23,18 @@ The workflow cannot turn these on. They are a ruleset on `main`, in **Settings �
 |---|---|
 | Require a pull request before merging | on |
 | Require status checks to pass | on, with one required check: `landable` |
-| Require merge queue | on, merge method squash, "only merge non-failing pull requests", build concurrency 2 |
+| Require merge queue | on, merge method squash, "only merge non-failing pull requests", build concurrency 8, status check timeout 300 minutes |
 | Bypass list | empty, so an administrator's push is held to it too |
 
-Each queue build takes 6 jobs at once, so two builds fit GitHub's limit of 20 with room for pull requests.
+Each queue build takes 6 jobs at once. Builds that find no free machine wait for one, which is what the long timeout is
+for.
 
 Require no other check by name. A check that does not run for `merge_group` — the CLA bot's, a single test shard —
 would leave every queued pull request waiting for it.
 
-The whole suite also runs on `main` in a batch, at most every two hours and only when `main` moved, and a red run
-names its suspects. Once a week it runs on macOS, which the queue does not.
+The queue runs the whole suite on the commit that lands, so `main` does not run it again on Linux. Once a week it runs
+on macOS, which the queue does not, when `main` moved since the last green macOS run. A red weekly run lists the
+merges since then whose change reaches a red test.
 
 A job that is red on `main` itself is red in every queue build, so nothing lands until a pull request that fixes it
 does.
