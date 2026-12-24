@@ -7,7 +7,8 @@ name: queue-retry
 # - after any other build, and after a red one whose entry the queue no longer holds, the newest one left out, when no
 #   queue build is waiting or running: its pull requests would wait for nothing.
 # Only a first attempt whose queue branch still exists is started, so no build is started twice and none for an entry
-# the queue has rebuilt or landed. It runs from main's copy of this file and checks out nothing.
+# the queue has rebuilt or landed. A build still going whose branch is gone is ended, so that its machines go to one that
+# decides something. It runs from main's copy of this file and checks out nothing.
 on:
   workflow_run:
     workflows: [ci]
@@ -33,8 +34,17 @@ jobs:
           all=no
           if [ "$CONCLUSION" = failure ] && grep -qxF "$BRANCH" <<< "$live"; then all=yes; fi
           # Otherwise the queue is about to change: it lands what a green build held, or rebuilds behind a red one's entry.
-          if [ "$all" = no ] && [ "$CONCLUSION" != cancelled ]; then sleep 60; live=$(branches); fi
+          if [ "$all" = no ] && [ "$CONCLUSION" != cancelled ]; then sleep 60; fi
           runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --event merge_group --limit 200 --json databaseId,headBranch,attempt,status,conclusion,createdAt)
+          # Read after the builds: the branch of a build made in between would look gone.
+          live=$(branches)
+          busy=0
+          while read -r id branch; do
+            if [ -z "$id" ]; then continue; fi
+            if grep -qxF "$branch" <<< "$live"; then busy=$((busy + 1)); continue; fi
+            echo "ending: run $id, its branch is gone"
+            gh run cancel "$id" -R "$GITHUB_REPOSITORY" || echo "::warning::run $id was not ended"
+          done <<< "$(jq -r '.[] | select(.status != "completed") | "\(.databaseId) \(.headBranch)"' <<< "$runs")"
           # Newest first: the build of the last entry holds all the others.
           left=$(jq -r 'sort_by(.createdAt) | reverse | .[] | select(.status == "completed" and .conclusion == "cancelled" and .attempt == 1) | "\(.databaseId) \(.headBranch)"' <<< "$runs")
           waiting=""
@@ -44,7 +54,6 @@ jobs:
           if [ "$all" = yes ]; then
             again="$waiting"
           else
-            busy=$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")
             if [ "$busy" -gt 0 ]; then echo "$busy queue build(s) waiting or running"; exit 0; fi
             again=$(awk '{print $1}' <<< "$waiting")
           fi

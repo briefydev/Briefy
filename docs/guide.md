@@ -101,7 +101,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    task; for several, the chat lists them as linked tasks on one goal and shows the list before anything runs. Chat runs in a coding
    CLI installed and signed in on its own login, or on your own API key: a folder with no chat
    model yet opens the picker as you enter it, by starting Briefy there or by moving to it, and a line you type
-   there is sent once you pick. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
+   there is sent once you pick. <kbd>Esc</kbd> closes the picker and chooses nothing; your first line then asks which
+   one answers, and is sent once you say, unless you kept your earlier chat with `/settings chat keep`. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
    and no CLI, the picker lists its models. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
@@ -145,7 +146,9 @@ nothing else, one bar a row: how full its context is, each limit of its plan wit
 billed in the last 24 hours against your daily ceiling. The last row says how many workers run. The plan's limits are
 what the CLI itself last said while it worked, in the chat or in a worker on the same plan; a limit on one model alone
 shows only while the chat is on that model. A reading half an hour old or more says when it was taken. On an API key
-or a local model there are no plan rows. What nobody reported says **not reported**.
+or a local model there are no plan rows. What nobody reported says **not reported**. A line you type while the card is
+open closes it and goes to the chat input whole, also where it starts with one of the card's own keys.
+<kbd>s</kbd>, then <kbd>Enter</kbd>, asks for the full status.
 Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
 workers running now, each with its model, context and cost (plan work marked ≈, as below), and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
 this chat by model since it started or was last cleared: tokens sent new, read from the cache and written, and what

@@ -35,6 +35,8 @@ export type Stand = {
   readonly sizes?: ClientProps['sizes'];
   /** Where an update stands as `status` said it at launch (the status line's pill). */
   readonly update?: ClientProps['update'];
+  /** The first run's welcome card. */
+  readonly welcome?: ClientProps['welcome'];
   /** How the client opens the daemon's socket again once `fake.die()` killed it (T36): absent, it never does. */
   readonly again?: ClientProps['again'];
   readonly reload?: ClientProps['reload'];
@@ -76,6 +78,7 @@ export const mount = (o: Stand = {}): Mounted => {
     tail: [...(o.tail ?? [])],
     caps: { depth: '16', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay', ...o.caps },
     ...statusKept(o),
+    ...(o.welcome === undefined ? {} : { welcome: o.welcome }),
     ...(o.again === undefined ? {} : { again: o.again }),
     ...reloadHooks(o),
   };

@@ -727,6 +727,47 @@ describe.each([{ cols: 60, rows: 24 }, { cols: 80, rows: 24 }, { cols: 140, rows
     } finally { m.app.quit(); }
   });
 
+  /** A line typed at the usage card; what is in the chat input then, and what was sent. */
+  const atUsage = async (line: string, then: (m: ReturnType<typeof stand>) => void): Promise<void> => {
+    const m = await opened(usage, known);
+    try { typed(m, line); then(m); } finally { m.app.quit(); }
+  };
+  const left = (m: ReturnType<typeof stand>): readonly unknown[] => [m.app.state().editor.text, askedFor(m, 'turn.run'), m.app.state().ui.usage ?? null];
+
+  it.each(['do it now', 'when it fails, retry', 'make it fast', 'mad idea', 'mist', 'so what is left', 'd w'])('keeps %j whole at the usage card, whose own keys are among its letters', (line) =>
+    atUsage(line, (m) => { expect(left(m)).toEqual([line, [], null]); }));
+
+  it('puts a word made only of the usage card’s keys in the line on Enter, and sends it on the next', () =>
+    atUsage('mad\r', (m) => {
+      expect(left(m)).toEqual(['mad', [], null]);
+      m.term.feed('\r');
+      expect(askedFor(m, 'turn.run')).toEqual([{ input: 'mad' }]);
+    }));
+
+  it('asks for the full status on s and Enter, and says so between the two', () =>
+    atUsage('ds', (m) => {
+      expect(left(m)).toEqual(['', [], { taskId: null, page: 'details', status: true }]);
+      expect(m.frame().join('\n')).toContain('↵ full status');
+      expect(m.frame().every((r) => r.length <= size.cols)).toBe(true);
+      m.term.feed('\r');
+      expect(askedFor(m, 'turn.run')).toEqual([{ input: '/status details' }]);
+    }));
+
+  it('turns the usage card’s pages on one key, with nothing in the line', () =>
+    atUsage('d', (m) => {
+      expect(left(m)).toEqual(['', [], { taskId: null, page: 'details' }]);
+      typed(m, 'w');
+      expect(left(m)).toEqual(['', [], { taskId: null, page: 'workers' }]);
+    }));
+
+  it('picks a model on its number at once', async () => {
+    const m = await opened(picker);
+    try {
+      typed(m, '2');
+      expect(askedFor(m, 'front.select').length + askedFor(m, 'role.set').length).toBe(1);
+    } finally { m.app.quit(); }
+  });
+
   it('a command typed at the model picker lands in the composer on Enter, unsent, and still searches until then', async () => {
     const m = await opened(picker);
     try {

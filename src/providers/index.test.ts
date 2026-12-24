@@ -32,7 +32,8 @@ import { frameInput, frontList } from '../evals/frame-fixture.js';
 import { planFrame } from '../ui/screens/frame.js';
 import { compose, renderGrid } from '../engine/grid.js';
 import { THEMES } from '../core/theme.js';
-import { chooseFront, startingFront, nativePickerNotice } from './front.js';
+import { chooseFront, startingFront } from './front.js';
+import { nativePickerNotice } from './logins.js';
 import { tempDir } from '../workers/fixture.js';
 
 vi.mock('node:child_process', async (original) => ({ ...await original<typeof import('node:child_process')>(), spawn: vi.fn() }));

@@ -1039,6 +1039,10 @@ When you open a CLI yourself, more of it is yours:
   later checkout on the same lockfile a copy that takes no disk until something is written into it. The three newest
   installs of a repo are kept. A repo that tracks its packages, or has no such lockfile, is left as it was. Briefy
   never installs into your own folder: after a merge that changes the lockfile, run your package manager there.
+  Only the packages at the top of the repo are given, so a command run in a folder below it (a workspace member, a
+  nested project) can get another version than in your main folder. Briefy looks up each such folder's packages in both
+  and names the folder and the two versions in the worker's rules, on the task's start line, and on the verdict as
+  `△ nested packages`; the merge's checks and a goal's say it too. It is a note and holds nothing back.
 - **Cleanup counts forced stops.** The daemon log's `ignored the ask and were killed` count includes processes killed
   together as a group.
 - **One closing report per worker run.** The pane combines structured report deliveries and their streamed echoes,
@@ -1198,7 +1202,9 @@ When you open a CLI yourself, more of it is yours:
   its tasks within 2 seconds of each other, new starts there are held for 15 minutes to at most half your worker
   limit, rounded down, with every running worker counted; a second time within those minutes halves it again, never
   below one. A held row says
-  `slowed: <why>` — `slowed: memory 12% free`. Load does not cut every adapter alike: once Briefy has measured an
+  `slowed: <why>` — `slowed: memory 12% free`. The board's row for a waiting task names what holds it — `plan 85% used`,
+  `4 of 4 running`, `after 15` — in place of its age where the pane is narrow; its details say the whole line. The reason
+  changes when the limit does, whether or not a task started or ended. Load does not cut every adapter alike: once Briefy has measured an
   adapter's workers (its CPU watch reads each running task's processes every minute, keeping the most one was seen to
   spend), each start of that adapter books those cores against the worker cores the load leaves, so light workers keep
   their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. Each start of an adapter not measured yet

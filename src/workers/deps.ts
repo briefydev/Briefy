@@ -25,18 +25,17 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, statSync, type Dirent } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { platform } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { LOCK_FILES } from '../core/changes.js';
-import { removeBehind } from '../core/files.js';
-import { paths } from '../core/paths.js';
 import { reached } from './git-pins.js';
 import { real } from './jail-paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { shortWritten, wholeWritten } from './jail-written.js';
+import { outOfTheWay } from './left-behind.js';
 
 const run = promisify(execFile);
 
@@ -90,7 +89,7 @@ const holdsPackages = async (repo: string, name: string): Promise<boolean> => {
   return entries.ok && entries.value.some(aPackage);
 };
 
-const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
+export const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
 
 /** **A link of the install points where it points from the checkout**: what it names in the repo's tree is the
  *  checkout's own. A workspace package (`node_modules/@app/ui -> ../../packages/ui`) is the checkout's `packages/ui`,
@@ -255,7 +254,7 @@ export const withShared = (c: Compiled, installed: Installed): Compiled => {
 export const cloned = async (from: string, to: string): Promise<boolean> => {
   const args = platform() === 'darwin' ? ['-c', '-H', '-R', from, to] : ['-H', '-R', '--reflink=always', from, to];
   if ((await tryCatch(() => run('cp', args))).ok) return true;
-  await rm(to, { recursive: true, force: true });
+  await outOfTheWay(to, basename(to));
   return false;
 };
 
@@ -289,19 +288,6 @@ const finishedAt = async (dir: string, name: string): Promise<number> => {
     return read.ok ? read.value.mtimeMs : 0;
   }));
   return Math.max(0, ...at);
-};
-
-/** A folder out of the checkout at once — renamed into Briefy's own trash, same disk — and removed behind it, off
- *  the claim's path; where the rename cannot be made, removed where it stands. */
-export const outOfTheWay = async (dir: string, label: string): Promise<void> => {
-  const trash = join(paths.home, 'trash');
-  await mkdir(trash, { recursive: true });
-  const moved = join(trash, `${label}-${String(Date.now())}`);
-  if (!(await tryCatch(() => rename(dir, moved))).ok) {
-    await rm(dir, { recursive: true, force: true });
-    return;
-  }
-  removeBehind(moved);
 };
 
 /** **A finished task's installed folders, out of its checkout** before it is made a slot (`slots.ts slotFrom`): its
@@ -431,7 +417,7 @@ const fromSibling = async (git: Git, repo: string, worktree: string): Promise<bo
   if (exact === null) return false;
   const before = markOf(exact, PACKAGES);
   if ((await cloned(join(exact, PACKAGES), join(worktree, PACKAGES))) && before !== null && markOf(exact, PACKAGES) === before) return true;
-  await rm(join(worktree, PACKAGES), { recursive: true, force: true });
+  await outOfTheWay(join(worktree, PACKAGES), `${basename(worktree)}-${PACKAGES}`);
   return false;
 };
 
