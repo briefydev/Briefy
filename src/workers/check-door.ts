@@ -199,7 +199,7 @@ export class NotLaunched extends Error {}
 /** One run of an open worker's check: the network is the machine's, and a push it makes asks as one of the worker's does. */
 const openRun = async <T extends object>(asked: Jailed, { terminal, asYou }: Opened, run: Run<T>): Promise<T & RefusedHosts & Look> => {
   const clock = waitClock(), scope = running.getStore();
-  const own = await asYou?.start(checkEnv(false, terminal), { asking: {
+  const own = await asYou.start(checkEnv(false, terminal), { asking: {
     waits: (answer, refuse) => { void clock.during(answer.then(() => true, () => false)).then((answered) => { if (!answered) refuse(UNANSWERED_PUSH); }); },
     refused: () => { noted(scope, (s) => { s.refused = true; }); },
     apart: true,
@@ -207,8 +207,8 @@ const openRun = async <T extends object>(asked: Jailed, { terminal, asYou }: Ope
   try {
     // Its work can have left for the sandbox while the launch was made.
     const now = asNow(asked);
-    return now.opened === undefined ? await throughDoor(now, run) : { ...await run(now, own?.env ?? {}, clock.waited), open: true };
-  } finally { own?.done(); }
+    return now.opened === undefined ? await throughDoor(now, run) : { ...await run(now, own.env, clock.waited), open: true };
+  } finally { own.done(); }
 };
 /** What a run printed, as it is kept: an open worker's check can print the secrets of the terminal it runs in. */
 export const keptSaid = <T extends { readonly stdout: string; readonly stderr: string }>({ opened }: Jailed, ran: T): T =>

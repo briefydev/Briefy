@@ -21,10 +21,10 @@ export const answerSession = ({ answer, textOnly }: { readonly [K in keyof Answe
 /** The repo's packs at this spawn, as folders (`workers/packs.ts`): none where the pool was given no reader of them. */
 export const packsAt = (packs: (() => readonly string[]) | undefined, { textOnly }: Pick<SpawnOptions, 'textOnly'> = {}): readonly string[] => (textOnly === true ? [] : (packs?.() ?? []));
 type Reach = Pick<SpawnOptions, 'toolBridge'> & { readonly browser: BrowserAccess; /** The run past the sandbox its tools offer. */ readonly outside: Outside };
-/** The browser and the tool door a worker is handed, or — its job answered from its own text — neither, nor a server. One
- *  with no sandbox (`open`) is offered no run outside it. */
-export const reachFor = ({ textOnly, open }: Pick<SpawnOptions, 'textOnly'> & { readonly open?: true }, { toolBridge, browser, outside }: Reach): Pick<SpawnOptions, 'browser' | 'toolBridge' | 'context'> =>
-  (textOnly === true ? { context: [] } : { ...(toolBridge === undefined ? {} : { toolBridge }), browser: open === true ? browser : { ...browser, outside } });
+/** The browser and the tool door a worker is handed, or — its job answered from its own text — neither, nor a server. The
+ *  run outside the sandbox is offered while it is `boxed`: with no sandbox there is none to leave. */
+export const reachFor = ({ textOnly, boxed }: Pick<SpawnOptions, 'textOnly'> & { readonly boxed: () => boolean }, { toolBridge, browser, outside }: Reach): Pick<SpawnOptions, 'browser' | 'toolBridge' | 'context'> =>
+  (textOnly === true ? { context: [] } : { ...(toolBridge === undefined ? {} : { toolBridge }), browser: { ...browser, get outside() { return boxed() ? outside : undefined; } } });
 
 /** What a worker's jail reads and never writes: a room's own CLI memory for the repo (task rows 52 and 53), the folders
  *  of yours its adapter's CLI reads (`yours`, `WorkerAdapter.shares`), the packs the repo declares, laid out under

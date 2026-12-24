@@ -46,7 +46,7 @@ const SESSION_MARK = /^(?:CLAUDECODE|AI_AGENT|CLAUDE_(?!CONFIG_DIR$).*)$/u;
  *  **A daemon carries none of them** (S144, 2026-10-16): a client run in a terminal a session opened started daemons
  *  that `ps eww` showed carrying them, and each daemon handed them on to its update's successor, so a clean-env
  *  restart never cleared them. Not a worker's scrub: the SDK sets that env itself (`claude-code.ts cliEnv`). */
-export const withoutSession = (base: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(base).filter(([name]) => !SESSION_MARK.test(name)));
+export const withoutSession = <V extends string | undefined>(base: Readonly<Record<string, V>>): Record<string, V> => Object.fromEntries(Object.entries(base).filter(([name]) => !SESSION_MARK.test(name)));
 
 /** Of a terminal's variables, those that say where it stood and what it was itself started by: the repository git was told
  *  to work on there (`git rev-parse --local-env-vars`, its config apart), its folders, and a Briefy's own marks. */
@@ -86,7 +86,7 @@ type OpenStart = Pick<SpawnOptions, 'terminal' | 'asYou'>;
 /** The terminal's variables as a command typed there gets them, but for where that terminal stood. */
 const typedIn = (terminal: TerminalEnvironment): Variables => {
   const typed = terminal.variables(), own = 'CLAUDECODE' in typed ? withoutSession(typed) : typed;
-  return Object.fromEntries(Object.entries(own).flatMap(([name, value]) => (value === undefined || isOf(OF_THE_TERMINAL, name) ? [] : [[name, value]])));
+  return Object.fromEntries(Object.entries(own).filter(([name]) => !isOf(OF_THE_TERMINAL, name)));
 };
 const isApart = (cli: CliNames, name: string): boolean => isOf(cli.leftOut, name) && !cli.kept.includes(name);
 const isScrubbed = (typed: Variables, { scrubs }: CliNames): boolean => scrubs !== undefined && (typed[scrubs] ?? '') !== '';

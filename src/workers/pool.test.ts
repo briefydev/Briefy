@@ -23,7 +23,7 @@ import { createBrowsers } from './browsers.js';
 import { createPool, type Leased, type Pool, type PoolOptions } from './pool.js';
 import { createWarmth, type Warmth } from './warmth.js';
 import { adapterOf, capabilityNamed } from '../evals/kit.js';
-import type { AdapterId, Decision, SpawnOptions, WorkerEvent, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { AdapterId, Decision, RoomSpawn, SpawnOptions, Worker, WorkerEvent, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { CommandShell } from './open-launch.js';
 import { holdSettings } from '../core/setting.js';
 import { moveAll, type Mover } from './sandbox-move.js';
@@ -54,6 +54,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { MOVED_CALL } from '../core/words.js';
 import { standInDoor } from './room-fixture.js';
 import * as owned from './owned.js';
+import * as keeper from './keeper-client.js';
 import { SOCKET_SCRATCH } from './jail-backend.js';
 import { TASK_BRIEF_FILE } from './rules-files.js';
 import { createEgress } from './egress.js';
@@ -109,7 +110,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { /** What every card is answered; a yes where unsaid. */ readonly answer?: Decision; readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'terminalOf' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
+type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held' | 'started' | 'ranSandboxed'>> & { /** What every card is answered; a yes where unsaid. */ readonly answer?: Decision; readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'terminalOf' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -134,7 +135,9 @@ afterEach(async () => {
 
 const sharedOf = (o: Daemonish): Pick<PoolOptions, 'shared' | 'sessions' | 'held'> => ({ ...(o.held === undefined ? {} : { held: o.held }), ...(o.shared === undefined ? {} : { shared: o.shared }), ...(o.sessions === undefined ? {} : { sessions: o.sessions }) });
 /** What tells the pool whose work a task is, and what it does with the user's own. */
-const whoseOf = (o: Daemonish): Pick<PoolOptions, 'traced' | 'terminalOf' | 'shared' | 'sessions' | 'held' | 'restsOn' | 'movers' | 'open' | 'dialledHere'> => ({
+const whoseOf = (o: Daemonish): Pick<PoolOptions, 'traced' | 'terminalOf' | 'shared' | 'sessions' | 'held' | 'started' | 'ranSandboxed' | 'restsOn' | 'movers' | 'open' | 'dialledHere'> => ({
+  ...(o.started === undefined ? {} : { started: o.started }),
+  ...(o.ranSandboxed === undefined ? {} : { ranSandboxed: o.ranSandboxed }),
   dialledHere: () => o.dialledHere?.() === true,
   ...sharedOf(o),
   ...(o.movers === undefined ? {} : { movers: o.movers }),
@@ -968,6 +971,18 @@ describe('whose work a worker runs', () => {
     } finally { vi.useRealTimers(); table.mockRestore(); await pool.close(); }
   });
 
+  it('decides how a task that takes a warm checkout starts only after the wait before it, and keeps nothing of it sandboxed until then', async () => {
+    let looks = 0;
+    const kept: unknown[] = [], sessions = { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => { looks += 1; return ok(new Set<string>()); } };
+    // Its row counts as sandboxed until the look that ends the wait at the warm checkout: the first is before the claim.
+    const { pool } = await ownOn({ sessions, shared: () => true, restsOn: (id, on) => id === on, ranSandboxed: () => looks < 2, started: (taskId, as) => { kept.push([taskId, as]); } });
+    try {
+      await pool.warm();
+      expect(kind(await start(pool, OWN))).toEqual(['off', true]);
+      expect(kept).toEqual([[OWN, 'open']]);
+    } finally { await pool.close(); }
+  });
+
   it('asks again whose work it is at each start of a task', async () => {
     let own = true;
     const { pool } = await ownOn({ traced: () => own });
@@ -1010,6 +1025,27 @@ describe('whose work a worker runs', () => {
       moveAll(movers).open(OWN, () => 'moved');
       expect([given(checks), waiting.opened?.terminal, waiting.now?.().opened]).toEqual([[undefined, undefined], TERMINAL, undefined]);
     } finally { await pool.close(); }
+  });
+
+  it('counts a session and its checks as sandboxed until its holder has answered, and lets both run open once it says so', async () => {
+    let open = false;
+    const kept: unknown[] = [], asks: SpawnOptions['onPermission'][] = [], rooms: RoomSpawn[] = [], capability = capabilityNamed('codex', 'plan', [MODEL]);
+    const scripted = adapterOf(() => async function* (): AsyncGenerator<WorkerEvent> { await Promise.resolve(); }, capability);
+    const opens = (s: SpawnOptions, room: RoomSpawn): Worker => { asks.push(s.onPermission); rooms.push(room); return { ...scripted.spawn(s), open: () => open }; };
+    const holder = vi.spyOn(keeper, 'residentWorker').mockImplementation((_adapter, s, at) => opens(s, at.room));
+    const door = { ...standInDoor(await tempDir(), capability), resident: true as const, own: () => Promise.reject(new Error('its holder reads this')), open: opens };
+    const { pool, askedBy } = await ownOn({ size: () => 0, started: (taskId, as) => { kept.push([taskId, as]); }, sessions: { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => ok(new Set()) } });
+    try {
+      const l = await start(pool, OWN, { room: { door, spawn: { session: 'room-session', resume: false, cli: { file: '/stand-in', version: '1', note: '' }, told: () => undefined, token: null } } });
+      const checks = l.jail.forChecks(), waiting = checks.wrap('/bin/sh', ['-c', 'echo "$JAVA_HOME"']), given = () => [checks.backend, checks.opened?.terminal, waiting.now?.().opened?.terminal];
+      await asks[0]?.(LOOK);
+      expect([given(), waiting.opened, askedBy.map((ref) => ref.open), kept]).toEqual([['seatbelt', undefined, undefined], undefined, [undefined], []]);
+      open = true;
+      rooms[0]?.open?.runs?.(true);
+      await asks[0]?.(LOOK);
+      expect([given(), askedBy.map((ref) => ref.open), kept, l.leaves?.signal.aborted]).toEqual([['off', TERMINAL, TERMINAL], [undefined, true], [[OWN, 'open']], false]);
+      expect((await runCheck(l.worktree.path, waiting, { ms: 60_000 })).stdout).toBe('/opt/jdk\n');
+    } finally { await pool.close(); holder.mockRestore(); }
   });
 
   it.each([['allow', 0, 'main'], ['deny', 1, '']] as const)('asks at a push a check of an open worker makes, as that worker’s: %s', async (answer, exit, branches) => {

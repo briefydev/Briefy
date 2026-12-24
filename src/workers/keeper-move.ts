@@ -3,13 +3,14 @@
 // been typed into it for a while, then asks for the move (`RoomNews` 'move'): the rooms close it there and open it on
 // its session in the new holder (`harness/rooms.ts`). A turn is never cut, and a session never has two programs.
 // The old holder is told to stop once the last room this daemon drove there has left it.
-import type { Result } from '../core/result.js';
+import { z } from 'zod';
+import { err, ok, type Result } from '../core/result.js';
 import type { RoomNews, RoomSpawn } from './adapter.js';
 import { hearKeeperOn } from './keeper-callbacks.js';
 import { contactKeeper } from './keeper-contact.js';
 import { linkKeeper, linkOlder } from './keeper-link.js';
 import type { KeeperPeer } from './keeper-peer.js';
-import { OLDER, placeOf, PROTOCOL } from './keeper-place.js';
+import { OLDER, OPEN_PROTOCOL, placeOf, PROTOCOL } from './keeper-place.js';
 
 /** How long nothing is typed into an idle room before it moves: a line half-written in its prompt is not lost to a move. */
 const QUIET_MS = 30_000;
@@ -21,8 +22,8 @@ const current = (): Holder => ({ protocol: PROTOCOL, link: linkKeeper(hearKeeper
 /** The rooms this daemon drives on each older holder, by worker id. */
 const onOlder = new Map<number, Set<string>>();
 
-/** The holder `workerId`'s room runs on: an older one that still holds it, else this daemon's own. */
-export const holderOf = async (workerId: string): Promise<Holder> => {
+/** The older holder that still holds `workerId`'s room. */
+const olderOf = async (workerId: string): Promise<Holder | null> => {
   for (const protocol of OLDER) {
     const link = linkOlder(protocol, hearKeeperOn(protocol));
     const linked = await link;
@@ -31,8 +32,10 @@ export const holderOf = async (workerId: string): Promise<Holder> => {
       return { protocol, link };
     }
   }
-  return current();
+  return null;
 };
+/** The holder `workerId`'s room runs on: an older one that still holds it, else this daemon's own. */
+export const holderOf = async (workerId: string): Promise<Holder> => (await olderOf(workerId)) ?? current();
 
 /** This daemon's own holder, where an older one would not take the room up again. */
 export const ownHolder = current;
@@ -41,6 +44,20 @@ export const ownHolder = current;
 export const takeUpHolder = async (): Promise<KeeperPeer | null> => {
   const runs = await contactKeeper(placeOf(PROTOCOL), 'identity'), linked = runs.ok && runs.value !== null ? await current().link : null;
   return linked?.ok === true ? linked.value : null;
+};
+const runsShape = z.enum(['open', 'sandboxed']).nullable();
+/** How the live session of `workerId` was started, by the holder that started it; null where none has one. Starts no holder. */
+export const liveAs = async (workerId: string): Promise<Result<z.infer<typeof runsShape>, string>> => {
+  const older = await olderOf(workerId);
+  // Every session of a holder older than `OPEN_PROTOCOL` is sandboxed.
+  if (older !== null && older.protocol < OPEN_PROTOCOL) return ok('sandboxed');
+  const there = older === null ? await contactKeeper(placeOf(PROTOCOL), 'identity') : ok(older);
+  if (!there.ok) return there;
+  if (there.value === null) return ok(null);
+  const linked = await (older ?? current()).link, said = linked.ok ? await linked.value.call('runs', { workerId }) : linked;
+  if (!said.ok) return said;
+  const read = runsShape.safeParse(said.value);
+  return read.success ? ok(read.data) : err('the room holder gave an unreadable answer');
 };
 /** Ends the session of `workerId` where this daemon's holder runs it with no sandbox. */
 export const endOpen = async (workerId: string): Promise<void> => { await (await takeUpHolder())?.call('endOpen', { workerId }); };

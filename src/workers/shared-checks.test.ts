@@ -152,7 +152,7 @@ describe('every other check that stands for work', () => {
   onHost('has them where the task changed the check’s own files', async () => {
     const p = await project('sh scripts/check.sh', { files: { 'scripts/check.sh': `${SEES}\n` }, own: ['scripts/**'] }), goal = valueOf(p.store.addGoalFrom(p.typed, 'ship search')), part: Origin = { kind: 'goal', ref: goal }, id = p.task(part, goal);
     await commitFiles(p.repo, { 'scripts/check.sh': `# read again\n${SEES}\n` }, 'its own files');
-    const jail = checksFollow(unjailed(), { kept: 'open', other: () => unjailed(), opened: { terminal: p.terminal }, isOpen: () => true });
+    const jail = checksFollow(unjailed(), { kept: 'open', other: () => unjailed(), opened: { terminal: p.terminal, asYou: launchWith() }, isOpen: () => true });
     const report = emptyReport({ summary: 'the work', changes: ['a.ts', 'scripts/check.sh'].map((path) => ({ path, kind: 'modified', note: '' })) });
     const gated = async () => {
       const v = await reachingAs(p.repo, id, () => verifyWorktree({ cwd: p.repo, base: p.base, mode: 'implement', jail, report }));

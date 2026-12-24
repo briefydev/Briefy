@@ -2,18 +2,23 @@
 // Briefy sends on for it, and what its row is told of either.
 import { EGRESS_RULES, type Egress, type EgressPolicy, type ProxyRules } from './egress.js';
 import type { AsYou, OwnCall } from '../providers/types.js';
+import type { RoomDoor } from './adapter.js';
 import type { CommandShell } from './open-launch.js';
 import { workerEnv } from './env.js';
 import type { LeftAsking } from './keeper-left.js';
 import type { KeeperOpen } from './keeper-wire.js';
 import { forwardsFor } from './login-mask.js';
 import { authoritiesOf, besideProxy, onwardOf, sendOnward } from './onward.js';
-import type { RoomPush } from './session-calls.js';
+import type { lastAsked, RoomPush } from './session-calls.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 
 /** The row of a session that keeps its sandbox though it was asked for without one: restarting it could lose its context. */
 export const STAYS_SANDBOXED = 'runs in the sandbox until it is opened again';
 export const NO_ENVIRONMENT = 'your terminal’s environment was not available, so it started with the one Briefy gives a session';
+/** Said where a session that ran open ended before it was taken up. */
+const BOXED = 'runs in the sandbox: it was started again, and a new session of this task is sandboxed';
+/** Its proxy asks nothing, as for any program of the user's. */
+export const NO_SANDBOX = 'no sandbox: its work was typed at this machine, and the sites it reaches are not asked about';
 const PROXY = 'the proxy your environment names is not used, since Briefy can use only HTTP and SOCKS5 proxies';
 /** Its variables name Briefy's own proxy, which cannot send its traffic on through the user's. */
 export const PASSES_PROXY = `${PROXY}: this session’s web traffic goes out without it`;
@@ -60,27 +65,32 @@ export type Start = {
   /** What its processes are told of a proxy. `through`: its key is put back on the way, so all of it goes by the holder's;
    *  another open session keeps the user's own. */
   readonly told: (egress: Egress, o: Through) => Readonly<Record<string, string>>;
-  /** What git asks at its pushes with. */
+  /** What git asks at its pushes with, and its CLI says who answered a prompt with. */
   readonly pushes: Readonly<Record<string, string>> | undefined;
-  /** What its row says, as far as it is known when this is asked. */
+  /** What its row says for as long as it runs, to each daemon that attaches. */
+  readonly stands: readonly string[];
+  /** What its row says as it starts, as far as it is known when this is asked. */
   readonly notes: (o: Through) => readonly string[];
   /** Its git goes on asking for what it left running (`keeper-left.ts`). */
   readonly end: () => void;
 };
 const unproxied = (workerId: string, { through }: Through): readonly string[] => (through ? [PASSES_PROXY] : forwardsFor(workerId) ? [LOGIN_PASSES_PROXY] : []);
 type Asked = Pick<KeeperOpen, 'open' | 'workerId' | 'cwd'>;
-type Given = { readonly environment: TerminalEnvironment | undefined; readonly held: SessionsHeld; readonly push: RoomPush; readonly left: Pick<LeftAsking, 'keep'>; readonly shell: CommandShell | undefined };
-const sandboxed = (s: Asked, said: readonly string[] = []): Start => ({ open: false, rules: EGRESS_RULES, policy: (asked) => asked, told: (egress) => egress.env(s.workerId), pushes: undefined, notes: () => said, end: () => undefined });
-const openStart = async (s: Asked, { environment, held, push, left, shell }: Given): Promise<Start> => {
-  const variables = (): Readonly<Record<string, string>> => environment?.variables() ?? workerEnv(), unasked = await held.unasked(variables(), { cwd: s.cwd, shell });
+type Given = { readonly environment: TerminalEnvironment | undefined; readonly joins: boolean; readonly held: SessionsHeld; readonly push: RoomPush; readonly left: Pick<LeftAsking, 'keep'>; readonly reads: RoomDoor['reads']; readonly last: ReturnType<typeof lastAsked> };
+const sandboxed = (s: Asked, said: readonly string[] = []): Start => ({ open: false, rules: EGRESS_RULES, policy: (asked) => asked, told: (egress) => egress.env(s.workerId), pushes: undefined, stands: [], notes: () => said, end: () => undefined });
+const openStart = async (s: Asked, { environment, held, push, left, reads, last }: Given): Promise<Start> => {
+  const variables = (): Readonly<Record<string, string>> => environment?.variables() ?? workerEnv(), unasked = await held.unasked(variables(), { cwd: s.cwd, shell: reads?.shell });
   if (unasked !== null) return sandboxed(s, [`runs in the sandbox: ${unasked}`]);
   const authorities = await authoritiesOf(variables(), s.cwd), asking = await held.pushes(push, variables()), over = new AbortController(), way = onwardOf(variables(), authorities, over.signal), stop = sendOnward(s.workerId, way);
+  const heard = await reads?.answers(variables()), answers = heard === undefined || 'unheard' in heard ? undefined : heard;
+  if (answers !== undefined) last.hears(answers);
   return {
-    open: true, pushes: asking.env, rules: { ...EGRESS_RULES, tunnels: 0, open: { way } }, policy: () => () => Promise.resolve(true),
+    open: true, pushes: { ...asking.env, ...answers?.env }, rules: { ...EGRESS_RULES, tunnels: 0, open: { way } }, policy: () => () => Promise.resolve(true),
     told: (egress, { through }) => (through ? egress.env(s.workerId) : besideProxy(variables())),
-    notes: ({ through }) => [...(environment === undefined ? [NO_ENVIRONMENT] : []), ...(way.unused ? unproxied(s.workerId, { through }) : [])],
-    end: () => { over.abort(); stop(); left.keep(s.workerId, asking.done); },
+    stands: [NO_SANDBOX],
+    notes: ({ through }) => [...(heard !== undefined && 'unheard' in heard ? [heard.unheard] : []), ...(environment === undefined ? [NO_ENVIRONMENT] : []), ...(way.unused ? unproxied(s.workerId, { through }) : [])],
+    end: () => { over.abort(); stop(); answers?.close(); left.keep(s.workerId, asking.done); },
   };
 };
 /** One asked for open whose git would not ask at a push stays in the sandbox, and its row says why. */
-export const startOf = async (s: Asked, given: Given): Promise<Start> => (s.open === null ? sandboxed(s) : openStart(s, given));
+export const startOf = async (s: Asked, given: Given): Promise<Start> => (s.open === null ? sandboxed(s, given.joins ? [BOXED] : []) : openStart(s, given));

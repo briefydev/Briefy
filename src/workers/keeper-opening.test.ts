@@ -15,18 +15,22 @@ import type { JailSpec } from './jail.js';
 import { SESSIONS_HELD } from './keeper-fixture.js';
 import { sessionOpener } from './keeper-opening.js';
 import { keeperOperations, type HeldRoom } from './keeper-operations.js';
+import { NOT_STARTED } from './keeper-wire.js';
 import { keeperPacket } from './keeper-packet.js';
 import { PROTOCOL } from './keeper-place.js';
-import { environmentsHeld, NO_ENVIRONMENT, PASSES_PROXY, type SessionsHeld } from './keeper-start.js';
+import { environmentsHeld, NO_ENVIRONMENT, NO_SANDBOX, PASSES_PROXY, type SessionsHeld } from './keeper-start.js';
 import type { Masked } from './login-mask.js';
 import { callThrough, vendorStandIn } from './mask-fixture.js';
 import { onwardFor } from './onward.js';
+import type { OwnStart } from './own-start.js';
 import { asGiven, roomDoor } from './room-door.js';
 import { TerminalEnvironment } from './terminal-env.js';
 
 const ID = 'room-1';
 const answer = z.object({ open: z.boolean(), news: z.array(z.object({ kind: z.string(), said: z.string().optional() })) });
-const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonly environment: TerminalEnvironment | undefined } => ({ environment: TerminalEnvironment.from(variables) });
+const OWN: OwnStart = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', said: [] };
+const READS = { callOf: () => null, shell: '$SHELL', runs: () => Promise.resolve(false) } as const;
+const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonly environment: TerminalEnvironment | undefined; readonly joins?: boolean } => ({ environment: TerminalEnvironment.from(variables) });
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
  *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
@@ -39,7 +43,7 @@ const holderOf = async ({ starting = () => undefined, held, opens: own, ...door 
   /** The end of each push's question. */
   const asks: (AbortSignal | undefined)[] = [];
   /** What each program was started with. */
-  const given: SpawnOptions[] = [];
+  const given: SpawnOptions[] = [], owns: unknown[] = [];
   const program = (): Worker => {
     const n = ends.push(() => Promise.resolve()) - 1;
     did.push(`program ${String(n)} started`);
@@ -50,18 +54,18 @@ const holderOf = async ({ starting = () => undefined, held, opens: own, ...door 
   const opens = sessionOpener({
     left: { keep: (_id, done) => { kept.push(done); }, closing: () => Promise.resolve() },
     rooms, environments, tell: () => undefined, attached: () => true, stopping: () => false, ready: () => Promise.resolve(), held: { ...SESSIONS_HELD, ...held },
-    doorOf: () => ({ ...door, ready: () => Promise.resolve(err('not asked')), prepare: () => { starting('prepare'); return Promise.resolve([]); }, open: (o, r) => { starting('open'); given.push(o); return own === undefined ? program() : own(o, r); } }),
+    doorOf: () => ({ ...door, ready: () => Promise.resolve(err('not asked')), prepare: (room) => { starting('prepare'); owns.push(room.own); return Promise.resolve([]); }, open: (o, r) => { starting('open'); given.push(o); owns.push(r.own); return own === undefined ? program() : own(o, r); } }),
     ask: (method, value, signal) => { if (method === 'push') asks.push(signal); if (method === 'news') did.push(`told ${z.object({ news: z.object({ said: z.string() }) }).parse(value).news.said}`); return Promise.resolve(ok(null)); },
   });
   const operate = keeperOperations(rooms, opens, { closed: environments.drop, moved: () => undefined });
-  const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null) => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL });
+  const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null) => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, own: OWN, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL });
   const ask = async (open?: ReturnType<typeof inTerminal>, token?: string) => {
     const said = await operate('open', packet(open, token));
     if (!said.ok) throw new Error(said.error);
     const read = answer.parse(said.value);
     return { open: read.open, row: read.news.map((n) => n.said) };
   };
-  return { did, ends, given, kept, asks, rooms, operate, ask, end: async () => { for (const h of rooms.values()) await h.end(); } };
+  return { did, ends, given, owns, kept, asks, rooms, operate, ask, end: async () => { for (const h of rooms.values()) await h.end(); } };
 };
 
 describe('a session that could not start', () => {
@@ -69,7 +73,7 @@ describe('a session that could not start', () => {
     const ways: unknown[] = [];
     const h = await holderOf({ starting: (step) => { if (step === fails && ways.push(onwardFor(ID)) === 1) throw new Error('it could not start'); } });
     try {
-      await expect(h.ask(inTerminal({ HTTPS_PROXY: 'http://p.test:1' }))).rejects.toThrow('it could not start');
+      await expect(h.ask(inTerminal({ HTTPS_PROXY: 'http://p.test:1' }))).rejects.toThrow(fails === 'prepare' ? `${NOT_STARTED}: it could not start` : /^it could not start$/u);
       expect([onwardFor(ID), h.rooms.size]).toEqual([null, 0]);
       expect(await h.ask()).toEqual({ open: false, row: [] });
       expect(ways).toEqual([expect.anything(), null]);
@@ -87,11 +91,41 @@ describe('an open that meets a close', () => {
       old.resolve(undefined);
       expect(await closing).toEqual(ok('closed'));
       // The close dropped the first one's environment, and neither open brought it back.
-      expect(await opening).toEqual({ open: true, row: [NO_ENVIRONMENT] });
-      expect(await again).toEqual({ open: true, row: [] });
+      expect(await opening).toEqual({ open: true, row: [`${NO_SANDBOX} · ${NO_ENVIRONMENT}`] });
+      expect(await again).toEqual({ open: true, row: [NO_SANDBOX] });
       expect(await h.operate('keys', { workerId: ID, value: Buffer.from('a').toString('base64') })).toEqual(ok('typed'));
       expect(h.did.filter((line) => line.startsWith('program'))).toEqual(['program 0 started', 'program 1 started', 'program 1 typed into']);
     } finally { await h.end(); }
+  });
+});
+
+describe('a session taken up only as it runs now', () => {
+  onHost('goes on open where it still runs, and is started in the sandbox where it does not, its row saying why', async () => {
+    const h = await holderOf(), joining = { ...inTerminal({ KEPT: 'here' }), joins: true };
+    try {
+      expect(await h.operate('runs', { workerId: ID })).toEqual(ok(null));
+      await h.ask(inTerminal());
+      expect(await h.operate('runs', { workerId: ID })).toEqual(ok('open'));
+      expect((await h.ask(joining)).open).toBe(true);
+      await h.operate('close', { workerId: ID });
+      expect(await h.operate('runs', { workerId: ID })).toEqual(ok(null));
+      expect(await h.ask(joining)).toEqual({ open: false, row: [expect.stringContaining('a new session of this task is sandboxed')] });
+      expect(await h.operate('runs', { workerId: ID })).toEqual(ok('sandboxed'));
+      expect(h.given.map((o) => 'environment' in o)).toEqual([true, false]);
+    } finally { await h.end(); }
+  });
+});
+
+describe('what the user’s own CLI gives a session', () => {
+  onHost('reaches its home and its program where it runs with no sandbox, and neither where it was kept in one', async () => {
+    const open = await holderOf(), kept = await holderOf({ held: { unasked: () => Promise.resolve('git is too old') } });
+    try {
+      await open.ask(inTerminal());
+      await kept.ask(inTerminal());
+      await kept.operate('close', { workerId: ID });
+      await kept.ask();
+      expect([open.owns, kept.owns]).toEqual([[OWN, OWN], [undefined, undefined, undefined, undefined]]);
+    } finally { await open.end(); await kept.end(); }
   });
 });
 
@@ -99,8 +133,8 @@ describe('a proxy Briefy cannot use', () => {
   onHost.each(['socks4://p.test:1080', 'http://'])('named as %s is said on the row before a program whose traffic would pass it by starts', async (ALL_PROXY) => {
     const h = await holderOf({ masks: true });
     try {
-      expect(await h.ask(inTerminal({ ALL_PROXY }), 'a-key')).toEqual({ open: true, row: [PASSES_PROXY] });
-      expect(h.did).toEqual([`told ${PASSES_PROXY}`, 'program 0 started']);
+      expect(await h.ask(inTerminal({ ALL_PROXY }), 'a-key')).toEqual({ open: true, row: [`${NO_SANDBOX} · ${PASSES_PROXY}`] });
+      expect(h.did).toEqual([`told ${NO_SANDBOX} · ${PASSES_PROXY}`, 'program 0 started']);
     } finally { await h.end(); }
   });
 });
@@ -111,7 +145,7 @@ describe('git’s ask at a push of an open session', () => {
       pushes: async (ask, variables) => { said.push(variables, await ask({ at: '/repo', remote: 'origin', url: 'https://host.test/a.git', refs: [], whole: true, exact: 'its digest' })); return { env: { GIT_CONFIG_COUNT: '4' }, done: () => { said.push('done'); } }; },
     } });
     try {
-      expect(await h.ask(inTerminal({ KEPT: 'here' }))).toEqual({ open: true, row: [] });
+      expect(await h.ask(inTerminal({ KEPT: 'here' }))).toEqual({ open: true, row: [NO_SANDBOX] });
       expect(said).toEqual([{ KEPT: 'here' }, null]);
       expect(h.given[0]?.pushes).toEqual({ GIT_CONFIG_COUNT: '4' });
       await h.operate('close', { workerId: ID });
@@ -133,12 +167,27 @@ describe('git’s ask at a push of an open session', () => {
 
 describe('the calls of a session', () => {
   onHost('are read as those of an open one only where it runs open', async () => {
-    const h = await holderOf({ reads: { callOf: () => null, shell: '$SHELL', runs: () => Promise.resolve(false) } });
+    const h = await holderOf({ reads: { ...READS, answers: () => Promise.resolve({ unheard: 'it cannot be heard' }) } });
     try {
       await h.ask();
       await h.operate('close', { workerId: ID });
       await h.ask(inTerminal());
       expect(h.given.map((o) => typeof o.calls)).toEqual(['undefined', 'function']);
+    } finally { await h.end(); }
+  });
+
+  onHost('say who answered them only where it runs open, for as long as it does, and its row says where they cannot', async () => {
+    const starts: unknown[] = [], closed: string[] = [], heard = { env: { SAYS: 'who' }, byUser: () => Promise.resolve(true), close: () => { closed.push('closed'); } };
+    const h = await holderOf({ reads: { ...READS, answers: (variables) => { starts.push(variables); return Promise.resolve(starts.length === 1 ? heard : { unheard: 'it cannot be heard' }); } } });
+    try {
+      await h.ask();
+      await h.operate('close', { workerId: ID });
+      expect(await h.ask(inTerminal({ KEPT: 'here' }))).toEqual({ open: true, row: [NO_SANDBOX] });
+      expect([h.given[1]?.pushes?.['SAYS'], closed]).toEqual(['who', []]);
+      await h.operate('close', { workerId: ID });
+      expect(closed).toEqual(['closed']);
+      expect((await h.ask(inTerminal())).row).toEqual([`${NO_SANDBOX} · it cannot be heard`]);
+      expect(starts).toEqual([{ KEPT: 'here' }, {}]);
     } finally { await h.end(); }
   });
 });

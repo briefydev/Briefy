@@ -167,6 +167,9 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **Lines you type to the chat on your plan's own CLI run as you.** In a terminal on this machine, its commands run
   outside the sandbox, with your logins, and that CLI's own permission mode decides each one and asks you on a card, answered there.
   A line from anywhere else, work anyone else spoke to, and every worker stay in the sandbox, and what others had Briefy remember is not read there. `/settings own-work sandbox` keeps your own lines there too. [The guide](docs/guide.md#your-own-work-and-the-sandbox) says how, and [what is weaker](docs/guide.md#safety) without it.
+- **An agent's tab can run your own work with no sandbox.** Only the installed CLI marked ✳ does so for now; it then has
+  your own reach, as in your terminal, and its row says so. Every other agent's tab stays in the sandbox. [The
+  guide](docs/guide.md#safety) says what Briefy still asks about.
 - **Some chats run their own commands outside the sandbox.** For every other line, the chat on your plan's own CLI, and the Codex chat on
   Briefy's ChatGPT plan or your OpenAI key, and Briefy's own chat shell (on an API key or a local model) run each
   command in the sandbox, and push with Briefy's git tool, on a card. The chats on your own Codex login, Cursor and

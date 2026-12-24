@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { KILL } from '../core/budgets.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { toolHome } from '../core/paths.js';
 import { MOVED_CALL } from '../core/words.js';
@@ -13,10 +13,11 @@ import type { Origin } from '../memory/work-origin.js';
 import type { Decision, SpawnOptions } from './adapter.js';
 import type { Leased, PoolOptions } from './pool.js';
 import { NO_RULES, until } from './fixture.js';
+import { reachFor } from './pool-shared.js';
 import { jailFor, unjailed } from './jail.js';
 import * as owned from './owned.js';
 import { hasLeft, joinedBy, moveAll, moverOf, sessionsOn, startOf, unlessLeft, type Mover } from './sandbox-move.js';
-import { terminalWith } from './terminal-env-fixture.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 
 afterEach(() => { holdSettings({}); });
 
@@ -49,11 +50,28 @@ it('changes nothing of a sandboxed start', () => {
   expect([start.run, start.leaves, start.ask(channels) === channels, start.gate(channels) === channels, start.forbid(forbid) === forbid, start.jail(() => jail, {}) === jail]).toEqual([{}, {}, true, true, true, true]);
 });
 
+it('offers a run outside the sandbox where the work is known to run in one: for a session, by what its holder answered', async () => {
+  const ran: string[] = [], outside = (command: string): Promise<Result<string, string>> => { ran.push(command); return Promise.resolve(ok('ran')); };
+  const session = { environment: undefined, records: () => true, ran: () => undefined, joins: false, again: () => undefined, confirm: () => undefined, answered: () => undefined };
+  const reach = ({ boxed }: Pick<ReturnType<typeof startOf>, 'boxed'>) => reachFor({ boxed }, { outside, toolBridge: { register: () => { throw new Error('no tools are asked for here'); } }, browser: { session: () => Promise.resolve(null), goals: () => null, device: () => null, gate: () => null } });
+  const offered = (start: ReturnType<typeof startOf>): boolean => reach(start).browser?.outside !== undefined;
+  expect([offered(startOf({ open: false, backend: 'seatbelt' })), offered(startOf({ open: true, backend: 'seatbelt' }))]).toEqual([true, false]);
+  for (const [open, given] of [[true, false], [false, true]] as const) {
+    // The same session is asked before its holder has answered and after.
+    const start = startOf({ open: true, backend: 'seatbelt', session }), { browser } = reach(start);
+    expect(browser?.outside).toBeUndefined();
+    start.session.open?.runs?.(open);
+    expect(browser?.outside !== undefined).toBe(given);
+    await browser?.outside?.('swift build');
+  }
+  expect(ran).toEqual(['swift build']);
+});
+
 type Mine = Pick<Parameters<typeof moverOf>[0], 'sessions' | 'restsOn'> & { readonly open: boolean };
 /** A session, asked for open unless it is said not to be, and the pool's own move over it. */
 const session = ({ open, sessions, restsOn }: Mine = { open: true, sessions: undefined, restsOn: () => true }): { readonly start: ReturnType<typeof startOf>; readonly lease: Leased; readonly mover: Mover; readonly did: string[] } => {
   const did: string[] = [], bus = createBus();
-  const start = startOf({ open, backend: 'seatbelt', session: sessionsOn({ terminalOf: undefined, asks: () => true, mover: () => mover })({ spawn: { told: ({ kind }) => { did.push(kind); return undefined; } } }, '1') });
+  const start = startOf({ open, backend: 'seatbelt', session: sessionsOn({ terminalOf: undefined, asks: () => true, mover: () => mover, answering: () => undefined })({ spawn: { told: ({ kind }) => { did.push(kind); return undefined; } } }, '1', { branch: 'feat/x', joins: false }) });
   const lease: Leased = {
     ...start.leaves, worktree: { path: '/r', repo: '/r', branch: 'feat/x', base: '' }, taskId: '1', adapter: 'claude-code', mode: 'implement', model: null, warm: false, port: 0,
     jail: start.jail((backend) => ({ ...unjailed(), backend, forChecks: () => ({ ...unjailed(), backend, wrap: () => ({ file: backend, args: [] }) }) }), {}),
@@ -70,7 +88,7 @@ it('starts a session again that its holder says is open, where its work is no lo
   // It counts as sandboxed until its holder has said how it runs, and is sent the sandbox it has otherwise.
   expect([start.run, lease.jail.backend, runsIn(), did]).toEqual([{}, 'seatbelt', 'seatbelt', []]);
   start.session.open?.runs?.(true);
-  expect(did).toEqual(['move', 'this work could not be confirmed as yours, so it goes on in the sandbox until it can be']);
+  expect(did).toEqual(['move', 'this work could not be confirmed as yours, so it goes on in the sandbox']);
   expect([hasLeft(lease), runsIn()]).toEqual([true, 'seatbelt']);
 });
 
@@ -83,14 +101,29 @@ it('starts a session again once the user sets the sandbox, with that as the reas
   expect([hasLeft(lease), did]).toEqual([true, ['move', 'your tasks now run in the sandbox (/settings own-work), so this goes on there']]);
 });
 
-it('runs the checks of a session that is open as it runs, and in the sandbox once it leaves', () => {
-  const opened = { terminal: terminalWith() }, open = startOf({ open: true, backend: 'seatbelt', session: { environment: undefined, records: () => true, again: () => undefined, confirm: () => undefined } });
+it.each([
+  { which: 'as it runs', opened: { terminal: terminalWith(), asYou: launchWith() }, open: 'off' },
+  { which: 'as it runs where its terminal is not known', opened: { terminal: undefined, asYou: launchWith() }, open: 'off' },
+  { which: 'in the sandbox where nothing asks at a push of theirs', opened: { terminal: terminalWith() }, open: 'seatbelt' },
+])('runs the checks of a session that is open $which, and in the sandbox once it leaves', ({ opened, open: backend }) => {
+  const kept = backend === 'off' ? opened : undefined, open = startOf({ open: true, backend: 'seatbelt', session: { environment: undefined, records: () => true, ran: () => undefined, joins: false, again: () => undefined, confirm: () => undefined, answered: () => undefined } });
   const checks = open.jail((backend) => ({ ...unjailed(), forChecks: () => ({ ...unjailed(), backend }) }), opened).forChecks(), stands = (): readonly unknown[] => [checks.backend, checks.opened, checks.wrap('ls', []).opened];
   expect(stands()).toEqual(['seatbelt', undefined, undefined]);
   open.session.open?.runs?.(true);
-  expect(stands()).toEqual(['off', opened, opened]);
+  expect(stands()).toEqual([backend, kept, kept]);
   open.leaves.leaves?.abort();
   expect(stands()).toEqual(['seatbelt', undefined, undefined]);
+});
+
+it('keeps how a session runs as its holder says it, open where it was asked for nowhere, and sandboxed at once where that it is asked for could not be recorded', () => {
+  const ran: string[] = [], asked = ({ records }: { readonly records: boolean }): ReturnType<typeof startOf> => startOf({ open: true, backend: 'seatbelt', session: { environment: undefined, records: () => records, ran: (as) => { ran.push(as); }, joins: true, again: () => undefined, confirm: () => undefined, answered: () => undefined } });
+  const { open } = asked({ records: true }).session;
+  expect([ran, open?.joins]).toEqual([[], true]);
+  open?.runs?.(true);
+  open?.runs?.(false);
+  open?.unsent?.();
+  expect(ran).toEqual(['open', 'sandboxed', 'open']);
+  expect([asked({ records: false }).session, ran.at(-1)]).toEqual([{}, 'sandboxed']);
 });
 
 it('leaves alone a session its holder kept in the sandbox', () => {

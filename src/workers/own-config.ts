@@ -57,7 +57,7 @@ export const ownSetting = (key: string, from?: string): unknown => objectAt(join
 
 /** The settings a terminal of the developer's own reads: all but `LEFT_OUT`, each path rule with the paths it has in
  *  `folder`, where they are kept. */
-const terminalSettings = (own: Readonly<Record<string, unknown>>, folder: string): Readonly<Record<string, unknown>> => ({
+export const terminalSettings = (own: Readonly<Record<string, unknown>>, folder: string): Readonly<Record<string, unknown>> => ({
   ...Object.fromEntries(Object.entries(own).filter(([key]) => !LEFT_OUT.has(key))),
   ...(isObject(own['permissions']) ? { permissions: permissionsFrom(own['permissions'], folder) } : {}),
 });

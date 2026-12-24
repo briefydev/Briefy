@@ -22,14 +22,14 @@ import { opened, roomsOn, WAIT_MS, type Held } from './rooms-fixture.js';
 import { screenControls } from './screen.js';
 
 type Started = { readonly workerId: string; readonly open: boolean; readonly first: string | null; readonly keys: string[]; readonly drafts: unknown[]; ended: boolean };
-/** `held`: the holder answers no start until the test says so. `ends`: nor any close. */
-type Holder = { readonly started: Started[]; held: PromiseWithResolvers<undefined> | null; ends: PromiseWithResolvers<undefined> | null };
-const holder = vi.hoisted((): Holder => ({ started: [], held: null, ends: null }));
+/** `held`: the holder answers no start until the test says so. `ends`: nor any close. `asked`: hears each start before it is answered. */
+type Holder = { readonly started: Started[]; held: PromiseWithResolvers<undefined> | null; ends: PromiseWithResolvers<undefined> | null; asked: () => void };
+const holder = vi.hoisted((): Holder => ({ started: [], held: null, ends: null, asked: () => undefined }));
 
-// Sessions open here where their task is the user's own and the setting opens it, as they will once their CLI's launch can.
+// Sessions open here where their task is the user's own and the setting opens it, whatever the setting and the CLI.
 vi.mock(import('../workers/sandbox-for.js'), async (importOriginal) => { const real = await importOriginal(); return { ...real, opensOn: (pool) => {
   const opens: ReturnType<typeof opensOn>['opens'] = (s) => ownWorkOpens('worker', pool.repo) && s.room !== undefined && s.taskId !== null && pool.traced?.(s.taskId) === true;
-  return { ...real.opensOn(pool), opens, runsOf: (s) => ({ run: opens(s) ? { open: true } : {}, egress: pool.egress, launch: () => ({}) }), readGit: (_s, read) => read() };
+  return { ...real.opensOn(pool), opens, runsOf: (s) => ({ run: opens(s) ? { open: true } : {}, egress: pool.egress, launch: () => ({}), checks: () => ({}) }), readGit: (_s, read) => read() };
 } }; });
 
 vi.mock('../workers/keeper-link.js', async () => {
@@ -40,6 +40,7 @@ vi.mock('../workers/keeper-link.js', async () => {
     if (method === 'open') {
       const { workerId, open, room } = opens.parse(value);
       holder.started.push({ workerId, open: open !== undefined, first: room.first, keys: [], drafts: [], ended: false });
+      holder.asked();
       await holder.held?.promise;
       return ok({ size: { cols: 78, rows: 40 }, live: true, open: open !== undefined, news: [{ kind: 'reading', state: 'idle', line: '' }] });
     }
@@ -53,7 +54,7 @@ vi.mock('../workers/keeper-link.js', async () => {
   return { linkKeeper: () => Promise.resolve(ok(link)), linkOlder: () => Promise.resolve(err('no holder answers')) };
 });
 
-beforeEach(() => { holder.started.length = 0; holder.held = null; holder.ends = null; holdSettings({ '': { ownWork: 'open' } }); });
+beforeEach(() => { holder.started.length = 0; holder.held = null; holder.ends = null; holder.asked = () => undefined; holdSettings({ '': { ownWork: 'open' } }); });
 afterEach(() => { vi.useRealTimers(); holder.held?.resolve(undefined); holder.ends?.resolve(undefined); holdSettings({}); });
 
 type Session = {
@@ -125,6 +126,25 @@ onHost('is recorded as asked for open until what it left running is stopped, and
     expect([s.starts(), recorded(s)]).toEqual([[['sandboxed', null]], []]);
     return Promise.resolve();
   }, () => ({ sessionOpens: () => err(new Error('the disk is full')) }));
+});
+
+onHost('has its branch on the row before its program starts, and is kept in the sandbox where that cannot be saved', async () => {
+  for (const [saves, starts] of [[true, 'open'], [false, 'sandboxed']] as const) {
+    holder.started.length = 0;
+    const branches: unknown[] = [];
+    let kept: Store | undefined;
+    holder.asked = () => { const rows = kept?.tasks(); branches.push(rows?.ok === true ? rows.value.at(-1)?.branch : undefined); };
+    await withSession((s) => {
+      expect(s.starts()).toEqual([[starts, null]]);
+      expect(branches).toEqual([saves ? s.h.row(s.id).branch : null]);
+      return Promise.resolve();
+    }, (store) => {
+      kept = store;
+      const update = store.updateTask.bind(store);
+      if (!saves) vi.spyOn(store, 'updateTask').mockImplementation((id, patch) => (Object.keys(patch).join() === 'branch' ? err(new Error('the disk is full')) : update(id, patch)));
+      return {};
+    });
+  }
 });
 
 onHost('says that text it was sent was not delivered where it could not start again, and only then', async () => {

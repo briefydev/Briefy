@@ -149,7 +149,7 @@ export type OwnWork = {
   readonly started: (id: string, as: RanAs) => void;
   /** Whether a sandboxed one was, for this work or any that bears on it (`shared`), which holds for good: its checkout can
    *  hold what that one wrote. So too where a worker was started and the row does not say how, or a row cannot be read. */
-  readonly ranSandboxed: (id: string) => boolean;
+  readonly ranSandboxed: (id: string, but?: ReadonlySet<string>) => boolean;
   /** What the checks of all of this work run with, asked at each run: open only where every task in it, beside it, or filed
    *  for it is the person's own and was worked on by no sandboxed worker. */
   readonly sharedRun: (ids: readonly string[]) => SharedRun;
@@ -289,7 +289,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
     if (said instanceof Promise) void said.then(ended, () => { over('took'); }); else ended(said);
     return said;
   };
-  return { asPerson: ranAsPerson, asPersonIn, fromPhone, traced, shared: (id) => !alone(id), restsOn, ownContext, heard, terminalOf, started, ranSandboxed: (id) => withAll([id])?.every(ranOpen) !== true, sharedRun, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  return { asPerson: ranAsPerson, asPersonIn, fromPhone, traced, shared: (id) => !alone(id), restsOn, ownContext, heard, terminalOf, started, ranSandboxed: (id, but) => withAll([id])?.every((each) => but?.has(each) === true || ranOpen(each)) !== true, sharedRun, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 type Work = 'task' | 'goal';
@@ -387,7 +387,8 @@ export const originWriter = (db: Db): OriginWriter => {
     others: db.prepare("UPDATE work_origins SET facts = json_remove(json_set(CASE facts WHEN '' THEN '{}' ELSE facts END, '$.others', json('true')), '$.coming') WHERE id = ?"),
     // A row marked already waits on words of another front's or of a daemon that stopped, which may have been taken: it is settled as if they were.
     coming: db.prepare("UPDATE work_origins SET facts = CASE WHEN facts = '' THEN json_object('coming', ?1) WHEN json_extract(facts, '$.coming') IS NULL THEN json_set(facts, '$.coming', ?1) ELSE json_set(facts, '$.others', json('true')) END WHERE id = ?2 RETURNING json_extract(facts, '$.others') AS others"),
-    opened: db.prepare("UPDATE work_origins SET facts = json_set(CASE facts WHEN '' THEN '{}' ELSE facts END, '$.opened', json('true')) WHERE work = 'task' AND id = ?"),
+    // How this start runs is not known until its holder has said, so what an earlier one kept no longer says that all of them ran open.
+    opened: db.prepare("UPDATE work_origins SET facts = json_set(CASE WHEN facts = '' THEN '{}' WHEN json_extract(facts, '$.open') THEN json_remove(facts, '$.open') ELSE facts END, '$.opened', json('true')) WHERE work = 'task' AND id = ?"),
     ended: db.prepare("UPDATE work_origins SET facts = COALESCE(NULLIF(json_remove(facts, '$.opened'), '{}'), '') WHERE work = 'task' AND id = ? AND facts <> ''"),
     // A sandboxed start wins for good, whichever came first.
     sandboxed: db.prepare("UPDATE work_origins SET facts = json_set(CASE facts WHEN '' THEN '{}' ELSE facts END, '$.open', json('false')) WHERE id = ?"),

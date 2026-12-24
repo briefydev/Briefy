@@ -500,10 +500,10 @@ so a commit in the middle may not pass the checks on its own.
 ## Your agents
 
 Sixteen agent CLIs open inside Briefy, each on its own real screen, in its own worktree, with every command it runs
-inside the sandbox. Codex and one more vendor's CLI also run as Briefy's own workers. The other fourteen open only as
-yours, and each needs a key or token first, given with `/drive login <cli>` or in the **+** form. Being signed in to
-the CLI already is not enough to open it. `aider`, `pi`, `crush` and `goose` need none of their own while `/key` shows
-the other vendor's API key on. The fourteen:
+inside the sandbox unless the work is your own and runs without one ([Safety](#safety)). Codex and one more vendor's CLI
+also run as Briefy's own workers. The other fourteen open only as yours, and each needs a key or token first, given with
+`/drive login <cli>` or in the **+** form. Being signed in to the CLI already is not enough to open it. `aider`, `pi`,
+`crush` and `goose` need none of their own while `/key` shows the other vendor's API key on. The fourteen:
 
 `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` ·
 `crush` · `goose`
@@ -857,7 +857,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `briefy --host <machine>` | the cockpit on another machine's daemon |
 | `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent; at a terminal, `say` prints what Briefy is doing until the reply |
 | `briefy login chatgpt` | Sign in with ChatGPT for Codex |
-| `briefy update` · `briefy restart` · `briefy stop` | update an installed release now (it asks GitHub, where the release is published, since briefy.sh can answer up to ten minutes late; if GitHub does not answer, it says so and what briefy.sh named; a checkout answers with its own pull line) · restart the daemon (open windows reconnect by themselves) · stop it (refused while a task holds a worker, naming it; open windows say Briefy was stopped and start it again only when you press S there) |
+| `briefy update` · `briefy restart` · `briefy stop` | update an installed release now (it asks GitHub, where the release is published, since briefy.sh can answer up to ten minutes late; if GitHub does not answer, it says so and what briefy.sh named; a checkout answers with its own pull line) · restart the daemon (open windows reconnect by themselves) · stop it (refused while a task holds a worker, naming it; it says which programs a closed tab left running, which are asked about at a push again once Briefy is open; open windows say Briefy was stopped and start it again only when you press S there) |
 | `briefy menu on` · `briefy menu off` | on a Mac, the daemon shows Briefy's mark (the b and pink cursor) in the menu bar: what it is doing, and **Stop Briefy** (asks first when work would be cut, then stops it with `--force`). The menu has no hide; `off` hides it from a terminal and `on` brings it back within seconds. Only the daemon on `~/.briefy` shows one, so a test run or a second daemon does not |
 | `briefy install` · `briefy uninstall` | start the daemon at login and again after a crash (launchd / systemd); it still exits after 15 minutes with nothing connected or at work |
 | `briefy lid on [--battery]` · `off` · `status` | macOS: keep work running with the lid closed — off until you turn it on (one admin prompt); on the charger only unless `--battery` (then above 10%). A small root job holds sleep off only while Briefy's heartbeat is fresh, so sleep comes back within 30 s of the work ending, a crash or a reboot, and on low battery or heat |
@@ -912,11 +912,11 @@ sandbox too:
 
 ## Safety
 
-- **The sandbox.** Every command a task's worker or an agent in a tab runs is in the OS's own sandbox: seatbelt on macOS, bubblewrap on
-  Linux. The kernel refuses its writes outside the worktree, temp folders, package caches and the agent's own home and
-  git files. Some agents' own process runs outside it
-  ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which). A command reads and writes the terminal it
-  runs on, and none of your others.
+- **The sandbox.** Every command that a task's worker or an agent in a tab runs is in the OS's own sandbox, seatbelt on
+  macOS and bubblewrap on Linux, unless the work is your own and runs without one, as the next points say. The kernel
+  refuses its writes outside the worktree, temp folders, package caches and the agent's own home and git files. Some
+  agents' own process runs outside it ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which). A
+  command reads and writes the terminal it runs on, and none of your others.
 - **A push from a worker with no sandbox.** Where a task's worker runs outside the sandbox, a git push asks where git runs
   its pre-push hook from that worker: Briefy reads what it sends for secrets, then it is a card. On
   full-auto it is held, or a card where the agent's own permission mode decides its calls. One
@@ -948,6 +948,48 @@ sandbox too:
   with no sandbox. Work that landed on the repository's base branch is your repository from then on, whoever wrote it, so
   a new task there starts with no sandbox and reads the project's settings as they landed. Where you leave landing to
   Briefy, that includes sandboxed work nobody read.
+- **An agent's tab with no sandbox.** Where work of your own runs outside the sandbox, a tab of the installed CLI
+  marked ✳ (not Codex) starts as that CLI does in your terminal: in the environment of the terminal you opened it
+  from, with your settings and the project's, your permission mode and your rules. Its row says there is no sandbox,
+  and that the sites it reaches are not asked about. Its project's declared checks run with no sandbox while it does. A
+  tab that still runs when Briefy starts again goes on as it was started. A tab of any other CLI stays in the sandbox
+  and its row says so.
+  That CLI asks you whether you trust the repository, unless it has recorded that you do. A yes in the tab is kept for
+  that tab; another tab asks until you trust the repository in your own terminal. It reads the hooks, tool servers,
+  skills, commands and agents in the task's own checkout, as it would in your terminal, and applies a hook that
+  changes there while it runs. Where a setting of yours turns all hooks off, the project's hooks, tool servers,
+  skills, agents and commands are left out, and its permission rules are kept. The rules you saved for the project in
+  its main checkout apply; an “always” you give in the tab is saved in the task's checkout and ends with the task. For
+  one that lasts, give it in your own CLI in the main checkout. You and the agent may change the branch there as in your
+  terminal. The task's branch follows the checkout: switch to another branch and the task's branch points at that
+  branch's commits, so first give the commits you want to keep a branch of their own. The tab has a private home, so that CLI started from
+  inside it, or a tool server added with it there, uses that home and not yours.
+- **What Briefy asks about in such a tab.** Three things: a publish, a read of a secret and a deletion of your files:
+  files outside the project, anything in a `.git` folder and stashed work. A deletion in the task's own checkout is not
+  asked about. The question is that CLI's own prompt, with Briefy's reason. Everything else is decided by that CLI's
+  own permission mode
+  and rules, also a command that runs as the administrator or reaches another machine.
+  With Briefy closed, a publish and a read of a secret are refused, and say so.
+- **A push from such a tab** asks where git runs its pre-push hook, whatever the command that started it looks like, and
+  is read for secrets first. A push the command names asks once, in that CLI's own prompt; any other asks on a card at
+  this machine, also one by a program that a closed tab left running. A card that nobody answers in ten minutes refuses
+  the push, which can be started again. While Briefy is stopped, a push by such a program is refused; `briefy stop`
+  names the programs. Briefy stores no answer. Only your own answer lets a push go, in that CLI's prompt or on Briefy's
+  card. Where a hook or a rule allows the command, yours or the project's, or the CLI's own mode does, you are asked
+  once more than in your terminal: the push waits for a card at this machine that names where it goes. A CLI version
+  that keeps no record of the commands it was allowed to run asks twice for each push a command names, and a command of
+  a subagent may too. If the program that holds the tab crashes, a push that waits is refused only when its time to
+  answer has passed. The limits of a worker's push above hold here too.
+- **How Briefy knows who answered.** It starts that CLI with its telemetry on, sent to Briefy on this machine alone, and
+  reads from it only which call was allowed and by whom. Telemetry that you or your organization set up is left as it
+  is, and so is the CLI's where one of its settings files cannot be read; then each push is asked on a card, and the
+  tab's row says so. Settings that your organization serves are read from the copy the CLI keeps on this machine. In a
+  CLI's first session after they are served there is no copy yet: where they name a collector, that session's decision
+  events go there, and each push is asked on a card.
+- **Its memory is a copy.** Such a tab starts with a copy of what your CLI remembers of the repository, and what it
+  learns stays with the tab. A rule keeps it from changing your own memory folder. The rule binds the CLI's own file
+  tools and the shell commands it recognises; a program the session runs has your own reach, as with any CLI outside a
+  sandbox.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
@@ -1210,7 +1252,8 @@ sandbox too:
     tasks of others run beside it. The same holds for the servers of `/context`: that work uses the ones you added at a
     terminal on this machine, and `/import` lists the others beside those lines.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
-    and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's
+    and the card goes on waiting. So is a permission prompt of a worker, or the
+    push of an agent's tab, that runs your own work without Briefy's
     sandbox. A question of such a worker may be answered from anywhere: an answer that did not come from you at this
     machine moves the task to the sandbox, where the worker reads it. The chat that filed the task may answer the
     question first. Where that turn of the chat is not your own session's, its answer moves the task the same way.

@@ -34,7 +34,7 @@ for (const value of packets) {
   const worker = residentWorker(adapter, options, { room: { ...(s.open === null ? {} : { open: s.open }), ...keeperRoom(s.room, (news) => {
     if (news.kind === 'exit') process.stderr.write(news.said);
     if (news.kind === 'setup') process.stderr.write('told the daemon: ' + news.said);
-  }) }, jail: s.jail });
+  }) }, jail: s.jail, own: undefined });
   const answer = await worker.screen.view();
   if (!answer.ok) { process.stderr.write(answer.error); process.exit(1); }
 }

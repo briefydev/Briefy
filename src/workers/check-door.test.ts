@@ -13,7 +13,7 @@ import { KILL } from '../core/budgets.js';
 import type { PushAsking } from './open-launch.js';
 import { directWatch } from './check-direct.js';
 import { atCheckDoor, checksReachBy, lookedInto, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
-import { listenLocal } from './env.js';
+import { checkEnv, listenLocal } from './env.js';
 import { gitSync, tempDir, tempRepo } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
 import type { Opened } from './sandbox-for.js';
@@ -198,7 +198,7 @@ describe('the door of one run of a check', () => {
   });
 
   it('runs a command whose work left for the sandbox while it waited as the sandbox has it', async () => {
-    const waited: Jailed = { ...COMMAND, opened: { terminal: terminalWith() }, now: () => COMMAND };
+    const waited: Jailed = { ...COMMAND, opened: { terminal: terminalWith(), asYou: launchWith() }, now: () => COMMAND };
     expect(await atCheckDoor(waited, (at) => Promise.resolve({ at }))).toEqual({ at: COMMAND });
   });
 
@@ -213,6 +213,12 @@ describe('the door of one run of a check', () => {
     const { opened, ended } = launching(() => { left = true; }), open: Jailed = { ...COMMAND, opened };
     expect(await atCheckDoor({ ...open, now: () => (left ? COMMAND : open) }, (at, told) => Promise.resolve({ at, told }))).toEqual({ at: COMMAND, told: {} });
     expect(ended()).toBe(1);
+  });
+
+  it('gives a run whose terminal is not known the variables every worker is given', async () => {
+    const given: unknown[] = [], asYou = launchWith({ start: (env) => { given.push(env); return Promise.resolve({ env: {}, done: () => undefined }); } });
+    await atCheckDoor({ ...COMMAND, opened: { terminal: undefined, asYou } }, () => Promise.resolve({}));
+    expect(given).toEqual([checkEnv()]);
   });
 
   it('refuses a push nobody answers once the time a check may wait is spent, and each later one', async () => {

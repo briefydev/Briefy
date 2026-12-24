@@ -43,11 +43,11 @@ export const lastWaits = (left: Pick<Left, 'before' | 'may'>, kept: Map<string, 
     kept.set(taskId, worktree);
     throw new Error(clear.ok ? 'its start was given up' : clear.error);
   },
-  clearIf: async ({ taskId, fits }) => fits && (await left.before(taskId)).ok && !left.may(taskId),
+  clearIf: async ({ taskId, fits }) => (await left.before(taskId)).ok && !left.may(taskId) && fits(),
 });
 type LastWaits = {
   readonly portFor: (taskId: string, worktree: Worktree, o?: { readonly port?: number | undefined; readonly room?: RoomClaim | undefined }) => Promise<number>;
-  readonly clearIf: (o: { readonly taskId: string; readonly fits: boolean }) => Promise<boolean>;
+  readonly clearIf: (o: { readonly taskId: string; readonly fits: () => boolean }) => Promise<boolean>;
 };
 
 /** A room's worker id, which names its private home too (`vendor-home.ts`): the same after a crash or a restart. */
@@ -119,7 +119,7 @@ export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: Room
   const { reads } = room.door, asked = session.open === undefined || reads === undefined ? {} : open?.session({ cwd: options.cwd, reads, permit: room.spawn.permit });
   const spawn = { ...spawnNow(room), ...session, ...asked, ...(memory === null ? {} : { memory }) };
   const jail = jailSpecOf(options.jail);
-  return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail }) : room.door.open(options, spawn);
+  return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail, own: room.door.own }) : room.door.open(options, spawn);
 };
 
 /** A worker and the mark of the leg it runs (`owned.ts legMark`); none where the leg was not the pool's. `sweeper`: the

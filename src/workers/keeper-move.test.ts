@@ -8,7 +8,7 @@ import { err, ok } from '../core/result.js';
 import type { RoomNews } from './adapter.js';
 import { holderAt } from './keeper-fixture.js';
 import { keeperPeer } from './keeper-peer.js';
-import { endOpen, holderOf, leftOlder, moveAtIdle } from './keeper-move.js';
+import { endOpen, holderOf, leftOlder, liveAs, moveAtIdle } from './keeper-move.js';
 import { onSocket } from './jail-fixture.js';
 import { claimOf, placeOf, PROTOCOL } from './keeper-place.js';
 
@@ -69,6 +69,21 @@ describe('moving a room at its idle', () => {
       expect(stops).toEqual([]);
       await leftOlder(b, names[1]);
       expect(stops).toEqual([{ force: false }]);
+    } finally { server.close(); }
+  });
+});
+
+describe('how a live session runs', () => {
+  onSocket('is what the holder that runs answers, no session where none runs, and unknown where the answer cannot be read', async () => {
+    mkdirSync(paths.home, { recursive: true });
+    expect([await liveAs('room-8'), existsSync(placeOf(PROTOCOL).socket)]).toEqual([ok(null), false]);
+    writeFileSync(placeOf(PROTOCOL).token, 'test-holder-token');
+    const says: Readonly<Record<string, unknown>> = { 'room-8': 'open', 'room-9': 'sandboxed', 'room-10': null, 'room-11': 'perhaps' };
+    const server = await holderAt(paths.home, (socket) => {
+      keeperPeer(socket, (method, value) => Promise.resolve(ok(method === 'runs' ? says[z.object({ workerId: z.string() }).parse(value).workerId] : method)), () => undefined);
+    }, PROTOCOL);
+    try {
+      expect(await Promise.all(Object.keys(says).map(liveAs))).toEqual([ok('open'), ok('sandboxed'), ok(null), err('the room holder gave an unreadable answer')]);
     } finally { server.close(); }
   });
 });

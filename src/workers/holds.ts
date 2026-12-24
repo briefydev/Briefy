@@ -55,6 +55,8 @@ type Options = {
   readonly busy: (workerId: string) => boolean;
   /** Reopen this lease's session on its own worker id, with the decisions its answered calls are spent from; null
    *  where the pool can no longer spawn (it closed, or the adapter is gone). */
+  /** Waits for what decides how its session is started again. */
+  readonly ready: (l: Leased) => Promise<void>;
   readonly reopen: (l: Leased, session: string, decided: ReadonlyMap<string, Decision>) => Leased | null;
 };
 
@@ -136,6 +138,7 @@ export const createHolds = (o: Options): Holds => {
     if (!session.ok) return err(session.error);
     const { said, nobody, decided } = await answered(hold.waits);
     waitsOf.get(id)?.stop();
+    await o.ready(hold.lease);
     const next = o.reopen(hold.lease, session.value, new Map([...hold.unused, ...decided]));
     const spend = unspent.get(id);
     return next === null ? err(GONE) : ok({ lease: next, said, nobody, over: () => spend?.clear() });

@@ -9,13 +9,13 @@ import { attempt } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
 import { MOVED_CALL } from '../core/words.js';
 import type { TaskRow } from '../memory/store.js';
-import { filedForSandbox } from '../memory/work-origin.js';
+import { filedForSandbox, type RanAs } from '../memory/work-origin.js';
 import type { Forbid, RoomSpawn, SpawnOptions } from './adapter.js';
 import type { Jail, JailBackend } from './jail.js';
 import type { Leased } from './pool.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 import { leftBy, mayHaveLeft, type LeftRunning } from './session-left.js';
-import type { Opened } from './sandbox-for.js';
+import type { Checking, Opened } from './sandbox-for.js';
 
 /** Whether what is closed goes on in the sandbox, or ran there and starts again. */
 type Moves = 'on' | 'again';
@@ -57,27 +57,36 @@ type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 type Start = {
   /** What its lease says of it, and what the permission gate is told with each of its calls. */
   readonly run: Pick<Leased, 'open'>;
+  /** Whether it is known to run in the sandbox: a session asked for open, once its holder has said that it was kept there. */
+  readonly boxed: () => boolean;
   readonly leaves: Pick<Leased, 'leaves' | 'stays' | 'again'>;
   /** What a session is asked for with. */
   readonly session: Pick<RoomSpawn, 'open' | 'leaves'>;
   /** `opened`: what the checks of an open one run with. */
-  readonly jail: (on: (backend: JailBackend) => Jail, opened: Opened) => Jail;
+  readonly jail: (on: (backend: JailBackend) => Jail, opened: Checking) => Jail;
   readonly ask: (channels: Channels) => Channels;
   /** Around what the worker is handed, so an answer kept from before a park is not given to one that left. */
   readonly gate: (channels: Channels) => Channels;
   readonly forbid: (rule: Forbid) => Forbid;
 };
 
+/** Whether that a session is asked for open could be recorded; one that could not is kept as sandboxed. */
+const recorded = (session: AskedSession | undefined): boolean => {
+  if (session === undefined || session.records()) return true;
+  session.ran('sandboxed');
+  return false;
+};
+
 /** One start of a pool confined by `backend`: open, or in the sandbox, where nothing here changes anything but for a session
  *  or a task one was `opened` for. The calls and cards of one that `leaves` end, and an open one's checks go into the sandbox. */
 export const startOf = ({ open, opened = false, backend, session }: { readonly open: boolean; /** Whether an open session of its task may have left something running. */ readonly opened?: boolean; readonly backend: JailBackend; /** Where it is a session. */ readonly session?: AskedSession | undefined }): Start => {
-  const opens = open && session?.records() !== false;
-  if (!opens && !opened && session === undefined) return { run: {}, leaves: {}, session: {}, jail: (on) => on(backend), ask: (channels) => channels, gate: (channels) => channels, forbid: (rule) => rule };
+  const opens = open && recorded(session);
+  if (!opens && !opened && session === undefined) return { run: {}, boxed: () => true, leaves: {}, session: {}, jail: (on) => on(backend), ask: (channels) => channels, gate: (channels) => channels, forbid: (rule) => rule };
   const leaves = new AbortController(), cards = new AbortController(), left = (): boolean => leaves.signal.aborted;
   leaves.signal.addEventListener('abort', () => { if (leaves.signal.reason !== PARKED) cards.abort(); }, { once: true });
   const until = (signal: AbortSignal | undefined, stop = cards.signal): AbortSignal => (signal === undefined ? stop : AbortSignal.any([signal, stop]));
   return {
-    ...(!opens ? sandboxedOf(session, { leaves, backend }) : session === undefined ? { run: { open: true }, leaves: { leaves }, session: {}, jail: (on, opened) => checksFollow(on('off'), { kept: 'open', other: () => on(backend), opened, isOpen: () => !left() }) } : sessionOf(session, { leaves, backend })),
+    ...(!opens ? sandboxedOf(session, { leaves, backend }) : session === undefined ? { run: { open: true }, boxed: () => false, leaves: { leaves }, session: {}, jail: (on, opened) => checksFollow(on('off'), { kept: 'open', other: () => on(backend), opened, isOpen: () => !left() }) } : sessionOf(session, { leaves, backend })),
     ask: ({ onPermission, onAsk }) => ({
       onPermission: async (req, signal) => {
         const said = await onPermission(req, until(signal));
@@ -97,23 +106,27 @@ export const startOf = ({ open, opened = false, backend, session }: { readonly o
   };
 };
 
-/** `records`: whether that it is asked for open could be recorded, without which it is not. `again`: starts it again, which ends the program it has. `confirm`: asks once more whose work it is. */
-type AskedSession = { readonly environment: TerminalEnvironment | undefined; readonly records: () => boolean; readonly again: () => void; readonly confirm: () => void };
+/** `records`: whether that it is asked for open could be recorded, without which it is not. `ran`: keeps with its task how it runs.
+ *  `joins`: only a program that runs open now is taken up so. `again`: starts it again, which ends the program it has. `confirm`: asks once more whose work it is.
+ *  `answered`: given what ends once its holder has said how it runs. */
+type AskedSession = { readonly environment: TerminalEnvironment | undefined; readonly records: () => boolean; readonly ran: (as: RanAs) => void; readonly joins: boolean; readonly again: () => void; readonly confirm: () => void; readonly answered: (until: Promise<unknown>) => void };
 /** What a pool's start of a session is asked for open with; undefined for a start that is none. */
-export const sessionsOn = (o: { readonly terminalOf: ((taskIds: readonly string[]) => TerminalEnvironment | undefined) | undefined; readonly asks: (taskId: string) => boolean; readonly mover: () => Mover }) =>
-  (room: { readonly spawn: Pick<RoomSpawn, 'told'> } | undefined, taskId: string | null): AskedSession | undefined => (room === undefined || taskId === null ? undefined : {
-    environment: o.terminalOf?.([taskId]), records: () => o.asks(taskId), again: () => { void room.spawn.told({ kind: 'move' }); }, confirm: () => { confirmOwn(o.mover(), taskId); },
+export const sessionsOn = (o: { readonly terminalOf: ((taskIds: readonly string[]) => TerminalEnvironment | undefined) | undefined; readonly asks: (taskId: string) => boolean; readonly mover: () => Mover; readonly started?: ((taskId: string, as: RanAs) => void) | undefined; readonly answering: (taskId: string, until: Promise<unknown>) => void }) =>
+  (room: { readonly spawn: Pick<RoomSpawn, 'told' | 'cut'> } | undefined, taskId: string | null, { branch, joins }: { readonly branch: string; readonly joins: boolean }): AskedSession | undefined => (room === undefined || taskId === null ? undefined : {
+    environment: o.terminalOf?.([taskId]), records: () => o.asks(taskId) && (room.spawn.cut?.(branch) ?? true), ran: (as) => o.started?.(taskId, as), joins,
+    again: () => { void room.spawn.told({ kind: 'move' }); }, confirm: () => { confirmOwn(o.mover(), taskId); }, answered: (until) => { o.answering(taskId, until); },
   });
-type Leaving = Pick<Start, 'run' | 'leaves' | 'session' | 'jail'>;
+type Leaving = Pick<Start, 'run' | 'boxed' | 'leaves' | 'session' | 'jail'>;
 /** A program in the sandbox, which leaves only for a start that waits until what an open session left running is stopped. */
 const sandboxedOf = (session: AskedSession | undefined, { leaves, backend }: { readonly leaves: AbortController; readonly backend: JailBackend }): Leaving =>
-  ({ run: {}, leaves: { leaves, stays: () => true, ...(session === undefined ? {} : { again: session.again }) }, session: { leaves: leaves.signal }, jail: (on) => on(backend) });
+  ({ run: {}, boxed: () => true, leaves: { leaves, stays: () => true, ...(session === undefined ? {} : { again: session.again }) }, session: { leaves: leaves.signal }, jail: (on) => on(backend) });
 /** A session asked for open. Its holder says how it runs, so it counts as sandboxed until then and is sent the sandbox it has otherwise. */
-const sessionOf = ({ environment, again, confirm }: AskedSession, { leaves, backend }: { readonly leaves: AbortController; readonly backend: JailBackend }): Leaving => {
+const sessionOf = ({ environment, ran, joins, again, confirm, answered }: AskedSession, { leaves, backend }: { readonly leaves: AbortController; readonly backend: JailBackend }): Leaving => {
   let said: boolean | undefined;
+  const boxed = (): boolean => said === false;
   return {
-    run: {}, leaves: { leaves, stays: () => said === false, again },
-    session: { open: { environment, runs: (open) => { said = open; if (open) confirm(); } }, leaves: leaves.signal },
+    run: {}, boxed, leaves: { leaves, stays: boxed, again },
+    session: { open: { environment, joins, runs: (open) => { said = open; ran(open ? 'open' : 'sandboxed'); if (open) confirm(); }, unsent: () => { ran('open'); }, answered }, leaves: leaves.signal },
     jail: (on, opened) => checksFollow(on(backend), { kept: 'sandboxed', other: () => on('off'), opened, isOpen: () => said === true && !leaves.signal.aborted }),
   };
 };
@@ -121,9 +134,10 @@ const sessionOf = ({ environment, again, confirm }: AskedSession, { leaves, back
 /** The checks run on its checkout: each command asks as it starts whether its work `isOpen`, for one gate runs many, and an
  *  open one runs with what the work's own commands do. The jail itself, which holds while it is `kept`, stays the one the pool
  *  knows by identity (`jail.ts jailSpecOf`); the `other` holds the rest of the time. */
-export const checksFollow = (jail: Jail, { kept, other, opened, isOpen }: { readonly kept: 'open' | 'sandboxed'; readonly other: () => Jail; readonly opened: Opened; readonly isOpen: () => boolean }): Jail => {
-  const own = jail.forChecks(), open = (checks: Jail): Jail => ({ ...checks, opened, wrap: (file, args) => ({ ...checks.wrap(file, args), opened }) });
-  const now = (): Jail => { const opens = isOpen(), checks = opens === (kept === 'open') ? own : other().forChecks(); return opens ? open(checks) : checks; };
+export const checksFollow = (jail: Jail, { kept, other, opened, isOpen }: { readonly kept: 'open' | 'sandboxed'; readonly other: () => Jail; readonly opened: Checking; readonly isOpen: () => boolean }): Jail => {
+  const { asYou, terminal } = opened, given: Opened | undefined = asYou === undefined ? undefined : { asYou, terminal };
+  const own = jail.forChecks(), open = (checks: Jail, opened: Opened): Jail => ({ ...checks, opened, wrap: (file, args) => ({ ...checks.wrap(file, args), opened }) });
+  const now = (): Jail => { const as = isOpen() ? given : undefined, checks = (as !== undefined) === (kept === 'open') ? own : other().forChecks(); return as === undefined ? checks : open(checks, as); };
   return Object.assign(jail, { forChecks: (): Jail => ({ ...own, get backend() { return now().backend; }, get opened() { return now().opened; }, wrap: (file, args) => ({ ...now().wrap(file, args), now: () => now().wrap(file, args) }) }) });
 };
 

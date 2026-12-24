@@ -340,6 +340,17 @@ describe('whose work it is', () => {
     store.close();
   });
 
+  it('says no longer that all its work ran with no sandbox once a session is asked for, until how that runs is known, and a sandboxed start stands', () => {
+    const store = opened(), [open, boxed] = ['a', 'b'].map((line) => value(store.addTaskFrom({ kind: 'typed', ref: 't1', facts: THEIRS }, line, 'implement'))), ran = (id = ''): unknown => value(store.task(id))?.origin?.facts?.open;
+    value(store.taskRan(open ?? '', 'open'));
+    value(store.taskRan(boxed ?? '', 'sandboxed'));
+    for (const id of [open, boxed]) value(store.sessionOpens(id ?? ''));
+    expect([ran(open), ran(boxed)]).toEqual([undefined, false]);
+    for (const id of [open, boxed]) value(store.taskRan(id ?? '', 'open'));
+    expect([ran(open), ran(boxed)]).toEqual([true, false]);
+    store.close();
+  });
+
   it('is not shared for words still on their way in this daemon, whichever of its repositories they came through', () => {
     const store = opened(), id = value(store.addTaskFrom({ kind: 'typed', ref: 't1', facts: THEIRS }, 'a', 'implement')), other = ownWorkIn(() => store, () => undefined);
     value(store.othersComing(id));
@@ -661,7 +672,7 @@ describe('the terminal the person’s work was asked for in', () => {
     // The row still says how it ran, and the environment is gone.
     const again = opened(path), { sharedRun, ranSandboxed } = ownWorkIn(() => again, () => undefined);
     expect([ran, unsaid, boxed].map((id) => sharedRun([id]))).toEqual([{ boxed: gone }, null, null]);
-    expect([ran, unsaid, boxed, unstarted].map(ranSandboxed)).toEqual([false, true, true, false]);
+    expect([ran, unsaid, boxed, unstarted].map((id) => ranSandboxed(id))).toEqual([false, true, true, false]);
     again.close();
   });
 
@@ -690,10 +701,12 @@ describe('the terminal the person’s work was asked for in', () => {
     const [fix, landing] = [task(store, { kind: 'review', ref: reviewed }), task(store, { kind: 'land', ref: conflicted })];
     const all = [first, sibling, reviewed, fix, conflicted, landing, alone];
     for (const id of [first, reviewed, conflicted, alone]) own.started(id, 'open');
-    expect(all.filter(own.ranSandboxed)).toEqual([]);
+    expect(all.filter((id) => own.ranSandboxed(id))).toEqual([]);
     // The fix's last commit is what the task it fixes goes on from.
     for (const id of [first, fix, conflicted]) own.started(id, 'sandboxed');
-    expect(all.filter(own.ranSandboxed)).toEqual([first, sibling, reviewed, fix, conflicted, landing]);
+    expect(all.filter((id) => own.ranSandboxed(id))).toEqual([first, sibling, reviewed, fix, conflicted, landing]);
+    // Asked with some of it left out, only the rest counts.
+    expect(all.filter((id) => own.ranSandboxed(id, new Set([first, fix])))).toEqual([conflicted, landing]);
     store.close();
   });
 
@@ -707,7 +720,7 @@ describe('the terminal the person’s work was asked for in', () => {
     expect([own.ranSandboxed(id), reading().ranSandboxed(id)]).toEqual([true, false]);
     full = false;
     own.started(other, 'open');
-    expect([id, other].map(reading().ranSandboxed)).toEqual([true, false]);
+    expect([id, other].map((each) => reading().ranSandboxed(each))).toEqual([true, false]);
     store.close();
   });
 

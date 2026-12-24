@@ -396,6 +396,15 @@ describe('worker environment', () => {
     // The prepared shells are for the daemon's own PATH.
     expect(env).not.toHaveProperty('BRIEFY_WORKER_PATH');
     expect(spawnEnv({ port: 7 })).not.toHaveProperty('AWS_PROFILE');
+    const placed = spawnEnv({ port: 7, environment: TerminalEnvironment.from({ PATH: '/bin', GRADLE_OPTS: '-Xmx4g' }), jail: { backend: 'off', scratch: '/scratch' } });
+    expect([placed['GRADLE_OPTS'], placed['GRADLE_USER_HOME'], placed['GOPATH'], placed['TMPDIR']]).toEqual(['-Xmx4g', undefined, undefined, '/scratch']);
+  });
+
+  it('starts an open session with the user’s own variables for the CLI, and with none that another session of it set in the terminal', () => {
+    const own = { CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CONFIG_DIR: '/theirs' }, started = (more: object): Record<string, string> => spawnEnv({ port: 7, environment: TerminalEnvironment.from({ PATH: '/bin', ...own, ...more }) });
+    expect(started({})).toMatchObject(own);
+    const inside = started({ CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' });
+    expect(Object.keys(inside).filter((name) => name.startsWith('CLAUDE'))).toEqual(['CLAUDE_CONFIG_DIR']);
   });
 
   it('keeps Python’s bytecode out of the checkout a worker writes, as every check does', () => {

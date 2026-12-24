@@ -52,7 +52,7 @@ export type BrowserAccess = {
   readonly pairedScreenshot?: () => Promise<Result<Image, string>>;
   readonly timing?: () => ((sample: BrowserTiming) => void) | undefined;
   /** One command run outside the sandbox in the task's folder, decided on the worker's own channels (`outside.ts`). */
-  readonly outside?: Outside;
+  readonly outside?: Outside | undefined;
   /** Marks one call of these tools open from its start to its end, so nothing ends its worker under it (`holds.ts`). */
   readonly calling?: <T>(work: () => Promise<T>) => Promise<T>;
 };

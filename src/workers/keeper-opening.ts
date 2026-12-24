@@ -12,10 +12,11 @@ import { endOf, endRoom, type HeldRoom } from './keeper-operations.js';
 import { keeperRoom } from './keeper-packet.js';
 import { pushOver } from './keeper-push.js';
 import { startOf, STAYS_SANDBOXED, type Environments, type SessionsHeld, type Start } from './keeper-start.js';
-import { BOUNDARY_CHANGED, type KeeperOpen } from './keeper-wire.js';
+import { BOUNDARY_CHANGED, NOT_STARTED, type KeeperOpen } from './keeper-wire.js';
 import { sessionMark } from './owned.js';
+import type { OwnStart } from './own-start.js';
 import { roomHome } from './room-home.js';
-import { sessionCalls } from './session-calls.js';
+import { lastAsked, sessionCalls } from './session-calls.js';
 
 const LISTEN_MS = 5000;
 const STEP_MS = 10;
@@ -59,9 +60,15 @@ const status = (h: HeldRoom, notes: readonly string[] = []): unknown => {
 };
 /** The room's home made ready before its CLI starts. What that left out is kept with the room's news: a daemon reads
  *  it with every answer to an open, so one that attaches later says it on the row again. */
-const prepared = async (door: RoomDoor, room: Parameters<NonNullable<RoomDoor['prepare']>>[0], news: HeldRoom['news']): Promise<void> => {
-  const left = (await door.prepare?.(room)) ?? [];
+const prepared = async (door: RoomDoor, room: Parameters<NonNullable<RoomDoor['prepare']>>[0], { news, stands }: Pick<HeldRoom, 'news'> & Pick<Start, 'stands'>): Promise<void> => {
+  const left = [...stands, ...((await door.prepare?.(room)) ?? [])];
   if (left.length > 0) news.set('setup', { kind: 'setup', said: left.join(' · ') });
+};
+
+/** What comes before the program. A throw of it is answered as a start that left none running. */
+const beforeStart = async <T>(step: () => Promise<T>): Promise<Result<T, string>> => {
+  const made = await tryCatch(step);
+  return made.ok ? made : err(`${NOT_STARTED}: ${made.error.message}`);
 };
 
 type Holder = {
@@ -78,7 +85,7 @@ type Holder = {
   readonly left: Pick<LeftAsking, 'keep' | 'closing'>;
   readonly doorOf: (adapter: string) => RoomDoor | undefined;
 };
-type Starting = { readonly door: RoomDoor; readonly start: Start; readonly egress: Egress; readonly environment: SpawnOptions['environment'] };
+type Starting = { readonly door: RoomDoor; readonly start: Start; readonly egress: Egress; readonly environment: SpawnOptions['environment']; readonly last: ReturnType<typeof lastAsked> };
 
 export const sessionOpener = (o: Holder): ((s: KeeperOpen) => Promise<Result<unknown, string>>) => {
   const { rooms, environments, ask } = o;
@@ -119,9 +126,9 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen) => Promise<Result<unk
       return result.ok && (result.value === 'allow' || result.value === 'deny') ? result.value : null;
     },
   });
-  const openOptions = (s: KeeperOpen, { start, door, environment }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'calls'> => (!start.open ? {} : {
+  const openOptions = (s: KeeperOpen, { start, door, environment, last }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'calls'> => (!start.open ? {} : {
     environment, session: sessionMark(s.workerId), pushes: start.pushes,
-    ...(door.reads === undefined ? {} : { calls: sessionCalls({ workerId: s.workerId, ask, reads: door.reads, weigh: o.held.weigh(s.cwd) }) }),
+    ...(door.reads === undefined ? {} : { calls: sessionCalls({ workerId: s.workerId, ask, reads: door.reads, weigh: o.held.weigh(s.cwd), asks: last.asks }) }),
   });
   const optionsOf = (s: KeeperOpen, by: Starting, at: Pick<SpawnOptions, 'jail' | 'egress'>): SpawnOptions => {
     const bus = createBus();
@@ -140,30 +147,34 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen) => Promise<Result<unk
       },
     };
   };
-  const begun = async (s: KeeperOpen, by: Starting): Promise<Result<{ readonly worker: Worker; readonly news: HeldRoom['news']; readonly notes: readonly string[] }, string>> => {
-    const { door, start, egress } = by, through = door.masks === true && s.room.token !== null;
-    if (!(await proxyListening(egress))) return err('the resident room proxy did not listen');
+  type Ready = { readonly jail: SpawnOptions['jail']; readonly news: HeldRoom['news'] };
+  const readied = async (s: KeeperOpen, { door, start, egress }: Starting, { own, through }: { readonly own: OwnStart | undefined; readonly through: boolean }): Promise<Ready> => {
+    if (!(await proxyListening(egress))) throw new Error('the resident room proxy did not listen');
     // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
     const { home } = roomHome({ workerId: s.workerId, vendorHome: s.vendorHome }), jail = jailFor(heldJail(s, start, egress.port()));
-    const news: HeldRoom['news'] = new Map(), early = start.notes({ through });
-    await prepared(door, { home, cwd: s.cwd, file: s.room.cli.file, jail, reads: jail.rules.reads }, news);
+    const news: HeldRoom['news'] = new Map(), early = [...start.stands, ...start.notes({ through })];
+    await prepared(door, { home, cwd: s.cwd, file: s.room.cli.file, jail, reads: jail.rules.reads, own }, { news, stands: start.stands });
     // Said before the program starts: its first call may go out before its open is answered.
     if (early.length > 0) await ask('news', { workerId: s.workerId, news: { kind: 'setup', said: early.join(' · ') } });
-    if (o.stopping()) return err(STOPPING);
-    const worker = door.open(optionsOf(s, by, { jail, egress: start.told(egress, { through }) }), roomOf(s, news));
+    if (o.stopping()) throw new Error(STOPPING);
+    return { jail, news };
+  };
+  const begun = async (s: KeeperOpen, by: Starting): Promise<Result<{ readonly worker: Worker; readonly news: HeldRoom['news']; readonly notes: readonly string[] }, string>> => {
+    const { door, start, egress } = by, through = door.masks === true && s.room.token !== null, own = start.open ? s.open?.own ?? undefined : undefined;
+    const ready = await beforeStart(() => readied(s, by, { own, through }));
+    if (!ready.ok) return ready;
+    const { jail, news } = ready.value, worker = door.open(optionsOf(s, by, { jail, egress: start.told(egress, { through }) }), { ...roomOf(s, news), ...(own === undefined ? {} : { own }) });
     return ok({ worker, news, notes: start.notes({ through }) });
   };
-  return async (s) => {
-    if (o.stopping()) return err(STOPPING);
-    const environment = environments.asked(s), before = await previousRoom(s);
-    if (!before.ok) return before;
-    if (before.value !== null) return ok(keptOn(before.value, s));
+  const started = async (s: KeeperOpen, { environment, joins }: { readonly environment: SpawnOptions['environment']; readonly joins: boolean }): Promise<Result<unknown, string>> => {
     await o.ready();
     const door = o.doorOf(s.adapter);
-    if (door === undefined) return err('this adapter has no resident room');
-    const start = await startOf(s, { environment, held: o.held, left: o.left, shell: door.reads?.shell, push: pushOver(ask, s.workerId, o.attached) }), egress = createEgress(start.policy(policyOf(s.workerId)), undefined, start.rules);
+    if (door === undefined) return err(`${NOT_STARTED}: this adapter has no resident room`);
+    const last = lastAsked(), setup = await beforeStart(() => startOf(s, { environment, joins, held: o.held, left: o.left, reads: door.reads, last, push: pushOver(ask, s.workerId, { allowed: last.allowed, connected: o.attached }) }));
+    if (!setup.ok) return setup;
+    const start = setup.value, egress = createEgress(start.policy(policyOf(s.workerId)), undefined, start.rules);
     const closeProxy = (): void => { egress.close?.(); start.end(); };
-    const made = await tryCatch(() => begun(s, { door, start, egress, environment }));
+    const made = await tryCatch(() => begun(s, { door, start, egress, environment, last }));
     if (!made.ok || !made.value.ok) closeProxy();
     if (!made.ok) throw made.error;
     if (!made.value.ok) return made.value;
@@ -172,5 +183,13 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen) => Promise<Result<unk
     rooms.set(s.workerId, held);
     environments.keep(s.workerId, environment);
     return ok(status(held, notes));
+  };
+  return async (s) => {
+    if (o.stopping()) return err(STOPPING);
+    const environment = environments.asked(s), before = await previousRoom(s);
+    if (!before.ok) return before;
+    if (before.value !== null) return ok(keptOn(before.value, s));
+    // Asked for only as it ran, and it no longer runs: a new one is sandboxed.
+    return s.open?.joins === true ? started({ ...s, open: null }, { environment: undefined, joins: true }) : started(s, { environment, joins: false });
   };
 };

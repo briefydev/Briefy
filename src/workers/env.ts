@@ -16,7 +16,7 @@ import type { Jail } from './jail.js';
 import { BORN, OPENED, OWNER } from './owner-mark.js'; import { GOAL_FILES, scratchEnv, tempEnv } from './scratch.js';
 import { INSTALLED_NAMES } from './installed-caches.js';
 import { doorRange, PRODUCTION_DOORS } from './door-range.js'; import { doorProbes } from './door-probes.js';
-import { terminalEnv, type CliNames, type TerminalEnvironment } from './terminal-env.js';
+import { terminalEnv, withoutSession, type CliNames, type TerminalEnvironment } from './terminal-env.js';
 const KEEP: readonly string[] = ['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ', 'NODE_OPTIONS', 'NVM_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CI', 'COLUMNS', 'LINES', 'BRIEFY_OWNER', 'BRIEFY_BORN', 'BRIEFY_JAILED', 'BRIEFY_WORKER_PATH', 'BRIEFY_WORKER_SHELL', 'COPILOT_BASH_PATH', ...INSTALLED_NAMES];
 const KEEP_PREFIX: readonly string[] = ['LC_', 'NVM_', 'npm_config_'];
 /** Matched in any case, anywhere in a name. */
@@ -413,6 +413,7 @@ export const spawnEnv = (o: { readonly port: number; readonly environment?: Term
   const marks = marksOf(o), { scratch, goalFiles } = o.jail ?? {};
   if (o.terminal !== undefined) return { ...terminalEnv(o.terminal, cli), PORT: String(o.port), ...NO_BYTECODE, ...placesEnv(scratch, goalFiles), ...marks };
   // The prepared shells set the daemon's PATH, which is not the terminal's.
-  const base = o.environment?.variables() ?? workerEnv(), shells = o.environment === undefined ? inWorkerShells(base, o.jail?.shells) : { [BORN]: '1' };
+  // A terminal that another session of the CLI opened hands on that session's marks, which are not the user's.
+  const theirs = o.environment?.variables(), base = theirs === undefined ? workerEnv() : theirs['CLAUDECODE'] === undefined ? theirs : withoutSession(theirs), shells = o.environment === undefined ? inWorkerShells(base, o.jail?.shells) : { [BORN]: '1' };
   return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail ?? {}), ...shells, ...o.pushes, ...marks };
 };

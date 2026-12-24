@@ -27,6 +27,11 @@ export const endRoom = async (rooms: Map<string, HeldRoom>, workerId: string, h:
   await h.end(h.open ? async () => closing?.(workerId) : undefined);
   if (rooms.get(workerId) === h) rooms.delete(workerId);
 };
+/** How a live session was started; null where none is. */
+const runsOf = (h: HeldRoom | undefined): 'open' | 'sandboxed' | null => {
+  if (h === undefined || h.ending() || h.worker.screen?.live() !== true) return null;
+  return h.open ? 'open' : 'sandboxed';
+};
 type Answer = Result<unknown, string>;
 const INPUT: ReadonlySet<string> = new Set(['keys', 'type', 'draft']);
 type Input = { readonly workerId: string; readonly value?: unknown };
@@ -64,6 +69,7 @@ export const keeperOperations = (rooms: Map<string, HeldRoom>, open: (s: KeeperO
     if (method === 'close') closed(input.workerId);
     if (method === 'endOpen') moved(input.workerId);
     const h = rooms.get(input.workerId);
+    if (method === 'runs') return ok(runsOf(h));
     if (h === undefined) return err('this room is not held');
     if (INPUT.has(method) && h.ending()) return err('this session is closing');
     const operation = operations[method];

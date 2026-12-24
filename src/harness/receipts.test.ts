@@ -14,7 +14,7 @@ import { createCompletions } from './completion-run.js';
 import * as completionRun from './completion-run.js';
 import { legProgress, roomDoneAt } from './task-fixture.js';
 import { unjailed } from '../workers/jail.js';
-import { terminalWith } from '../workers/terminal-env-fixture.js';
+import { launchWith, terminalWith } from '../workers/terminal-env-fixture.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { LIFECYCLE } from '../core/lifecycle.js';
 import { announce, pausedOutcome, reportLeg } from './legs.js';
@@ -1534,7 +1534,7 @@ describe('a check that passed on the exact same tree is not run again', () => {
     const store = freshStore(), kept: unknown[] = [];
     useReceipts({ findReceipt: store.findReceipt, keepReceipt: (receipt) => { kept.push(receipt); return store.keepReceipt(receipt); } });
     const dir = await tempRepo(), c = counted(), held = 'only-the-terminal-holds-this';
-    const reused = async (more?: Readonly<Record<string, string>>): Promise<boolean> => (await ask(dir, c, REQUEST, more === undefined ? LOCAL : { ...LOCAL, opened: { terminal: terminalWith(more) } })).reused === true;
+    const reused = async (more?: Readonly<Record<string, string>>): Promise<boolean> => (await ask(dir, c, REQUEST, more === undefined ? LOCAL : { ...LOCAL, opened: { terminal: terminalWith(more), asYou: launchWith() } })).reused === true;
     expect([await reused({ DEPLOY_TOKEN: held }), await reused({ DEPLOY_TOKEN: held }), await reused({ DEPLOY_TOKEN: 'another' }), await reused()]).toEqual([false, true, false, false]);
     expect([kept.length, JSON.stringify(kept).includes(held)]).toEqual([3, false]);
     // Another window of the same terminal, and one another program is told by.
@@ -1546,7 +1546,7 @@ describe('a check that passed on the exact same tree is not run again', () => {
     const { dir, c, book } = await watched();
     for (const leaves of [true, false]) {
       let left = false;
-      const boundary = { ...LOCAL, get opened() { return left ? undefined : { terminal: terminalWith() }; } };
+      const boundary = { ...LOCAL, get opened() { return left ? undefined : { terminal: terminalWith(), asYou: launchWith() }; } };
       expect((await ask(dir, { run: () => { left = leaves; return c.run(); } }, REQUEST, boundary)).ok).toBe(true);
     }
     expect([c.runs(), book()[1]]).toEqual([2, 1]);

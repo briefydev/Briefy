@@ -10,7 +10,7 @@ import { isObject } from '../core/schema.js';
 import { FOLDER_SETTINGS, ownFolder, SETTINGS } from './own-config.js';
 
 /** Settings that name settings of an organization for one system, or have a program of its own make them. */
-const MAKERS = ['policyHelper', 'policyHelpers'];
+export const MAKERS = ['policyHelper', 'policyHelpers'];
 
 const MAC = process.platform === 'darwin';
 /** The CLI's own copy, in the user's config folder, of the settings an organization serves to it. */
@@ -20,7 +20,7 @@ const PROFILE = 'com.anthropic.claudecode.plist', PREFERENCES = '/Library/Manage
 const PLUTIL = '/usr/bin/plutil', PLUTIL_MS = 5000;
 
 /** Where an organization's settings lie on a machine. */
-type Machine = {
+export type Machine = {
   /** Holds a file of them, and a folder of more that is merged with it. */
   readonly managed: string;
   /** The folders a configuration profile's are in; none where the machine has no profiles. */
@@ -39,7 +39,7 @@ const THIS_MACHINE: Machine = {
 
 /** `unread`: there are settings, and what they say is not known. */
 type Found = 'on' | 'unread' | null;
-type Reads = (settings: Readonly<Record<string, unknown>>) => Found;
+export type Reads = (settings: Readonly<Record<string, unknown>>) => Found;
 const firstOf = (found: readonly Found[]): Found => found.find((one) => one === 'on') ?? found.find((one) => one !== null) ?? null;
 
 const NOT_THERE: ReadonlySet<unknown> = new Set(['ENOENT', 'ENOTDIR']);
@@ -65,7 +65,7 @@ const inProfile = async (reads: Reads, path: string, { profileJson }: Machine): 
   return json.ok ? inText(reads, json.value) : 'unread';
 };
 /** What the user's settings, an organization's and those in `files` say. */
-const foundIn = async (reads: Reads, { files = [], machine = THIS_MACHINE }: { readonly files?: readonly string[]; readonly machine?: Machine | undefined }): Promise<Found> => firstOf(await Promise.all([
+export const foundIn = async (reads: Reads, { files = [], machine = THIS_MACHINE }: { readonly files?: readonly string[]; readonly machine?: Machine | undefined }): Promise<Found> => firstOf(await Promise.all([
   ...[join(ownFolder(), SETTINGS), ...files, join(ownFolder(), SERVED), join(machine.managed, 'managed-settings.json')].map((file) => inFile(reads, file)),
   inDropIns(reads, join(machine.managed, 'managed-settings.d')),
   ...machine.profiles().map((folder) => inProfile(reads, join(folder, PROFILE), machine)),

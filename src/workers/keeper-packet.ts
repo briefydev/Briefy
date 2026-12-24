@@ -5,7 +5,7 @@ import { OPEN_PROTOCOL } from './keeper-place.js';
 import type { KeeperOpen, KeeperSent } from './keeper-wire.js';
 
 /** Nothing for a holder that starts every session in its sandbox. */
-const openFor = ({ open }: RoomSpawn, protocol: number): Pick<KeeperSent, 'open'> => (open === undefined || protocol < OPEN_PROTOCOL ? {} : { open: { environment: open.environment?.variables() ?? null } });
+const openFor = ({ open, own }: RoomSpawn, protocol: number): Pick<KeeperSent, 'open'> => (open === undefined || protocol < OPEN_PROTOCOL ? {} : { open: { environment: open.environment?.variables() ?? null, own: own ?? null, joins: open.joins === true } });
 /** Made for the holder it goes to, and at each call: an environment is not kept in the shape it is sent in. */
 export const keeperPacket = (o: SpawnOptions, r: RoomSpawn, at: { readonly adapter: AdapterId; readonly jail: JailSpec; readonly protocol: number }): KeeperSent => ({
   workerId: o.workerId, adapter: at.adapter, cwd: o.cwd, mode: o.mode, jail: at.jail,

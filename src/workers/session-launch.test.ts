@@ -1,10 +1,10 @@
 // A push of a session with no sandbox, on a real git and a real remote: asked about once, in the CLI's prompt for the
 // command that names it, or as git starts it where no command does.
+import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { appendFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
 import { err } from '../core/result.js';
 import { rawSpawn, tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
@@ -29,7 +29,8 @@ const session = async (answers: readonly Said[] = []) => {
   const calls = openLaunch.session({ cwd: work, reads, permit: (req, _signal, how) => { cards.push({ req, here: how?.here === true }); return Promise.resolve(answers[cards.length - 1] ?? null); } });
   const { asks, push, permit } = calls;
   if (asks === undefined || push === undefined || permit === undefined) throw new Error('the session was given no calls');
-  const { env, done } = await sessionsHeld.pushes(push, workerEnv());
+  let allowedCall: string | null = null;
+  const { env, done } = await sessionsHeld.pushes((told, signal) => push({ ...told, allowed: allowedCall }, signal), workerEnv());
   const record = (line: object): Promise<void> => appendFile(log, `${JSON.stringify(line)}\n`);
   const session = {
     work, remote, cards, done,
@@ -37,13 +38,15 @@ const session = async (answers: readonly Said[] = []) => {
     asks: async (id: string, command = COMMAND) => { const why = await asks({ tool: 'Bash', input: { command }, id, log }); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
     /** Its prompt for the command. Answered in the terminal, or no longer waited for, its card is taken down. */
     prompt: (where: 'card' | 'terminal') => permit(describePermission('Bash', { command: COMMAND }, work), where === 'card' ? new AbortController().signal : AbortSignal.abort(), { here: true }),
+    /** The CLI says that the user allowed this call in its prompt. */
+    allows: (id: string): void => { allowedCall = id; },
     /** What the CLI records once the command may run, and once it is over or was refused. */
     runs: (id: string) => record({ type: 'call-started', toolUseId: id }),
     ends: (id: string) => record({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id }] } }),
     pushes: (args: readonly string[] = PUSH) => went(work, args, env),
   };
   /** The three in turn, the prompt answered in the terminal. */
-  const allowed = async (id: string): Promise<void> => { await session.asks(id); await session.prompt('terminal'); await session.runs(id); };
+  const allowed = async (id: string): Promise<void> => { await session.asks(id); await session.prompt('terminal'); session.allows(id); await session.runs(id); };
   return { ...session, allowed };
 };
 type Session = Awaited<ReturnType<typeof session>>;
@@ -59,6 +62,7 @@ describe('a push of a session with no sandbox', () => {
   it.each([['on its card', 'card', 'allow'], ['in the terminal', 'terminal', null]] as const)('is asked about once where the command that names it is allowed %s, with its address', (_what, where, said) => run([said], async (s) => {
     expect(await s.asks('c-1')).toBe(`it publishes, to ${s.remote}`);
     await s.prompt(where);
+    if (where === 'terminal') s.allows('c-1');
     await s.runs('c-1');
     expect([await s.pushes(), s.cards.length, branchesIn(s.remote)]).toEqual([true, 1, 'main']);
   }));
@@ -69,6 +73,7 @@ describe('a push of a session with no sandbox', () => {
     expect(await Promise.all([s.pushes(), s.pushes()])).toEqual([false, false]);
     expect([s.cards.length, branchesIn(s.remote)]).toEqual([3, '']);
     // The prompt is still up, and is answered now.
+    s.allows('c-1');
     await s.runs('c-1');
     expect([await s.pushes(), s.cards.length, branchesIn(s.remote)]).toEqual([true, 3, 'main']);
   }));
@@ -95,6 +100,19 @@ describe('a push of a session with no sandbox', () => {
       for (const args of [['tag', 'v1'], ['remote', 'set-url', 'origin', `http://127.0.0.1:${String(port)}/a.git`]]) execFileSync('git', args, { cwd: s.work });
       expect(await s.asks('c-1', 'git push origin +refs/tags/v1')).toBe('it publishes');
     } finally { silent.closeAllConnections(); silent.close(); }
+  }));
+
+  it('is asked about for itself where the CLI does not say the user allowed the command, whatever it says later', () => run([null, 'deny'], async (s) => {
+    for (const step of [s.asks, () => s.prompt('terminal'), s.runs]) await step('c-1');
+    const unsaid = await s.pushes();
+    s.allows('c-1');
+    expect([unsaid, await s.pushes(), s.cards.length, branchesIn(s.remote)]).toEqual([false, false, 3, '']);
+  }));
+
+  it('is asked about for itself where what the user allowed is another call', () => run([null, 'deny'], async (s) => {
+    await s.allowed('c-1');
+    s.allows('c-0');
+    expect([await s.pushes(), s.cards.length, branchesIn(s.remote)]).toEqual([false, 2, '']);
   }));
 
   it('asks again where one push went on that yes, another command began, or it goes elsewhere', () => run([null, 'deny', null, 'deny', 'deny'], async (s) => {
