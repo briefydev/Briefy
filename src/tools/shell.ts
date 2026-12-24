@@ -231,7 +231,7 @@ const ran: Run = async (command, ctx, { box, asked, pushes, repos }) => {
 
 /** The project kept before the line, settled after it: the answer says what `^Z` takes back. */
 const kept = async (answer: Result<string, string>, snap: Snap | null, command: string, ctx: ToolContext): Promise<Result<string, string>> => {
-  const changed = snap === null ? 0 : await settleSnap(snap, command, ctx.bus, ctx.turnId);
+  const changed = snap === null ? 0 : await settleSnap(snap, command, ctx);
   if (changed === 0) return answer;
   const back = `\n^Z takes it back: ${changed === 1 ? '1 file kept as it was' : `${String(changed)} files kept as they were`}`;
   return answer.ok ? toolOk(`${answer.value}${back}`) : err(`${answer.error}${back}`);

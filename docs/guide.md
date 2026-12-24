@@ -1035,8 +1035,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   - **Your session reads only what you had Briefy remember.** A rule or fact kept from a phone, a script, a program or
     a worker, or learned by a browser or app goal, is not read there; the sandbox's session and the workers read it as
     before, and a browser or app goal you start is planned with what earlier goals learned. `/memory` names those lines.
-    When you ask the chat to undo the forgetting of one, or a line sent from elsewhere, the card quotes it and your
-    session is told only its number or its tasks' numbers. To
+    When you ask the chat to undo the forgetting of one, or to take back a line or a command that was not
+    yours, the card quotes it and your session is told only that it was not, and what goes back. To
     have one read, say it yourself in a terminal on this machine. What you keep with
     `/import` counts as yours where you typed it and answered its card there. Answered elsewhere, the lines are kept all
     the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is

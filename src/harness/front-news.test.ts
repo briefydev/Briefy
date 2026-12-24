@@ -445,11 +445,11 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     const fact = 'shop.example: orders close at noon', workflow = `workflow “${goal}” — browser, learned on 2 sites (a.test, b.test): []`;
     learnSeed(b.curator).learn(site, 'orders close at noon');
     b.curator.propose({ text: workflow, kind: 'workflow', source: 'workflows', provenance: 'curator', here: false });
-    const handed: unknown[] = [], opened = vi.spyOn(browser, 'invoke').mockImplementation((_raw, ctx) => { const seed = handsSeed(ctx); handed.push(seed.memory(site), seed.workflows?.offered('browser', goal)); return Promise.resolve(ok('opened')); });
+    const handed: unknown[] = [], own: unknown[] = [], opened = vi.spyOn(browser, 'invoke').mockImplementation((_raw, ctx) => { const seed = handsSeed(ctx); own.push(ctx.asYou); handed.push(seed.memory(site), seed.workflows?.offered('browser', goal)); return Promise.resolve(ok('opened')); });
     calls = (sent) => (sent.endsWith('open the shop') ? { name: 'browser', input: { read: site } } : sent.endsWith('look') ? { name: 'recall', input: { query: 'orders hours' } } : null);
     for (const line of ['open the shop', 'look']) await b.front.run(line, { here: true });
     expect(handed).toEqual([[fact], [workflow]]);
-    expect([turns.map((t) => t.launch), answers.length]).toEqual([['yours', 'yours'], 2]);
+    expect([turns.map((t) => t.launch), own, answers.length]).toEqual([['yours', 'yours'], [true], 2]);
     expect([...answers, ...turns.map((t) => t.sent)].filter((text) => text.includes('orders close') || text.includes('a.test'))).toEqual([]);
     opened.mockRestore();
     await stop();

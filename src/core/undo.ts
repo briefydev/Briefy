@@ -9,7 +9,7 @@ import type { Stamped } from './events.js';
 import { err, ok, type Result } from './result.js';
 
 export type Undo =
-  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** `says` for the person's own session, where it quotes a line that is not theirs (`saysTo`). */ readonly unquoted?: string }
+  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** `says` for the person's own session, where it quotes a line or command that is not theirs (`saysTo`). */ readonly unquoted?: string }
   | { readonly kind: 'none'; readonly says: string };
 
 /** A repo's rows set aside because its folder turned out to hold a different repo (`renew.ts`): the inverse is
@@ -156,7 +156,7 @@ const backSays = (e: Extract<Stamped, { type: 'repo.left' }>): string => {
 const ranInverse = (e: Extract<Stamped, { type: 'chat.ran' }>): Undo => {
   const n = e.changed === 1 ? '1 file goes' : `${String(e.changed)} files go`;
   const says = `take back ${quoted(e.command)}: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran`;
-  return { kind: 'call', method: 'chat.unrun', params: { id: e.id }, says, confirm: `Take back ${quoted(e.command)}? ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran; anything changed in ${e.changed === 1 ? 'it' : 'them'} since is lost too.` };
+  return { kind: 'call', method: 'chat.unrun', params: { id: e.id }, says, ...(e.own === true ? {} : { unquoted: `take back a command not known to be the user’s own: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran` }), confirm: `Take back ${quoted(e.command)}? ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran; anything changed in ${e.changed === 1 ? 'it' : 'them'} since is lost too.` };
 };
 
 /** The curator is the only writer, so putting a memory back is proposing it again — with what it said. */
@@ -171,7 +171,7 @@ const ownLine = (undo: Extract<Undo, { kind: 'call' }>, params: unknown): boolea
   const own = typeof params === 'object' && params !== null && 'own' in params ? params.own : undefined, line = undo.params['line'];
   return undo.method === 'line.undo' && typeof line === 'string' && isOwn(own) && own(line);
 };
-/** What an undo says to the chat that asked: in the person's own session (`here`), a line not known to be theirs by its number alone. */
+/** What an undo says to the chat that asked: in the person's own session (`here`), a line or command not known to be theirs by a reference alone. */
 export const saysTo = async (undo: Undo, params: unknown, who: (() => Promise<string>) | undefined): Promise<string> =>
   (undo.kind === 'call' && undo.unquoted !== undefined && !ownLine(undo, params) && await who?.() === 'here' ? undo.unquoted : undo.says);
 

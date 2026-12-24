@@ -111,9 +111,7 @@ const newsAbout = z.object({ taskId: z.string().optional(), goalId: z.string().o
 export type NewsAbout = z.infer<typeof newsAbout>;
 
 /** A paid call about a pull request, made once: what it came to, or with `failed`, why it failed. */
-const paidOnPr = { number: z.number(), said: z.string(), failed: z.literal(true).optional() };
-
-const launchKind = wireEnum(['sandbox', 'yours']), modelTotals = z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() }));
+const paidOnPr = { number: z.number(), said: z.string(), failed: z.literal(true).optional() }, launchKind = wireEnum(['sandbox', 'yours']), modelTotals = z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() }));
 
 const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.correction'), taskId: z.string(), taskAt: z.number(), revision: z.number().int().nonnegative(), retries: z.number().int().nonnegative(), startup: z.number().int().nonnegative(), cause: requestCause }),
@@ -173,7 +171,7 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat.unedited'), path: z.string(), id: z.string() }),
   /** **A line run with an undo snapshot instead of a card** (`harness/snapshot.ts`): the project at `root` was kept as it
    *  was before `command` ran, and `changed` entries of it differ now — what `^Z` puts back, by the snapshot's `id`. */
-  z.object({ type: z.literal('chat.ran'), turnId: z.string(), id: z.string(), command: z.string(), root: z.string(), changed: z.number(), code: z.boolean().optional() }),
+  z.object({ type: z.literal('chat.ran'), turnId: z.string(), id: z.string(), command: z.string(), root: z.string(), changed: z.number(), code: z.boolean().optional(), /** The person's own session ran it. */ own: z.literal(true).optional() }),
   /** …and put back by `^Z`: the snapshot `id` names is spent. */
   z.object({ type: z.literal('chat.unran'), id: z.string() }),
   /** **Git repositories a line of the chat's shell made below the project's root** (`tools/repos-aside.ts`): `moved`

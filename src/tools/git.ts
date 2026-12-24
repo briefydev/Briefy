@@ -349,7 +349,7 @@ const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[
   const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
   if (unkept && nobodyAskedFor(ctx.tasks.profile()) && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
   const said = await run();
-  const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
+  const changed = snap === null ? 0 : await settleSnap(snap, line, ctx);
   return toolOk(changed === 0 ? said : `${said}\n^Z takes it back: ${String(changed)} kept as they were`);
 };
 

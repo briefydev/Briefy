@@ -175,7 +175,7 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
 /** **The turn as one of the chat's two sessions has it**. The other session's turn lends its line, its sender's reach and
  *  the dial to nothing that runs on from this one's; and a card of the person's own session is answered at this machine. */
 export const sessionTurn = (now: ToolContext, { mine, launch }: { readonly mine: boolean; readonly launch: Launch }): ToolContext => ({
-  ...now,
+  ...now, asYou: launch === 'yours' ? true : undefined,
   ...(launch === 'yours' ? { ask: (text, options, extra) => now.ask(text, options, { ...extra, here: true }) } : {}),
   ...(mine ? {} : { turnKind: 'event', turnLine: '', turnFrom: 'work an earlier line left running' }),
 });

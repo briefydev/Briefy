@@ -34,7 +34,7 @@ const KEEP_BYTES = 5_000_000;
 
 export type Copy = { readonly path: string; readonly id: string; readonly kept: string | null };
 /** A call between `seen` and `said`: when it started, its name as shown, and the copy an edit made. */
-type Open = { readonly at: number; readonly name: string; readonly turnId: string; readonly copy: Copy | null };
+type Open = { readonly at: number; readonly name: string; readonly turnId: string; readonly copy: Copy | null; readonly asYou: true | undefined };
 
 /** The file as it is now, kept under a fresh name — `kept` null where there is no file yet, which `^Z` undoes by
  *  removing what the edit made. Undefined where it cannot be kept (too large, unreadable): no `^Z` for that one. */
@@ -117,7 +117,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       cards.started(id, call);
       if (call.kind === 'shell') saidAsYou(ctx, { jailed: call.jailed === true, checked: call.asYou === true });
       const copy = copyFor(ctx.turnId, call, ctx.cwd);
-      open.set(id, { at: performance.now(), name: shown.name, turnId: ctx.turnId, copy });
+      open.set(id, { at: performance.now(), name: shown.name, turnId: ctx.turnId, copy, asYou: ctx.asYou });
       if (call.kind === 'edit') edits.set(id, { path: resolve(ctx.cwd, call.path), made: copy?.kept === null, turnId: ctx.turnId });
       ctx.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId: id, name: shown.name, input: shown.input });
     },
@@ -127,7 +127,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       cards.ended(id, failed);
       const ctx = o.context(), output = picturesApart({ bus: ctx.bus, turnId: call.turnId, callId: id }, answer);
       const line = taken(lines, id);
-      commands.settle(id, { bus: ctx.bus, turnId: call.turnId });
+      commands.settle(id, { bus: ctx.bus, turnId: call.turnId, asYou: call.asYou });
       ctx.bus.emit({ type: 'tool.result', turnId: call.turnId, callId: id, name: call.name, output: failed ? { error: output } : withMade(output, line), ms: performance.now() - call.at });
       const { copy } = call;
       if (copy === null) return;

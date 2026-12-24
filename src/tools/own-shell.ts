@@ -1,7 +1,6 @@
 // **A command the model's own harness runs** (the owner, 2026-12-15: "end its entire clumsiness"). It was refused with "use
 // your shell tool", so the same model had fewer tools here than in its own CLI. Now it runs as that CLI runs it, decided
 // as every route's commands are (`weighed.ts`).
-import type { EventBus } from '../core/events.js';
 import { tryCatch } from '../core/result.js';
 import { taken } from '../core/taken.js';
 import { settleSnap } from '../harness/snapshot.js';
@@ -41,7 +40,7 @@ type Commands = {
   /** What the model is told of the copy kept before this command, or null where there is none. */
   readonly kept: (id: string) => string | null;
   /** The command's answer came back: what it changed is what `^Z` puts back. */
-  readonly settle: (id: string, turn: { readonly bus: EventBus; readonly turnId: string }) => void;
+  readonly settle: (id: string, turn: Parameters<typeof settleSnap>[2]) => void;
   /** A call of `turnId` began: a yes given in any other turn went with its command, answered or stopped. */
   readonly began: (turnId: string) => void;
 };
@@ -76,10 +75,10 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
     },
     began: (turnId) => { for (const [id, given] of named) if (given.turnId !== turnId) named.delete(id); },
     kept: (id) => (snaps.has(id) ? KEPT_SAID : null),
-    settle: (id, { bus, turnId }) => {
+    settle: (id, turn) => {
       named.delete(id);
       const kept = taken(snaps, id);
-      if (kept !== undefined) void tryCatch(() => settleSnap(kept.snap, kept.command, bus, turnId));
+      if (kept !== undefined) void tryCatch(() => settleSnap(kept.snap, kept.command, turn));
     },
   };
 };
