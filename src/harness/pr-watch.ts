@@ -31,7 +31,7 @@ import { gateMerge } from './pr-gate.js';
 import { git } from './results.js';
 import { viaQueue } from './merge-queue.js';
 import { isGoalId } from '../core/goal.js';
-import { heldWorkId } from './landed.js';
+import { taskIn } from '../memory/store.js';
 import { carriedTrailers } from './merge-into.js';
 import { shortened } from '../core/phrase.js';
 import { createPrRecovery } from './pr-recovery.js';
@@ -117,7 +117,7 @@ const mergePr = async (d: PrWatchDeps, pr: PrRow, target: string, permission: Ow
   if (asked.unread !== undefined) sayPr(d, pr.workId, `${n(pr)}: ${asked.unread}`);
   // A goal's task merges as its goal does, by a merge commit: the next task's branch carries this one's own commits, and a
   // squash would show them again in its PR.
-  const way = await wayFor(d.cwd, { kind: isGoalId(heldWorkId(d.store, pr.workId)) ? 'goal' : 'task', ...asked }, { onGitHub: true });
+  const way = await wayFor(d.cwd, { kind: isGoalId(pr.workId) || (taskIn(d.store, pr.workId)?.goalId ?? null) !== null ? 'goal' : 'task', ...asked }, { onGitHub: true });
   const args = ['pr', 'merge', String(pr.number), `--${way}`, '--match-head-commit', pr.pushed, '--repo', target];
   if (way !== 'merge') return checkedMerge(d, pr, permission, args);
   const [title, carried] = await Promise.all([

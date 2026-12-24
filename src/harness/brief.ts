@@ -185,7 +185,8 @@ const keptWhole = (text: string): string => {
   return `${text.slice(0, half)}\n[Cut for size: ${String(cut)} characters of the owner's text]\n${text.slice(-half)}`;
 };
 
-const landsSaid = ({ separate }: BriefInput): readonly string[] => (separate === true ? ['This work lands as separate commits.'] : []);
+/** A section of its own: `legs.ts briefFor` says the task from its line, not from the brief's task section. */
+const landingItems = ({ separate }: BriefInput): SegmentSpec['items'] => lines(separate === true ? 'This work lands as separate commits.' : '', SPEC_PRIORITY);
 export const buildBrief = (store: Store, input: BriefInput): Brief => {
   const { line, spec: whole } = splitSpec(input.line);
   const { spec, review } = specAndReview(whole);
@@ -205,7 +206,8 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     { name: 'checks', cap: WHOLE, items: (input.checks ?? []).map((text, i) => ({ text, priority: TASK_PRIORITY - i })), stable: true },
     // Before the task; protected from global shrinking, with whole-item overflow reported in `droppedItems`.
     { name: OWNERS_SEGMENT, cap: WHOLE, items: ownersWordOf(forRepo(store, repo), input.taskId, input.queued, { goal: scope.words, carried }) },
-    { name: 'task', cap: WHOLE, items: [{ text: keptWhole([line, ...writtenBy(taskIn(store, input.taskId ?? '')?.origin, parseBriefLine(line)), ...landsSaid(input)].join('\n')), priority: TASK_PRIORITY }] },
+    { name: 'task', cap: WHOLE, items: [{ text: keptWhole([line, ...writtenBy(taskIn(store, input.taskId ?? '')?.origin, parseBriefLine(line))].join('\n')), priority: TASK_PRIORITY }] },
+    { name: 'landing', cap: WHOLE, items: landingItems(input) },
     { name: 'spec', cap: WHOLE, items: lines(readersSpec(spec), SPEC_PRIORITY) },
     // The review job after the spec (`spec.ts REVIEW_HEAD`), one item and uncapped here: it is capped at source.
     ...(review === '' ? [] : [{ name: REVIEW_SEGMENT, cap: Number.POSITIVE_INFINITY, items: [{ text: review, priority: SPEC_PRIORITY }] }]),
