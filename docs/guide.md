@@ -679,6 +679,9 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   goal decides whether to take a picture: a goal that ended with none names no file. A goal that took one is planned
   each time, and a flow saved before goals could take pictures is planned once more. An agent's pictures go with its
   checkout's temporary files; the chat's are removed when Briefy starts, once they are a week old.
+  A page read lists where its links go, each by the line it stands in. An address that is no web page or mail address,
+  or is longer than 4,000 characters, is said by its kind and length. Links need the extension that came with this
+  version: an older one sends none, and the read says so.
   In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
   that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end

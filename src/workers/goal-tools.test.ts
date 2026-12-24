@@ -157,11 +157,17 @@ describe('goal tools', () => {
     expect(await spec?.run(access, { goal: 'read the plans', claim: 'lists plans' })).toBe(`${line}\nended at http://x/plans\npicture: /d/1.jpg\nnote: two plans\n- ok: expect text Free\nthe screen said:\nPlans\nFree | $0`);
   });
 
+  it('browser_read says an older extension sent no links, under the page’s words', async () => {
+    const read: Goals['read'] = (url) => Promise.resolve(ok({ url, title: 'Plans', settled: true, lines: ['Free'], from: 1, total: 1, unlinked: 'no links sent' }));
+    const access = browserAccessFixture({ goals: () => ({ ...goalMethodsFixture(() => Promise.reject(new Error('no goal here'))), read }) });
+    expect(await GOAL_SPECS.find((g) => g.name === 'browser_read')?.run(access, goalInputOf({ url: 'http://x/plans' }))).toBe('Plans\nFree\nlinks: no links sent');
+  });
+
   it('answer a page’s part saying where the next starts, from the line asked, and a raw worker with no browser is told what a task with none is told', async () => {
     const said = (line: string): ReturnType<Goals['do']> => Promise.resolve(ok({ done: true, line, findings: [], cost: { usd: 0, turns: 1 }, thoughtMs: 1, ...NO_CLOCK, why: '' }));
-    const access: BrowserAccess = { goals: () => ({ do: () => said('done'), check: () => said('holds'), read: (url, from = 1) => Promise.resolve(ok({ url, title: 'Plans', settled: true, lines: ['Plan | Price', 'Free | $0'], from, total: 10, next: from + 2 })) }), session: () => Promise.resolve(null), device: () => null, gate: () => null };
+    const access: BrowserAccess = { goals: () => ({ do: () => said('done'), check: () => said('holds'), read: (url, from = 1) => Promise.resolve(ok({ url, title: 'Plans', settled: true, lines: ['Plan | Price', 'Free | $0'], from, total: 10, next: from + 2, links: [{ line: from + 1, text: 'Free', url: 'http://x/free' }] })) }), session: () => Promise.resolve(null), device: () => null, gate: () => null };
     const read = GOAL_SPECS.find((g) => g.name === 'browser_read');
-    expect(await read?.run(access, goalInputOf({ url: 'http://x/plans', from_line: 4 }))).toBe('Plans\n[lines 4-5 of 10; more from from_line 6]\nPlan | Price\nFree | $0');
+    expect(await read?.run(access, goalInputOf({ url: 'http://x/plans', from_line: 4 }))).toBe('Plans\n[lines 4-5 of 10; more from from_line 6]\nPlan | Price\nFree | $0\nlinks:\nline 5: Free → http://x/free');
     const raw = RAW_TOOLS.find((t) => t.spec.name === 'browser_do');
     const told = await raw?.handler({ goal: 'x' }, { cwd: '/', port: 0, jail: jailFor({ backend: 'off', worktree: '/nowhere', writable: [], net: 'none', home: '/nowhere', denied: [], guarded: [], vendor: [] }) });
     expect(told?.ok && told.value).toContain('no paired Chrome');

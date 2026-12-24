@@ -138,7 +138,9 @@ export const TAG = { fact: 'fact', shot: 'shot' } as const;
 export const answer = z.discriminatedUnion('of', [
   /** `view` (T6): the viewport the boxes are in, in CSS pixels — what a crop for the eye is cut against. */
   z.object({ of: z.literal('snapshot'), refs: z.array(ref), text: z.string(), more: z.number(), view: z.object({ w: z.number(), h: z.number() }).optional(), /** What the page looks like, that no element's line says (`content-tree.ts page`). */ page: z.string().optional(), /** The document, or a frame below it, holds a payment field, or a frame below it could not be read. */ payment: z.literal(true).optional() }),
-  z.object({ of: z.literal('get_text'), title: z.string(), text: z.string(), table: z.array(z.array(z.string())).nullable() }),
+  /** `links`: each link's words and address, by the line of `text` it stands in, counted from 0, an
+   *  address not to be opened, or too long, said by its scheme and length; an extension from before them has no `links`. */
+  z.object({ of: z.literal('get_text'), title: z.string(), text: z.string(), table: z.array(z.array(z.string())).nullable(), links: z.array(z.object({ line: z.number(), text: z.string(), url: z.string() })).optional() }),
   z.object({ of: z.literal('navigate'), tabId: z.number(), url: z.string() }),
   z.object({ of: z.literal('closed'), tabId: z.number() }),
   /** `run`: how many steps completed — every one, or the count before the one that failed — and why it stopped

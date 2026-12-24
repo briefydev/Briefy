@@ -33,7 +33,8 @@ const said = (o: Outcome): string => [o.line, ...(o.at === undefined ? [] : [`en
 const pageSaid = (p: Page): string => {
   const whole = p.from === 1 && p.next === undefined;
   const where = `[lines ${String(p.from)}-${String(p.from + p.lines.length - 1)} of ${String(p.total)}${p.next === undefined ? '' : `; more from from_line ${String(p.next)}`}]`;
-  return [p.title, ...(whole ? [] : [where]), ...p.lines].join('\n');
+  const links = (p.links ?? []).map((l) => `line ${String(l.line)}: ${l.text} → ${l.url}`);
+  return [p.title, ...(whole ? [] : [where]), ...p.lines, ...(links.length === 0 ? [] : ['links:', ...links]), ...(p.unlinked === undefined ? [] : [`links: ${p.unlinked}`])].join('\n');
 };
 const screenSaid = (s: ScreenRead): string => [`${s.app}${s.view === '' ? '' : ` · ${s.view}`}`, ...s.lines].join('\n');
 
@@ -120,7 +121,7 @@ export const GOAL_SPECS: readonly GoalSpec[] = [
   },
   {
     name: 'browser_read',
-    description: 'Read a page in the user’s own Chrome as text: its words without the page’s own nav, header, footer and sidebars, tables among them, a part at a time — each part says its lines and where the next starts (from_line). Docs, dashboards, issues — anything the user could open in a tab.',
+    description: 'Read a page in the user’s own Chrome as text: its words without the page’s own nav, header, footer and sidebars, tables among them, a part at a time — each part says its lines and where the next starts (from_line), and lists the address of every link in them. Docs, dashboards, issues — anything the user could open in a tab.',
     shape: readShape,
     permission: () => null,
     run: readPage,
