@@ -111,12 +111,12 @@ describe('disposeOf', () => {
   });
 
   // With the queue off, a publishing repo used to bypass the goal hold and open a PR for every member.
-  it.each([true, false])("holds a goal member regardless of publishing capability (%s), preserving other dispositions", (perTask) => {
-    const member = { ...takeable, goalId: 'g1', perTask };
+  it('holds a goal member, preserving other dispositions', () => {
+    const member = { ...takeable, goalId: 'g1' };
     expect(disposeOf(member)).toEqual({ take: false, why: 'part of goal g1, which merges as one' });
     expect(disposeOf({ ...member, blocking: 1 }).why).toContain('review found 1 must-fix');
     expect(disposeOf({ ...member, profile: 'auto-edits' }).why).toContain('profile auto-edits');
-    expect(disposeOf({ ...takeable, perTask }).take).toBe(true);
+    expect(disposeOf(takeable).take).toBe(true);
   });
 
   it('always says why, so a hold is never a silent nothing', () => {
@@ -519,7 +519,7 @@ describe('a review on the writer’s own model', () => {
   });
 
   it('notes where another model is set up, and where an earlier leg’s model is unknown', () => {
-    expect(disposeOf({ ...self, soleModel: [] })).toEqual({ take: true, why: `verified · reviewed · no blockers · checks declared · note: reviewed by ${alone}, which also wrote part of this — not independent`, note: `reviewed by ${alone}, which also wrote part of this — not independent` });
+    expect(disposeOf({ ...self, soleModel: [] })).toEqual({ take: true, why: `verified · reviewed · no blockers · checks declared · note: reviewed by ${alone}, which also wrote part of this — not independent`, note: `reviewed by ${alone}, which also wrote part of this — not independent`, notes: [`reviewed by ${alone}, which also wrote part of this — not independent`] });
     expect(disposeOf({ ...self, wroteIt: [VENDOR, alone], soleModel: [alone] }).why).toContain('not independent');
   });
 

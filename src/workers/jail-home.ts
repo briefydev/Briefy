@@ -9,6 +9,7 @@
 // bubblewrap shows the home as a fresh tmpfs with the opened ones bound back read-only (`homeLayout`).
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readlinkSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { NATIVE_PROFILES } from '../providers/login-homes.js';
@@ -18,6 +19,7 @@ import { CONTAINER_HOMES } from './jail-containers.js';
 import { sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
+import { installedPrograms, lookForInstalled } from './installed-programs.js';
 import { jailTemps, NPM_CONTENT } from './scratch.js';
 
 /** Open under the home, each as a path from it. One with a folder in it opens that much of its first folder alone:
@@ -119,7 +121,8 @@ const ownedBy = (s: JailSpec): Owned => ({
 export type HomeLine = { readonly entries: Entries; readonly homes: readonly string[]; readonly configs: readonly string[]; readonly open: readonly string[]; readonly through: readonly string[]; readonly shown: readonly string[]; readonly exact: readonly string[] };
 
 /** **What the line opens of `home`**: the `OPEN` names, the files your git config reads, what you installed under a
- *  cache, the folders on your PATH and what a link in one runs, and each `owned` path itself (`Owned`): a checkout in
+ *  cache, the programs in your data folder (its tools list the folders on the way to find them), the folders on your PATH
+ *  and what a link in one runs, and each `owned` path itself (`Owned`): a checkout in
  *  `~/Documents/code` opens that folder, never the rest of `~/Documents`. */
 export const homeLine = (home: string, owned: Owned, entries: Entries, shown: readonly string[] = []): HomeLine => {
   const moved = movedConfig(home);
@@ -134,12 +137,18 @@ export const homeLine = (home: string, owned: Owned, entries: Entries, shown: re
   const vouched = owned.vouched.flatMap((p) => placeOf(p) ?? []);
   const deeper = (path: string): boolean => { const rel = placeOf(path); return rel !== null && rel !== entryOf(rel, partial); };
   const prefix = (path: string): boolean => { const rel = placeOf(path); return rel !== null && !rel.startsWith('.'); };
+  // Beside `named`, not in it: a program there opens itself, and what a PATH link into its folder opens stays the package.
+  // Spelled as it was found, never resolved again: a link put in its place since opens nothing.
+  const installed = installedPrograms(home);
   const followed = [...[...named, ...vouched].flatMap(absolute), ...ranFrom(deeper, prefix)].flatMap((p) => [p, real(p)]);
-  const own = [...(owned.written ?? []).map(realBeside), ...(owned.exact ?? [])];
+  const exact = [...(owned.exact ?? []), ...installed.programs], own = [...(owned.written ?? []).map(realBeside), ...exact];
   const open = unique([...followed, ...own].filter((p) => placeOf(p) !== null));
   const through = unique(open.flatMap(foldersAbove).filter((p) => placeOf(p) !== null && !open.some((o) => within(p, o))));
-  return { entries, homes, configs, open, through, shown: unique(shown).filter((p) => !homes.includes(p)), exact: owned.exact ?? [] };
+  return { entries, homes, configs, open, through, shown: unique([...shown, ...installed.folders]).filter((p) => !homes.includes(p)), exact };
 };
+
+/** Looks again for the programs in your data folder (`installed-programs.ts`): as the daemon starts, and before a worker. */
+export const seeInstalled = (home: string = homedir()): Promise<void> => lookForInstalled(home, secretsOf(home));
 
 /** **A folder on your PATH is opened itself**, never the folder it lies in: `~/.fly/bin` opens, `~/.fly`'s settings stay
  *  closed, and `~/Documents/bin` opens none of `~/Documents`. A link in one runs what it names, and that lies with its

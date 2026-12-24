@@ -2,18 +2,20 @@
 // back" eighty seconds after #76 was done, because nothing it held could say otherwise: its seven tools read
 // files and memory, and the board lived in the sidebar. This is the board as data — every task, its state, its
 // stage, what it cost, which branch holds it, and every goal — read straight off the store the sidebar reads.
+import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 import { MENU_COMMANDS } from '../core/commands.js';
 import { fit, shownOf } from '../core/fit.js';
-import { taskWord } from '../core/words.js';
+import { plural, taskWord } from '../core/words.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
-import { DONE_STATES, TERMINAL } from '../harness/landing.js';
+import { DONE_STATES, FAILED_STATES, TERMINAL } from '../harness/landing.js';
 import { newestVerdict, onBaseOf, verdictGate } from '../harness/nothing-ran.js';
 import { defineTool, toolOk } from './types.js';
 import { paysFor } from '../providers/index.js';
 import { lifecycleState } from '../core/lifecycle.js';
 import { madeLine } from '../core/made.js';
 import { madeOf } from '../harness/made-of.js';
+import { uncommittedFiles } from '../workers/worktree.js';
 
 const USD_DECIMALS = 2;
 const BRIEF_CHARS = 90;
@@ -113,6 +115,21 @@ export const liveText = (store: Boards): string => {
   ].join('\n');
 };
 
+/** **What a task that ended short left uncommitted**, read off its checkout now: its branch holds none of it, so a row
+ *  that named only the branch read as nothing built. `id`: that task alone. */
+const leftText = async (store: Boards, id?: string): Promise<readonly string[]> => {
+  const rows = store.tasks();
+  const kept = (rows.ok ? rows.value : []).flatMap((r) => (FAILED_STATES.has(r.state) && (id === undefined || r.id === id) && r.worktree !== null && r.worktree !== '' ? [{ id: r.id, at: r.worktree }] : []));
+  const said = await Promise.all(kept.map(async (k) => {
+    // A checkout that is gone holds nothing.
+    if (!(await stat(k.at).then(() => true, () => false))) return [];
+    const left = await uncommittedFiles(k.at);
+    if (!left.ok) return [`#${k.id}: whether ${k.at} holds uncommitted work could not be read: ${left.error.message}`];
+    return left.value === 0 ? [] : [`#${k.id} left ${plural(left.value, 'changed file')} uncommitted, on no branch: kept in ${k.at} — /resume ${k.id} goes on from there`];
+  }));
+  return said.flat();
+};
+
 /** Said so an answer to "what now?" names commands that exist. */
 const TYPED = `every command the user can type: ${MENU_COMMANDS.map((c) => c.name).join(' ')}`;
 
@@ -125,8 +142,9 @@ export const board = defineTool({
   cost: 'free',
   // The model, the dial, the limits and the spend are `/status details`' own words: said here when asked, not on every line.
   handler: async (input, ctx) => {
-    if (input.id !== undefined) return toolOk(rowText(ctx.store, input.id.replace(/^#/u, '')));
+    const id = input.id?.replace(/^#/u, ''), left = await leftText(ctx.store, id);
+    if (id !== undefined) return toolOk([rowText(ctx.store, id), ...left].join('\n'));
     const now = await ctx.command('/status details');
-    return toolOk([boardText(ctx.store, { all: input.all }), now.ok ? now.value : now.error, TYPED].join('\n\n'));
+    return toolOk([[boardText(ctx.store, { all: input.all }), ...left].join('\n'), now.ok ? now.value : now.error, TYPED].join('\n\n'));
   },
 });

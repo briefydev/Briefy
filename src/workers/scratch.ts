@@ -6,6 +6,7 @@ import { chmod, mkdir, rm } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
+import { removeBehind } from '../core/files.js';
 import { attempt } from '../core/result.js';
 import { existing, notLink, real, realBeside, realFolders } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
@@ -203,7 +204,7 @@ export const createScratches = (rootPath?: string): Scratches => {
     held.delete(checkout);
     for (const spent of [dir, picturesOf(checkout)]) {
       const aside = `${spent}.${randomUUID()}`;
-      if (attempt(() => { renameSync(spent, aside); }).ok) void rm(aside, { recursive: true, force: true }).catch(() => undefined);
+      if (attempt(() => { renameSync(spent, aside); }).ok) removeBehind(aside);
     }
   };
   return {

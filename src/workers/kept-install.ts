@@ -18,6 +18,7 @@
 import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { LOCK_FILES } from '../core/changes.js';
+import { removeBehind } from '../core/files.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { cloned, installedIn, keyOf, MADE_FROM, madeFor, madeFrom, outOfTheWay, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed, type Lock } from './deps.js';
@@ -130,7 +131,7 @@ const placedRight = async (at: At, key: string, o: { readonly have: boolean }): 
   if (was === false) return 'stuck';
   const placed = o.have && (await cloned(join(at.kept, key), spread)) ? 'kept' : (await fresh(at.kept, key, at.worktree)) ? 'fresh' : 'failed';
   if (placed !== 'failed') {
-    if (was !== null) void rm(was, { recursive: true, force: true });
+    if (was !== null) removeBehind(was);
     return placed;
   }
   failedAt.set(`${at.kept}:${key}`, Date.now());

@@ -54,13 +54,11 @@ export type DispositionInput = {
    *  (`soleModels`). Absent, none: every review by a writer's model holds, the old way. */
   readonly soleModel?: readonly string[];
   /** How many checks the repo's contract declares right now: zero is a note on the take, never a hold (owner, 2026-12-05). */
-  readonly declaredChecks: number; /** What the take notes of its checks: none of its declared ones ran; absent, the plain sentence where none are declared. */ readonly note?: string;
+  readonly declaredChecks: number; /** What the take notes of its checks: none of its declared ones ran; absent, the plain sentence where none are declared. */ readonly notes?: readonly string[];
   readonly goalId: string | null; /** Briefy's one retry of the must-fix is over (`merge-wait.ts retryOver`): on full-auto a note on the take. */ readonly over?: boolean; /** The must-fix the take leaves unfixed, as its note names them (`severity.ts openSaid`). */ readonly open?: string;
-  /** Legacy publishing capability hint, retained for callers. A goal's members always wait for the goal. */
-  readonly perTask?: boolean;
 };
 
-export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line and on its goal's. */ readonly note?: string; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
+export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line; `notes`, one a fact, on its goal's. */ readonly note?: string; readonly notes?: readonly string[]; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
 
 /** **A review on a model that wrote part of this** (decided 2026-11-16, on the plan's "a fresh session can use the same
  *  subscription. Another model is optional"). Where the owner's roles give that writer no other reviewer, a review in a
@@ -87,7 +85,7 @@ export const disposeOf = (i: DispositionInput): Verdict => {
 const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
   const { who } = same, left = i.open ?? (i.blocking === 0 ? '' : `${mustFixLine(i.blocking)} stand unfixed`), said = left === '' ? 'no blockers' : 'must-fix noted';
-  const notes = [who, i.note ?? '', left].filter((n) => n !== '');
+  const notes = [who, ...(i.notes ?? []), left].filter((n) => n !== '');
   return takeNoted(`verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}`, notes);
 };
 
@@ -116,7 +114,6 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 /** A review that did not read the change: a note on the take, never a hold. */
 const unreadNote = (row: TaskRow): string | null => row.review?.state === 'failed' ? REVIEW_UNREAD : null;
-const notesOf = (notes: readonly string[]): { readonly note?: string } => { const said = notes.filter((n) => n !== '').join(' · '); return said === '' ? {} : { note: said }; };
 
 /** What a review says of a task, as the disposition reads it. */
 type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined };
@@ -294,7 +291,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      open: openSaid(findingsOf(o.store, row.id)), declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? [])]),
+      open: openSaid(findingsOf(o.store, row.id)), declaredChecks: vouching, notes: [vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? [])],
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     return { ...heldOn(disposeOf({ ...input, goalId: row.goalId }), hold), over: input.over };

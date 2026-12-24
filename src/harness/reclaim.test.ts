@@ -1034,6 +1034,23 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     expect(existsSync(path)).toBe(false);
   });
 
+  it('takes a dropped task off the board with what waited on it, on its row and on the bus', async () => {
+    const { store, id } = await readyTask();
+    const waiter = store.addTask('what comes after', 'implement');
+    if (!waiter.ok) throw waiter.error;
+    expect(store.updateTask(id, { state: 'failed' }).ok).toBe(true);
+    expect(store.updateTask(waiter.value, { state: 'blocked', dependsOn: JSON.stringify([id]) }).ok).toBe(true);
+    const bus = createBus(), left: unknown[] = [];
+    bus.subscribe((e) => { if (e.type === 'task.dismissed') left.push([e.taskId, e.by]); });
+    const dropped = await dropTask({ store, bus }, id);
+    expect(dropped.ok ? dropped.value : dropped.error).toContain(`left the crew with the 1 task waiting for it (#${waiter.value})`);
+    expect([id, waiter.value].map((one) => (board(store, one)?.dismissedAt ?? 0) > 0)).toEqual([true, true]);
+    expect(left).toEqual([[id, 'owner'], [waiter.value, undefined]]);
+    // Dropped again, it has left already: nothing is said twice.
+    expect((await dropTask({ store, bus }, id)).ok).toBe(true);
+    expect(left).toHaveLength(2);
+  });
+
   it('refuses a /drop of a checkout with uncommitted work, and says why', async () => {
     const { store, path, id } = await readyTask();
     writeFileSync(join(path, UNCOMMITTED), 'not committed\n');
@@ -1041,6 +1058,7 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     expect(dropped.ok).toBe(false);
     expect(dropped.ok ? '' : dropped.error).toContain('uncommitted');
     expect(existsSync(join(path, UNCOMMITTED))).toBe(true);
+    expect(board(store, id)?.dismissedAt).toBe(0);
   });
 });
 

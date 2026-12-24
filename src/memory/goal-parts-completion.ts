@@ -1,6 +1,6 @@
 // Mechanical coverage follows retained parts and their continuation children. A worker can never drop a part, nor can
 // Briefy's own crew sweep: the one waiver is the owner dropping that part's task — `/kill` or the board's stop
-// (`stopReason`, `task-stop.ts`), or `/remove` (`crew.ts removeRow`, its dismissal marked `by: 'owner'`). A blocked
+// (`stopReason`, `task-stop.ts`), or `/remove` and `/drop` (`crew.ts leaveCrew`, the dismissal marked `by: 'owner'`). A blocked
 // dependent keeps its own requirement. A resume, or the task back on the board, makes the part required again.
 import { z } from 'zod';
 import type { Store, GoalRow, TaskRow } from './store.js';

@@ -381,7 +381,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** **The row left the crew** (row 20, the owner 2026-09-16: a finished row stays "until a user removes it"). The
    *  removal is written on the row (`dismissed_at`) and said here in the same call, so the open client's crew drops
    *  it now and the next client reads the same crew off the board (R29). Nothing else about the task changes. */
-  z.object({ type: z.literal('task.dismissed'), taskId: z.string(), /** `/remove`, the owner's own (`crew.ts removeRow`): it drops the accepted goal part on that task (`goal-parts-completion.ts`). */ by: wireEnum(['owner']).optional() }),
+  z.object({ type: z.literal('task.dismissed'), taskId: z.string(), /** `/remove` or `/drop`, the owner's own (`crew.ts leaveCrew`): it drops the accepted goal part on that task (`goal-parts-completion.ts`). */ by: wireEnum(['owner']).optional() }),
   /** A task's row as it now stands (scale step 6b: every row change emits), or null for one removed: what the board
    *  answers, sent only to a connection that said it reads rows (`harness/serve.ts forThisClient`). Live: a client that
    *  was away reads the board again, never a replay of these. */
