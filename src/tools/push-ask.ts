@@ -41,6 +41,10 @@ export const pushSaid = (p: Push, replaced: readonly string[] = []): string => {
   return `it publishes: git sends ${sent === '' ? 'its refs' : sent} to ${p.remote === p.url ? p.url : `${p.remote} (${p.url})`}${replaced.length === 0 ? '' : `, and replaces commits on the remote at ${replaced.join(', ')}`}`;
 };
 
+/** A hook in git's config that runs at every push. git reads the last value of each key, and the environment's after the files'. */
+const pushHook = (name: string, command: string): readonly (readonly [string, string])[] =>
+  [[`hook.${name}.event`, 'pre-push'], [`hook.${name}.command`, command], [`hook.${name}.enabled`, 'true'], ['hook.pre-push.enabled', 'true']];
+
 /** **Every push of one run, decided as git starts it**: `decide` answers null to let it go, else why not. `env` for the
  *  run, `close` once it has ended. A push after that is refused at once: its request folder is gone. */
 export const pushAsks = async (decide: (push: Push) => Promise<string | null>): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: readonly (readonly [string, string])[]; readonly close: () => Promise<void> }> => {
@@ -51,7 +55,7 @@ export const pushAsks = async (decide: (push: Push) => Promise<string | null>): 
     const why = push?.success === true ? await decide(push.data).catch((e: unknown) => `not pushed: ${e instanceof Error ? e.message : String(e)}`) : 'not pushed: git’s request could not be read';
     return why === null ? { permissionDecision: 'allow' } : { permissionDecision: 'deny', permissionDecisionReason: why };
   }, 'pass', DIALECT);
-  const pairs = [['hook.briefy-push.event', 'pre-push'], ['hook.briefy-push.command', hookCommand(dir)]] as const;
+  const pairs = pushHook('briefy-push', hookCommand(dir));
   return {
     env: configEnv(pairs, Number(workerEnv()['GIT_CONFIG_COUNT'] ?? '0')),
     pairs,
@@ -71,7 +75,7 @@ export const runsConfigHooks = async (git: string): Promise<boolean> => {
   const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }, run = promisify(execFile);
   try {
     await run(git, ['init', '-q', dir], { env });
-    const ran = await run(git, ['-C', dir, '-c', 'hook.briefy-probe.event=pre-push', '-c', 'hook.briefy-probe.command=printf %s-%s briefy-hook ran', 'hook', 'run', 'pre-push'], { env });
+    const ran = await run(git, ['-C', dir, ...pushHook('briefy-probe', 'printf %s-%s briefy-hook ran').flatMap(([key, value]) => ['-c', `${key}=${value}`]), 'hook', 'run', 'pre-push'], { env });
     return `${ran.stdout}${ran.stderr}`.includes(PROBED);
   } catch {
     return false;

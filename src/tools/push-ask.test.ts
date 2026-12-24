@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { branchesIn, remotePair, went } from './fixture.js';
 import { pushAsks, pushSaid, runsConfigHooks, type Push } from './push-ask.js';
-import { tempDir } from '../workers/fixture.js';
+import { gitIn, tempDir } from '../workers/fixture.js';
 
 /** What git said of a push that did not go. */
 const whyNot = (cwd: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<string> =>
@@ -27,6 +27,22 @@ describe('a push asked at git’s own signal', () => {
       expect(asked).toEqual([0, 1].map(() => ({ at: realpathSync(work), remote: 'origin', url: remote, refs: [expect.stringMatching(/^HEAD [0-9a-f]{40} refs\/heads\/main [0-9a-f]{40}$/u)] })));
       expect(pushSaid(asked[0] ?? { at: '', remote: '', url: '', refs: [] })).toBe(`it publishes: git sends HEAD to refs/heads/main to origin (${remote})`);
       expect(existsSync(ownHook)).toBe(true);
+    } finally { await pushes.close(); }
+  });
+
+  it.each(['repository’s', 'user’s'])('asks at a script’s push whatever the %s git configuration for hooks says', async (whose) => {
+    const { work, remote } = await remotePair(), own = join(work, '..', 'own-config');
+    writeFileSync(own, '');
+    writeFileSync(join(work, 'ship.sh'), 'git push origin HEAD:main\n');
+    const at = whose === 'user’s' ? ['--file', own] : [], counted = { asks: 0 };
+    const pushes = await pushAsks(() => { counted.asks += 1; return Promise.resolve('not pushed: denied by user'); });
+    try {
+      for (const key of ['hook.briefy-push.enabled', 'hook.pre-push.enabled']) {
+        gitIn(work, ['config', ...at, key, 'false']);
+        expect(await went(work, ['-c', 'alias.ship=!sh ship.sh', 'ship'], { ...pushes.env, GIT_CONFIG_GLOBAL: own })).toBe(false);
+        gitIn(work, ['config', ...at, '--unset', key]);
+      }
+      expect([counted.asks, branchesIn(remote)]).toEqual([2, '']);
     } finally { await pushes.close(); }
   });
 
