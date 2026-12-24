@@ -36,6 +36,14 @@ const tipping = (more: Partial<Parameters<typeof startTips>[0]> = {}): { readonl
   return { bus, tips };
 };
 
+/** The verifier's own two verdicts on work it returns once: the first refuses it, the second takes it with a note. */
+const returnedOnce = async (dir: string, base: string, path: string) => {
+  const judge = (sentBack: () => boolean) => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: emptyReport({ summary: `add ${path}`, changes: [{ path, kind: 'added', note: '' }] }), sentBack });
+  const both = [await judge(() => false), await judge(() => true)];
+  expect(both.map((v) => v.passed)).toEqual([false, true]);
+  return both;
+};
+
 describe('one-time tips (task row 54)', () => {
   it('says each moment once, in its own repo, and stays out of the dry run', async () => {
     const bus = createBus(0);
@@ -65,11 +73,7 @@ describe('one-time tips (task row 54)', () => {
   it('says of work no declared check proves that it goes on, never that nothing lands, and keeps the red tip for a red check', async () => {
     const dir = await fixtureRepo({ 'README.md': 'shop\n' }, 'base'), base = headSha(dir), { bus, tips } = tipping(), app = bus.forRepo('/app');
     await commitFiles(dir, { 'multiply.js': 'export const multiply = (a, b) => a * b;\n' }, 'add multiply');
-    const judge = (sentBack: (check: string) => boolean) => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: emptyReport({ summary: 'add multiply', changes: [{ path: 'multiply.js', kind: 'added', note: '' }] }), sentBack });
-    const [first, again] = [await judge(() => false), await judge(() => true)];
-    expect([first.passed, again.passed]).toEqual([false, true]);
-    app.emit({ type: 'task.verified', taskId: '1', passed: first.passed, ungated: true, ...verifiedRows(first) });
-    app.emit({ type: 'task.verified', taskId: '1', passed: again.passed, ungated: true, ...verifiedRows(again) });
+    for (const v of await returnedOnce(dir, base, 'multiply.js')) app.emit({ type: 'task.verified', taskId: '1', passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     const text = 'no declared check of this repo ran on what task #1 changed, so nothing proves it. It goes back to its worker once, then goes on with a note saying so — that alone does not stop it landing. /checks ci has your agent declare the checks';
     expect(tips.map((t) => t.text)).toEqual([text]);
     const red = { name: 'test', ok: false, evidence: 'ℹ pass 5\nℹ fail 1', rule: '', declared: true as const };
@@ -90,12 +94,8 @@ describe('one-time tips (task row 54)', () => {
     const dir = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'echo ok' }] }) }, 'base'), base = headSha(dir), { bus, tips } = tipping(), app = bus.forRepo('/app');
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
     await writeFile(join(dir, 'c.txt'), 'left out');
-    const judge = (sentBack: (check: string) => boolean) => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: emptyReport({ summary: 'add sum', changes: [{ path: 'sum.js', kind: 'added', note: '' }] }), sentBack });
-    const [first, again] = [await judge(() => false), await judge(() => true)];
-    expect([first.passed, again.passed]).toEqual([false, true]);
-    app.emit({ type: 'task.verified', taskId: '4', passed: first.passed, ungated: false, ...verifiedRows(first) });
-    app.emit({ type: 'task.verified', taskId: '4', passed: again.passed, ungated: false, ...verifiedRows(again) });
-    const text = 'committed ✗ (uncommitted: ?? c.txt). Task #4 goes back to its worker once for this, then goes on with a note saying so — that alone does not stop it';
+    for (const v of await returnedOnce(dir, base, 'sum.js')) app.emit({ type: 'task.verified', taskId: '4', passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
+    const text = 'committed ✗ (uncommitted: · ?? c.txt). Task #4 goes back to its worker once for this, then goes on with a note saying so — that alone does not stop it';
     expect(tips.map((t) => t.text)).toEqual([text]);
     app.emit({ type: 'task.verified', taskId: '5', passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'ℹ pass 5\nℹ fail 1', rule: '', declared: true }] });
     app.emit({ type: 'task.failed', taskId: '5', message: 'verifier: test failed' });
