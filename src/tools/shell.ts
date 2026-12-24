@@ -110,11 +110,11 @@ const noted = (answer: Result<string, string>, note: string | null, storeShut?: 
   if (note === null) return told;
   return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };
-const notYes = (what: string, answer: string): string | null => (answer === 'y' ? null : cardRefused(what, answer));
+const noOf = (answer: string): string | null => (answer === 'y' ? null : cardRefused('shell', answer));
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's
  *  no. A line outside the sandbox is a card on every dial. */
 const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
-  why === null ? null : skipped(why, ctx) ?? notYes('shell', await ctx.ask(atPlan(ctx, askedOf(command, why)), ['y', 'n']));
+  why === null ? null : skipped(why, ctx) ?? noOf(await ctx.ask(atPlan(ctx, askedOf(command, why)), ['y', 'n']));
 
 type Pushes = Awaited<ReturnType<typeof pushAsks>>;
 /** **A push from a line run as the person is decided as git starts it**, wherever in the line it is: a script's, an
@@ -125,8 +125,8 @@ const pushesOf = (where: Where | null, command: string, why: string | null, ctx:
     const held = await pushedSecret(push);
     if (held !== null) return `not pushed: ${held}`;
     if (why === PUBLISHING || why === UNREAD_LINE) return null;
-    const no = notYes('push', await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']));
-    return no === null ? null : `not pushed: ${no}`;
+    const said = await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']);
+    return said === 'y' ? null : `not pushed: ${said === 'n' ? 'the user said no' : `nobody said yes, and its card closed with “${said}”`}`;
   }));
 /** What a run lets go of once it has ended: its sandbox, and its pushes' signal. */
 const release = async (box?: Sandbox, pushes?: Pushes): Promise<void> => { box?.done(); await pushes?.close(); };

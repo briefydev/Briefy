@@ -547,6 +547,9 @@ describe('a push in a line run as the person, decided as git starts it', () => {
     try {
       const refused = await shell.invoke({ command: './ship.sh' }, ctx);
       expect([refused.ok, branchesIn(remote)]).toEqual([false, '']);
+      expect(JSON.stringify(refused)).toContain('not pushed: the user said no');
+      const nobody = await shell.invoke({ command: './ship.sh' }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect([nobody.ok, branchesIn(remote), JSON.stringify(nobody).includes('not pushed: nobody said yes')]).toEqual([false, '', true]);
       expect(asked).toEqual([askedOf('./ship.sh', `it publishes: git sends HEAD to refs/heads/main to origin (${remote})`)]);
       expect((await shell.invoke({ command: 'git push -q origin HEAD:main' }, ctx)).ok).toBe(true);
       expect([asked.length, branchesIn(remote)]).toEqual([2, 'main']);
