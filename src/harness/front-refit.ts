@@ -1,9 +1,7 @@
-// **The chat settles on a model it can run** (task row 109; the owner: "if i want to switch again from api to normal how are we
-// cleanly differentiating"). A key switched off or forgotten takes its rows with it, and a chat on one of them moves — at its
-// next quiet moment — to the model you chose, or the default where that is gone too. Switched on again, the chat goes back to
-// the model you picked, which the config still names: a move made here is never written, so `/key on` finds your choice.
-// Nothing else moves it: a list that grew is no reason to leave the model answering you. A new key pasted over the one the
-// chat runs on opens it again on the same model (2026-10-14).
+// **The chat settles on a model it can run.** A key switched off or forgotten takes its rows with it, and a chat on one of
+// them moves, at its next quiet moment, to the model you chose, or the default where that is gone too. A move made here is
+// never written, so `/key on` finds your choice again. Nothing else moves it, but a new key pasted over the one it runs on
+// opens it again on the same model.
 import type { Candidate } from '../providers/index.js';
 import { chooseFront, planTwin, startingFront } from '../providers/front.js';
 import { KEYS, keyNow, onKeysChanged } from '../providers/keys.js';
@@ -34,8 +32,7 @@ export const refitTo = (available: readonly Candidate[], current: string, prefer
 type KeysSeen = ReadonlyMap<string, string | null>;
 const keysSeen = (): KeysSeen => new Map(KEYS.map((k) => [k.family, keyNow(k.vendor)]));
 
-/** The chat on a key you replaced, opened again on the new one — or null where its key is the one it opened on. The owner pasted
- *  a new key and the chat, already on that model, kept sending the old one: 401 twice, then "sign in needed" (2026-10-14). */
+/** The chat on a key you replaced, opened again on the new one — or null where its key is the one it opened on. */
 export const rekeyed = (available: readonly Candidate[], current: string, was: KeysSeen, now: KeysSeen): Refit | null => {
   const family = current.split(':')[0] ?? '';
   const to = was.get(family) === now.get(family) ? undefined : available.find((c) => c.id === current);

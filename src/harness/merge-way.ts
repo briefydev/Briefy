@@ -35,19 +35,15 @@ export type Gits = { readonly repo: Git; readonly checkout: Git };
 const SUBJECT_COLS = 60;
 const SENTENCE_END = /(?<=[.!?])\s/;
 
-/** **A task's merge onto its goal's branch is titled apart from the commit it brings** (goal g306, 2026-12-04: `git log`
- *  read each part twice, its own commit and the `--no-ff` merge of it under the very same subject). The merge says it is
- *  one, in git's own word; the task's commit keeps its subject. */
+/** **A task's merge onto its goal's branch is titled apart from the commit it brings**: `git log` lists both, and under
+ *  one subject the part reads twice. The merge says it is one, in git's own word. */
 const MERGING = 'Merge: ';
 
 /** A landing's commit message — a `/merge`'s and a task's landing on its goal alike. **The subject says what changed, in
- *  words** (the owner, 2026-10-29: "the commits, PRs etc should look meaningfull instead of just g123"; it read
- *  `Merge goal g187: Fix the root cause of…`, three said `One task`): `summary`, the work's own (`workSubject`),
- *  else the first sentence of what it was asked, as written — a goal's is its ask — shortened to the 60 columns a hook
- *  holds it to (`core/phrase.ts shortened`, `hookWidth`), the whole line leading the body when it was cut (drive
- *  2026-09-22 row 17). A goal's body is what it landed (`landedList`). Which work it was is the trace on its last line
- *  (`Briefy-Task: <id>`), as a worker's own commits carry it: the goal check, the goal's base and the edits reader find a
- *  landing's task by it (`goal-check.ts`, `goal-base.ts`). */
+ *  words**: `summary`, the work's own (`workSubject`), else the first sentence of what it was asked, a goal's being its
+ *  ask, shortened to the columns a hook holds it to, the whole line leading the body where it was cut. A goal's body is
+ *  what it landed (`landedList`). The last line traces the work (`Briefy-Task: <id>`), as a worker's own commits do: the
+ *  goal check, the goal's base and the edits reader find a landing's task by it. */
 export const landingMessage = (id: string, brief: string, summary: string, merging = false): string => {
   const asked = (brief.split('\n')[0] ?? '').trim();
   const [first = '', ...rest] = isGoalId(id) ? [] : summary.trim().split('\n');
@@ -71,24 +67,23 @@ type Read = (args: readonly string[]) => Promise<{ readonly ok: true; readonly v
 
 /** **A task's landing is titled by the work, never by a leg's story**: a report is a leg's account, git keeps the work.
  *  One commit of its own is the whole work, its subject the title. Of several none speaks for the rest: a landing given
- *  the task's `title` says it, over a list of them, as a squash keeps none; one given none says the first, oldest first.
+ *  the task's `title` says it, over a list of them; one given none says the first, oldest first.
  *  Its own: on its branch and on none of `past` (the branch it lands on, and where that lands) nor its base, so neither
- *  work it was cut from nor what a merge brought in titles it. Where that leaves none, an update's branch, the first it
+ *  work it was cut from nor what a merge brought in titles it. Where that leaves none, an update's branch, what it
  *  brings past `past`; '' where it brings none, so the landing says what the task was asked (`landingMessage`). */
-const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[], title: string): Promise<string> => {
+const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[], titled: (commits: readonly string[]) => string): Promise<string> => {
   const subjects = async (left: readonly string[]): Promise<readonly string[]> => {
     const own = await read(['log', '--no-merges', '--reverse', '--format=%s', row.branch, ...left.filter((ref) => ref !== '').map((ref) => `^${ref}`), '--']);
     return own.ok ? own.value.split('\n').map((s) => s.trim()).filter((s) => s !== '') : [];
   };
-  const own = await subjects([row.base ?? '', ...past]);
-  if (own.length > 1 && title !== '') return [title, ...own.map((s) => `- ${s}`)].join('\n');
-  return own[0] ?? (await subjects(past))[0] ?? '';
+  const own = await subjects([row.base ?? '', ...past]), brought = own.length > 0 ? own : await subjects(past);
+  const title = brought.length > 1 ? titled(brought) : '';
+  return title === '' ? brought[0] ?? '' : [title, ...brought.map((s) => `- ${s}`)].join('\n');
 };
 
-/** **What a goal landed, a line a task** (the third walk: a goal's merge body listed its reviews' verdicts — "…no defect is
- *  visible in the evidence shown" — beside its changes, read off the goal's summary of every step): each task's landing
- *  on the goal's branch since `from`, by its trace, in the order they first landed, under the subject it last landed with.
- *  Briefy's own steps that land nothing — reviews, the plan, the final check — are not in it. '' where none can be read. */
+/** **What a goal landed, a line a task**: each task's landing on the goal's branch since `from`, by its trace, in the
+ *  order they first landed, under the subject it last landed with. Briefy's own steps that land nothing — reviews, the
+ *  plan, the final check — are not in it. '' where none can be read. */
 const landedList = async (read: Read, from: string, branch: string): Promise<string> => {
   const log = await read(['log', '--first-parent', '--reverse', '--format=%s%x09%(trailers:key=Briefy-Task,valueonly,separator=%x20)', `${from}..${branch}`]);
   const byTask = new Map<string, string>();
@@ -104,18 +99,16 @@ const landedList = async (read: Read, from: string, branch: string): Promise<str
 /** A landing's message, its words read from git: a goal's ask over what it landed (`landedList`), a task's own work
  *  (`workSubject`, its `title`), else its ask. `onto`: the branch it lands on; `beyond`: the branch that one lands on, where
  *  it is a goal's — its commits are no task's own work either; `merging`: a task's `--no-ff` merge onto its goal's branch. */
-export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean; readonly title?: string } = {}): Promise<string> =>
-  landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? ''], at.title ?? ''), at.merging);
+export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean; readonly title?: (commits: readonly string[]) => string } = {}): Promise<string> =>
+  landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? ''], at.title ?? (() => '')), at.merging);
 
 /** The task a landing on a goal's branch landed: the one its trace names (`landingMessage`; `traced`, the trace's values),
  *  or, from before 2026-10-29, the one its subject named (`Land task #7 on goal/x: …`). */
 export const landedTaskOf = (subject: string, traced: string | undefined): string | undefined =>
   /^Land task #(\d+) on /u.exec(subject.trim())?.[1] ?? traced?.split(' ').find((id) => id !== '');
 
-/** **No line of a landing starts with `#`** (goals g197, g199, g205, 2026-10-29): a `#` line is a comment only in git's
- *  editor, so a commit-msg hook skips it, while a landing is committed with `-m`, which keeps it. A goal's summary starts
- *  "#2651 done: …", its hold line named the reviewer's vendor tool, the hook passed it unread, and only the push's whole
- *  reading refused it. Set in by one space, the line is judged as it lands. */
+/** **No line of a landing starts with `#`**: git's editor alone reads such a line as a comment, so a commit-msg hook skips
+ *  it while `-m` keeps it. Set in by one space, the line is judged as it lands. */
 const judged = (message: string): string => message.replace(/^#/gmu, ' #');
 
 /** Git's own width for a short subject, which the short form keeps to. */
@@ -228,15 +221,12 @@ export type Worded = { readonly message: string; readonly dropped: readonly stri
 /** No message the hook passes: the words why, and whether the hook was asked at all — false where it never ran. */
 type Unworded = { readonly said: string; readonly asked: boolean };
 
-/** The message a landing commits with: `message` where the repo's commit-msg hook passes it; else `message` whole with
- *  the IDs the branch's commits since `from` cite (`citedBy`, `withCited`) where the hook passes that — this repo's
- *  hook refuses a body that cites no rule ID (R20), and four task merges of 2026-10-22 lost every line but the subject
- *  to it — else the whole message of the commit it is titled by (`ownMessage`), else its short form (`fallbackOf`),
- *  then its verb and work number alone, where the hook passes that.
- *  The short form keeps Briefy's co-author line
- *  where the message carries it — the line as the repo's `identity` names it, the one the credit puts in (`credit.ts
- *  creditOf`) — and goes without it only where the hook refuses it with the line and takes it without: the hook has
- *  the last word on the line. Refused every way, it says the first refusal and the last, and nothing lands. */
+/** The message a landing commits with, the first of these the repo's commit-msg hook passes: `message` whole; with the IDs
+ *  the branch's commits since `from` cite (`citedBy`, `withCited`), for a hook that asks for them; the whole message of
+ *  the commit it is titled by (`ownMessage`); its short form (`fallbackOf`); its verb and work number alone.
+ *  The short form keeps the co-author line the message carries (`credit.ts creditOf`), and goes without it only where the
+ *  hook refuses it with the line and takes it without. Refused every way, it says the first refusal and the last, and
+ *  nothing lands. */
 export const worded = async (git: Git, repo: string, o: { readonly message: string; readonly from: string; readonly branch: string }): Promise<Result<Worded, Unworded>> => {
   const why = await hookRefusal(git, repo, o.message);
   if (!why.ok) return err({ said: why.error, asked: false });

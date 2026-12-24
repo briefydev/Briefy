@@ -272,13 +272,13 @@ const judgedOnScreen = async ({ d, r, ask, hands }: Run, ended: Ended): Promise<
 const carried = async (run: Run, usd: () => number, clock: () => Clock): Promise<Outcome> => {
   const { r, ask, hands } = run;
   const ended = await onward(run), { stopped, judged } = await judgedOnScreen(run, ended);
-  const findings = judged === null ? r.s.findings : [...r.s.findings, judged];
-  const failed = findings.find((f) => !f.ok);
+  const { findings, aside } = r.checks.counted(judged), failed = findings.find((f) => !f.ok);
   const done = stopped === null && failed === undefined;
   // A flow that ran into its own repeat is no flow to keep, though its goal was met.
   settled(run, { done: done && ended.stopped === null, stopped: ended.stopped });
   const why = stopped?.why ?? failed?.why ?? '';
-  const note = r.s.note === '' ? '' : ` · ${r.s.note}`;
+  // A miss that no longer counts is still said: the reader is told what did not hold on the way.
+  const note = [r.s.note, aside.length === 0 ? '' : `missed on the way, in a plan since replaced: ${aside.map((f) => f.check).join(', ')}`].filter(Boolean).map((x) => ` · ${x}`).join('');
   const line = done ? `${HEAD[ask.kind].done}: ${ask.goal} · ${counted({ steps: r.s.executed, turns: r.s.turns, ms: r.elapsed(), clock: clock(), hands: run.d.words.hands })}${note}` : `${HEAD[ask.kind].not}: ${why}${note}`;
   return { ...outcomeOf({ done, line, findings, turns: r.s.turns, usd: usd(), ms: r.elapsed(), why, clock: clock() }), said: saidOf(r.s.look.text), at: hands.where(), ...handedOver(hands, r.s.noted) };
 };

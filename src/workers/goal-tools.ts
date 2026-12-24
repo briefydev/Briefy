@@ -128,7 +128,7 @@ export const GOAL_SPECS: readonly GoalSpec[] = [
   },
   {
     name: 'device_do',
-    description: 'Reach a goal in an app on the phone simulator or emulator booted on this machine — “add a row named Ada and save”, “open settings and turn on dark mode”. Answers one line, findings and the screen’s words where it ended, never the taps. Use it to run a flow in the app the brief builds for the phone; never drive the simulator yourself.',
+    description: 'Reach a goal in an app on the phone simulator or emulator booted on this machine — “add a row named Ada and save”, “open settings and turn on dark mode”. Answers one line, findings, the screen’s words where it ended, and the file of each picture it took when the goal asks for one, never the taps. Use it to run a flow in the app the brief builds for the phone; never drive the simulator yourself.',
     shape: deviceGoalShape,
     permission: (input) => card('device_do', 'do', input, PHONE),
     run: deviceDo,

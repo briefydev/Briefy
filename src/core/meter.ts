@@ -52,7 +52,15 @@ export type HeardLimit = z.infer<typeof heardLimitSchema>;
 
 /** One window of the several a signal may list, each with a share and a reset. */
 export const heardWindowSchema = heardLimitSchema.omit({ at: true }).extend({ utilization: z.number(), resetsAt: z.number() });
-type Heard = Omit<HeardLimit, 'at'> & { readonly windows?: readonly z.infer<typeof heardWindowSchema>[] | undefined };
+export type HeardWindow = z.infer<typeof heardWindowSchema>;
+type Heard = Omit<HeardLimit, 'at'> & { readonly windows?: readonly HeardWindow[] | undefined };
+
+/** The window an API key's own spend limit is said in: it is on the same signal as a plan's, and is no plan's window. */
+export const API_USAGE_LIMIT = 'api usage limit';
+/** **Whether a signal says where the plan stands**: the chat's CLI said it, or a worker on that plan did, with the window's
+ *  reset. A room's refusal and an answer of 429 name no window, so they slow a start and draw nothing. */
+export const saysPlan = (l: Pick<HeardLimit, 'resetsAt' | 'window'> & { readonly chat?: true | undefined }): boolean =>
+  l.chat === true || (l.resetsAt !== null && l.window !== API_USAGE_LIMIT);
 
 /** Every window one signal speaks of. The one it is about keeps its own state, and takes the listed share. */
 const windowsIn = ({ status, utilization, resetsAt, window, windows = [] }: Heard): readonly Omit<HeardLimit, 'at'>[] => {

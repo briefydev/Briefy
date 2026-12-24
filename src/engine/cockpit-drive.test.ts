@@ -418,23 +418,21 @@ describe('the cockpit, driven', () => {
   // §B7: the card goes on its own, and nothing else is coming to take it away. The clock stops entirely while
   // nothing is running, so a repaint alone drew the same frame from the same stale `now` — and the toast stayed
   // up for the rest of the session (found by driving it, R27).
-  it('a toast expires on its own clock, with no key pressed and nothing running', async () => {
+  it('a toast expires on its own clock, with no key pressed and nothing running, and its result stays in the chat', async () => {
     const m = mount();
     const { app, frame } = m;
     await settle();
-    // `/pause 3` is answered in the corner alone (pass 4 §2), so the toast is the only place it is said. It was
-    // `^A d`'s word, which `say` also puts in the conversation — just above the composer on this tab, where the
-    // dock draws no toast repeating it now (task row 62). What expires is the row the dock draws above the
-    // composer (row 10, 2026-09-16), so what is read is its own dot, past the sidebar's columns, in the last rows.
-    typeLine(m, '/pause 3');
-    daemonAnswers(m, { kind: 'command', input: '/pause 3', text: 'paused #3' });
+    // A merge's toast also says what `^Z` takes back, which the conversation does not: that row is the toast's own.
+    typeLine(m, '/merge 3');
+    daemonAnswers(m, { kind: 'command', input: '/merge 3', text: 'merged task #3 into main' });
     app.flush();
     const above = (): string => frame().slice(-TOAST_ROWS).map((line) => line.slice(SIDEBAR_WIDTH)).join('\n');
-    // Its words, not its dot: the bar under it counts the crew in the same `●` (the design, 2026-10-22).
-    expect(above()).toContain('paused #3');
+    expect(above()).toContain('^Z undoes the merge');
     await new Promise((r) => { setTimeout(r, UI.toastMs + 120); });
     app.flush();
-    expect(above()).not.toContain('paused #3');
+    expect(above()).not.toContain('^Z undoes the merge');
+    expect(frame().join('\n')).toContain('❯ /merge 3');
+    expect(frame().join('\n')).toContain('merged task #3 into main');
     app.quit();
   }, UI.toastMs + 2000);
 

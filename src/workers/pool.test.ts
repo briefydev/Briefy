@@ -36,6 +36,8 @@ import { jailSpecOf, real, type JailBackend } from './jail.js';
 import { paths, socketTooLong } from '../core/paths.js';
 import { spawnEnv } from './env.js';
 import * as environment from './env.js';
+import * as homes from './agent-homes.js';
+import * as unreached from './unreached.js';
 import { err, ok, tryCatch } from '../core/result.js';
 import { standInDoor } from './room-fixture.js';
 import * as owned from './owned.js';
@@ -1364,5 +1366,23 @@ describe('supervised native pool ownership admission', () => {
       expect(claim).not.toHaveBeenCalled();
       expect(stand.spawned).toHaveLength(0);
     } finally { await stand.finish(); }
+  });
+});
+
+// A checkout's rules are written before the looks its worker's sandbox is drawn from.
+describe('a folder of yours that stops answering as a worker starts', () => {
+  const NOTE = 'a folder did not answer';
+  afterEach(() => { vi.restoreAllMocks(); });
+  it.each([['cut for it', 0], ['kept warm', 1]] as const)('is told to that very worker, in a checkout %s', async (_name, size) => {
+    let late = false;
+    vi.spyOn(homes, 'seePrograms').mockImplementation(() => { late = true; return Promise.resolve(); });
+    vi.spyOn(unreached, 'unreachedRules').mockImplementation(() => (late ? [NOTE] : []));
+    const { pool } = await poolOn({ spareModel: () => null, size: () => size });
+    try {
+      if (size > 0) { await pool.warm(); late = false; }
+      const got = await pool.acquire({ adapter: 'codex', taskId: 'told', mode: size > 0 ? 'review' : 'implement', branch: 'feat/told' });
+      if (!got.ok) throw new Error(got.error);
+      expect(readFileSync(join(got.value.worktree.path, 'AGENTS.md'), 'utf8')).toContain(`- ${NOTE}`);
+    } finally { await pool.close(); }
   });
 });
