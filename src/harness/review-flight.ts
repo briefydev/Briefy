@@ -1,7 +1,8 @@
 // **The window between `task.done` and the verdict** (play-test, 2026-09-30): task #1 was merged a few seconds before
 // its review found two must-fix, and goal g1 read `done — merge it` while the fix its last review filed was still to
 // come. Every road that ends in a verdict, a waiver or a review row of its own is held here until it has; a road
-// that throws lets go all the same. Counted, not flagged: a fix's re-check and a fresh review may hold one task.
+// that throws lets go all the same. Held by each road, not flagged: a fix's re-check and a fresh review may hold one task.
+import { createClaims } from '../core/claims.js';
 import { toError } from '../core/result.js';
 
 export type Flight = {
@@ -21,14 +22,11 @@ export type Flight = {
 };
 
 export const createFlight = (settled?: (taskId: string) => void): Flight => {
-  const out = new Map<string, number>();
+  const out = createClaims();
   const waiting = new Map<string, () => void>();
   const roads = new Set<Promise<void>>();
-  const land = (id: string): void => {
-    const left = (out.get(id) ?? 1) - 1;
-    if (left > 0) out.set(id, left);
-    else {
-      out.delete(id);
+  const land = (id: string, road: unknown): void => {
+    if (out.drop(id, road)) {
       const done = waiting.get(id);
       waiting.delete(id);
       done?.();
@@ -50,15 +48,16 @@ export const createFlight = (settled?: (taskId: string) => void): Flight => {
   return {
     fly: (ids, road) => {
       if (stopped) return;
-      for (const id of ids) out.set(id, (out.get(id) ?? 0) + 1);
+      const hold = {}; // its own, so one road flown twice is two holds
+      for (const id of ids) out.take(id, hold);
       let work: Promise<void>;
       try { work = road(); } catch (cause: unknown) { work = Promise.reject(toError(cause)); }
       track(work.finally(() => {
-        for (const id of ids) land(id);
+        for (const id of ids) land(id, hold);
       }));
     },
     track,
-    reviewing: (taskId) => (out.get(taskId) ?? 0) > 0,
+    reviewing: out.has,
     dispatch: (taskId, done) => {
       if (stopped) return;
       if (out.has(taskId)) waiting.set(taskId, done);

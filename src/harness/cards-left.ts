@@ -6,13 +6,12 @@
 // answer sent to it after is told so and never acts. Its task, resumed, asks afresh under a name of its own (`cardId`).
 import type { Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';
+import { everyEvent } from '../memory/every-event.js';
 import type { Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
 import { RESTARTED, type Asker } from './ask.js';
 import { clip } from './landing.js';
 
-/** Page size for the boot's card history. A later answer or resume needs its earlier ask, however old it is. */
-const CARDS_READ = 2000;
 type LeftCard = { readonly repo: string | undefined; readonly taskId: string | undefined; readonly text: string };
 
 const forgetTask = (open: Map<string, LeftCard>, taskId: string): void => {
@@ -29,15 +28,7 @@ const readCard = (open: Map<string, LeftCard>, e: Stamped, o: { readonly restart
 export const cardsLeft = (store: Pick<Store, 'recent'>, o: { readonly restarted?: true } = {}): ReadonlyMap<string, LeftCard> | null => {
   const open = new Map<string, LeftCard>();
   const types = o.restarted ? ['question.asked', 'question.answered', 'task.resumed'] : ['question.asked', 'question.answered'];
-  let seq = 0;
-  for (;;) {
-    const read = store.recent(types, CARDS_READ, undefined, { seq, order: 'oldest' });
-    if (!read.ok) return null;
-    for (const e of read.value) readCard(open, e, o);
-    const last = read.value.at(-1);
-    if (read.value.length < CARDS_READ || last === undefined) return open;
-    seq = last.seq + 1;
-  }
+  return everyEvent(store, types, {}, (e) => { readCard(open, e, o); }).ok ? open : null;
 };
 
 /** **The decisions a restart left each task** (front-door E4): on 2026-10-27 a restart closed 23 cards of #2085's, its

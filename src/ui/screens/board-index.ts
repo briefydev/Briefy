@@ -68,13 +68,17 @@ const verdictSaid = (verdict: Verified | null | undefined): BoardRow['check'] =>
   verdict === null || verdict === undefined ? undefined : !verdict.passed ? 'failed' : verdict.ungated === true ? 'not run' : 'passed';
 /** Finished work whose last merge the project's checks held back. */
 const redMergeFor = (watched: FrameInput['watched'], t: TaskNode): boolean => t.state === 'done' && redMergeOf(watched.verification?.[t.taskId]) !== null;
-/** The latest check reading already held by the client; a new gate run supersedes its previous result. */
+/** What the quick checks last said, unless a verdict came after them. */
+const quickCheck = ({ checked, checkedSeq }: FrameInput['watched'], taskId: string, verdictSeq: number): boolean | undefined =>
+  (checkedSeq?.[taskId] ?? Infinity) < verdictSeq ? undefined : checked?.[taskId];
+/** The latest check reading already held by the client: a new gate run supersedes its previous result, and a verdict the
+ *  quick checks read before it. */
 const boardCheck = ({ watched }: Pick<FrameInput, 'watched'>, t: TaskNode): BoardRow['check'] => {
   if (t.stage === 'verify') return 'running';
-  if (t.lastAction.startsWith('gate refused')) return 'failed';
   if (redMergeFor(watched, t)) return 'failed';
-  const run = watched.checked?.[t.taskId];
-  return run === undefined ? verdictSaid(watched.verification?.[t.taskId]?.verdict) : run ? 'passed' : 'failed';
+  const verdict = watched.verification?.[t.taskId]?.verdict;
+  const run = quickCheck(watched, t.taskId, verdict?.seq ?? 0);
+  return run === undefined ? verdictSaid(verdict) : run ? 'passed' : 'failed';
 };
 
 /** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. A red merge marks only a row

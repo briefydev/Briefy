@@ -46,7 +46,7 @@ const treeOf = (over: Partial<WorkerNode> = {}, task: Partial<Tree['tasks'][stri
   return {
     ...base,
     order: ['61'],
-    tasks: { 61: { taskId: '61', brief: 'a task', state: 'running', workers: ['w1'], summary: '', startedAt: MINUTE, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: { open: 0, since: null, ms: 0 }, dismissed: false, stage: 'worker', checks: [], costUsd: 0.12, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, ...task } },
+    tasks: { 61: { taskId: '61', brief: 'a task', state: 'running', workers: ['w1'], summary: '', startedAt: MINUTE, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: { open: 0, since: null, ms: 0 }, dismissed: false, stage: 'worker', checks: [], costUsd: 0.12, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, inHand: false, ...task } },
     workers: { w1: worker(over) },
   };
 };

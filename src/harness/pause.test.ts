@@ -19,6 +19,8 @@ import { BRANCHED, branchedRepo, fixtureRepo, gitIn, until } from '../workers/fi
 import { onHost } from '../workers/jail-fixture.js';
 import * as progress from './progress.js';
 import { ok } from '../core/result.js';
+import { boardText } from '../tools/board.js';
+import { stateText } from './front-state.js';
 import { fakeDone } from './completion-fixture.js';
 
 const LEG_MS = 250;
@@ -165,6 +167,34 @@ describe('/pause on a running worker', () => {
     // `no-start` too, and this is counting the rotation that must not have happened.
     expect(countOf(seen, (e) => e.type === 'task.alert' && e.kind === 'no-start' && !isStartingRow(e.detail))).toBe(0);
     expect(countOf(seen, (e) => e.type === 'task.started')).toBe(1);
+  });
+});
+
+describe('a goal paused while a worker of it runs', () => {
+  it('has the chat told that worker’s task is asked to pause until it has, and paused after', async () => {
+    const { b } = await observe(worker('raw-openai'));
+    if (!b.runner) throw new Error('no runner');
+    const goal = b.store.addGoal('ship the notes', '');
+    const task = b.store.addTask('write a note', 'implement');
+    if (!goal.ok || !task.ok) throw new Error('could not file the goal');
+    b.store.updateGoal(goal.value, { state: 'running' });
+    b.store.updateTask(task.value, { goalId: goal.value });
+    /** The task as a turn's state, its news and the board tool's rows say it: the words after its id. */
+    const told = (): readonly (string | undefined)[] => {
+      const state = stateText(b, null, [`task #${task.value} started`]);
+      return [new RegExp(`^#${task.value} · ([^·]+) ·`, 'mu').exec(state)?.[1], /row now: (.*)$/mu.exec(state)?.[1], new RegExp(`^#${task.value} · ([^·]+) ·`, 'mu').exec(boardText(b.store, { all: true, runs: b.tasks }))?.[1]];
+    };
+    const running = b.runner.run(task.value, 'write a note', 'implement');
+    await untilEvent(b, (e) => e.type === 'worker.tool');
+    const before = told();
+    const said = b.tasks.pause(goal.value);
+    const asked = told();
+    await running;
+    const landed = told();
+    await b.stop();
+    const ASKED_TO = 'running, asked to pause at its next checkpoint';
+    expect([said.ok, before, asked]).toEqual([true, ['running', 'running', 'running'], [ASKED_TO, ASKED_TO, ASKED_TO]]);
+    expect(landed).toEqual(['paused', 'paused', 'paused']);
   });
 });
 

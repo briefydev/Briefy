@@ -32,6 +32,7 @@ import type { Said } from '../workers/ignored-aside.js';
 import { paths } from '../core/paths.js';
 import { createAsker } from './ask.js';
 import * as results from './results.js';
+import { KILLED_BY_YOU } from '../core/words.js';
 import * as rulesFiles from '../workers/rules-files.js';
 import { err } from '../core/result.js';
 import * as scratchFiles from '../workers/scratch.js';
@@ -698,10 +699,24 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     }
     r.attach();
     const card = await r.nextCard();
-    const prefix = `${kind} ${kind === 'task' ? '#' : ''}${id}:`;
+    const prefix = `${kind} ${kind === 'task' ? '#' : ''}${id} (${kind === 'task' ? 'done' : 'merged'}):`;
     expect(card.text.split('\n').find((line) => line.startsWith(prefix))).toBe(`${prefix} ${expected} — 1 file uncommitted: ${UNCOMMITTED} (${r.path})`);
     expect(card.text).not.toContain('Constraint:');
     expect(card.text).not.toContain('Evidence:');
+  });
+
+  it('says how each task ended: one you stopped is never called finished', async () => {
+    const r = await dirtyPair();
+    r.store.updateTask(r.id, { state: 'failed', summary: `${KILLED_BY_YOU}: stopped with /kill`, name: 'first' });
+    r.store.updateTask(r.other.id, { state: 'failed', summary: 'its worker exited with code 1', name: 'second' });
+    r.attach();
+    const { text } = await r.nextCard();
+    expect(text.split('\n')).toEqual([
+      'Uncommitted files in 2 checkouts:',
+      `task #${r.id} (stopped): first — 1 file uncommitted: ${UNCOMMITTED} (${r.path})`,
+      `task #${r.other.id} (failed): second — 1 file uncommitted: ${UNCOMMITTED} (${r.other.path})`,
+      'Keep or delete these checkouts?',
+    ]);
   });
 
   it('shows the readable checkout when another checkout cannot be read', async () => {
@@ -712,8 +727,8 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     r.attach();
     const readable = await r.nextCard();
     expect(readable.text).toContain('1 checkout');
-    expect(readable.text).toContain(`task #${r.other.id}:`);
-    expect(readable.text).not.toContain(`task #${r.id}:`);
+    expect(readable.text).toContain(`task #${r.other.id} (done):`);
+    expect(readable.text).not.toContain(`task #${r.id} `);
     expect(readable.questionId).toBe(`reclaim:${encodeURIComponent(r.repo)}:${r.other.id}`);
     expect(r.alerts.map((e) => [e.taskId, e.detail])).toEqual([[r.id, 'checkout cleanup failed: checkout unreadable']]);
   });

@@ -11,7 +11,7 @@ import { compose, renderGrid } from '../engine/grid.js';
 import { planFrame } from './screens/frame.js';
 import { initial, reduce } from './state.js';
 import { titleOf } from './work-title.js';
-import { FRONT_ONLY, shownNews } from '../core/words.js';
+import { FRONT_ONLY, shownNews, TAKEN } from '../core/words.js';
 import { attentionLine } from '../engine/say.js';
 import { taskFailed } from '../harness/fault.js';
 import { wakeLine } from '../harness/front-wake.js';
@@ -198,7 +198,7 @@ describe('chat reflow on resize', () => {
                                ││                                                                                           │ 
                                ││     1. Resume                                                                             │ 
                                ││     2. Not now   esc                                                                      │ 
-                               ││     press a number to choose                                                              │ 
+                               ││     press a number to choose, twice for 1                                                 │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││╭─────────────────────────────────────────────────────────────────────────────────────────╮│ 
@@ -238,7 +238,7 @@ describe('chat reflow on resize', () => {
                                ││                                                                                                         ││                                                                 │
                                ││     1. Resume                                                                                           ││                                                                 │
                                ││     2. Not now   esc                                                                                    ││                                                                 │
-                               ││     press a number to choose                                                                            ││                                                                 │
+                               ││     press a number to choose, twice for 1                                                               ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮││                                                                 │
@@ -278,7 +278,7 @@ describe('chat reflow on resize', () => {
                                ││                                                   │ 
                                ││     1. Resume                                     │ 
                                ││     2. Not now   esc                              │ 
-                               ││     press a number to choose                      │ 
+                               ││     press a number to choose, twice for 1         │ 
                                ││                                                   │ 
                                ││                                                   │ 
                                ││╭─────────────────────────────────────────────────╮│ 
@@ -1038,7 +1038,7 @@ describe('chat reflow on resize', () => {
                                ││     1. Resume Research and design only; attend to the complete retry and recovery         │ 
                                ││        behavior in every client                                                           │ 
                                ││     2. Not now                                                                       esc  │ 
-                               ││     press a number to choose                                                              │ 
+                               ││     press a number to choose, twice for 1                                                 │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││╭─────────────────────────────────────────────────────────────────────────────────────────╮│ 
@@ -1078,7 +1078,7 @@ describe('chat reflow on resize', () => {
                                ││     1. Resume Research and design only; attend to the complete retry and recovery behavior in           ││                                                                 │
                                ││        every client                                                                                     ││                                                                 │
                                ││     2. Not now                                                                                     esc  ││                                                                 │
-                               ││     press a number to choose                                                                            ││                                                                 │
+                               ││     press a number to choose, twice for 1                                                               ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮││                                                                 │
@@ -1118,7 +1118,7 @@ describe('chat reflow on resize', () => {
                                ││        attend to the complete retry and           │ 
                                ││        recovery behavior in every client          │ 
                                ││     2. Not now                               esc  │ 
-                               ││     press a number to choose                      │ 
+                               ││     press a number to choose, twice for 1         │ 
                                ││                                                   │ 
                                ││                                                   │ 
                                ││╭─────────────────────────────────────────────────╮│ 
@@ -2263,10 +2263,9 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     const rows = text(transcriptLines(s, 80, [], { look, offer: chips }));
     const at = rows.indexOf('⏺ answer 2');
     // The owner, 2026-11-12: the line you type on is yours, so an offer wears no `→` until `↓` steps onto it, and says so.
-    expect(rows.slice(at, at + 9)).toEqual(['⏺ answer 2', '', `  ${'─'.repeat(78)}`, '  2 findings. Fix them?', '', '    1. Fix them', '    2. Diff', '    3. Not now    esc', '    press a number to choose']);
+    expect(rows.slice(at, at + 9)).toEqual(['⏺ answer 2', '', `  ${'─'.repeat(78)}`, '  2 findings. Fix them?', '', '    1. Fix them', '    2. Diff', '    3. Not now    esc', '    press a number to choose, twice for 1']);
     const stood = text(transcriptLines(s, 80, [], { look, offer: chips, offerOn: 0 }));
-    expect(stood.slice(at + 5, at + 8)).toEqual(['  → 1. Fix them   y', '    2. Diff       d', '    3. Not now    esc']);
-    expect(stood.some((r) => r.includes('to choose'))).toBe(false);
+    expect(stood.slice(at + 5, at + 9)).toEqual(['  → 1. Fix them   y', '    2. Diff       d', '    3. Not now    esc', '    press 1 or ↵ to choose · ↑↓ to move']);
     expect(rows.filter((r) => r.includes('Not now'))).toHaveLength(1);
     const merge = [{ key: 'm', label: 'Merge into main?', line: '/merge 23' }, { key: 'd', label: 'Diff', line: '/diff 23' }];
     expect(text(transcriptLines(s, 80, [], { look, offer: merge }))).toContain('  Merge #23 into main?');
@@ -2281,7 +2280,7 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     expect(plain.at(-1)).toBe('  Report   ↓ to choose');
     expect(text(transcriptLines(s, 80, [], { look, offer: [{ key: 'd', label: 'Report', line: '/report 23' }], offerOn: 0 })).at(-1)).toBe('→ Report d');
     // The dry run's letters run before you step on (`offer.ts offerLettersOf`), so its card draws them, with no `→`.
-    expect(text(transcriptLines(s, 80, [], { look, offer: chips, offerLetters: true })).slice(at + 5, at + 9)).toEqual(['    1. Fix them   y', '    2. Diff       d', '    3. Not now    esc', '    press a number to choose']);
+    expect(text(transcriptLines(s, 80, [], { look, offer: chips, offerLetters: true })).slice(at + 5, at + 9)).toEqual(['    1. Fix them   y', '    2. Diff       d', '    3. Not now    esc', '    press a number to choose, twice for 1']);
   });
   // The design's facts row (2026-10-22: `42 files · +1029 −274 · review ✓ no blockers`): only what was read and said.
   it('says what a decision is about: the change as the diff pane counts it, then the review’s own verdict', () => {
@@ -2611,7 +2610,7 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
   // (`news-said.ts newsPlan`): every row it adds is counted, it names at most its one command, and no chip under it
   // offers a merge or a resume it does not name.
   type Turns = readonly Parameters<typeof reduce>[1][];
-  /** A command's own turn: the line you typed and its answer — a `/merge`'s is the corner's (`surfaces.ts`). */
+  /** A command's own turn: the line you typed and its answer. */
   const commandTurn = (turnId: string, input: string, answer: string, seq: number): Turns => [
     { type: 'turn.started', turnId, kind: 'command', input, seq, at: 0, repo: '' },
     { type: 'turn.delta', turnId, text: answer, seq: seq + 1, at: 0, repo: '' },
@@ -2675,15 +2674,15 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
   };
   const cases: readonly { readonly what: string; readonly turns: () => Promise<{ readonly turns: Turns; readonly events: readonly Stamped[] }>; readonly rows: number; readonly commands: readonly string[] }[] = [
     { what: 'a goal done while shadow holds it: the hold stays on its row', rows: 1, commands: ['/merge g1'], turns: async () => { const events = await shadowGoalDone(); return { turns: withNews(events), events }; } },
-    { what: 'a goal merged after its /merge was taken: one line, no later answer', rows: 1, commands: [], turns: () => goalMerged({ repo: 'walk-goal', quick: false }) },
-    { what: 'a goal merged at once: its answer is the corner’s, its news the one line', rows: 1, commands: [], turns: () => goalMerged({ repo: 'walk-quick', quick: true }) },
-    { what: 'a refused merge: its own words, naming the fix’s merge', rows: 1, commands: ['/merge 9'], turns: async () => {
+    { what: 'a goal merged after its /merge was taken: that it was accepted, then one line', rows: 2, commands: ['/merge g1'], turns: () => goalMerged({ repo: 'walk-goal', quick: false }) },
+    { what: 'a goal merged at once: the answer under your line, then its news', rows: 2, commands: [], turns: () => goalMerged({ repo: 'walk-quick', quick: true }) },
+    { what: 'a refused merge: accepted, then its own words, naming the fix’s merge', rows: 2, commands: ['/merge 1', '/merge 9'], turns: async () => {
       const { store, task } = work();
       const refused = `task #${task} did not merge — it conflicts with main in a.js · task #9 brings main into it and keeps both sides — /merge 9 lands both once it is checked and reviewed`;
       const { answer, later } = await merging({ store, repo: 'walk-refused', input: `/merge ${task}`, result: err(refused), quick: false });
       return { turns: [...answer, ...later], events: [] };
     } },
-    { what: 'a task merged after its /merge was taken: its card, no bare command under it', rows: 2, commands: [], turns: async () => {
+    { what: 'a task merged after its /merge was taken: accepted, then its card, no bare command under it', rows: 3, commands: ['/merge 1'], turns: async () => {
       const { store, task } = work();
       const m = await merging({ store, repo: 'walk-task', input: `/merge ${task}`, result: ok(`merged task #${task} · 2 files landed`), quick: false, ended: () => { store.updateTask(task, { state: 'merged' }); } });
       return mergedTurns(m, [at({ type: 'task.merged', taskId: task, branch: 'feat/search', files: ['a.ts', 'b.ts'], auto: false }, 100)]);
@@ -2710,6 +2709,13 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
     expect(rows.flatMap((r) => r.match(/\/[a-z]+ #?[\w-]+/gu) ?? []), rows.join('\n')).toEqual(commands);
     expect(rows.filter((r) => /yours to fix|standing, no fix task|not taken/u.test(r))).toEqual([]);
     expect(chips.filter((line) => /^\/(?:resume|merge) /u.test(line) && !commands.includes(line))).toEqual([]);
+  });
+  it('says the result of a second merge that ends in the same words as the first', () => {
+    const red = 'task #13 did not merge — test red on the merge into main';
+    const merged = (n: number): Turns => [...commandTurn(`c${String(n)}`, '/merge 13', `/merge 13 ${TAKEN}`, 100 * n), ...newsTurn(`n${String(n)}`, red, 100 * n + 10)];
+    const shown = (...turns: readonly Turns[]): readonly string[] => text(transcriptLines(turns.flat().reduce(reduce, initial('x')), 120, [], { look })).filter((r) => r.includes('did not merge') || r.startsWith('❯'));
+    expect(shown(merged(1))).toHaveLength(2);
+    expect(shown(merged(1), merged(2)).map((r) => r.startsWith('❯'))).toEqual([true, false, true, false]);
   });
   it('keeps a table as the head, and gives a code block’s caption a copy hit and a task id a task hit', () => {
     const rows = transcriptRows(settledReply('| a | b |\n|---|---|\n| 1 | 2 |\n\nmore'), 80, [], { look, folds: { 'front:why:t1': true } });

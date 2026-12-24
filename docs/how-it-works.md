@@ -118,6 +118,11 @@ it conflicted on, a restart on full-auto neither merges the task again nor adds 
 It is tried again once either tip moves, the task is set to land on another branch, or that conflict's fix lands on
 the branch the task lands on, even with both tips where they were.
 
+When the task lands without its fix (you resolved the conflict yourself, or its pull request merged), the fix ends: a
+running one is stopped, a finished one no longer waits on a merge, and its row says which task landed. Its branch is
+kept, so `/diff` and `/report` still open it, and `/resume` takes it up again. A fix that is merging, waits in the merge
+queue or has an open pull request of its own is left alone.
+
 ## Reports
 
 At a task's report, whatever it was filed to do, Briefy first commits its uncommitted work under the repository's Git identity and the
@@ -897,7 +902,7 @@ measured.
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
 | Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days or until you revoke it, then the host is asked again; the card says so before you answer |
-| Any other host, on every dial, full-auto too | a way out | A card: allow once (for this worker's life, and for the checks of its work), always for this repo, no, or, on a task's card, any site for this task. That last lets through every site the task asks for by name, its other waiting cards with it, until the task ends, reads a secret, or Briefy restarts; it is never saved, the task could send project files to any of those sites, and each one reached this way is said in the conversation. An address by number, or a name with no dot, still asks. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue (a check's: from when it was raised, and for the task's checks alone) closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
+| Any other host, on every dial, full-auto too | a way out | A card: allow once (for this worker's life, and for the checks of its work), always for this repo, no, or, on a task's card, any site for this task. That last lets through every site the task asks for by name, its other waiting cards with it, until the task ends, reads a secret, or Briefy restarts; it is never saved, the task could send project files to any of those sites, and each one reached this way is said in the conversation. An address by number, or a name with no dot, still asks. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue (a check's: from when it was raised, and for the task's checks alone; also behind a card that has been up for more than 10 minutes, which no clock will close) closes as not answered: the worker is told that nobody answered and goes on without that host, nothing pauses, the row says so, and the worker's next command that wants the host asks again (a check's: the task's next resume) |
 | A site a declared check reaches | a way out | What its task may reach, through a proxy of the run's own: the two rows above, the new-site card on an unfinished task included. A goal's branch and finished work raise no card: a site not already allowed is refused, and named where the check is red |
 
 ## What each route keeps of the CLI you know
@@ -1547,7 +1552,7 @@ When you open a CLI yourself, more of it is yours:
 
 A finished change gets one review, started once its checks have passed. A small change is read in one call; a bigger one, or one that made a file, by a reviewer's own session. Its must-fix get one fix round: in the session that wrote the work, or in one fix task where that session cannot take them. Then Briefy runs the check each came with, and one still red, or with no check to run, is a note on the work. Where no fix task can be filed either, they are notes at once, with why. No second review reads the fix.
 
-A review that could not finish says so on its task: `review: task #26 did not read the change — …`, with the command that asks for another. It is never shown as a review that found nothing, and it never holds the work.
+A review that could not finish says so on its task: `review: task #26 gave no verdict — …`, with the command that asks for another. It is never shown as a review that found nothing, and it never holds the work.
 
 A reviewer that could not read part of the change, such as a binary file, names that part in its report. Briefy then asks once more for a full review, which is told what could not be read. Where that one cannot read it either, the work goes on, and the chat, the board, `/report`, the merge's note and the pull request say `not reviewed: the reviewer could not read …`. It is never counted as reviewed or as having no blockers; what the reviewer did find in the rest is handled as any finding is. Where a restart cut a review off, the next start asks it again from the work as it stands, for work that finished within the last day; a review you paused waits for its `/resume`. The reviewer is shown what the repo decided, with its numbers.
 
