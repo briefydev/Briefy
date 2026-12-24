@@ -664,6 +664,16 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(args.indexOf(`--tmpfs ${dirname(at)}`)).toBeLessThan(args.indexOf(`--bind ${at} ${at}`));
   });
 
+  it.each(['seatbelt', 'bwrap'] as const)('starts a CLI whose transcripts are closed to its commands (%s)', async (backend) => {
+    const vendor = realpathSync(await tempDir()), worktree = realpathSync(await tempDir());
+    const folder = join(vendor, 'projects'), outputs = join(folder, 'outputs');
+    mkdirSync(outputs, { recursive: true });
+    const jail = jailFor(spec({ backend, worktree, writable: [], vendor: [vendor] })).forCli([], { folder, but: [outputs] });
+    const words = jail.wrap('/bin/sh', ['-c', 'ls']).args.join(' ');
+    expect(words).toContain(folder);
+    expect(words).toContain('/bin/sh -c ls');
+  });
+
   it('escapes a path a profile string could be broken by', () => {
     expect(seatbeltProfile(spec({ worktree: '/wt/a"b' }))).toContain('"/wt/a\\"b"');
   });
