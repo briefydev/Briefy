@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { stampedSchema, type Stamped } from '../core/events.js';
+import { TAKEN } from '../core/words.js';
 import { waitingTasks } from './derive.js';
 import { initial, reduce, reduceClient, type Question } from './state.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
@@ -117,9 +118,6 @@ describe('screen reducer', () => {
     const again = reduce(moved, { type: 'front.selected', candidate: 'raw-ollama:qwen3:8b', reason: 'signed in again', seq: 2, at: 0, repo: '' });
     expect(again.lines).toMatchObject([{ kind: 'note', text: 'Chat model: qwen3:8b · the chat model you chose' }]);
   });
-  // Pass 4 §2. The defect the whole pass is about: a command's answer was a paragraph in the middle of a
-  // conversation. A command whose surface is a toast leaves the transcript **empty** — neither the line you
-  // typed nor the answer to it — and `engine/loop.ts` says it in the corner instead.
   /** A local turn costs nothing: the curator or a fixed reply answers it, and no model is touched (R1). */
   const NOTHING = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const turn = (kind: 'chat' | 'command', input: string, text: string): readonly Parameters<typeof reduce>[1][] => [
@@ -129,12 +127,27 @@ describe('screen reducer', () => {
   ];
   const after = (events: readonly Parameters<typeof reduce>[1][]): ReturnType<typeof initial> => events.reduce(reduce, initial('x'));
 
-  it('keeps an outcome command out of the conversation entirely', () => {
+  it('keeps an outcome command and its answer, since the corner that says it expires', () => {
     const done = after(turn('command', '/pause 3', 'paused #3'));
-    expect(done.lines).toEqual([]);
+    expect(done.lines).toMatchObject([{ kind: 'you', text: '/pause 3' }, { kind: 'reply', text: 'paused #3', done: true }, { kind: 'ended' }]);
     expect(done.busy).toBe(false);
     // …and the turn is no longer the quiet one, so the next answer is not swallowed with it.
     expect(done.quiet).toBeNull();
+  });
+
+  it('keeps your line alone while its result is still to come', () => {
+    const taken = after(turn('command', '/merge 3', `/merge 3 ${TAKEN}`));
+    expect(taken.lines).toMatchObject([{ kind: 'you', text: '/merge 3' }]);
+    expect([taken.busy, taken.quiet]).toEqual([false, null]);
+  });
+
+  it('confirms the echo of an outcome command rather than printing it twice', () => {
+    const sent = reduceClient(initial('x'), { type: 'local.echo', text: '/pause 3' });
+    expect(turn('command', '/pause 3', 'paused #3').reduce(reduce, sent).lines.map((l) => l.kind)).toEqual(['you', 'reply', 'ended']);
+  });
+
+  it('leaves a command that a modal answers out of the conversation', () => {
+    expect(after(turn('command', '/why m3', 'm3 rule: never push')).lines).toEqual([]);
   });
 
   it('leaves everything else exactly where it was', () => {
@@ -174,10 +187,9 @@ describe('screen reducer', () => {
     expect(after(turn('command', '/turns 4818', 'an answer')).lines.map((l) => l.kind)).toEqual(['you', 'reply', 'ended']);
   });
 
-  it('still keeps a quiet turn that answered out of the conversation', () => {
-    // The quiet is not withdrawn wholesale — only a refusal breaks it. A `/merge` that lands is still the
-    // board's news and the corner's, and never a paragraph in the middle of a conversation.
-    expect(after(turn('command', '/merge 3', 'merged task #3 (briefy/task-3) into main')).lines).toEqual([]);
+  it('keeps the answer of a merge that landed, as it keeps a refused one', () => {
+    expect(after(turn('command', '/merge 3', 'merged task #3 (briefy/task-3) into main')).lines.map((l) => (l.kind === 'you' || l.kind === 'reply' ? l.text : l.kind)))
+      .toEqual(['/merge 3', 'merged task #3 (briefy/task-3) into main', 'ended']);
   });
 
   it('queues pending questions and removes each when answered', () => {

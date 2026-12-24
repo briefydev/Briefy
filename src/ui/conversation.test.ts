@@ -11,7 +11,7 @@ import { compose, renderGrid } from '../engine/grid.js';
 import { planFrame } from './screens/frame.js';
 import { initial, reduce } from './state.js';
 import { titleOf } from './work-title.js';
-import { FRONT_ONLY, shownNews } from '../core/words.js';
+import { FRONT_ONLY, shownNews, TAKEN } from '../core/words.js';
 import { attentionLine } from '../engine/say.js';
 import { taskFailed } from '../harness/fault.js';
 import { wakeLine } from '../harness/front-wake.js';
@@ -2611,7 +2611,7 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
   // (`news-said.ts newsPlan`): every row it adds is counted, it names at most its one command, and no chip under it
   // offers a merge or a resume it does not name.
   type Turns = readonly Parameters<typeof reduce>[1][];
-  /** A command's own turn: the line you typed and its answer — a `/merge`'s is the corner's (`surfaces.ts`). */
+  /** A command's own turn: the line you typed and its answer. */
   const commandTurn = (turnId: string, input: string, answer: string, seq: number): Turns => [
     { type: 'turn.started', turnId, kind: 'command', input, seq, at: 0, repo: '' },
     { type: 'turn.delta', turnId, text: answer, seq: seq + 1, at: 0, repo: '' },
@@ -2676,7 +2676,7 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
   const cases: readonly { readonly what: string; readonly turns: () => Promise<{ readonly turns: Turns; readonly events: readonly Stamped[] }>; readonly rows: number; readonly commands: readonly string[] }[] = [
     { what: 'a goal done while shadow holds it: the hold stays on its row', rows: 1, commands: ['/merge g1'], turns: async () => { const events = await shadowGoalDone(); return { turns: withNews(events), events }; } },
     { what: 'a goal merged after its /merge was taken: one line, no later answer', rows: 1, commands: [], turns: () => goalMerged({ repo: 'walk-goal', quick: false }) },
-    { what: 'a goal merged at once: its answer is the corner’s, its news the one line', rows: 1, commands: [], turns: () => goalMerged({ repo: 'walk-quick', quick: true }) },
+    { what: 'a goal merged at once: the answer under your line, then its news', rows: 2, commands: [], turns: () => goalMerged({ repo: 'walk-quick', quick: true }) },
     { what: 'a refused merge: its own words, naming the fix’s merge', rows: 1, commands: ['/merge 9'], turns: async () => {
       const { store, task } = work();
       const refused = `task #${task} did not merge — it conflicts with main in a.js · task #9 brings main into it and keeps both sides — /merge 9 lands both once it is checked and reviewed`;
@@ -2710,6 +2710,13 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
     expect(rows.flatMap((r) => r.match(/\/[a-z]+ #?[\w-]+/gu) ?? []), rows.join('\n')).toEqual(commands);
     expect(rows.filter((r) => /yours to fix|standing, no fix task|not taken/u.test(r))).toEqual([]);
     expect(chips.filter((line) => /^\/(?:resume|merge) /u.test(line) && !commands.includes(line))).toEqual([]);
+  });
+  it('says the result of a second merge that ends in the same words as the first', () => {
+    const red = 'task #13 did not merge — test red on the merge into main';
+    const merged = (n: number): Turns => [...commandTurn(`c${String(n)}`, '/merge 13', `/merge 13 ${TAKEN}`, 100 * n), ...newsTurn(`n${String(n)}`, red, 100 * n + 10)];
+    const shown = (...turns: readonly Turns[]): readonly string[] => text(transcriptLines(turns.flat().reduce(reduce, initial('x')), 120, [], { look })).filter((r) => r.includes('did not merge') || r.startsWith('❯'));
+    expect(shown(merged(1))).toHaveLength(2);
+    expect(shown(merged(1), merged(2)).map((r) => r.startsWith('❯'))).toEqual([true, false, true, false]);
   });
   it('keeps a table as the head, and gives a code block’s caption a copy hit and a task id a task hit', () => {
     const rows = transcriptRows(settledReply('| a | b |\n|---|---|\n| 1 | 2 |\n\nmore'), 80, [], { look, folds: { 'front:why:t1': true } });

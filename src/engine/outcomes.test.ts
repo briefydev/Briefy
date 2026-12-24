@@ -78,18 +78,16 @@ describe('a theme switch names the agents that keep their old colours', () => {
   });
 });
 
-describe('an outcome is a toast, not a paragraph', () => {
-  it('answers /pause in the corner and leaves the conversation alone', () => {
+describe('an outcome is a toast, and stays in the conversation', () => {
+  it('keeps /pause and its answer in the conversation', () => {
     const m = mount();
     type(m, '/pause 3');
     expect(m.fake.calls).toContain('turn.run');
     answered(m, { kind: 'command', input: '/pause 3', text: 'paused #3' });
     const frame = m.frame().join('\n');
-    // Said — somewhere on the screen, which for an outcome is the corner.
+    // Its line and its answer: said by the conversation, the corner has nothing to repeat (`dock-above.ts unsaid`).
+    expect(frame).toContain('❯ /pause 3');
     expect(frame).toContain('paused #3');
-    // …and neither half of the turn is in the conversation. Both, or neither: a `❯` row with nothing under it
-    // reads as a turn that failed, and the commands that open a pane or a modal leave the transcript alone.
-    expect(frame).not.toContain('❯ /pause 3');
   });
 
   it('carries what ^Z would take back, on the one command where it would', () => {
@@ -101,7 +99,7 @@ describe('an outcome is a toast, not a paragraph', () => {
     // `^Z undoes the merge` is written by nothing but a toast (the welcome's own `^Z undoes them` is another line), so
     // its presence is what proves *where* this was said.
     expect(frame).toContain('^Z undoes the merge');
-    expect(frame).not.toContain('❯ /merge 4');
+    expect(frame).toContain('❯ /merge 4');
     // …and never over a merge still running when it answered (front-door E1): nothing landed yet to take back.
     const taken = mount();
     type(taken, '/merge 5');
