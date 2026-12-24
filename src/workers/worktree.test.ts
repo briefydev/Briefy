@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
@@ -8,11 +8,12 @@ import { bentCheckout, decoyGit, diskClones, gitSync as git, NO_RULES, refStoreO
 import { heldNames } from './branch-names.js';
 import { seedStore } from '../memory/fixture.js';
 import { daemonGit, pinCheckout, pinFromRepo, pinnedGitdir } from './daemon-git.js';
-import { createWorktree, ensureCommitIdentity, gitDirsOf, gitIn, inGitTurn, pruneWorktreeRoots, rebaseWorktree, removeWorktree, renameBranch, uncommittedWork, type Worktree } from './worktree.js';
+import { createWorktree, ensureCommitIdentity, freshenInstalls, gitDirsOf, gitIn, inGitTurn, pruneWorktreeRoots, rebaseWorktree, removeWorktree, renameBranch, uncommittedWork, type Worktree } from './worktree.js';
 import { bornWithConsent, ensureBorn } from './born.js';
 import { gitWritableOf } from './checkout-common.js';
 import { jailForCheckout } from './jail.js';
 import { pins } from './git-pins.js';
+import { installsWith } from './kept-install.js';
 import { pruneSlots } from './slots.js';
 import * as logging from '../core/log.js';
 import { createCancellation } from '../core/abort.js';
@@ -299,6 +300,51 @@ describe('a goal’s later task on a new project (task row 35)', () => {
     if (!claimed.ok) throw claimed.error;
     expect(existsSync(join(claimed.value.path, 'node_modules', 'vite'))).toBe(true);
     expect(await readFile(join(claimed.value.path, 'AGENTS.md'), 'utf8')).toContain('already installed from its lockfile');
+  });
+});
+
+describe('the clean install of a project whose main checkout never installed', () => {
+  afterEach(() => { installsWith(null); });
+  /** A repo with a lockfile and this ignore line, and a stand-in for the clean install that says where it ran. */
+  const project = async (ignore: string): Promise<{ readonly repo: string; readonly ran: string[]; readonly install: (at: string) => Promise<boolean> }> => {
+    const repo = await tempRepo(), ran: string[] = [];
+    await writeFile(join(repo, 'package-lock.json'), '{"lockfileVersion":3}');
+    await writeFile(join(repo, '.gitignore'), ignore);
+    execFileSync('git', ['add', '-A'], { cwd: repo });
+    execFileSync('git', ['commit', '-qm', 'scaffold'], { cwd: repo });
+    return { repo, ran, install: async (at) => {
+      ran.push(at);
+      await mkdir(join(at, 'node_modules', 'vite'), { recursive: true });
+      await writeFile(join(at, 'node_modules', '.package-lock.json'), '{}');
+      return true;
+    } };
+  };
+
+  it.each(['node_modules/\n', '/node_modules/\n', 'node_modules\n'])('is made in a new checkout where git ignores it as %j', async (ignore) => {
+    const p = await project(ignore);
+    installsWith(p.install);
+    const w = await cutIn(p.repo, 'installed');
+    expect(p.ran).toEqual([w.path]);
+    expect(await readFile(join(w.path, 'AGENTS.md'), 'utf8')).toContain('already installed from its lockfile');
+    expect(git(w.path, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('is made before a checkout’s own checks, and never where git does not ignore the folder', async () => {
+    const [p, open] = [await project('node_modules/\n'), await project('dist/\n')];
+    const [w, bare] = [await cutIn(p.repo, 'checked'), await cutIn(open.repo, 'unignored')];
+    installsWith(p.install);
+    expect(await freshenInstalls(w, { before: () => undefined })).toContain('it was installed afresh');
+    expect(await freshenInstalls(bare, { before: () => undefined })).toBe('');
+    expect(p.ran).toEqual([w.path]);
+  });
+
+  it('still links an install that is itself a link, which git ignores by its name alone', async () => {
+    const repo = await tempRepo(), shared = join(await tempDir(), 'node_modules');
+    await writeFile(join(repo, '.gitignore'), 'node_modules\n');
+    await mkdir(join(shared, 'is-odd'), { recursive: true });
+    symlinkSync(shared, join(repo, 'node_modules'));
+    const w = await cutIn(repo, 'linked');
+    expect(existsSync(join(w.path, 'node_modules', 'is-odd'))).toBe(true);
   });
 });
 
