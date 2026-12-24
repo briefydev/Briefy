@@ -993,6 +993,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     s.h.bus.emit({ type: 'task.unreviewed', taskId: s.of, why: 'waived' });
     await vi.waitFor(() => { expect(s.said()).not.toEqual([]); });
     expect([s.merged, s.said()[0]?.detail.startsWith('handed back')]).toEqual([[], true]);
+    expect(s.said()[0]?.detail).toContain('2 must-fix were found and no fix round took them');
   });
 
   it.each(['waived', 'off', 'unchanged', 'quiet'] as const)('hands back no task of a goal, whose landing is the goal’s (%s)', async (why) => {
