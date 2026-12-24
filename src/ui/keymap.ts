@@ -62,7 +62,6 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   readonly keysOn?: KeysOf;
   /** Where that sheet stands: the places opened or shut, and how far it is scrolled (`screens/keys.ts KeysAt`). */
   readonly keysAt?: KeysAt;
-  readonly scroll: number;
   /** Where the pointer is: the screen row, and the column in that row's own columns. The row lights up there —
    *  on the floor only the region the pointer is in — so the mouse always has a visible target. In the cockpit
    *  (T18 row 4) it is set only over a row of a headless pane that stands for something — `pane` and `hit` say
@@ -445,8 +444,7 @@ const killToEnd = (c: KeyContext): Command[] => {
 };
 
 /** PgUp, PgDn and `^End` in **the pane that has the keys** (§6: "Home, End, PageUp, PageDown work in every
- *  scrolling region"). They used to move `ui.scroll`, which the cockpit's panes do not read at all — so the two
- *  keys the keys sheet promises moved nothing on the only surface there is. */
+ *  scrolling region"). */
 const globalKey = (c: KeyContext): Command[] | null => {
   // The prefix is armed: this key is its suffix, whoever else wanted it.
   if (c.ui.prefix) return armed(c);

@@ -37,6 +37,7 @@ import { askingWhy, type Review } from '../ui/review.js';
 import { planFrame, type FrameInput, type Painted } from '../ui/screens/frame.js';
 import { boardRegionOf, composerField, wordField, dialogColsAt, dockFieldOf, dockRowsIn, dockRowsOf, paneRoomsOf } from '../ui/screens/cockpit-live.js';
 import { talkCols, talkRowsAt } from '../ui/screens/cockpit-dock.js';
+import { rewrapped, type Talk } from '../ui/screens/cockpit-talk.js';
 import { titleOf } from '../ui/work-title.js';
 import { filesView } from '../ui/screens/live-extra.js';
 import { openedWatched, reduceWatched, type Watched } from '../ui/screens/live-worker.js';
@@ -151,9 +152,6 @@ export type Session = {
   readonly state: () => State;
   readonly derived: () => Derived;
   readonly targets: () => Targets;
-  /** How many wrapped rows the conversation is right now: what a scrolled view is anchored against, and the
-   *  upper bound the wheel stops at rather than running into blank above the first line. */
-  readonly talkRows: () => number;
   /** Something is on screen that moves by itself: the front working, a worker turning, a row breathing. `wakeAt`: when a client whose clock has stopped must draw again, for the next words a clock on screen reads (`living.ts clockKeyed next`). */
   readonly living: () => boolean; readonly wakeAt: () => number;
   readonly frame: () => FrameInput;
@@ -227,7 +225,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
   /** The conversation wrapped to the floor's live pane, memoised the same way the room's rows are: it is the
    *  same four hundred lines, and re-wrapping them inside every frame is what E36 measures. */
   let paneFor: { readonly screen: Screen; readonly width: number; readonly reveal: number; readonly flow: Motion['flow'] | null; readonly theme: Theme; readonly alive: boolean; readonly room: number; readonly live: string; readonly folds: Ui['callFolds']; readonly peeks: Extra['peeks']; readonly images: State['images'] } | null = null;
-  let paneTalk: { readonly value: readonly Row[]; readonly asked: number } = { value: [], asked: Infinity };
+  let paneTalk: Talk & { readonly asked: number } = { value: [], retired: 0, asked: Infinity };
   /** The dock's own field less the scrollbar's column (`talkCols`, task row 62): what the conversation is wrapped
    *  to (P6). It was the worker pane's width while the supervisor was a leaf of the tree, and that is a different
    *  rectangle. A row that ticks (C4) re-wraps it on the second its clock moves (`liveKeyOf`); nothing else does
@@ -242,8 +240,10 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     // The chips are part of the key (T19 row 2): a task landing changes what the latest reply offers.
     const next = { screen: st.screen, width: talkCols(dockFieldOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), reveal: st.motion.reveal, flow: flowOf(), theme: st.theme, alive: alive(), room: talkRowsAt(dockRowsOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), live: `${liveKeyOf({ lines: st.screen.lines, now: st.now, watched: st.watched, tree: st.tree })}|${outKeyOf(st.screen, st.now)}|${offer.map((chip) => chip.key + chip.line).join('|')}|${String(shown.on)}|${String(shown.letters)}|${String(shown.numbers)}|${welcome.key}`, folds: st.ui.callFolds, peeks: st.extra.peeks, images: st.images };
     if (!sameFields(paneFor, next)) {
+      // A room just moved to has no wrap of its own to compare with.
+      const was = paneFor === null ? { ...paneTalk, value: [] } : paneTalk;
       // A `path:line` links to the file only where the file is on this machine (`briefy --host`: it is not).
-      paneTalk = withDue(() => transcriptRows(st.screen, Math.max(1, next.width), welcome.lines, { look: look(), images: next.images, titled: (id) => titleOf(id, { tasks: st.tree.tasks, goals: st.screen.names }), reveal: st.motion.reveal, flow: next.flow, live: liveRowsOf({ ...st, questions: st.screen.questions }), ...(props.there === undefined ? { repoPath: st.attached.folder } : {}), offer, offerOn: shown.on, offerLetters: shown.letters, offerNumbers: shown.numbers, folds: st.ui.callFolds, peeks: st.extra.peeks, now: st.now, alive: next.alive, elsewhere: elsewhereOf(st.tree), reviewing: reviewingOf(st.tree), room: next.room }));
+      paneTalk = rewrapped(was, withDue(() => transcriptRows(st.screen, Math.max(1, next.width), welcome.lines, { look: look(), images: next.images, titled: (id) => titleOf(id, { tasks: st.tree.tasks, goals: st.screen.names }), reveal: st.motion.reveal, flow: next.flow, live: liveRowsOf({ ...st, questions: st.screen.questions }), ...(props.there === undefined ? { repoPath: st.attached.folder } : {}), offer, offerOn: shown.on, offerLetters: shown.letters, offerNumbers: shown.numbers, folds: st.ui.callFolds, peeks: st.extra.peeks, now: st.now, alive: next.alive, elsewhere: elsewhereOf(st.tree), reviewing: reviewingOf(st.tree), room: next.room })));
       paneFor = next;
     } else clockDue(paneTalk.asked);
     return paneTalk.value;
@@ -352,7 +352,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       live: liveInput(tick),
       conversation: { screen: st.screen, loginPick: st.ui.loginPick, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue, waiting: st.extra.waiting, sent: st.extra.sent, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden },
       wrapped: d.wrapped,
-      talk: paneLines(welcomeNow(d), d),
+      talk: paneLines(welcomeNow(d), d), talkRetired: paneTalk.retired,
       ui: st.ui,
       editor: st.editor, ...besideLine(st),
       placeholder: placeholderOf(st.ui, { busy: st.screen.busy || st.extra.gone, focus: d.focus, asking: askingWhy(st.review), card: d.question }),
@@ -395,7 +395,6 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     repos: () => st.extra.repos,
     derived,
     targets,
-    talkRows: () => derived().wrapped.length,
     // Anything in progress (`live-fact.ts activitiesOf`): the one list, so a phase nobody wired still keeps the clock.
     living: () => alive() && !derived().idle, wakeAt: () => { plan(); return keyed.next(); },
     frame,

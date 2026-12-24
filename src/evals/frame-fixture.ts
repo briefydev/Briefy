@@ -97,6 +97,7 @@ export const frameInput = (over: Partial<FrameInput> = {}): FrameInput => {
     conversation: { screen, width: FRAME_COLUMNS - MARGIN, now: 0, turnStartedAt: null, queue: [], welcome: [], look: { depth: '16', theme: 'clay' } },
     wrapped: [],
     talk: [],
+    talkRetired: 0,
     ui: keyContext().ui,
     editor: emptyEditor(),
     placeholder: '',

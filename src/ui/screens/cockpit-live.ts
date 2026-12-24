@@ -14,7 +14,7 @@ import { BOARD_PANE, DIFF_PANE, boardTabOf, dockFills, drawnTree, panesIn, sized
 import { boardOf, boardSubject, needsYou, type Board } from './board-model.js';
 import { boardRoom } from './cockpit-board.js';
 import { cardField, cardRise, type Dock, dockField, DOCK_ID, dockPane, dockRows, talking, talkingRows } from './cockpit-dock.js';
-import { alone, folded, riseOf, talkOf } from './cockpit-talk.js';
+import { alone, folded, riseOf, talkEver } from './cockpit-talk.js';
 import { countsOf, FILTER_OPTIONS } from './sidebar-crew.js';
 import { rowMenuFits, rowMenuLabels } from './row-menu.js';
 import { aboveOf } from './dock-above.js';
@@ -60,10 +60,9 @@ export const paneRowsOf = (f: FrameInput): PaneRows => {
     const screen = screenOf(f, subject);
     return screen === null ? sourceRows(f, subject, rects.find((r) => r.id === id)?.rect) + retiredOf(f, subject) : screen.retired;
   };
-  // The dock grows the same way and needs the same anchor (P6): a conversation you have scrolled back through
-  // must stay where it is while Briefy answers below it, which is the rule the transcript has had since the
-  // floor and the panes had to be given.
-  return Object.fromEntries([...panesIn(drawnTree(tab)).map((id) => [id, grown(id)] as const), [DOCK_ID, talkOf(f).length] as const]);
+  // The dock is counted the same way: a conversation you have scrolled back through stays where it is while Briefy
+  // answers below it, at its caps too.
+  return Object.fromEntries([...panesIn(drawnTree(tab)).map((id) => [id, grown(id)] as const), [DOCK_ID, talkEver(f)] as const]);
 };
 
 const sourceRows = (f: FrameInput, subject: string | null, rect: Rect | undefined): number => {
