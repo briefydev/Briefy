@@ -13,7 +13,7 @@ import { createBus } from '../core/events.js';
 import { oneAtATime } from '../core/serialize.js';
 import { doneTask } from './fixture.js';
 import { hunksFor, rejectHunk } from './branch-diff.js';
-import { mergeTask, uncommittedNote } from './results.js';
+import { mergeTask, uncommittedIn } from './results.js';
 import { board, commitMore, readyTask } from './task-fixture.js';
 import { decoyGit } from '../workers/fixture.js';
 import type { Store } from '../memory/store.js';
@@ -168,7 +168,7 @@ describe('taking a hunk back from a checkout the worker bent', () => {
     if (hunk === undefined) throw new Error('fixture');
     const { bend, fired } = await decoyGit();
     bend(path);
-    expect(await uncommittedNote(path)).toEqual([]);
+    expect(await uncommittedIn(path)).toEqual([]);
     const taken = await rejectHunk({ store, bus: createBus() }, repo, id, { file: hunk.file, lines: hunk.lines });
     expect(taken.ok).toBe(false);
     expect(fired()).toBe(false);

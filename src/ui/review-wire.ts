@@ -51,6 +51,8 @@ export const reviewAnswer = z.object({
   files: z.array(countedFile).optional(),
   /** The lock files the change holds, left out of `files` and of every count (`changes.ts quietIn`): said, not shown. */
   quiet: z.array(countedFile).optional(),
+  /** What the task's checkout holds and its branch does not (`changes.ts leftSaid`). */
+  uncommitted: z.array(z.string()).optional(),
   findings: z.array(findingSchema).default([]),
   /** The reviewer that ran, as its verdict named it; '' where the task has no review on record (T64 row 3). */
   reviewer: z.string().default(''),

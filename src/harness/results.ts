@@ -11,11 +11,11 @@ import { creditUndone, tookBack } from '../memory/undo-credit.js';
 import { existsSync } from 'node:fs';
 import { droppedLine, messageFor } from './merge-way.js';
 import { landedLine, said } from './merge-after.js';
-import { landWhere, type Landed2 } from './merge-into.js';
+import { landWhere, type Landed2 } from './merge-into.js'; import { submodulesIn, submodulesSaid } from '../core/submodules.js';
 import { caughtUp, evidenceBriefOf, fromQueue, markQueued, queueFor, queueRef } from './merge-queue.js';
 import { landingOf, pastCheckout } from './lands-on.js';
 import { laterFork } from './diff-base.js';
-import { removeWorktree, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js';
+import { leftSaid } from '../core/changes.js'; import { removeWorktree, uncommittedFiles, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js';
 import { rulesEditedIn } from '../workers/rules-files.js';
 import { advanceBranch } from '../workers/head.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -109,13 +109,10 @@ export const baseOf = async (repo: string, row: Work & { readonly branch: string
   return base.ok && base.value.trim() !== '' ? base.value.trim() : 'HEAD~1';
 };
 
-/** A checkout that still exists may hold work the branch does not: say so, once, and only while there is one to
- *  ask (a merged task's checkout has been reclaimed). */
-export const uncommittedNote = async (worktree: string | null): Promise<readonly string[]> => {
-  if (worktree === null || worktree === '') return [];
-  const dirty = await inCheckout(worktree, ['status', '--porcelain']);
-  return dirty.ok && dirty.value.trim() !== '' ? ['(uncommitted changes in the worktree are not shown)'] : [];
-};
+/** The files a checkout that still exists holds and its branch does not: none where there is no checkout to ask (a
+ *  merged task's has been reclaimed). */
+export const uncommittedIn = async (worktree: string | null): Promise<readonly string[]> =>
+  (worktree ?? '') === '' ? [] : uncommittedFiles(worktree ?? '').then((left) => (left.ok ? left.value : []));
 
 /** The range a task's change is read over, with its branch advanced to the worker's last commit first. */
 export const rangeOf = async (repo: string, row: Work & { readonly branch: string }): Promise<string> => {
@@ -192,7 +189,9 @@ const mergeTarget = async (repo: string, row: Work & { readonly branch: string }
   const onto = into === null ? await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : ok(into);
   if (!onto.ok) return err(`your checkout is on no branch — a merge here would land on nothing you can get back to; \`git switch <branch>\`, then /merge ${row.id}`);
   const already = await git(repo, ['merge-base', '--is-ancestor', row.branch, onto.value.trim()]);
-  if (already.ok) return err(`nothing to merge — ${row.branch} is already in ${onto.value.trim()}'s history, so this merge would land no change; /diff ${row.id} reads the branch, /drop ${row.id} throws it away`);
+  // Work no commit has is all there is of it: a drop is never the next step over it.
+  const left = already.ok ? leftSaid(await uncommittedIn(row.worktree)) : '';
+  if (already.ok) return err(`nothing to merge — ${row.branch} is already in ${onto.value.trim()}'s history, so this merge would land no change; ${left === '' ? `/diff ${row.id} reads the branch, /drop ${row.id} throws it away` : `${left} — kept in ${row.worktree ?? ''}; /diff ${row.id} names what is there`}`);
   // **Your Exports/ is never written by a merge** (`kept-saved.ts`): git replaces an ignored file there without a word.
   const exports = await exportsWritten(repo, { branch: row.branch, onto: onto.value.trim() });
   return exports === null ? ok(onto.value.trim()) : err(exports);
@@ -265,7 +264,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     // **The merge queue** (root-fix step 1, `merge-queue.ts`): with the repo's queue on, main moves only to a commit the
     // whole suite passed. Work the queue holds is landed or sent back by it, and never queued twice.
     const queue = await queueFor({ ...deps, git }, repo, row, landing.value);
-    if (queue.waiting !== null) return onWord(await fromQueue({ ...deps, git }, repo, { row, label: label(row), branch: row.branch, ref: queueRef(row), sha: queue.waiting, onto: landing.value }, async (files, sha) => { const tip = await tipOf(repo, row.branch); const landed = await landedRow(deps, repo, row, { files, auto: false, sha, into: landing.value }); if (landed.ok) await saveFinal(deps, repo, row, { tip }); return landed; }));
+    if (queue.waiting !== null) return onWord(await fromQueue({ ...deps, git }, repo, { row, label: label(row), branch: row.branch, ref: queueRef(row), sha: queue.waiting, onto: landing.value }, async (files, sha) => { const tip = await tipOf(repo, row.branch); const landed = await landedRow(deps, repo, row, { files, auto: false, sha, into: landing.value, submodules: await submodulesIn(git, repo, sha, files) }); if (landed.ok) await saveFinal(deps, repo, row, { tip }); return landed; }));
     // What the last read compares with the merge's start: the reviews, the branch's tip and — automatic — the dial (`by.dial`).
     const reviews = { before: await clearCarried(deps, repo, row), now: () => clearCarried(deps, repo, row), tip: { began: await tipOf(repo, row.branch), now: () => tipOf(repo, row.branch) } };
     const still = stillClear(deps.store, { id: row.id, label: label(row) }, { ...reviews, ...by }, deps.reviewing);
@@ -317,7 +316,7 @@ const queuedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
 };
 
 const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was): Promise<Result<string, string>> => {
-  const { landed } = was; const saved = await landedRow(deps, repo, row, { files: landed.files, auto: was.auto, sha: landed.sha, into: was.into, gated: landed.gated, ...(was.note === undefined ? {} : { note: was.note }) }); if (!saved.ok) return saved;
+  const { landed } = was, submodules = await submodulesIn(git, repo, landed.sha, landed.files); const saved = await landedRow(deps, repo, row, { files: landed.files, auto: was.auto, sha: landed.sha, into: was.into, gated: landed.gated, submodules, ...(was.note === undefined ? {} : { note: was.note }) }); if (!saved.ok) return saved;
   // **The files its checks kept, into your project's Exports/** (`kept-saved.ts`), still inside the merge's lock: the line
   // ends on where they went, or why not, and the merge stands either way.
   const exported = await saveFinal(deps, repo, row, { tip: was.tip });
@@ -325,7 +324,7 @@ const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
   const declared = declaredLine(landed.moved);
   await offerTheirs(deps, repo, row, landed);
   if (was.auto && declared !== '') deps.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: declared });
-  return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(exported)}`);
+  return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(submodulesSaid(submodules))}${said(exported)}`);
 };
 
 /** One read of your checkout, for everything that has to know about it (R7): an undo needs it clean, a commit

@@ -36,10 +36,10 @@ import type { Room, Windowed } from './scroll.js';
 import type { Look } from '../caps.js';
 import type { Canvas } from './canvas.js';
 import type { Rect } from './layout.js';
-import { changesFile, changesFoot, changesHead, changesPick, type ChangesView } from './diff-chrome.js';
+import { asideRows, changesFile, changesFoot, changesHead, changesPick, type ChangesView } from './diff-chrome.js';
 import { wrapRuns } from './wrap.js';
 import { previewRoom, previewRows, startAt } from './diff-preview.js';
-import { sameFields } from '../../core/json.js'; import { lockSaid } from '../../core/changes.js';
+import { sameFields } from '../../core/json.js'; 
 
 /** The file rows are indented under their folder by the fold glyph and its space; a file's hunks by the same. */
 const INDENT = 2;
@@ -184,6 +184,8 @@ type Layout = {
   readonly fileErrors?: Readonly<Record<string, string>> | undefined;
   /** The lock files the change holds, said under the summary and never listed (`changes.ts lockSaid`). */
   readonly quiet?: readonly Counted[] | undefined;
+  /** What the change's checkout holds and no commit has, said there too (`changes.ts leftSaid`). */
+  readonly uncommitted?: readonly string[] | undefined;
 };
 
 /** Under an open file with no hunks: still on its way, or a change with no lines (a binary, a mode). */
@@ -265,20 +267,13 @@ const overIn = (walk: ReturnType<typeof walkOf>): ((from: number, to: number) =>
   return most;
 };
 
-/** The line under the summary for the change's lock files (`changes.ts lockSaid`), none where it holds none — wrapped as
- *  the changed lines are, never cut (walk 3, 2026-11-28: "and package-lock.json — a lock file, not…"). */
-const locksBlock = (o: Layout): readonly Block[] => {
-  const locks = lockSaid(o.quiet ?? []);
-  return locks === '' ? [] : wrapRuns([c('t3', locks)], Math.max(1, o.width)).map((cells) => one(cells));
-};
-
 const build = (hunks: readonly ReviewHunk[], o: Layout): DiffDoc => {
   const files = o.files ?? filesOf(hunks);
   const byFile = grouped(hunks);
   const loaded = o.loaded === undefined ? null : new Set(o.loaded);
   // The row under the summary is its gap and says nothing: a file's `▸` or `▾` is its fold, and the keys are `?`'s to
   // tell (design 286, slice 4 — it was `click a file to open · ^G hunk by hunk`, task row 107).
-  const blocks: Block[] = [one(changeCells(totalsOf(files), o.width)), ...locksBlock(o), one([])];
+  const blocks: Block[] = [one(changeCells(totalsOf(files), o.width)), ...asideRows(o, o.width).map((cells) => one(cells)), one([])];
   const heads: { readonly at: number; readonly file: string }[] = [];
   const rows = new Map<string, number>();
   // The row the next block begins on: the count so far, kept as the blocks are laid down.

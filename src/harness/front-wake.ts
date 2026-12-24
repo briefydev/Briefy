@@ -15,7 +15,7 @@ import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
 import { PICTURE_ENDS } from '../core/files.js';
 import { goalDropState, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
-import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
+import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
 export { shownNews } from '../core/words.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
@@ -72,7 +72,7 @@ const doneLine = (e: Of<'task.done'>, gates: Gates, goalOf: GoalOf): string | nu
   // the title, the result and the next command (walk 3, 2026-11-28: "show only whats needed"); the branch, and the goal it
   // lands with, go on the front's own line, never drawn (`words.ts FRONT_ONLY`).
   const goal = goalOf(e.taskId);
-  const lands = e.branch === '' || goal !== null ? '' : ` · /merge ${e.taskId} lands it, /drop ${e.taskId} discards it`;
+  const lands = e.branch === '' || goal !== null || e.changed === 0 ? '' : ` · /merge ${e.taskId} lands it, /drop ${e.taskId} discards it`;
   const known = e.branch === '' ? '' : `\n${FRONT_ONLY}its branch is ${e.branch}${goal === null ? '' : `; it lands with goal ${goal}`}`;
   return `task #${e.taskId} done — ${head(e.summary)}${gate}${lands} · /report ${e.taskId} has the details${known}`;
 };
@@ -92,13 +92,13 @@ const nextAfter = (e: Of<'task.failed'>): string => (e.message.startsWith('kille
  *  its own tool's name, on the first run (2026-09-30). A merge that lists no files says nothing of them (task row 62,
  *  2026-10-04): GitHub's merge of a PR is one (`pr-watch.ts landed` has no checkout to list), and "nothing to list"
  *  sent the model off to explain it — "merged into main via PR #4". The PR's own words are on its row (`sayPr`). */
-const mergedLine = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${e.auto ? ' by Briefy' : ''}${e.files.length === 0 ? '' : ` — ${String(e.files.length)} file${e.files.length === 1 ? '' : 's'} landed ${e.into === undefined ? 'in the checkout' : `on ${e.into}`}`}${e.note === undefined ? '' : ` · note: ${e.note}`} · /report ${e.taskId} has the details`;
+const mergedLine = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${e.auto ? ' by Briefy' : ''}${e.files.length === 0 ? '' : ` — ${String(e.files.length)} file${e.files.length === 1 ? '' : 's'} landed ${e.into === undefined ? 'in the checkout' : `on ${e.into}`}`}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)} · /report ${e.taskId} has the details`;
 
 /** A goal merged, and where: the branch it went into where the event knows it, and the checkout only where Briefy made
  *  the merge commit there — a PR GitHub merged landed nothing in it. */
 /** What a goal ended with open: the count drawn, its reviews' findings whole on the front's own line for it to judge (`routine`). */
 const leftOpen = (e: Of<'goal.done'>): string => (e.open === undefined || e.open.length === 0 ? '' : ` · its reviews left ${plural(e.open.length, 'finding')} open\n${FRONT_ONLY}those findings, each in full at /report <task>: ${clip(e.open.join(' · '), NOTES_CHARS)}`);
-const goalMergedLine = (e: Of<'goal.merged'>): string => `goal ${e.goalId} merged${e.into === undefined ? '' : ` into ${e.into}`}${e.sha === undefined || e.sha === '' ? '' : ' — it landed in the checkout'}${e.note === undefined ? '' : ` · note: ${e.note}`}`;
+const goalMergedLine = (e: Of<'goal.merged'>): string => `goal ${e.goalId} merged${e.into === undefined ? '' : ` into ${e.into}`}${e.sha === undefined || e.sha === '' ? '' : ' — it landed in the checkout'}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)}`;
 
 /** **Never "clean" while one stands**: the count in the one vocabulary every screen uses, and the command that reads them,
  *  so the front's next sentence can offer that. Never "no must-fix" of a change its reviewer could not read. */

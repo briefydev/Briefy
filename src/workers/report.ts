@@ -409,9 +409,8 @@ type Tree = { readonly path: string; readonly base: string };
  *  report names read from its commits (`committed.ts`). */
 type ReportSave = { readonly beforeReport?: (report: Report) => Promise<Result<unknown, string>> };
 
-/** **A leg whose answer is its whole product**: only an implement task's work is committed and landed
- *  (`harness/salvage.ts keepReported`). A review, an investigation, a run or browse task, and an answer session
- *  leave nothing in git to judge, so a report written from their words stands without it. */
+/** **A leg whose answer is its whole product**: a review, an investigation, a run or browse task, and an answer session
+ *  need leave nothing in git to judge, so a report written from their words stands without it. */
 export const answersOnly = (o: { readonly mode: Mode; readonly answer?: true | undefined }): boolean => o.mode !== 'implement' || o.answer === true;
 
 /** `answersOnly`: set for a leg whose words stand as its report with no work left in git. `forkedAt`: where the task's

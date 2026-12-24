@@ -41,10 +41,10 @@ export const plannedRows = (p: NonNullable<Diff['planned']>, cols: number): read
 
 /** What the client holds of this task's change: its hunks, and — from a daemon that lists them — every file and
  *  the ones the hunks are whole for (2026-09-24, #83). Another task's change is none of it. */
-export const changeOf = (d: FrameInput['extra']['diff'], task: string): Pick<Diff, 'hunks' | 'files' | 'loaded' | 'quiet'> => {
+export const changeOf = (d: FrameInput['extra']['diff'], task: string): Pick<Diff, 'hunks' | 'files' | 'loaded' | 'quiet' | 'uncommitted'> => {
   if (d?.taskId !== task) return { hunks: [] };
-  const quiet = d.quiet === undefined ? {} : { quiet: d.quiet };
-  return d.files === undefined ? { hunks: d.hunks, ...quiet } : { hunks: d.hunks, files: d.files, loaded: d.loaded ?? [], ...quiet };
+  const beside = { ...(d.quiet === undefined ? {} : { quiet: d.quiet }), ...(d.uncommitted === undefined ? {} : { uncommitted: d.uncommitted }) };
+  return d.files === undefined ? { hunks: d.hunks, ...beside } : { hunks: d.hunks, files: d.files, loaded: d.loaded ?? [], ...beside };
 };
 
 /** Whether nothing more is written to this change: a task that has ended, or a goal (`/diff g1` — it has no row here,
