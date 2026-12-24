@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { act } from './act.js';
 import { board, boardText } from './board.js';
+import { reportSaid } from './unreported.js';
 import { toolCtx } from './fixture.js';
 import type { ToolContext } from './types.js';
 import { git, gitPermission, gitWith, NO_REPO } from './git.js';
@@ -79,6 +80,34 @@ describe('the board tool (know)', () => {
     expect(text).toContain(`#${task.value} · stopped ·`);
   });
 
+  // Asked for the report of a task that was stopped before it wrote one, Briefy said only that there was none.
+  it('reports a stopped task by its state, what it left and where, and its worker’s last words', async () => {
+    const c = toolCtx(), id = c.store.addTask('write the checker', 'implement'), at = await tempRepo();
+    if (!id.ok) throw new Error('no row');
+    await writeFile(join(at, 'parse.ts'), 'x\n');
+    c.store.updateTask(id.value, { state: 'failed', summary: 'killed by you while running', branch: 'feat/checker', worktree: at });
+    const says = (text: string, seq: number): void => { c.store.appendEvent({ type: 'worker.text', taskId: id.value, workerId: 'w1', text, seq, at: seq, repo: '' }); };
+    says('Reading the parser.', 1);
+    const lines = Array.from({ length: 14 }, (_, i) => `line ${String(i + 1)}`);
+    says(lines.join('\n'), 2);
+    const said = await reportSaid(c.store, `#${id.value}`);
+    expect((said.ok ? said.value : said.error).split('\n')).toEqual([
+      `#${id.value} is stopped — it has written no report`,
+      'killed by you while running',
+      `#${id.value} left 1 changed file uncommitted, on no branch: parse.ts — kept in ${at} — /resume ${id.value} goes on from there`,
+      'branch: feat/checker',
+      'its worker’s last words:',
+      `(2 earlier lines not shown — the pane of #${id.value} has them)`,
+      ...lines.slice(2),
+    ]);
+    // One still at work has left nothing behind.
+    const going = c.store.addTask('write the parser', 'implement');
+    if (!going.ok) throw new Error('no row');
+    expect(c.store.updateTask(going.value, { state: 'running', branch: 'feat/parser', worktree: at }).ok).toBe(true);
+    const live = await reportSaid(c.store, going.value);
+    expect((live.ok ? live.value : live.error).split('\n').slice(0, 2)).toEqual([`#${going.value} is running — it has written no report`, 'branch: feat/parser']);
+  });
+
   // The chat said there was nothing yet over a stopped task's whole work: its branch held no commit, and the row named only that.
   it('says what a stopped or failed task left uncommitted, where it is and how to go on, and nothing of a clean checkout', async () => {
     const c = toolCtx();
@@ -92,7 +121,7 @@ describe('the board tool (know)', () => {
     };
     const stopped = await ended('failed', ['parse.ts', 'check.ts']), clean = await ended('failed', []), live = await ended('running', ['a.ts']);
     const said = async (input: { readonly id?: string }): Promise<string> => { const r = await board.invoke(input, c); return r.ok ? String(r.value) : r.error; };
-    const line = `#${stopped.id} left 2 changed files uncommitted, on no branch: kept in ${stopped.at} — /resume ${stopped.id} goes on from there`;
+    const line = `#${stopped.id} left 2 changed files uncommitted, on no branch: src/check.ts, src/parse.ts — kept in ${stopped.at} — /resume ${stopped.id} goes on from there`;
     expect((await said({ id: stopped.id })).split('\n').at(-1)).toBe(line);
     expect((await said({})).split('\n').filter((l) => l.includes('uncommitted, on no branch'))).toEqual([line]);
     for (const { id } of [clean, live]) expect(await said({ id })).not.toContain('uncommitted');

@@ -36,7 +36,7 @@ import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
 import { tasksHere } from './assign.js';
 import { NOT_A_REPO } from './booted.js';
-import { mergeTask, reportOf, revertMerge } from './results.js';
+import { mergeTask, revertMerge } from './results.js'; import { reportSaid } from '../tools/unreported.js';
 import { dropTask } from './drop-work.js';
 import { diffOf, rejectHunk } from './branch-diff.js';
 import { findingsOf } from './findings.js';
@@ -218,7 +218,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   }));
   byTask('task.merge', (id) => inRepo((root) => mergeTask({ store, bus: b.bus, asker, reviewing: b.tasks.reviewing }, root, id)));
   byTask('task.pr', (id) => inRepo((root) => prTask({ store, asker, bus: b.bus }, root, id)));
-  byTask('task.report', (id) => reportOf(store, id));
+  byTask('task.report', (id) => reportSaid(store, id));
   // What the board row does not carry, one door each, data rather than prose (R25), each off its one reader (R7) and neither
   // through `task.hunks`, which runs a diff first where `/report` is the slowest modal already (row 20).
   // What the **review** found: the row's `report` column is the *worker's own* report, so the modal built from it
