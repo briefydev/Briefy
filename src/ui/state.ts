@@ -344,7 +344,7 @@ const heard = (s: Screen, e: News): Screen => {
 
 const reduceTurn = (s: Screen, e: TurnEvent): Screen => {
   if (e.type === 'turn.unmodeled') return quieted(s, e.turnId) ? s : place(s, plainForm(s.lines, e));
-  if (isNews(e)) return s.busy ? heard(s, e) : s;
+  if (isNews(e)) return s.busy || (e.type === 'turn.doing' && e.before === true) ? heard(s, e) : s;
   // Your line taken into the answer in flight: it stands where it went in, and the answer goes on under it.
   if (e.type === 'turn.steered') return push({ ...s, doing: null, lines: settledOf(s.lines, e.turnId) }, { kind: 'you', text: e.input, at: e.at });
   return { ...turnMoved({ ...s, retry: null, doing: null, calling: null, ...(e.type === 'turn.started' ? { guess: null, thinking: null } : {}) }, e), ...openedBy(s.open, e) };

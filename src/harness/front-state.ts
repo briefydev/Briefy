@@ -6,7 +6,8 @@
 // prefix bytes stay identical across turns and every provider — a stateful vendor session included — sees it.
 import type { TabContext } from '../browser/protocol.js';
 import { FRONT } from '../core/budgets.js';
-import { taskWord } from '../core/words.js';
+import { patiently } from '../core/patience.js';
+import { CHECKOUT_UNREAD, taskWord } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { liveText } from '../tools/board.js';
 import type { FrontOptions } from './front.js';
@@ -70,13 +71,10 @@ const rowNow = (line: string, rows: ReadonlyMap<string, TaskRow>): string => {
  *  prefix with the folder it was built for. */
 type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly checkout?: string };
 
-/** **Where the checkout stands, read at this turn** (S6): the chat said "main stays at 62e74508 … origin doesn't have it
- *  yet" while both were at 1072f8d3, off a git line from earlier in its thread. Nothing where no repo was read. */
+/** Where the checkout stands, read at this turn: the thread's own git lines go stale. Nothing where no repo was read. */
 const checkoutText = (o: Facts): readonly string[] => (o.checkout === undefined || o.checkout === '' ? [] : [`your checkout, read at this turn: ${o.checkout}`]);
 
-/** **The day and the time where the developer is** (task row 95). The vendor's own CLI tells its model the date; Briefy's
- *  chat was told neither, and planned "today" off notes dated by the day, a reply window it could not place, and a
- *  search run hours before the window opened. One line a turn, in the message: the prefix stays the same bytes. */
+/** The day and the time where the developer is: one line a turn, in the message, so the prefix stays the same bytes. */
 export const nowText = (at: Date = new Date()): string => {
   const part = new Map(new Intl.DateTimeFormat('en-US', { weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).formatToParts(at).map((p) => [p.type, p.value]));
   const of = (type: Intl.DateTimeFormatPartTypes): string => part.get(type) ?? '';
@@ -121,8 +119,9 @@ export const digested = (was: Digest, said: { readonly lines: readonly string[];
   return kept;
 };
 
-export const stateNow = async (o: Facts, context?: TabContext | null, news: readonly string[] = []): Promise<string> =>
-  stateText({ ...o, checkout: await checkoutLine(o.repo ?? '') }, context, news);
+/** `slow` hears that git is still awaited. A checkout not read in time is said as unread, never left out. */
+export const stateNow = async (o: Facts, context?: TabContext | null, news: readonly string[] = [], slow = (): void => undefined): Promise<string> =>
+  stateText({ ...o, checkout: await patiently(checkoutLine(o.repo ?? ''), { ...FRONT.checkout, slow, late: CHECKOUT_UNREAD }) }, context, news);
 
 /** The message the model is sent: the state, a blank line, then the line as typed. Only the model ever sees the
  *  first half — the transcript keeps the line, and the history the next turn is built on keeps the line. */

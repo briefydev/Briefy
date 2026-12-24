@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { offlineFront } from './fixture.js';
 import { typedRule } from '../memory/fixture.js';
 import { FRONT } from '../core/budgets.js';
+import { createBus } from '../core/events.js';
+import { CHECKOUT_UNREAD, WAITS_FOR_GIT } from '../core/words.js';
+import { tempRepo } from '../workers/fixture.js';
+import { inGitTurn } from '../workers/worktree.js';
+import { frontInput } from './front-input.js';
 import { digested, nowText, stateText, tabText, withState } from './front-state.js';
 import { segments } from './prefix-segments.js';
 
@@ -25,6 +30,30 @@ describe('tabText', () => {
   });
   it('the state goes before the line, a blank line between', () => {
     expect(withState('state', 'line')).toBe('state\n\nline');
+  });
+});
+
+describe('a line whose repository is busy with another git command', () => {
+  it('says so before its turn, and goes on with the checkout said as unread once its time is spent', async () => {
+    const b = await offlineFront();
+    const repo = await tempRepo();
+    const other = Promise.withResolvers<undefined>();
+    const held = inGitTurn(repo, () => other.promise);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(async () => { vi.useRealTimers(); other.resolve(undefined); await held; await b.stop(); });
+    const bus = createBus();
+    const said: unknown[] = [];
+    bus.subscribe((e) => { if (e.type === 'turn.doing') said.push([e.turnId, e.text, e.before]); });
+    const input = frontInput({ options: { store: b.store, asker: b.asker, cwd: repo, repo, bus }, news: [] }, { turnId: 't1', kind: 'chat', input: 'why does 4 need me?', signal: new AbortController().signal }, {});
+    await vi.advanceTimersByTimeAsync(FRONT.checkout.saidMs - 1);
+    expect(said).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(said).toEqual([['t1', WAITS_FOR_GIT, true]]);
+    await vi.advanceTimersByTimeAsync(FRONT.checkout.ms - FRONT.checkout.saidMs);
+    const { content } = await input;
+    expect(content).toContain(CHECKOUT_UNREAD);
+    expect(content?.endsWith('\n\nwhy does 4 need me?')).toBe(true);
+    expect(said).toHaveLength(1);
   });
 });
 
