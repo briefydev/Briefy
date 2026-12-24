@@ -31,6 +31,8 @@ export type DeviceGoals = {
  *  eye (T6's when it lands), the helper's fetch. */
 export type DeviceGoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay' | 'sites'> & {
   readonly mode: string;
+  /** Where the pictures this caller's goals take are kept: a folder it can read and no other caller can. */
+  readonly pictures?: string | undefined;
   readonly choose: (what: string, options: readonly string[]) => Promise<string>;
   readonly sh?: Shell;
   readonly tools?: Tools;
@@ -76,7 +78,7 @@ export const deviceGoalsOn = (d: DeviceGoalDeps): DeviceGoals => {
       const start = await appOf(a.value, app);
       if (!start.ok) return start;
       const { device, platform } = a.value;
-      return driveGoal({ ...d, open: (id) => openApp({ device, platform, app: id, eye, log: d.log }), words: DEVICE_WORDS, replay: null, sites: null }, { goal, start: start.value, kind, mode: d.mode });
+      return driveGoal({ ...d, open: (id) => openApp({ device, platform, app: id, eye, pictures: d.pictures, log: d.log }), words: DEVICE_WORDS, replay: null, sites: null }, { goal, start: start.value, kind, mode: d.mode });
     });
   return {
     do: (goal, app) => drive('do', goal, app),

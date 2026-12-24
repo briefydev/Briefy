@@ -24,9 +24,10 @@ import type { Wheel } from './motion.js';
  *  around it. A mouse's notches come one at a time and never inside a frame, so they never start a stream. */
 export const STREAM_MS = 100;
 const HALF = 2;
-/** How often a debt is paid. A pane under your hand is followed by the eye, so it moves at the pace a display draws,
- *  twice as often as the rest of the motion clock (`FRAME_MS`). */
-export const WHEEL_MS = 16;
+/** How often a debt is paid: the frame of a 120 Hz display, and half the frame of a 60 Hz one. Paying a debt by halves
+ *  always leaves some owed, and a pane still moving after the hand stopped reads as lag: at this pace what is left is
+ *  gone within two frames of a 60 Hz display, and each step stays as small as it was. */
+export const WHEEL_MS = 8;
 
 /** What the wheel is set to in this window (`settings-look.ts`; the owner, 2026-11-11): the rows a notch moves,
  *  and whether a long spin gathers pace. Absent, the desktop's own step, and it does. */

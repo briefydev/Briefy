@@ -2,7 +2,7 @@
 // prefix, and its file tools held to the jail's lines by Briefy. These are those lines, asked of a path, and the prefix
 // run for real where the machine has a seatbelt.
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { z } from 'zod';
@@ -170,6 +170,18 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     const own = { ...cli, GIT_EDITOR: 'true', CLAUDE_CODE_SESSION_ID: 'session-probe', __CLAUDE_CC_BUN_OPTIONS: '--no-install', TMPPREFIX: '/tmp/zsh' };
     const ownLine = 'printf "%s|" "${GIT_EDITOR-unset}" "${CLAUDE_CODE_SESSION_ID-unset}" "${__CLAUDE_CC_BUN_OPTIONS-unset}" "${TMPPREFIX-unset}" "${GITHUB_TOKEN-unset}"';
     expect(execFileSync(script, [ownLine], { cwd: worktree, env: own, encoding: 'utf8' })).toBe('true|session-probe|--no-install|/tmp/zsh|unset|');
+  });
+
+  // Bun gives a program a socket as its input, which bash takes for a login from another machine.
+  onHost('runs a command of a CLI with a wider environment in bash without the startup file the sandbox closes', async () => {
+    const { home, worktree, spec } = w;
+    writeFileSync(join(home, '.bashrc'), 'echo startup\n');
+    const script = commandPrefix(jailFor({ ...spec, home }), `bash-${String(process.pid)}`, '/bin/bash', { keep: CLI_OWN });
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    const said = await new Promise<string>((resolve) => {
+      execFile(script, ['echo ran'], { cwd: worktree, env: { ...process.env, HOME: home, SHLVL: '1' } }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); });
+    });
+    expect(said).toBe('ran\n');
   });
 
   onHost('reads the CLI’s own home and never rewrites its settings — its hooks still answered', () => {

@@ -7,6 +7,7 @@ import { adapterOf, bootScriptedMany, NO_AUTH, quotaStub, reportEvent, runOne, t
 import { createAssign, successRate, tasksHere, type Assign, type AssignOptions, type AssignTask, type Policy } from './assign.js';
 import { asking, serveDiscovery } from './discovery.js';
 import { freshStore, held, savedConfig } from './fixture.js';
+import { clearRole, commandNamed, formOf } from '../core/commands.js';
 import { createBus } from '../core/events.js';
 import { discovered, EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { KEYS } from '../providers/keys.js';
@@ -190,6 +191,11 @@ describe('E28 assignment table', () => {
     const eligible = want === 'raw-openai' ? ['raw-openai', 'raw-ollama'] : load['codex'] === Number.POSITIVE_INFINITY ? ['codex'] : ['codex', 'raw-ollama'];
     expect(actual.filter((id) => !eligible.includes(id))).toEqual([]);
     expect(actual.includes('raw-openai')).toBe(want === 'raw-openai');
+  });
+  it('answers a repo pin with the worker choice that outranks it, and the command that clears that choice', () => {
+    const assign = createAssign(optionsOf({ adapters: [declared('codex'), LIGHT], chosen: () => ({ worker: 'raw-ollama' }) }));
+    expect(assign.pin('repo', 'codex')).toEqual({ ok: true, value: 'this repo is pinned to codex — /role worker raw-ollama outranks it until /role worker clear' });
+    expect(formOf(commandNamed('/role') ?? { name: '', args: '', takes: [], help: '', group: 'model' }, clearRole('worker').split(' ').slice(1))).not.toBeNull();
   });
   // The first task spent on the CLI and finished nothing, as one ended by your no on its card does.
   it('keeps the next task on the CLI answering you after one that did not finish', () => {

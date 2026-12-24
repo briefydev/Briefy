@@ -99,12 +99,6 @@ describe('the front on a model, woken by news', () => {
     return { b, id: (ran.ok ? ran.value.filed[0] : undefined) ?? '' };
   };
 
-  /** The job goes on from where it waited, and merges. */
-  const goesOnToMerge = (b: Awaited<ReturnType<typeof chatOn>>, id: string): void => {
-    for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
-    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
-  };
-
   /** On full-auto and on manual: the front hands out one job, now running; `news` lands on its bus — first what must not
    *  wake it, then what may — and `said` is checked against what the model was sent after, on full-auto alone. */
   const onBothDials = async (news: (b: Awaited<ReturnType<typeof chatOn>>, id: string) => { readonly quiet: () => void; readonly landed: () => void }, said: (line: string, id: string) => boolean): Promise<void> => {
@@ -137,6 +131,12 @@ describe('the front on a model, woken by news', () => {
     }), (line, id) => line.includes(`the work you handed out has ended — #${id}: failed`) && line.includes(`task #${id} failed`));
   });
 
+  /** That job goes on through `states`, and its merge is said. */
+  const lands = (b: Awaited<ReturnType<typeof chatOn>>, id: string, states: readonly string[]): void => {
+    for (const state of states) expect(b.store.updateTask(id, { state }).ok).toBe(true);
+    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+  };
+
   it('writes the closing words of work that waited on you and went on, once each time it comes to rest', async () => {
     handsOut = true;
     const { b, id } = await handedOn('full-auto'), before = sent.length, heard: Stamped[] = [];
@@ -145,7 +145,7 @@ describe('the front on a model, woken by news', () => {
     for (const state of ['running', 'paused']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
     b.bus.emit({ type: 'task.paused', taskId: id, why: 'its plan is spent', lift: `/resume ${id}` });
     await turns(1);
-    goesOnToMerge(b, id);
+    lands(b, id, ['queued', 'running', 'merged']);
     await turns(2);
     // …in its own words alone: the lines it was given are no part of any turn a screen, a phone or a transcript reads.
     expect(JSON.stringify(heard)).toContain(MODEL_SAID);
@@ -156,12 +156,39 @@ describe('the front on a model, woken by news', () => {
     handsOut = false;
   });
 
+  type Kept = Awaited<ReturnType<typeof handedOn>> & { readonly at: { readonly repo: string; readonly db: string } };
+  /** A chat on full-auto that has handed out one job, on a store the next Briefy opens again. */
+  const keptChat = async (): Promise<Kept> => {
+    const at = { repo: await tempRepo(), db: join(await tempDir(), 'chat.db') };
+    return { at, ...(await handedOn('full-auto', at)) };
+  };
+
+  /** The next Briefy on what that one kept. */
+  const restarted = async ({ b, at }: Kept): ReturnType<typeof chatOn> => {
+    await b.stop();
+    const next = await chatOn(at.repo, MODEL, at.db);
+    vi.spyOn(next.tasks, 'start').mockReturnValue(undefined);
+    return next;
+  };
+
+  /** That job goes on and merges, and the one turn the model was sent since `had` is its closing one. */
+  const closesOnce = async (b: Awaited<ReturnType<typeof chatOn>>, id: string, had: number): Promise<void> => {
+    lands(b, id, ['queued', 'running', 'merged']);
+    await until(() => sent.length > had, WAIT_MS);
+    await b.front.idle();
+    // It is let go once told: another task's news brings no second turn.
+    b.bus.emit({ type: 'task.failed', taskId: '98', message: 'verifier: test failed' });
+    await b.front.idle();
+    expect(sent.slice(had).map((line) => line.includes(`handed out has ended — #${id}: merged`))).toEqual([true]);
+    await b.stop();
+  };
+
   it.each([
     ['running', []],
     ['paused, and the chat had said so', ['paused']],
   ] as const)('writes the closing words of work that was %s when Briefy restarted, once', async (_how, before) => {
     handsOut = true;
-    const at = { repo: await tempRepo(), db: join(await tempDir(), 'chat.db') }, first = await handedOn('full-auto', at), { id } = first;
+    const first = await keptChat(), { id } = first;
     expect(first.b.store.updateTask(id, { state: 'running' }).ok).toBe(true);
     for (const state of before) {
       const had = sent.length;
@@ -170,19 +197,54 @@ describe('the front on a model, woken by news', () => {
       await until(() => sent.length > had, WAIT_MS);
       await first.b.front.idle();
     }
-    await first.b.stop();
-    const b = await chatOn(at.repo, MODEL, at.db), had = sent.length;
-    vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+    const b = await restarted(first), had = sent.length;
     // Another task's news says nothing new of this one.
     b.bus.emit({ type: 'task.failed', taskId: '99', message: 'verifier: test failed' });
     await b.front.idle();
-    goesOnToMerge(b, id);
+    await closesOnce(b, id, had);
+    handsOut = false;
+  });
+
+  /** You stop the running job, and the chat has said so. */
+  const stopsTold = async (b: Awaited<ReturnType<typeof chatOn>>, id: string): Promise<void> => {
+    const had = sent.length, message = 'killed by you: stopped from the board';
+    for (const patch of [{ state: 'running' }, { state: 'failed', summary: message }]) expect(b.store.updateTask(id, patch).ok).toBe(true);
+    b.bus.emit({ type: 'task.failed', taskId: id, message });
     await until(() => sent.length > had, WAIT_MS);
     await b.front.idle();
-    b.bus.emit({ type: 'task.failed', taskId: '98', message: 'verifier: test failed' });
+  };
+
+  /** …and you resume it. */
+  const resumes = (b: Awaited<ReturnType<typeof chatOn>>, id: string): void => {
+    expect(b.store.updateTask(id, { state: 'queued' }).ok).toBe(true);
+    b.bus.emit({ type: 'task.resumed', taskId: id });
+  };
+
+  it('writes the closing words of work you stopped, was told of, and resumed', async () => {
+    handsOut = true;
+    const { b, id } = await handedOn('full-auto'), before = sent.length;
+    await stopsTold(b, id);
+    resumes(b, id);
+    // Nothing the chat reads lands between the resume and the merge.
+    lands(b, id, ['running', 'merged']);
+    await until(() => sent.length >= before + 2, WAIT_MS);
     await b.front.idle();
-    expect(sent.slice(had).map((line) => line.includes(`handed out has ended — #${id}: merged`))).toEqual([true]);
+    expect(sent.slice(before).map((line) => [line.includes(`handed out has ended — #${id}: failed`), line.includes(`handed out has ended — #${id}: merged`)])).toEqual([[true, false], [false, true]]);
     await b.stop();
+    handsOut = false;
+  });
+
+  it.each(['before', 'after'] as const)('writes the closing words of work you stopped and were told of, once, where you resumed it %s Briefy restarted', async (when) => {
+    handsOut = true;
+    const first = await keptChat(), { id } = first;
+    await stopsTold(first.b, id);
+    if (when === 'before') {
+      resumes(first.b, id);
+      expect(first.b.store.updateTask(id, { state: 'running' }).ok).toBe(true);
+    }
+    const b = await restarted(first), had = sent.length;
+    if (when === 'after') resumes(b, id);
+    await closesOnce(b, id, had);
     handsOut = false;
   });
 

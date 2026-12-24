@@ -20,7 +20,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf, within } from '../harness/git-programs.js';
 import { SHUT } from '../harness/git-shut.js';
 import { toolCaches } from '../harness/typed-reach.js';
-import { readyCacheLogins } from '../workers/cache-logins.js';
+import { cachesLate, readyCacheLogins } from '../workers/cache-logins.js';
 import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
@@ -193,7 +193,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const caller = `chat-${String(callers)}`;
   lines.set(caller, reach);
   const done = (): void => { lines.delete(caller); egress.release?.(caller); };
-  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), done, ...(shut === null ? { repos: () => reposWatched(root) } : {}) });
+  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), late: cachesLate(homedir()), done, ...(shut === null ? { repos: () => reposWatched(root) } : {}) });
 };
 
 /** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy

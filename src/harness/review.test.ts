@@ -8,7 +8,7 @@ import { err, ok } from '../core/result.js';
 import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fixture.js';
 import type { Arbiter } from './arbiter.js';
 import { bootHarness, filedTask, judgeSaying, recordedHarness, reportJson, settled } from './fixture.js';
-import { fakeDone } from './completion-fixture.js';
+import { fakeDone, fakeWorkerDone } from './completion-fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { findingsOf, foundLines, reviewOnRecord, reviewRead } from './findings.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
@@ -18,9 +18,13 @@ import { boardResult } from '../core/rpc.js';
 import { taskIn, taskRows, type TaskPatch } from '../memory/store.js';
 import { reportOf } from './results.js';
 import * as results from './results.js';
-import { type KeptFile, type Stamped } from '../core/events.js';
+import { createBus, type KeptFile, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
 import { emptyReport, type Report } from '../workers/report.js';
+import { unjailed } from '../workers/jail.js';
+import { announce } from './legs.js';
+import { beforeCompletion, recordCompletion } from './task-completion.js';
+import { verifyWorktree } from './verify.js';
 import { createReview, fixesOf, type Review } from './review.js';
 import { reviewLineOf } from './review-session.js';
 import { fixLineOf, fixesIn } from './fix-line.js';
@@ -1393,7 +1397,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
       expect(git).toHaveBeenCalledWith(repo, ['rev-parse', reviewRef('reviewed-tip'), 'work']);
       expect(findingsOf(h.store, id)).toEqual(found);
       expect(taskIn(h.store, id)?.review).toEqual({ state: 'failed', blocking: 1, other: 0, confidence: null, upTo: '' });
-      expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.includes('did not read the change — the reviewer left no valid findings answer'))).toBe(true);
+      expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.includes('gave no verdict — the reviewer left no valid findings answer'))).toBe(true);
     } finally { closeGitReview(review, git, h); }
   });
 });
@@ -1445,13 +1449,16 @@ describe('a review that could not read the change (row 4)', () => {
   /** A review that read the change, whose list lost a finding with no severity: never filed as the rest. */
   const LOST = JSON.stringify({ kind: 'report', changes: [], decisions: [], open_questions: [], lessons: [], summary: 'read it', confidence: 1, done_when: [], findings: [{ path: 'src/a.cjs', line: 1, severity: 'must-fix', claim: 'wrong' }, { claim: 'unranked' }] });
   type Ended = { readonly started: readonly string[]; readonly unread: number; readonly id: string; readonly reviewId: string; readonly verdict: Extract<Stamped, { type: 'task.reviewed' }> | undefined; readonly said: string; readonly action: string; readonly filed: string; readonly reviews: readonly (RowReview | undefined)[]; readonly onRecord: string | null; readonly report: string; readonly pr: string; readonly head: string };
-  /** The summary from storage, a fresh listing and the one event emitted for the verdict's write. */
-  const summaries = async (h: ReturnType<typeof bootHarness>, id: string): Promise<readonly (RowReview | undefined)[]> => {
+  /** What a verdict's write changes on a row: a row said only as Briefy takes the task or lets go of it repeats both. */
+  const written = (row: { readonly lastAction: string; readonly review?: RowReview | undefined } | null | undefined): string => JSON.stringify([row?.lastAction, row?.review]);
+  /** The summary from storage, a fresh listing and the one event that first carries the verdict's write, over `before`. */
+  const summaries = async (h: ReturnType<typeof bootHarness>, id: string, before: string): Promise<readonly (RowReview | undefined)[]> => {
     const listed = await new Map(boardHandlers(h.store, taskIn(h.store, id)?.repo ?? '', undefined)).get('board.list')?.(undefined);
     const listedRow = boardResult.parse(listed?.ok === true ? listed.value : null).find((r) => r.id === id);
     const rows = h.seen.filter((e): e is Extract<Stamped, { type: 'task.row' }> => e.type === 'task.row' && e.taskId === id);
-    expect(rows).toHaveLength(1);
-    return [taskIn(h.store, id)?.review, listedRow?.review, rows[0]?.row?.review];
+    const carried = rows.filter((e, i) => written(e.row) !== (i === 0 ? before : written(rows[i - 1]?.row)));
+    expect(carried).toHaveLength(1);
+    return [taskIn(h.store, id)?.review, listedRow?.review, carried[0]?.row?.review];
   };
   /** A finished task, a review row of it, and the ending that review had — as the loop hears it. What comes
    *  back is everything the three cases read: the verdict (or none), what the reviewed task was told, and what
@@ -1477,11 +1484,12 @@ describe('a review that could not read the change (row 4)', () => {
     const reviewId = filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH, base: readHead, state: 'done', adapter: 'other-cli', model: 'model-b', report: report ?? '' });
     if (head !== READ_HEAD) await commitFiles(repo, { 'src/later.cjs': 'exports.later = true;\n' }, 'later work');
     const off = rowNews(h.store, h.bus, () => true);
+    const before = written(taskIn(h.store, id));
     h.bus.emit(ending({ id, reviewId }));
     expect(await until(() => !review.reviewing(id), 10_000)).toBe(true);
     await review.drain();
     off();
-    return { started, unread: h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length, id, reviewId, head: readHead, ...endedDetails(h, id), reviews: await summaries(h, id) };
+    return { started, unread: h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length, id, reviewId, head: readHead, ...endedDetails(h, id), reviews: await summaries(h, id, before) };
   };
   const REFUSED: RowReview = { state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' };
   const done = (ids: { readonly id: string; readonly reviewId: string }): Stamped => ({ type: 'task.done', taskId: ids.reviewId, summary: 'read it', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: BRANCH, firstDone: false, reviewOf: ids.id, seq: 1, at: 1, repo: '' });
@@ -1491,12 +1499,12 @@ describe('a review that could not read the change (row 4)', () => {
     { reason: 'a missing report', report: null, why: 'the review left no readable report' },
     { reason: 'an unreadable report', report: 'unreadable report', why: 'the review left no readable report' },
     { reason: 'a list that lost an item', report: LOST, why: "the reviewer's list is no verdict: a finding in it had no claim or no known severity — it held: must-fix src/a.cjs:1 — wrong" },
-  ])('files no verdict for $reason, and says on the reviewed task that nobody read it', async ({ report, why }) => {
+  ])('files no verdict for $reason, and says on the reviewed task that its review gave none', async ({ report, why }) => {
     const e = await ended(report, done);
     // The verdict is what every screen and `disposition.ts` read: none is filed, and none is invented.
     expect(e.verdict).toBeUndefined();
     expect(e.filed).toBe('');
-    expect(e.said).toContain(`review: task #${e.reviewId} did not read the change`);
+    expect(e.said).toContain(`review: task #${e.reviewId} gave no verdict`);
     expect(e.said).toContain(why);
     expect(e.said).toContain(`/review ${e.id} again`);
     expect(e.reviews).toEqual([REFUSED, REFUSED, REFUSED]);
@@ -1508,19 +1516,58 @@ describe('a review that could not read the change (row 4)', () => {
     expect([auto.started.length, auto.unread, watched.started.length, watched.unread]).toEqual([1, 0, 0, 0]);
   });
 
+  /** A review loop over a task whose branch, checked out in its repository, changes one file. */
+  const cartReview = async (h: ReturnType<typeof bootHarness>, o: Parameters<typeof reviewing>[2], task: Parameters<typeof filedTask>[2] = {}) => {
+    const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
+    gitSync(repo, ['checkout', '-q', BRANCH]);
+    const started: string[] = [], review = reviewing(h, started, { repo, ...o });
+    return { h, repo, started, review, id: filedTask(h, 'keep the total', { repo, branch: BRANCH, base, adapter: 'vendor-cli', model: 'model-a', ...task }) };
+  };
+  const FINISHED = { state: 'done' as const, report: JSON.stringify(emptyReport({ summary: 'the change' })) };
+
+  it('asks once more for each commit the task finishes on, and ends unread only after that second ask', async () => {
+    const { h, repo, started, review, id } = await cartReview(bootHarness(), { unattended: true });
+    // Its done is kept and not announced: the reviews below are the only ones asked for.
+    const finishes = (): void => { h.store.updateTask(id, { state: 'queued' }); expect(fakeWorkerDone(h.store, id, createBus()).ok).toBe(true); };
+    const fails = (reviewId: string): void => { h.store.updateTask(reviewId, { state: 'failed' }); h.bus.emit({ type: 'task.failed', taskId: reviewId, message: 'it timed out' }); };
+    const first = (): string => filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH });
+    const again = (): string => taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '';
+    const now = (): readonly number[] => [started.length, h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length];
+    try {
+      finishes();
+      fails(first());
+      expect(now()).toEqual([1, 0]);
+      h.store.updateTask(again(), { state: 'dropped' });
+      await commitFiles(repo, { 'src/cart.cjs': 'exports.total = 2;\n' }, 'more work');
+      finishes();
+      fails(first());
+      expect(now()).toEqual([2, 0]);
+      fails(again());
+      expect(now()).toEqual([2, 1]);
+    } finally { await review.drain(); h.store.close(); }
+  });
+
+  /** A review's report taken as the runner takes it: verified, its completion saved, then read back as its done commits. */
+  const completes = async (h: ReturnType<typeof bootHarness>, reviewId: string, o: { readonly repo: string; readonly report: Report }): Promise<void> => {
+    const base = headSha(o.repo);
+    expect([h.store.updateTask(reviewId, { repo: o.repo, state: 'running', workerId: 'reader', adapter: 'other-cli', model: 'model-b', base }).ok, h.store.updateTask(reviewId, { state: 'verifying' }).ok]).toEqual([true, true]);
+    const at = await beforeCompletion(h.store, reviewId, o.repo);
+    if (!at.ok) throw new Error(at.error);
+    const v = await verifyWorktree({ cwd: o.repo, repo: o.repo, base, mode: 'review', report: o.report, jail: unjailed() });
+    const completion = await recordCompletion({ store: h.store, cwd: o.repo, at: at.value }, o.report, v);
+    if (!completion.ok) throw new Error(completion.error);
+    expect([completion.value.disposition, announce({ ...h, repo: o.repo, completion: completion.value }, reviewId, ok(o.report), 'reader')]).toEqual(['passing', ok(undefined)]);
+    expect(taskIn(h.store, reviewId)).toMatchObject({ state: 'done', report: JSON.stringify(o.report) });
+  };
+
   it.each([
     { found: [], chat: '', row: ' · /review' },
     { found: [{ path: 'src/cart.cjs', line: 1, severity: 'nit' as const, claim: 'name it' }], chat: ' · 1 note', row: ' · /review' },
   ])('reads a change once more in full where a review could not, then goes on saying it is not reviewed: $found.length found', async ({ found, chat, row }) => {
-    const h = recordedHarness(), started: string[] = [];
-    const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
-    gitSync(repo, ['checkout', '-q', BRANCH]);
-    const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge });
-    const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', report: JSON.stringify(emptyReport({ summary: 'the change' })) });
-    const report = JSON.stringify(emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] }));
+    const { h, repo, started, review, id } = await cartReview(recordedHarness(), { judge: judgeSaying({ depth: 'session' }).judge }, FINISHED);
+    const report = emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] });
     const answers = async (reviewId: string): Promise<void> => {
-      h.store.updateTask(reviewId, { adapter: 'other-cli', model: 'model-b', base: headSha(repo), report });
-      reportDone(h, reviewId);
+      await completes(h, reviewId, { repo, report });
       expect(await until(() => !review.reviewing(id), 10_000)).toBe(true);
     };
     try {
@@ -1538,6 +1585,7 @@ describe('a review that could not read the change (row 4)', () => {
       expect(taskIn(h.store, id)?.lastAction).toBe(`${said}${row} ${id} again buys another`);
       expect(taskIn(h.store, id)?.review?.state).toBe('failed');
       expect(reviewOnRecord(h.store, id)).toContain(`#${id} is ${said}`);
+      expect(findingsOf(h.store, id)).toMatchObject(found);
       const printed = reportOf(h.store, id);
       expect(printed.ok ? printed.value : '').toContain(said);
       expect(proofBody(h.store, { id, brief: 'the task', summary: 'done' })).toContain(`review: ${said}`);
@@ -1547,7 +1595,7 @@ describe('a review that could not read the change (row 4)', () => {
   it.each(['verifier: read the change failed', 'review ran past its 15-minute limit'])('keeps one action on the reviewed card when its review fails: %s', async (message) => {
     const e = await ended(null, (ids) => ({ type: 'task.failed', taskId: ids.reviewId, message, seq: 1, at: 1, repo: '' }));
     expect(e.verdict).toBeUndefined();
-    expect(e.said).toContain(`review: task #${e.reviewId} did not read the change — ${message}`);
+    expect(e.said).toContain(`review: task #${e.reviewId} gave no verdict — ${message}`);
     expect(e.action).toBe(e.said);
     expect(e.action.match(/\/review \d+ again/gu)).toEqual([`/review ${e.id} again`]);
     expect(e.reviews).toEqual([REFUSED, REFUSED, REFUSED]);

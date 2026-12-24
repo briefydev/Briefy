@@ -16,6 +16,11 @@ import { emptyReport } from '../workers/report.js';
 import { BY_YOU } from '../tools/types.js';
 import * as reviewerAnswer from './reviewer-answer.js';
 import * as branchDiff from './branch-diff.js';
+import { boardHandlers, boardRowOf } from './board-list.js';
+import { createDisposition } from './disposition.js';
+import { boardResult } from '../core/rpc.js';
+import { reduceTree, restoreTree, type Tree } from '../ui/tree.js';
+import { readyKind } from '../ui/screens/board-waits.js';
 
 const WAIT_MS = 10_000;
 
@@ -31,6 +36,16 @@ const reviewed = async (o: { readonly judge: NonNullable<ReviewOptions['judge']>
     h.bus.emit({ type: 'task.done', taskId: id, summary: 'done', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: BRANCHED.branch, firstDone: false, reviewOf: null });
   };
   return { h, repo, id, review, let_go, finish, options };
+};
+
+/** A one-call review whose reviewer job, `job`, is held until `answer` says its verdict, as its worker would. */
+const heldReview = async (): Promise<Awaited<ReturnType<typeof reviewed>> & { readonly job: () => string; readonly answer: () => void }> => {
+  let job = '';
+  const stand = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, start: (taskId) => { job = taskId; } });
+  return { ...stand, job: () => job, answer: () => {
+    stand.h.store.updateTask(job, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: '{"findings":[]}' }) });
+    reportDone(stand.h, job);
+  } };
 };
 
 describe('a review still out holds the task it reads', () => {
@@ -70,16 +85,13 @@ describe('a review still out holds the task it reads', () => {
   // Your own /merge goes ahead while a review runs, and says so on its line (`merge-wait.ts reviewingNote`); an automatic
   // merge waits for the verdict.
   it('is reviewing from the finish to the verdict; an automatic merge waits in between; settled says when it let go', async () => {
-    // The one call's reviewer job is held until the case answers it, as its worker would.
-    let job = '';
-    const { h, repo, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, start: (taskId) => { job = taskId; } });
+    const { h, repo, id, review, let_go, finish, job, answer } = await heldReview();
     finish();
     expect(review.reviewing(id)).toBe(true);
     const refused = await mergeTask({ store: h.store, bus: h.bus, reviewing: review.reviewing }, repo, id, { auto: true });
     expect(refused.ok ? '' : refused.error).toContain('still being reviewed');
-    expect(await until(() => job !== '', WAIT_MS)).toBe(true);
-    h.store.updateTask(job, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: '{"findings":[]}' }) });
-    reportDone(h, job);
+    expect(await until(() => job() !== '', WAIT_MS)).toBe(true);
+    answer();
     expect(await until(() => let_go.length === 1, WAIT_MS)).toBe(true);
     const drain = review.drain();
     expect(review.drain()).toBe(drain);
@@ -91,6 +103,74 @@ describe('a review still out holds the task it reads', () => {
     expect(review.reviewing(id)).toBe(false);
     expect(h.seen.some((e) => e.type === 'task.reviewed' && e.taskId === id)).toBe(true);
     h.store.close();
+  });
+
+  // Read off the events, and off the board as a client attaching at that moment reads it.
+  it.each([
+    { profile: 'full-auto', pause: false, lanes: ['working'] },
+    { profile: 'full-auto', pause: true, lanes: ['working', 'merge', 'working'] },
+    { profile: 'auto-edits', pause: false, lanes: ['working', 'merge'] },
+  ] as const)('waits on a person only where one can act, on $profile, its review paused: $pause', async ({ profile, pause, lanes }) => {
+    const { h, repo, id, review, let_go, finish, job, answer } = await heldReview();
+    h.store.updateTask(id, { repo });
+    const list = new Map(boardHandlers(h.store, repo, undefined, { pending: () => [], reviewing: review.reviewing })).get('board.list');
+    let tree = restoreTree([]), stood = '';
+    const live: string[] = [], attached: string[] = [];
+    const laneOf = (t: Tree): string => { const node = t.tasks[id]; return node?.state === 'done' ? readyKind(node) : (node?.state ?? ''); };
+    const attach = async (): Promise<string> => { const said = await list?.(undefined); return laneOf(restoreTree(boardResult.parse(said?.ok === true ? said.value : null))); };
+    const settled = async (): Promise<void> => {
+      await new Promise<void>((resolve) => { setImmediate(resolve); });
+      stood = laneOf(tree);
+      if (live.at(-1) !== stood) live.push(stood);
+      const now = await attach();
+      if (attached.at(-1) !== now) attached.push(now);
+    };
+    const landing = Promise.withResolvers<undefined>(), asked = vi.fn();
+    const disposition = createDisposition({ store: h.store, bus: h.bus, cwd: repo, profile: () => profile, merge: async () => { asked(); await landing.promise; return ok('merged'); } });
+    h.bus.subscribe((e) => { tree = reduceTree(tree, e); });
+    try {
+      finish();
+      expect([laneOf(tree), await attach()]).toEqual(['working', 'working']);
+      await settled();
+      expect(await until(() => job() !== '', WAIT_MS)).toBe(true);
+      await settled();
+      if (pause) {
+        h.store.updateTask(job(), { state: 'paused' });
+        h.bus.emit({ type: 'task.paused', taskId: job(), why: BY_YOU, lift: `/resume ${job()}` });
+        await settled();
+        h.store.updateTask(job(), { state: 'running' });
+        h.bus.emit({ type: 'task.resumed', taskId: job() });
+        await settled();
+      }
+      answer();
+      expect(await until(() => let_go.length === 1 && (profile !== 'full-auto' || asked.mock.calls.length === 1), WAIT_MS)).toBe(true);
+      expect(await until(() => laneOf(tree) === lanes.at(-1), WAIT_MS)).toBe(true);
+      await settled();
+      expect([live, attached]).toEqual([lanes, lanes]);
+      // A merge that ends with the row still done, whatever it said, gives it back.
+      landing.resolve(undefined);
+      expect(await until(() => laneOf(tree) === 'merge', WAIT_MS)).toBe(true);
+      expect(await attach()).toBe('merge');
+    } finally { disposition.stop(); landing.resolve(undefined); await review.drain(); h.store.close(); }
+  });
+
+  // The run that ends first lets go of its own hold alone, however many read the one task.
+  it('keeps a task in hand while one of two overlapping reviews still runs', async () => {
+    const read = Promise.withResolvers<undefined>();
+    const reads = vi.spyOn(branchDiff, 'diffRead').mockImplementationOnce(async () => { await read.promise; return err('its diff could not be read'); });
+    const { h, repo, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'none' }).judge });
+    h.store.updateTask(id, { repo });
+    const inHand = (): boolean => { const row = taskIn(h.store, id); return row !== undefined && boardRowOf(row, undefined).inHand === true; };
+    try {
+      finish();
+      expect(await until(() => reads.mock.calls.length === 1, WAIT_MS)).toBe(true);
+      expect((await review.review(id)).ok).toBe(true);
+      expect(await until(() => let_go.length === 1, WAIT_MS)).toBe(true);
+      expect([h.seen.filter((e) => e.type === 'review.priced').length, review.reviewing(id), inHand()]).toEqual([1, true, true]);
+      read.resolve(undefined);
+      expect(await until(() => let_go.length === 2, WAIT_MS)).toBe(true);
+      expect([review.reviewing(id), inHand()]).toEqual([false, false]);
+    } finally { read.resolve(undefined); await review.drain(); h.store.close(); }
   });
 
   // Main's full CI, 2026-11-17: with own calls on, the road waits on its reviewer job (`review-session.ts inSession`), whose
