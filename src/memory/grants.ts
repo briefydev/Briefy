@@ -29,6 +29,8 @@ export type GrantStore = {
   readonly matchGrant: (o: { readonly repo: string; readonly tool: string; readonly target: string; readonly now: number }) => Result<Grant | null, Error>;
   readonly grants: (repo: string) => Result<readonly Grant[], Error>;
   readonly revokeGrant: (id: number, now: number) => Result<boolean, Error>;
+  /** Whether this grant is there and not revoked: read alone, no use counted. */
+  readonly grantHolds: (id: number) => Result<boolean, Error>;
 };
 
 /** **The repo column of a grant that is not about one repo** (T61). A card covering a worker's whole session asks
@@ -65,6 +67,7 @@ export const grantStore = (db: Db): GrantStore => {
   const find = db.prepare('SELECT * FROM grants WHERE repo IN (?, ?) AND tool = ? AND target = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY id DESC LIMIT 1');
   const use = db.prepare('UPDATE grants SET used = used + 1, last_used_at = ? WHERE id = ?');
   const list = db.prepare('SELECT * FROM grants WHERE repo IN (?, ?) ORDER BY id DESC');
+  const holds = db.prepare('SELECT 1 FROM grants WHERE id = ? AND revoked_at IS NULL');
   const revoke = db.prepare('UPDATE grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL');
   return {
     grant: (g) => attempt(() => Number(insert.run(g.repo, g.tool, g.target, g.createdAt, g.expiresAt, g.source).lastInsertRowid)),
@@ -78,6 +81,7 @@ export const grantStore = (db: Db): GrantStore => {
       }),
     grants: (repo) => attempt(() => list.all(repo, EVERY_REPO).map(grantRow)),
     revokeGrant: (id, now) => attempt(() => revoke.run(now, id).changes > 0),
+    grantHolds: (id) => attempt(() => holds.get(id) !== undefined),
   };
 };
 

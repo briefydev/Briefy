@@ -1,5 +1,8 @@
 // What taints a task while the chat model is still being asked which variables hold secrets.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createBus } from '../core/events.js';
+import { err } from '../core/result.js';
+import { seedStore } from '../memory/fixture.js';
 import { inQuestion, namesAnswered } from '../workers/kept-out.js';
 import { namesBeingAsked, SETTING, TOKEN } from '../workers/kept-out-fixture.js';
 import { createTaint } from './taint.js';
@@ -49,5 +52,27 @@ describe('a task’s taint', () => {
     unwatch();
     taint.note('3', 'TOKEN');
     expect(told).toHaveLength(3);
+  });
+
+  it('reads back what the task did before this process, over many pages, once', async () => {
+    const store = seedStore([]), bus = createBus((e) => store.nextSeq(e));
+    const calls = (taskId: string, n: number): void => { for (let i = 0; i < n; i += 1) bus.emit({ type: 'worker.tool', taskId, workerId: 'w-1', name: 'Bash', input: { command: `echo ${String(i)}` }, parent: null, id: '' }); };
+    bus.emit({ type: 'worker.result', taskId: '1', workerId: 'w-1', id: 'c', tail: '', ok: true, lines: [], secret: '.env' });
+    calls('1', 450);
+    calls('2', 450);
+    calls('3', 3);
+    const read = vi.spyOn(store, 'events'), taint = createTaint({ store, there: () => there });
+    expect([taint.state('1'), taint.state('3')]).toEqual(['unknown', 'unknown']);
+    expect([taint.of('3'), taint.state('3')]).toEqual([null, 'clear']);
+    expect([await taint.of('1'), await taint.of('2'), taint.state('1'), taint.state('2')]).toEqual(['.env', null, 'read', 'clear']);
+    const reads = read.mock.calls.length;
+    expect([taint.of('1'), taint.of('2'), read.mock.calls.length]).toEqual(['.env', null, reads]);
+  });
+
+  it('does not call a task clear whose log cannot be read', () => {
+    const store = seedStore([]);
+    vi.spyOn(store, 'events').mockReturnValue(err(new Error('disk I/O error')));
+    const taint = createTaint({ store, there: () => there });
+    expect([taint.recall('1'), taint.state('1')]).toEqual([undefined, 'unknown']);
   });
 });

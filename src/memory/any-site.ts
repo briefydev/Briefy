@@ -1,21 +1,24 @@
 // **Your "any site for this task", kept for as long as the task may use it**: a grant row names the task, so the answer
 // is there after a restart, listed and revoked with the rest. It ends with the task, at its first read of a secret, or
-// when you revoke it. What the task has read is known to this process alone, so the row goes the moment such a read may
-// have happened, and is written again only once it turns out to have been none.
-import { ANY_SITE_GRANT, NO_DATE, type GrantStore } from './grants.js';
+// when you revoke it. A row found at a start is taken up only where the task's own log shows none of those since. A room's
+// is kept in this process alone: what its CLI reads is not in that log.
+import type { Taint } from '../tools/taint.js';
+import { ANY_SITE_GRANT, NO_DATE } from './grants.js';
+import type { Store } from './store.js';
+import { endedSince, isOver } from './task-end.js';
 
-export type AnySite = {
+type AnySite = {
   /** You said it on a card of this task's, raised by `workerId`. */
   readonly say: (taskId: string, workerId: string) => void;
-  /** Whether it stands for this task now. */
+  /** Whether it stands for this task now: no, where the store cannot say. */
   readonly stands: (taskId: string) => boolean;
-  /** The same for a site let through on it, counted on its row as a use. */
-  readonly use: (taskId: string) => boolean;
+  /** A site was first let through on it. */
+  readonly used: (taskId: string) => void;
   readonly end: (taskId: string) => void;
-  /** The task may have read a secret, and is not yet known to have: nothing is left for a restart to find. */
-  readonly hold: (taskId: string) => void;
-  /** It had not: the answer is kept again. */
-  readonly unhold: (taskId: string) => void;
+  /** Whether the task is known to have read no secret: the answer is neither offered nor good for any other. */
+  readonly clear: (taskId: string) => boolean;
+  /** The wait until what the task read before this process is known, or nothing where it is. */
+  readonly recall: (taskId: string) => Promise<void> | undefined;
   /** The tasks it was said to and has not ended for. */
   readonly tasks: () => readonly string[];
   readonly stop: () => void;
@@ -23,59 +26,86 @@ export type AnySite = {
 
 /** How long after a row could not be revoked before another try. */
 const RETRY_MS = 60_000;
+const targetOf = (taskId: string): string => `#${taskId}`;
 
-/** `lives`: whether a task is known to be unfinished — an answer kept for any other is ended, never taken up again. */
-export const anySiteAnswers = (o: { readonly store: Pick<GrantStore, 'grant' | 'grants' | 'matchGrant' | 'revokeGrant'>; readonly repo: string; readonly lives: (taskId: string) => boolean }): AnySite => {
-  const { store, repo } = o;
-  /** Each task's answer: on its row; in this process alone, its row not written; or held back from its row. */
-  const said = new Map<string, 'kept' | 'unkept' | 'held'>();
-  /** The tasks whose row is still to be revoked: a store that refuses the write is asked again. */
-  const owed = new Set<string>();
+export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grants' | 'grantHolds' | 'matchGrant' | 'revokeGrant' | 'task' | 'events'>; readonly repo: string; readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'> | undefined }): AnySite => {
+  const { store, repo, taint } = o;
+  /** Each task's answer: its row (null: none, in this process alone), and whether it is held back while a read is in question. */
+  const said = new Map<string, { readonly row: number | null; readonly held: boolean }>();
+  /** Rows still to be revoked, a store that refuses the write asked again; and those this process did revoke. */
+  const owed = new Set<number>(), revoked = new Set<number>();
   let again: ReturnType<typeof setTimeout> | undefined;
-  const rows = () => {
-    const all = store.grants(repo);
-    return all.ok ? all.value.filter((g) => g.repo === repo && g.tool === ANY_SITE_GRANT && g.revokedAt === null) : null;
-  };
   const settle = (): void => {
-    if (owed.size === 0) return;
-    const open = rows();
-    const left = open?.filter((g) => owed.has(g.target.slice(1)) && !store.revokeGrant(g.id, Date.now()).ok).map((g) => g.target.slice(1));
-    if (left !== undefined) for (const taskId of [...owed]) if (!left.includes(taskId)) owed.delete(taskId);
     clearTimeout(again);
-    if (owed.size === 0) return;
-    again = setTimeout(settle, RETRY_MS);
-    again.unref();
+    for (const row of [...owed]) {
+      const done = store.revokeGrant(row, Date.now());
+      if (!done.ok) {
+        again = setTimeout(settle, RETRY_MS);
+        again.unref();
+        return;
+      }
+      owed.delete(row);
+      if (done.value) revoked.add(row);
+    }
   };
-  const revoke = (taskId: string): void => { owed.add(taskId); settle(); };
-  const keep = (taskId: string, source: string): void => {
-    owed.delete(taskId);
-    said.set(taskId, store.grant({ repo, tool: ANY_SITE_GRANT, target: `#${taskId}`, createdAt: Date.now(), expiresAt: NO_DATE, source }).ok ? 'kept' : 'unkept');
+  const headless = (taskId: string): boolean => {
+    const row = store.task(taskId);
+    return row.ok && row.value?.room === '';
   };
-  const stands = (taskId: string): boolean => {
-    const how = said.get(taskId);
-    return how === 'kept' ? (rows()?.some((g) => g.target === `#${taskId}`) ?? true) : how !== undefined;
+  const say = (taskId: string, workerId: string): void => {
+    const kept = headless(taskId) ? store.grant({ repo, tool: ANY_SITE_GRANT, target: targetOf(taskId), createdAt: Date.now(), expiresAt: NO_DATE, source: `egress:${workerId}` }) : null;
+    said.set(taskId, { row: kept?.ok === true ? kept.value : null, held: false });
   };
-  for (const taskId of (rows() ?? []).map((g) => g.target.slice(1))) {
-    if (o.lives(taskId)) said.set(taskId, 'kept');
-    else owed.add(taskId);
+  const end = (taskId: string): void => {
+    const row = said.get(taskId)?.row ?? null;
+    said.delete(taskId);
+    if (row !== null) owed.add(row);
+    settle();
+  };
+  /** A read in question leaves no row for a start to find. Settled as none, the answer is written again — unless the row
+   *  was revoked by you, not by this process. */
+  const hold = (taskId: string, row: number | null): void => {
+    said.set(taskId, { row, held: true });
+    if (row !== null) owed.add(row);
+    settle();
+  };
+  const unhold = (taskId: string, row: number | null): void => {
+    if (row === null || owed.delete(row)) said.set(taskId, { row, held: false });
+    else if (revoked.has(row)) say(taskId, '');
+    else said.delete(taskId);
+  };
+  const unwatch = taint?.watch((taskId) => {
+    const at = said.get(taskId), how = taint.state(taskId);
+    if (at === undefined) return;
+    if (how === 'read') end(taskId);
+    else if (how === 'asked' && !at.held) hold(taskId, at.row);
+    else if (how === 'clear' && at.held) unhold(taskId, at.row);
+  });
+  const kept = store.grants(repo);
+  for (const g of kept.ok ? kept.value.filter((row) => row.repo === repo && row.tool === ANY_SITE_GRANT && row.revokedAt === null) : []) {
+    const taskId = g.target.slice(1);
+    if (!said.has(taskId) && headless(taskId) && !isOver(store, taskId) && !endedSince(store, taskId, g.createdAt)) said.set(taskId, { row: g.id, held: false });
+    else owed.add(g.id);
   }
   settle();
+  for (const taskId of [...said.keys()]) void taint?.recall(taskId);
   return {
-    say: (taskId, workerId) => { keep(taskId, `egress:${workerId}`); },
-    stands,
-    use: (taskId) => {
-      if (said.get(taskId) !== 'kept') return said.has(taskId);
-      const row = store.matchGrant({ repo, tool: ANY_SITE_GRANT, target: `#${taskId}`, now: Date.now() });
-      return row.ok ? row.value !== null : stands(taskId);
+    say,
+    stands: (taskId) => {
+      const at = said.get(taskId);
+      if (at === undefined || at.held) return false;
+      const holds = at.row === null ? null : store.grantHolds(at.row);
+      return holds === null || (holds.ok && holds.value);
     },
-    end: (taskId) => { said.delete(taskId); revoke(taskId); },
-    hold: (taskId) => {
-      if (stands(taskId)) said.set(taskId, 'held');
-      else said.delete(taskId);
-      revoke(taskId);
-    },
-    unhold: (taskId) => { if (said.get(taskId) === 'held') keep(taskId, 'egress'); },
+    used: (taskId) => { if ((said.get(taskId)?.row ?? null) !== null) store.matchGrant({ repo, tool: ANY_SITE_GRANT, target: targetOf(taskId), now: Date.now() }); },
+    end,
+    clear: (taskId) => taint?.state(taskId) === 'clear',
+    recall: (taskId) => taint?.recall(taskId),
     tasks: () => [...said.keys()],
-    stop: () => { clearTimeout(again); },
+    stop: () => {
+      unwatch?.();
+      settle();
+      clearTimeout(again);
+    },
   };
 };

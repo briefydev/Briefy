@@ -45,7 +45,7 @@ import { heldRuns, landings, namedCheckouts } from './reclaim.js'; import { held
 import { createCompiler } from './spec-expand.js';
 import { publishingDoor } from '../core/config.js'; import { dialMovedTo, nobodyAskedFor } from './never.js';
 import type { Profile } from './modes.js';
-import { egressOn, egressRulesOf, permissionGate } from './permissions.js';
+import { egressOn, egressRulesOf, permissionGate, thereFor } from './permissions.js';
 import { createTaint } from '../tools/taint.js';
 import { segments } from './prefix-segments.js';
 import { createQuota } from './quota.js';
@@ -135,7 +135,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // and the judge's `ask` alike (R7).
     const judge = arbiterOn(deps.judgeModel);
     const nobodyAsked = (): boolean => nobodyAskedFor(deps.profile());
-    const taint = createTaint();
+    const taint = createTaint({ store: deps.store, there: thereFor(deps.store) });
     const gate = permissionGate({ taint, store: deps.store, bus: deps.bus, asker: deps.asker, repo: deps.repo, profile: acting, dial: deps.profile, unfenced: () => process.env['BRIEFY_JAIL'] === 'off' });
     // **The daemon's browser, one per task** (row 2): a page a worker drives from inside its jail, on the hosts its
     // brief names and the owner's permits. Offered only where an adapter can host the tool in this process: the SDK

@@ -232,7 +232,7 @@ const byGrant = (deps: Deps, seen: Seen, at: At): boolean => {
  *  settled path — a glob, a variable, a task with no checkout on record — is taken to be there. */
 const UNSETTLED = /[*?$`{}[\]]/u;
 const HOME = '~/';
-const thereFor = (store: Store) => (taskId: string) => (path: string): boolean => {
+export const thereFor = (store: Store) => (taskId: string) => (path: string): boolean => {
   if (UNSETTLED.test(path)) return true;
   if (path.startsWith(HOME)) return existsSync(join(homedir(), path.slice(HOME.length)));
   if (isAbsolute(path)) return existsSync(path);
