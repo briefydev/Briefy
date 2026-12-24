@@ -27,8 +27,9 @@ export type SiteCards = {
 /** One card: the commands waiting on each site it asks for, by id, whether it is up yet, and what takes it down. */
 type Card = { readonly sites: Map<string, Map<string, string>>; readonly close: AbortController; up: boolean };
 const cardFor = (sites: Card['sites']): Card => ({ sites, close: new AbortController(), up: false });
-/** A card that still takes sites, and what it will be answered. */
-type Gathering = { readonly card: Card; readonly asked: Promise<string> };
+type Answers = ReadonlyMap<string, Promise<string>>;
+/** A card that still takes sites, and what each will be answered. */
+type Gathering = { readonly card: Card; readonly asked: Promise<Answers> };
 /** Waits on a card reached while no command ran: nothing here hears it end, so its card stands until the turn's end. */
 const UNHEARD = '';
 
@@ -64,44 +65,47 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
     open.delete(site);
     said.delete(site);
   };
+  /** A card goes up for its sites as they stand, never to change: its answer is for the sites the person read. */
   const putUp = async (ctx: ToolContext, card: Card): Promise<string> => {
     const sites = [...card.sites.keys()];
     card.up = true;
+    for (const site of sites) open.set(site, card);
     try {
       return await ctx.ask(cardOf(sites, commandsOf(card)), sites.length === 1 ? ['y', 'n'] : ['y', 'n', EACH], { signal: card.close.signal });
     } finally { for (const site of sites) if (open.get(site) === card) open.delete(site); }
   };
-  /** **One card for the sites asked for together**: it takes them for a moment, and for as long as the card before it is
-   *  up. Once it is up it never changes, so its answer is for the sites the person read. */
+  /** Each site's answer off its card, or off one of its own where the person asked for that. A site nothing waits on any
+   *  more gets none. */
+  const answersOn = async (ctx: ToolContext, card: Card): Promise<Answers> => {
+    if (card.sites.size === 0 || ctx.turnId !== turn) return new Map();
+    const asked = [...card.sites], answer = await putUp(ctx, card);
+    return new Map(asked.flatMap(([site, waiting]) => (answer !== EACH ? [[site, Promise.resolve(answer)]] : waiting.size === 0 ? [] : [[site, putUp(ctx, cardFor(new Map([[site, waiting]])))]])));
+  };
+  /** **One card for the sites asked for together**: it takes them for a moment, and until the cards before it are all
+   *  answered. */
   const gathering = (ctx: ToolContext): Gathering => {
     const card = cardFor(new Map()), before = last;
-    const asked = (async (): Promise<string> => {
+    const asked = (async (): Promise<Answers> => {
       await Promise.all([sleep(SITE_CARD_GATHER_MS), before]);
       if (next?.card === card) next = null;
-      return card.sites.size === 0 || ctx.turnId !== turn ? '' : putUp(ctx, card);
+      return answersOn(ctx, card);
     })();
-    last = asked.catch(() => '');
+    last = asked.then((answers) => Promise.allSettled(answers.values()), () => undefined);
     return { card, asked };
   };
-  /** A site's own answer off its card: none where the card went up without it, and its own card's where the person asked
-   *  for one each. */
-  const answerOn = async (ctx: ToolContext, site: string, { card, asked }: Gathering): Promise<string> => {
-    const waiting = card.sites.get(site), answer = await asked;
-    if (waiting === undefined || card.sites.get(site) !== waiting) return '';
-    if (answer !== EACH) return answer;
-    // Nothing waits on it any more: it is not asked for, and a later command that wants it asks again.
-    if (waiting.size === 0) said.delete(site);
-    if (waiting.size === 0 || ctx.turnId !== turn) return '';
-    const own = cardFor(new Map([[site, waiting]]));
-    open.set(site, own);
-    return putUp(ctx, own);
+  const answerOn = async (site: string, { card, asked }: Gathering): Promise<string> => {
+    const waiting = card.sites.get(site), answers = await asked;
+    return card.sites.get(site) === waiting ? await (answers.get(site) ?? '') : '';
   };
   const raised = (ctx: ToolContext, site: string): Promise<string> => {
     next ??= gathering(ctx);
     next.card.sites.set(site, new Map());
     open.set(site, next.card);
-    const answer = answerOn(ctx, site, next);
+    const answer = answerOn(site, next);
+    /** Only the person's yes or no is kept for the turn: a card that closed without one is asked again. */
+    const settled = (given?: string): void => { if (ANSWERED[given ?? ''] === undefined && said.get(site) === answer) said.delete(site); };
     said.set(site, answer);
+    void answer.then(settled, () => { settled(); });
     return answer;
   };
   const waitsOn = (site: string, answer: Promise<string>): void => {

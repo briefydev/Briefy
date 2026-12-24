@@ -1,6 +1,6 @@
 // The cards of the chat's own commands for a site off the list: which sites share one, how long each stands, and what
 // its answer lets through.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SITE_CARD_GATHER_MS } from '../core/budgets.js';
 import { createBus } from '../core/events.js';
 import { createAsker } from '../harness/ask.js';
@@ -10,6 +10,8 @@ import { cardOf, EACH, harnessCards } from './site-cards.js';
 const TURN = 'turn:t1';
 /** The cards of a chat whose harness runs its own commands, on a real asker: the sites it reaches, and the cards up. */
 const chat = () => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
   const asker = createAsker(createBus()), ctx = toolCtx();
   const cards = harnessCards(() => ({ ...ctx, ask: (text, options, extra) => asker.ask(text, options, { ...extra, stopsWithTurn: TURN }) }));
   return {
@@ -23,9 +25,6 @@ const chat = () => {
 };
 /** A card for these sites, wanted by these commands. */
 const card = (sites: readonly string[], ...ids: readonly string[]): string => cardOf(sites.map((s) => `${s}:443`), ids.map((id) => ({ id, command: `run ${id}` })));
-
-beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { vi.useRealTimers(); });
 
 describe('a site’s card and the command it is for', () => {
   it('comes down when the command ends, lets nothing through, and is asked again for the next one', async () => {
@@ -85,6 +84,33 @@ describe('a site’s card and the command it is for', () => {
     c.asker.withdraw(TURN);
     expect(await stray).toBe(false);
   });
+
+  it('is asked again where it closed with nobody’s answer, as the model is told', async () => {
+    const c = chat();
+    c.runs('a');
+    const first = c.reach('one.example');
+    c.asker.denyAll();
+    expect([await first, c.up()]).toEqual([false, []]);
+    const again = c.reach('one.example');
+    expect(c.up()).toEqual(['one.example']);
+    c.answer('n');
+    expect([await again, await c.reach('one.example'), c.up()]).toEqual([false, false, []]);
+  });
+});
+
+describe('a site’s card closed with nobody’s answer', () => {
+  it('is asked again, as the model is told', async () => {
+    const c = chat();
+    c.runs('a');
+    const first = c.reach('one.example');
+    await c.up();
+    c.asker.denyAll();
+    expect([await first, c.asker.pending()]).toEqual([false, []]);
+    const again = c.reach('one.example');
+    expect(await c.up()).toEqual([card(['one.example'], 'a')]);
+    c.answer('n');
+    expect([await again, await c.reach('one.example'), await c.up()]).toEqual([false, false, []]);
+  });
 });
 
 describe('the sites a chat’s commands want together', () => {
@@ -121,11 +147,17 @@ describe('the sites a chat’s commands want together', () => {
     c.runs('a');
     const [one, two] = [c.reach('one.example'), c.reach('two.example')];
     await c.up();
+    const later = c.reach('three.example');
     c.answer(EACH);
-    expect(await c.up()).toEqual([card(['one.example'], 'a'), card(['two.example'], 'a')]);
+    const [first, second] = [card(['one.example'], 'a'), card(['two.example'], 'a')];
+    expect(await c.up()).toEqual([first, second]);
     c.answer('n');
+    // A site wanted meanwhile waits for every one of them.
+    expect([await one, await c.up()]).toEqual([false, [second]]);
     c.answer('y');
-    expect([await one, await two]).toEqual([false, true]);
+    expect([await two, await c.up()]).toEqual([true, [card(['three.example'], 'a')]]);
+    c.answer('n');
+    expect(await later).toBe(false);
   });
 
   it('are asked for only by commands still running: one that ended leaves the card yet to go up, and one that is up goes with the last', async () => {
