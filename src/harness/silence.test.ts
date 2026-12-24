@@ -63,13 +63,25 @@ describe('the inactivity clock', () => {
     expect(() => turnWatch({}, limit, () => false, vi.fn())).toThrow('turn inactivity limit must be a positive safe integer');
   });
 
-  it('stops a worker that produces nothing at all', () => {
-    const quiet = turnWatch({}, BUDGET_MS, () => false, vi.fn());
-    vi.advanceTimersByTime(BUDGET_MS - 1);
+  /** Not cut a millisecond short of `ms` from now, and cut at it. */
+  const cutAt = (quiet: ReturnType<typeof turnWatch>, ms: number): void => {
+    vi.advanceTimersByTime(ms - 1);
     expect(quiet.fired()).toBe(false);
     vi.advanceTimersByTime(1);
     expect(quiet.fired()).toBe(true);
     expect(quiet.signal.aborted).toBe(true);
+  };
+  /** A watch held through several looks, its hold ended a millisecond before the next. */
+  const afterHold = (): ReturnType<typeof turnWatch> => {
+    let held = true;
+    const quiet = turnWatch({}, BUDGET_MS, () => held, vi.fn());
+    vi.advanceTimersByTime(LONG_TOOL_MS - 1);
+    held = false;
+    return quiet;
+  };
+
+  it('stops a worker that produces nothing at all', () => {
+    cutAt(turnWatch({}, BUDGET_MS, () => false, vi.fn()), BUDGET_MS);
   });
 
   it('keeps the first-event deadline even when adapter diagnostics throw', () => {
@@ -204,19 +216,13 @@ describe('the inactivity clock', () => {
     vi.advanceTimersByTime(LONG_TOOL_MS);
     expect(quiet.fired()).toBe(false);
     quiet.seen({ type: 'result', id: 'call', tail: 'done', ok: true, lines: [] });
-    vi.advanceTimersByTime(BUDGET_MS - 1);
-    expect(quiet.fired()).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(quiet.signal.aborted).toBe(true);
+    cutAt(quiet, BUDGET_MS);
   });
 
   // A hold's end sends no event: counted from the look before, made a whole limit earlier, the worker was cut the
   // moment its card was answered or its turn on the model came.
   it('holds for a card, then gives a whole clock from the look that finds it answered', () => {
-    let held = true;
-    const quiet = turnWatch({}, BUDGET_MS, () => held, vi.fn());
-    vi.advanceTimersByTime(LONG_TOOL_MS - 1);
-    held = false;
+    const quiet = afterHold();
     vi.advanceTimersByTime(BUDGET_MS);
     expect(quiet.fired()).toBe(false);
     vi.advanceTimersByTime(BUDGET_MS);
@@ -224,15 +230,9 @@ describe('the inactivity clock', () => {
   });
 
   it('counts the silence of a hold that ended from the work that follows it', () => {
-    let held = true;
-    const quiet = turnWatch({}, BUDGET_MS, () => held, vi.fn());
-    vi.advanceTimersByTime(LONG_TOOL_MS - 1);
-    held = false;
+    const quiet = afterHold();
     quiet.seen({ type: 'text', text: 'on with it' });
-    vi.advanceTimersByTime(BUDGET_MS - 1);
-    expect(quiet.fired()).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(quiet.signal.aborted).toBe(true);
+    cutAt(quiet, BUDGET_MS);
   });
 
   // A terminal worker's hook names no call id and sends no result: held by it, a dead session was never replaced.
