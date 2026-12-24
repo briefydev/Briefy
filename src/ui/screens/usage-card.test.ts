@@ -185,7 +185,6 @@ describe('a card longer than the pane it stands over', () => {
       const closed: FrameInput = { ...base, size: { columns, rows }, extra: { ...base.extra, chat: { rows: used, newest: null } }, ui: { ...base.ui, usage: null, cockpit: { ...base.ui.cockpit, front } } };
       const view = cockpitFrom({ ...closed, ui: { ...closed.ui, usage: { taskId: null, page: 'chat' } } });
       const before = rowTexts(cockpitScreen(cockpitFrom(closed))), drawn = rowTexts(cockpitScreen(view));
-      process.stdout.write(`\nFRAME ${String(columns)} ${front ? 'chat' : 'worker'}\n${drawn.join('\n')}\n`);
       const { rim, foot } = glassAt(drawn);
       const border = before.findIndex((l) => /[┌╭┏].*─{3,}/u.test(l));
       expect(border).toBeGreaterThanOrEqual(0);
