@@ -85,14 +85,20 @@ describe('the work a turn handed out', () => {
     expect(dueOver(['running', 'verifying', 'done']).due).toEqual([null, null, line('has ended', 'done')]);
   });
 
-  /** A task turn t1 filed, running, then what the chat said of it, and whether a Briefy started after that follows it. */
-  const followedAfter = (said: readonly Event[]): boolean => {
+  /** A task turn t1 filed, in `state`, on a store that keeps what its bus carries, a moment before what comes next. */
+  const keptWork = (state: 'running' | 'paused'): { readonly store: Store; readonly bus: ReturnType<typeof createBus>; readonly id: string } => {
     const { store } = followed(), bus = createBus((e) => store.nextSeq(e));
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
     const task = store.addTaskFrom({ kind: 'delegated', ref: 'r1:t1' }, 'work', 'implement');
-    if (!task.ok || !store.updateTask(task.value, { state: 'running' }).ok) throw new Error('not filed');
+    if (!task.ok || !store.updateTask(task.value, { state }).ok) throw new Error('not filed');
     vi.advanceTimersByTime(5);
+    return { store, bus, id: task.value };
+  };
+
+  /** A task turn t1 filed, running, then what the chat said of it, and whether a Briefy started after that follows it. */
+  const followedAfter = (said: readonly Event[]): boolean => {
+    const { store, bus } = keptWork('running');
     for (const e of said) bus.emit(e);
     return handedOut({ store }).any();
   };
@@ -108,15 +114,10 @@ describe('the work a turn handed out', () => {
 
   /** Paused work the chat told of, then what came after, and whether a Briefy started then follows it and tells it. */
   const pausedThen = (after: (store: Store, bus: ReturnType<typeof createBus>, id: string) => void): readonly [boolean, boolean] => {
-    const { store } = followed(), bus = createBus((e) => store.nextSeq(e));
-    vi.useFakeTimers();
-    onTestFinished(() => { vi.useRealTimers(); });
-    const task = store.addTaskFrom({ kind: 'delegated', ref: 'r1:t1' }, 'work', 'implement');
-    if (!task.ok || !store.updateTask(task.value, { state: 'paused' }).ok) throw new Error('not filed');
+    const { store, bus, id } = keptWork('paused');
+    bus.emit({ type: 'chat.followed', work: [{ id, state: 'paused' }] });
     vi.advanceTimersByTime(5);
-    bus.emit({ type: 'chat.followed', work: [{ id: task.value, state: 'paused' }] });
-    vi.advanceTimersByTime(5);
-    after(store, bus, task.value);
+    after(store, bus, id);
     const next = handedOut({ store });
     return [next.any(), next.rested({ news: true }) !== null];
   };
