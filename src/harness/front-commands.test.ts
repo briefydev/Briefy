@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { compileMemory } from '../memory/compile.js';
 import { offlineFront, turnText } from './fixture.js';
-import { fakeWorkerDone } from './completion-fixture.js';
+import { fakeDone, fakeWorkerDone } from './completion-fixture.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
 import { commandNamed, COMMANDS } from '../core/commands.js';
 import { EFFORTS, FAST_WORDS, OWN_EFFORT } from './effort.js';
@@ -141,8 +141,7 @@ describe('a short status with details on request', () => {
     try {
       const [task, elsewhere] = [b.store.addTask('add csv', 'implement'), b.store.addTask('other work', 'implement')];
       if (!task.ok || !elsewhere.ok) throw new Error('no rows');
-      b.store.updateTask(task.value, { state: 'done', summary: 'csv export added' });
-      b.store.updateTask(elsewhere.value, { repo: '/repos/elsewhere' });
+      expect([fakeDone(b.store, task.value, { summary: 'csv export added' }).ok, b.store.updateTask(elsewhere.value, { repo: '/repos/elsewhere' }).ok]).toEqual([true, true]);
       expect(text(await b.front.run(`/why ${task.value}`))).toBe(`#${task.value} done: csv export added`);
       b.bus.emit({ type: 'merge.red', taskId: task.value, into: 'main', checks: ['test'] });
       expect(text(await b.front.run(`/why #${task.value}`))).toBe(`#${task.value} done: csv export added\nchecks: test red on the merge into main`);
