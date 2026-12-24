@@ -36,12 +36,13 @@ export const ledFolders = (list: readonly string[], home: string = homedir()): r
     return [at, join(real(home), relative(home, at))].includes(onDisk) ? [] : [`${said} — a link leads it to ${onDisk}, and that folder opens`];
   });
 
-let named: readonly string[] = [];
+let named: readonly string[] = [], refused: readonly string[] = [];
 /** The folders every jail opens from now on (`jail.ts jailFor`), resolved now: a link put in one's place later opens
  *  nothing. Returns what is to be said of them: those refused, and those a link leads elsewhere. */
 export const nameFolders = (list: readonly string[], home: string = homedir()): readonly string[] => {
   named = list.filter((said) => refusedFor(said, home) === '').map((said) => real(resolve(spelled(said, home))));
-  return [...refusedFolders(list, home), ...ledFolders(list, home)];
+  refused = refusedFolders(list, home);
+  return [...refused, ...ledFolders(list, home)];
 };
 let listed = '[]';
 /** **Your setting as it stands**, asked as the daemon starts, before each worker and for the chat's sandbox. The folders are
@@ -53,6 +54,8 @@ export const seeNamed = async (home: string = homedir()): Promise<void> => {
   nameFolders(list, home).forEach(noteConfig);
 };
 export const namedFolders = (): readonly string[] => named;
+/** Each one refused, as a worker's rules and its task's start line say it (`unreached.ts`): by the name you wrote. */
+export const refusedSaid = (): readonly string[] => refused.map((said) => `workerReads names ${said}`);
 
 /** `named`: the folders you named, on the spec a jail is built on, so a held or respawned one keeps what it had. They open
  *  in the home's line (`jail-home.ts ownedBy`), which a secret place closes over. */

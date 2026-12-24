@@ -6,6 +6,7 @@ import { err, ok } from '../core/result.js';
 import * as bins from '../providers/cli-bins.js';
 import { rangeOf } from '../workers/adapter.js';
 import { pastVersion, testedRange } from '../workers/tested-fixture.js';
+import { nameFolders } from '../workers/named-folders.js';
 import * as unreached from '../workers/unreached.js';
 import * as proofs from '../workers/proven-versions.js';
 import { emptyReport } from '../workers/report.js';
@@ -72,9 +73,16 @@ describe("a task's start, with the jail off", () => {
 describe("a task's start, where a folder of yours did not answer", () => {
   afterEach(() => { vi.restoreAllMocks(); });
   it('says each one, and nothing once they answer', () => {
-    const late = vi.spyOn(unreached, 'lateLooks').mockReturnValue(['one folder did not answer', 'another did not']);
+    const late = vi.spyOn(unreached, 'unopenedSaid').mockReturnValue(['one folder did not answer', 'another did not']);
     expect(startSaid({}, lease)).toBe(' · one folder did not answer · another did not');
     late.mockReturnValue([]);
+    expect(startSaid({}, lease)).toBe('');
+  });
+  it('says each folder you named for workers that was refused, and why', () => {
+    nameFolders(['sdks', '/']);
+    try {
+      expect(startSaid({}, lease)).toBe(' · workerReads names sdks — it stays closed to workers and the chat’s commands: name it by its full path, or from ~/ · workerReads names / — it stays closed to workers and the chat’s commands: it holds your whole home');
+    } finally { nameFolders([]); }
     expect(startSaid({}, lease)).toBe('');
   });
 });

@@ -10,7 +10,7 @@ import { preparedFor, seeYours } from './pool-shared.js';
 import { hostBackend, onHost, plainSpec, shellIn } from './jail-fixture.js';
 import { bwrapArgs, jailFor, jailRules, seatbeltProfile } from './jail.js';
 import { tempDir } from './fixture.js';
-import { lateLooks } from './unreached.js';
+import { unopenedSaid } from './unreached.js';
 
 const DATA = process.platform === 'darwin' ? 'Library/Application Support' : '.local/share';
 const yours = vi.hoisted(() => ({ at: '' }));
@@ -183,12 +183,12 @@ describe('the programs your tools keep in your data folder', () => {
     await fourStartOn(data);
     expect([stuck.asked, installedPrograms(home).found]).toEqual([1, 1]);
     expect(unreachedSaid(home)).toContain('did not answer');
-    expect(lateLooks(home)).toContain(unreachedSaid(home));
+    expect(unopenedSaid(home)).toContain(unreachedSaid(home));
     expect(logged('the 1 program last found in it')).toHaveLength(4);
     // Once it answers, the look left waiting is what the next worker starts on.
     answers();
     await vi.waitFor(() => { expect(installedPrograms(home).found).toBe(2); });
-    expect([unreachedSaid(home), lateLooks(home).some((said) => said.includes('user data folder'))]).toEqual(['', false]);
+    expect([unreachedSaid(home), unopenedSaid(home).some((said) => said.includes('user data folder'))]).toEqual(['', false]);
   });
 
   it('are looked for again once the folder answers, though the look left waiting never ends', async () => {
@@ -235,7 +235,7 @@ describe('the programs your tools keep in your data folder', () => {
     await fourStartOn(bin);
     expect([stuck.asked, new Set(opens())]).toEqual([1, new Set([agent])]);
     expect(logged('workers start with the programs last found in it until it does')).toHaveLength(4);
-    expect(lateLooks(home)).toContain('A folder you moved an agent CLI to, or one on your PATH, did not answer when Briefy last looked there: a CLI that reads as missing may be installed.');
+    expect(unopenedSaid(home)).toContain('A folder you moved an agent CLI to, or one on your PATH, did not answer when Briefy last looked there: a CLI that reads as missing may be installed.');
     answers();
     await vi.waitFor(() => { expect(new Set(opens())).toEqual(new Set([agent, added])); });
   });
