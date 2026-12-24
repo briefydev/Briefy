@@ -383,11 +383,12 @@ describe('a check run in a throwaway checkout', () => {
 });
 
 describe('a merge check on packages Briefy gave it', () => {
+  const real = verifier.command;
   /** A repo whose lockfile installs, by a stand-in, and a merge check of it that says how many times it ran and installed. */
   const locked = async (o: { readonly run: string; readonly inMain: boolean }) => {
     vi.stubEnv('BRIEFY_JAIL', 'off');
     useReceipts(freshStore());
-    const repo = await tempRepo(), runs = join(await tempDir(), 'runs'), real = verifier.command;
+    const repo = await tempRepo(), runs = join(await tempDir(), 'runs');
     const install = async (dir: string): Promise<void> => {
       await mkdir(join(dir, 'node_modules', 'clean'), { recursive: true });
       await mkdir(join(dir, 'node_modules', '.bin'));
