@@ -185,9 +185,9 @@ describe('immutable accepted goal parts', () => {
     const f = fixture();
     try {
       approve(f);
-      expect(commitsSeparate(f.store, f.id)).toEqual({ separate: false });
+      const before = commitsSeparate(f.store, f.id);
       expect(fileGoalAddition(f, f.id, 'Add the import docs', { mode: 'implement', dependsOn: [], commits: 'separate' }).ok).toBe(true);
-      expect(commitsSeparate(f.store, f.id)).toEqual({ separate: true });
+      expect([before, commitsSeparate(f.store, f.id)]).toEqual([{ separate: false }, { separate: true }]);
     } finally { f.store.close(); }
   });
 
