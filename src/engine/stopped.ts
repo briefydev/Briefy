@@ -3,7 +3,7 @@
 // finds no daemon is answered `STOPPED_ON_PURPOSE` where the home says you stopped it (`core/stop-mark.ts`, read by
 // `revive.ts` here and by `briefy socket --knock` on another machine): the window then says so — the bar's own words
 // (`ui/status.ts`) and a card of its own in front of every other (`local-card.ts`) — keeps knocking without starting
-// anything, so a daemon you start elsewhere is found, and starts one only when you press S on the card. Nothing has to
+// anything, so a daemon you start elsewhere is found, and starts one only when you answer the card. Nothing has to
 // be heard in time: the answer is read at every knock, so a window that slept through the stop, or was mid-reconnect,
 // says the same. A restart, an update and a crash leave no such record, and those windows reconnect by themselves.
 import { STOPPED_ON_PURPOSE } from '../core/stop-mark.js';
@@ -12,7 +12,7 @@ import { askHere, dropHere } from './local-card.js';
 import type { Session } from './session.js';
 
 const STOPPED_CARD = '@briefy/daemon-stopped';
-const STOPPED = 'Briefy was stopped — press S to start it again here, or ^C ^C to quit';
+const STOPPED = 'Briefy was stopped — press 1 to start it again here, or ^C ^C to quit';
 const STARTING = 'starting Briefy again…';
 /** How many knocks a start asked here is given to answer before the card is back: a daemon's own start gives up after
  *  thirty seconds (`start.ts`), a knock is a second apart, and the record stands until one listens. */

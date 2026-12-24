@@ -187,19 +187,21 @@ const rewordRules = async (dir: string, from: string, to: string): Promise<void>
 export const freshenedFor = async (at: At, o: { readonly before: () => void }): Promise<string> => {
   const lock = await lockIn(at.worktree);
   if (lock === null || !(await at.ignored(SPREAD))) return '';
-  const held = await installedIn(at.worktree);
+  const held = await installedIn(at.worktree), had = await there(join(at.worktree, SPREAD));
   const placed = await placing(at, lock, keyOf(lock), o.before);
   // The rules still said what the checkout held — "linked … do not install" — and now say what it holds.
   if (placed === 'kept' || placed === 'fresh') await rewordRules(at.worktree, sharedRule(held), sharedRule(await installedIn(at.worktree)));
-  return placed === 'right' || placed === 'none' ? '' : `${SPREAD} did not match ${basename(lock.file)}, ${SAID[placed]}`;
+  return placed === 'right' || placed === 'none' ? '' : `${SPREAD} ${had ? 'did not match' : 'was missing beside'} ${basename(lock.file)}, ${SAID[placed]}${LEFT_BY.has(placed) ? `: the checks ran ${had ? 'on the packages the checkout had' : 'without them'}` : ''}`;
 };
 
-/** What the verdict says of each placing that did something, or tried to, after "node_modules did not match <lockfile>". */
+/** What the verdict says of each placing that did something, or tried to, after "node_modules did not match <lockfile>", or "was missing beside" it. */
 const SAID: Readonly<Record<Exclude<Placing, 'right' | 'none'>, string>> = {
   kept: 'so the install kept for it was cloned in before the checks',
   fresh: 'so it was installed afresh from it before the checks',
-  failed: 'and a clean install from it failed: the checks ran on the packages the checkout had',
+  failed: 'and a clean install from it failed',
   stuck: 'and what the checkout held could not be set aside, so nothing was installed: the checks ran on the packages it had',
-  lately: 'and a clean install from it failed in the last ten minutes, so it was not tried again: the checks ran on the packages the checkout had',
+  lately: 'and a clean install from it failed in the last ten minutes, so it was not tried again',
 };
+/** The placings that leave the checkout with what it had, or with nothing. */
+const LEFT_BY: ReadonlySet<Placing> = new Set(['failed', 'lately']);
 

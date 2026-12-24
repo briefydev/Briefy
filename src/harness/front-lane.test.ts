@@ -48,3 +48,51 @@ describe('the tasks a line names (row 41)', () => {
     expect([ran, lane.waiting()]).toEqual([2, []]);
   });
 });
+
+describe('a waiting line and the turns Briefy starts by itself', () => {
+  /** A lane, what a test holds it with, and the turns it ran, by name and in order. */
+  const busyLane = () => {
+    const ran: string[] = [];
+    const turn = (name: string) => () => { ran.push(name); return Promise.resolve(ok({})); };
+    return { lane: createLane(createBus()), ahead: Promise.withResolvers<undefined>(), ran, turn };
+  };
+
+  it('runs a line before every turn of Briefy’s own still waiting, and those then in their order', async () => {
+    const { lane, ahead, ran, turn } = busyLane();
+    const first = lane.byItself(async () => { ran.push('running'); await ahead.promise; return ok({}); });
+    const own = ['news 1', 'news 2', 'news 3'].map((name) => lane.byItself(turn(name)));
+    const line = lane.line(undefined, turn('why does 4 need me?'), { input: 'why does 4 need me?' });
+    const late = lane.byItself(turn('news 4'));
+    const second = lane.line(undefined, turn('and 5?'), { input: 'and 5?' });
+    ahead.resolve(undefined);
+    await Promise.all([first, ...own, line, late, second]);
+    expect(ran).toEqual(['running', 'why does 4 need me?', 'and 5?', 'news 1', 'news 2', 'news 3', 'news 4']);
+  });
+
+  it('keeps a line behind what the front does between turns: a new conversation asked for first comes first', async () => {
+    const { lane, ahead, ran, turn } = busyLane();
+    void lane.run(() => ahead.promise);
+    void lane.byItself(turn('news'));
+    void lane.run(() => { ran.push('clear'); return Promise.resolve(); });
+    void lane.line(undefined, turn('line'), { input: 'line' });
+    ahead.resolve(undefined);
+    await lane.drained();
+    expect(ran).toEqual(['clear', 'line', 'news']);
+  });
+
+  it('starts the next turn only once the one before has been heard by its caller', async () => {
+    const lane = createLane(createBus());
+    const order: string[] = [];
+    const heard = async (): Promise<void> => { await lane.byItself(() => { order.push('turn'); return Promise.resolve(ok({})); }); order.push('heard'); };
+    await Promise.all([heard(), heard(), heard()]);
+    expect(order).toEqual(['turn', 'heard', 'turn', 'heard', 'turn', 'heard']);
+  });
+
+  it('goes on after a job that threw', async () => {
+    const lane = createLane(createBus());
+    const broke = lane.run(() => Promise.reject(new Error('no session')));
+    const line = lane.line(undefined, () => Promise.resolve(ok({})), { input: 'hi' });
+    await expect(broke).rejects.toThrow('no session');
+    expect((await line).ok).toBe(true);
+  });
+});
