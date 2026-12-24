@@ -34,13 +34,14 @@ export const handedOut = (o: { readonly bus: Pick<EventBus, 'subscribe'>; readon
     if (told !== null && !held) { for (const id of ids) past.add(id); letGo(); }
     return null;
   };
-  /** Work let go is followed again once a resume sets it going, whichever door that came by. */
+  /** Work a resume sets going, whichever door that came by, is followed by its own row: let go already, or told as over and about to be. */
   const stop = o.bus.subscribe((e) => {
     if (e.type !== 'task.resumed' && e.type !== 'goal.resumed') return;
     const id = e.type === 'task.resumed' ? e.taskId : e.goalId;
     // A goal's task is named with its goal: either may have been what was let go.
     const named = [id, ...rowsNamed(o.store, id).map((row) => row.id)];
-    if (named.some((one) => past.has(one))) for (const one of named) { past.delete(one); again.add(one); }
+    const ours = new Set([...past, ...all()]);
+    if (named.some((one) => ours.has(one))) for (const one of named) { past.delete(one); again.add(one); }
   });
   return {
     add: (ids) => { for (const id of ids) out.add(id); },

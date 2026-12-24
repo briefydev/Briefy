@@ -1,12 +1,6 @@
-// Command answers as markdown, because the client already draws markdown well — aligned tables, headings,
-// fenced code — and a command that joins its fields with `·` throws every one of those away.
-//
-// `/trace` was the clearest case (R27 session: "a lot of text that is of no use"). It printed one row per raw
-// event: wall-clock stamps nobody reads, `worker.tool command` eight times in a row, a streamed reply broken
-// into `worker.text I` and `worker.text 'll start by`, and a checkpoint's JSON verbatim — complaint 7 through a
-// third door. What a reader wants is the story: how far into the run, what happened, and what it said.
-import { fields } from '../core/json.js';
-import { parsed } from '../core/json.js';
+// Command answers as markdown, because the client already draws markdown well: aligned tables, headings, fenced code.
+// `/trace` tells the story of a run: how far in, what happened, and what it said, never one row per raw event.
+import { fields, parsed } from '../core/json.js';
 import { joinSaid } from '../core/sentences.js';
 import type { Stamped } from '../core/events.js';
 
@@ -28,19 +22,14 @@ export const sinceStart = (at: number, start: number): string => {
   return `${String(Math.floor(s / SECONDS))}:${String(s % SECONDS).padStart(CLOCK_DIGITS, '0')}`;
 };
 
-/** One line, and one that says when it is not the whole of it. The cap is generous because the pane does the
- *  real narrowing — and it narrows at a word, with an ellipsis. A silent cut mid-word reads as a bug in the
- *  thing being reported rather than as a line that did not fit (R27 session). */
+/** One line, and one that says when it is not the whole of it. The pane does the real narrowing, so the cap is generous. */
 const flat = (s: string): string => {
   const one = s.replace(/\s+/gu, ' ').trim();
   return one.length <= DETAIL_CHARS ? one : `${one.slice(0, DETAIL_CHARS)}${ELLIPSIS}`;
 };
 
 /** The first field of these that carries text, in the order a reader would want them. */
-const firstText = (o: Record<string, unknown>, keys: readonly string[]): string => {
-  const hit = keys.map((k) => o[k]).find((v) => typeof v === 'string' && v !== '');
-  return typeof hit === 'string' ? hit : '';
-};
+const firstText = (o: Record<string, unknown>, keys: readonly string[]): string => keys.map((k) => o[k]).find((v) => typeof v === 'string' && v !== '') ?? '';
 
 /** A worker's checkpoint arrives as JSON. The reader wants the sentence inside it, never the braces. */
 const said = (text: string): string => {

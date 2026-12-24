@@ -118,6 +118,16 @@ describe('the work a turn handed out', () => {
     expect([store.updateTask(task, { state: 'merged' }).ok, handed.rested({ news: true })]).toEqual([true, `${FRONT_ONLY}event: the work you handed out has ended — ${goal}: failed · #${task}: merged — go on with what the user asked for, or say in a few lines how it stands`]);
   });
 
+  it('is still followed where the resume came while the chat was saying how its goal ended', () => {
+    const { store, bus, handed, goal } = withGoal();
+    const task = indexTask(store, goal);
+    handed.by('t1');
+    expect([store.updateTask(task, { goalId: goal, state: 'failed' }).ok, store.updateGoal(goal, { state: 'failed' }).ok, handed.rested({ news: true }) !== null]).toEqual([true, true, true]);
+    bus.emit({ type: 'task.resumed', taskId: task });
+    expect([store.updateTask(task, { state: 'running' }).ok, handed.rested({ news: false }), handed.any()]).toEqual([true, null, true]);
+    expect([store.updateTask(task, { state: 'merged' }).ok, handed.rested({ news: true })?.includes(`#${task}: merged`)]).toEqual([true, true]);
+  });
+
   it('is still going while it is being checked', () => {
     expect(dueOver(['running', 'verifying', 'done']).due).toEqual([null, null, line('has ended', 'done')]);
   });
