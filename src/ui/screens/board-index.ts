@@ -5,7 +5,7 @@ import { redMergeOf, type Verified } from '../verification.js';
 import type { BoardKind, BoardRow, BoardSection } from './board-model.js';
 import type { FrameInput } from './frame.js';
 import type { TaskNode } from '../tree.js';
-import { factsOf } from '../../core/board-row.js';
+import { factsOf, nothingToMerge } from '../../core/board-row.js';
 
 type RowIndex = {
   readonly positions: ReadonlyMap<string, { readonly pos: number; readonly offset: number }>;
@@ -31,12 +31,10 @@ export const boardDay = (now: number): Day => {
   day = { start, end };
   return day;
 };
-/** Work that reads and lands nothing of its own: a review, and a plan its goal's merge marks merged with it (the
- *  first-time walk, 2026-11-28: "Done today" counted the goal's two plans as landed work). */
-const READS_ONLY: ReadonlySet<string> = new Set(['review', 'investigate']);
-/** When a task's work landed: where it was going, or on its goal's branch while the goal is not merged. */
+/** When a task's work landed: where it was going, or on its goal's branch while the goal is not merged. Never for work
+ *  with nothing to land: a review, or a plan without files, which its goal's merge marks merged with it. */
 export const landedAt = (t: TaskNode | undefined): number | undefined =>
-  t === undefined || READS_ONLY.has(t.mode) ? undefined : t.state === 'merged' ? t.mergedAt : t.state === 'done' ? t.goalLandedAt : undefined;
+  t === undefined || nothingToMerge(t) ? undefined : t.state === 'merged' ? t.mergedAt : t.state === 'done' ? t.goalLandedAt : undefined;
 /** Work that is in: merged, or on its goal's branch with nothing of its own asked of you. */
 export const hasLanded = (t: TaskNode, kind: BoardKind): boolean => t.state === 'merged' || kind === 'merge' && landedAt(t) !== undefined;
 export const landedToday = (t: TaskNode, now: number): boolean => {
@@ -65,7 +63,7 @@ export const landedAfter = (rows: readonly BoardRow[], seen: number | undefined)
 
 /** A verdict's own mark: one with no check in it passes too, and that is no pass to draw. */
 const verdictSaid = (verdict: Verified | null | undefined): BoardRow['check'] =>
-  verdict === null || verdict === undefined ? undefined : !verdict.passed ? 'failed' : verdict.ungated === true ? 'not run' : 'passed';
+  verdict === null || verdict === undefined ? undefined : !verdict.passed ? 'failed' : verdict.ungated === true || verdict.checks.length === 0 ? 'not run' : 'passed';
 /** Finished work whose last merge the project's checks held back. */
 const redMergeFor = (watched: FrameInput['watched'], t: TaskNode): boolean => t.state === 'done' && redMergeOf(watched.verification?.[t.taskId]) !== null;
 /** What the quick checks last said, unless a verdict came after them. */
@@ -81,6 +79,8 @@ const boardCheck = ({ watched }: Pick<FrameInput, 'watched'>, t: TaskNode): Boar
   return run === undefined ? verdictSaid(verdict) : run ? 'passed' : 'failed';
 };
 
+/** What a row carries only where its task has it. */
+export const whereSaid = (t: TaskNode): Partial<Pick<TaskNode, 'review' | 'change'>> => ({ ...(t.review === undefined ? {} : { review: t.review }), ...(t.change === undefined ? {} : { change: t.change }) });
 /** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. A red merge marks only a row
  *  whose next move is that merge: one in review, or landing again, says what it is doing now. */
 export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined, kind?: BoardKind): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent' | 'check' | 'redOnMerge'> => {

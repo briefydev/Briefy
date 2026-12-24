@@ -24,7 +24,7 @@ export const heardDoor = (): { readonly h: Heard; readonly door: OwnDoor } => {
     },
     forbid: (_tool, input) => (JSON.stringify(input).includes('.env') ? 'never read .env' : null),
     seen: (id, call, shown) => h.seen.push(`${id} ${call.kind} ${shown.name} ${JSON.stringify(shown.input)}`),
-    said: (id, output, failed) => h.said.push(`${id} ${JSON.stringify(output)} ${String(failed)}`),
+    said: (id, output, failed, refused) => h.said.push(`${id} ${JSON.stringify(output)} ${String(failed)}${refused === true ? ' refused' : ''}`),
   };
   return { h, door };
 };

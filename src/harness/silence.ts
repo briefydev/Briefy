@@ -100,7 +100,7 @@ export const turnWatch = (worker: Pick<Worker, 'vendorWait'>, limitMs: number, h
       if (control.signal.aborted) return;
       if (event.type === 'retry') { retry = event.reason; return; }
       last = Date.now(); retry = null;
-      // A terminal or API worker names no call id and sends no result, so its call cannot hold the clock open.
+      // A terminal worker names no call id and sends no result, so its call cannot hold the clock open.
       if (event.type === 'tool' && event.id !== '') tools.add(event.id);
       if (event.type === 'result') tools.delete(event.id);
       arm(limitMs);

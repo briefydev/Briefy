@@ -124,6 +124,9 @@ export const failureOf = (value: unknown, tool: string): string | null => {
   return gitSaid(plainly(value['error']), tool);
 };
 
+/** Whether a failed call never ran, by the mark its result carries, never by its words. */
+export const refusedIn = (value: unknown): { readonly refused?: true } => (isRecord(value) && value['refused'] === true ? { refused: true } : {});
+
 /** A pull request asked for where origin is no GitHub: the push alone, read off the whole answer before it is clipped. */
 export const didOf = (e: { readonly name: string; readonly output?: unknown }): { readonly did?: string } => {
   const did = e.name === 'act' && typeof e.output === 'string' ? pushedOnlyHeadline(e.output) : null;

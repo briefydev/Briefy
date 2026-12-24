@@ -107,6 +107,10 @@ describe('createOwnDoor', () => {
     door.said('u2', 'old_string not found', true);
     expect(of(events, 'chat.edited').map((e) => [e.path, e.kept])).toEqual([[made, null]]);
     expect(of(events, 'tool.result').at(-1)?.output).toEqual({ error: 'old_string not found' });
+    // …and one that never ran is marked, as the dispatcher marks its own.
+    door.seen('u3', { kind: 'shell', command: 'npm test; git push' }, { name: 'shell', input: { command: 'npm test; git push' } });
+    door.said('u3', 'denied by user: shell', true, true);
+    expect(of(events, 'tool.result').at(-1)?.output).toEqual({ error: 'denied by user: shell', refused: true });
     const undo = lastUndo(events);
     expect(undo).toMatchObject({ method: 'chat.unedit', says: 'remove notes.md, which the chat made' });
     putBack(undo.kind === 'call' ? undo.params : {}, bus);
