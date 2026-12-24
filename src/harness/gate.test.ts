@@ -56,11 +56,12 @@ const leasedOne = (worker: Pick<Leased['worker'], 'id' | 'capability' | 'send'>)
 type OneSlot = { readonly gate: Gate; readonly slots: ReturnType<typeof createSemaphore>; readonly store: ReturnType<typeof freshStore>; readonly seen: ReturnType<typeof recording>; readonly said: (id: string) => readonly string[] };
 
 /** One slot and a gate over it whose rows a test reads off the bus, on the quota and the ranking the test names — or
- *  `workers` slots, this repo's held to `here`. */
-const oneSlot = (o: { readonly quota?: GateOptions['quota']; readonly rank?: GateOptions['assign']['rank']; readonly workers?: number; readonly here?: number } = {}): OneSlot => {
+ *  `workers` slots, this repo's held to `here`, on a machine whose memory holds `fit` workers where it is named. */
+const oneSlot = (o: { readonly quota?: GateOptions['quota']; readonly rank?: GateOptions['assign']['rank']; readonly workers?: number; readonly here?: number; readonly fit?: number } = {}): OneSlot => {
   const fleet = createFleet({ global: () => ({ workers: o.workers ?? 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
   if (o.here !== undefined) fleet.attach(REPO, { here: o.here });
-  const slots = createSemaphore(fleet.caps);
+  const { fit } = o;
+  const slots = createSemaphore(fit === undefined ? fleet.caps : { ...fleet.caps, memory: { budget: () => fit, cost: () => 1 } });
   const seen = recording();
   const store = freshStore();
   const gate = createGate({ store, bus: seen.bus, slots, quota: o.quota ?? NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: o.rank ?? (() => []) }, doors: DOORS });
@@ -355,6 +356,22 @@ describe('a freed slot, by rank', () => {
       gate.freeSlot('running');
       store.close();
     }
+  });
+
+  it('says once that a waiting row could not be saved, however often its limits are asked about', async () => {
+    let shut = false;
+    const quota = { ...NO_QUOTA, backoff: () => (shut ? { ms: 5, line: 'waiting for codex-native until 14:01' } : { ms: 0, line: '' }) };
+    const { gate, slots, store, said } = oneSlot({ quota, rank: () => [{ adapter: 'codex-native', model: null }] });
+    await gate.slotFor(asked(filedTask({ store }, 'add a settings screen')));
+    const id = filedTask({ store }, 'add a help screen');
+    const wait = gate.slotFor(asked(id));
+    const saved = vi.spyOn(store, 'updateTask').mockReturnValue(err(new Error('the disk is full')));
+    shut = true;
+    for (let i = 0; i < 3; i += 1) slots.admit();
+    expect(said(id)).toEqual(['queued · build · next for a slot · 1 of 1 running', 'could not save work state: the disk is full']);
+    saved.mockRestore();
+    gate.cancel(id);
+    await expect(wait).rejects.toThrow();
   });
 
   it.each(['paused', 'blocked', 'done', 'failed', 'dropped', 'merged'])('does not reopen a waiter that changed to %s while restamping its siblings', async (state) => {
@@ -658,6 +675,79 @@ describe('review places of their own', () => {
     expect([taskIn(store, r3)?.lastAction, taskIn(store, build)?.state]).toEqual(['starting', 'queued']);
     gate.cancel(build);
     await expect(waiting).rejects.toThrow();
+  });
+});
+
+describe('a task whose worker is parked on a card', () => {
+  /** One slot, two repositories: `parked` started in the first, and `other` asks for the slot from the second. */
+  const twoRepos = async (o: { readonly fit?: number } = {}): Promise<{ readonly one: OneSlot; readonly parked: string; readonly beside: Gate; readonly other: string; readonly started: Promise<void> }> => {
+    const one = oneSlot(o);
+    const parked = filedTask(one, 'add a settings screen');
+    await one.gate.slotFor(asked(parked));
+    one.store.updateTask(parked, { state: 'running' });
+    const store = freshStore();
+    // Its id is its own, as ids are across the repositories of one daemon.
+    filedTask({ store }, 'an earlier task');
+    const other = filedTask({ store }, 'add a help screen');
+    const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+    const beside = createGate({ store, bus: recording().bus, slots: one.slots, quota: NO_QUOTA, repo: '/b', limits: () => fleet.of('/b'), holds: fleet.holds, assign: { rank: () => [] }, doors: DOORS });
+    return { one, parked, beside, other, started: beside.slotFor(asked(other)) };
+  };
+  const park = (one: OneSlot, taskId: string): void => { one.seen.bus.emit({ type: 'worker.parked', taskId, workerId: 'w1' }); };
+  /** The answered task runs and the build still waits: it starts once that task has ended. */
+  const buildGoesLast = async (one: OneSlot, answered: string, build: { readonly id: string; readonly started: Promise<void> }): Promise<void> => {
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 1 });
+    one.gate.freeSlot(answered);
+    await build.started;
+    one.gate.freeSlot(build.id);
+  };
+
+  it('gives its slot to a waiting task of another repository, and takes one again at once when it is answered, every slot busy', async () => {
+    const { one, parked, beside, other, started } = await twoRepos();
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 1 });
+    park(one, parked);
+    await started;
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 0 });
+    // A new build waits, then its answer is in: it goes on at once, one over the count, behind nothing.
+    const build = filedTask(one, 'add an about screen');
+    const behind = one.gate.slotFor(asked(build));
+    await one.gate.slotAgain(parked);
+    expect(one.slots.state()).toMatchObject({ taken: 2, waiting: 1 });
+    expect(one.said(parked).filter((line) => line.startsWith('queued'))).toEqual([]);
+    // The one over is not refilled: the build starts once the count is back under the limit.
+    beside.freeSlot(other);
+    await buildGoesLast(one, parked, { id: build, started: behind });
+    expect(one.slots.state()).toMatchObject({ taken: 0, waiting: 0 });
+  });
+
+  /** The other repository's task runs in the parked one's slot, on a machine whose memory holds one worker. */
+  const shortOfMemory = async (): Promise<Awaited<ReturnType<typeof twoRepos>>> => {
+    const repos = await twoRepos({ fit: 1 });
+    park(repos.one, repos.parked);
+    await repos.started;
+    return repos;
+  };
+
+  it('says what it waits for where the machine’s memory cannot hold it yet, and goes on ahead of a waiting build', async () => {
+    const { one, parked, beside, other } = await shortOfMemory();
+    const build = filedTask(one, 'add an about screen');
+    const behind = one.gate.slotFor(asked(build));
+    const again = one.gate.slotAgain(parked);
+    expect(taskIn(one.store, parked)).toMatchObject({ state: 'running', lastAction: 'queued · next for a slot · memory budget in use' });
+    beside.freeSlot(other);
+    await again;
+    await buildGoesLast(one, parked, { id: build, started: behind });
+  });
+
+  it('frees nothing of another task when it ends without its slot, stopped while the machine holds it', async () => {
+    const { one, parked, beside, other } = await shortOfMemory();
+    const again = one.gate.slotAgain(parked);
+    one.gate.cancel(parked);
+    await expect(again).rejects.toThrow();
+    one.gate.freeSlot(parked);
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 0 });
+    beside.freeSlot(other);
+    expect(one.slots.state()).toMatchObject({ taken: 0, waiting: 0 });
   });
 });
 

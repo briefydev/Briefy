@@ -3,7 +3,6 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
-import { refRootOf } from '../core/branch.js';
 import { hookWidth, shortened } from '../core/phrase.js';
 import { secretFiles, type SecretFile } from '../core/secrets.js';
 import { keysHeld, secretsHidden, secretsKnown } from '../providers/keys.js';
@@ -13,7 +12,7 @@ import { askedKept } from '../workers/secret-yes.js';
 import { emptyReport, NO_REPORT, type Report } from '../workers/report.js';
 import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedFiles } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
-import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
+import { cased, recentSubjects, reworded, styleOf, subjectFits, SUBJECT_MAX, typedAs, wordsAt, type SubjectStyle } from '../workers/subject-style.js';
 import { commitOnly, ON_STDIN, taskChecks, taskDiffBase } from './checks.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { Leg, Progress, TaskRunnerOptions } from './legs.js';
@@ -131,9 +130,8 @@ const reportCommit = async (cwd: string, paths: readonly string[], reported: { r
 /** A report's commit message: its headline as the repo writes subjects, shortened (`core/phrase.ts`), and the whole headline as its body where it was cut. */
 const reportSubject = (p: Pick<Progress, 'lease'>, report: Report, style: SubjectStyle): string => {
   const headline = report.summary.replace(/\s+/gu, ' ').trim().replace(/\.$/u, '') || 'Keep reported task work';
-  const conventional = style.kind !== 'plain';
-  const line = conventional ? `${refRootOf(p.lease.worktree.branch)}: ${headline}` : cased(headline, style);
-  const whole = !conventional && style.stop ? `${line}.` : line;
+  const line = style.kind === 'plain' ? cased(headline, style) : typedAs(headline, style, p.lease.worktree);
+  const whole = style.kind === 'plain' && style.stop ? `${line}.` : line;
   const subject = shortened(whole, SUBJECT_MAX, hookWidth);
   return subject === whole ? subject : `${subject}\n\n${headline}`;
 };
@@ -155,11 +153,22 @@ const ownWording = (report: Report, style: SubjectStyle): string | null => {
   return reads && subjectFits(subject, style) ? text : null;
 };
 
-/** A report's commit message, Briefy's lines on it (`worded`): the worker's own where it reads as one, else its headline's. */
-const wordedBy = async (p: Pick<Progress, 'lease'>, report: Report, worded: (text: string) => string): Promise<string> => {
-  const style = styleOf(await recentSubjects(p.lease.worktree.repo));
-  return worded(ownWording(report, style) ?? reportSubject(p, report, style));
+type Saves = { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus } & Asking;
+type Saved = Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>;
+/** A report's commit message, with the repo's style: the worker's own words where they read as one, else its headline's. */
+const wordedBy = async (o: Saves, p: Saved, report: Report) => {
+  const credit = await leasedCredit({ ...o, repo: p.lease.worktree.repo }, p.taskId), style = styleOf(await recentSubjects(p.lease.worktree.repo));
+  const lines = credit.attribution === 'none' ? [] : [taskTrace(p.taskId), `Briefy-Brief: ${p.briefId}`, ...(credit.attribution === 'model' ? [`Briefy-Model: ${p.lease.model ?? p.lease.adapter}`] : [])];
+  // The worker's words reach a commit that lands: a secret in them is hidden as it is in a brief.
+  return { style, credit, message: withCredit(withTrailers(secretsHidden(ownWording(report, style) ?? reportSubject(p, report, style)), lines), credit) };
 };
+/** The message Briefy's commit of this report has at HEAD, where the repo types its subjects and it has no type; else ''. */
+export const untypedCommit = async (o: Saves, p: Saved, report: Report): Promise<string> => {
+  const { style, message } = await wordedBy(o, p, report);
+  return p.mode !== 'implement' || subjectFits(message, style) || (await wordsAt(p.lease.worktree.path)) !== message.trim() ? '' : message;
+};
+/** …given the words of the report its worker was asked for (`readied.ts`). */
+export const retyped = async (o: Saves, p: Saved, first: Report, again: Report): Promise<void> => reworded(p.lease.worktree.path, await untypedCommit(o, p, first), (await wordedBy(o, p, again)).message);
 
 type Left = { readonly uncommitted: number; readonly committed: number };
 
@@ -205,7 +214,7 @@ const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; r
  *  the tester/verifier capture HEAD: a merge and a diff read commits alone. A review and an answer session may not write
  *  their checkout (`pool.ts`), so nothing there is theirs. An answer stands where its files could not be saved, and says
  *  so (`sayChanged`); a build's report does not. */
-export const keepReported = async (o: Parameters<typeof savedReport>[0], p: Parameters<typeof savedReport>[1], report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
+export const keepReported = async (o: Saves, p: Saved, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
   if (p.mode === 'review' || p.lease.answer === true) return ok(null);
   const saved = await savedReport(o, p, report, signal);
   if (p.mode === 'implement') return saved;
@@ -214,11 +223,8 @@ export const keepReported = async (o: Parameters<typeof savedReport>[0], p: Para
 };
 
 /** An aborted or replaced owner cannot start this save, nor finish it past a card. */
-const savedReport = async (o: { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus } & Asking, p: Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
-  const credit = await leasedCredit({ ...o, repo: p.lease.worktree.repo }, p.taskId);
-  const lines = credit.attribution === 'none' ? [] : [taskTrace(p.taskId), `Briefy-Brief: ${p.briefId}`, ...(credit.attribution === 'model' ? [`Briefy-Model: ${p.lease.model ?? p.lease.adapter}`] : [])];
-  // The worker's words reach a commit that lands: a secret in them is hidden as it is in a brief.
-  const message = await wordedBy(p, report, (text) => withCredit(withTrailers(secretsHidden(text), lines), credit));
+const savedReport = async (o: Saves, p: Saved, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
+  const { message } = await wordedBy(o, p, report);
   const still = (): Result<null, string> => { const allowed = p.lease.ownerCheck?.() ?? ok(undefined); return !allowed.ok ? allowed : signal.aborted ? err('reported work stays in its worktree: the turn stopped') : ok(null); };
   const now = still();
   if (!now.ok) return now;

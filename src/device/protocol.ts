@@ -6,7 +6,7 @@
 // (up or down). A screen is read as refs — the ref shape of the browser's mirror, made from the accessibility
 // tree, never from pixels (D4) — so `drive/tree.ts` keeps, diffs and fingerprints it unchanged.
 import { z } from 'zod';
-import { expectShape, foreseen, keyStep, named, typeStep, waitShape } from '../drive/steps.js';
+import { expectShape, foreseen, keyStep, named, pictureStep, typeStep, waitShape } from '../drive/steps.js';
 
 /** One booted target the daemon can drive: a simulator or an emulator, by platform, with its screen in the
  *  tree's units — points on iOS, pixels on Android (`scale` units → pixels, for a screenshot the eye (T6) reads).
@@ -22,11 +22,13 @@ export const deviceStep = z.discriminatedUnion('step', [
   z.object({ step: z.literal('swipe'), ...named, dir: z.enum(['up', 'down', 'left', 'right']).optional(), ...foreseen }),
   z.object({ ...waitShape, signal: z.enum(['screen', 'idle', 'text']) }),
   z.object({ ...expectShape, fact: z.enum(['screen', 'text', 'dialog', 'count', 'keyboard']) }),
+  pictureStep,
 ]);
 export type DeviceStep = z.infer<typeof deviceStep>;
 
 /** What a screen does, as the daemon reads it between two trees (D4 "eyes = facts", `facts.ts`): the foreground
  *  moved, an alert opened or closed, the keyboard came up or went, the screen went quiet, a name's count moved,
+ *  a picture of it was taken,
  *  the app crashed (the crash report's line), the app's own console said something. */
 export type DeviceFact =
   | { readonly kind: 'screen'; readonly data: { readonly app: string; readonly view: string } }
@@ -34,6 +36,7 @@ export type DeviceFact =
   | { readonly kind: 'keyboard'; readonly data: { readonly up: boolean } }
   | { readonly kind: 'idle'; readonly data: { readonly ms: number } }
   | { readonly kind: 'count'; readonly data: { readonly name: string; readonly n: number } }
+  | { readonly kind: 'picture'; readonly data: { readonly path: string } }
   | { readonly kind: 'crash'; readonly data: { readonly app: string; readonly text: string } }
   | { readonly kind: 'console'; readonly data: { readonly level: 'error' | 'warn'; readonly text: string } };
 

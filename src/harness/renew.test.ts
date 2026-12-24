@@ -27,7 +27,7 @@ type Stand = RenewDeps & { readonly seen: readonly Stamped[]; readonly held: () 
 const stand = (repo: string): Stand => {
   const shared = freshStore();
   const { bus, seen } = recording();
-  let config: Config = { ...DEFAULT_CONFIG, fullAuto: [repo] };
+  let config: Config = { ...DEFAULT_CONFIG, fullAuto: [repo], dials: { [repo]: 'full-auto', '/other': 'manual' }, dialsHere: { [repo]: 'full-auto', '/other': 'manual' } };
   return {
     shared,
     store: forRepo(shared, repo),
@@ -139,7 +139,7 @@ describe('which repo a folder holds now', () => {
     expect(compileMemory(d.shared, aside).card).toContain('todo app');
     const kept = d.shared.markOf(aside);
     expect(kept.ok && kept.value?.id).toBe(old);
-    expect(d.held().fullAuto).toEqual([]);
+    expect([d.held().fullAuto, d.held().dialsHere]).toEqual([[], { '/other': 'manual' }]);
     expect(existsSync(worktreeRoot(repo))).toBe(false);
     const said = renewed(d);
     expect(said).toHaveLength(1);

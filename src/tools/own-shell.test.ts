@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
-import { lastUndo } from '../core/undo.js';
+import { lastUndo, saysTo } from '../core/undo.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
@@ -19,7 +19,7 @@ const at = (dial: Profile, over: Partial<ToolContext> = {}, answer = 'n'): Asked
   const { dir, ctx, events } = watchedCtx('own-shell');
   mkdirSync(join(dir, '.git'));
   const cards: string[] = [];
-  const turn: ToolContext = { ...ctx, ...over, tasks: { ...ctx.tasks, profile: () => dial }, ask: (text) => { cards.push(text); return Promise.resolve(answer); } };
+  const turn: ToolContext = { ...ctx, ...over, tasks: { ...ctx.tasks, profile: () => dial, dialledHere: () => true }, ask: (text) => { cards.push(text); return Promise.resolve(answer); } };
   return { dir, events, cards, door: createOwnDoor({ permits: askingPermits, context: () => turn }) };
 };
 const line = (command: string): OwnCall => ({ kind: 'shell', command });
@@ -30,6 +30,15 @@ const ranUnasked = async ({ door, cards, events }: Pick<ReturnType<typeof at>, '
   await vi.waitFor(() => { expect(events.filter((e) => e.type === 'chat.ran')).toHaveLength(1); });
   expect(cards).toEqual([]);
   expect(lastUndo(events).kind).toBe('call');
+};
+
+/** `rm notes.md` runs through the door as call u1, and the file is gone. */
+const deletes = async (door: OwnDoor, dir: string): Promise<void> => {
+  const file = join(dir, 'notes.md'), call = line('rm notes.md');
+  writeFileSync(file, 'mine\n');
+  door.seen('u1', call, { name: 'shell', input: { command: 'rm notes.md' } });
+  expect(await door.permit(call, undefined, 'u1')).toBeNull();
+  rmSync(file);
 };
 
 describe('a command in the model’s own harness', () => {
@@ -103,16 +112,20 @@ describe('a command in the model’s own harness', () => {
 
   it('keeps the project before a delete inside it, and ^Z reaches the line', async () => {
     const { dir, door, cards, events } = at('full-auto');
-    const file = join(dir, 'notes.md');
-    writeFileSync(file, 'mine\n');
-    const call = line('rm notes.md');
-    door.seen('u1', call, { name: 'shell', input: { command: 'rm notes.md' } });
-    expect(await door.permit(call, undefined, 'u1')).toBeNull();
-    rmSync(file);
+    await deletes(door, dir);
     expect(await door.measured?.('u1')).toContain('^Z puts back');
     await ranUnasked({ door, cards, events });
     const ran = events.find((e) => e.type === 'chat.ran');
     expect(ran?.type === 'chat.ran' ? ran.changed : 0).toBe(1);
+  });
+
+  it.each([['yours', 'take back “rm notes.md”: 1 file goes'], ['sandbox', 'take back a command not known to be the user’s own: 1 file goes']] as const)('has an undo of a command the %s session ran tell the person’s session: %s, and quotes it on the card', async (launch, said) => {
+    const { dir, door: whole, cards, events } = at('full-auto'), door = whole.apart?.(() => true, launch);
+    if (door === undefined) throw new Error('the door has no sessions of its own');
+    await deletes(door, dir);
+    await ranUnasked({ door, cards, events });
+    const undo = lastUndo(events);
+    expect([await saysTo(undo, {}, () => Promise.resolve('here')), undo.kind === 'call' && undo.confirm]).toEqual([`${said} back as it was before it ran`, expect.stringContaining('Take back “rm notes.md”?')]);
   });
 
   it('keeps the project before a command left running that may delete, and asks nothing', async () => {

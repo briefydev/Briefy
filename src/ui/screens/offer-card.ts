@@ -6,15 +6,15 @@
 // chip is still a shortcut to a line (R7), and the decision is the same chips drawn as the question they are.
 //
 // **An offer's letters wait until you step onto it** (the owner, 2026-11-12; `keymap-offer.ts`): the line you type on is
-// yours, so until `↓` the card draws no `→`; a decision's numbers take an option at once (the owner, 2026-11-30), and
-// one quiet line says so. **A letter is drawn only where it
+// yours, so until `↓` the card draws no `→`; a decision's numbers work at once, and one quiet line says what they and
+// Enter do from where you are. **A letter is drawn only where it
 // works** (walk 6: `m` under `Merge into main?` was typed into the box): stepped on, or in the dry run, whose letters
 // run at once (`offer.ts offerLettersOf`) — the one reading the keys take. `esc` works either way and stays.
-import type { Chip } from '../offer.js';
+import { weighty, type Chip } from '../offer.js';
 import { NO_BLOCKERS } from '../forms.js';
 import { wrapPlain } from '../markdown.js';
 import { bold, c, p, row, widthOf, type Cell, type Row } from '../paint/model.js';
-import type { RedOnMerge } from '../proved.js';
+import { redSaid, type RedOnMerge } from '../proved.js';
 import type { Keyed } from '../state.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { plural } from '../../core/words.js';
@@ -63,9 +63,7 @@ const lead = (): Cell => p(' '.repeat(INDENT));
 /** The card's columns behind the gutter. */
 const roomOf = (width: number): number => Math.max(1, width - INDENT);
 
-/** How to reach an offer you are not on, said once and quietly at its end: a decision's numbers take an option at once
- *  (the owner, 2026-11-30), a row of chips is reached with `↓`. */
-const PICK = 'press a number to choose';
+/** How to reach a row of chips you are not on, said once and quietly at its end. */
 const STEP_ON = '↓ to choose';
 
 /** One option's row: the mark, its number, its words — bold on the one Enter takes — and its key in the column. */
@@ -80,9 +78,21 @@ const optionRows = (o: { readonly label: string; /** '' where the letter would o
   });
 };
 
+const NUMBERS = new Intl.ListFormat('en-GB');
+/** What the keys do from here, under a decision: off it, a number chooses, and a weighty option's only moves onto it
+ *  (`keymap-offer.ts numbered`); on an option, its own number or Enter takes it. */
+const legendOf = (options: readonly Chip[], on: number | null): string => {
+  if (on !== null) return `press ${String(on + 1)} or ↵ to choose · ↑↓ to move`;
+  const twice = options.flatMap((chip, i) => (weighty(chip.line) ? [String(i + 1)] : []));
+  return `press a number to choose${twice.length === 0 ? '' : `, twice for ${NUMBERS.format(twice)}`}`;
+};
+/** The legend's rows, blank where the numbers are typed instead: the card keeps its height as you begin a line. */
+const legendRows = (legend: string, o: { readonly room: number; readonly numbers: boolean }): readonly Row[] =>
+  wrapRuns([c('t4', legend)], Math.max(1, o.room - OFF.length)).map((cells) => row('base', o.numbers ? [lead(), p(OFF), ...cells] : []));
+
 /** The decision, drawn: a blank row off the answer, the rule, the question, what it is about where that is known, a blank
- *  row, then the options and `Not now`. */
-const decisionRows = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readonly width: number; readonly facts: Facts; readonly on: number | null; readonly letters: boolean }): readonly Row[] => {
+ *  row, then the options, `Not now` and the line of keys. */
+const decisionRows = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readonly width: number; readonly facts: Facts; readonly on: number | null; readonly letters: boolean; readonly numbers: boolean }): readonly Row[] => {
   const room = roomOf(o.width);
   const options = [...d.options.map((chip) => ({ label: deedOf(chip.label), key: o.letters ? chip.key : '' })), { label: NOT_NOW, key: ESC }];
   const digits = String(options.length).length;
@@ -98,7 +108,7 @@ const decisionRows = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readon
     ...(o.facts.length === 0 ? [] : wrapRuns(o.facts.flatMap((part, i) => i === 0 ? part : [c('t4', FACT_GAP), ...part]), room).map((cells) => row('base', [lead(), ...cells]))),
     row('base', []),
     ...laid.flatMap((x, i) => optionRows(x, i, { column: Math.min(column, fit + GAP), fit })),
-    ...(on === null ? [row('base', [lead(), p(OFF), c('t4', PICK)])] : []),
+    ...legendRows(legendOf(d.options, on), { room, numbers: o.numbers }),
   ];
 };
 
@@ -132,14 +142,14 @@ const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek |
   const verdict = verdictOf(o.lines, id);
   const change = peek === null ? [] : [peek.totals === undefined ? [c('t2', plural(peek.files, 'file'))] : changeCells(peek.totals, o.room), ...(peek.locks === undefined ? [] : [[c('t3', peek.locks)]])];
   const red = o.redOnMerge?.[id];
-  return [...change, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${red.checks.join(', ')} red on the merge into ${red.into}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.startsWith(NO_BLOCKERS) ? GLYPH.ready : GLYPH.failed} ${verdict}`)]])];
+  return [...change, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${redSaid(red)}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.startsWith(NO_BLOCKERS) ? GLYPH.ready : GLYPH.failed} ${verdict}`)]])];
 };
 
 /** The offer under an answer: the decision where it asks one, else its chips; nothing where nothing is offered. */
-export const offerRows = (chips: readonly Chip[], o: { readonly width: number; readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; /** The checks each task's merge found red (`proved.ts`); absent, none. */ readonly redOnMerge?: RedOnMerge; /** The option `→` stands on, or null until you step onto the offer (`offer.ts offerOnOf`). */ readonly on: number | null; /** The letters run now (`offer.ts offerLettersOf`); absent, once stepped on. */ readonly letters?: boolean | undefined }): readonly Row[] => {
+export const offerRows = (chips: readonly Chip[], o: { readonly width: number; readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; /** The checks each task's merge found red (`proved.ts`); absent, none. */ readonly redOnMerge?: RedOnMerge; /** The option `→` stands on, or null until you step onto the offer (`offer.ts offerOnOf`). */ readonly on: number | null; /** The letters run now (`offer.ts offerLettersOf`); absent, once stepped on. */ readonly letters?: boolean | undefined; /** The numbers run now (`keymap-offer.ts offerShown`); absent, they do. */ readonly numbers?: boolean | undefined }): readonly Row[] => {
   if (chips.length === 0) return [];
   const decision = decisionOf(chips);
   const letters = o.letters ?? o.on !== null;
   // Each row is the offer's, so a toast in the corner stands above it, never over a choice (`cockpit-dock.ts choiceRect`).
-  return (decision === null ? chipsRows(chips, { width: o.width, on: o.on !== null, letters }) : decisionRows(decision, { width: o.width, facts: factsOf(decision.question, { ...o, room: roomOf(o.width) }), on: o.on, letters })).map((r) => ({ ...r, choice: true }));
+  return (decision === null ? chipsRows(chips, { width: o.width, on: o.on !== null, letters }) : decisionRows(decision, { width: o.width, facts: factsOf(decision.question, { ...o, room: roomOf(o.width) }), on: o.on, letters, numbers: o.numbers ?? true })).map((r) => ({ ...r, choice: true }));
 };

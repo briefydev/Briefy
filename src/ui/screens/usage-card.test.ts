@@ -157,6 +157,17 @@ describe('an agent in the sidebar', () => {
     const drawn = rowTexts(cockpitScreen(cockpitFrom({ ...base, fronts })));
     expect(drawn.some((l) => l.includes('◇ Agent X · Plan Y'))).toBe(true);
   });
+
+  it('is paid by a key where its meter says so, whatever its CLI’s other agents run on, there and on its card', () => {
+    const fronts = { chosen: true, fronts: [], roles: [], workers: [{ id: 'codex', name: 'Agent X', mark: '◇', paid: 'Plan Y' }] };
+    const paidBy = (billing: Meter['billing']): readonly string[] => {
+      const f = { ...opened({ ...AFTER_ANSWER, billing }), fronts };
+      const side = rowTexts(cockpitScreen(cockpitFrom(f))).join('\n');
+      return ['◇ Agent X · Plan Y', '◇ Agent X · key'].filter((name) => side.includes(name)).concat(words(cardOf(f))[0]?.includes('· key') === true ? ['card: key'] : [], words(cardOf(f))[0]?.includes('· Plan Y') === true ? ['card: Plan Y'] : []);
+    };
+    expect(paidBy('api')).toEqual(['◇ Agent X · key', 'card: key']);
+    expect(paidBy('plan')).toEqual(['◇ Agent X · Plan Y', 'card: Plan Y']);
+  });
 });
 
 /** The rows the glass's lit rim and its foot are drawn on. */
@@ -174,6 +185,26 @@ describe('the chat’s own card in its own tab', () => {
     expect(foot - rim).toBeGreaterThan(3);
     expect(drawn.slice(rim, foot).some((l) => l.includes('Context '))).toBe(true);
     expect(drawn.findIndex((l) => l.includes('❯ '))).toBeGreaterThan(foot);
+  });
+});
+
+describe('a card longer than the pane it stands over', () => {
+  it.each([[120, 24], [80, 24], [50, 24]])('leaves the pane its top line and scrolls the rest, at %i by %i', (columns, rows) => {
+    const base = opened(undefined, null);
+    const used = Array.from({ length: 14 }, (_, i) => ({ path: `api:m${String(i)}`, model: `m${String(i)}`, mine: true, calls: 1, untold: 0, sent: 12_000, cached: 240_000, output: 3_000, costUsd: 1, listUsd: null }));
+    for (const front of [true, false]) {
+      const closed: FrameInput = { ...base, size: { columns, rows }, extra: { ...base.extra, chat: { rows: used, newest: null } }, ui: { ...base.ui, usage: null, cockpit: { ...base.ui.cockpit, front } } };
+      const view = cockpitFrom({ ...closed, ui: { ...closed.ui, usage: { taskId: null, page: 'chat' } } });
+      const before = rowTexts(cockpitScreen(cockpitFrom(closed))), drawn = rowTexts(cockpitScreen(view));
+      const { rim, foot } = glassAt(drawn);
+      const border = before.findIndex((l) => /[┌╭┏].*─{3,}/u.test(l));
+      expect(border).toBeGreaterThanOrEqual(0);
+      expect(rim).toBeGreaterThan(border);
+      expect(foot).toBeGreaterThan(rim);
+      expect(drawn[border]).toBe(before[border]);
+      const region = modalRegion(view, { cols: columns, rows });
+      expect(region?.total).toBeGreaterThan(region?.shown ?? Infinity);
+    }
   });
 });
 

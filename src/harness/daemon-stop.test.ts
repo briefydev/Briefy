@@ -19,7 +19,7 @@ describe('a stop recorded before the daemon goes (the first-time walk, 2026-11-2
   const answer = (value: string) => ({ ok: true, value: `stopping — ${value}` });
 
   it('leaves the record every window reads, says how many are open and what they do, then goes', async () => {
-    expect(await stopped(2, undefined)).toEqual({ answer: answer('the 2 open Briefy windows say it was stopped, and start it again only when you press S there'), marked: 1, killed: [0, 1] });
+    expect(await stopped(2, undefined)).toEqual({ answer: answer('the 2 open Briefy windows say it was stopped, and start it again only when you say so there'), marked: 1, killed: [0, 1] });
   });
 
   it('leaves none for a stop whose caller starts the next daemon: the windows reconnect by themselves', async () => {
@@ -28,6 +28,6 @@ describe('a stop recorded before the daemon goes (the first-time walk, 2026-11-2
 
   it('says the next briefy starts a fresh one where no window is open, one window in the singular', async () => {
     expect((await stopped(0, undefined)).answer).toEqual(answer('the next `briefy` starts a fresh daemon'));
-    expect((await stopped(1, undefined)).answer).toEqual(answer('the open Briefy window says it was stopped, and starts it again only when you press S there'));
+    expect((await stopped(1, undefined)).answer).toEqual(answer('the open Briefy window says it was stopped, and starts it again only when you say so there'));
   });
 });

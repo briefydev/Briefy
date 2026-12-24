@@ -4,7 +4,7 @@
 // A checkout holding work nobody committed stays until its owner answers the keep/delete card.
 import { WORKER } from '../core/budgets.js';
 import { goalWasDropped, type EventBus } from '../core/events.js';
-import { plural } from '../core/words.js';
+import { plural, taskWord } from '../core/words.js';
 import { filesNamed } from '../core/changes.js'; import { heldFiles } from '../workers/worktree.js';
 import { ownAnswer, type Asker } from './ask.js';
 import { WORK_OVER, taskRows, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
@@ -167,7 +167,7 @@ const swept = async (store: Store, repo: string, now: number, { running = NOT_RU
   // …and every branch nothing can advance again leaves your list, its tip kept (`set-aside.ts setAsideSpent`): read
   // again now, after the checkouts above were given back. A name no branch is left under is free again (`heldNames`).
   const after = store.goals();
-  await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...(after.ok ? after.value : []).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
+  await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, change: t.change, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...(after.ok ? after.value : []).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
   await heldNames(repo, store);
   return so;
 };
@@ -248,7 +248,7 @@ const checkoutLabel = (row: TaskRow | GoalRow): string => {
 };
 
 /** Read again when showing and when deleting: a card may outlive a /resume or a checkout replaced meanwhile. */
-const currentCheckout = (store: Store, kept: KeptCheckout): { readonly id: string; readonly kind: 'task' | 'goal'; readonly worktree: string; readonly branch: string; readonly line: string } | null => {
+const currentCheckout = (store: Store, kept: KeptCheckout): { readonly id: string; readonly kind: 'task' | 'goal'; readonly worktree: string; readonly branch: string; readonly line: string; /** How it ended, in the word its row shows everywhere (`words.ts taskWord`). */ readonly word: string } | null => {
   const rows = kept.kind === 'task' ? store.tasks() : store.goals();
   if (!rows.ok) throw rows.error;
   const row = rows.value.find((r) => r.id === kept.id);
@@ -256,7 +256,7 @@ const currentCheckout = (store: Store, kept: KeptCheckout): { readonly id: strin
   if (!stillFinished(row)) return null;
   const branch = row.branch ?? '';
   if (kept.path === '') throw new Error(`checkout ${kept.id} has no usable path`);
-  return { id: row.id, kind: kept.kind, worktree: kept.path, branch, line: checkoutLabel(row) };
+  return { id: row.id, kind: kept.kind, worktree: kept.path, branch, line: checkoutLabel(row), word: taskWord(row) };
 };
 
 const checkoutLine = async (store: Store, kept: KeptCheckout): Promise<string> => {
@@ -264,7 +264,7 @@ const checkoutLine = async (store: Store, kept: KeptCheckout): Promise<string> =
   if (row === null) return '';
   const held = await heldFiles(kept.path);
   if (!held.ok) throw held.error;
-  return `${kept.kind} ${kept.kind === 'task' ? '#' : ''}${kept.id}: ${row.line} — ${plural(held.value.length, 'file')} uncommitted: ${filesNamed(held.value, NAMED_PATHS)} (${kept.path})`;
+  return `${kept.kind} ${kept.kind === 'task' ? '#' : ''}${kept.id} (${row.word}): ${row.line} — ${plural(held.value.length, 'file')} uncommitted: ${filesNamed(held.value, NAMED_PATHS)} (${kept.path})`;
 };
 
 export const reclaimOnMerge = (store: Store, bus: EventBus, repo: string, { asker, running }: { readonly asker?: Asker; readonly running?: Running } = {}): { readonly stop: () => void } => {
@@ -309,7 +309,7 @@ export const reclaimOnMerge = (store: Store, bus: EventBus, repo: string, { aske
       }));
       const listed = kept.filter((_c, i) => lines[i] !== '');
       if (!active() || listed.length === 0) return;
-      const answer = await asker.ask(`${plural(listed.length, 'checkout')} from finished work held uncommitted files:\n${lines.filter((l) => l !== '').join('\n')}\nKeep or delete these checkouts?`, ['keep', 'delete'], {
+      const answer = await asker.ask(`Uncommitted files in ${plural(listed.length, 'checkout')}:\n${lines.filter((l) => l !== '').join('\n')}\nKeep or delete these checkouts?`, ['keep', 'delete'], {
         id: `${prefix}${listed.map((c) => encodeURIComponent(c.id)).join(',')}`,
         consequences: { keep: 'leaves these checkouts and uncommitted files unchanged; never asks about them again', delete: 'removes these checkouts and their uncommitted files; each branch stays at its last commit' },
         // Each boot's scan asks it again until it is answered.

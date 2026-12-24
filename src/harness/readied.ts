@@ -3,18 +3,18 @@
 import { ok, type Result } from '../core/result.js';
 import { cutToHeadline, type Report } from '../workers/report.js';
 import { faultsIn, mended, reportAgain } from '../workers/report-again.js';
+import { TYPE_WANTED } from '../workers/subject-style.js';
 import type { TaskChecks } from './checks.js';
 import { afterConflict, conflictOf, sidesOf } from './conflict.js';
 import type { Progress, TaskRunnerOptions } from './legs.js';
 import type { Next, Refusals } from './recourse.js';
 import { grantRefusal, keepRefusals } from './retry-limits.js';
 import { reviewFindings } from './review-output.js';
-import { salvaged } from './salvage.js';
+import { retyped, salvaged, untypedCommit } from './salvage.js';
 import { taskStopReason } from './task-stop.js';
 
-/** **A summary is a headline** (the owner, 2026-10-15): one written longer is cut to its first line here and the whole of it
- *  kept in `notes`, never sent back for a rewrite. A report written from git (`salvage.ts`) and a review's are taken as
- *  they are. */
+/** **A summary is a headline**: one written longer is cut to its first line here and the whole of it kept in `notes`, never
+ *  sent back for a rewrite. A report written from git (`salvage.ts`) and a review's are taken as they are. */
 const headlined = (mode: Progress['mode'], said: Result<Report, string>, report: Report): Report => (mode === 'review' || !said.ok ? report : cutToHeadline(report));
 
 /** **A task's summary covers every round of it**: a report is one round's account, and one that only answered a send-back
@@ -32,8 +32,8 @@ const faultsOf = (mode: Progress['mode'], report: Report): string => {
   return [faultsIn(report), lost.ok ? '' : `findings: ${lost.error}`].filter((fault) => fault !== '').join('; ');
 };
 /** The one ask a task makes for a field its report got wrong or left out; null where it has none, or has asked before. */
-const askedAgain = (o: TaskRunnerOptions, p: Progress, report: Report, l: Refusals): Next | null => {
-  const faults = faultsOf(p.mode, report), spent = faults === '' ? null : o.store.reportRetrySpent(p.taskId);
+const askedAgain = async (o: TaskRunnerOptions, p: Progress, report: Report, l: Refusals): Promise<Next | null> => {
+  const faults = [faultsOf(p.mode, report), (await untypedCommit(o, p, report)) === '' ? '' : TYPE_WANTED].filter((fault) => fault !== '').join('\n'), spent = faults === '' ? null : o.store.reportRetrySpent(p.taskId);
   if (spent?.ok !== true || spent.value) return null;
   const retry = reportAgain(faults);
   keepRefusals(o, p, l, { status: 'failed', grant: '' });
@@ -57,11 +57,12 @@ const overFirst = (o: TaskRunnerOptions, p: Progress, said: Result<Report, strin
 export const readied = async (o: TaskRunnerOptions, p: Progress, leg: { readonly said: Result<Report, string>; readonly cwd: string; readonly base: Result<string, string>; readonly checks: Result<TaskChecks, string> }, l: Refusals): Promise<{ readonly report: Report; readonly base: string; readonly checks: TaskChecks } | Next> => {
   if (!leg.base.ok) return { outcome: leg.base };
   if (!leg.checks.ok) return { outcome: leg.checks };
-  const said = overFirst(o, p, leg.said, l), report = await salvaged(said, { ...leg, base: leg.base.value });
+  const first = l.faulty, said = overFirst(o, p, leg.said, l), report = await salvaged(said, { ...leg, base: leg.base.value });
   if (!report.ok) return { outcome: report };
+  if (first !== undefined && said.ok) await retyped(o, p, first, said.value);
   const conflict = conflictOf(report.value);
   if (conflict !== '') return afterConflict(o, p, { conflict, sides: sidesOf(report.value) }, l);
-  const again = said.ok ? askedAgain(o, p, report.value, l) : null;
+  const again = said.ok ? await askedAgain(o, p, report.value, l) : null;
   if (again !== null) return again;
   return { report: headlined(p.mode, said, report.value), base: leg.base.value, checks: leg.checks.value };
 };

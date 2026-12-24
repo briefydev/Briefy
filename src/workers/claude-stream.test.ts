@@ -660,6 +660,13 @@ describe('the vendor’s own rate-limit signal', () => {
     const shut: SDKMessage = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_791_277_200, rateLimitType: 'seven_day', utilization: 1 }, uuid: '00000000-0000-0000-0000-000000000000', session_id: SESSION_ID };
     expect(fromMessage(shut, marks)).toEqual([{ type: 'quota', status: 'rejected', utilization: 1, resetsAt: 1_791_277_200_000, window: 'seven_day' }]);
   });
+
+  it('hands on every window listed beside it, as the chat’s own signal does', () => {
+    const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
+    const info = { status: 'allowed' as const, resetsAt: 1_791_277_200, rateLimitType: 'five_hour' as const, unifiedWindows: { seven_day: { status: 'allowed', utilization: 0.91, resetsAt: 1_791_277_200 } } };
+    const said: SDKMessage = { type: 'rate_limit_event', rate_limit_info: info, uuid: '00000000-0000-0000-0000-000000000000', session_id: SESSION_ID };
+    expect(fromMessage(said, marks)).toEqual([{ type: 'quota', status: 'allowed', utilization: null, resetsAt: 1_791_277_200_000, window: 'five_hour', windows: [{ window: 'seven_day', status: 'allowed', utilization: 0.91, resetsAt: 1_791_277_200_000 }] }]);
+  });
 });
 
 // Task row 75: a turn's dollars are booked only where they were billed. On the owner's Max login (2026-10-06) the init
