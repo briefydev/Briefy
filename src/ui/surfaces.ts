@@ -12,6 +12,7 @@
 // screenCommand`; the `toast` rows are read by `ui/state.ts`, which keeps such an answer out of the transcript,
 // and by `engine/loop.ts`, which says it in the corner instead. Nothing is deleted in any of the three steps but
 // the last, so every name below is still a real command.
+import { namesTask } from '../core/task-name.js';
 
 /** Where a command's answer is drawn. `text` is the honest fallback: a command with no surface of its own still
  *  answers, in the conversation, exactly as it always has. */
@@ -96,6 +97,8 @@ const STILL_TEXT: Readonly<Record<string, (arg: string) => boolean>> = {
   // Bare, `/model` is the picker; with an argument it is a move — `/model add <name> <url>` (D18) — whose one
   // answer line has nowhere else to go.
   '/model': (arg) => arg !== '',
+  // The modal draws a kept memory. A task's number is answered in words.
+  '/why': (arg) => namesTask(arg, []),
   '/status': () => true,
   // **Two panes the pass never built.** §2 names a pane for `/trace` (the worker's last events as rows) and for
   // `/review`, and §3's item 1 listed the three surfaces that did not exist — neither of these was among them,

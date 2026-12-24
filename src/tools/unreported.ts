@@ -1,10 +1,11 @@
 // **A task with no report still has something to say**: one that was stopped, failed or paused never wrote one, so its
 // report is what its row, its checkout and its worker's own words hold.
 import { ok, type Result } from '../core/result.js';
-import { taskWord } from '../core/words.js';
+import { namesTask } from '../core/task-name.js';
+import { redSaid, taskOutcome, taskWord } from '../core/words.js';
 import { FAILED_STATES } from '../harness/landing.js';
 import { reportOf } from '../harness/results.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { leftIn } from './board.js';
 
 /** The worker's last lines a report shows, and how many of its messages are read for them. */
@@ -33,4 +34,21 @@ const unreported = async (store: Store, row: TaskRow): Promise<string> => [
 export const reportSaid = async (store: Store, id: string): Promise<Result<string, string>> => {
   const row = store.task(id.replace(/^#/u, ''));
   return row.ok && row.value !== null && (row.value.report ?? '') === '' ? ok(await unreported(store, row.value)) : reportOf(store, id);
+};
+
+/** The task a number names, `12` or `#12`, where it is this repo's. */
+const taskHere = (store: Store, query: string, repo: string): TaskRow | null => {
+  const row = namesTask(query, []) ? taskIn(store, query.replace(/^#/u, '')) : undefined;
+  return row !== undefined && ['', repo].includes(row.repo ?? '') ? row : null;
+};
+
+/** Why a task of this repo stands where it does: its state with its reason, what it did last, and the checks its newest
+ *  merge found red. Null where `query` is no task here. */
+export const taskWhy = (store: Store, query: string, repo: string): string | null => {
+  const row = taskHere(store, query, repo);
+  if (row === null) return null;
+  const newest = store.events(row.id, 1, ['task.verified', 'merge.red', 'task.merged']);
+  const red = newest.ok ? newest.value[0] : undefined;
+  const last = row.lastAction === '' || row.lastAction === row.summary ? [] : [`last: ${row.lastAction}`];
+  return [`#${row.id} ${taskOutcome(row)}`, ...last, ...(red?.type === 'merge.red' ? [`checks: ${redSaid(red)}`] : [])].join('\n');
 };

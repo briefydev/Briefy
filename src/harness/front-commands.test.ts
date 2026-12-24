@@ -136,6 +136,21 @@ describe('a short status with details on request', () => {
     } finally { await b.stop(); }
   });
 
+  it('answers /why for a task with its state, its reason and the merge its checks held back', async () => {
+    const b = await offlineFront();
+    try {
+      const [task, elsewhere] = [b.store.addTask('add csv', 'implement'), b.store.addTask('other work', 'implement')];
+      if (!task.ok || !elsewhere.ok) throw new Error('no rows');
+      b.store.updateTask(task.value, { state: 'done', summary: 'csv export added' });
+      b.store.updateTask(elsewhere.value, { repo: '/repos/elsewhere' });
+      expect(text(await b.front.run(`/why ${task.value}`))).toBe(`#${task.value} done: csv export added`);
+      b.bus.emit({ type: 'merge.red', taskId: task.value, into: 'main', checks: ['test'] });
+      expect(text(await b.front.run(`/why #${task.value}`))).toBe(`#${task.value} done: csv export added\nchecks: test red on the merge into main`);
+      // Nothing opens a screen for these, so each is a refusal: it reaches the conversation as `turn.error`.
+      for (const query of [elsewhere.value, '999', 'zebra']) expect(await b.front.run(`/why ${query}`), query).toMatchObject({ ok: false });
+    } finally { await b.stop(); }
+  });
+
   it('says the chat waits on your card, though no task runs', async () => {
     const b = await offlineFront();
     try {

@@ -36,8 +36,7 @@ export const provedOnCard = (proved: Proved, taskId: string): string => {
   return ON_CARD[said] ?? said;
 };
 
-/** A merge the project's checks held back, in the words every surface says it with. */
-export const redSaid = (red: { readonly into: string; readonly checks: readonly string[] }): string => `${red.checks.join(', ')} red on the merge into ${red.into}`;
+export { redSaid } from '../core/words.js';
 
 /** The checks each task's last merge found red on the merged tree, until it lands, runs again or is checked again. */
 export type RedOnMerge = Readonly<Record<string, { readonly into: string; readonly checks: readonly string[] }>>;
