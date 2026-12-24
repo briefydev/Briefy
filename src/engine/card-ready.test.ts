@@ -2,7 +2,7 @@
 // you type waits until you pause; with nobody typing it is up at once and its keys work as soon as it is drawn.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asStamped } from '../core/events.js';
-import { BEGUN_MS, PAUSE_MS, TYPED_LATELY_MS } from './card-ready.js';
+import { BEGUN_MS, PAUSE_MS, SEEN_MS, TYPED_LATELY_MS } from './card-ready.js';
 import { askedFor, click, mount, type Mounted } from './drive-fixture.js';
 import { ASK_SYNC } from './terminal.js';
 
@@ -22,7 +22,9 @@ const comes = (m: Mounted, card: Parameters<Mounted['fake']['emit']>[0]): void =
 const rowOf = (m: Mounted, words: string): number => m.app.frame().findIndex((r) => r.includes(words));
 /** A press on what is drawn now, with nothing brought to rest first. */
 const press = (m: Mounted, words: string): void => { const row = rowOf(m, words); click(m, (m.app.frame()[row] ?? '').indexOf(words), row, { unflushed: true }); };
-const alwaysTaken = (m: Mounted): void => { m.term.feed('a'); expect(answers(m)).toEqual(['always']); };
+/** A letter's answer: sent once the next key of a word would have come, with no other key pressed. */
+const lettered = (m: Mounted, letter: string): void => { m.term.feed(letter); vi.advanceTimersByTime(PAUSE_MS); };
+const alwaysTaken = (m: Mounted): void => { lettered(m, 'a'); expect(answers(m)).toEqual(['always']); };
 const entered = (m: Mounted): readonly unknown[] => { m.term.feed(ENTER); return answers(m); };
 const paused = (): void => { vi.advanceTimersByTime(PAUSE_MS + FRAME); };
 const ASKS = 'Do you want to proceed?';
@@ -61,12 +63,116 @@ describe('a card and the keys typed as it comes', () => {
     expect(entered(m)).toEqual(['allow']);
   });
 
-  it('takes a key as soon as it is drawn where nobody was typing', () => {
+  it('takes one key as soon as anyone could have seen it, where nobody was typing', () => {
     keys(m, `first${ENTER}`);
     vi.advanceTimersByTime(TYPED_LATELY_MS);
     comes(m, PERMISSION);
     expect(screen(m)).toContain(ASKS);
+    vi.advanceTimersByTime(SEEN_MS);
     alwaysTaken(m);
+  });
+
+  it.each(['add a test', 'yes, and lint it', 'now fix it', '1 more thing'])('keeps %j whole when its first letter lands as the card is drawn', (line) => {
+    comes(m, PERMISSION);
+    expect(screen(m)).toContain(ASKS);
+    keys(m, line, 80);
+    expect(answers(m)).toEqual([]);
+    expect(m.app.state().editor.text).toBe(line);
+    vi.advanceTimersByTime(PAUSE_MS + BEGUN_MS + FRAME * 2);
+    expect(screen(m)).toContain('draft kept');
+    expect(entered(m)).toEqual([]);
+    m.term.feed('3');
+    expect([answers(m), m.app.state().editor.text]).toEqual([['deny'], line]);
+  });
+
+  it.each([120, 80, 50])('shows the card, the kept line and why Enter answered nothing at %i columns', (cols) => {
+    m.app.quit();
+    m = mount({ size: { cols, rows: 30 } });
+    vi.advanceTimersByTime(FRAME);
+    comes(m, PERMISSION);
+    keys(m, 'hold on', 80);
+    vi.advanceTimersByTime(PAUSE_MS + BEGUN_MS + FRAME * 2);
+    expect(entered(m)).toEqual([]);
+    vi.advanceTimersByTime(FRAME);
+    const shown = screen(m);
+    expect(shown).toContain(ASKS);
+    expect(shown).toContain('draft kept');
+    expect(shown).toContain('Enter answers after');
+    expect(m.app.frame().every((r) => r.length <= cols)).toBe(true);
+  });
+
+  it.each([['a permission', PERMISSION], ['a question for words', WORDS]])('leaves %s as it was for the letter of a ^A chord', (_name, card) => {
+    comes(m, card);
+    vi.advanceTimersByTime(TYPED_LATELY_MS);
+    m.term.feed('\u0001');
+    m.term.feed('d');
+    vi.advanceTimersByTime(FRAME);
+    expect(m.app.state().ui.wordsOver ?? []).toEqual([]);
+    expect(m.app.state().ui.cardKeys).toMatchObject({ drawn: true, held: false });
+    expect([m.app.state().editor.text, answers(m)]).toEqual(['', []]);
+  });
+
+  describe('a letter that is one of a card’s keys', () => {
+    const LONG = 10_000;
+    const up = (card: Parameters<Mounted['fake']['emit']>[0] = PERMISSION): void => { comes(m, card); vi.advanceTimersByTime(LONG); };
+
+    it.each(['add a test', 'yes, and lint it', 'now fix it', 'so what is left', 'every test', 'very slow', '?why', 'aardvark'])('is text at the start of %j, however long the card has been up', (line) => {
+      up(asStamped({ type: 'permission.request', requestId: 'p1', taskId: '5', workerId: 'w110', tool: 'Bash', what: 'ls', blastRadius: 'this worktree', reversible: true, input: { command: 'ls' } }, { seq: 30, at: 30, repo: '/r/triage' }));
+      keys(m, line, 200);
+      vi.advanceTimersByTime(LONG);
+      expect(answers(m)).toEqual([]);
+      expect(m.app.state().aside?.draft.text).toBe(line);
+      expect(m.app.state().ui).toMatchObject({ choice: 0, detail: false, focus: 'input' });
+    });
+
+    it('answers alone, shows its row at once, and answers once however often it repeats', () => {
+      up();
+      m.term.feed('n');
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toMatch(/❯ ?3\. No, nothing runs/u);
+      for (let i = 0; i < 5; i += 1) { m.term.feed('n'); vi.advanceTimersByTime(FRAME); }
+      expect(answers(m)).toEqual([]);
+      vi.advanceTimersByTime(PAUSE_MS);
+      expect(answers(m)).toEqual(['deny']);
+    });
+
+    it('is sent at once by Enter, and taken back by Backspace', () => {
+      up();
+      m.term.feed('n');
+      m.term.feed('\u007f');
+      vi.advanceTimersByTime(LONG);
+      expect(answers(m)).toEqual([]);
+      m.term.feed('n');
+      expect(entered(m)).toEqual(['deny']);
+    });
+
+    it('answers no other card than the one it was pressed at', () => {
+      up();
+      m.term.feed('a');
+      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'p1', answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' }));
+      comes(m, permission('p2'));
+      vi.advanceTimersByTime(LONG);
+      expect(answers(m)).toEqual([]);
+      alwaysTaken(m);
+    });
+
+    it('goes to your line with a paste after it, and leaves a digit, an arrow and Enter immediate', () => {
+      up({ type: 'question.asked', questionId: 'q1', text: 'run it?', options: ['y', 'n'], seq: 1, at: 1 });
+      m.term.feed('n');
+      m.term.feed('\u001b[200~o way\u001b[201~');
+      vi.advanceTimersByTime(LONG);
+      expect([answers(m), m.app.state().aside?.draft.text]).toEqual([[], 'no way']);
+      m.term.feed('2');
+      expect(answers(m)).toEqual(['n']);
+    });
+  });
+
+  it('is no answer on an Enter that lands as the card is drawn, and one on the next', () => {
+    comes(m, PERMISSION);
+    expect(entered(m)).toEqual([]);
+    expect(screen(m)).toContain(ASKS);
+    paused();
+    expect(entered(m)).toEqual(['allow']);
   });
 
   it('takes no key before the terminal has drawn it: one read ahead of the terminal’s word is your line’s', () => {
@@ -206,7 +312,7 @@ describe('a card and the keys typed as it comes', () => {
 
     it('still answers on its own letter, and on Enter where no words came', () => {
       up();
-      m.term.feed('n');
+      lettered(m, 'n');
       expect(answers(m)).toEqual(['n']);
       comes(m, { ...YES_NO, questionId: 'q2' });
       vi.advanceTimersByTime(TYPED_LATELY_MS);
@@ -227,9 +333,11 @@ describe('a card and the keys typed as it comes', () => {
       expect(entered(m)).toEqual([]);
       vi.advanceTimersByTime(FRAME);
       expect(screen(m)).not.toContain('↵ take');
+      expect(screen(m)).toContain('Enter answers after ↑ or ↓ moves to an answer');
       m.term.feed(pick);
       if (pick !== '1') m.term.feed(ENTER);
       expect(answers(m)).toEqual([answer]);
+      expect(m.app.state().editor.text).toBe('hold on');
     });
   });
 
@@ -374,12 +482,55 @@ describe('a card and the keys typed as it comes', () => {
     expect([answers(m), m.app.state().editor.text]).toEqual([[], 'first']);
   });
 
-  it('gives the next card in the queue the keys at once: the last key was an answer, not a line', () => {
-    m.fake.emit(asks('q1', ['red', 'blue']));
-    comes(m, asks('q2', ['keep', 'delete']));
-    m.term.feed(ENTER);
-    vi.advanceTimersByTime(FRAME);
-    m.term.feed(ENTER);
-    expect(answers(m)).toEqual(['red', 'keep']);
+  describe('the next card in the queue', () => {
+    const two = (): void => {
+      m.fake.emit(asks('q1', ['red', 'blue']));
+      comes(m, asks('q2', ['keep', 'delete']));
+      paused();
+    };
+
+    it('takes no answer from the rest of the press that answered the last one, however long it is held', () => {
+      two();
+      const REPEAT = 30;
+      const FIRST_REPEAT = 375;
+      expect(entered(m)).toEqual(['red']);
+      vi.advanceTimersByTime(FIRST_REPEAT);
+      for (let held = 0; held < TYPED_LATELY_MS * 2; held += REPEAT) {
+        m.term.feed(ENTER);
+        vi.advanceTimersByTime(REPEAT);
+      }
+      expect(answers(m)).toEqual(['red']);
+      expect(screen(m)).toContain('1. keep');
+    });
+
+    it.each([['1', 'red', 'keep'], [ENTER, 'red', 'keep']])('ignores %j pressed too soon after an answer, types nothing and says why once', (key, first, second) => {
+      two();
+      for (let i = 0; i < 3; i += 1) { m.term.feed(key); vi.advanceTimersByTime(400); }
+      expect(answers(m)).toEqual([first]);
+      expect(m.app.state().editor.text).toBe('');
+      expect(screen(m)).toContain('1. keep');
+      expect(m.app.state().extra.outcomes.filter((o) => o.text.startsWith('That key came right after'))).toHaveLength(1);
+      paused();
+      m.term.feed(key);
+      expect(answers(m)).toEqual([first, second]);
+    });
+
+    it('keeps a line that starts with a number where the last card was answered elsewhere', () => {
+      two();
+      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'q1', answer: 'red' }, { seq: 40, at: 40, repo: '/r/triage' }));
+      vi.advanceTimersByTime(FRAME);
+      keys(m, '1 more thing', 80);
+      expect(answers(m)).toEqual([]);
+      expect(m.app.state().editor.text).toBe('1 more thing');
+    });
+
+    it('stays up and takes one key a pause after the last: that was an answer, not a line', () => {
+      two();
+      expect(entered(m)).toEqual(['red']);
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toContain('1. keep');
+      paused();
+      expect(entered(m)).toEqual(['red', 'keep']);
+    });
   });
 });

@@ -127,7 +127,7 @@ describe('the permission card', () => {
       clickOn(m, '1-4 take');
       expect(askedFor(m, 'question.answer')).toEqual([]);
       expect(m.app.state().editor.text).toBe('');
-      expect(m.app.state().ui.strayAt).toBeUndefined();
+      expect(m.app.state().ui.wordsOver).toBeUndefined();
       kept(m);
     });
 
