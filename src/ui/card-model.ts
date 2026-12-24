@@ -1,7 +1,7 @@
 // One model of a card's choices (R7): the keys that answer it, the row that draws it and the reader's list all
 // read this, so a key the card shows is a key that works — and each kind asks the way it means (§4a S5, S6).
 import { PLAN_ANSWERS } from '../core/goal.js';
-import { GRANT } from '../core/budgets.js';
+import { GRANT_LASTS } from '../core/budgets.js';
 import { PERMISSION_KEYS } from '../core/words.js';
 import { holdingKeys } from './breakpoint.js';
 import type { Ui } from './keymap.js';
@@ -86,8 +86,7 @@ const PERMISSION_LABELS: Readonly<Record<string, string>> = { allow: 'Yes, once'
  *  one repo, one exact target, `GRANT.ttlMs` — then the card comes back. The other two say what they do in
  *  their own label. Said here rather than by the daemon because the daemon's card names no consequence and the
  *  row that changes what happens tomorrow is the one that must (R29). */
-const DAY_MS = 86_400_000;
-const PERMISSION_COST: Readonly<Record<string, string>> = { always: `this repo, this exact line, for ${String(Math.round(GRANT.ttlMs / DAY_MS))} days` };
+const PERMISSION_COST: Readonly<Record<string, string>> = { always: `this repo, this exact line, ${GRANT_LASTS}` };
 const LETTER_LABELS: Readonly<Record<string, string>> = { y: 'Yes', n: 'No', R: 'Reload this window' };
 /** The one-word form of each plan answer, from the table the daemon offers the answers from (R7): the key row
  *  has room for `1 auto  2 with cards  3 drop`, not for three sentences. */

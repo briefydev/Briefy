@@ -118,11 +118,13 @@ describe('the egress proxy', () => {
         { text: 'a worker wants to reach github.com:8080', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach github.com:443', options: ['allow once', 'always for this repo', 'no'] },
       ]);
-      expect(ask.mock.calls[0]?.[2]?.outcomes).toEqual({
+      const covers = {
         'allow once': "example.com and its hosts on port 8080 for this worker's life",
-        'always for this repo': 'example.com and its hosts on port 8080 for every worker of this repo, until you revoke it',
+        'always for this repo': 'example.com and its hosts on port 8080 for every worker of this repo, for 7 days or until you revoke it',
         no: 'refused — its request fails',
-      });
+      };
+      // The same words before the answer is taken and after.
+      expect(ask.mock.calls[0]?.[2]).toMatchObject({ consequences: covers, outcomes: covers });
       expect(policy.mock.calls.map(([asked]) => asked)).toEqual([
         { host: 'example.com', port: 8080, workerId: 'w-authority' },
         { host: 'example.net', workerId: 'w-authority' },
