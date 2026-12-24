@@ -1,15 +1,16 @@
 // The packages a check's own checkout runs on (`harness/throwaway.ts checkoutAt`): the main checkout's where they are the
-// ones its lockfile names, else an install Briefy made from that lockfile in a checkout it cut itself, else, said on the
-// verdict, the main checkout's as they are. No other checkout's are ever taken: where the main one has none to give, the
-// check is said to be one that could not run.
+// ones its lockfile names, else an install Briefy made from that lockfile in a checkout it cut itself. Where it can make
+// none, said on the verdict: the main checkout's as they are, else the ones in the work's own checkout, never in another
+// task's. A check that fails with none at all is one that could not be checked.
 //
 // Two stores, each entry an install Briefy made and nothing but checks read. Each is known by all its package manager
 // reads of the tree (`READ`), the lockfile among it:
 //  · `landed`: made from a commit work lands on;
 //  · `tried`: one for a tree, made from work that has not landed, and given to that same tree alone. It becomes a landed
 //    one once its tree is the one work lands on.
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
+import { removeTree } from '../core/files.js';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
 import { tryCatch, type Result } from '../core/result.js';
@@ -17,11 +18,11 @@ import { oneAtATime } from '../core/serialize.js';
 import { LOCK_FILES } from '../core/changes.js';
 import { cloned, INSTALLED_FROM, installsFor, keyOf, linkInto, lockOf, madeFor, markOf, SPREAD, type Git, type Lock } from './deps.js';
 import { real } from './jail.js';
-import { keep, lockIn, ownFolder, prune, there } from './kept-install.js';
+import { failedLately, failedNow, keep, lockIn, ownFolder, prune, there } from './kept-install.js';
 import { keptInstalls } from './worktree.js';
 
 /** What a repo installs and never commits. */
-export const INSTALLED: readonly string[] = [SPREAD, '.venv'];
+const INSTALLED: readonly string[] = [SPREAD, '.venv'];
 
 /** What npm, pnpm, yarn and bun are documented to read of a project as they install, at the root or in a workspace: the
  *  manifests, the lockfiles, their settings and hooks, and the patches they apply. */
@@ -32,17 +33,29 @@ const READ: readonly string[] = [
 ].map((name) => `:(glob)**/${name}`);
 
 /** What a checkout was given: `said` is what a reader of its checks is told of it, '' where its packages are the ones its
- *  lockfile names; `bare` where it lacks packages it needs, so no check of it says anything of the project. */
-type Packages = { readonly said: string; readonly bare: boolean };
-const RIGHT: Packages = { said: '', bare: false };
+ *  lockfile names; `without` where it needs packages and has none, so a check that fails there says nothing of the project. */
+export type Packages = { readonly said: string; readonly without: boolean };
+/** A check's row, with what its packages were. */
+export const onPackages = <C extends { readonly ok: boolean; readonly evidence: string; readonly packages?: string; readonly notChecked?: true }>(row: C, has: Packages): C => {
+  if (has.said === '' || row.packages !== undefined || row.notChecked === true) return row;
+  if (row.ok || !has.without) return { ...row, packages: has.said };
+  return { ...row, notChecked: true, packages: `could not be checked for want of packages: ${has.said}` };
+};
+
+/** One installed folder: what is said of it, and whether the checkout has it; null where nothing says it needs one. */
+type Given = { readonly said: string; readonly got: boolean | null };
+const RIGHT: Given = { said: '', got: true };
+const OWN: Given = { said: 'checked with the packages this task installed; Briefy could not install them itself', got: true };
 
 type Cut = { readonly dir: string; readonly drop: () => Promise<void> };
 type At = {
   readonly git: Git<string>;
   readonly repo: string;
   readonly dir: string;
-  /** A clean install of a checkout from its own lockfile. */
-  readonly install: (dir: string) => Promise<boolean>;
+  /** The checkout of the work itself, where it has one. */
+  readonly own?: string | null | undefined;
+  /** A clean install of a checkout from its own lockfile, pnpm's with the store it is to use. */
+  readonly install: (dir: string, store?: string) => Promise<boolean>;
   /** For a checkout just cut, which holds its commit and nothing else: only its install is kept. `base` is the commit its
    *  work lands on; `cut` makes one more checkout, with no packages. */
   readonly fresh?: { readonly base?: string | undefined; readonly cut: (ref: string) => Promise<Result<Cut, string>> };
@@ -63,9 +76,19 @@ const given = async (from: string, dir: string, name: string, o: { readonly link
   return false;
 };
 
-/** The main checkout's own installed folder, where an install finished there. */
-const mains = async (at: At, name: string): Promise<boolean> =>
-  markOf(at.repo, name) !== null && (await ownFolder(join(at.repo, name))) && given(at.repo, at.dir, name, { link: linkable(at.repo) });
+/** The installed folder of the checkout `from`, where an install finished there. */
+const takenFrom = async (at: At, from: string, name: string): Promise<boolean> =>
+  markOf(from, name) !== null && (await ownFolder(join(from, name))) && given(from, at.dir, name, { link: from === at.repo && linkable(from) });
+const mains = (at: At, name: string): Promise<boolean> => takenFrom(at, at.repo, name);
+const works = async (at: At, name: string): Promise<boolean> => typeof at.own === 'string' && at.own !== at.repo && takenFrom(at, at.own, name);
+
+/** An install for checks, pnpm's from a store kept for them: `kept`, for work that landed, else one that goes with it. */
+const installed = async (at: At, dir: string, lock: Lock, kept?: string): Promise<boolean> => {
+  if (basename(lock.file) !== 'pnpm-lock.yaml') return at.install(dir);
+  await mkdir(kept ?? paths.checks, { recursive: true });
+  const store = kept ?? await mkdtemp(join(paths.checks, 'briefy-checkout-store-'));
+  try { return await at.install(dir, store); } finally { if (kept === undefined) await removeTree(store); }
+};
 
 const idOf = async (at: At, name: string): Promise<string | null> => {
   const read = await at.git(at.dir, ['rev-parse', '--verify', '--quiet', name]);
@@ -110,42 +133,39 @@ const promoted = async (from: string, entry: string): Promise<boolean> => {
   return moved.ok && there(entry);
 };
 
-/** Entries whose install failed, or for `landed` could not be kept: not made again while this daemon runs. */
-const failed = new Set<string>();
-
-/** An install made in one more checkout of `base`, kept at `entry`; one that fails is not tried for that tree again, `tried`. */
-const madeAt = async (at: At, base: string, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => {
+/** An install made in one more checkout of `base`, kept at `entry`; one that fails is not tried for that tree at once, `tried`. */
+const madeAt = async (at: At, lock: Lock, base: string, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => {
   const cut = await at.fresh?.cut(base);
   if (cut?.ok !== true) return false;
   try {
-    if (await at.install(cut.value.dir)) return await keptAt(at, o.entry, cut.value.dir);
-    failed.add(o.tried);
+    if (await installed(at, cut.value.dir, lock, `${keptInstalls(at.repo)}.store`)) return await keptAt(at, o.entry, cut.value.dir);
+    failedNow(o.tried);
     return false;
   } finally { await cut.value.drop(); }
 };
 
 /** Whether `landed` holds the entry, made first where the commit work lands on installs the same. */
-const landedAt = (at: At, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => oneAtATime(`install:${o.entry}`, async () => {
+const landedAt = (at: At, lock: Lock, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => oneAtATime(`install:${o.entry}`, async () => {
   if (await there(o.entry)) return true;
   const on = await landing(at);
   if (on === null) return false;
   if (await promoted(`${o.tried}-${on.tree}`, o.entry)) return true;
-  if (failed.has(o.entry)) return false;
-  const made = await madeAt(at, on.base, { entry: o.entry, tried: `${o.tried}-${on.tree}` });
-  if (!made) failed.add(o.entry);
+  if (failedLately(o.entry)) return false;
+  const made = await madeAt(at, lock, on.base, { entry: o.entry, tried: `${o.tried}-${on.tree}` });
+  if (!made) failedNow(o.entry);
   return made;
 });
 
 /** A clean install in the checkout itself, or a copy of the one made for this same tree. */
-const triedFor = async (at: At, tried: string): Promise<boolean> => {
+const triedFor = async (at: At, lock: Lock, tried: string): Promise<boolean> => {
   const tree = at.fresh === undefined ? null : await idOf(at, 'HEAD^{tree}');
-  if (tree === null) return at.install(at.dir);
+  if (tree === null) return installed(at, at.dir, lock);
   const entry = `${tried}-${tree}`;
   return oneAtATime(`install:${entry}`, async () => {
     if ((await there(entry)) && (await cloned(entry, join(at.dir, SPREAD), { full: true }))) return true;
-    if (failed.has(entry)) return false;
-    if (!(await at.install(at.dir))) {
-      failed.add(entry);
+    if (failedLately(entry)) return false;
+    if (!(await installed(at, at.dir, lock))) {
+      failedNow(entry);
       return false;
     }
     await keptAt(at, entry, at.dir);
@@ -160,17 +180,18 @@ const keyFor = async (at: At, lock: Lock): Promise<string> => {
 };
 
 /** The packages `lock` names, into the checkout; what is said where they could not be had. */
-const named = async (at: At, lock: Lock): Promise<string> => {
-  if ((await current(at, lock)) && (await mains(at, SPREAD))) return '';
+const named = async (at: At, lock: Lock): Promise<Given> => {
+  if ((await current(at, lock)) && (await mains(at, SPREAD))) return RIGHT;
   const spread = join(at.dir, SPREAD), stores = keptInstalls(at.repo), key = await keyFor(at, lock);
   // Half a folder a link left would be copied into, not over.
   await rm(spread, { recursive: true, force: true });
   const tried = join(`${stores}.tried`, key), entry = join(`${stores}.landed`, key);
-  if ((await landedAt(at, { entry, tried })) && (await cloned(entry, spread, { full: true }))) return '';
-  if (await triedFor(at, tried)) return '';
+  if ((await landedAt(at, lock, { entry, tried })) && (await cloned(entry, spread, { full: true }))) return RIGHT;
+  if (await triedFor(at, lock, tried)) return RIGHT;
   await rm(spread, { recursive: true, force: true });
   const why = `a clean install from ${basename(lock.file)} failed`;
-  return (await mains(at, SPREAD)) ? `${why}: the checks ran on the main checkout's packages, which may not be the ones it names` : `${why}: the checks ran without the packages it names`;
+  if (await mains(at, SPREAD)) return { said: `${why}: the checks ran on the main checkout's packages, which may not be the ones it names`, got: true };
+  return (await works(at, SPREAD)) ? OWN : { said: `${why}: the checks ran without the packages it names`, got: false };
 };
 
 /** Whether the commit work lands on names what goes in `name` by a lockfile this tree has no longer, or not as a file. */
@@ -181,27 +202,44 @@ const lost = async (at: At, name: string): Promise<boolean> => {
   return ids.some(([was, now]) => was !== null && was !== now);
 };
 
-/** An installed folder no clean install is known for: the main checkout's, which no worker writes, or none. */
-const borrowed = async (at: At, name: string): Promise<Packages> => {
+/** An installed folder no clean install is known for: the main checkout's, else the work's own, or none. */
+const borrowed = async (at: At, name: string): Promise<Given> => {
   if (await mains(at, name)) {
     const lock = lockOf(at.dir, INSTALLED_FROM.get(name));
     if (lock !== null && (await madeFor(at.repo, name, lock))) return RIGHT;
-    return { said: `the checks ran on the main checkout's ${name}, which may not be the one this work names`, bare: false };
+    return { said: `the checks ran on the main checkout's ${name}, which may not be the one this work names`, got: true };
   }
+  if (await works(at, name)) return OWN;
   // A project with none of it anywhere runs its checks as they are: nothing says they need any.
   const { any } = await installsFor(at.git, at.repo, { name, dir: at.dir });
-  if (any === null && !(await lost(at, name))) return RIGHT;
-  return { said: `the main checkout has no finished ${name}; install it there, then try again`, bare: true };
+  if (any === null && !(await lost(at, name))) return { said: '', got: null };
+  return { said: `the checks ran without ${name}: the main checkout has none finished, and nor does this work`, got: false };
 };
 
 /** What the checkout has not got of its installed folders, given. */
 export const packagesFor = async (at: At): Promise<Packages> => {
-  const lock = await lockIn(at.dir), each: Packages[] = [];
+  const lock = await lockIn(at.dir), each: Given[] = [];
   for (const name of INSTALLED) {
-    if (await there(join(at.dir, name))) continue;
-    each.push(name === SPREAD && lock !== null ? { said: await named(at, lock), bare: false } : await borrowed(at, name));
+    if (await there(join(at.dir, name))) each.push(RIGHT);
+    else each.push(name === SPREAD && lock !== null ? await named(at, lock) : await borrowed(at, name));
   }
-  const bare = each.filter((one) => one.bare), said = (bare.length > 0 ? bare : each).map((one) => one.said).filter((one) => one !== '').join('; ');
+  const said = [...new Set(each.map((one) => one.said))].filter((one) => one !== '').join('; ');
   if (said !== '') log(`a check's checkout of ${at.repo}: ${said}`);
-  return { said, bare: bare.length > 0 };
+  return { said, without: each.some((one) => one.got === false) && !each.some((one) => one.got === true) };
+};
+
+/** The same for a checkout that has some: what git does not track there is let go, a link never followed, and what an
+ *  install of the work's own left is the work's to take again (`own`). */
+export const regiven = async (at: Omit<At, 'own' | 'fresh'>): Promise<Packages> => {
+  await mkdir(paths.checks, { recursive: true });
+  const own = await mkdtemp(join(paths.checks, 'briefy-checkout-own-'));
+  try {
+    for (const name of INSTALLED) {
+      const held = join(at.dir, name), tracked = await at.git(at.dir, ['ls-files', '--', name]);
+      if (!tracked.ok || tracked.value.trim() !== '') continue;
+      if (await ownFolder(held)) await tryCatch(() => rename(held, join(own, name)));
+      await rm(held, { recursive: true, force: true });
+    }
+    return await packagesFor({ ...at, own });
+  } finally { await removeTree(own); }
 };

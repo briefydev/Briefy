@@ -1035,12 +1035,13 @@ When you open a CLI yourself, more of it is yours:
   never installs into your own folder: after a merge that changes the lockfile, run your package manager there. The
   checks of a merge run on your main folder's install where it is current, else on one Briefy made for checks alone.
   Briefy makes a new one when the lockfile, a `package.json`, a package manager's settings file or a patch changes;
-  another file that an install script reads does not count. Where that install fails, they run on your main folder's
-  packages, or without them, and the line with their results says so. A failed install is not tried again for the
-  same files until Briefy restarts. For a `.venv`, and for a project with no such lockfile, the checks use your main
-  folder's install, and the line says so where it may not be the one the work names. They never use another work
-  folder's. If only a work folder has one, or the work removed the lockfile and your main folder has no install, the
-  line says `not checked`, and nothing lands until you install the packages in your main folder.
+  another file that an install script reads does not count. For checks, pnpm downloads into a store of its own under
+  Briefy's home, so the first such install downloads its packages again and takes disk. Where Briefy cannot make the
+  install (it failed, the project has no such lockfile, or the folder is a `.venv`), the checks run on your main
+  folder's packages, else on the ones in the work's own folder, and the line with their results says which. They never
+  use another task's. A pass counts and a failure is the project's own. Only where there are no packages at all does a
+  failed check read `not checked`, for want of packages: the merge waits, and no repair starts. A failed install is
+  tried again after ten minutes.
 - **Cleanup counts forced stops.** The daemon log's `ignored the ask and were killed` count includes processes killed
   together as a group.
 - **One closing report per worker run.** The pane combines structured report deliveries and their streamed echoes,

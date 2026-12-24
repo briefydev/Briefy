@@ -146,7 +146,7 @@ const repairRed = async (d: PrWatchDeps, pr: PrRow, checks: PrView['checks']): P
 
 /** Green with its base: use the same bounded repair as GitHub's red checks. */
 const greenTogether = async (d: PrWatchDeps, pr: PrRow): Promise<boolean> => {
-  const red = await reachingAs(d.cwd, pr.workId, () => gateMerge(git, d.cwd, pr));
+  const red = await reachingAs(d.cwd, pr.workId, () => gateMerge(git, d.cwd, pr, taskIn(d.store, pr.workId)?.worktree));
   if (red.length === 0) return true;
   for (const c of red) if (c.state === 'pending') sayPr(d, pr.workId, `${n(pr)}: ${c.name} ${c.tail ?? ''} · ${pr.url}`);
   await repairRed(d, pr, red);

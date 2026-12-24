@@ -34,7 +34,7 @@ const failed = (name: string, base: string, evidence: string, state: PrCheck['st
 
 /** Red checks on base + PR, including failure to build the merge or run its declared checks. One that could not be
  *  checked is `pending`: nothing in the PR for a repair to mend. */
-export const gateMerge = async (git: Git, repo: string, pr: Pick<PrRow, 'base' | 'pushed'>): Promise<readonly PrCheck[]> => {
+export const gateMerge = async (git: Git, repo: string, pr: Pick<PrRow, 'base' | 'pushed'>, own?: string | null): Promise<readonly PrCheck[]> => {
   let stage = 'merge';
   const checked = await tryCatch(async (): Promise<readonly PrCheck[]> => {
     const fetched = await git(repo, ['fetch', '--quiet', 'origin', pr.base]);
@@ -47,9 +47,9 @@ export const gateMerge = async (git: Git, repo: string, pr: Pick<PrRow, 'base' |
     const contract = await declaredChecks(repo, base);
     if (contract.source === 'malformed') return [failed(stage, pr.base, contract.note)];
     if (contract.checks.length === 0) return [];
-    const ran = await ranIn(git, repo, { sha: made.value, from: base, checks: contract.checks });
+    const ran = await ranIn(git, repo, { sha: made.value, from: base, checks: contract.checks, own });
     if (ran.length === 0) return [failed(stage, pr.base, 'No declared checks ran')];
-    return ran.filter((c) => !c.ok).map((c) => failed(c.name, pr.base, c.evidence, c.notChecked === true ? 'pending' : 'fail'));
+    return ran.filter((c) => !c.ok).map((c) => (c.notChecked === true ? failed(c.name, pr.base, c.packages ?? c.evidence, 'pending') : failed(c.name, pr.base, c.evidence)));
   });
   return checked.ok ? checked.value : [failed(stage, pr.base, checked.error.message)];
 };

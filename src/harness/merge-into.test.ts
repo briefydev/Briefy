@@ -95,7 +95,7 @@ it('lets a goal with an owner-killed task finish, reported as stopped by you, an
     notIntegrated: () => Promise.resolve([]), integratedIds: () => Promise.resolve(new Set(['2'])),
   }));
   vi.spyOn(integration, 'goalReport').mockImplementation((_goal, summary) => Promise.resolve(emptyReport({ summary })));
-  vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue('');
+  vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue({ said: '', without: false });
   vi.spyOn(diffBase, 'diffBase').mockResolvedValue(ok('base'));
   vi.spyOn(results, 'git').mockResolvedValue(ok(''));
   const checks = vi.spyOn(verification, 'verifyWorktree').mockResolvedValue({
@@ -181,14 +181,33 @@ describe('work lands on the branch your setting names, past your checkout (row 9
     expect(sh(repo, ['log', '-1', '--format=%B', 'dev']).trim()).toBe('Merge task #1: the work\n\nTask #1.');
   });
 
-  it('lands nothing, and calls no check red, where the checks lack packages to run on', async () => {
-    const repo = await repoWith({ 'y.txt': 'y\n' }), dev = tip(repo, 'dev'), red = vi.fn();
+  /** A checkout of `dev` beside the repo, its packages installed. */
+  const besideWithPackages = (repo: string): string => {
     const beside = join(mkdtempSync(join(tmpdir(), 'briefy-task-')), 'wt');
     sh(repo, ['worktree', 'add', '-q', '--detach', beside, 'dev']);
     mkdirSync(join(beside, 'node_modules'));
     writeFileSync(join(beside, 'node_modules', '.package-lock.json'), '{}');
-    expect(await landElsewhere(git, repo, { ...landing(), onRed: red })).toEqual({ ok: false, error: 'task #1 did not merge into dev: not checked on the merged tree — guard not checked (could not be checked for want of packages: the main checkout has no finished node_modules; install it there, then try again); nothing landed' });
+    return beside;
+  };
+  const without = 'the checks ran without node_modules: the main checkout has none finished, and nor does this work';
+  onHost('lands nothing, and calls no check red, where one fails with no packages to run on', async () => {
+    const repo = await repoWith({ 'work.sh': 'exit 1\n' }), dev = tip(repo, 'dev'), red = vi.fn();
+    besideWithPackages(repo);
+    expect(await landElsewhere(git, repo, { ...landing(), onRed: red })).toEqual({ ok: false, error: `task #1 did not merge into dev: not checked on the merged tree — guard not checked (exited 1, saying nothing) · could not be checked for want of packages: ${without}; nothing landed` });
     expect([tip(repo, 'dev'), red.mock.calls]).toEqual([dev, []]);
+  });
+  onHost('lands a check that passes on the task’s own packages, or on none, and says which', async () => {
+    const lineOf = async (o: { readonly own: boolean }): Promise<string> => {
+      const repo = await repoWith({ 'y.txt': 'y\n' }), beside = besideWithPackages(repo);
+      const landed = await landElsewhere(git, repo, { ...landing(), own: o.own ? beside : null });
+      return landed.ok ? landed.value.line : landed.error;
+    };
+    expect([await lineOf({ own: true }), await lineOf({ own: false })]).toEqual(['guard ✓ · checked with the packages this task installed; Briefy could not install them itself', `guard ✓ · ${without}`]);
+  });
+  onHost('calls a failure on the task’s own packages red', async () => {
+    const repo = await repoWith({ 'work.sh': 'exit 1\n' }), red = vi.fn();
+    expect((await landElsewhere(git, repo, { ...landing(), own: besideWithPackages(repo), onRed: red })).ok).toBe(false);
+    expect(red.mock.calls).toEqual([['dev', ['guard']]]);
   });
 
   onHost('holds the merge to the repo’s gate before dev moves: red, and dev is where it was', async () => {

@@ -26,9 +26,21 @@ import { asideName, outOfTheWay } from './left-behind.js';
 import { resealed, RULES_FILES, writeOwnFile } from './rules-files.js';
 import { jailWritten, wholeWritten } from './jail-written.js';
 
-/** The lockfiles a clean install is known for, in the order a checkout is asked for one (`harness/throwaway.ts FRESH`
- *  says how each is installed, and is typed to hold exactly these): the one list of them (`core/changes.ts`). */
+/** The lockfiles a clean install is known for, in the order a checkout is asked for one (`FRESH` says how each is
+ *  installed, and is typed to hold exactly these): the one list of them (`core/changes.ts`). */
 export const PACKAGE_LOCKS = LOCK_FILES;
+type PackageLock = (typeof PACKAGE_LOCKS)[number];
+const FRESH: Readonly<Record<PackageLock, string>> = {
+  'package-lock.json': 'npm ci --prefer-offline --no-audit --no-fund',
+  'pnpm-lock.yaml': 'pnpm install --frozen-lockfile --prefer-offline',
+  'yarn.lock': 'yarn install --frozen-lockfile --prefer-offline',
+  'bun.lock': 'bun install --frozen-lockfile',
+};
+/** With a store of its own, pnpm copies or links its files out of it and never links the packages' folder into it. */
+const OWN_STORE = 'PNPM_CONFIG_VIRTUAL_STORE_TYPE=project PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=false npm_config_enable_global_virtual_store=false';
+/** The shell's arguments for a clean install from `lock`; `store`, pnpm's alone. */
+export const installArgs = (lock: PackageLock, store?: string): readonly string[] =>
+  store === undefined ? ['-c', FRESH[lock]] : ['-c', `${OWN_STORE} ${FRESH[lock]} --store-dir "$0"`, store];
 
 /** A clean install of a checkout from its own lockfile, jailed as a worker's is: true where it finished. */
 type Install = (dir: string) => Promise<boolean>;
@@ -104,7 +116,9 @@ type At = { readonly repo: string; readonly worktree: string; /** Where this rep
  *  manager, no network — each checkout on that lockfile waited its whole time limit in turn for the same failure. */
 const failedAt = new Map<string, number>();
 const AGAIN_MS = 600_000;
-const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > Date.now() - AGAIN_MS;
+export const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > Date.now() - AGAIN_MS;
+
+export const failedNow = (id: string): void => { failedAt.set(id, Date.now()); };
 
 /** **What the checkout held, set aside** — beside the kept installs, same disk — while the right install is made: the
  *  main checkout's packages, of another lockfile, are still what it ran on before, and a failed install must not leave
@@ -136,7 +150,7 @@ const placedRight = async (at: At, key: string, o: { readonly have: boolean }): 
     if (was !== null) await outOfTheWay(was, `${basename(at.worktree)}-${SPREAD}`);
     return placed;
   }
-  failedAt.set(`${at.kept}:${key}`, Date.now());
+  failedNow(`${at.kept}:${key}`);
   if (was === null) return 'failed';
   const back = await tryCatch(() => rename(was, spread));
   if (back.ok) return 'failed';
@@ -205,7 +219,7 @@ export const freshenedFor = async (at: At, o: { readonly before: () => void }): 
   // The rules still said what the checkout held — "linked … do not install" — and now say what it holds.
   if (placed === 'kept' || placed === 'fresh') await rewordRules(at.worktree, held, sharedRule(await installedIn(at.worktree)));
   if (placed === 'without') await rewordRules(at.worktree, held, bareRule(held));
-  return placed === 'right' || placed === 'none' ? '' : `${SPREAD} ${had ? 'did not match' : 'was missing beside'} ${basename(lock.file)}, ${SAID[placed]}${LEFT_BY.has(placed) ? `: the checks ran ${had ? 'on the packages the checkout had' : 'without them'}` : ''}`;
+  return placed === 'right' || placed === 'none' ? '' : `${SPREAD} ${had ? 'did not match' : 'was missing beside'} ${basename(lock.file)}, ${SAID[placed]}${leftBy(placed, { had })}`;
 };
 
 /** What the verdict says of each placing that did something, or tried to, after "node_modules did not match <lockfile>", or "was missing beside" it. */
@@ -219,4 +233,5 @@ const SAID: Readonly<Record<Exclude<Placing, 'right' | 'none'>, string>> = {
 };
 /** The placings that leave the checkout with what it had, or with nothing. */
 const LEFT_BY: ReadonlySet<Placing> = new Set(['failed', 'lately']);
+const leftBy = (placed: Placing, o: { readonly had: boolean }): string => (LEFT_BY.has(placed) ? `: the checks ran ${o.had ? 'on the packages the checkout had' : 'without them'}` : '');
 
