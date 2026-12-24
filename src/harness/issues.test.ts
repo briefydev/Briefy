@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { Gh } from './gh.js';
 import { issueRef, takeIssues, type FileIssue } from './issues.js';
 import { proofBody } from './pr-body.js';
+import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
 import { bootHarness, issueDoor, recordedHarness, type TestHarness } from './fixture.js';
 
 const MARK = '<!-- briefy -->';
@@ -35,9 +36,9 @@ const hubOf = (issues: readonly Listed[]): Hub => {
 };
 
 type Taken = { readonly h: TestHarness; readonly filed: string[]; readonly look: () => Promise<void>; readonly alerts: () => readonly string[] };
-const intake = (hub: Hub, o: { readonly config?: string; readonly file?: FileIssue; readonly h?: TestHarness } = {}): Taken => {
+const intake = (hub: Hub, o: { readonly cwd?: string; readonly config?: string; readonly file?: FileIssue; readonly h?: TestHarness } = {}): Taken => {
   const h = o.h ?? bootHarness(), filed: string[] = [];
-  const taker = takeIssues({ gh: hub.gh, cwd: '/r', store: h.store, bus: h.bus, file: () => o.file ?? issueDoor(h, filed), everyMs: 3_600_000, ...(o.config === undefined ? {} : { config: o.config }) });
+  const taker = takeIssues({ gh: hub.gh, cwd: o.cwd ?? '/r', store: h.store, bus: h.bus, file: () => o.file ?? issueDoor(h, filed), everyMs: 3_600_000, ...(o.config === undefined ? {} : { config: o.config }) });
   const alerts = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
   return { h, filed, look: taker.tick, alerts };
 };
@@ -103,6 +104,22 @@ describe('an issue labelled briefy', () => {
     hub.down.list = '';
     await t.look();
     expect(t.filed).toHaveLength(1);
+  });
+
+  it('is looked for only where a remote may be on GitHub, and a read that fails there is said', async () => {
+    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base'), hub = hubOf([{ number: 12, title: 'Unread' }]), t = intake(hub, { cwd });
+    hub.down.list = 'no answer';
+    await t.look();
+    const plain = intake(hub, { cwd: await tempDir() });
+    await plain.look();
+    expect(plain.alerts()).toEqual([]);
+    gitIn(cwd, ['remote', 'add', 'backup', '/srv/backup.git']);
+    await t.look();
+    expect(t.alerts()).toEqual([]);
+    // Any remote counts, not origin alone, and one added while Briefy runs is found at the next look.
+    gitIn(cwd, ['remote', 'add', 'upstream', 'https://github.com/o/r.git']);
+    await t.look();
+    expect(t.alerts()).toEqual([expect.stringContaining('the open issues could not be read, so none is taken — no answer')]);
   });
 
   it('says nothing on the issue where no task was filed, says why here once, and tries again at the next look', async () => {

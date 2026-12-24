@@ -33,10 +33,8 @@ const publicationTransport = async (repo: string): Promise<Result<string, string
   if (!read.ok) return err(remotes.ok && !remotes.value.split('\n').includes('origin') ? 'this repo has no remote named origin; nothing was pushed' : `cannot read origin; nothing was pushed: ${read.error}`);
   return safeTransport(read.value.trim()) ? ok(read.value.trim()) : err('origin is an address Briefy does not push to, or holds a password or a query; nothing was pushed');
 };
-/** **Where origin is no GitHub repository, a pull request has no place** (the 17-job matrix, 2026-11-30: a project whose
- *  origin was a bare repo in another folder of this Mac got "cannot resolve the captured publication target", and its
- *  branch was never pushed; the plain agent pushed it). Its origin and why there is no PR: a folder on this computer,
- *  or a host that is no GitHub and that `gh` cannot find. Null where origin is on GitHub, or cannot be read. */
+/** **Where origin is no GitHub repository, a pull request has no place** : its origin and why there is no PR, a folder on
+ *  this computer or a host that is no GitHub and that `gh` cannot find. Null where origin is on GitHub, or cannot be read. */
 const hostOf = (origin: string): string => (/^git@([\w.-]+):/u.exec(origin)?.[1] ?? (URL.canParse(origin) ? new URL(origin).hostname : '')).toLowerCase();
 export const notOnGithub = async (gh: Gh, repo: string): Promise<{ readonly origin: string; readonly why: string } | null> => {
   const transport = await publicationTransport(repo);
