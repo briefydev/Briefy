@@ -8,7 +8,7 @@ import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { titleOf } from '../ui/work-title.js';
 import { writeBranchFile } from '../workers/own-files.js';
 import { checkoutBranch, git as repoGit } from './landed.js';
-import { originPlace } from './pr-publication-remote.js';
+import { originPlace } from '../core/git-host.js';
 
 /** The branch your setting lands this repo's work on: its own first, then one held everywhere. Null where none is set. */
 export const intoSet = (repo: string): string | null => settingIn('into', repo)?.value ?? null;

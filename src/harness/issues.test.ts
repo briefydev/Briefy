@@ -122,6 +122,45 @@ describe('an issue labelled briefy', () => {
     expect(t.alerts()).toEqual([expect.stringContaining('the open issues could not be read, so none is taken — no answer')]);
   });
 
+  /** `gh` signed in to `hosts` and no other, in front of a hub whose list cannot be read; `old`: one with no JSON of them. */
+  const signedInTo = (hosts: readonly string[], old = false): Hub => {
+    const hub = hubOf([]);
+    hub.down.list = 'no answer';
+    const gh: Gh = (cwd, args, o) => {
+      if (args[0] !== 'auth') return hub.gh(cwd, args, o);
+      const host = args[args.indexOf('--hostname') + 1] ?? '', held = hosts.includes(host);
+      if (args.includes('--json')) return Promise.resolve(old ? err('unknown flag: --json') : ok(JSON.stringify({ hosts: held ? { [host]: [{ state: 'success' }] } : {} })));
+      return Promise.resolve(held ? ok('') : err(`You are not logged into any accounts on ${host}`));
+    };
+    return { ...hub, gh };
+  };
+  /** Whether each alert says the list could not be read. */
+  const unread = (t: Taken): readonly boolean[] => t.alerts().map((said) => said.includes('the open issues could not be read'));
+  it.each([
+    ['another host gh is not signed in to: nothing is asked, nothing said', 'https://code.example.com/o/r.git', signedInTo([]), []],
+    ['a GitHub Enterprise host gh is signed in to: asked, and its failure said', 'git@code.example.com:o/r.git', signedInTo(['code.example.com']), [true]],
+    ['the same through a gh with no JSON of its hosts', 'https://code.example.com/o/r.git', signedInTo(['code.example.com'], true), [true]],
+    ['another host through that gh', 'https://code.example.com/o/r.git', signedInTo([], true), []],
+  ] as const)('is looked for on %s', async (_, remote, hub, said) => {
+    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base');
+    gitIn(cwd, ['remote', 'add', 'origin', remote]);
+    const t = intake(hub, { cwd });
+    await t.look();
+    expect(unread(t)).toEqual(said);
+  });
+
+  it('is looked for where an ssh alias stands for GitHub', async () => {
+    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base'), bin = await tempDir(), path = process.env['PATH'];
+    gitIn(cwd, ['remote', 'add', 'origin', 'git@work:o/r.git']);
+    await writeFile(join(bin, 'ssh'), '#!/bin/sh\nprintf "user git\\nhostname github.com\\n"\n', { mode: 0o755 });
+    process.env['PATH'] = `${bin}:${path ?? ''}`;
+    try {
+      const t = intake(signedInTo([]), { cwd });
+      await t.look();
+      expect(unread(t)).toEqual([true]);
+    } finally { process.env['PATH'] = path; }
+  });
+
   it('says nothing on the issue where no task was filed, says why here once, and tries again at the next look', async () => {
     const hub = hubOf([{ number: 12, title: 'Refused' }]);
     const state = { refuse: true }, filed: string[] = [], h = bootHarness();
