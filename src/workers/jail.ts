@@ -15,12 +15,12 @@ import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
-export { real, realBeside, detectJailBackend };
+export { real, realBeside, detectJailBackend, refusedFolders };
 import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
-import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
+import { namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
@@ -43,7 +43,7 @@ export type WorkerNetwork = 'daemon' | 'self';
 /** `local`: localhost and nothing past it, not even a name looked up — the repo's own checks (task row 102). */
 export type Net = 'none' | 'local' | 'loopback' | 'https' | 'proxied';
 
-export type JailSpec = Programs & {
+export type JailSpec = Programs & Named & {
   readonly backend: JailBackend;
   readonly worktree: string;
   /** Writable beyond the worktree: for a linked worktree, its own gitdir, where its objects land too, and never
@@ -237,7 +237,7 @@ export const netFor = (network: WorkerNetwork, mode: string): Net => (network ==
 /** Whether the jail keeps a path from every worker — `keptSecret`, and each entry of the home its line closes: `~/Documents`
  *  — by the path it really has, so a link to one is one. What the daemon reads into a page for a goal (a file uploaded,
  *  dropped, pasted: `browser/hand-run.ts`) keeps to the same line: it never reads for a caller what no worker may. */
-export const keptFromWorkers = (path: string, home: string = homedir()): boolean => keptSecret(path, home) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()] }, 'every'))(onDiskSoFar(path));
+export const keptFromWorkers = (path: string, home: string = homedir()): boolean => keptSecret(path, home) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()], exact: namedFolders() }, 'every'))(onDiskSoFar(path));
 /** A secret, or Briefy's own home but its worktrees and drops: kept even from what the person hands over (`harness/
  *  dropped.ts`) and the chat's unasked edits (`tools/own.ts`). A file they drop from `~/Downloads` is no secret. */
 export const keptSecret = (path: string, home: string = homedir()): boolean => secretPlace(path, home) || ownHome(path);
@@ -555,7 +555,7 @@ const specifications = new WeakMap<Jail, JailSpec>(); export const jailSpecOf = 
 
 export const jailFor = (given: JailSpec): Jail => {
   // The goal's files are its workers' to write, as the worktree is.
-  const spec = withPrograms(given), guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
+  const spec = withPrograms(withNamed(given)), guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
   const s = guarded.goalFiles === undefined || guarded.writable.includes(guarded.goalFiles) ? guarded : { ...guarded, writable: [...guarded.writable, guarded.goalFiles] };
   readyCaches(s);
   const confined = confinement(s);

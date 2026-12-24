@@ -826,10 +826,15 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   (`~/Library/Application Support` on macOS, `~/.local/share` or your `XDG_DATA_HOME` on Linux), up to three folders
   deep: only files marked executable for everyone, with the names of the files beside them. Files in the Linux trash
   stay closed, and a program installed after a worker starts stays closed to that worker. Everything else there is
-  closed too, so a tool that needs its own data files may still not work. What the sandbox opens as the worker's own
-  (its checkout, git folders, scratch) is opened as the path
-  itself: one the worker replaced with a link to another folder opens nothing of that folder in the next sandbox, and a
-  link in the repository's installed dependencies or source opens nothing it points at. Your home, and the folders on the way to what is open, cannot be listed; the repository folder
+  closed too, so a tool that needs its own data files may still not work. To let workers read a whole folder, name it
+  in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, read when the daemon starts. They can then read
+  everything in it, never write it, and what they read goes to their model. A folder that is, holds or lies in a place
+  Briefy keeps closed for its logins or keys is refused by name, when the daemon starts and in `briefy doctor`; Briefy
+  does not know every app's folder, so name the tool's own and none above it. A repository cannot name one, and the
+  chat's commands do not get it. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
+  opened as the path itself: one the worker replaced with a link to another folder opens nothing of that folder in the
+  next sandbox, and a link in the repository's installed dependencies or source opens nothing it points at. Your home,
+  and the folders on the way to what is open, cannot be listed; the repository folder
   the installed dependencies lie in can, names only, since a package resolver such as Bun's finds `node_modules` that way.
   An agent CLI's folder is hidden in its usual place, and where the CLI's own variable moves it.
   `~/.cache` is hidden whole, since tools keep logins there too. Every command and check in a sandbox gets
