@@ -2,8 +2,9 @@
 // a project's main checkout had no packages, every new checkout was told they were installed, and a room's checks said
 // `tsc: command not found`.
 import { afterEach, describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { err } from '../core/result.js';
@@ -259,6 +260,24 @@ describe('the packages a task’s own checks run on', () => {
       const after = await readFile(join(c.worktree, 'AGENTS.md'), 'utf8');
       expect([after.includes('is not installed here'), after.includes("this checkout's own copy"), await rulesEditedIn(c.worktree)]).toEqual([false, true, []]);
     } finally { await chmod(aside[0] ?? '', 0o755); }
+  });
+
+  // Whatever stands in the mark's place, the look ends, and the packages beside it are taken for no lockfile's.
+  it.each(['a pipe', 'a link', 'nothing in it', 'more than a mark'])('are installed afresh where the mark Briefy left holds %s', async (left) => {
+    const c = await cut('lock 1'), install = installing();
+    installsWith(install.run);
+    await provide(c);
+    const mark = join(c.worktree, 'node_modules', MADE_FROM), key = await readFile(mark, 'utf8');
+    await rm(c.kept, { recursive: true, force: true });
+    await rm(mark);
+    if (left === 'a pipe') execFileSync('mkfifo', [mark]);
+    else if (left === 'a link') {
+      await writeFile(join(c.repo, 'key'), key);
+      await symlink(join(c.repo, 'key'), mark);
+    } else await writeFile(mark, left === 'nothing in it' ? '' : `${key}${' '.repeat(100)}`);
+    expect(await freshen(c)).toEqual({ said: `node_modules did not match ${LOCK}, so it was installed afresh from it before the checks`, stops: 1 });
+    expect([install.ran.length, (await lstat(mark)).isFile(), await readFile(mark, 'utf8')]).toEqual([2, true, key]);
+    expect((await freshen(c)).stops).toBe(0);
   });
 
   it('install nothing and stop nothing where the lockfile did not change', async () => {

@@ -82,13 +82,13 @@ export const openWritten = async (path: string): Promise<FileHandle> => {
 };
 
 /** One read whole; it fails as a read does where the file is missing, and where it is not a plain file or longer than
- *  `most`: only a CLI's own log is read at any length. */
+ *  `most`: only a CLI's own log is read at any length. One that grows meanwhile is read as long as it was. */
 export const wholeWritten = async (path: string, most: number = WRITTEN_BYTES): Promise<Buffer> => {
   const file = await openWritten(path);
   try {
     const { size } = await file.stat();
     if (size > most) throw new Error(`${path} is ${String(size)} bytes, and no more than ${String(most)} is read`);
-    return await file.readFile();
+    return await bytesOf(file, size);
   } finally {
     await file.close();
   }
