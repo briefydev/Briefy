@@ -52,12 +52,13 @@ export const sectionsOf = (b: Board): readonly Section[] => {
 };
 export const headHit = (s: Section): RowHit | null =>
   s.positions.length === 0 ? null : { kind: 'board-lane', section: s.section };
-/** The rows at rest by their word, or by the mark they wear where the pane has no room for it. */
+/** The rows at rest by their word, by the mark they wear where the pane has no room for it, or as one number. */
 const restingSaid = (resting: readonly Resting[], room: number): string => {
   const said = (name: (r: Resting) => string): string => resting.map((r) => ` · ${counts.format(r.count)} ${name(r)}`).join('');
   const words = said((r) => r.kind);
   const marks = said((r) => markOf(r.kind === 'queued' ? 'idle' : 'closed').text);
-  return [words, marks].find((s) => widthOf(s) <= room) ?? '';
+  const all = resting.length === 0 ? '' : ` +${counts.format(resting.reduce((n, r) => n + r.count, 0))}`;
+  return [words, marks].find((s) => widthOf(s) <= room) ?? all;
 };
 export const headLine = (s: Section, w: number, fresh: number): readonly Cell[] => {
   const count = `  ${counts.format(s.count)}`;

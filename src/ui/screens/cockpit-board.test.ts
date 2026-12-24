@@ -255,6 +255,11 @@ describe('the board, drawn', () => {
     expect(said(mixed, 21)).toBe('▼ Working  2 · 3 ○');
     expect(said([...mixed, ...running('closed', 1)], 60)).toBe('▼ Working  2 · 3 queued · 1 closed');
     expect(said(running('queued', 3), 60)).toBe('▼ Working  0 · 3 queued');
+    // The pane of an 80-column window: every row is still counted where neither the words nor the marks fit.
+    expect(said(running('queued', 6), 19)).toBe('▼ Working  0 · 6 ○');
+    expect(said(running('queued', 12), 19)).toBe('▼ Working  0 +12');
+    expect(said([...running('queued', 6), ...running('closed', 2)], 19)).toBe('▼ Working  0 +8');
+    expect(said([...running('working', 11), ...running('queued', 120)], 19)).toBe('▼ Working  11 +120');
     expect(said([...running('working', 1), ...running('starting', 1), ...running('stopping', 1), ...running('planning', 1)], 60)).toBe('▼ Working  4');
   });
 
