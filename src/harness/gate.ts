@@ -27,11 +27,9 @@ import { allowanceUnavailable, dayHeld, reserveDayTokens, settleReservation, typ
 import { askOf, callFit } from './spend-reservations.js';
 import { board } from './task-row.js';
 
-
-/** The longest one step of a wait may be, and how many steps a task will wait through. A plan window that
- *  reopens in four hours is still four hours away, so the wait is bounded — but it is taken in steps, and each
- *  step asks the vendor's own signal again, so a burst 429 that clears in seconds costs seconds. Past the last
- *  step the ranking decides, which puts a refused adapter last and answers honestly if nothing can run. */
+/** The longest one step of a wait may be, and how many steps a task will wait through: each step asks the vendor's own
+ *  signal again, so a burst 429 that clears in seconds costs seconds. Past the last step the ranking decides, which puts
+ *  a refused adapter last and answers honestly if nothing can run. */
 const QUOTA_WAIT_MS = 60_000;
 const QUOTA_STEPS = 5;
 
@@ -68,12 +66,10 @@ export type GateOptions = {
 };
 
 export type Gate = {
-  /** Why this task is held, if the day is over its ceiling — '' every ordinary moment: the spend, in the words the
-   *  runner pauses the task with (`park.ts heldByTheDay`), since a hold is not a failure (S115). A task held
-   *  here is a decision nobody was asked about, so it is said where P12's decisions are read (`digest.ts`),
-   *  with the `/budget` line that lifts it. **The day of the work this task could run on** (S115): one that can
-   *  bill a key meets the whole day as it always has; one on plans alone meets only what its own workers billed,
-   *  and never a key's earlier spend nor a token line a dollar rule scales (`spend.ts overDay`). */
+  /** Why this task is held, if the day is over its ceiling, or '': the words the runner pauses the task with
+   *  (`park.ts heldByTheDay`), said too where decisions are read (`digest.ts`), with the `/budget` line that lifts it.
+   *  Work that can bill a key meets the whole day; work on plans alone meets only what its own workers billed, never a
+   *  key's earlier spend nor a token line a dollar rule scales (`spend.ts overDay`). */
   readonly overToday: (task: AssignTask) => string;
   /** `overToday`, then — for work that can bill a key — this dispatch's share of the day's tokens, reserved in the store
    *  before its worker is handed input (`spend.ts reserveDayTokens`). '' reserved, or nothing to reserve: a plan bills
@@ -87,14 +83,12 @@ export type Gate = {
    *  reset; a task holding a slot gives it back for the wait, waits the whole window, and takes a slot again through
    *  the queue before it resolves. */
   readonly waitOutQuota: (taskId: string, adapters: readonly AdapterId[], stopped?: () => boolean) => Promise<void>;
-  /** A slot for this task, with its row saying which limit is holding it for as long as it waits. Rejects when
-   *  the task is killed in the queue (M11.5); every waiting row is re-read either way. **Pressure is weighed for where the
-   *  task is placed** (S213, `assign.rank`'s first choice, asked again at every decision): a plan's pace slows only a
-   *  start on that plan, and one billed to a key meets the day's dollars and the machine alone. Before the slot, a full
-   *  block of doors holds it with the holders on its row, and it waits there. `kept`:
-   *  a start that already had its place — a resume from a checkpoint, a wait carried over a restart, a goal's own
-   *  answer — which the queue's bound never refuses (`Semaphore.rejoin`); a new build start past it rejects in the
-   *  bound's words (`QUEUE_FULL`). */
+  /** A slot for this task, its row saying which limit holds it for as long as it waits. Rejects when the task is killed
+   *  in the queue; every waiting row is re-read either way. Pressure is weighed for where the task is placed
+   *  (`assign.rank`'s first choice, asked again at every decision): a plan's pace slows only a start on that plan. Before
+   *  the slot, a full block of doors holds it with the holders on its row. `kept`: a start that already had its place —
+   *  a resume, a wait carried over a restart, a goal's own answer — which the queue's bound never refuses
+   *  (`Semaphore.rejoin`); a new build start past it rejects in the bound's words (`QUEUE_FULL`). */
   readonly slotFor: (task: AssignTask, rank?: Rank, expectedStopRevision?: number, place?: { readonly kept: boolean }) => Promise<void>;
   /** The slot a parked task gave back, taken again through the queue before its worker is; at once where it gave none.
    *  Its row says what holds it. Rejects when the wait is cut (`Semaphore.cancel`). */
@@ -117,10 +111,8 @@ export type Gate = {
   readonly hold: (taskId: string, why: string) => boolean;
 };
 
-/** Which rank a task waits in (S58): a review or a review's fix — they unblock a merge —
- *  then new build work. `first` is never filed; only the owner's `/first` moves a task there. `asked` is the rank its
- *  start came in, where the row cannot say it: a review's fix sent back into the task's own session (`tell-card.ts`) waits
- *  as a review's fix does. */
+/** Which rank a task waits in: a review or a review's fix, as they unblock a merge, then new build work. `asked` is the
+ *  rank its start came in, where the row cannot say it: a review's fix sent back into its own session (`tell-card.ts`). */
 const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
   const row = taskIn(store, taskId);
   if (asked === 'first' || row === undefined) return asked ?? 'build';

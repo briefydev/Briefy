@@ -1,9 +1,6 @@
-// The runner's half of a park (P15): a task whose worker gave its process back while it waited on a person. The
-// row says so the moment the process is gone, the answer is waited for with no process at all, and the task comes
-// back on the same session with the answer as the first thing it reads — or, told to stop in the meantime, stops.
-//
-// It sits apart from `tasks.ts` because that file is at its line cap (R6), the same trade `gate.ts` made: the runner
-// sequences legs, and this is what one leg ending in a park means for the next.
+// The runner's half of a park: a task whose worker gave its process back while it waited on a person. The row says so
+// the moment the process is gone, the answer is waited for with no process and no slot, and the task comes back on the
+// same session with the answer as the first thing it reads — or, told to stop in the meantime, stops.
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { PARKED_ROW, RESUMING_ROW, stopWords } from '../core/words.js';
 import type { Parked } from '../workers/holds.js';
@@ -21,19 +18,16 @@ export type Parking = {
    *  was not parked, which is every leg but the one a long wait ended — unless the task was stopped, parked or not. */
   readonly afterLeg: (p: Progress) => Promise<Step | null>;
   /** The answers a checkpoint's open questions wait on between legs (`tasks.ts proceed`) — or the kill that landed
-   *  while they were awaited. A kill takes their cards down (`wake`), so they come back at once, and whatever came next,
-   *  the session continued or a rotation, ran a leg on a task already stopped (R20 review of loose-ends, B1). */
+   *  while they were awaited, so no leg runs on a stopped task. */
   readonly answers: (p: Progress, cp: Checkpoint) => Promise<Result<string, string>>;
-  /** A worker that paused continues in place (`tasks.ts proceed`) — on the session it had, reopened first if the
-   *  answers its checkpoint was waiting on took long enough to park it. Reached only after `answers` on the same
-   *  lease. */
+  /** A worker that paused continues in place (`tasks.ts proceed`), its session reopened first if it parked on its
+   *  checkpoint's answers. Reached only after `answers` on the same lease. */
   readonly inPlace: (p: Progress, cp: Checkpoint, input: string) => Promise<Result<Next, string>>;
   /** The checkpoint the runner asks for mid-leg (`tasks.ts stopped`), run to its end across a park inside it. */
   readonly checkpoint: (p: Progress, hold: (lease: Leased) => void) => Promise<Checkpointed>;
-  /** A kill reached a task: it stops waiting for an answer nobody will read, and the cards that
-   *  answer would have come from come down. Parked or not: a card left up for a stopped task is a question the owner
-   *  answers into nothing, and a run parked between legs waits on that card itself, not on the park. `stopped`: the
-   *  task is being stopped, not nudged, and its cards say so to an answer that comes after (`ask.ts withdraw`). */
+  /** A kill reached a task: it stops waiting, and its cards come down, parked or not, as nobody will read an answer.
+   *  `stopped`: the task is being stopped, not nudged, and its cards say so to an answer that comes after
+   *  (`ask.ts withdraw`). */
   readonly wake: (taskId: string, cause?: 'stopped') => void;
   /** Why this task must not go on — you stopped it — or null (`tasks.ts proceed`). */
   readonly killed: (taskId: string) => string | null;
