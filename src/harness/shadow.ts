@@ -48,6 +48,8 @@ export const switchedOn = (c: { readonly dials: Readonly<Record<string, string>>
  *  whatever it was on before, which nothing records. The dial still says `full-auto`, as asked for; the dial dialog
  *  and the daemon's words for the dial (`dialSaid`) say it is not in force. */
 export const inForce = (profile: Profile, state: ShadowState): Profile => (state === 'shadow' ? 'auto-edits' : profile);
+/** Whether full-auto is what runs, off the tasks' own dial. */
+export const fullAutoOn = (tasks: { readonly profile: () => Profile; readonly shadow: () => { readonly state: ShadowState } }): boolean => inForce(tasks.profile(), tasks.shadow().state) === 'full-auto';
 
 /** **One state, one sentence**: the hold on a row, the `not yet` answer, and `/status`, `/mode` and the dial dialog
  *  (`agreementLine`) all say this, so none of them contradicts another; a row names the work its `/merge` lands. */

@@ -5,14 +5,15 @@ import { FRONT } from '../core/budgets.js';
 import { workLabel } from '../core/goal.js';
 import { standing } from '../core/lifecycle.js';
 import { ok } from '../core/result.js';
-import { saidOnce } from '../core/words.js';
+import { FRONT_ONLY, saidOnce } from '../core/words.js';
 import { rowsNamed, type Store } from '../memory/store.js';
 import { isFrom } from '../memory/work-origin.js';
+import { EVENT_PREFIX } from './front-state.js';
 import type { TaskControls } from '../tools/types.js';
 
-/** The line that turn answers: drawn as news until its answer stands in its place (`ui/screens/news-said.ts`). */
+/** The line that turn answers, the model's alone: the work's own news has told the person. */
 const follows = (rows: ReturnType<typeof rowsNamed>, stood: string): string =>
-  `the work you handed out ${stood} — ${saidOnce(rows.map((row) => ({ of: workLabel(row.id), what: row.state }))).map(({ of, what }) => `${of.join(', ')}: ${what}`).join(' · ')} — go on with what the user asked for, or say in a few lines how it stands`;
+  `${FRONT_ONLY}${EVENT_PREFIX}the work you handed out ${stood} — ${saidOnce(rows.map((row) => ({ of: workLabel(row.id), what: row.state }))).map(({ of, what }) => `${of.join(', ')}: ${what}`).join(' · ')} — go on with what the user asked for, or say in a few lines how it stands`;
 
 export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** The line its turn answers, once each time all of it comes to rest, on news the chat has not read, else null; work told and over is let go. */ readonly rested: (o: { readonly news: boolean }) => string | null; readonly drop: () => void };
 export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'workFrom'> }): Handed => {
@@ -44,7 +45,7 @@ type WorkerQuestion = { readonly taskId: string; readonly question: string; read
 /** The chat's answer in its own words; null where it was asked and gave none, undefined where the work is none it filed. */
 export type AskChat = (q: WorkerQuestion, signal?: AbortSignal) => Promise<string | null | undefined>;
 const asked = (q: WorkerQuestion): string =>
-  `the worker on task #${q.taskId} asks: “${q.question}”${q.options.length === 0 ? '' : ` · it offers: ${q.options.join(' | ')}`}\nIf what the user asked for settles it, /tell ${q.taskId} your answer. If it does not, tell the worker nothing and say you do not know: the question goes on without you.`;
+  `${EVENT_PREFIX}the worker on task #${q.taskId} asks: “${q.question}”${q.options.length === 0 ? '' : ` · it offers: ${q.options.join(' | ')}`}\n${FRONT_ONLY}if what the user asked for settles it, /tell ${q.taskId} your answer. If it does not, tell the worker nothing and say you do not know: the question goes on without you.`;
 
 type ChatAnswers = { readonly ask: AskChat; /** Whether the turn running is the one given to that task's question. */ readonly waits: (taskId: string) => boolean;
   /** The chat's own tells, one to a task whose question is open taken as its answer. */ readonly heard: <T extends { readonly tell: TaskControls['tell'] }>(tasks: T) => T };

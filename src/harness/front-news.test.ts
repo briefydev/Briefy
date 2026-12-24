@@ -11,6 +11,9 @@ import { EMPTY_USAGE } from '../providers/types.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
+import type { Stamped } from '../core/events.js';
+import { transcriptLines } from '../ui/conversation.js';
+import { initial, reduce } from '../ui/state.js';
 
 const WAIT_MS = 5_000;
 /** Every message the model was sent, one a turn. */
@@ -129,7 +132,8 @@ describe('the front on a model, woken by news', () => {
 
   it('writes the closing words of work that waited on you and went on, once each time it comes to rest', async () => {
     handsOut = true;
-    const { b, id } = await handedOn('full-auto'), before = sent.length;
+    const { b, id } = await handedOn('full-auto'), before = sent.length, heard: Stamped[] = [];
+    b.bus.subscribe((e) => { heard.push(e); });
     const turns = async (n: number): Promise<void> => { await until(() => sent.length >= before + n, WAIT_MS); await b.front.idle(); };
     for (const state of ['running', 'paused']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
     b.bus.emit({ type: 'task.paused', taskId: id, why: 'its plan is spent', lift: `/resume ${id}` });
@@ -137,6 +141,10 @@ describe('the front on a model, woken by news', () => {
     for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
     b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
     await turns(2);
+    // …in its own words alone: the lines it was given are no part of any turn a screen, a phone or a transcript reads.
+    expect(JSON.stringify(heard)).toContain(MODEL_SAID);
+    expect(JSON.stringify(heard)).not.toMatch(/handed out|not to say/u);
+    expect(transcriptLines(heard.reduce(reduce, initial(MODEL)), 80, [], { look: { depth: 'truecolor', theme: 'clay' } }).map((l) => l.map((s) => s.text).join('')).join('\n')).not.toMatch(/handed out|not to say|event:/u);
     expect(sent.slice(before).map((line) => [line.includes(`handed out has stopped before its end — #${id}: paused`), line.includes(`handed out has ended — #${id}: merged`), line.includes(`task #${id} merged by Briefy`)])).toEqual([[true, false, false], [false, true, true]]);
     await b.stop();
     handsOut = false;

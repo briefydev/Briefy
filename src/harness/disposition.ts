@@ -17,6 +17,7 @@ import { vouchingFor } from './checks.js';
 import { pinnedNote } from '../workers/check-files.js';
 import { goalDisposition, takeNoted } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
+import { remotesOf } from './checkout-now.js';
 import { createRaces, raceOf } from './race.js';
 import type { Profile } from './modes.js';
 import { findingsOf } from './findings.js';
@@ -382,7 +383,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   // The goal half of the same decision: it reads this one's verdicts and says a hold in the same two ways.
   const goals = goalDisposition({ ...o, merge, taskVerdict: goalTaskVerdict });
   // The roads nobody has found yet (`stuck.ts`): finished work this loop neither took nor spoke of is said anyway.
-  const stuck = watchStuck({ store: o.store, bus: o.bus, profile: o.profile });
+  const stuck = watchStuck({ store: o.store, bus: o.bus, profile: o.profile, origin: async () => (await remotesOf(o.cwd)).includes('origin') });
   // Best of N (`race.ts`): each race decided once its attempts have settled, the winner taken as a lone task is.
   const races = createRaces({ store: o.store, bus: o.bus, merge: wonRace, cross: (done) => crossPassed(o.cwd, done), profile: o.profile, ...(o.pick === undefined ? {} : { pick: o.pick }) });
   /** A fix that could not finish ends Briefy's one fix round: its task is decided again on its newest review — on

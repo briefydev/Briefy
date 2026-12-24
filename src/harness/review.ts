@@ -28,7 +28,7 @@ import { touchedFiles } from './review-files.js';
 import { reviewInOneCall, type CallInput } from './review-call.js';
 import { notRead, reviewMissing, reviewRan } from './reviewed.js';
 import { blockingIn, firstNamed, mustFixLine, reviewFact, reviewFailed, standingRow } from './severity.js';
-import { depthOf, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
+import { depthOf, landedAlready, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
 import { atOnce, roundLine, roundNotes, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
 import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept } from './findings.js';
@@ -120,6 +120,9 @@ export const createReview = (o: ReviewOptions): Review => {
   const start = (row: TaskRow, quick: readonly Finding[] = []): Result<string, string> => {
     if (stopped) return err('the review loop is stopped');
     if (!row.branch) return err(`task #${row.id} has no branch to review`);
+    // A merge can land while the diff was read.
+    const landed = landedAlready(o.store, row.id);
+    if (landed !== null) return landed;
     const pending = runningReview(rows(), row.id);
     if (pending !== undefined) return ok(pending.id);
     const wrote = row.adapter === null ? '' : identityOf(row.adapter, row.model);

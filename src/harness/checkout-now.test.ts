@@ -45,6 +45,8 @@ describe('the checkout as it is now', () => {
     gitIn(repo, ['switch', '-q', '--detach']);
     await writeFile(join(repo, 'x.txt'), 'x\n');
     await writeFile(join(repo, 'y.txt'), 'y\n');
+    expect(await checkoutLine(repo)).toBe(`detached HEAD at ${head} · no remote, so no push or pull request · 2 paths changed, not committed`);
+    gitIn(repo, ['remote', 'add', 'origin', repo]);
     expect(await checkoutLine(repo)).toBe(`detached HEAD at ${head} · no upstream · 2 paths changed, not committed`);
     expect(await checkoutLine('')).toBe('');
   });
