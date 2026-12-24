@@ -116,7 +116,7 @@ const twice = async <T>(lane: () => Promise<Result<T, Error>>): Promise<Result<T
 export const command = async (cwd: string, name: string, jailed: Jailed, o: { readonly ms?: number; readonly whole?: true; readonly timed?: (stdout: string, run: CheckRun) => void; readonly signal?: AbortSignal } = {}): Promise<Check> => {
   const ms = o.ms ?? KILL.verifyTimeoutMs;
   const laned = await twice(() => tryCatch(() => runCheck(cwd, jailed, { ms, until: (s) => vitestStartupError(s) !== null, ...(o.signal === undefined ? {} : { signal: o.signal }) })));
-  if (!laned.ok) return { name, ok: false, evidence: `${NO_LANE}${laned.error.message}` };
+  if (!laned.ok) return { name, ok: false, notChecked: true, evidence: `${NO_LANE}${laned.error.message}` };
   o.timed?.(laned.value.stdout, laned.value); const of = { ...runFacts(laned.value), execution: executionOf(`${laned.value.stdout}\n${laned.value.stderr}`) };
   const ran = ranOf(laned.value);
   const said = `${ran.stdout}\n${ran.stderr}`;
