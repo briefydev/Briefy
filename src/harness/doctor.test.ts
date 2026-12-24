@@ -3,7 +3,8 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
+import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck, worktreesCheck } from './doctor.js';
+import { variablesCheck } from '../workers/variables-check.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
@@ -298,6 +299,40 @@ describe('the store line', () => {
     const check = storeCheck({ home: dir, db: broken });
     expect(check.ok).toBe(false);
     expect(doctorLines([check])).toEqual([`✗ store      ${failure.error.message}`]);
+  });
+});
+
+describe('the variables row', () => {
+  it('names each variable the chat model called a setting, and the line that overrules it; your own word is not listed', async () => {
+    const dir = await tempDir(), where = { db: join(dir, 'store.db'), config: join(dir, 'config.json') };
+    expect(await variablesCheck(where)).toEqual([]);
+    const store = openStore(where.db);
+    if (!store.ok) throw store.error;
+    store.value.judgeEnvName('DEPLOY_TOKEN', true);
+    store.value.close();
+    expect(await variablesCheck(where)).toEqual([]);
+    const again = openStore(where.db);
+    if (!again.ok) throw again.error;
+    for (const name of ['NODE_ENV', 'GOPROXY', 'APP_MODE']) again.value.judgeEnvName(name, false);
+    again.value.close();
+    await writeFile(where.config, JSON.stringify({ envSecrets: { APP_MODE: false } }));
+    expect(doctorLines(await variablesCheck(where))).toEqual([
+      '✓ variables  the chat model called these settings, not secrets: GOPROXY, NODE_ENV',
+      '             their values are no longer hidden, except a key Briefy holds or a credential in its vendor’s format',
+      `             to make one a secret, put "GOPROXY": true inside "envSecrets" in ${where.config} (add an "envSecrets": {} where there is none)`,
+    ]);
+  });
+});
+
+describe('the worktrees row', () => {
+  it('says none yet where the folder is missing, and that it could not be read where it is there and cannot be', async () => {
+    const dir = await tempDir(), file = join(dir, 'worktrees');
+    expect(await worktreesCheck(file)).toEqual({ name: 'worktrees', ok: true, detail: 'none yet' });
+    await writeFile(file, 'not a folder');
+    const unread = await worktreesCheck(file);
+    expect([unread.ok, unread.detail.startsWith(`${file} could not be read: `)]).toEqual([false, true]);
+    await mkdir(join(dir, 'held', 'shop'), { recursive: true });
+    expect(await worktreesCheck(join(dir, 'held'))).toMatchObject({ ok: true, detail: `1 repo under ${join(dir, 'held')}` });
   });
 });
 

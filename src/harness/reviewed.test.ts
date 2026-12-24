@@ -51,6 +51,6 @@ describe('did this review read the change', () => {
   });
 
   it('says one sentence about it, naming the row, the reason and the door back', () => {
-    expect(reviewMissing({ taskId: '7', reviewTaskId: '10', why: 'the sandbox refused' })).toBe('review: task #10 did not read the change — the sandbox refused · nothing was found because nothing was read · /review 7 again buys another');
+    expect(reviewMissing({ taskId: '7', reviewTaskId: '10', why: 'the sandbox refused' })).toBe('review: task #10 gave no verdict — the sandbox refused · this change is not reviewed · /review 7 again buys another');
   });
 });

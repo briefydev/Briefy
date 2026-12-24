@@ -16,6 +16,7 @@ import { holdsPlan, planStatus } from '../providers/chatgpt-plan.js';
 import { asAdapterId, type WorkerAdapter } from '../workers/adapter.js';
 import { roleOfMode } from './roles.js';
 import { waitFor } from '../core/wait.js';
+import { everyEvent } from '../memory/every-event.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { asMode, type Mode } from '../core/intent.js';
 import type { Stamped } from '../core/events.js';
@@ -98,16 +99,10 @@ const recordedHolds = (store: Store): ReadonlyMap<string, HeldRoute> => {
   const rows = store.tasks();
   if (!rows.ok) throw rows.error;
   const candidates = new Map(rows.value.filter((r) => r.state === 'paused' && r.room === '').map((r) => [r.id, r]));
-  const records = new Map<string, HeldRoute>(), pageSize = 2000;
-  let seq = 0;
-  while (candidates.size > 0) {
-    const page = store.recent(['task.alert', 'task.resumed', 'question.answered'], pageSize, undefined, { seq, order: 'oldest' });
-    if (!page.ok) throw page.error;
-    for (const e of page.value) replayHold(records, candidates, e);
-    const last = page.value.at(-1);
-    if (page.value.length < pageSize || last === undefined) break;
-    seq = last.seq + 1;
-  }
+  const records = new Map<string, HeldRoute>();
+  if (candidates.size === 0) return records;
+  const read = everyEvent(store, ['task.alert', 'task.resumed', 'question.answered'], {}, (e) => { replayHold(records, candidates, e); });
+  if (!read.ok) throw read.error;
   return records;
 };
 type HoldOptions = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'quota' | 'login' | 'loginEvents'> & {
