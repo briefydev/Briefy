@@ -876,7 +876,8 @@ version outside its route's range, or one that does not say its version:
   its range, such as the one bundled with Briefy. If it finds one, it runs on it and its worker line says which one
   ran and why. It is paused only when no installed codex is inside the range.
 
-The native Codex session runs one pinned build and no other.
+The native Codex session runs one pinned build and no other. Its server takes control only from the Briefy that started
+it: a second Briefy running on the same sign-in is refused, and says which one holds it.
 
 | Route | Tested on |
 | --- | --- |

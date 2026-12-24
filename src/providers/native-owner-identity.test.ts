@@ -1,12 +1,18 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import * as processes from 'node:child_process';
 import * as sockets from './codex-socket.js';
+import { writeNativeFile } from './native-files.js';
 import { err, ok } from '../core/result.js';
 import { tellRefused } from './codex-refused.js';
 import { nativeOwner, nativeOwnerIdentity } from './native-owner.js';
 import { pipedNativeProcess, scriptedNativeServer } from '../workers/native-fixture.js';
 import * as fences from '../workers/keeper-lock.js';
+import * as owned from '../workers/owned.js';
+import { tempDir } from '../workers/fixture.js';
 
 const files = vi.hoisted(() => new Map<string, string>());
 vi.mock('node:child_process', async (load) => {
@@ -15,9 +21,9 @@ vi.mock('node:child_process', async (load) => {
 });
 vi.mock('./native-files.js', () => ({
   readNativeFile: (file: string) => files.has(file) ? Promise.resolve(files.get(file)) : Promise.reject(new Error('missing')),
-  writeNativeFile: (file: string, value: string) => { files.set(file, value); return Promise.resolve(); },
+  writeNativeFile: vi.fn((file: string, value: string) => { files.set(file, value); return Promise.resolve(); }),
 }));
-vi.mock('../workers/owned.js', () => ({ heldTable: () => Promise.resolve(ok([])), ownerLives: () => true, sweepStrays: vi.fn() }));
+vi.mock('../workers/owned.js', () => ({ heldTable: () => Promise.resolve(ok([])), ownerLives: vi.fn(() => true), sweepStrays: vi.fn(() => Promise.resolve(ok({ count: 0, kb: 0, forced: 0 }))) }));
 vi.mock('../workers/owner-mark.js', async (original) => ({ ...(await original<typeof import('../workers/owner-mark.js')>()), thisOwner: () => ({ pid: 600, start: 42 }), markOf: () => 'fixture-owner' }));
 vi.mock('../workers/env.js', () => ({ freePort: () => Promise.resolve(12345) }));
 
@@ -38,12 +44,17 @@ const freeToLaunch = () => {
   vi.spyOn(process, 'kill').mockImplementation(() => { throw new Error('old child is absent'); });
 };
 
-it('binds a fresh nonsecret launch identity after authentication and changes it on replacement', async () => {
+/** An owner this daemon starts on a profile of its own. */
+const startedHere = async () => {
   const wire = transport();
   freeToLaunch();
-  const spec = { profile: '/fixture/new-owner', bin: '/pinned/codex', generation: 'pinned', config: {} };
-  const first = await nativeOwner(spec);
+  const spec = { profile: await tempDir(), bin: '/pinned/codex', generation: 'pinned', config: {} }, first = await nativeOwner(spec);
   if (!first.ok) throw new Error(first.error);
+  return { wire, spec, first };
+};
+
+it('binds a fresh nonsecret launch identity after authentication and changes it on replacement', async () => {
+  const { wire, spec, first } = await startedHere();
   const identity = nativeOwnerIdentity(first.value);
   expect(identity).toMatchObject({ pid: 601, origin: { pid: 600, start: 42 } });
   expect(identity?.launchId).toMatch(/^[a-f0-9-]{36}$/u);
@@ -61,26 +72,85 @@ it('binds a fresh nonsecret launch identity after authentication and changes it 
   expect(processes.spawn).toHaveBeenCalledTimes(2);
 });
 
-it('keeps authenticated legacy launch identity explicitly unknown without replacing its owner', async () => {
-  const wire = transport();
+const receiptOf = (profile: string): string => `${profile}/briefy-owner.json`;
+/** The receipt of an owner an earlier build started. */
+const LEFT = { pid: 601, owner: { pid: 700, start: 42 }, generation: `pinned:${createHash('sha256').update('{}').digest('hex')}`, capability: 'a'.repeat(64), url: 'ws://127.0.0.1:12345' };
+/** An owner runs, and holds the profile's lock. */
+const heldLock = () => {
   vi.spyOn(fences, 'lifetimeLock').mockResolvedValue(err({ kind: 'busy', message: 'held' }));
   vi.spyOn(process, 'kill').mockReturnValue(true);
-  const spawn = vi.mocked(processes.spawn).mockReset();
-  const spec = { profile: '/fixture/legacy-owner', bin: '/pinned/codex', generation: 'pinned', config: {} };
-  const generation = `pinned:${createHash('sha256').update('{}').digest('hex')}`;
-  files.set(`${spec.profile}/briefy-owner.json`, JSON.stringify({ pid: 601, owner: { pid: 600, start: 42 }, generation, capability: 'a'.repeat(64), url: 'ws://127.0.0.1:12345' }));
-  const found = await nativeOwner(spec);
-  if (!found.ok) throw new Error(found.error);
-  expect(nativeOwnerIdentity(found.value)).toEqual({ launchId: null, pid: 601, origin: { pid: 600, start: 42 }, generation });
-  expect(sockets.codexSocket).toHaveBeenCalledExactlyOnceWith('ws://127.0.0.1:12345', 'a'.repeat(64));
-  expect(wire.initialized).toHaveBeenCalledTimes(1);
+};
+
+it('holds the control token in memory alone, and clears the files of earlier builds as the owner starts', async () => {
+  transport();
+  freeToLaunch();
+  const profile = await tempDir(), old = ['briefy-control-token', 'briefy-control-token.7.u.new', 'briefy-owner.json.7.u.new'].map((name) => join(profile, name));
+  for (const file of old) writeFileSync(file, LEFT.capability);
+  files.set(receiptOf(profile), JSON.stringify(LEFT));
+  expect((await nativeOwner({ profile, bin: '/pinned/codex', generation: 'pinned', config: {} })).ok).toBe(true);
+  const [url, token = ''] = vi.mocked(sockets.codexSocket).mock.lastCall ?? [], args = vi.mocked(processes.spawn).mock.lastCall?.[1] ?? [];
+  expect([url, token.length]).toEqual(['ws://127.0.0.1:12345', 64]);
+  expect(args.slice(args.indexOf('--ws-token-sha256')).at(1)).toBe(createHash('sha256').update(token).digest('hex'));
+  expect(JSON.stringify([args, vi.mocked(processes.spawn).mock.lastCall?.[2].env, [...files.values()]])).not.toMatch(new RegExp(`${token}|${LEFT.capability}|capability"`, 'u'));
+  expect(old.filter((file) => existsSync(file))).toEqual([]);
+});
+
+it('joins its own running owner again after the connection went, and starts no second one', async () => {
+  const { wire, spec, first } = await startedHere();
+  const token = vi.mocked(sockets.codexSocket).mock.lastCall?.[1];
+  wire.die();
+  transport();
+  heldLock();
+  const again = await nativeOwner(spec);
+  if (!again.ok) throw new Error(again.error);
+  expect(vi.mocked(sockets.codexSocket).mock.lastCall?.[1]).toBe(token);
+  expect(nativeOwnerIdentity(again.value)).toEqual(nativeOwnerIdentity(first.value));
+  expect(processes.spawn).toHaveBeenCalledTimes(1);
+});
+
+it('shares the one owner it starts between two calls that find none', async () => {
+  const { wire, spec } = await startedHere();
+  wire.die();
+  transport();
+  const starts = vi.mocked(processes.spawn), locks = vi.spyOn(fences, 'lifetimeLock').mockResolvedValue(err({ kind: 'busy', message: 'held' }));
+  locks.mockResolvedValueOnce(ok({ fd: 3, close: () => undefined }));
+  vi.spyOn(process, 'kill').mockImplementation(() => { if (starts.mock.calls.length < 2) throw new Error('old child is absent'); return true; });
+  // The receipt can be read for a while before its write is over.
+  vi.mocked(writeNativeFile).mockImplementationOnce(async (file, value) => { files.set(file, value); await pause(300); });
+  const both = await Promise.all([nativeOwner(spec), nativeOwner(spec)]);
+  expect(both.map((owner) => (owner.ok ? nativeOwnerIdentity(owner.value)?.origin.pid : owner.error))).toEqual([600, 600]);
+  expect(starts).toHaveBeenCalledTimes(2);
+});
+
+it('refuses an owner another running Briefy started, and says which holds it', async () => {
+  transport();
+  heldLock();
+  const spawn = vi.mocked(processes.spawn).mockReset(), profile = await tempDir(), kept = join(profile, 'briefy-control-token');
+  writeFileSync(kept, LEFT.capability);
+  files.set(receiptOf(profile), JSON.stringify(LEFT));
+  expect(await nativeOwner({ profile, bin: '/pinned/codex', generation: 'pinned', config: {} })).toEqual(err(expect.stringContaining('Another Briefy (process 700) holds')));
+  // It is the other's still.
+  expect(existsSync(kept)).toBe(true);
+  expect(sockets.codexSocket).not.toHaveBeenCalled();
   expect(spawn).not.toHaveBeenCalled();
+});
+
+it('starts an owner of its own after a restart, once the one its last daemon left is cleaned up', async () => {
+  transport();
+  freeToLaunch();
+  vi.mocked(owned.ownerLives).mockReturnValueOnce(false);
+  const profile = await tempDir();
+  files.set(receiptOf(profile), JSON.stringify({ ...LEFT, launchId: randomUUID() }));
+  const next = await nativeOwner({ profile, bin: '/pinned/codex', generation: 'pinned', config: {} });
+  expect(owned.sweepStrays).toHaveBeenCalledTimes(1);
+  expect(next.ok ? nativeOwnerIdentity(next.value)?.origin : next).toEqual({ pid: 600, start: 42 });
+  expect(processes.spawn).toHaveBeenCalledTimes(1);
 });
 
 it('lets a refusal’s reason through to the thread, and nothing else by that call, nor a change of the login', async () => {
   const wire = transport();
   freeToLaunch();
-  const owner = await nativeOwner({ profile: '/fixture/told-owner', bin: '/pinned/codex', generation: 'pinned', config: {} });
+  const owner = await nativeOwner({ profile: await tempDir(), bin: '/pinned/codex', generation: 'pinned', config: {} });
   if (!owner.ok) throw new Error(owner.error);
   await tellRefused(owner.value, { threadId: 'thread-1' }, 'the rule');
   expect(wire.call).toHaveBeenLastCalledWith('thread/inject_items', { threadId: 'thread-1', items: [expect.objectContaining({ role: 'developer' })] });

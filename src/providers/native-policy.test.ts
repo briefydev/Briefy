@@ -2,7 +2,7 @@
 import { describe, expect, it, vi, type TestContext } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chmod, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -12,6 +12,7 @@ import { standIn, tempDir, tempRepo } from '../workers/fixture.js';
 import { needs, onHost } from '../workers/jail-fixture.js';
 import { onPath, shippedCodex } from './cli-bins.js';
 import { NATIVE_RUNTIME_IDENTITY, nativeRuntime, verifyRuntime } from './native-runtime.js';
+import * as sockets from './codex-socket.js';
 import { nativeOwner, stopNativeOwner } from './native-owner.js';
 import { codexDynamicSettings } from './codex-dynamic.js';
 import { codexThreadProvider } from './codex-thread.js';
@@ -313,6 +314,21 @@ describe('the native Codex startup policy', () => {
     };
     const { server } = await policyOwner('http://127.0.0.1:9/v1', slow);
     expect((await stopNativeOwner(server)).ok).toBe(true);
+  }, 30000);
+
+  onHost('takes control from the daemon that started it alone, and keeps its token out of the profile', async (ctx) => {
+    await needsPinned(ctx);
+    const joins = vi.spyOn(sockets, 'codexSocket');
+    const { profile, server } = await policyOwner('http://127.0.0.1:9/v1');
+    try {
+      const [url = '', token = ''] = joins.mock.lastCall ?? [];
+      expect(token).toHaveLength(64);
+      expect((await sockets.codexSocket(url, 'b'.repeat(64))).ok).toBe(false);
+      expect((await server.call('model/list', {})).ok).toBe(true);
+      const kept = (await readdir(profile, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+      expect(kept.length).toBeGreaterThan(0);
+      expect((await Promise.all(kept.map(async (file) => [file, (await readFile(file)).includes(token)] as const))).filter(([, has]) => has)).toEqual([]);
+    } finally { joins.mockRestore(); expect((await stopNativeOwner(server)).ok).toBe(true); }
   }, 30000);
 
   // #2300 (2026-10-28): a native worker said "this session cannot display local images" of the frames it drew, and fetched a
