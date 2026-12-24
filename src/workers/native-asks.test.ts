@@ -194,16 +194,16 @@ describe('a native lease', () => {
 
   const TOOL = { type: 'mcpToolCall', id: 'call_1', server: 'probe', tool: 'deploy', arguments: {} };
   it.each([
-    { kind: 'command', method: COMMAND, ask: command('call_1', 'npm publish'), item: ended('call_1', 'declined'), kept: [] },
-    { kind: 'command that ran on past its refused part', method: COMMAND, ask: command('call_1', 'npm publish'), item: ended('call_1', 'failed', 'built\n2 errors'), kept: ['built', '2 errors'] },
-    { kind: 'file change', method: CHANGE, ask: { itemId: 'call_1' }, item: { ...change('call_1', 'src/a.ts'), status: 'declined' }, kept: [] },
-    { kind: 'context tool', method: QUESTION, ask: toolAsk('call_1'), item: { ...TOOL, status: 'failed', error: { message: 'user rejected MCP tool call' } }, kept: ['user rejected MCP tool call'] },
-  ])('says why on the row of a refused $kind, after what the call itself gave back', async ({ method, ask, item, kept }) => {
+    { kind: 'command', method: COMMAND, ask: command('call_1', 'npm publish'), item: ended('call_1', 'declined'), kept: [], refused: true },
+    { kind: 'command that ran on past its refused part', method: COMMAND, ask: command('call_1', 'npm publish'), item: ended('call_1', 'failed', 'built\n2 errors'), kept: ['built', '2 errors'], refused: undefined },
+    { kind: 'file change', method: CHANGE, ask: { itemId: 'call_1' }, item: { ...change('call_1', 'src/a.ts'), status: 'declined' }, kept: [], refused: true },
+    { kind: 'context tool', method: QUESTION, ask: toolAsk('call_1'), item: { ...TOOL, status: 'failed', error: { message: 'user rejected MCP tool call' } }, kept: ['user rejected MCP tool call'], refused: true },
+  ])('says why on the row of a refused $kind, after what the call itself gave back', async ({ method, ask, item, kept, refused }) => {
     const t = await leased(() => 'never do this here');
     t.held.heard?.({ method: 'item/started', params: { threadId: THREAD, item: { ...item, status: 'inProgress' } } });
     await t.ask(method, ask);
     const [row] = await t.turn([item]);
-    expect([row?.ok, row?.tail.includes('never do this here')]).toEqual([false, true]);
+    expect([row?.ok, row?.tail.includes('never do this here'), row?.refused]).toEqual([false, true, refused]);
     expect(row?.lines).toEqual([...kept, expect.stringContaining('never do this here')]);
   });
 

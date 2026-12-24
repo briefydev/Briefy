@@ -69,8 +69,6 @@ export type Question = {
   readonly text: string;
   /** When it was raised; absent from an older daemon. */
   readonly at?: number;
-  /** The same said without a letter to press, for while letters are a held line's (`CardHeld.draftHeld`). */
-  readonly unlettered?: string;
   readonly options: readonly string[];
   readonly input?: unknown;
   /** `goalId`: the goal a plan card is of — its row and dialog show that goal's kept words (`live-worker.ts owners`). */
@@ -98,7 +96,7 @@ export type Question = {
 
 /** The card on screen and whether your keys are its yet (`engine/card-ready.ts`): `drawn` once the terminal has shown it,
  *  `held` while you are still typing the line it came up over. Absent where nothing paints: a card there has the keys. */
-export type CardHeld = { readonly cardKeys?: { readonly id: string; /** On the screen, and not yet given the keys. */ readonly seen?: boolean; readonly drawn: boolean; readonly held: boolean } | undefined; /** When a letter last went nowhere on a card (`card-keys.ts onCard`). */ readonly strayAt?: number; /** The card whose own-words row you left with Esc: the bar stands on it, and its keys are the card's until you go back in. */ readonly rowLeft?: string | undefined; /** The cards words came over, though they may be sent or gone nowhere by now (`card-model.ts enterOff`). */ readonly wordsOver?: readonly string[] | undefined; /** The answer you moved the bar to over a kept line: Enter takes that one. */ readonly movedTo?: { readonly id: string; readonly choice: number } | undefined; /** A line you had begun waits under the card that is up (`engine/card-line.ts`): letters are that line's, never the card's. */ readonly draftHeld?: boolean };
+export type CardHeld = { readonly cardKeys?: { readonly id: string; /** On the screen, and not yet given the keys. */ readonly seen?: boolean; readonly drawn: boolean; readonly held: boolean } | undefined; /** The card whose own-words row you left with Esc: the bar stands on it, and its keys are the card's until you go back in. */ readonly rowLeft?: string | undefined; /** The cards words came over, though they may be sent by now (`card-model.ts enterOff`). */ readonly wordsOver?: readonly string[] | undefined; /** The answer you moved the bar to over a kept line: Enter takes that one. */ readonly movedTo?: { readonly id: string; readonly choice: number } | undefined; /** The row of the login card a letter lit, and whose card it was: Enter does what it says. */ readonly loginPick?: { readonly id: string; readonly key: string } | undefined; /** A line you had begun waits under the card that is up (`engine/card-line.ts`): letters are that line's, never the card's. */ readonly draftHeld?: boolean };
 
 /** A login that lapsed and the ways out of it — drawn as a card until one is taken (S5). */
 export type Login = { readonly candidate: string; readonly model: string; readonly signIn: { readonly command: string; readonly args: readonly string[] } | null; readonly alternative: { readonly id: string; readonly model: string } | null; /** On your API key, refused: its name and the `/key` word. */ readonly key?: { readonly name: string; readonly word: string } | undefined };
@@ -557,7 +555,7 @@ export const reduceClient = (s: Screen, a: ClientAction): Screen =>
 /** The events after which the settings dialog reads its values again: a setting said it moved, or a rule came or went. */
 const SETTLES: ReadonlySet<string> = new Set(['settings.changed', 'memory.written', 'memory.forgotten']);
 
-export const reduce = (s: Screen, e: Stamped): Screen => timedWaits(s, reduceOne(SETTLES.has(e.type) ? { ...s, settings: s.settings + 1 } : s, e), e.at);
+export const reduce = (s: Screen, e: Stamped): Screen => timedWaits(s, reduceOne(SETTLES.has(e.type) ? { ...s, settings: s.settings + 1 } : s, e), e);
 
 const reduceOne = (was: Screen, e: Stamped): Screen => {
   const guess = fixStands(was.guess, e);

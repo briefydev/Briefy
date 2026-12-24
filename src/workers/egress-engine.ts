@@ -6,11 +6,12 @@
 // (`egress-link.ts`), told the same things either way.
 //
 // What it holds is the daemon's to say, by message: each proxy and its workers' passwords, each forwarder and its
-// placeholders and their rooms' authorities. What only the daemon knows it asks for: whether a host off the list may
-// be reached (the card is the daemon's), and the real token behind a placeholder — read at a call, kept here at most
-// `tokenMs` (on the thread, the minute a login's renewal already took to reach a room, `PTY.maskTokenMs`), and dropped
-// at once when a key changes (`stale`). A token stays in this one process: a thread is not another process (design
-// §4.7). What it sees it tells: each placeholder's use, a refused call, a plan's usage, a quota refusal for a room.
+// placeholders and their rooms' authorities. What only the daemon knows it asks for: whether a host off the list, or
+// any host on a strict proxy, may be reached (the card is the daemon's), and the real token behind a placeholder — read
+// at a call, kept here at most `tokenMs` (on the thread, the minute a login's renewal already took to reach a room,
+// `PTY.maskTokenMs`), and dropped at once when a key changes (`stale`). A token stays in this one process: a thread is
+// not another process (design §4.7). What it sees it tells: each placeholder's use, a refused call, a plan's usage, a
+// quota refusal for a room.
 import { createEgress, onList, type Egress, type EgressAsk, type EgressRules } from './egress.js';
 import { doorRefused } from './env.js';
 import { doorFor, localLoginMask, type Holder, type Lease, type LoginMask, type Masked, type Profile, type RealToken } from './login-mask.js';
@@ -35,7 +36,7 @@ export type ToEngine =
   | { readonly t: 'mask'; readonly id: number; readonly placeholder: string; readonly holder: Holder; readonly authority: Sealed | null }
   | { readonly t: 'forget'; readonly id: number; readonly placeholder: string }
   | { readonly t: 'revoke'; readonly id: number; readonly who: readonly string[] }
-  | { readonly t: 'answer'; readonly q: number; readonly allowed: boolean }
+  | { readonly t: 'answer'; readonly q: number; readonly allowed: boolean | null }
   | { readonly t: 'token'; readonly q: number; readonly token: string | null; readonly unsigned: string }
   | { readonly t: 'stale' };
 
@@ -69,7 +70,7 @@ export type Engine = { readonly handle: (m: ToEngine) => void };
 export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenMs: number }): Engine => {
   const proxies = new Map<number, Egress>();
   const forwarders = new Map<number, Held>();
-  const answers = new Map<number, (allowed: boolean) => void>();
+  const answers = new Map<number, (allowed: boolean | null) => void>();
   const tokens = new Map<number, (got: { readonly token: string | null; readonly unsigned: string }) => void>();
   const kept = new Map<string, { readonly token: string | null; readonly at: number }>();
   let next = 0;
@@ -82,7 +83,7 @@ export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenM
     });
   /** The policy on the thread: the list here — still told to the daemon, which records each first reach of it, and never
    *  waited on — and any other host the daemon's to say. On a strict proxy every host is, the list's too. */
-  const policyOf = (id: number, { strict = false }: EgressRules) => async (at: EgressAsk): Promise<boolean> => {
+  const policyOf = (id: number, { strict = false }: EgressRules) => async (at: EgressAsk): Promise<boolean | null> => {
     const said = ask(answers, (q) => ({ t: 'ask', q, id, ask: at }));
     return (!strict && onList(at.host, at.port)) || (await said);
   };

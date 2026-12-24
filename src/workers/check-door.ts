@@ -18,7 +18,7 @@ import { authorityFrom } from './room-authority.js';
 /** What the checks of one task's or goal's work may reach, read afresh at each ask. */
 export type CheckReach = {
   /** Whether this host is let through; it may ask you first, unless `unasked` says so by then: its run waits no more. */
-  readonly allows: (ask: Omit<EgressAsk, 'workerId'> & { readonly unasked?: () => boolean }) => Promise<boolean>;
+  readonly allows: (ask: Omit<EgressAsk, 'workerId'> & { readonly unasked?: () => boolean }) => Promise<boolean | null>;
   /** The answers it goes by now, as one string: a saved result stands only while they do (`receipts.ts`). */
   readonly answers: () => string;
 };

@@ -46,7 +46,7 @@ const settled = async (): Promise<void> => {
 
 /** A proxy whose policy answers `said` — refuses every host, unless told — each ask kept; listening, and `who`'s
  *  `name:password`, known on the thread. */
-const proxyFor = async (who: string, said: () => Promise<boolean> = () => Promise.resolve(false), strict = false): Promise<{ readonly egress: Egress; readonly asks: EgressAsk[]; readonly port: number; readonly user: string }> => {
+const proxyFor = async (who: string, said: () => Promise<boolean | null> = () => Promise.resolve(false), strict = false): Promise<{ readonly egress: Egress; readonly asks: EgressAsk[]; readonly port: number; readonly user: string }> => {
   const asks: EgressAsk[] = [];
   const egress = egressThrough(
     (ask) => {
@@ -109,6 +109,11 @@ describe('the egress thread', () => {
     expect(api.seen).toHaveLength(3);
   });
 
+  onHost('tells a worker that nobody answered apart from a no', async () => {
+    const p = await proxyFor('w-thread-5', () => Promise.resolve(null));
+    expect(await connectVia(p.port, 'example.test:443', p.user)).toContain('403 Nobody answered');
+  });
+
   onHost('asks the daemon about a host off the list as the worker that asked — and never for one without its password', async () => {
     const p = await proxyFor('w-thread-2');
     expect(await connectVia(p.port, 'example.test:443', p.user)).toContain('403');
@@ -133,6 +138,12 @@ describe('the egress thread', () => {
     const p = await proxyFor('w-thread-strict', () => Promise.resolve(false), true), host = unresolvable('npmjs.org');
     expect(await connectVia(p.port, `${host}:443`, p.user)).toContain('403');
     expect(p.asks).toEqual([{ host, workerId: 'w-thread-strict' }]);
+  });
+
+  onHost('lets a host through a strict proxy on the daemon’s yes, a listed one and one off the list alike', async () => {
+    const p = await proxyFor('w-thread-strict-yes', () => Promise.resolve(true), true), hosts = [unresolvable('npmjs.org'), unresolvable('example.test')];
+    for (const host of hosts) expect(await connectVia(p.port, `${host}:443`, p.user), host).not.toContain('403');
+    expect(p.asks).toEqual(hosts.map((host) => ({ host, workerId: 'w-thread-strict-yes' })));
   });
 
   // A rejection nothing handles ends the daemon (`core/crash.ts`): a policy that fails is answered no, so the thread's

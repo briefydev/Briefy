@@ -210,7 +210,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `profile.set` | `profile` | moves the dial |
 | `profile.confirm` | — | switches full-auto on for the repo: the person's own act (↵ on full-auto in the dial), with no card |
 | `daemon.held` | — | every task holding a worker or a program on this daemon now, in every repo: `[{id, repo, doing, since?}]` — what a stop would cut. `doing` is `running`, `running its checks`, `waiting on your answer` (parked on a card mid-step) or `agent tab, <state>`; an agent tab whose program is closed holds nothing. `since` is when its worker took it |
-| `daemon.stop` | optional `again: true` | stops the daemon, and says how many Briefy windows are open. Without `again` it first leaves a record in the home (`daemon.stopped`, taken away by the next daemon that listens), which every window reads when its knock finds no daemon: those windows stay stopped until you press S there, and a window over `--host` asks `briefy socket --knock`, which starts none while the record stands; `again` (a restart that starts the next daemon itself) leaves none, and the windows reconnect by themselves |
+| `daemon.stop` | optional `again: true` | stops the daemon, and says how many Briefy windows are open. Without `again` it first leaves a record in the home (`daemon.stopped`, taken away by the next daemon that listens), which every window reads when its knock finds no daemon: those windows stay stopped until you say so there, and a window over `--host` asks `briefy socket --knock`, which starts none while the record stands; `again` (a restart that starts the next daemon itself) leaves none, and the windows reconnect by themselves |
 
 ### Work
 
@@ -370,7 +370,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   it, earlier feedback included), `goal.merged` (with `into`, the branch it landed on, where known), `goal.done`.
 - **Landing:** `merge.red` (a task's merge the project's own checks held back on the merged tree: the work, the branch, the checks that were red), `merge.conflicted` (a merge into your branch refused on a conflict: the work, the branch, every path that
   conflicts — what files the one fix that brings your branch into the work).
-- **Workers:** `worker.text`, `worker.unmodeled` (worker output Briefy does not read, shown in the pane as it came: its
+- **Workers:** `worker.text` (it and `worker.tool` carry `thought` where they came right after the worker thought: the
+  thought itself is live only, so a pane read back says it is not kept), `worker.unmodeled` (worker output Briefy does not read, shown in the pane as it came: its
   `kind` and `text`; `known` marks the CLI's own bookkeeping, which the pane leaves out), `worker.delta` (the words a worker is writing that no `worker.text` has said yet, all of
   them each time), `worker.thinking` (a stretch of thought opening, what it is about, the vendor's running estimate of
   its tokens, 0 where it gives none, its end; live only), `worker.calling` (the call the model is writing, from its first byte: its tool, its

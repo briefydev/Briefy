@@ -24,11 +24,13 @@ describe('browser tool', () => {
   it('routes both chat drives to the pool, never the supervisor’s door', async () => {
     const base = toolCtx();
     const sealed = vi.fn(() => Promise.resolve(err('supervisor called')));
-    const drive = vi.fn(() => Promise.resolve(err('browse lease refused')));
-    const on = { ...base, sealed, drive };
+    const drive = vi.fn((_work: unknown, tell?: (text: string) => void) => { tell?.('queued'); return Promise.resolve(err('browse lease refused')); });
+    const progress = vi.fn();
+    const on = { ...base, sealed, drive, progress };
     expect(await browser.invoke({ do: 'open the page', url: 'https://app.example/' }, on)).toEqual(err('browse lease refused'));
     expect(await device.invoke({ do: 'open the app', app: 'dev.example.app' }, on)).toEqual(err('browse lease refused'));
     expect(drive).toHaveBeenCalledTimes(2);
+    expect(progress.mock.calls).toEqual([['queued'], ['queued']]);
     expect(sealed).toHaveBeenCalledTimes(0);
   });
 

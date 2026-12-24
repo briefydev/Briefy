@@ -22,7 +22,7 @@ export type Titles = {
   readonly tasks: Readonly<Record<string, Held>>;
   readonly goals: Readonly<Record<string, string>> | undefined;
 };
-type Held = { readonly brief: string; readonly name: string; readonly reviewOf: string | null; readonly goal: string; readonly mode: string; /** The door it was filed through and what for (`memory/work-origin.ts`); absent where none was kept. */ readonly origin?: { readonly kind: string; readonly ref: string } | undefined };
+type Held = { readonly brief: string; readonly name: string; readonly reviewOf: string | null; readonly goal: string; readonly mode: string; /** The door it was filed through and what for (`memory/work-origin.ts`); absent where none was kept. */ readonly origin?: { readonly kind: string; readonly ref: string; readonly facts?: { readonly title?: string | undefined } | undefined } | undefined };
 type StoredTitles = Pick<Store, 'task' | 'tasks' | 'goal'>;
 const stored = (at: Titles | StoredTitles): at is StoredTitles => typeof at.tasks === 'function';
 
@@ -115,10 +115,13 @@ const BRIEFY_JOB = /^(?:Review|Prove|Reply on) PR #\d+(?: · |$)/u;
 /** **A review row with its name**: the name says what it reviews, so the brief, only the reviewer's prompt, is never said. */
 const namedReview = (t: Pick<Held, 'name' | 'reviewOf'>): boolean => t.reviewOf !== null || BRIEFY_JOB.test(t.name);
 
+/** What its goal's plan calls it (`core/goal.ts`), '' where the plan gave it no title. */
+const plannedTitle = (t: Held): string => t.origin?.facts?.title ?? '';
+
 const taskTitle = (t: Held, at: Reading, depth: number): string => {
   if (ownName(t) !== '') return t.name;
   const helper = helperOf(t);
-  if (helper === null) return at.cut(asked(t.brief));
+  if (helper === null) return at.cut(asked(plannedTitle(t) || t.brief));
   const of = helper.of === null || depth >= DEPTH ? '' : about(titleIn(helper.of, at, depth + 1));
   return of === '' ? helper.does : `${helper.does}${SEP}${of}`;
 };
@@ -158,6 +161,18 @@ export const rowTitle = (id: string, at: Titles): string => {
   const title = titleOf(id, at);
   return namedReview(t) ? title : `${title}${SEP}${t.brief}`;
 };
+
+/** Whether nothing but its brief says what this work of a goal is: no name of yours and no title from the plan, on it or,
+ *  for Briefy's work on another task, on that task. */
+const untold = (id: string, at: Titles, depth = 0): boolean => {
+  const t = at.tasks[id];
+  if (t === undefined || depth > DEPTH || ownName(t) !== '' || plannedTitle(t) !== '') return false;
+  const of = helperOf(t)?.of ?? '';
+  return at.tasks[of] === undefined ? t.goal !== '' : untold(of, at, depth + 1);
+};
+/** **A board row's title**: where only its brief says what a goal's task is, its number comes first, as the briefs of one
+ *  goal often open alike and a row waiting on it says `after 15`. */
+export const boardTitle = (id: string, at: Titles): string => (untold(id, at) ? `${id} ${rowTitle(id, at)}` : rowTitle(id, at));
 
 /** What a piece of work is called, as a drawing asks it: '' where it has no title. */
 type Lookup = (id: string) => string;
