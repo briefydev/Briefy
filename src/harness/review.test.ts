@@ -1353,7 +1353,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     review.stop();
   });
 
-  it('keeps a must-fix the quick reviewer found standing on the task, whatever the full reviews after it come to', async () => {
+  it('gives a must-fix the quick reviewer found its fix round, though the full reviews after it give no verdict', async () => {
     const must = { path: 'README.md', line: 3, severity: 'must-fix' as const, claim: 'the total loses a saved item' };
     const { h, id, started, review } = await reviewedWith({ unattended: true, answer: replying(JSON.stringify(emptyReport({ findings: [must], unread: ['book.xlsx, a binary file'] }))) });
     const fails = (): void => {
@@ -1367,8 +1367,10 @@ describe('one call with the diff on the other model (fix 4)', () => {
       fails();
       expect([started.length, ...stands()]).toEqual([2, [['must-fix', must.claim]], 1]);
       fails();
-      expect(h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread')).toHaveLength(1);
-      expect(stands()).toEqual([[['must-fix', must.claim]], 1]);
+      const verdict = h.seen.find((e): e is Extract<Stamped, { type: 'task.reviewed' }> => e.type === 'task.reviewed');
+      expect([verdict?.blockers, verdict?.unread, verdict?.fixTaskId !== '', h.seen.some((e) => e.type === 'task.unreviewed')]).toEqual([1, 'all of it', true, false]);
+      expect([started.length, ...stands()]).toEqual([3, [['must-fix', must.claim]], 1]);
+      expect(started[2]).toContain(must.claim);
     } finally { await review.drain(); h.store.close(); }
   });
 

@@ -203,7 +203,7 @@ const standsAt = (of: TaskRow, fix: TaskRow | null, blocking: number, unread: Un
   return [
     'handed back — nothing more will happen to this on its own',
     ...(unread === null ? [] : [whyUnread(of, unread)]),
-    ...(blocking === 0 ? [] : [`${mustFixLine(blocking)} ${fix === null ? unread === null ? 'were found and the fix round is spent' : 'were found and no fix round took them' : landed ? `still stand after fix #${fix.id}` : `were found; fix #${fix.id} ${fix.state}`}`]),
+    ...(blocking === 0 ? [] : [`${mustFixLine(blocking)} ${fix === null ? 'were found and the fix round is spent' : landed ? `still stand after fix #${fix.id}` : `were found; fix #${fix.id} ${fix.state}`}`]),
     `/report ${of.id} has ${blocking === 0 ? 'the detail' : 'them'}`,
     ...doorsLeft(of.id, landed ? fix.id : of.id, unread),
   ].join(' · ');

@@ -230,7 +230,9 @@ export const createReview = (o: ReviewOptions): Review => {
     if (rowOf(reviewedId)?.lastAction !== detail) { o.store.updateTask(reviewedId, { review: noVerdictOn(rowOf(reviewedId)), lastAction: detail }); o.bus.emit({ type: 'task.alert', taskId: reviewedId, kind: 'declared', detail }); }
     readAgain(reviewedId, reviewTaskId);
   };
-  const readAgain = readsAgain({ finished: (id) => latestCompletion(o.store, id)?.head ?? '', unattended: o.unattended, rowOf, start: (row) => start(row), unread: (row) => { unreviewed(row, 'unread'); } });
+  const readAgain = readsAgain({ finished: (id) => latestCompletion(o.store, id)?.head ?? '', unattended: o.unattended, rowOf, start: (row) => start(row), unread: (row) => { endUnread(row); } });
+  /** Work whose reviews gave no verdict: a must-fix found on the way still gets the one fix round, or is a note, as any verdict's does. */
+  const endUnread = (row: TaskRow): void => { const found = storedFindings(o.store, row.id); if (sentTo(found, undefined).length === 0) unreviewed(row, 'unread'); else verdict(row, { found, by: '', reviewTaskId: '', of: row, upTo: null, unread: 'all of it' }); };
 
   /** Every form of review publishes only for the immutable head it read; one the branch has moved past keeps what stood. */
   const reviewCurrent = (row: TaskRow): boolean => !stopped && reviewOwnerCurrent(o.store, row);
@@ -278,7 +280,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const fullReads = new Set<string>(), readKey = (row: TaskRow, head: string): string => `${row.id} ${head}`;
   const fullRead = (row: TaskRow, head: string, said: Handed): void => {
     fullReads.add(readKey(row, head));
-    // A must-fix stands from here, whatever the full review comes to: without its verdict nothing else would hold the work.
+    // A must-fix is on the task from here: the full review may end without a verdict to file it.
     const had = storedFindings(o.store, row.id), must = blockingIn(effectiveFindings(row, said.findings, true));
     if (must.length > 0) o.store.updateTask(row.id, { reviewFindings: JSON.stringify([...must, ...had.filter((f) => blockingIn([f]).length === 0)]) });
     missedCall(row, '', `review: full · ${said.unread === undefined ? 'the quick reviewer asked for a session' : `the reviewer could not read ${said.unread}`} — a reviewer reads the branch`, said);
