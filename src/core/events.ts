@@ -26,8 +26,7 @@ const turnKind = exactEnum(['chat', 'task', 'memory', 'command', 'unknown', 'eve
 /** A row a memory write took the place of: its id, words and day, and — since task row 76 — the rest of it. */
 const replacedRow = z.object({
   id: z.number(),
-  text: z.string(),
-  at: z.number(),
+  text: z.string(), at: z.number(),
   // The row as it was, which a take-back writes into the store again: one this build cannot read whole is none to put back.
   was: z.object({ kind: knownKind, source: z.string(), provenance, confidence: z.number(), expiresAt: z.number().nullable(), why: z.string(), tags: z.array(z.string()).readonly(), repo: z.string().nullable(), owner: z.literal(true).optional() }).optional().catch(undefined),
 });
@@ -130,8 +129,8 @@ const eventSchema = z.discriminatedUnion('type', [
    *  that finds a start with no end after it in the replay completes the history with this rather than reading
    *  it as a turn in flight (`engine/attach.ts`, bugs.md #4, 2026-09-05). */
   /** `moved`: the turn ended on purpose, its line gone on elsewhere (a folder that became a repo mid-turn) — said as a
-   *  note, never as a failure: every first run drew it red (2026-09-26). */
-  z.object({ type: z.literal('turn.error'), turnId: z.string(), message: z.string(), moved: z.literal(true).optional(), /** What failed, why and what to do now, as the code that failed said it (`core/fault.ts`); absent where it said only words. */ fault: faultSchema.optional() }),
+   *  note, never as a failure: every first run drew it red (2026-09-26). `stopped`: the person stopped it (Esc). */
+  z.object({ type: z.literal('turn.error'), turnId: z.string(), message: z.string(), moved: z.literal(true).optional(), stopped: z.literal(true).optional(), /** What failed, why and what to do now, as the code that failed said it (`core/fault.ts`); absent where it said only words. */ fault: faultSchema.optional() }),
   /** The front's vendor failed a request and is trying again by itself (`providers/retry.ts`): the chat draws it
    *  under the working row, the reference CLI's `⎿ … · retrying in 4s · attempt 3/10`, until the turn speaks or ends.
    *  `attempt`/`of` null: waiting for the network, no count; `inMs` null: the vendor did not say its wait. */
@@ -191,6 +190,9 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat.cleared') }),
   /** …and back to `from` (`^Z` after leaving): the conversation reads from that seq again — 0 is its first line. */
   z.object({ type: z.literal('chat.restored'), from: z.number() }),
+  /** How the work the chat handed out stood when a closing turn of its own had answered on it, so the next Briefy tells
+   *  none of it twice. */
+  z.object({ type: z.literal('chat.followed'), work: z.array(z.object({ id: z.string(), state: z.string() })) }),
   /** **The chat's old ledger** (2026-10-17 to 2026-12-13): one item a turn kept — a decision, a promise or a fact — and
    *  below, its settling. Nothing writes or reads either now: the conversation is the CLI's own, and a standing rule is
    *  kept with `remember`. Both stay in the schema so the rows a store already holds still parse. */

@@ -26,7 +26,7 @@ import { askedOn } from '../providers/answers.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
-import { startedOf } from '../core/turn-started.js';
+import { byStop, startedOf } from '../core/turn-started.js';
 import { runTurn, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
 import { fuller, shownLess } from '../workers/mask.js'; import { chatIs } from '../workers/kept-out.js';
@@ -340,6 +340,6 @@ export const settled = (s: Session, available: readonly Candidate[], t: Turn, r:
     return failedLogin && !s.candidate.id.startsWith('codex-native-thread:') ? recovered(s, available, t, { first: r.attempted.value.error, acted: r.acted === true }) : r.attempted.value;
   }
   const message = r.cancelled ? 'interrupted' : r.attempted.error.message;
-  s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message });
+  s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...byStop(t.signal) });
   return err(message);
 };
