@@ -8,7 +8,7 @@ import { protectedBriefScope } from './goal-requirements.js';
 // back, E2c proves the file is now the propagation path, E3 proves a rotation keeps it.
 // The project card stays on the owner's word: its ablation (E19) found every gap inside the full brief's own spread,
 // and `core/budgets.ts BRIEF` changes only as a decision of the owner's.
-import { assembleBrief, OWNERS_SEGMENT, REVIEW_SEGMENT, type Assembled, type SegmentSpec } from '../core/brief.js';
+import { assembleBrief, OWNERS_SEGMENT, REVIEW_SEGMENT, WRITER_SEGMENT, type Assembled, type SegmentSpec } from '../core/brief.js';
 import { BRIEF, WORKER } from '../core/budgets.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
@@ -206,7 +206,9 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     { name: 'checks', cap: WHOLE, items: (input.checks ?? []).map((text, i) => ({ text, priority: TASK_PRIORITY - i })), stable: true },
     // Before the task; protected from global shrinking, with whole-item overflow reported in `droppedItems`.
     { name: OWNERS_SEGMENT, cap: WHOLE, items: ownersWordOf(forRepo(store, repo), input.taskId, input.queued, { goal: scope.words, carried }) },
-    { name: 'task', cap: WHOLE, items: [{ text: keptWhole([line, ...writtenBy(taskIn(store, input.taskId ?? '')?.origin, parseBriefLine(line))].join('\n')), priority: TASK_PRIORITY }] },
+    { name: 'task', cap: WHOLE, items: [{ text: keptWhole(line), priority: TASK_PRIORITY }] },
+    // Beside the task, not in it: `legs.ts briefFor` says the task from its own line, and drops the section above.
+    { name: WRITER_SEGMENT, cap: WHOLE, items: writtenBy(taskIn(store, input.taskId ?? '')?.origin, parseBriefLine(line)).map((text) => ({ text, priority: TASK_PRIORITY })) },
     { name: 'landing', cap: WHOLE, items: landingItems(input) },
     { name: 'spec', cap: WHOLE, items: lines(readersSpec(spec), SPEC_PRIORITY) },
     // The review job after the spec (`spec.ts REVIEW_HEAD`), one item and uncapped here: it is capped at source.
