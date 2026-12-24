@@ -27,5 +27,5 @@ export const pairHead = (l: Pair, d: HeadDraw, fact: string): readonly Row[] => 
   if (l.run === undefined) return headOf(l, d, fact);
   const [first = '', ...rest] = l.run.trim().split('\n');
   const under = rest.flatMap((line) => wrapPlain(line, Math.max(1, d.width - INDENT)).map((t) => row('base', [p(' '.repeat(INDENT)), c(DIM, t.trimEnd())])));
-  return foldedRun([...headOf({ ...l, subject: `${DENIED}${first}` }, d, fact), ...under], runFoldOf(l, d), INDENT);
+  return foldedRun([...headOf({ ...l, subject: `${DENIED}${first}` }, d, fact), ...under], runFoldOf(l, d), { command: l.run, indent: INDENT });
 };

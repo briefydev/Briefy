@@ -22,6 +22,29 @@ it('shows the words not yet said live, and says each sentence once it ends', () 
   expect(heard.slice(5)).toEqual(['worker.text Done.\n']);
 });
 
+it('marks what a worker keeps right after a thought, once each, and never keeps the thought', async () => {
+  const { b, seen } = await observe(oneStepWorker(async function* thinking() {
+    await Promise.resolve();
+    const read = (id: string): { readonly type: 'tool'; readonly name: string; readonly input: unknown; readonly parent: null; readonly id: string } => ({ type: 'tool', name: 'Read', input: { file_path: 'a.ts' }, parent: null, id });
+    yield { type: 'thinking', subject: 'the budget', ended: true, tokens: 0 };
+    yield read('r1');
+    yield read('r2');
+    yield { type: 'thinking', subject: '', ended: false, tokens: 0 };
+    yield { type: 'text', text: 'Found it.\n' };
+    yield read('r3');
+  }));
+  try {
+    const outcome = await b.runner?.run('1', 'read the notes', 'implement');
+    expect(outcome?.ok).toBe(true);
+    const kept = b.store.events('1', 100, ['worker.tool', 'worker.text', 'worker.thinking']);
+    if (!kept.ok) throw kept.error;
+    expect(kept.value.map((e) => [e.type, 'thought' in e])).toEqual([['worker.tool', true], ['worker.tool', false], ['worker.text', true], ['worker.tool', false]]);
+  } finally {
+    await b.stop();
+  }
+  expect(seen.filter((e) => e.type === 'worker.thinking')).toHaveLength(2);
+});
+
 // The owner, 2026-10-23 ("everything should look alive"): what streams between a worker's calls — the call it is writing,
 // a running call's output, a thought's running estimate — reaches the bus live, and the pane holds it until what it was
 // about lands.

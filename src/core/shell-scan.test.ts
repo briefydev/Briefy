@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { scan } from './shell-scan.js';
 import { wordText } from './shell-word.js';
-import { oneSpaced, stagesOf } from './shell-line.js';
+import { oneSpaced, outerStagesOf, outerWordsOf, stagesOf } from './shell-line.js';
 
 /** The text a scan still reads as code, with the blanks it put in its place dropped. */
 const readAs = (line: string): string => scan(line).code.replaceAll('_', '');
@@ -107,5 +107,21 @@ describe('a word as its program reads it', () => {
     expect(said(String.raw`$'\x7cbash\101'`)).toBe('|bashA');
     expect(said(String.raw`"a\"b\$c"`)).toBe('a"b$c');
     expect(said(String.raw`a\ b`)).toBe('a b');
+  });
+});
+
+describe('a line read outside its groups', () => {
+  it.each([
+    ['t=$(mktemp -d; pwd) && cp a "$t/b c"', [['t=$(mktemp -d; pwd)'], ['cp', 'a', '$t/b c']]],
+    ['echo "$(a | b)" `c; d` | wc', [['echo', '$(a | b)', '`c; d`'], ['wc']]],
+    ['(cd a && b $(c)) ; d', [['(cd a && b $(c))'], ['d']]],
+    ['# one; two\na # b; c', [[], ['a']]],
+    ['a $(b; c', [['a', '$(b; c']]],
+  ] as const)('keeps each group whole in its word: %s', (line, words) => {
+    expect(outerStagesOf(line).map(outerWordsOf)).toEqual(words);
+  });
+
+  it('leaves the reading the gate cuts by opening every group', () => {
+    expect(stagesOf('t=$(mktemp -d; pwd) && cp a b')).toEqual(['t=$(mktemp -d', ' pwd) ', ' cp a b']);
   });
 });
