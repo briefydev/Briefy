@@ -1444,6 +1444,11 @@ When you open a CLI yourself, more of it is yours:
   its row, and no run of it under way, loses its checkout on the next sweep (when the repo attaches, and when work
   merges). Its branch stays at the last commit, and `/resume` cuts a checkout from that branch again. A checkout
   holding uncommitted work is never removed. Rooms keep their checkouts as before.
+- **A merge does not fetch submodules.** Where the work adds a submodule or moves one to another commit, your checkout has
+  it empty or at its old commit after the merge, as after git's own. Briefy does not fetch it, since where it comes from is
+  written in the work itself: the merge line and the news of the merge name each one and give the command that fills them,
+  `git submodule update --init -- <paths>`. A task's checkout that holds submodules is kept, never forced away, because
+  commits made in them may exist nowhere else; the task's row says where it is.
 - **Files git ignores that a task made outlive its checkout.** Git deletes ignored files with a checkout without a
   word, and they are not uncommitted work: an `.env` a task was asked to write, an `out/` folder, a video. So when a
   checkout is cut, Briefy records what git ignores in it (the installs it linked in, its rules files, what
