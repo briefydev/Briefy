@@ -31,7 +31,7 @@ import { ownAnswer, WITHDRAWN, type Asker } from './ask.js';
 
 export const ONCE = 'allow once';
 export const ALWAYS = 'always for this repo';
-/** Kept in memory until the task ends or reads a secret, and never a grant. Offered only on a card of a task's. */
+/** Kept in memory until the task's work lands or is given up, or it reads a secret (`isClosed`), and never a grant. Offered only on a card of a task's. */
 export const ANY = 'any site for this task';
 const NO = 'no';
 const HTTPS = 443;
@@ -62,6 +62,14 @@ const isKill = (e: Stamped): boolean => e.type === 'task.alert' && e.kind === 'k
 /** Whether this event ends this task: a kill too, yours or a watch's. A room's `/done` as well: its CLI, still open, is
  *  refused this once and asks again on a card that names no task, which nothing takes down. */
 const endsTask = (e: Stamped, taskId: string): boolean => 'taskId' in e && e.taskId === taskId && (ENDS.has(e.type) || isKill(e));
+/** Whether nothing of a task's is left to land: over, and not merely done. Work that is done is still checked, on the
+ *  merged tree and before its pull request merges, so what you answered for the task holds until then. */
+const isClosed = (store: EgressDeps['store'], taskId: string): boolean => {
+  const row = store.task(taskId);
+  const awaitsLanding = row.ok && row.value?.state === 'done' && row.value.dismissedAt === 0 && (row.value.stopReason ?? '') === '';
+  return !awaitsLanding && isOver(store, taskId);
+};
+const closesTask = (e: Stamped, taskId: string): boolean => e.type !== 'task.done' && endsTask(e, taskId);
 /** The key a task's cards go up under, for its end alone to take down. Never its run's (`stopsWithTask`): such a card holds
  *  a pause and a tell behind it — and this one has no clock — and comes down when a room is at work again or the daemon stops. */
 const cardsOf = (taskId: string): string => `egress:${taskId}`;
@@ -88,7 +96,7 @@ const cardOf = (host: string, site: string, o: Requester, any = false): { readon
   const destination = o.plain ? siteTarget(host, o.port) : host;
   const reach = site === host ? destination : `${site} (${destination})`;
   const scope = `${site} and its hosts on port ${String(o.port)}`;
-  return { text: `${o.check === undefined ? '' : 'a check of '}${who} wants to reach ${reach}`, destination, covers: { [ONCE]: `${scope} for this worker's life, and for the checks of its work`, [ALWAYS]: `${scope} for this repo’s workers and chat, ${GRANT_LASTS} or until you revoke it`, [NO]: 'refused — its request fails', ...(any ? { [ANY]: `every site ${who} asks for by name, until it ends or reads a secret — it could send project files to any of them` } : {}) } };
+  return { text: `${o.check === undefined ? '' : 'a check of '}${who} wants to reach ${reach}`, destination, covers: { [ONCE]: `${scope} for this worker's life, and for the checks of its work`, [ALWAYS]: `${scope} for this repo’s workers and chat, ${GRANT_LASTS} or until you revoke it`, [NO]: 'refused — its request fails', ...(any ? { [ANY]: `every site ${who} asks for by name, until its work lands, it fails or is stopped, or it reads a secret — it could send project files to any of them` } : {}) } };
 };
 
 /** Why a host went through without a card, in the trace's words, and the alert each is kept as. */
@@ -248,13 +256,13 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
   };
   const released = (): void => {
     for (const { taskId, key, gone } of [...asking.values()]) if (taskId !== null && isOver(d.store, taskId)) takeDown(key, gone);
-    for (const taskId of anyFor) if (over(taskId)) anyFor.delete(taskId);
+    for (const taskId of anyFor) if (isClosed(d.store, taskId)) anyFor.delete(taskId);
   };
   // A resumed task is asked again for each site its card lapsed on, and so is a worker that has gone on to another call.
   const stop = d.bus.subscribe((e) => {
     if (e.type === 'task.resumed') ofChecks.delete(e.taskId);
     if (e.type === 'task.resumed' || e.type === 'worker.tool') lapsed.delete(e.taskId);
-    for (const taskId of anyFor) if (endsTask(e, taskId)) anyFor.delete(taskId);
+    for (const taskId of anyFor) if (closesTask(e, taskId)) anyFor.delete(taskId);
   });
   const saidKey = (workerId: string, site: string, port: number): string => `${workerId}\u0000${siteTarget(site, port)}`;
   const decided = async ({ host, workerId, port }: EgressAsk, check?: ByCheck): Promise<boolean | null> => {
@@ -290,9 +298,11 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     const each = rows.map((r) => [...said].flatMap(([key, yes]) => { const [worker, at] = key.split('\u0000'); return yes && worker === r.workerId && at !== undefined ? [at] : []; }));
     return (each[0] ?? []).filter((at) => each.every((of) => of.includes(at)));
   };
+  /** The task whose `ANY` its finished work still has: its own, until that is closed. A goal's branch has none. */
+  const toLand = (work: string, last: TaskRow): string | null => (last.id === work && !isClosed(d.store, work) ? work : null);
   /** **What the checks of one task's or goal's work may reach** (`workers/check-door.ts`): what its worker may. An
    *  unfinished task's check asks on that task's card. Nobody is asked for work that is over, nor for a goal's branch: there the
-   *  list, the repo's grants and a site every task of it was let through to once are all of it. */
+   *  list, the repo's grants, a site every task of it was let through to once and, for a task's own work, its `ANY` are all of it. */
   const checks = (work: string): CheckReach => ({
     allows: async (ask) => {
       const rows = workOf(work), last = rows.at(-1);
@@ -301,12 +311,12 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
       if (last.id === work && workerId !== '' && !over(work)) return decided({ ...ask, workerId }, check);
       const { host } = ask, port = ask.port ?? HTTPS, site = siteOf(host), reach = { host, site, port, workerId, check };
       if (onList(host, ask.port)) return through({ ...reach, why: LIST_WHY });
-      return passes({ ...reach, taskId: null }) ?? (onceOfAll(rows).includes(siteTarget(site, port)) && through({ ...reach, why: ONCE_WHY }));
+      return passes({ ...reach, taskId: toLand(work, last) }) ?? (onceOfAll(rows).includes(siteTarget(site, port)) && through({ ...reach, why: ONCE_WHY }));
     },
     answers: () => {
       const grants = d.store.grants(d.repo), now = Date.now();
       const always = grants.ok ? grants.value.filter((g) => g.tool === EGRESS_GRANT && g.revokedAt === null && g.expiresAt > now).map((g) => g.target) : [];
-      return JSON.stringify([[...new Set(always)].toSorted(), onceOfAll(workOf(work)).toSorted(), anyFor.has(work) && !over(work) && d.taint?.of(work) === null]);
+      return JSON.stringify([[...new Set(always)].toSorted(), onceOfAll(workOf(work)).toSorted(), anyFor.has(work) && !isClosed(d.store, work) && d.taint?.of(work) === null]);
     },
   });
   const allows: EgressPolicy = (ask) => decided(ask);

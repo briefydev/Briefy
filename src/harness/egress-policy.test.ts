@@ -584,7 +584,7 @@ describe('a card answered “any site for this task”', () => {
     void p.reach('w-1', '10.0.0.7');
     void p.reach('w-9', 'other.org');
     const offered = p.asker.pending().map((q) => q.consequences?.[ANY]);
-    expect(offered).toEqual([`every site #${id} asks for by name, until it ends or reads a secret — it could send project files to any of them`, undefined, undefined]);
+    expect(offered).toEqual([`every site #${id} asks for by name, until its work lands, it fails or is stopped, or it reads a secret — it could send project files to any of them`, undefined, undefined]);
     expect(p.asker.pending().map((q) => q.options.includes(ANY))).toEqual([true, false, false]);
   });
 
@@ -671,6 +671,45 @@ describe('what the checks of a task’s work may reach', () => {
     const after = check(id, 'last.org');
     expect(p.up()).toEqual([`a check of #${id} wants to reach last.org`]);
     expect(await p.answered('no', after)).toEqual([false]);
+  });
+
+  /** One task answered “any site”, finished with its work still to land and its worker let go, and another at work. */
+  const toLand = async (): Promise<{ readonly p: Proxied; readonly id: string; readonly other: string }> => {
+    const p = proxied(), id = p.running('w-1'), other = p.running('w-2');
+    expect(await p.answered(ANY, p.reach('w-1', 'a.org'))).toEqual([true]);
+    const done = fakeDone(p.store, id, {}, p.bus);
+    if (!done.ok) throw done.error;
+    p.release('w-1');
+    return { p, id, other };
+  };
+
+  it('is still every named site under “any site for this task” once it is done and not yet landed, each said, and asks nobody', async () => {
+    const { p, id } = await toLand(), said = onItsRow(p);
+    expect([await check(id, 'a.org'), await check(id, 'later.org'), await check(id, '10.0.0.7'), await check(id, 'intranet')]).toEqual([true, true, false, false]);
+    expect(said).toEqual(['a.org', 'later.org'].map((at) => `${id} a check of ${id} reached ${at}:443 without asking — your "any site for this task" covers it`));
+    expect([p.up(), p.grants()]).toEqual([[], []]);
+  });
+
+  it('is, under that answer, no other finished task’s and no goal’s branch', async () => {
+    const { p, id, other } = await toLand(), goal = p.store.addGoal('ship it', 'owner');
+    if (!goal.ok) throw goal.error;
+    p.move(id, { goalId: goal.value });
+    const done = fakeDone(p.store, other, {}, p.bus);
+    if (!done.ok) throw done.error;
+    expect([await check(other, 'later.org'), await check(goal.value, 'later.org'), await check(id, 'later.org')]).toEqual([false, false, true]);
+    expect(p.up()).toEqual([]);
+  });
+
+  it.each<readonly [string, (p: Proxied, id: string) => void]>([
+    ['reads a secret', (p, id) => { p.bus.emit({ type: 'worker.tool', taskId: id, workerId: 'w-1', name: 'Bash', input: { command: 'cat .env' }, parent: null, id: '' }); }],
+    ['lands', (p, id) => { p.move(id, { state: 'merged' }); p.bus.emit({ type: 'task.merged', taskId: id, branch: 'b', files: [], auto: false }); }],
+    ['is removed', (p, id) => { p.move(id, { dismissedAt: Date.now() }); p.bus.emit({ type: 'task.dismissed', taskId: id }); }],
+    ['is removed with its event never heard', (p, id) => { p.move(id, { dismissedAt: Date.now() }); }],
+  ])('is, under that answer, refused with no card once the finished task %s', async (_, end) => {
+    const { p, id } = await toLand(), held = link.checks(id).answers();
+    end(p, id);
+    expect([await check(id, 'a.org'), await check(id, 'later.org'), p.up()]).toEqual([false, false, []]);
+    expect(link.checks(id).answers()).not.toBe(held);
   });
 
   it('is refused after three minutes of a card nobody answers, even one behind another’s', async () => {
