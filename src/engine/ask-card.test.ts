@@ -3,7 +3,7 @@
 // nothing at all — no field opened, no answer went, the card stayed, and the task waited behind it with no
 // worker in the crew for as long as the card was up.
 import { describe, expect, it } from 'vitest';
-import { cardOf } from '../tools/site-cards.js';
+import { cardOf, EACH } from '../tools/site-cards.js';
 import { askedOf } from '../tools/weighed.js';
 import { takenSaid } from '../tools/yours.js';
 import { askedFor, mount, typeLine, type Mounted } from './drive-fixture.js';
@@ -82,11 +82,20 @@ describe('a card with the CLI’s own reason over its question', () => {
   it('shows what a long command would delete, and the site one wants, above the command on a narrow screen', () => {
     const command = Array.from({ length: 40 }, (_, i) => `line ${String(i)}`).join('\n');
     const why = takenSaid({ names: ['~/notes/a.txt', '~/notes/b.txt'], unsure: false });
-    for (const [text, says] of [[askedOf(command, why), ['~/notes/a.txt', '~/notes/b.txt']], [cardOf('example.com:443', [{ id: 'l', command }]), ['example.com:443', 'Allow it?']]] as const) {
+    for (const [text, says] of [[askedOf(command, why), ['~/notes/a.txt', '~/notes/b.txt']], [cardOf(['example.com:443'], [{ id: 'l', command }]), ['example.com:443', 'Allow it?']]] as const) {
       const shown = carded(text, { cols: 60, rows: 30 });
       for (const word of [...says, 'line 0', 'more below']) expect(shown).toContain(word);
       expect(shown).toMatch(/❯ 1\. .*\n.* 2\. /u);
     }
+  });
+
+  it.each([[120, 40], [80, 30], [50, 30]])('names every site a chat’s command wants, and the three answers, at %i columns', (cols, rows) => {
+    const sites = ['hnrss.org', 'lobste.rs', 'simonwillison.net', 'blog.rust-lang.org', 'jvns.ca', 'xkcd.com', 'lwn.net', 'danluu.com'];
+    const m = mount({ size: { cols, rows } });
+    m.fake.emit({ type: 'question.asked', questionId: 'q1', text: cardOf(sites.map((s) => `${s}:443`), [{ id: 'l', command: 'node feeds.mjs' }]), options: ['y', 'n', EACH], seq: 1, at: 1 });
+    m.app.flush();
+    const shown = m.frame().join('\n');
+    for (const word of [...sites, 'Allow all 8?', '1. Yes', '2. No', `3. ${EACH}`]) expect(shown).toContain(word);
   });
 });
 

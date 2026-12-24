@@ -913,7 +913,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   (npm's, Bun's, Cargo's and Go's, and on macOS pip's, Poetry's, Yarn's and pnpm's in `~/Library/Caches`) and Briefy's
   tool home, where Go, Cargo, pip, uv, Bun and Yarn keep their homes as on a worker's, and reach the web through the proxy on a worker's
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
-  site in a turn, unless you allowed the site always for this repo on a worker's card; the card names the command, or
+  site in a turn, unless you allowed the site always for this repo on a worker's card. Sites wanted together share one
+  card that names each: yes or no answers for all of those and no other, and `ask one by one` gives each a card of its
+  own. The card names the command, or
   each it may be where that CLI runs several, and nothing reads what passes there, so it says a yes lets the command
   write there too. Once every command it may be for has ended, the card closes by itself with the site refused, and a
   later command that wants the site asks again. The wait for your answer, up to three minutes, does not count against the time limit of Briefy's own
