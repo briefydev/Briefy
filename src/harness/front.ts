@@ -232,7 +232,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       return local(o, turnId, { kind: 'command', input, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
     const told = unheard(session.provider), bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom });
-    const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, landed: () => {
+    const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)), landed: () => {
       // …and what lands while it answers, between two of its rounds.
       const fresh = unheard(session.provider).filter((line) => !told.includes(line));
       hears(session.provider, fresh);

@@ -48,6 +48,8 @@ export type TurnOptions = {
   readonly inbox?: () => readonly string[];
   /** …and what landed on the work it handed out, as the model reads it. */
   readonly landed?: () => readonly string[];
+  /** Whether the turn filed any work, off the rows it is kept on, for the receipt (`turn-checked.ts`). */
+  readonly filed?: () => boolean;
   /** How many of the thread's oldest tool outputs it no longer sends: the thread's own count, raised here once it is full. */
   readonly hidden?: { count: number };
   /** Told what a turn that ended early did, as the next turn is to be sent it (`keepCut`). */
