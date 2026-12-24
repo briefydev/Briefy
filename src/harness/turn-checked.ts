@@ -1,5 +1,5 @@
 // A turn that made, changed or tried to file something ends with one line of facts Briefy measured, never the model's
-// words: each declared check run after the last code change, files made with their measures, work it could not file (`receipt`).
+// words: each declared check run after the last code change and who ran it, those Briefy has no result of, files made with their measures, work it could not file (`receipt`).
 import type { EventBus, Stamped } from '../core/events.js';
 import { isCode } from '../core/changes.js';
 import { isObject } from '../core/schema.js';
@@ -9,8 +9,8 @@ import { madeThisTurn, type MadeFact } from './made-here.js';
 export const CHECKED_ID = 'checked-';
 
 type Declared = { readonly name: string; readonly run: string };
-/** `ran`: each declared check run after the last code change, by name, with its own last exit, never a count read out of a runner's free text. `unfiled`: the turn's delegate calls, where the turn filed nothing; 0 otherwise. */
-export type Receipt = { readonly ran: readonly { readonly name: string; readonly ok: boolean }[]; readonly made: readonly MadeFact[]; readonly unfiled?: number };
+/** `ran`: each declared check run after the last code change, by name, with its own last exit, never a count read out of a runner's free text; `chat`: the chat's own call ran it, not Briefy. `unchecked`: the declared checks that cover the change and are not in `ran`. `unfiled`: the turn's delegate calls, where the turn filed nothing; 0 otherwise. */
+export type Receipt = { readonly ran: readonly { readonly name: string; readonly ok: boolean; readonly chat: boolean }[]; readonly unchecked?: readonly string[]; readonly made: readonly MadeFact[]; readonly unfiled?: number };
 
 /** The line's whole length on the event, but for a first fact longer than it alone: a screen clips it to its own width. */
 const RECEIPT_CHARS = 400;
@@ -28,7 +28,7 @@ type Shelled = { readonly id: string; readonly command: string; readonly ok: boo
 const checkOf = (s: Shelled, declared: readonly Declared[]): readonly string[] => [declared.find((c) => s.command.trim() === c.run.trim())?.name ?? (s.id.startsWith(CHECKED_ID) ? s.command : [])].flat();
 /** Each check among `after` once, where it first ran, with its last exit: a red one stays beside a later green of another. */
 const ranIn = (after: readonly Shelled[], declared: readonly Declared[]): Receipt['ran'] =>
-  [...new Map(after.flatMap((s) => checkOf(s, declared).map((name) => [name, s.ok] as const)))].map(([name, ok]) => ({ name, ok }));
+  [...new Map(after.flatMap((s) => checkOf(s, declared).map((name) => [name, { name, ok: s.ok, chat: !s.id.startsWith(CHECKED_ID) }] as const))).values()];
 /** **The turn's checks, heard off its own events**: each code change that went through, by an edit or a shell line
  *  (`chat.ran`), clears the shell lines heard before it; each waited-for line after it is kept, read once the turn ends. */
 type Watch = { readonly calls: Map<string, Call>; codeChanged: boolean; after: Shelled[]; delegated: number };
@@ -72,13 +72,13 @@ const byPath = (made: readonly MadeFact[]): readonly MadeFact[] => {
   return [...files.values()];
 };
 
-const ranSaid = (r: Receipt['ran'][number]): string => `${r.name} ${r.ok ? 'passed' : 'failed'}`;
+const ranSaid = (r: Receipt['ran'][number]): string => `${r.name} ${r.ok ? 'passed' : 'failed'}${r.chat ? ', run by the chat itself' : ''}`;
 const fileSaid = (f: MadeFact): string => `${f.verb} ${f.path} (${f.facts.split(' · ').join(', ')})`;
 const unfiledSaid = (n: number): string => `nothing was filed: delegate was called ${n === 1 ? 'once' : `${String(n)} times`}`;
 
 /** **The receipt's one line**, failed checks first, or null where Briefy measured nothing. It says nothing of what it did not see. */
 const receiptLine = (r: Receipt): string | null => {
-  const parts = [...r.ran.filter((c) => !c.ok).map(ranSaid), ...((r.unfiled ?? 0) > 0 ? [unfiledSaid(r.unfiled ?? 0)] : []), ...r.ran.filter((c) => c.ok).map(ranSaid), ...byPath(r.made).map(fileSaid)];
+  const parts = [...r.ran.filter((c) => !c.ok).map(ranSaid), ...((r.unfiled ?? 0) > 0 ? [unfiledSaid(r.unfiled ?? 0)] : []), ...r.ran.filter((c) => c.ok).map(ranSaid), ...(r.ran.length > 0 && (r.unchecked ?? []).length > 0 ? [`not checked by Briefy: ${(r.unchecked ?? []).join(', ')}`] : []), ...byPath(r.made).map(fileSaid)];
   const first = (n: number): string => `checked: ${[...parts.slice(0, n), ...(n < parts.length ? [`+${String(parts.length - n)} more`] : [])].join(' · ')}`;
   return parts.length === 0 ? null : parts.map((_, i) => first(parts.length - i)).find((said) => said.length <= RECEIPT_CHARS) ?? first(1);
 };

@@ -1307,7 +1307,9 @@ When you open a CLI yourself, more of it is yours:
 - **A chat's own change is checked at the end of its turn.** Where the chat's model changed code in your checkout, with
   its editing tools or through the shell, Briefy runs one declared check that fits the change once the model has answered,
   on any model and any CLI, and shows the run as a row. A check the model already ran on those very files is not run
-  again. In your folder the check may write only ignored build folders, so one that fails there is run once more in a
+  again. The line under the turn says which check passed or failed and marks one the chat ran itself. It also names
+  the declared checks that cover the change and that Briefy has no result of. A check the chat ran inside a longer
+  command is one of those: that command's end is not the check's. In your folder the check may write only ignored build folders, so one that fails there is run once more in a
   copy of the same files, where it may write, and passes if it passes there; the row says so. The copy holds what git
   tracks and new files, not files git ignores such as `.env`. Where no copy can be made, the row says that the check
   could not run and why, never that it failed. A red goes back to the model once, with what it printed, for one more go in the same turn; it is never sent back twice. A red

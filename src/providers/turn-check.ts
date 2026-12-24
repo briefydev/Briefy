@@ -34,12 +34,9 @@ import { daemonGit } from '../workers/daemon-git.js';
 import { real } from '../workers/jail.js';
 import { TIMED_OUT } from '../workers/raw-tools.js';
 
-/** The declared check a turn's end runs for these changed paths: of those whose `covers` meet them, one whose scoped form
- *  takes `{tests}` first, then one that names its `covers`, then the first — none where no declared check covers them. */
-const checkFor = (checks: readonly DeclaredCheck[], paths: readonly string[]): DeclaredCheck | undefined => {
-  const fit = checks.filter((c) => covered(c, paths));
-  return fit.find(takesTests) ?? fit.find((c) => c.covers !== undefined) ?? fit[0];
-};
+/** The one declared check a turn's end runs, of those that cover its change: one whose scoped form
+ *  takes `{tests}` first, then one that names its `covers`, then the first. */
+const checkFor = (fit: readonly DeclaredCheck[]): DeclaredCheck | undefined => fit.find(takesTests) ?? fit.find((c) => c.covers !== undefined) ?? fit[0];
 
 /** A run's end: passed or not, what it printed, and what a pass says beside its count. Null where it could not say: no
  *  jail here, or the jail did not start. `stopped`: it met its time limit, so it says nothing of the code. `unrun`: why it
@@ -192,7 +189,7 @@ const failedReason = (check: DeclaredCheck, output: string): string =>
 const commandOf = (input: unknown): string | null => (isObject(input) && typeof input['command'] === 'string' && input['background'] !== true ? input['command'].trim() : null);
 
 /** `due`: what the model is told before its turn may end, or null where it ends. `off`: the turn is over. */
-export type TurnCheck = { readonly due: (signal?: AbortSignal) => Promise<string | null>; readonly off: () => void };
+export type TurnCheck = { readonly due: (signal?: AbortSignal) => Promise<string | null>; /** Every declared check that covers the code the turn changed, by name, as last read at its end. */ readonly fitting: () => readonly string[]; readonly off: () => void };
 type Watched = { readonly bus: EventBus; readonly turnId: string; readonly cwd: string; readonly checks: Promise<readonly DeclaredCheck[]> };
 
 /** **The turn's check**, made as the turn begins. A failure goes back at most once a turn; a run after that is drawn
@@ -201,7 +198,7 @@ type Watched = { readonly bus: EventBus; readonly turnId: string; readonly cwd: 
 export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Checking = CHECKING): TurnCheck => {
   const lines = new Map<string, string>(), ran = new Map<string, Promise<string | null>>();
   const since = Date.now();
-  let writes = 0, sent = false;
+  let writes = 0, sent = false, fit: readonly DeclaredCheck[] = [];
   const taken = async (): Promise<string | null> => {
     const at = writes, tree = await tryCatch(() => checking.files(cwd));
     return tree.ok && tree.value.ok && writes === at ? tree.value.value : null;
@@ -233,7 +230,8 @@ export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Check
     const now = all.length === 0 ? err('') : await checking.files(cwd);
     if (!now.ok) return null;
     const tree = now.value, code = (await changedIn(cwd, ['--relative', (await began) ?? 'HEAD', tree]) ?? []).filter(isCode);
-    const check = code.length === 0 ? undefined : checkFor(all, code);
+    fit = code.length === 0 ? [] : all.filter((c) => covered(c, code));
+    const check = checkFor(fit);
     return check === undefined || (await ran.get(check.run.trim())) === tree ? null : { check, tree };
   };
   /** Whether the check was red the same way on the files the turn began with, read by running it there. */
@@ -267,6 +265,7 @@ export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Check
       const made = tryCatch(() => settled(signal)).then((r) => (r.ok ? r.value : null));
       return Promise.race([made, stopped]).finally(() => { leave(); });
     },
+    fitting: () => fit.map((c) => c.name),
     off: bus.subscribe(heard),
   };
 };
@@ -277,5 +276,6 @@ export type TurnEnd = Pick<TurnCheck, 'off'> & { readonly take: () => Receipt; /
 export const turnEnd = ({ bus, turnId, cwd, filed }: { readonly bus: EventBus; readonly turnId: string; readonly cwd?: string; readonly filed?: () => boolean }): TurnEnd => {
   const checks = cwd === undefined ? undefined : declaredChecks(cwd, 'HEAD').then((d) => d.checks), receipt = receiptWatch({ bus, turnId, cwd, checks, filed });
   const check = cwd === undefined || checks === undefined ? null : turnCheck({ bus, turnId, cwd, checks });
-  return { take: receipt.take, due: async (signal) => { const reason = await check?.due(signal); return typeof reason === 'string' ? [{ role: 'user', content: reason }] : []; }, off: () => { receipt.off(); check?.off(); } };
+  const take = (): Receipt => { const r = receipt.take(); return { ...r, unchecked: (check?.fitting() ?? []).filter((name) => !r.ran.some((c) => c.name === name)) }; };
+  return { take, due: async (signal) => { const reason = await check?.due(signal); return typeof reason === 'string' ? [{ role: 'user', content: reason }] : []; }, off: () => { receipt.off(); check?.off(); } };
 };
