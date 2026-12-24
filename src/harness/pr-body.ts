@@ -13,7 +13,7 @@ import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from '.
 import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { unreadSaid } from './reviewed.js';
-import { TEST_FILES_NAMES } from './test-files.js'; import { PROVEN } from './verify.js';
+import { TEST_FILES_NAMES } from './test-files.js'; import { UNPROVEN_ROW } from './verify.js';
 import { checkStatus } from '../core/check-mark.js'; import { shortened } from '../core/phrase.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
@@ -29,13 +29,16 @@ const MARKDOWN_PAIR = 2;
  *  `test ✓ · lint ✓`, never `brief ✓ · committed ✓`. */
 const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', ...TEST_FILES_NAMES, 'suite held', 'assertions', 'constraints']);
 
+/** Briefy's own row for work no declared check ran on, by its name and an older verdict's. A project may declare a check of either name. */
+const UNPROVEN_ROWS: ReadonlySet<string> = new Set([UNPROVEN_ROW, 'proven']);
+
 /** What ran on this machine, from the last verdict the verifier gave: `test ✓ · lint not run`. A check declared and not run is
  *  no pass, and a repo names no check only where its contract was read and none of its checks is on the verdict. */
 const checksRan = (store: Store, id: string): string => {
   const trail = store.events(id, EVENTS);
   const last = trail.ok ? trail.value.findLast((e) => e.type === 'task.verified') : undefined;
   const checks = last?.type === 'task.verified' ? last.checks : [];
-  const declared = checks.filter((c) => !OWN_CHECKS.has(c.name) && (c.name !== PROVEN || c.declared === true));
+  const declared = checks.filter((c) => !OWN_CHECKS.has(c.name) && (!UNPROVEN_ROWS.has(c.name) || c.declared === true));
   if (declared.length === 0) return checks.some((c) => c.name === 'checks' && c.ok) ? 'none declared — this repo names no checks' : 'none recorded';
   const idle = (c: (typeof declared)[number]): boolean => checkStatus(c) === 'not run';
   if (declared.every(idle)) return `none ran on this change — not run: ${declared.map((c) => c.name).join(', ')}`;

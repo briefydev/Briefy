@@ -15,7 +15,7 @@ import { emptyReport, type Report } from '../workers/report.js';
 import { failureKey } from './arbiter.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
-import { changedIn, clean, command, DECLARE_ONE, gateOf, PROVEN, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
+import { changedIn, clean, command, DECLARE_ONE, gateOf, UNPROVEN, UNPROVEN_ROW, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED_OWN } from '../core/words.js';
 import { firstUngated } from '../memory/first-ungated.js';
@@ -347,7 +347,7 @@ describe('a project the task created runs its own check, which is no gate until 
       expect([green.passed, green.ungated, green.own?.map((c) => [c.name, c.ok])]).toEqual([true, true, [['test', true]]]);
       expect(green.checks.find((c) => c.name === 'checks')?.evidence).toBe(`${UNGATED_OWN} · ${ADDED_TEST}`);
       expect(verdictGate({ passed: green.passed, ungated: green.ungated === true, ...verifiedRows(green) })).toBe(UNGATED_OWN);
-      const proven = green.checks.find((c) => c.name === 'proven');
+      const proven = green.checks.find((c) => c.name === 'unproven');
       expect([proven?.ok, proven?.warning, proven?.evidence.includes('only checks this branch added did')]).toEqual([true, true, true]);
       // The landing contract still declares no checks: the branch's own check is no receipt for that contract.
       expect(await greenGateHeads(at.dir)).toEqual([]);
@@ -626,13 +626,13 @@ describe('the gate is the repo’s, never the spec’s', () => {
     const base = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
     const first = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']) });
-    expect([first.passed, first.checks.find((c) => c.name === PROVEN)]).toEqual([false, { name: 'proven', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
+    expect([first.passed, first.checks.find((c) => c.name === UNPROVEN_ROW)]).toEqual([false, { name: 'unproven', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
     // The brief says nothing of how a check is declared: the ask carries the shape, to the worker alone. What is kept of
     // the verdict, and so shown to the person, is the fact.
     const ask = 'to its "checks" as {"name","run"}', kept = JSON.stringify(verifiedRows(first));
     expect([verifierPrompt(first).includes(`${UNPROVEN}\n`), verifierPrompt(first).includes(ask), kept.includes(UNPROVEN), kept.includes(ask), kept.includes('your report')]).toEqual([true, true, true, false, false]);
-    const again = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']), sentBack: (name) => name === 'proven' });
-    expect([again.passed, again.ungated, again.checks.find((c) => c.name === 'proven')]).toEqual([true, true, { name: 'proven', ok: true, warning: true, evidence: `warning: ${UNPROVEN}` }]);
+    const again = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']), sentBack: (name) => name === 'unproven' });
+    expect([again.passed, again.ungated, again.checks.find((c) => c.name === 'unproven')]).toEqual([true, true, { name: 'unproven', ok: true, warning: true, evidence: `warning: ${UNPROVEN}` }]);
     // A change to no code, and code a declared check ran on, owe nothing.
     const coded = headSha(dir);
     await commitFiles(dir, { 'README.md': 'sum two numbers\n' }, 'say it');
@@ -640,13 +640,13 @@ describe('the gate is the repo’s, never the spec’s', () => {
     await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'syntax', run: 'node --check sum.js' }] }) }, 'declare');
     const declared = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => b + a;\n' }, 'swap');
-    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: declared, mode: 'implement', report: report(['sum.js']) })).checks.some((c) => c.name === 'proven')).toBe(false);
+    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: declared, mode: 'implement', report: report(['sum.js']) })).checks.some((c) => c.name === 'unproven')).toBe(false);
     // A declared check that does not reach the change proves nothing of it: the same ask, by the same answer.
     await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }] }) }, 'narrow it');
     const narrow = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b + 0;\n' }, 'again');
     const unreached = await verifyWorktree({ jail: unjailed(), cwd: dir, base: narrow, mode: 'implement', report: report(['sum.js']) });
-    expect([unreached.ungated, unreached.checks.find((c) => c.name === 'proven')]).toEqual([true, { name: 'proven', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
+    expect([unreached.ungated, unreached.checks.find((c) => c.name === 'unproven')]).toEqual([true, { name: 'unproven', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
   });
 
   it('says a deleted test file on the verdict, and never refuses the work for it', async () => {

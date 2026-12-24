@@ -101,7 +101,7 @@ describe('the task Checks pane', () => {
       ['selected pass', { ...CHECK_PANE, selected: 0 }, ['no errors']],
       ['selected not run', { ...CHECK_PANE, selected: 2 }, ['ran nothing: host only']],
       ['passed', { taskId: '44', ...(held === undefined ? {} : { verification: held }) }, ['passed', 'no evidence recorded']],
-      ['ungated', { taskId: '44', ...(ungated === undefined ? {} : { verification: ungated }) }, ['not run', '○ gate', 'ran nothing: no tests']],
+      ['ungated', { taskId: '44', ...(ungated === undefined ? {} : { verification: ungated }) }, ['no project check ran', '○ gate', 'ran nothing: no tests']],
       ['empty', { taskId: '44', verification: { verdict: null, seqs: [], loaded: true } }, ['no verification recorded', 'no checks recorded']],
       ['unavailable', { taskId: '44', verification: { verdict: null, seqs: [], error: 'history unavailable' } }, ['checks unavailable', 'history unavailable']],
     ];
@@ -128,7 +128,7 @@ describe('the task Checks pane', () => {
     for (const selected of [0, 1]) {
       const grid = drawnChecks({ taskId: '44', verification, selected }, { width, look });
       const rows = interior(grid);
-      expect(rows[1]).toBe(' not run');
+      expect(rows[1]).toBe(' no project check ran');
       expect(rows[3]).toMatch(/^ ○ lint\s+not(?: applicable —)?…$/u);
       expect(rows[4]).toMatch(/^ ○ test\s+not(?: applicable —)?…$/u);
       for (const y of [4, 5]) {
@@ -142,11 +142,13 @@ describe('the task Checks pane', () => {
   });
 
   it.each([65, 34])('draws a check that only noted something with the note’s mark, never a pass, at %s', (width) => {
-    const checks = [{ name: 'committed', ok: true, evidence: 'clean', rule: '' }, { name: 'proven', ok: true, warning: true, evidence: 'warning: no declared check ran', rule: '' }];
+    const checks = [{ name: 'committed', ok: true, evidence: 'clean', rule: '' }, { name: 'unproven', ok: true, warning: true, evidence: 'warning: no declared check ran', rule: '' }];
     const verification = heldChecks([asStamped({ type: 'task.verified', taskId: '44', passed: true, ungated: true, checks }, { seq: 3, at: 100 })]);
     const rows = interior(drawnChecks({ taskId: '44', verification, selected: 1 }, { width }));
     expect(rows.find((line) => line.includes('committed'))).toMatch(/^ ✓ committed/u);
-    expect(rows.find((line) => line.includes('proven'))).toMatch(/^ △ proven/u);
+    expect(rows.find((line) => line.includes('unproven'))).toMatch(/^ △ unproven/u);
+    // Briefy's own rows ran and keep their marks under a head that speaks of the project's.
+    expect(rows).toContain(' no project check ran');
     expect(rows.join('\n').replace(/\s+/gu, ' ')).toContain('△ warning: no declared check ran');
   });
 

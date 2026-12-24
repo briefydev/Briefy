@@ -80,7 +80,7 @@ describe('one-time tips (task row 54)', () => {
 
   it('names only what is red where work no check proves is refused for something else too', () => {
     const { bus, tips } = tipping(), app = bus.forRepo('/app');
-    app.emit({ type: 'task.verified', taskId: '3', passed: false, ungated: true, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '' }, { name: 'proven', ok: false, evidence: UNPROVEN, rule: '', once: true }] });
+    app.emit({ type: 'task.verified', taskId: '3', passed: false, ungated: true, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '' }, { name: 'unproven', ok: false, evidence: UNPROVEN, rule: '', once: true }] });
     app.emit({ type: 'task.failed', taskId: '3', message: 'verifier: committed failed' });
     expect(tips.map((t) => t.text)).toEqual(['committed ✗ (nothing was committed), so task #3 is not done — nothing reaches your branch until your own checks pass']);
   });
