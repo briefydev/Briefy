@@ -10,17 +10,18 @@
 // you can do, and got an errno back. A row is a place you can go. What is gone has not been lost — `goneSummary`
 // is where it is, `/repo` lists it, and `/repo forget` is how it stops being anywhere.
 import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { asideFolder, asideLabel, headOf, underHome } from '../core/repo.js';
+import { asideFolder, asideLabel, commonDirOf, headOf, underHome } from '../core/repo.js';
 import { pathId, repoKey, sameKey } from '../core/same-path.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { columnOf, type BoardColumn } from '../core/board.js';
 import type { Store } from '../memory/store.js';
 import type { Config } from '../core/config.js';
 import { heldCheckouts, type Held } from './repo-holdings.js';
 import { chatStart } from './chat-start.js';
-import { remotesOf } from './checkout-now.js';
+import { remotesRead } from './checkout-now.js';
 
 /** One repo's crew at a glance: how many tasks sit in each column (a card that is up counts under the state it
  *  interrupted — the asker does not know tasks), and whether a client is attached to it now. */
@@ -212,10 +213,26 @@ export const reposSummary = (store: Store, o: Known, home: string = homedir()): 
   return rows.ok ? ok([...rows.value].sort((a, b) => b.counts['needs you'] - a.counts['needs you'] || a.name.localeCompare(b.name))) : rows;
 };
 
+/** Whether each attached repo has an origin, as git last said, and the config file it said it of. The rows are asked for
+ *  often and a remote is written in that file: git runs again only once the file is another one. */
+const origins = new Map<string, { readonly config: string; readonly origin: boolean }>();
+const originOf = async (repo: string): Promise<{ readonly origin?: boolean }> => {
+  const store = commonDirOf(repo);
+  const file = store.ok ? await tryCatch(() => stat(join(store.value, 'config'))) : store;
+  if (!file.ok) return {};
+  const config = [file.value.ino, file.value.size, file.value.mtimeMs].join(':'), held = origins.get(repo);
+  if (held?.config === config) return { origin: held.origin };
+  // A read that failed says nothing and is not kept, so the next one asks again.
+  const read = await remotesRead(repo);
+  if (!read.ok) return {};
+  const origin = read.value.includes('origin');
+  origins.set(repo, { config, origin });
+  return { origin };
+};
 /** The rows as `repos.list` answers them: an attached repo, the only kind whose board is open, also says whether it has
- *  an origin a pull request could go to. The rest are left unread, since each read is a git process. */
+ *  an origin a pull request could go to. */
 export const withOrigin = async (rows: Result<readonly RepoSummary[], string>): Promise<Result<readonly RepoSummary[], string>> =>
-  rows.ok ? ok(await Promise.all(rows.value.map(async (r) => (r.attached ? { ...r, origin: (await remotesOf(r.repo)).includes('origin') } : r)))) : rows;
+  rows.ok ? ok(await Promise.all(rows.value.map(async (r) => (r.attached ? { ...r, ...(await originOf(r.repo)) } : r)))) : rows;
 
 /** The other half: the repos whose folder is no longer on disk, with what they still hold. `/repo` lists them
  *  under their own heading, so the history stays reachable while the sidebar stays a list of places (§P4). */
