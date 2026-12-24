@@ -8,7 +8,8 @@ import type { Config } from '../core/config.js';
 import { err, type Result } from '../core/result.js';
 import { newer, noticed, type UpdateShown } from '../core/update-check.js';
 import { installedAs, runningCopy } from '../harness/install.js';
-import { latestRelease, releaseBase, updateTo, type Latest, type Updated } from '../harness/self-update.js';
+import { latestRelease, newestRelease, releaseBase, type Latest, type Newest } from '../core/latest-release.js';
+import { updateTo, type Updated } from '../harness/self-update.js';
 
 export type NoticeDeps = {
   readonly config: () => Config;
@@ -17,6 +18,8 @@ export type NoticeDeps = {
   readonly version: () => string | null;
   /** The release's newest, its signature checked, or why not: the network, replaced in a test. */
   readonly latest?: () => Promise<Result<Latest, string>>;
+  /** The same for a person who asked (`core/latest-release.ts newestRelease`). */
+  readonly newest?: () => Promise<Result<Newest, string>>;
   /** This copy brought to `latest`: an install's own update, nothing anywhere else. Replaced in a test. */
   readonly install?: (latest: Latest, current: string, percent: (p: number) => void) => Promise<Result<Updated, string>>;
   /** The daemon restarted at its next safe point: onto the version the link names now. */
@@ -47,8 +50,9 @@ const LOOK_EVERY_MS = 3_600_000;
 
 export type UpdateNotice = {
   /** The release asked, the answer kept, and an install brought to it — a download that failed gone on with. Says why
-   *  the release did not answer, '' where it did or was not asked. */
-  readonly check: () => Promise<string>;
+   *  the release did not answer, '' where it did or was not asked. `doubted`: a person asked, and is told before
+   *  anything is fetched why a newer release may be out, where one may. */
+  readonly check: (doubted?: (why: string) => void) => Promise<string>;
   /** The check now and every hour after, for as long as the daemon lives. */
   readonly watch: () => void;
 };
@@ -57,6 +61,7 @@ export const updateNotice = (d: NoticeDeps): UpdateNotice => {
   const now = d.now ?? Date.now;
   const env = d.env ?? process.env;
   const latest = d.latest ?? (() => latestRelease({ base: releaseBase(env) }));
+  const newest = d.newest ?? (() => newestRelease({ base: releaseBase(env) }));
   const install = d.install ?? installHere(env);
   /** The version installed and waiting for the restart: a look meanwhile fetches it no second time. */
   let ready = '';
@@ -79,10 +84,11 @@ export const updateNotice = (d: NoticeDeps): UpdateNotice => {
     ready = version;
     d.restart?.();
   };
-  const check = async (): Promise<string> => {
+  const askedBy = async (doubted: (why: string) => void): Promise<Result<Latest, string>> => { const got = await newest(); if (got.ok) doubted(got.value.doubt); return got; };
+  const check = async (doubted?: (why: string) => void): Promise<string> => {
     if (!mayFetch(env) || !d.config().update.check) return '';
     // A release that does not answer — no network, a slow morning — is a miss, never a throw.
-    const got = await latest().catch(() => err('the release did not answer'));
+    const got = await (doubted === undefined ? latest() : askedBy(doubted)).catch(() => err('the release did not answer'));
     await d.save({ update: noticed(d.config().update, got.ok ? got.value.version : '', now()) });
     if (got.ok) await bring(got.value);
     return got.ok ? '' : got.error;

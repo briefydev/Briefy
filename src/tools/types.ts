@@ -282,6 +282,8 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
   /** **What an "always" on this call's card covers**: its card offers one, and no later call under the same words asks. Null: this call's
    *  card offers none. */
   readonly always?: (input: z.output<z.ZodObject<S>>) => string | null;
+  /** **Whether this call sets files changing though it needs no leave**: work handed to a worker, a merge. Held while the chat's CLI plans. */
+  readonly changes?: (input: z.output<z.ZodObject<S>>) => boolean;
   readonly handler: (input: z.output<z.ZodObject<S>>, ctx: ToolContext) => Promise<Result<O, string>>;
 };
 
@@ -311,6 +313,8 @@ export type Tool = {
   readonly recoversOf?: (raw: unknown) => string | null;
   /** What an "always" on this call's card covers, or null where it offers none (`ToolDef.always`). */
   readonly alwaysOf?: (raw: unknown) => string | null;
+  /** Whether the call sets files changing (`ToolDef.changes`). */
+  readonly changesFiles?: (raw: unknown) => boolean;
   readonly invoke: (raw: unknown, ctx: ToolContext) => Promise<Result<unknown, string>>;
 };
 
@@ -329,6 +333,10 @@ export const calledAs = (name: string, raw: unknown): string => {
   const words = inWords(raw);
   return words === '' ? name : `${name} — ${words}`;
 };
+
+/** **A card raised in plan mode says so first**: the yes it asks for is to a change that mode does not make by itself. */
+export const atPlan = (ctx: Pick<ToolContext, 'tasks'>, words: string): string =>
+  ctx.tasks.profile() === 'plan' ? `Plan mode is on, so nothing changes unless you say yes here.\n${words}` : words;
 
 /** The rest of a card's ask where its call shows something (`ToolDef.shown`): nothing more is passed where it does not. */
 export const shownOn = (tool: Pick<Tool, 'shownOf'>, raw: unknown): readonly [] | readonly [{ readonly input: unknown }] => {
@@ -374,6 +382,10 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
   alwaysOf: (raw) => {
     const parsed = def.schema.safeParse(raw);
     return parsed.success ? (def.always?.(parsed.data) ?? null) : null;
+  },
+  changesFiles: (raw) => {
+    const parsed = def.changes === undefined ? null : def.schema.safeParse(raw);
+    return parsed?.success === true && def.changes?.(parsed.data) === true;
   },
   invoke: async (raw, ctx) => {
     const parsed = def.schema.safeParse(raw);

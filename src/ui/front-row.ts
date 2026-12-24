@@ -139,10 +139,11 @@ const doingOf = (i: ConversationInput): { readonly d: Doing; readonly since: num
 
 /** Briefy's own card holds the turn: the row says so, and the way back once it is hidden — never `thinking … esc
  *  to interrupt` (the owner, 2026-10-08: a click outside hid the card, the row kept thinking, "for some time i was
- *  lost"). A worker's card holds that worker, and its pane says the same words (`cockpit-own.ts waitingOn`). */
+ *  lost"). Its clock is the card's own: how long it has waited on you, never how long the turn has run, and none where an
+ *  older daemon does not say. A worker's card holds that worker, and its pane says the same words (`cockpit-own.ts waitingOn`). */
 const waitingOf = (i: ConversationInput, d: Doing): Doing => {
   const card = i.screen.questions.find((q) => q.taskId === undefined);
-  return card === undefined ? d : { kind: 'waiting', note: i.cardHidden === card.questionId ? '↵ reopens the card' : 'a card is open', elapsed: d.elapsed };
+  return card === undefined ? d : { kind: 'waiting', note: i.cardHidden === card.questionId ? '↵ reopens the card' : 'a card is open', elapsed: card.at === undefined ? '' : shortClock(Math.max(0, i.now - card.at)) };
 };
 
 /** The words after the clock, three spaces apart as the hint bar sets its chords: `est 64k · spent 12k` while a goal

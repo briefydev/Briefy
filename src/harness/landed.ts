@@ -45,27 +45,27 @@ export const git = async (repo: string, args: readonly string[]): Promise<Result
  *  `gated` is the gate's record of that commit (`merge-after.ts Gated`, S2), kept on the row — '' where no gate vouched for
  *  it, so a re-merge, or work that landed outside Briefy, never keeps an older merge's record.
  *  Callers report refusals after their enclosing transaction returns; an alert here could be delivered and rolled back. */
-export const markMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row: Landable, o: { readonly files: readonly string[]; readonly auto: boolean; readonly sha: string; readonly into: string; readonly gated?: Gated | undefined; readonly note?: string }): Result<void, Error> => {
+export const markMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row: Landable, o: { readonly files: readonly string[]; readonly auto: boolean; readonly sha: string; readonly into: string; readonly gated?: Gated | undefined; readonly note?: string; readonly submodules?: readonly string[] }): Result<void, Error> => {
   const saved = deps.store.transaction(() => saveMerged(deps, row, o, o.gated === undefined ? '' : JSON.stringify(o.gated)));
   if (!saved.ok) return err(new Error(`${label(row)} landed in git, but its merged state could not be saved: ${saved.error.message}`));
   return saved;
 };
 
-/** The branch a merge landed on, as both merged events carry it: nothing where it is not known. */
-const intoOf = (into: string): { readonly into?: string } => (into === '' ? {} : { into });
+/** The branch a merge landed on, its note and its submodules, as both merged events carry them: nothing where there is none. */
+const madeOf = ({ into, note, submodules = [] }: Parameters<typeof markMerged>[2]): { readonly into?: string; readonly note?: string; submodules?: string[] } => ({ ...(into === '' ? {} : { into }), ...(note === undefined ? {} : { note }), ...(submodules.length === 0 ? {} : { submodules: [...submodules] }) });
 
 const saveMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row: Landable, o: Parameters<typeof markMerged>[2], gated: string): Result<void, Error> => {
   const read = deps.store[row.kind](row.id);
   if (!read.ok) return read;
   if (read.value === null || (read.value.branch ?? '') !== row.branch) throw new Error(`${label(row)} changed during merge reconciliation`);
   if (read.value.state === 'merged') return ok(undefined);
-  const stamp = { repo: read.value.repo ?? '', at: Date.now(), ...(o.note === undefined ? {} : { note: o.note }) };
+  const stamp = { repo: read.value.repo ?? '', at: Date.now() };
   const saved = row.kind === 'goal'
     ? deps.store.writeRowEvent(
       { kind: 'goal', id: row.id, expectedState: read.value.state, patch: { state: 'merged', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed', 'dropped'], landed: o.sha, gated } },
-      { type: 'goal.merged', goalId: row.id, branch: row.branch, sha: o.sha, ...intoOf(o.into), ...stamp }, deps.bus.inject)
+      { type: 'goal.merged', goalId: row.id, branch: row.branch, sha: o.sha, ...madeOf(o), ...stamp }, deps.bus.inject)
     : moveTask(deps, { id: row.id, expectedState: read.value.state }, { state: 'merged', fromStates: [...AT_REST], landed: o.sha, gated },
-      { type: 'task.merged', branch: row.branch, files: [...o.files], auto: o.auto, sha: o.sha, ...intoOf(o.into), ...stamp });
+      { type: 'task.merged', branch: row.branch, files: [...o.files], auto: o.auto, sha: o.sha, ...madeOf(o), ...stamp });
   return saved.ok ? ok(undefined) : saved;
 };
 

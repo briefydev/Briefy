@@ -70,6 +70,17 @@ describe('the welcome card (task row 54)', () => {
     expect(text(welcomeRows(WELCOME, 80)).join(' ')).toBe('Tell me what you want done — one line is enough. Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets checked and reviewed, then merged. / commands · ? keys · ^A ? chords · ⇧⇥ mode');
   });
 
+  it('says that finished work merges by itself where full-auto is in force, and only there', () => {
+    const on = (profile: 'full-auto' | 'auto-edits', state: 'off' | 'shadow' | 'live'): string => {
+      const ui = { ...keyContext().ui, profile, shadow: { state, line: '', mayConfirm: false } };
+      return text(welcomeRows(welcomeShown(null, { ui, question: null, popup: null, fronts: null }).lines, 49)).join(' ');
+    };
+    expect(on('full-auto', 'live')).toContain('finished work merges by itself');
+    expect(on('full-auto', 'shadow')).not.toContain('merges by itself');
+    expect(on('auto-edits', 'off')).not.toContain('merges by itself');
+    expect(FULL_AUTO).toContain('merges by itself');
+  });
+
   it('stays above a note: the model a first run kept is said under it, never instead of it', () => {
     const blocks = transcriptBlocks({ ...initial('front'), lines: [{ kind: 'note', text: 'on m via your plan sign-in', seq: 1 }] }, 80, WELCOME, { look });
     expect(text(blocks[0] ?? [])[0]).toBe(WELCOME[0]?.text);

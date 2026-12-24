@@ -364,7 +364,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   merge's note name the first of them and count the rest, so you know what landed unfixed without opening the review.
   A goal's merge says a note its tasks share once, with how many or which of them share it. No second review reads the
   fix.
-- **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
+- **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. At plan the
+  chat's edits are refused, and a command that may change something asks on a card that says plan mode is on. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
   no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
@@ -672,6 +673,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   A saved flow remembers whether its goal pays and asks again before it runs. One saved before that was recorded is
   planned once more.
   Reaching a URL alone is not proof of success, including when a flow worked before.
+  Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
+  screen shows: done where it is met, else the line says what is still missing.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture of the page can bring it back as a file: the visible part of the page, drawn in the
   chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
@@ -748,7 +751,7 @@ When a reply offers numbered next steps, a number takes a step that only reads o
 
 In `/mode`, arrows preview a choice, Enter applies it, and Esc keeps the current mode. Long results open in reading tabs. Use Page Up/Page Down to read and Esc to return to the form or Settings. Memory and model lists support `/` to search. Settings offers `?` for the full help or error message.
 
-In the terminal UI, `/review <task>` opens the saved findings and diff without starting a reviewer. Use `/review <task> again` when you want a fresh review that spends usage.
+In the terminal UI, `/review <task>` opens the saved findings and diff without starting a reviewer; `/review` alone does the same for the task whose tab you are on, and elsewhere asks which. Whether finished tasks are reviewed at all is a setting: Review finished tasks in `/settings`, or `/review on|off`. Use `/review <task> again` when you want a fresh review that spends usage.
 For a long review, Page Up and Page Down move through its contents; Home and End reach either end. The review facts and action keys stay visible. Arrow keys move between hunks and start each new hunk at the top.
 
 Command text fields keep the full text you paste, including line breaks and indentation. Arrow keys move the cursor, Home/End reach the line's ends, and Shift highlights text for replacement. Delete removes the next character; Backspace removes the previous one. Shift+Enter adds a line, and Enter keeps the field. Long fields scroll with the cursor so their controls stay visible when you resize the window.
@@ -765,7 +768,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `briefy --host <machine>` | the cockpit on another machine's daemon |
 | `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent; at a terminal, `say` prints what Briefy is doing until the reply |
 | `briefy login chatgpt` | Sign in with ChatGPT for Codex |
-| `briefy update` · `briefy restart` · `briefy stop` | update an installed release now (a checkout answers with its own pull line) · restart the daemon (open windows reconnect by themselves) · stop it (refused while a task holds a worker, naming it; open windows say Briefy was stopped and start it again only when you press S there) |
+| `briefy update` · `briefy restart` · `briefy stop` | update an installed release now (it asks GitHub, where the release is published, since briefy.sh can answer up to ten minutes late; if GitHub does not answer, it says so and what briefy.sh named; a checkout answers with its own pull line) · restart the daemon (open windows reconnect by themselves) · stop it (refused while a task holds a worker, naming it; open windows say Briefy was stopped and start it again only when you press S there) |
 | `briefy menu on` · `briefy menu off` | on a Mac, the daemon shows Briefy's mark (the b and pink cursor) in the menu bar: what it is doing, and **Stop Briefy** (asks first when work would be cut, then stops it with `--force`). The menu has no hide; `off` hides it from a terminal and `on` brings it back within seconds. Only the daemon on `~/.briefy` shows one, so a test run or a second daemon does not |
 | `briefy install` · `briefy uninstall` | start the daemon at login and again after a crash (launchd / systemd); it still exits after 15 minutes with nothing connected or at work |
 | `briefy lid on [--battery]` · `off` · `status` | macOS: keep work running with the lid closed — off until you turn it on (one admin prompt); on the charger only unless `--battery` (then above 10%). A small root job holds sleep off only while Briefy's heartbeat is fresh, so sleep comes back within 30 s of the work ending, a crash or a reboot, and on low battery or heat |
@@ -893,7 +896,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
-  names). A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
+  names). Of that CLI's own home a command reads and runs one folder, where the CLI keeps the `rm` it puts in front of the
+  system's; its login, settings and history stay closed. A command can lower its own priority (`nice`), never another
+  program's. A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
   project brings, or on Linux one it makes there) is moved after the line into `~/.briefy/set-aside`, never deleted,
   and the line's answer and a row of yours in the chat say where; one that could not be moved is named on that row,
   in red, with why. A `.git` you had before the line stays as it is, wherever the line moves the folder that holds it.
@@ -984,8 +989,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   machine, never on a phone's, a script's or a turn the chat starts by itself. Its questions come up on Briefy's card,
   one at a time; the card takes one choice, and the chat is told so where a question allowed several. A question one of
   your own tool servers asks comes up there too, a card a field, and the server is told no where you decline or nobody
-  is asked. While it is in its own plan mode it changes nothing in your project, and its finished plan comes up on a
-  card, whole: go ahead, keep planning, or type what to change. Full-auto goes ahead with no card, and with your own
+  is asked. While it is in its own plan mode it changes nothing in your project: Briefy's own tools hold to that mode
+  too, handing out no work that changes files. A command that may change something asks first, on a card that says plan
+  mode is on, and on full-auto it waits for the plan. Its finished plan comes up on a card, whole: go ahead, keep planning, or type what to change. Full-auto goes ahead with no card, and with your own
   mode at plan it waits for you to change that. Its worktree tools are off.
 - **A chat on your own Codex login, Cursor or Copilot runs its own shell.** Their CLI holds your own sign-in, which a
   sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;

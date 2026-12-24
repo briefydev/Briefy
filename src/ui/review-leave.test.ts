@@ -53,6 +53,13 @@ describe('the review pane', () => {
     expect(focused).toEqual(['review', 'input']);
   });
 
+  it('names the uncommitted files of a change with nothing to step through', async () => {
+    const said: string[] = [];
+    const { client } = fakeClient((method) => (method === 'task.hunks' ? { checkout: '/w', hunks: [], findings: [], uncommitted: ['notes.md'] } : null));
+    await createReviewer({ client, say: (t) => { said.push(t); }, io: { handOver: () => Promise.resolve(ok(0)) }, env: {}, get: () => null, set: () => undefined, focus: () => undefined }).open('7');
+    expect(said).toEqual(['nothing changed on that branch\n1 file uncommitted in its worktree, so a merge leaves it out: notes.md']);
+  });
+
   it('merges and takes a hunk back only on a second press of the same key', async () => {
     let held: Review | null = null;
     const said: string[] = [];

@@ -45,3 +45,8 @@ export const wordText = (text: string, from: number, to: number): string => {
   }
   return pieces.join('');
 };
+
+/** A word as `sh` reads it back whole, whatever it holds. */
+export const shellQuoted = (word: string): string => `'${word.replace(/'/gu, "'\\''")}'`;
+/** …bare where every character is plain, for a command a person reads. */
+export const shellTyped = (word: string): string => (/^[\w./@+-]+$/u.test(word) ? word : shellQuoted(word));

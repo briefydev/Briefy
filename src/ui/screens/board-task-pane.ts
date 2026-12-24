@@ -43,10 +43,11 @@ const wholeAt = (b: Board): Pick<Diff, 'back' | 'left' | 'focused' | 'folds' | '
 });
 
 /** What the held change carries beside its hunks, each only where it has it. */
-const heldParts = (held: DiffView): Pick<ChangesView, 'loaded' | 'fileErrors' | 'quiet'> => ({
+const heldParts = (held: DiffView): Pick<ChangesView, 'loaded' | 'fileErrors' | 'quiet' | 'uncommitted'> => ({
   ...(held.loaded === undefined ? {} : { loaded: held.loaded }),
   ...(held.fileErrors === undefined ? {} : { fileErrors: held.fileErrors }),
   ...(held.quiet === undefined ? {} : { quiet: held.quiet }),
+  ...(held.uncommitted === undefined ? {} : { uncommitted: held.uncommitted }),
 });
 
 const changesOf = (b: Board, subject: BoardRow, held: DiffView): ChangesView => {

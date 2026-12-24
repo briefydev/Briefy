@@ -58,7 +58,7 @@ export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_SHELLS, 'git']);
 export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly storeShut?: string; readonly done: () => void };
 /** What a harness that runs inside the sandbox whole needs there past its commands' own: `vendor`, its own home, written
  *  and pinned, as a worker's is, since the daemon writes in it by its path; `doors`, Briefy's ports it reaches (its login forwarder, its tool bridge); `reads`, files of Briefy's home it reads;
- *  `programs`, the folder its own program lies in, read where that lies in a hidden folder (`~/.codex/packages`). */
+ *  `programs`, the folders its own programs lie in, read where that is a hidden folder (`~/.codex/packages`). */
 export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[] };
 
 /** What a harness's model is told of where its commands run: in Briefy's sandbox, or as the person where there is none.
@@ -73,7 +73,7 @@ export const whereCommandsRun = (box: Result<Pick<OwnSandbox, 'shut' | 'storeShu
 
 /** Why the harness itself asks leave for a call: its reason as its card says it, '' where it gave none. `person`: its own safety
  *  check hands the call to the person, so nothing but their answer on a card is a yes. */
-export type HarnessAsk = { readonly reason: string; readonly person: boolean };
+export type HarnessAsk = { readonly reason: string; readonly person: boolean; /** The harness is in its own plan mode: what the model reads where the call waits for the plan. */ readonly planning?: string };
 
 /** What a harness that runs its own tools reaches Briefy through (task row 99). */
 export type OwnDoor = {
@@ -86,6 +86,8 @@ export type OwnDoor = {
   readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
   /** A question of the harness's own, put to the person as `ask_user` puts one: what they answered, or why nobody did. */
   readonly question?: (text: string, options: readonly string[], signal?: AbortSignal) => Promise<Result<string, string>>;
+  /** Whether a call to one of Briefy's own tools waits while the harness plans (`tools/planning.ts heldInPlan`). */
+  readonly held?: (tool: string, input: unknown) => Promise<boolean>;
   /** A finished plan, put to the person: null to go ahead with it, else why not, in the words the model reads. */
   readonly plan?: (plan: string, file: string) => Promise<string | null>;
   /** Briefy's sandbox for the harness's own commands (`tools/sandbox.ts`), or why there is none on this machine. */

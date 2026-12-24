@@ -48,7 +48,7 @@
   "src/harness/prove.ts": 4,
   "src/harness/race-cross.ts": 2,
   "src/harness/reclaim.ts": 1,
-  "src/harness/results.ts": 29,
+  "src/harness/results.ts": 31,
   "src/harness/review-size.ts": 2,
   "src/harness/review-state.ts": 2,
   "src/harness/room-branch.ts": 2,

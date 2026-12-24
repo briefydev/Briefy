@@ -1,11 +1,11 @@
 // Changes owns only the supplied inside rectangle. The tab strip and the board's keys are its caller's.
 // Like the existing file accordion, the list keeps names under folders and counts against one quiet edge.
 import type { RowChange } from '../../core/board-row.js';
-import { lockSaid, type Changed } from '../../core/changes.js';
+import { leftSaid, lockSaid, type Changed } from '../../core/changes.js';
 import { eachCell } from '../../core/width.js';
 import type { Look } from '../caps.js';
 import { between, cellsWide, clipMiddle, clipWords, takeCells } from '../paint/lay.js';
-import { bold, c, p, row, unbold, widthOf, type Cell, type Row } from '../paint/model.js';
+import { bold, c, p, row, unbold, widthOf, type Cell, type Ink, type Row } from '../paint/model.js';
 import { surfaceBackground } from '../paint/paint.js';
 import type { ReviewHunk } from '../review.js';
 import { wrapRuns } from './wrap.js';
@@ -19,6 +19,8 @@ export type ChangesView = {
   readonly files?: readonly Changed[];
   /** The lock files the change holds, said under its counts and never listed (`changes.ts lockSaid`). */
   readonly quiet?: readonly Changed[];
+  /** What its checkout holds and no commit has, said there too (`changes.ts leftSaid`). */
+  readonly uncommitted?: readonly string[];
   /** Same partial-file contract as diffDoc: absent means the supplied hunks are complete. */
   readonly loaded?: readonly string[];
   readonly fileErrors?: Readonly<Record<string, string>>;
@@ -81,6 +83,11 @@ const summaryLines = (text: string, room: number): readonly (readonly Cell[])[] 
   return [...lines.slice(0, SUMMARY_LINES - 1), [c('prose', clipWords(`${last}…`, room))]];
 };
 
+/** The lines under a change's summary, each only where it has something to say: its lock files (`changes.ts lockSaid`),
+ *  and what its checkout holds that no commit has (`leftSaid`) — wrapped as the changed lines are, never cut. */
+export const asideRows = (v: { readonly quiet?: readonly { readonly file: string }[] | undefined; readonly uncommitted?: readonly string[] | undefined }, width: number, ink: Ink = 't3'): readonly (readonly Cell[])[] =>
+  [lockSaid(v.quiet ?? []), leftSaid(v.uncommitted ?? [])].filter((said) => said !== '').flatMap((said) => wrapRuns([c(ink, said)], Math.max(1, width)));
+
 export const changesHead = (v: ChangesView, width: number): readonly Row[] => {
   if (v.empty !== undefined) return [head(v, width), row('none', [])];
   // The row's words, and under them what its checks said (`verification.ts checksLine`) on rows of its own, wrapped
@@ -93,8 +100,7 @@ export const changesHead = (v: ChangesView, width: number): readonly Row[] => {
     ...summary.map((line) => row('none', [p(' '), ...line])),
     ...evidence.flatMap((line) => wrapRuns(evidenceCells(line), width - LEAD)).map((cells) => row('none', [p(' '), ...cells])),
     row('none', [p(' '), c('t3', totals === undefined ? 'changes not counted yet' : `+${String(totals.added)} −${String(totals.removed)} in ${String(totals.files)} file${totals.files === 1 ? '' : 's'}`)]),
-    // Wrapped as the changed lines are, never cut (walk 3, 2026-11-28: "and package-lock.json — a lock file, not…").
-    ...(lockSaid(v.quiet ?? []) === '' ? [] : wrapRuns([c('t3', lockSaid(v.quiet ?? []))], Math.max(1, width - LEAD)).map((cells) => row('none', [p(' '), ...cells]))),
+    ...asideRows(v, width - LEAD).map((cells) => row('none', [p(' '), ...cells])),
     row('none', []),
   ];
 };

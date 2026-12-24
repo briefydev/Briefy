@@ -120,7 +120,7 @@ the branch the task lands on, even with both tips where they were.
 
 ## Reports
 
-At an implement task's report, Briefy first commits its uncommitted work under the repository's Git identity and the
+At a task's report, whatever it was filed to do, Briefy first commits its uncommitted work under the repository's Git identity and the
 owner's attribution preferences. A file with a secret-looking name, and a file of any name that holds a secret Briefy
 knows by where it came from (a value of your environment that no worker is given, as it is, percent-encoded or
 JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting; a value with spaces only once either said its variable holds a secret, and one under 16 characters never) or a credential in its vendor's published format (`docs/guide.md` lists them), are left out unless you say otherwise: one card names
@@ -162,8 +162,10 @@ read, and stops the merge or the push. A file whose name git quotes is read as a
 is yours and is not read.
 A key from your shell counts as held only in its vendor's key format,
 so a placeholder such as `OPENAI_API_KEY=ollama` for a local server is no key. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
-Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds
-the report; staged excluded files must be resolved before saving. Generated rules stay out while edits to the
+A review and an answer session may not write their checkout, so they save nothing. A failed save leaves the files in the worktree and holds
+a build task's report; an investigate, run or browse task's answer stands, and its row says how many files are left and why.
+Such a task that ends without a report has nothing committed for it. Wherever a worktree holds files no commit has, `/diff`
+and `/merge` name them, and `/drop` names them and asks before it deletes them; staged excluded files must be resolved before saving. Generated rules stay out while edits to the
 repository's own rules text are kept. Checkpoints and interrupted turns retain their worktree; cap/watch salvage is unchanged.
 For every report, Briefy reads the changed files, their kinds and line counts from the task's commits; the worker's
 few words about each file ride along, and a path it named that matches no file or folder the commits changed is said on the verdict. On a
@@ -762,9 +764,9 @@ control a route lacks is stated here rather than silently doing nothing.
 - **Permissions**: `per-call` means every tool call passes Briefy's permission gate and cards; `at-spawn` means one approval
   covers the whole session. On `manual` that approval is one card. On `auto-edits` and `full-auto` the dial grants it
   with no card and says so once, for a build task and for a task filed to investigate, browse or run alike; a review is
-  never given an editing session. A task filed to investigate, browse or run that leaves tracked files changed says so
-  once on its row: how many, that its report commits and lands none of the files left uncommitted in its checkout, and
-  that its own commits are on its branch with no check run on them and can land with its planned work or on `/merge`.
+  never given an editing session. A task filed to investigate, browse or run that changes files the repository had says so
+  once on its row: how many, and that its commits are on its branch with no check run on them and can land with its
+  planned work or on `/merge`.
   `none` means no universal Briefy permission gate. The other vendor's CLI still applies Briefy's forbid hook and file
   walls, and can ask permission, but allowed reads and vendor auto decisions bypass those permission prompts. This
   declaration does not change its sandbox or permission mode. A worker's shell command that only reads (no write, no
@@ -1307,7 +1309,9 @@ When you open a CLI yourself, more of it is yours:
 - **A chat's own change is checked at the end of its turn.** Where the chat's model changed code in your checkout, with
   its editing tools or through the shell, Briefy runs one declared check that fits the change once the model has answered,
   on any model and any CLI, and shows the run as a row. A check the model already ran on those very files is not run
-  again. In your folder the check may write only ignored build folders, so one that fails there is run once more in a
+  again. The line under the turn says which check passed or failed and marks one the chat ran itself. It also names
+  the declared checks that cover the change and that Briefy has no result of. A check the chat ran inside a longer
+  command is one of those: that command's end is not the check's. In your folder the check may write only ignored build folders, so one that fails there is run once more in a
   copy of the same files, where it may write, and passes if it passes there; the row says so. The copy holds what git
   tracks and new files, not files git ignores such as `.env`. Where no copy can be made, the row says that the check
   could not run and why, never that it failed. A red goes back to the model once, with what it printed, for one more go in the same turn; it is never sent back twice. A red
@@ -1444,6 +1448,11 @@ When you open a CLI yourself, more of it is yours:
   its row, and no run of it under way, loses its checkout on the next sweep (when the repo attaches, and when work
   merges). Its branch stays at the last commit, and `/resume` cuts a checkout from that branch again. A checkout
   holding uncommitted work is never removed. Rooms keep their checkouts as before.
+- **A merge does not fetch submodules.** Where the work adds a submodule or moves one to another commit, your checkout has
+  it empty or at its old commit after the merge, as after git's own. Briefy does not fetch it, since where it comes from is
+  written in the work itself: the merge line and the news of the merge name each one and give the command that fills them,
+  `git submodule update --init -- <paths>`. A task's checkout that holds submodules is kept, never forced away, because
+  commits made in them may exist nowhere else; the task's row says where it is.
 - **Files git ignores that a task made outlive its checkout.** Git deletes ignored files with a checkout without a
   word, and they are not uncommitted work: an `.env` a task was asked to write, an `out/` folder, a video. So when a
   checkout is cut, Briefy records what git ignores in it (the installs it linked in, its rules files, what

@@ -1,21 +1,19 @@
-// **Briefy updates itself, as agent CLIs do** (the owner, 2026-10-13). The release says what is newest in one
-// signed file, `latest.json` beside `install.sh` on briefy.sh: the version, and per platform the binary's url and
-// sha256. Read here: the signature checked against the key this binary carries (`core/release-sig.ts`) before a
-// word of it is believed; the binary fetched, gzipped where the release has it so (`core/resumed-download.ts`: no clock on the
-// whole, and a broken download goes on where it stopped), its sha256 matched, run once in a folder of its own to say its
-// version, then put in place by a rename — `versions/<v>/briefy` (`core/versions.ts`) — and the link on the PATH
-// moved to it by another. The last three versions are kept, and the one the link names. Only a copy the install
-// laid out updates itself: a checkout pulls, and an npm install is told npm's own line, never this one's — which
-// would lay a second copy beside npm's (`install.ts installedAs`). What restarts the daemon onto it is the
-// caller's (`update-notice.ts`, `briefy update`).
+// **Briefy updates itself, as agent CLIs do** (the owner, 2026-10-13). The release says what is newest in one signed
+// file, `latest.json` beside `install.sh` on briefy.sh: the version, and per platform the binary's url and sha256
+// (`core/latest-release.ts`: believed on its signature alone). Here: the binary fetched, gzipped where the release
+// has it so (`core/resumed-download.ts`: no clock on the whole, and a broken download goes on where it stopped), its
+// sha256 matched, run once in a folder of its own to say its version, then put in place by a rename —
+// `versions/<v>/briefy` (`core/versions.ts`) — and the link on the PATH moved to it by another. The last three
+// versions are kept, and the one the link names. Only a copy the install laid out updates itself: a checkout pulls,
+// and an npm install is told npm's own line, never this one's — which would lay a second copy beside npm's
+// (`install.ts installedAs`). What restarts the daemon onto it is the caller's (`update-notice.ts`, `briefy update`).
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { z } from 'zod';
+import { VERSION, type Latest } from '../core/latest-release.js';
 import { downloadSigned, partIn, sha256Of, unpacked, type Download } from '../core/resumed-download.js';
-import { RELEASE_KEYS, signedBy } from '../core/release-sig.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { newer } from '../core/update-check.js';
 import { BINARY, versionIn, type Layout } from '../core/versions.js';
@@ -23,46 +21,13 @@ import { snapshotsInUse } from '../workers/keeper-identity.js';
 
 const run = promisify(execFile);
 
-/** Where the release's `latest.json` is; `BRIEFY_RELEASE` names another folder or a `file://` one (the tests'). */
-const RELEASE_BASE = 'https://briefy.sh/';
 const KEEP = 3;
-const LIST_MS = 10_000;
 const SAYS_MS = 30_000;
 /** A download's folder this old is one a process left behind, not one still filling. */
 const LEFT_MS = 86_400_000;
-/** A version is a folder name: numbers by dot, and a tag after a dash. Signed or not, nothing else names a path. */
-const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u;
-
-const latestJson = z.object({ version: z.string().regex(VERSION), files: z.record(z.string(), z.object({ url: z.string(), sha256: z.string(), gz: z.string().optional(), gzSha256: z.string().optional(), backup: z.string().optional() })) });
-export type Latest = z.infer<typeof latestJson>;
-
-/** The release folder, ending in a slash so a name resolves inside it. */
-export const releaseBase = (env: NodeJS.ProcessEnv = process.env): string => {
-  const base = env['BRIEFY_RELEASE'] ?? RELEASE_BASE;
-  return base.endsWith('/') ? base : `${base}/`;
-};
 
 /** This machine as the release names it: `darwin-arm64`, `linux-x64`. */
 export const platformName = (): string => `${process.platform}-${process.arch}`;
-
-/** A file's bytes, or null on any miss — no network, a 404, a slow answer. */
-const bytesOf = async (url: string, ms: number): Promise<Buffer | null> => {
-  const r = await fetch(url, { signal: AbortSignal.timeout(ms) }).catch(() => null);
-  if (r?.ok !== true) return null;
-  const body = await r.arrayBuffer().catch(() => null);
-  return body === null ? null : Buffer.from(body);
-};
-
-/** `latest.json`, believed only when a key this binary carries signed it: the release key, or its backup (`key`
- *  names the keys of another release: the tests'). */
-export const latestRelease = async (o: { readonly base: string; readonly key?: string | readonly string[] }): Promise<Result<Latest, string>> => {
-  const url = new URL('latest.json', o.base).href;
-  const [body, sig] = await Promise.all([bytesOf(url, LIST_MS), bytesOf(`${url}.sig`, LIST_MS)]);
-  if (body === null || sig === null) return err(`no answer from ${url}`);
-  if (!signedBy(body, sig.toString('utf8'), o.key ?? RELEASE_KEYS)) return err(`${url} is not signed by Briefy's release key: nothing installed`);
-  const read = attempt(() => latestJson.parse(JSON.parse(body.toString('utf8'))));
-  return read.ok ? ok(read.value) : err(`${url} is signed but says nothing readable: nothing installed`);
-};
 
 /** The versions on disk, newest first. */
 const versionsOn = (l: Layout): readonly string[] =>

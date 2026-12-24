@@ -200,9 +200,11 @@ const settled = ({ d, r, ask, hands }: Run, o: { readonly done: boolean; readonl
   }
 };
 
+/** How a goal's plans ended: at a stop, or judged. */
+type Ended = { readonly stopped: Stop | null; readonly judged: Finding | null };
 /** The plan run and judged. Beyond the ordinary continuations, an action and a changed observation can
  *  admit another plan, within the goal's limits (`allowance.ts`) and its repeated-action rule. */
-const onward = async ({ d, r, ask, hands, filled }: Run): Promise<{ readonly stopped: Stop | null; readonly judged: Finding | null }> => {
+const onward = async ({ d, r, ask, hands, filled }: Run): Promise<Ended> => {
   let ranAt = r.s.ran.length;
   const stopped = await runPlan(r);
   // A box answered no (`refusedByBox`): the page's words after it prove nothing, on a kept flow or a fresh plan (task row 116).
@@ -219,7 +221,7 @@ const onward = async ({ d, r, ask, hands, filled }: Run): Promise<{ readonly sto
   };
   let judged = stopped === null && !unjudged(r, { filled, refused: refused() }) ? await judge() : null;
   const human = verificationHandoff(r, d.question);
-  const continueFrom = async (j: Judged | null, n: number): Promise<{ stopped: Stop | null; judged: Finding | null } | null> => {
+  const continueFrom = async (j: Judged | null, n: number): Promise<Ended | null> => {
     const why = j?.why ?? '';
     if (j?.humanVerification === true) {
       d.log(`${d.words.hands}: the page requires human verification`);
@@ -257,15 +259,24 @@ const handedOver = (hands: Hands, note: string): Pick<Outcome, 'pictures' | 'not
   return { ...(pictures.length === 0 ? {} : { pictures }), ...(note === '' ? {} : { note }) };
 };
 
+/** **A goal ended by the never-repeat rule is judged on its screen**: that its acts had run already does not say they
+ *  failed. Met, it is done; not met, the line says what is missing before it says what stopped. */
+const judgedOnScreen = async ({ d, r, ask, hands }: Run, ended: Ended): Promise<Ended> => {
+  if (ended.stopped?.looped !== true) return ended;
+  const judged = await verdict(d, r, ask, hands);
+  return judged.ok ? { stopped: null, judged } : { stopped: { why: [judged.why, ended.stopped.why].filter(Boolean).join(' — ') }, judged: null };
+};
+
 /** The plan run to its end or its stop, then the validator's word — none for a kept flow whose every check
  *  held — and what the run leaves; the line says which (D12). */
 const carried = async (run: Run, usd: () => number, clock: () => Clock): Promise<Outcome> => {
   const { r, ask, hands } = run;
-  const { stopped, judged } = await onward(run);
+  const ended = await onward(run), { stopped, judged } = await judgedOnScreen(run, ended);
   const findings = judged === null ? r.s.findings : [...r.s.findings, judged];
   const failed = findings.find((f) => !f.ok);
   const done = stopped === null && failed === undefined;
-  settled(run, { done, stopped });
+  // A flow that ran into its own repeat is no flow to keep, though its goal was met.
+  settled(run, { done: done && ended.stopped === null, stopped: ended.stopped });
   const why = stopped?.why ?? failed?.why ?? '';
   const note = r.s.note === '' ? '' : ` · ${r.s.note}`;
   const line = done ? `${HEAD[ask.kind].done}: ${ask.goal} · ${counted({ steps: r.s.executed, turns: r.s.turns, ms: r.elapsed(), clock: clock(), hands: run.d.words.hands })}${note}` : `${HEAD[ask.kind].not}: ${why}${note}`;

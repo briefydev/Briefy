@@ -15,7 +15,8 @@ import { describe, expect, onTestFinished } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { keyedTree, keysIn, releaseKey, releaseOf, sayingVersion, type ReleaseKey } from './release-fixture.js';
-import { latestRelease, platformName } from './self-update.js';
+import { latestRelease } from '../core/latest-release.js';
+import { platformName } from './self-update.js';
 
 const VERSION = '0.2.0';
 const SCRIPT = join(import.meta.dirname, '..', '..', 'scripts', 'install.sh');

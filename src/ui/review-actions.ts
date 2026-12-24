@@ -1,5 +1,6 @@
 // What each review key actually does (§12 phase 4). Kept out of `app.tsx` so the component stays wiring and
 // this stays readable: one function per action, and the only place that knows a hunk can be edited in place.
+import { leftSaid } from '../core/changes.js';
 import { foundLines } from '../harness/findings.js';
 import type { Client, There } from './client.js';
 import { editorOn, noEditorThere, type Handed } from './handover.js';
@@ -25,6 +26,10 @@ export type Reviewer = {
    *  rather than filing it as a task, because a reason typed into the composer looks exactly like new work. */
   readonly dismiss: (why: string) => Promise<void>;
 };
+
+/** What is said of a change with no hunks: what its review found, and what its checkout holds that no commit has. */
+const nothingToWalk = (a: { readonly findings: Parameters<typeof foundLines>[0]; readonly uncommitted?: readonly string[] | undefined }): string =>
+  [a.findings.length === 0 ? 'nothing changed on that branch' : 'nothing changed on that branch — what its review found:', ...foundLines(a.findings), leftSaid(a.uncommitted ?? [])].filter((line) => line !== '').join('\n');
 
 /** `x` on a hunk the reviewer said nothing about. It names what `x` is for rather than only refusing — the pane
  *  has no other way to tell you that this hunk is simply clean. */
@@ -139,8 +144,7 @@ export const createReviewer = (d: ReviewDeps): Reviewer => {
         // task whose branch no longer diffs — merged, reverted, its base moved — said "nothing changed on that
         // branch" over three standing `must-fix`. There are no hunks to walk, so there is no pane; the list is
         // said instead, which is the whole of what is left to read.
-        const found = parsed?.success === true ? parsed.data.findings : [];
-        d.say(answered.ok ? [found.length === 0 ? 'nothing changed on that branch' : `nothing changed on that branch — what its review found:`, ...foundLines(found)].join('\n') : answered.error);
+        d.say(answered.ok ? nothingToWalk(parsed?.success === true ? parsed.data : { findings: [] }) : answered.error);
         return;
       }
       d.set(startReview(taskId, parsed.data));

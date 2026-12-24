@@ -99,6 +99,18 @@ describe('the chat’s own edit in a checkout', () => {
     expect(await editIn('manual')).toEqual({ said: null, asks: 1, edited: 1, file: 'Install deps\n' });
     expect(await editIn('plan')).toEqual({ said: PLANNED, asks: 0, edited: 0, file: 'Instal deps\n' });
   });
+
+  it('at plan refuses an edit outside the folder too, and the card for a command names plan mode over the whole command', async () => {
+    const { ctx } = watchedCtx('own-plan-dial');
+    const cards: string[] = [];
+    const turn: ToolContext = { ...ctx, tasks: { ...ctx.tasks, profile: () => 'plan' }, ask: (text) => { cards.push(text); return Promise.resolve('n'); } };
+    const door = createOwnDoor({ permits: askingPermits, context: () => turn });
+    const elsewhere = { kind: 'edit', path: '/etc/hosts' } as const;
+    expect(await door.permit(elsewhere)).toBe(PLANNED);
+    expect(await door.permit({ kind: 'shell', command: 'node change.js' })).toBe('denied by user: shell');
+    expect(await door.permit({ kind: 'shell', command: 'cat README.md' })).toBeNull();
+    expect(cards).toEqual(['Plan mode is on, so nothing changes unless you say yes here.\nrun “node change.js”?']);
+  });
 });
 
 // The review of #562: started in ~, a Write to a login key, a shell start-up file, a LaunchAgent or Briefy's own home

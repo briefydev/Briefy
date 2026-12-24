@@ -90,15 +90,21 @@ describe('the status row through a turn', () => {
 
   it('says briefy waits on you while its own card is open, and the way back once it is hidden', () => {
     // The owner, 2026-10-08: a click outside hid the card and the row said `thinking … esc to interrupt` for a minute.
-    const asked = reduce(started(), ev({ type: 'question.asked', questionId: 'q1', text: 'open this page?', options: ['yes', 'no'] }));
+    const asked = reduce(started(), { ...ev({ type: 'question.asked', questionId: 'q1', text: 'open this page?', options: ['yes', 'no'] }), at: 2000 });
     const hidden = (id: string | null): string => (tailLines({ screen: asked, width: 80, now: 3000, turnStartedAt: 0, queue: [], welcome: [], look: LOOK, cardHidden: id })[1] ?? []).map((span) => span.text).join('').trimEnd();
-    expect(status(asked)).toMatch(/^◉ waiting on you · a card is open {2,}3s$/u);
-    expect(hidden('q1')).toMatch(/^◉ waiting on you · ↵ reopens the card {2,}3s$/u);
+    // Its clock is the card's, raised a second ago, never the turn's three.
+    expect(status(asked)).toMatch(/^◉ waiting on you · a card is open {2,}1s$/u);
+    expect(hidden('q1')).toMatch(/^◉ waiting on you · ↵ reopens the card {2,}1s$/u);
     // On a narrow pane the note gives way, marked, and the clock stays on the row.
-    expect(status(asked, 30)).toBe('◉ waiting on you · a card…  3s');
+    expect(status(asked, 30)).toBe('◉ waiting on you · a card…  1s');
     // A worker's card holds that worker, not the turn: the row stays the front's own.
     const worker = reduce(started(), ev({ type: 'question.asked', questionId: 'q2', text: 'may I delete dist?', options: ['allow', 'deny'], taskId: '62' }));
     expect(status(worker)).toBe('✳ Thinking… (3s)');
+  });
+
+  it('draws no clock on a card an older daemon gave no time for, rather than the turn’s', () => {
+    const old = { ...started(), questions: [{ questionId: 'q1', text: 'open this page?', options: ['yes', 'no'] }] };
+    expect(status(old)).toBe('◉ waiting on you · a card is open');
   });
 
   it('keeps the model’s words for its own turn only: news after the turn is over is not a status', () => {
@@ -189,9 +195,9 @@ describe('a tool in the words a person uses', () => {
     ['bash', 'git -C /w log', 'done', 'Ran git'],
     ['bash', 'npm run -s dup', 'done', 'Ran the duplicate check'],
     ['bash', 'rm -rf test-output', 'done', 'Ran rm'],
-    ['bash', 'cat test.log', 'done', 'Ran cat'],
+    ['bash', 'cat test.log', 'done', 'Ran cat test.log'],
     ['bash', "git commit -m 'fix test'", 'done', 'Ran git commit'],
-    ['bash', 'cat src/a.test.ts', 'done', 'Ran cat'],
+    ['bash', 'cat src/a.test.ts', 'done', 'Ran cat a.test.ts'],
     ['bash', 'echo typecheck lint eslint', 'done', 'Ran echo'],
     ['bash', 'npm run build && npm test', 'done', 'Ran build'],
     ['bash', 'npm --prefix test run build', 'done', 'Ran npm'],
@@ -199,7 +205,15 @@ describe('a tool in the words a person uses', () => {
     ['bash', 'bun --bun node_modules/vitest/vitest.mjs run src/a.test.ts', 'done', 'Ran tests · a.test.ts'],
     // Live, 2026-11-27: node's own runner read `Ran node`, as a script run does.
     ['bash', 'node --test money.test.js 2>&1 | head -20', 'done', 'Ran tests · money.test.js'],
-    ['bash', 'node scripts/build.js', 'done', 'Ran node'],
+    // Changed on purpose: a program that runs or writes a file says which, from the command's own words.
+    ['bash', 'node scripts/build.js', 'done', 'Ran node build.js'],
+    ['bash', 'python3 -u tools/gen.py --out=x.json 2> err.log', 'running', 'Running python3 gen.py'],
+    ['bash', "cat > src/app.py <<'EOF'\nimport os.path\nprint(1) > old.txt\nEOF", 'running', 'Running cat > app.py'],
+    ['bash', "python3 - <<'EOF'\nopen('notes.md')\nEOF", 'running', 'Running python3'],
+    ['bash', 'cat a.txt > "out/my notes.md"', 'done', 'Ran cat > my notes.md'],
+    ['bash', 'python3 -c "import os.path"', 'done', 'Ran python3'],
+    ['bash', 'curl -s https://example.com/a.json', 'done', 'Ran curl'],
+    ['bash', 'sleep 1.5 2>/dev/null', 'done', 'Ran sleep'],
     // Live, 2026-11-27: the script ran for six seconds under `Running chmod…`. A stage that only makes ready, and a
     // word that only runs the program after it, name nothing.
     ['bash', 'chmod +x scripts/soak.sh && time ./scripts/soak.sh', 'running', 'Running soak.sh'],

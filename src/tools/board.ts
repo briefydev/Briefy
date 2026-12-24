@@ -125,7 +125,7 @@ const leftText = async (store: Boards, id?: string): Promise<readonly string[]> 
     if (!(await stat(k.at).then(() => true, () => false))) return [];
     const left = await uncommittedFiles(k.at);
     if (!left.ok) return [`#${k.id}: whether ${k.at} holds uncommitted work could not be read: ${left.error.message}`];
-    return left.value === 0 ? [] : [`#${k.id} left ${plural(left.value, 'changed file')} uncommitted, on no branch: kept in ${k.at} — /resume ${k.id} goes on from there`];
+    return left.value.length === 0 ? [] : [`#${k.id} left ${plural(left.value.length, 'changed file')} uncommitted, on no branch: kept in ${k.at} — /resume ${k.id} goes on from there`];
   }));
   return said.flat();
 };

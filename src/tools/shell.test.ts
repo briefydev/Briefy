@@ -599,6 +599,7 @@ describe('the shell on the dial', () => {
       const r = await at.gate.call('w', 'shell', { command: `printf x > Exports/${profile}.txt` });
       const writes = profile === 'auto-edits' || profile === 'full-auto';
       expect([r.ok, at.asked.length, made(dir, `${profile}.txt`)], profile).toEqual(writes ? [true, 0, true] : [false, 1, false]);
+      expect(at.asked.filter((card) => card.startsWith('Plan mode is on, so nothing changes unless you say yes here.')), profile).toHaveLength(profile === 'plan' ? 1 : 0);
     });
     // In shadow the dial reads full-auto and auto-edits is what runs: it writes too.
     const base = toolCtx();
@@ -867,6 +868,8 @@ describe('an undo snapshot instead of a card', () => {
     const dir = await folder();
     const asks = (dial: Profile, command: string): Promise<boolean> => asksFirst({ kind: 'shell', command }, { ...toolCtx(dir), ...dialAt(dial) });
     expect(await Promise.all([asks('auto-edits', 'rm data.csv'), asks('full-auto', 'npm test'), asks('auto-edits', 'cat data.csv'), asks('manual', 'rm data.csv')])).toEqual([true, true, false, false]);
+    // At plan nothing changes on an allow list's word, a command's or an edit's.
+    expect(await Promise.all([asks('plan', 'node change.js'), asks('plan', 'cat data.csv'), asksFirst({ kind: 'edit', path: 'data.csv' }, { ...toolCtx(dir), ...dialAt('plan') }), asksFirst({ kind: 'edit', path: 'data.csv' }, { ...toolCtx(dir), ...dialAt('manual') })])).toEqual([true, false, true, false]);
   });
 
   // Past the cap there is no copy, so `^Z` could not bring back what a line deletes there: a line that may write is asked

@@ -258,6 +258,16 @@ describe('a command typed bare on a task’s own tab', () => {
     expect([ran, s.state().ui.commandForm]).toEqual([['/done 18'], null]);
   });
 
+  it('opens the review of the task in front on a bare /review, never the setting, and asks which elsewhere', () => {
+    const { s, ran, run } = standing({ onTab: true });
+    openCommandFlow(s, '/review', () => undefined, run);
+    expect([ran, s.state().ui.commandForm, s.state().ui.settings]).toEqual([['/review 18'], null, null]);
+    const briefy = standing({ onTab: false });
+    openCommandFlow(briefy.s, '/review', () => undefined, briefy.run);
+    expect([briefy.ran, briefy.s.state().ui.settings]).toEqual([[], null]);
+    expect(briefy.s.state().ui.commandForm?.spec.operations.map((o) => o.title)).toEqual(['Read saved review', 'Run fresh review', 'Review pull request', 'Setting: review finished tasks']);
+  });
+
   it('chooses it for every command whose field lists it, and asks for what is still missing', () => {
     const { s, ran, run } = standing({ onTab: true });
     openCommandFlow(s, '/undo', () => undefined, run);

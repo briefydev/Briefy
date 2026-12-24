@@ -1,5 +1,5 @@
 import type { CommandSpec } from './command-form.js';
-import { operation, pickField, readOperation, reasonField, targetOperation, taskField, textField } from './command-fields.js';
+import { choices, operation, pickField, readOperation, reasonField, targetOperation, taskField, textField } from './command-fields.js';
 
 const task = taskField();
 const room = taskField('room');
@@ -24,7 +24,7 @@ const handoffs = [
 const OWN_FIELDS: Readonly<Record<string, ReturnType<typeof taskField>>> = { '/merge': taskField('ready') };
 export const WORK_FLOWS: readonly CommandSpec[] = [
   ...handoffs.map(([name, title, detail, handoff]) => ({ name, title, operations: [targetOperation(name, title, detail, { handoff, ...(OWN_FIELDS[name] === undefined ? {} : { fields: [OWN_FIELDS[name]] }) }), ...(name === '/kill' ? [operation('Stop all open tasks', 'Review every affected task before stopping them. Their checkouts stay.', '/kill all')] : [])] })),
-  { name: '/drop', title: 'Throw work away', operations: [targetOperation('/drop', 'Throw away', 'Stops it, closes its PR, deletes its branch here and on origin, and removes its checkout; git keeps the last commit. A dirty checkout will be refused. Check the target below before continuing.')] },
+  { name: '/drop', title: 'Throw work away', operations: [targetOperation('/drop', 'Throw away', 'Stops it, closes its PR, deletes its branch here and on origin, and removes its checkout; git keeps the last commit. Files no commit has are named first, and deleted only if you say so. Check the target below before continuing.')] },
   { name: '/done', title: 'Check agent work', operations: [operation('Check and review', 'Run this repo’s checks and have another model review the agent’s committed work. The result separates its claims from verified work.', '/done {task}', { fields: [room] })] },
   { name: '/resume', title: 'Resume work', operations: [operation('Resume task', 'Continue from its last checkpoint with these words settled.', '/resume {task} {words}', { fields: [task, textField('words', 'Instructions', 'Optional instructions for continuing.', { optional: true })] })] },
   { name: '/pause', title: 'Pause work', operations: [targetOperation('/pause', 'Pause task', 'Pause at the next checkpoint. A queued task will stay queued until resumed.'), operation('Pause all open tasks', 'Review every affected task before pausing them at their next checkpoint.', '/pause all')] },
@@ -41,7 +41,7 @@ export const WORK_FLOWS: readonly CommandSpec[] = [
     operation('Remove schedule', 'Stop this recurring line for this repo. Already running work continues.', '/every off {schedule}', { fields: [pickField('schedule', 'Schedule', 'schedule')] }),
   ] },
   { name: '/failures', title: 'Work that stopped', operations: [readOperation('Read failures', '/failures'), readOperation('By day', '/failures days'), readOperation('By task size', '/failures sizes')] },
-  { name: '/review', title: 'Reviews', operations: [targetOperation('/review', 'Read saved review', 'Read the existing review without buying a fresh one.', { handoff: 'review' }), operation('Run fresh review', 'Spend usage on another review of this task.', '/review {task} again', { fields: [task], ...{ read: true } }), operation('Review pull request', 'Read this GitHub pull request using the configured reviewer.', '/review pr {pr}', { fields: [textField('pr', 'Pull request number', 'The GitHub pull request number.', { token: true })], ...{ read: true } })] },
+  { name: '/review', title: 'Reviews', onTask: 0, operations: [targetOperation('/review', 'Read saved review', 'Read the existing review without buying a fresh one.', { handoff: 'review' }), operation('Run fresh review', 'Spend usage on another review of this task.', '/review {task} again', { fields: [task], ...{ read: true } }), operation('Review pull request', 'Read this GitHub pull request using the configured reviewer.', '/review pr {pr}', { fields: [textField('pr', 'Pull request number', 'The GitHub pull request number.', { token: true })], ...{ read: true } }), operation('Setting: review finished tasks', 'A setting for every project: whether a second model checks each finished task.', '/review {mode}', { fields: [textField('mode', 'Review finished tasks', 'on or off', { choices: choices('on', 'off') })] })] },
   { name: '/dismiss', title: 'Overrule a review finding', operations: [operation('Overrule finding', 'This finding will stop blocking the task. The reason is kept as feedback for future reviews.', '/dismiss {task} {finding} {reason}', { fields: [task, pickField('finding', 'Finding', 'finding'), reasonField] })] },
   { name: '/pin', title: 'Pin a worker model', status: '/pin', operations: [
     operation('Pin this repository', 'Use this worker for the repo. An explicit worker-role choice still takes precedence.', '/pin repo {model}', { fields: [pickField('model', 'Worker model', 'model')] }),

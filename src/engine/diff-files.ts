@@ -12,22 +12,22 @@ import { askedFrom, type Routed } from './attached-reads.js';
 import type { Result } from '../core/result.js';
 
 type Counted = { readonly file: string; readonly added: number; readonly removed: number };
-type Answer = { readonly hunks: readonly ReviewHunk[]; readonly files?: readonly Counted[] | undefined; readonly quiet?: readonly Counted[] | undefined; readonly findings?: NonNullable<DiffView['review']>['findings']; readonly reviewer?: string; readonly checkout?: string };
+type Answer = { readonly hunks: readonly ReviewHunk[]; readonly files?: readonly Counted[] | undefined; readonly quiet?: readonly Counted[] | undefined; readonly uncommitted?: readonly string[] | undefined; readonly findings?: NonNullable<DiffView['review']>['findings']; readonly reviewer?: string; readonly checkout?: string };
 
 /** A whole-list answer over what the client held. The files it carries hunks for are loaded; a file it left out
  *  keeps the hunks fetched for it before, shown until its own fetch replaces them — a poll while the worker
  *  writes must not blank an open file for a frame. `seq` moves, so every open file is asked again. */
-/** The answer's lock files, where it names any. */
-const quietOf = (a: Answer): Pick<DiffView, 'quiet'> => (a.quiet === undefined || a.quiet.length === 0 ? {} : { quiet: a.quiet });
+/** The answer's lock files and its checkout's uncommitted ones, where it names any. */
+const besideOf = (a: Answer): Pick<DiffView, 'quiet' | 'uncommitted'> => ({ ...(a.quiet === undefined || a.quiet.length === 0 ? {} : { quiet: a.quiet }), ...(a.uncommitted === undefined || a.uncommitted.length === 0 ? {} : { uncommitted: a.uncommitted }) });
 
 export const diffFromAnswer = (prev: DiffView | null, taskId: string, a: Answer): DiffView => {
   const review = a.findings === undefined ? {} : { review: { findings: a.findings, reviewer: a.reviewer ?? '', checkout: a.checkout ?? '' } };
-  const quiet = quietOf(a);
-  if (a.files === undefined) return { taskId, hunks: a.hunks, ...review, ...quiet };
+  const beside = besideOf(a);
+  if (a.files === undefined) return { taskId, hunks: a.hunks, ...review, ...beside };
   const loaded = new Set(a.hunks.map((h) => h.file));
   const listed = new Set(a.files.map((f) => f.file));
   const kept = prev?.taskId === taskId ? prev.hunks.filter((h) => !loaded.has(h.file) && listed.has(h.file)) : [];
-  return { taskId, hunks: [...a.hunks, ...kept], files: a.files, loaded: [...loaded], seq: (prev?.taskId === taskId ? (prev.seq ?? 0) : 0) + 1, ...review, ...quiet };
+  return { taskId, hunks: [...a.hunks, ...kept], files: a.files, loaded: [...loaded], seq: (prev?.taskId === taskId ? (prev.seq ?? 0) : 0) + 1, ...review, ...beside };
 };
 
 /** One file's own answer, put in: its hunks replace whatever was held for it, and it is loaded. */

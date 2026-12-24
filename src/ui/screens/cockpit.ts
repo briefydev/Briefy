@@ -13,6 +13,7 @@ import { takeCells } from '../paint/lay.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { groundOf, inkOf } from '../theme.js';
 import { canvasOf, type Canvas } from './canvas.js';
+import { asideRows } from './diff-chrome.js';
 import { diffDoc, emptyChange, type DiffDoc, type DiffFolds } from './diff.js';
 import { drawSlide, slideIn, type Slide } from './diff-slide.js';
 import { drawPanes, paneField, paneInner, paneRects, paneRoom, VENDOR_CHROME, type Node, type Pane } from './cockpit-panes.js';
@@ -140,6 +141,8 @@ export type Diff = {
   readonly files?: readonly DiffFile[];
   /** Its lock files, out of `files` and every count (`live.ts DiffView`). */
   readonly quiet?: readonly DiffFile[];
+  /** What its checkout holds and no commit has (`live.ts DiffView`). */
+  readonly uncommitted?: readonly string[];
   readonly loaded?: readonly string[];
   readonly fileErrors?: Readonly<Record<string, string>> | undefined;
   /** Which files are unfolded (`diff.ts`): a press on a file's row opened it. Absent, every file is folded. */
@@ -192,7 +195,7 @@ const emptyLine = (d: Diff, ink: Ink): readonly Cell[] => {
 /** An empty diff's rows: its one line, and — while it is still `watching` — what the change is planned to be (S205). */
 export const emptyRows = (d: Diff, cols: number, ink: Ink = inkOf('subtext0')): readonly (readonly Cell[])[] => {
   const planned = d.merged === true || d.ended !== undefined ? undefined : d.planned;
-  return [emptyLine(d, ink), ...(planned === undefined ? [] : plannedRows(planned, cols))];
+  return [emptyLine(d, ink), ...asideRows({ uncommitted: d.uncommitted }, cols, ink), ...(planned === undefined ? [] : plannedRows(planned, cols))];
 };
 
 export type View = {
@@ -264,7 +267,7 @@ const BORDERS = BORDER + BORDER;
  *  hit test all read (R7), at the field the pane draws its rows in — `paneField`, the box less its air and the
  *  bar's column. It was laid out to the box less its borders alone, two columns wider than the field, so every
  *  file's counts ran under the bar and `+1657` drew as `+1` (the owner's capture, 2026-09-16). */
-const docIn = (d: Diff, rect: Rect): DiffDoc => diffDoc(d.hunks, { width: Math.max(1, paneField(rect)), task: d.task, folds: d.folds ?? NO_FOLDS, fileErrors: d.fileErrors, quiet: d.quiet, ...(d.files === undefined ? {} : { files: d.files, loaded: d.loaded ?? [] }), ...(d.repoPath === undefined ? {} : { repoPath: d.repoPath }) });
+const docIn = (d: Diff, rect: Rect): DiffDoc => diffDoc(d.hunks, { width: Math.max(1, paneField(rect)), task: d.task, folds: d.folds ?? NO_FOLDS, fileErrors: d.fileErrors, quiet: d.quiet, uncommitted: d.uncommitted, ...(d.files === undefined ? {} : { files: d.files, loaded: d.loaded ?? [] }), ...(d.repoPath === undefined ? {} : { repoPath: d.repoPath }) });
 /** …with its lines' code slid as far as the pane slides it (`diff-slide.ts`): the frame, the copy of a selection
  *  and the hit test read the rows the pane drew. */
 export const diffDocIn = (d: Diff, rect: Rect): DiffDoc => {

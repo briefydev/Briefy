@@ -184,10 +184,11 @@ export const CHAT_CALLS = 2000;
 
 /** What a sandbox looks at to find the programs your tools keep in your data folder (`workers/installed-programs.ts`),
  *  before each worker: `depth`, a tool's folder, its version's and the program; `entries`, what keeps one look short;
- *  `programs`, as each is a rule in a profile handed over as one argument, which the system caps;
- *  `ms`, what a worker, and the daemon's start, wait for one look: a folder that has not answered by then is a stuck mount,
- *  and they go on without it. */
-export const INSTALLED_PROGRAMS = { depth: 3, entries: 5_000, programs: 200, ms: 1_500 } as const;
+ *  `programs`, as each is a rule in a profile handed over as one argument, which the system caps. */
+export const INSTALLED_PROGRAMS = { depth: 3, entries: 5_000, programs: 200 } as const;
+/** What a worker, and the daemon's start, wait for one look at folders of yours (`workers/bounded-look.ts`): one that has
+ *  not answered by then is a stuck mount, and they go on without it. */
+export const YOUR_FOLDERS_MS = 1_500;
 
 /** How hard the plan's pace, the machine's load and its free memory slow new worker starts, never a running one
  *  (`core/pressure.ts`): the load a core carries before measured workers' cores shrink, a bare plan warning's share, the
