@@ -15,7 +15,7 @@ declare module 'bun:ffi' {
     readonly close: () => void;
   };
   export function dlopen(path: string, symbols: { readonly getsockopt: { readonly args: readonly string[]; readonly returns: string } }): {
-    readonly symbols: { readonly getsockopt: (fd: number, level: number, option: number, value: Int32Array, size: Uint32Array) => number };
+    readonly symbols: { readonly getsockopt: (...args: [fd: number, level: number, option: number, value: Int32Array, size: Uint32Array]) => number };
     readonly close: () => void;
   };
   export function dlopen(path: string, symbols: { readonly proc_pid_rusage: { readonly args: readonly string[]; readonly returns: string } }): {
