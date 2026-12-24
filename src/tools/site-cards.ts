@@ -46,8 +46,10 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
       const ctx = context(), site = siteTarget(host, port);
       if (ctx.turnId !== turn) { said.clear(); waits = []; turn = ctx.turnId; }
       if (siteGranted(ctx.store, { repo: ctx.repo, host, port })) return true;
-      const answer = said.get(site) ?? ctx.ask(cardOf(site, running()), ['y', 'n'], { site: { repo: ctx.repo, host, port } });
+      const answer = said.get(site) ?? ctx.ask(cardOf(site, running()), ['y', 'n'], { sites: { repo: ctx.repo, at: [{ host, port }] } });
       said.set(site, answer);
+      // A yes a grant gave is the grant's to keep: once you revoke it, the site asks again.
+      void answer.then(() => { if (said.get(site) === answer && siteGranted(ctx.store, { repo: ctx.repo, host, port })) said.delete(site); }, () => undefined);
       waitsOn(site, answer);
       return await answer === 'y';
     },

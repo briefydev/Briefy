@@ -511,7 +511,7 @@ describe('a site card across workers and dials', () => {
 describe('a chat’s card up when a worker’s is answered', () => {
   /** The chat of a repo reaching a site, its card on the asker every repo's cards are listed on. */
   const chatOf = (p: Proxied, repo = REPO) => siteCards(() => ({ ...toolCtx(repo, { store: p.store, bus: p.bus, curator: createCurator(p.store, p.bus, repo) }), ask: p.asker.ask }), () => []).reach;
-  const sites = (p: Proxied): readonly string[] => p.asker.pending().map((q) => `${q.site?.repo ?? 'a worker'} ${q.site?.host ?? ''}:${String(q.site?.port ?? '')}`);
+  const sites = (p: Proxied): readonly string[] => p.asker.pending().map((q) => `${q.sites?.repo ?? 'a worker'} ${(q.sites?.at ?? []).map((at) => `${at.host}:${String(at.port)}`).join(', ')}`);
 
   it('takes the yes of an “always for this repo” that covers its site, and no other card does', async () => {
     const p = proxied();
@@ -532,6 +532,46 @@ describe('a chat’s card up when a worker’s is answered', () => {
     const worker = p.reach('w-1', 'example.com');
     void chatOf(p)({ host: 'example.com', port: 443 });
     await p.answered(word, worker);
+    expect(sites(p)).toEqual([`${REPO} example.com:443`]);
+  });
+
+  it('stays up for a second site it names, until that is allowed too', async () => {
+    const p = proxied();
+    p.running('w-1');
+    const [first, second] = [p.reach('w-1', 'example.com'), p.reach('w-1', 'other.org')];
+    void p.asker.ask('two sites', ['y', 'n'], { sites: { repo: REPO, at: [{ host: 'example.com', port: 443 }, { host: 'other.org', port: 443 }] } });
+    void p.asker.ask('no site', ['y', 'n'], { sites: { repo: REPO, at: [] } });
+    await p.answered(ALWAYS, first);
+    expect(sites(p)).toEqual(['a worker ', `${REPO} example.com:443, other.org:443`, `${REPO} `]);
+    await p.answered(ALWAYS, second);
+    expect(sites(p)).toEqual([`${REPO} `]);
+  });
+
+  it('asks again in the same turn once the grant that answered it is revoked, and keeps your own yes', async () => {
+    const p = proxied();
+    p.running('w-1');
+    const worker = p.reach('w-1', 'example.com'), chat = chatOf(p), at = { host: 'example.com', port: 443 };
+    expect(await p.answered(ALWAYS, worker, chat(at))).toEqual([true, true]);
+    expect([await chat(at), sites(p)]).toEqual([true, []]);
+    const rows = p.store.grants(REPO);
+    for (const g of rows.ok ? rows.value : []) p.store.revokeGrant(g.id, Date.now());
+    const again = chat(at);
+    expect(sites(p)).toEqual([`${REPO} example.com:443`]);
+    expect(await p.answered('y', again)).toEqual([true]);
+    expect([await chat(at), sites(p)]).toEqual([true, []]);
+  });
+
+  it('leaves the worker its yes where the chat’s card cannot be answered', async () => {
+    const p = proxied();
+    p.running('w-1');
+    const worker = p.reach('w-1', 'example.com');
+    void chatOf(p)({ host: 'example.com', port: 443 });
+    const answer = p.asker.answer;
+    vi.spyOn(p.asker, 'answer').mockImplementation((id, said, by) => {
+      if (said === 'y') throw new Error('disk is full');
+      return answer(id, said, by);
+    });
+    expect(await p.answered(ALWAYS, worker)).toEqual([true]);
     expect(sites(p)).toEqual([`${REPO} example.com:443`]);
   });
 
