@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus, LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
 import { formOf } from '../ui/forms.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
-import { createAsker, NO_CLIENT, WITHDRAWN } from './ask.js';
+import { createAsker, NO_CLIENT } from './ask.js';
 import { WORKER } from '../core/budgets.js';
 import { bootFront } from './boot.js';
 import { COMMANDS } from '../core/commands.js';
@@ -132,6 +132,14 @@ describe('the repo’s explicit CLI chat choice', () => {
     return { ...chat(settings, '/a'), requests, settings };
   };
 
+  /** A chat whose pins are heard, on settings that start empty. `over`: the task controls a case needs beside them. */
+  const pinning = (over: (settings: ReturnType<typeof liveConfig>) => Parameters<typeof chat>[3] = () => ({})) => {
+    const pin = vi.fn((target: string, to: string) => ok(`${target} is pinned to ${to}`));
+    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), requests: ChatRequest[] = [];
+    available(requests);
+    return { ...chat(settings, '/a', createRegistry([]), { pin, ...over(settings) }), pin, settings, requests };
+  };
+
   it.each(['read', 'write'] as const)('refuses direct model and tool dispatch when request intake cannot %s', async (failure) => {
     const { front, h, requests } = choosing(liveConfig({ ...DEFAULT_CONFIG, planChat: true }, () => Promise.resolve()));
     if (failure === 'read') vi.spyOn(h.store, 'findRequest').mockReturnValue(err(new Error('ledger unreadable')));
@@ -154,9 +162,48 @@ describe('the repo’s explicit CLI chat choice', () => {
       const several = turnText(await front.run(`${line} gpt-5.6-luna`));
       for (const id of both) expect(several, line).toContain(id);
       expect(asked('gpt-5.6-luna'), line).toBe(several.trim());
-      expect(turnText(await front.run(`${line} qwen3:8b`)), line).toMatch(/^Chat model(?: is now|:) qwen3:8b · this machine/u);
+      expect(turnText(await front.run(`${line} qwen3:8b`)), line).toMatch(/^Chat model(?: is now|:) qwen3:8b · paid by this machine/u);
       expect([front.candidate, settings.config().roles['/a']], line).toEqual(['ollama:qwen3:8b', { front: 'ollama:qwen3:8b' }]);
     }
+  });
+
+  it('takes a shown name with a space in it wherever a model is typed, and leaves a sentence to the chat', async () => {
+    const { front, pin, settings, requests } = pinning();
+    const row = (id: string, name: string, short: string): providers.Candidate => ({ ...offlineCandidate(), id, model: name, short, quota: 'plan', open: () => model(requests) });
+    vi.mocked(providers.candidates).mockReturnValue([row('codex-thread:cli', 'default', 'Some CLI · installed CLI'), row('codex-thread:m-1', 'm-1', 'Model One'), row('ollama:opus', 'opus', 'opus'), row('ollama:clear', 'clear', 'clear')]);
+    expect(turnText(await front.run('/use Some CLI', { from: 'briefy say' }))).toContain('Chat model is now Some CLI');
+    expect(front.candidate).toBe('codex-thread:cli');
+    await front.run('/role worker Some CLI');
+    await front.run('/role reviewer Model One');
+    expect(settings.config().roles['/a']).toEqual({ front: 'codex-thread:cli', worker: 'codex', reviewer: 'codex:m-1' });
+    // A word the role already takes keeps its meaning over a row of the same name.
+    await front.run('/role worker opus');
+    await front.run('/role reviewer clear');
+    expect([settings.config().workerModels['/a'], settings.config().roles['/a']?.['reviewer']]).toEqual(['opus', undefined]);
+    for (const [line, to] of [['/pin repo Some CLI', 'codex'], ['/pin 4 Model One', 'codex:m-1'], ['/pin 4 codex-thread:m-1', 'codex:m-1'], ['/pin 4 turbo', 'turbo'], ['/pin 4', '']] as const) {
+      await front.run(line);
+      expect(pin.mock.lastCall?.[1], line).toBe(to);
+    }
+    expect(requests).toHaveLength(0);
+    await front.run('/use Some CLI for the next task');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('says what pays where a role or a pin lands on a key, and takes no key for a name another row shares', async () => {
+    const { front, pin, settings, requests } = pinning((settings) => ({ roles: () => roleRows({
+      chosen: settings.config().roles['/a'] ?? {}, taskPin: '', repoPin: '', measured: [],
+      adapters: [{ id: 'raw-openai', models: ['key-1', 'm-2'], billed: true }], fronts: [], front: '',
+    }) }));
+    const row = (id: string, short: string, quota: 'api' | 'plan'): providers.Candidate => ({ ...offlineCandidate(), id, model: short, short, quota, open: () => model(requests) });
+    vi.mocked(providers.candidates).mockReturnValue([row('openai-api:key-1', 'Key One', 'api'), row('acp:cursor:m-2', 'Both', 'plan'), row('openai-api:m-2', 'Both', 'api')]);
+    for (const role of ['worker', 'reviewer']) expect(turnText(await front.run(`/role ${role} Key One`))).toContain(`${role} is raw-openai:key-1 · paid by your API key`);
+    expect(turnText(await front.run('/pin 4 Key One'))).toContain('4 is pinned to raw-openai:key-1 · paid by your API key');
+    const saved = settings.config();
+    for (const command of ['/role worker', '/role reviewer', '/pin 4']) {
+      expect(turnText(await front.run(`${command} Both`)), command).toContain(`2 models are called Both: acp:cursor:m-2 (your plan, chat only), openai-api:m-2 (your API key) · ${command} <id> picks one`);
+    }
+    expect([settings.config(), pin.mock.calls.length]).toEqual([saved, 1]);
+    expect(requests).toHaveLength(0);
   });
 
   it('holds a line with an API key in it before it is stored, steered or sent, and sends it only on your word', async () => {
@@ -491,7 +538,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(timed).toHaveBeenCalledWith(WORKER.askTimeoutMs);
     clock.abort();
     expect(turnText(await phoned)).toBe('went on');
-    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ answer: WITHDRAWN })]]);
+    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ unanswered: 'the user has not answered: the card closed before they did.' })]]);
   });
 
   it('routes a scripted day without resolving or calling the supervisor', async () => {

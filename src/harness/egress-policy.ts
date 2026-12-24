@@ -13,14 +13,14 @@
 // **The card comes on every dial, full-auto too**: a command
 // runs with no word of it read, so the site it reaches is where a deploy or a post is met.
 import { isIP } from 'node:net';
-import { GRANT, GRANT_LASTS, SITE_CARD_MS } from '../core/budgets.js';
+import { GRANT_LASTS, SITE_CARD_MS, WORKER } from '../core/budgets.js';
 import type { Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { LIFECYCLE } from '../core/lifecycle.js';
 import { log } from '../core/log.js';
 import { attempt } from '../core/result.js';
 import { siteOf } from '../core/site.js';
-import { EGRESS_GRANT, siteGranted, siteTarget } from '../memory/grants.js';
+import { allowSite, EGRESS_GRANT, siteGranted, siteTarget } from '../memory/grants.js';
 import type { Store } from '../memory/store.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import type { Taint } from '../tools/taint.js';
@@ -75,6 +75,8 @@ const goneOf = (): Gone => {
   const ended = new Promise<string>((resolve) => { settle = resolve; });
   return { ended, end: () => { settle(WITHDRAWN); }, lapse: () => { settle(LAPSED); } };
 };
+/** A card up longer than any clock leaves one, and no task's site card, whose own clock runs once it is the head. */
+const unclocked = (card: ReturnType<Asker['pending']>[number], now: number): boolean => now - (card.at ?? now) > WORKER.askTimeoutMs && !card.questionId.startsWith(cardsOf(''));
 /** How often a site's card reads whether it is the one shown. */
 const SHOWN_TICK_MS = 5_000;
 /** A card's answer as it stands for who waited on it: yes, no — or null, refused with nobody having said so. */
@@ -146,37 +148,33 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
   /** Each card's own key, so its clock takes down that card alone and never the task's others. */
   let raised = 0;
   /** The sites a task's card lapsed on, by task, never by worker, which a rotation leaves behind: refused with no card
-   *  until the task's next resume. Those of its checks' cards apart: such a card may never have been the one shown, so
-   *  it is spent for the checks alone. */
+   *  until its worker's next call, or its resume. Those of its checks' cards apart, and until the resume alone. */
   const lapsed = new Map<string, Set<string>>(), ofChecks = new Map<string, Set<string>>();
   const isLapsed = (taskId: string | null, at: string, check?: ByCheck): boolean => taskId !== null && (check === undefined ? [lapsed] : [lapsed, ofChecks]).some((sites) => sites.get(taskId)?.has(at) === true);
-  /** **A site's card, on a clock that counts only while it is shown** (the skeptic's r1 cards-7): the head of the cards
-   *  waiting here, which every client draws first. Past `SITE_CARD_MS` of that it lapses. A client cannot yet say
-   *  which card it shows, so a card behind another counts none of its wait — but for a check's, which holds a lane every
-   *  repo's checks share: it counts from the start, whatever stands before it. */
+  /** An answer as the worker is told it: null, no answer rather than a no, only where its card lapsed. */
+  const toldAs = (allowed: boolean | null, ...at: Parameters<typeof isLapsed>): boolean | null => allowed ?? (isLapsed(...at) ? null : false);
+  /** **A site's card, on a clock that counts only while it is shown**: the head of the cards waiting here, which every
+   *  client draws first. Past `SITE_CARD_MS` of that it lapses. One behind another counts none of its wait — but for a
+   *  check's, which holds a lane every repo's checks share, and one behind a card with no clock, which has no end. */
   const clockOf = (id: string, { gone, check }: Pick<Requester, 'check'> & { readonly gone: Gone }): (() => void) => {
     let shown = 0;
     let last = Date.now();
     const timer = setInterval(() => {
       const now = Date.now();
-      const head = d.asker.pending?.()[0]?.questionId;
-      if (check !== undefined || head === undefined || head === id) shown += now - last;
+      const head = d.asker.pending?.()[0];
+      if (check !== undefined || head === undefined || head.questionId === id || unclocked(head, now)) shown += now - last;
       last = now;
       if (shown >= SITE_CARD_MS) gone.lapse();
     }, SHOWN_TICK_MS);
     timer.unref();
     return () => { clearInterval(timer); };
   };
-  const takeDown = (key: string, gone: Gone, cause?: 'stopped'): void => {
-    attempt(() => d.asker.withdraw(key, cause));
-    gone.end();
-  };
-  /** **A card closed by nobody's words**: its clock run out sends every task that waited on it on without the site, each
-   *  said on its row, until that task's next resume. One card's wait is spent once, not once for each task. */
+  const takeDown = (key: string, gone: Gone, cause?: 'stopped'): void => { attempt(() => d.asker.withdraw(key, cause)); gone.end(); };
+  /** **A card closed by nobody's words**: every task that waited on it goes on without the site, each said on its row. */
   const nobodys = (o: { readonly site: string; readonly destination: string; readonly port: number; readonly taskId: string; readonly check?: ByCheck | undefined }): null => {
     const sites = o.check === undefined ? lapsed : ofChecks;
     sites.set(o.taskId, new Set([...(sites.get(o.taskId) ?? []), siteTarget(o.site, o.port)]));
-    attempt(() => d.bus.emit({ type: 'task.alert', taskId: o.taskId, kind: 'skipped', detail: `went on without ${o.site}: nobody answered its card — /resume ${o.taskId} asks again`, why: o.destination }));
+    attempt(() => d.bus.emit({ type: 'task.alert', taskId: o.taskId, kind: 'skipped', detail: `went on without ${o.site}: nobody answered its card — ${o.check === undefined ? 'its next command that wants it' : `/resume ${o.taskId}`} asks again`, why: o.destination }));
     return null;
   };
   /** The tasks you said `ANY` to. */
@@ -208,8 +206,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     if (over(taskId)) return WITHDRAWN;
     if (taskId !== null && answer === LAPSED) { attempt(() => d.asker.withdraw(o.key)); nobodys({ site, destination, port: o.port, taskId, check: o.check }); }
     if (any && answer === ANY) return openTo(taskId, { host, site, port: o.port, workerId, check: o.check });
-    const now = Date.now();
-    if (answer === ALWAYS) d.store.grant({ repo: d.repo, tool: EGRESS_GRANT, target: siteTarget(site, o.port), createdAt: now, expiresAt: now + GRANT.ttlMs, source: `egress:${workerId}` });
+    if (answer === ALWAYS) allowSite(d, { host: site, port: o.port, source: `egress:${workerId}` });
     return answer;
   };
   /** Let through with no card, and said: a grant of the repo's, or your `ANY` for the task. */
@@ -252,13 +249,14 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     for (const { taskId, key, gone } of [...asking.values()]) if (taskId !== null && isOver(d.store, taskId)) takeDown(key, gone);
     for (const taskId of anyFor) if (over(taskId)) anyFor.delete(taskId);
   };
-  // A resumed task is asked again for each site its card lapsed on.
+  // A resumed task is asked again for each site its card lapsed on, and so is a worker that has gone on to another call.
   const stop = d.bus.subscribe((e) => {
-    if (e.type === 'task.resumed') for (const sites of [lapsed, ofChecks]) sites.delete(e.taskId);
+    if (e.type === 'task.resumed') ofChecks.delete(e.taskId);
+    if (e.type === 'task.resumed' || e.type === 'worker.tool') lapsed.delete(e.taskId);
     for (const taskId of anyFor) if (endsTask(e, taskId)) anyFor.delete(taskId);
   });
   const saidKey = (workerId: string, site: string, port: number): string => `${workerId}\u0000${siteTarget(site, port)}`;
-  const decided = async ({ host, workerId, port }: EgressAsk, check?: ByCheck): Promise<boolean> => {
+  const decided = async ({ host, workerId, port }: EgressAsk, check?: ByCheck): Promise<boolean | null> => {
     const plain = port !== undefined;
     const listed = onList(host, port);
     port ??= HTTPS;
@@ -270,11 +268,11 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     if (known !== undefined) return known;
     const taskId = taskFor(workerId, check);
     if (passes({ host, site, port, workerId, taskId, check }) === true) return true;
-    if (isLapsed(taskId, siteTarget(site, port), check)) return false;
+    if (isLapsed(taskId, siteTarget(site, port), check)) return null;
     const allowed = await decide(host, site, { workerId, taskId, port, plain, check });
     // Under `ANY` nothing is kept for the worker: a secret read, or the task's end, is met at its next reach.
     if (allowed !== null && !(allowed && anySite(taskId, host))) said.set(saidKey(workerNow(workerId, check), site, port), allowed);
-    return allowed === true;
+    return toldAs(allowed, taskId, siteTarget(site, port), check);
   };
   /** The task's worker by now: one replaced while its check's card was up leaves the answer to the next. */
   const workerNow = (workerId: string, check?: ByCheck): string => (check === undefined ? workerId : (workOf(check.taskId).at(-1)?.workerId ?? workerId));
@@ -304,6 +302,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
       if (onList(host, ask.port)) return through({ ...reach, why: LIST_WHY });
       return passes({ ...reach, taskId: null }) ?? (onceOfAll(rows).includes(siteTarget(site, port)) && through({ ...reach, why: ONCE_WHY }));
     },
+    refused: (host) => said.get(saidKey(workOf(work).at(-1)?.workerId ?? '', siteOf(host), HTTPS)) === false,
     answers: () => {
       const grants = d.store.grants(d.repo), now = Date.now();
       const always = grants.ok ? grants.value.filter((g) => g.tool === EGRESS_GRANT && g.revokedAt === null && g.expiresAt > now).map((g) => g.target) : [];

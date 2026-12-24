@@ -4,12 +4,12 @@ import { PHONE_FROM } from '../core/relay.js';
 import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
 import { picturesAfter, type ChatPicture } from './chat-pictures.js';
-import { argOf, didOf, factOf, failedMade, failureOf } from './fact.js';
+import { argOf, didOf, factOf, failedMade, failureOf, refusedIn } from './fact.js';
 import { answeredHead, askedNames, decidedForm, formOf, pausedOverDenied, placedAt, plainForm, refusedForm, rememberName, riskOf, runningForm, type Named } from './forms.js';
 import { provedAfter, redAfter, type Proved, type RedOnMerge } from './proved.js';
 import { surfaceOf, undoOf, type Surface } from './surfaces.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
-import { afterDoing, callDoing, frontLook } from './doing-words.js';
+import { afterDoing, callDoing, failedDoing, frontLook } from './doing-words.js';
 import { carriedLine } from './carried.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { fixGuess, fixStands, lineAsked, taskGuess, type Guess } from './fix-guess.js';
@@ -33,10 +33,10 @@ export type Line =
    *  and the model reads it — "reading the matches" (task row 100). `callId` puts its answer under it, `turnId` says
    *  whether it can still be out, `at` starts its clock, `said` is when its words began — while the model wrote it — and
    *  `step` is what a long one says it is on now (`tool.progress`: a browser goal's steps). */
-  | { readonly kind: 'call'; readonly name: string; readonly arg: string; readonly doing?: string; readonly after?: string; readonly callId: string; readonly turnId: string; readonly at: number; readonly said?: number; readonly step?: string; /** It only looks (`doing-words.ts frontLook`): a run of these folds to one line. */ readonly look?: true }
+  | { readonly kind: 'call'; readonly name: string; readonly arg: string; readonly doing?: string; readonly after?: string; /** Its row's words once it failed, where `doing` names only a part of what ran. */ readonly undone?: string | undefined; readonly callId: string; readonly turnId: string; readonly at: number; readonly said?: number; readonly step?: string; /** It only looks (`doing-words.ts frontLook`): a run of these folds to one line. */ readonly look?: true }
   /** `failed`: the call came back with an error — the row takes the fail ink, and `fact` is the error's own
    *  words as a person reads them, never the word `error` (which is what the payload's one key printed as). */
-  | { readonly kind: 'result'; readonly fact: string; readonly ms: number; readonly failed?: true; readonly callId: string; readonly at: number; /** What the call did, read off its whole answer where that differs from what it was asked (`pr-publication.ts pushedOnlyHeadline`): its row's head says this. */ readonly did?: string }
+  | { readonly kind: 'result'; readonly fact: string; readonly ms: number; readonly failed?: true; /** It never ran: the dial, a card or its own CLI said no. */ readonly refused?: true; readonly callId: string; readonly at: number; /** What the call did, read off its whole answer where that differs from what it was asked (`pr-publication.ts pushedOnlyHeadline`): its row's head says this. */ readonly did?: string }
   /** The client's own words — a rejected call, a chord that reached nothing, what happened while you were away.
    *  One quiet line; never a task's, whose facts have rows. */
   | { readonly kind: 'note'; readonly text: string; /** The daemon's news (an event turn), by its turn: drawn only where no answer came (task row 62). */ readonly news?: string; /** What each line of that news is about (`turn.started.news`). */ readonly about?: readonly NewsAbout[] }
@@ -69,8 +69,6 @@ export type Question = {
   readonly text: string;
   /** When it was raised; absent from an older daemon. */
   readonly at?: number;
-  /** The same said without a letter to press, for while letters are a held line's (`CardHeld.draftHeld`). */
-  readonly unlettered?: string;
   readonly options: readonly string[];
   readonly input?: unknown;
   /** `goalId`: the goal a plan card is of — its row and dialog show that goal's kept words (`live-worker.ts owners`). */
@@ -98,7 +96,7 @@ export type Question = {
 
 /** The card on screen and whether your keys are its yet (`engine/card-ready.ts`): `drawn` once the terminal has shown it,
  *  `held` while you are still typing the line it came up over. Absent where nothing paints: a card there has the keys. */
-export type CardHeld = { readonly cardKeys?: { readonly id: string; /** On the screen, and not yet given the keys. */ readonly seen?: boolean; readonly drawn: boolean; readonly held: boolean } | undefined; /** When a letter last went nowhere on a card (`card-keys.ts onCard`). */ readonly strayAt?: number; /** The card whose own-words row you left with Esc: the bar stands on it, and its keys are the card's until you go back in. */ readonly rowLeft?: string | undefined; /** The cards words came over, though they may be sent or gone nowhere by now (`card-model.ts enterOff`). */ readonly wordsOver?: readonly string[] | undefined; /** The answer you moved the bar to over a kept line: Enter takes that one. */ readonly movedTo?: { readonly id: string; readonly choice: number } | undefined; /** A line you had begun waits under the card that is up (`engine/card-line.ts`): letters are that line's, never the card's. */ readonly draftHeld?: boolean };
+export type CardHeld = { readonly cardKeys?: { readonly id: string; /** On the screen, and not yet given the keys. */ readonly seen?: boolean; readonly drawn: boolean; readonly held: boolean } | undefined; /** The card whose own-words row you left with Esc: the bar stands on it, and its keys are the card's until you go back in. */ readonly rowLeft?: string | undefined; /** The cards words came over, though they may be sent by now (`card-model.ts enterOff`). */ readonly wordsOver?: readonly string[] | undefined; /** The answer you moved the bar to over a kept line: Enter takes that one. */ readonly movedTo?: { readonly id: string; readonly choice: number } | undefined; /** The row of the login card a letter lit, and whose card it was: Enter does what it says. */ readonly loginPick?: { readonly id: string; readonly key: string } | undefined; /** A line you had begun waits under the card that is up (`engine/card-line.ts`): letters are that line's, never the card's. */ readonly draftHeld?: boolean };
 
 /** A login that lapsed and the ways out of it — drawn as a card until one is taken (S5). */
 export type Login = { readonly candidate: string; readonly model: string; readonly signIn: { readonly command: string; readonly args: readonly string[] } | null; readonly alternative: { readonly id: string; readonly model: string } | null; /** On your API key, refused: its name and the `/key` word. */ readonly key?: { readonly name: string; readonly word: string } | undefined };
@@ -158,10 +156,9 @@ export type Screen = Named & {
   /** How many times a setting has moved since this client attached — `settings.changed`, and a rule kept or dropped,
    *  which can move a ceiling: what `settings.get` is asked again on (`engine/settings-fetch.ts`, R29). */
   readonly settings: number;
-  /** The turn whose answer belongs in the **corner** and not in this list (pass 4 §2), or null. A command that
-   *  says what happened — `/merge`, `/pause`, `/kill` — is not a paragraph in the middle of a conversation: it is
-   *  read once and it expires. The daemon still answers it in words, because the relay and any client with no
-   *  corner have nothing else to read; this is the one client that has somewhere better to put them.
+  /** The command turn whose answer has a surface of its own, or null. One said in the **corner** — `/merge`,
+   *  `/pause`, `/kill` — is kept in this list too, since the corner expires and the answer is on no other screen. One a
+   *  pane, a modal or a card draws stays out of it: that surface is the answer.
    *
    *  `undo` rides with it because only `turn.started` carries the line: what `^Z` would take back is read off
    *  the command here, once, rather than guessed later from an answer that has no name on it. `corner` says
@@ -282,11 +279,10 @@ const saidOf = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Pick<S
 const TURN_TYPES: ReadonlySet<string> = new Set(['turn.started', 'turn.delta', 'turn.done', 'turn.error', 'turn.retry', 'turn.doing', 'turn.thinking', 'turn.calling', 'turn.steered', 'turn.unmodeled']);
 const isTurnEvent = (e: Stamped): e is TurnEvent => TURN_TYPES.has(e.type);
 
-/** A command that has a surface of its own: neither the line you typed nor the answer to it joins the
- *  conversation (pass 4 §2). **Both halves, or neither** — a `›` row with nothing under it reads as a turn that
- *  failed. Where the answer goes instead is the surface's business: a toast row is said in the corner
- *  (`engine/say.ts`), and for a pane, a modal or a card the surface *is* the answer and saying it twice is the
- *  paragraph over again. A row the table calls `text` is untouched, which is what the relay reads.
+/** A command that has a surface of its own. For a pane, a modal or a card, neither the line you typed nor its answer
+ *  joins the conversation: the surface *is* the answer. **Both halves, or neither** — a `›` row with nothing under it
+ *  reads as a turn that failed. A toast is said in the corner (`engine/say.ts`) and kept here, both halves, since the
+ *  corner expires. A row the table calls `text` is untouched, which is what the relay reads.
  *
  *  It was toasts alone until E81 drove all twenty-three: `/why` opened its modal **and** printed the same report
  *  into the conversation, and so did the plan card and the offer to make a folder a repo. */
@@ -298,14 +294,15 @@ const surfaced = (e: Extract<TurnEvent, { type: 'turn.started' }>): Surface | nu
   return surface === 'text' ? null : surface;
 };
 
-/** Whether this event belongs to the turn whose answer went to the corner. */
+/** The turn this event belongs to, where its answer has a surface of its own. */
 export const quietedTurn = (s: Screen, turnId: string): { readonly undo: string; readonly corner: boolean; readonly input: string } | null => (s.quiet?.turnId === turnId ? s.quiet : null);
-const quieted = (s: Screen, turnId: string): boolean => quietedTurn(s, turnId) !== null;
+/** Whether that surface holds the answer alone, so the conversation leaves it out. */
+const quieted = (s: Screen, turnId: string): boolean => quietedTurn(s, turnId)?.corner === false;
 
 /** The line you sent, said the moment you sent it (C2) — and reconciled with the daemon's own `turn.started`,
- *  which confirms the echo rather than doubling it. A command whose answer has a surface of its own draws no
- *  `›` row at all, so it is not echoed either (`surfaced`). */
-const echoed = (s: Screen, text: string): Screen => (surfaceOf(text) === 'text' ? push(s, { kind: 'you', text, at: Date.now(), echo: true }) : s);
+ *  which confirms the echo rather than doubling it. A command a pane, a modal or a card answers draws
+ *  no `›` row at all, so it is not echoed either (`surfaced`). */
+const echoed = (s: Screen, text: string): Screen => (['text', 'toast'].includes(surfaceOf(text)) ? push(s, { kind: 'you', text, at: Date.now(), echo: true }) : s);
 
 /** **The echo a turn confirms is that line's own**, found by what it says — never by being the last line. A line that
  *  waited in the daemon behind another client's turn had that turn's lines land under its echo (row 41), and read by
@@ -350,22 +347,25 @@ const reduceTurn = (s: Screen, e: TurnEvent): Screen => {
   return { ...turnMoved({ ...s, retry: null, doing: null, calling: null, ...(e.type === 'turn.started' ? { guess: null, thinking: null } : {}) }, e), ...openedBy(s.open, e) };
 };
 
+/** A turn begins: its line joins the conversation, unless a pane, a modal or a card is the whole answer. */
+const begun = (s: Screen, e: Extract<TurnEvent, { type: 'turn.started' }>): Screen => {
+  const surface = surfaced(e), corner = surface === 'toast';
+  if (surface === null) return confirmed(s, e);
+  return { ...(corner ? confirmed(s, e) : s), busy: true, quiet: { turnId: e.turnId, undo: undoOf(e.input), corner, input: e.input } };
+};
+
 const turnMoved = (s: Screen, e: Exclude<TurnEvent, News | { type: 'turn.steered' | 'turn.unmodeled' }>): Screen => {
   switch (e.type) {
     case 'turn.started':
-    {
-      const surface = surfaced(e);
       // A turn that starts under the id of one whose hand-over line was left open (ids start again at every boot) is no
       // part of that line: nothing of its answer is dropped for it — nor held for the old turn's bookkeeping, nor put in
       // a reply the old turn left open and held when its daemon died: those are settled, cut short, and done here.
-      const fresh = finishReply(s, e.turnId, { whole: false });
-      return surface === null ? confirmed(fresh, e) : { ...fresh, busy: true, quiet: { turnId: e.turnId, undo: undoOf(e.input), corner: surface === 'toast', input: e.input } };
-    }
+      return begun(finishReply(s, e.turnId, { whole: false }), e);
     case 'turn.delta':
       return quieted(s, e.turnId) ? s : appendDelta(s, e.turnId, e.text);
     case 'turn.done': {
       const finished = finishReply(
-        { ...s, busy: false, quiet: quieted(s, e.turnId) ? null : s.quiet, lastTtftMs: e.ttftMs, tokens: { input: s.tokens.input + e.usage.input, output: s.tokens.output + e.usage.output, cacheRead: s.tokens.cacheRead + e.usage.cacheRead }, ...saidOf(s, e) },
+        { ...s, busy: false, quiet: quietedTurn(s, e.turnId) === null ? s.quiet : null, lastTtftMs: e.ttftMs, tokens: { input: s.tokens.input + e.usage.input, output: s.tokens.output + e.usage.output, cacheRead: s.tokens.cacheRead + e.usage.cacheRead }, ...saidOf(s, e) },
         e.turnId,
         { whole: true },
       );
@@ -379,20 +379,19 @@ const turnMoved = (s: Screen, e: Exclude<TurnEvent, News | { type: 'turn.steered
       // **And it is kept** (2026-09-22 row 7). It used to stop at the corner on the strength of the corner
       // having said it — but a corner expires, and a merge that did not happen is exactly the answer you come
       // back to: the drive read the screen 8 s after `/merge 2` and found complete silence, then concluded
-      // nothing had happened. A successful merge is on the board and `^Z` can still reach it; the failure was
-      // durable nowhere at all. The corner still says it, because that is where you are looking when it lands;
+      // nothing had happened. The corner still says it, because that is where you are looking when it lands;
       // the conversation keeps it, because that is where you look afterwards.
       return refused(s, e);
   }
 };
 
-/** A refusal, in the conversation — **both halves or neither** (`surfaced`). A quiet turn drew no `›` row when it
- *  started, on the promise that its answer was going somewhere else; the moment that promise is broken the line
+/** A refusal, in the conversation — **both halves or neither** (`surfaced`). A turn a pane, a modal or a card
+ *  was to answer drew no `›` row when it started; the moment that promise is broken the line
  *  has to come with the reason, or the transcript grows a bare red sentence with nothing saying what was asked.
  *  `/merge 2` is the whole of what makes `merge failed and was aborted: …` legible a minute later. */
 const refused = (s: Screen, e: Extract<TurnEvent, { type: 'turn.error' }>): Screen => {
   const quiet = quietedTurn(s, e.turnId);
-  const asked = quiet === null ? s : push(s, { kind: 'you', text: quiet.input, at: e.at });
+  const asked = quiet?.corner === false ? push(s, { kind: 'you', text: quiet.input, at: e.at }) : s;
   if (e.moved === true) return push(finishReply({ ...asked, busy: false, quiet: null }, e.turnId, { whole: false }), { kind: 'note', text: e.message });
   // Its fix, where one is known, is the composer's suggestion (task row 118, `fix-guess.ts`): your line, if it is to go again.
   return push(finishReply({ ...asked, busy: false, quiet: null, guess: fixGuess(e.message, { turnId: e.turnId, again: quiet?.input ?? lineAsked(s.lines), fault: e.fault }) ?? s.guess }, e.turnId, { whole: false }), { kind: 'failed', text: e.message, ...withFault(e.fault) });
@@ -463,12 +462,12 @@ const reduceTool = (s: Screen, e: Extract<Rest, { type: 'tool.called' | 'tool.re
   if (e.name === 'ask_user' || e.record === true) return heldFrom(next, e);
   // The call's own sentence takes the status row, its words begun when the model began writing it; what the model said
   // it was doing before it is done.
-  if (e.type === 'tool.called') return push({ ...next, doing: null }, { kind: 'call', name: e.name, arg: argOf(e.input), doing: callDoing(e.name, e.input), after: afterDoing(e.name, e.input), callId: e.callId, turnId: e.turnId, at: e.at, ...(s.calling?.callId === e.callId ? { said: s.calling.since } : {}), ...(frontLook(e.name, e.input) ? { look: true as const } : {}) });
+  if (e.type === 'tool.called') return push({ ...next, doing: null }, { kind: 'call', name: e.name, arg: argOf(e.input), doing: callDoing(e.name, e.input), after: afterDoing(e.name, e.input), undone: failedDoing(e.name, e.input), callId: e.callId, turnId: e.turnId, at: e.at, ...(s.calling?.callId === e.callId ? { said: s.calling.since } : {}), ...(frontLook(e.name, e.input) ? { look: true as const } : {}) });
   // A refused or failed call is `{ error }` on the wire (`harness/dispatch.ts`), and read as any payload it
   // painted its one key: `⎿ error`. The words are what a person reads, in the fail ink (the owner, 2026-09-21).
   const failed = failureOf(e.output, e.name);
   const answer = { ms: e.ms, callId: e.callId, at: e.at };
-  return push(next, failed === null ? { kind: 'result', fact: factOf(e.output), ...answer, ...didOf(e) } : { kind: 'result', fact: [failed, ...failedMade(e.output)].join(' · '), failed: true, ...answer });
+  return push(next, failed === null ? { kind: 'result', fact: factOf(e.output), ...answer, ...didOf(e) } : { kind: 'result', fact: [failed, ...failedMade(e.output)].join(' · '), failed: true, ...refusedIn(e.output), ...answer });
 };
 
 /** What a card says beside its text: a secret's mask, what each answer costs, and what each makes true. */
@@ -557,7 +556,7 @@ export const reduceClient = (s: Screen, a: ClientAction): Screen =>
 /** The events after which the settings dialog reads its values again: a setting said it moved, or a rule came or went. */
 const SETTLES: ReadonlySet<string> = new Set(['settings.changed', 'memory.written', 'memory.forgotten']);
 
-export const reduce = (s: Screen, e: Stamped): Screen => timedWaits(s, reduceOne(SETTLES.has(e.type) ? { ...s, settings: s.settings + 1 } : s, e), e.at);
+export const reduce = (s: Screen, e: Stamped): Screen => timedWaits(s, reduceOne(SETTLES.has(e.type) ? { ...s, settings: s.settings + 1 } : s, e), e);
 
 const reduceOne = (was: Screen, e: Stamped): Screen => {
   const guess = fixStands(was.guess, e);

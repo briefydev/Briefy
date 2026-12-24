@@ -5,17 +5,17 @@
 // unknown, `null`, and the lists as empty).
 import { REVIEW } from '../core/budgets.js';
 import type { Store, TaskRow } from '../memory/store.js';
-import { tickOf, type Report } from '../workers/report.js';
+import { tickOf, type Report } from '../workers/report.js'; import { missedParts, type Missed } from '../workers/report-missed.js';
 
 /** What a review claims about itself: the fields a report writes about its own work. */
-type ReviewClaim = Pick<Report, 'summary' | 'findings' | 'confidence' | 'done_when' | 'unread'>;
+type ReviewClaim = Pick<Report, 'summary' | 'findings' | 'confidence' | 'done_when'> & Missed;
 
 /** The persisted failed state is absence of a review, even when an older verdict had zero blockers. */
-export const REVIEW_UNREAD = 'not reviewed — the last review did not read the change';
+export const REVIEW_UNREAD = 'not reviewed — the last review gave no verdict';
 
 const clipped = (said: string): string => (said.length <= REVIEW.claimChars ? said : `${said.slice(0, REVIEW.claimChars)}…`);
-/** What the reviewer named as unread, on one line; '' where it read the whole change. */
-export const unreadIn = (r: Pick<Report, 'unread'>): string => clipped((r.unread ?? []).map((part) => part.replace(/\s+/gu, ' ').trim()).filter((part) => part !== '').join(', '));
+/** What the reviewer named as unread, whatever kept it from it, on one line; '' where it read the whole change. */
+export const unreadIn = (r: Missed): string => clipped(missedParts(r).join(', '));
 const COULD_NOT_READ = 'not reviewed: the reviewer could not read ';
 export const couldNotRead = (what: string): string => `${COULD_NOT_READ}${what}`;
 export const saysUnread = (lastAction: string): boolean => lastAction.startsWith(COULD_NOT_READ);
@@ -43,9 +43,9 @@ export const notRead = (r: ReviewClaim): string => {
 export const noAnswer = (r: Report | null): string | null =>
   r === null ? 'the review left no readable report' : unreadIn(r) !== '' || reviewRan(r) ? null : notRead(r);
 
-/** The one sentence the reviewed task is told where its review gave no answer: the row, the reason and the door back. */
-const NOTHING_READ = ' · nothing was found because nothing was read · ';
+/** The one sentence the reviewed task is told where its review gave no verdict: the row, the reason and the door back. */
+const BUYS_ANOTHER = ' again buys another';
 export const reviewMissing = (o: { readonly taskId: string; readonly reviewTaskId: string; readonly why: string }): string =>
-  `review: task #${o.reviewTaskId} did not read the change — ${o.why}${NOTHING_READ}/review ${o.taskId} again buys another`;
+  `review: ${o.reviewTaskId === '' ? '' : `task #${o.reviewTaskId} gave `}no verdict — ${o.why} · this change is not reviewed · /review ${o.taskId}${BUYS_ANOTHER}`;
 /** That line, read back: the review it ends is over, so no row waits on it (`ui/tree.ts waits`). */
-export const isReviewMissing = (detail: string): boolean => detail.startsWith('review: ') && detail.includes(NOTHING_READ);
+export const isReviewMissing = (detail: string): boolean => detail.startsWith('review: ') && detail.endsWith(BUYS_ANOTHER);

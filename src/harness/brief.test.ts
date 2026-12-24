@@ -742,18 +742,22 @@ describe('the owner’s word above the brief', () => {
     expect(above[4]).toContain('Where the task goes against the line, the line wins.');
   });
 
-  it('tells the worker and the reviewer when the chat or a plan wrote the done-when and limits, and nothing where the person did or nobody knows', () => {
-    const store = seedStore([]), line = 'add the box\nDone when: it opens\nConstraint: no new library';
-    const heard = (kind: 'delegated' | 'goal' | 'typed' | null, brief = line): readonly (readonly string[])[] => {
-      const filed = kind === null ? store.addTask(brief, 'implement') : store.addTaskFrom({ kind, ref: 't1' }, brief, 'implement');
-      const row = filed.ok ? store.task(filed.value) : filed;
+  it('tells the worker and the reviewer when the chat or a plan wrote the done-when and limits, and nothing where the person did or nobody knows', async () => {
+    const h = bootHarness('/r'), held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); }), line = 'add the box\nDone when: it opens\nConstraint: no new library';
+    const heard = async (kind: 'delegated' | 'goal' | 'typed' | null, brief = line): Promise<readonly (readonly string[])[]> => {
+      const filed = kind === null ? h.store.addTask(brief, 'implement') : h.store.addTaskFrom({ kind, ref: 't1' }, brief, 'implement');
+      const row = filed.ok ? h.store.task(filed.value) : filed;
       if (!row.ok || row.value === null) throw new Error('no task row');
-      return [buildBrief(store, { line: brief, taskId: row.value.id }).text, reviewLineOf(row.value)].map((text) => text.split('\n').filter((l) => l.endsWith(', not the owner.')));
+      const lease = { ...held, mode: 'implement' as const, taskId: row.value.id };
+      const told = await briefFor(answerRunner(h, lease).options, { ...legProgress(row.value.id, lease), line: brief });
+      return [told, reviewLineOf(row.value)].map((text) => text.split('\n').filter((l) => l.endsWith(', not the owner.')));
     };
     const both = (said: string): readonly (readonly string[])[] => [[said], [said]];
-    expect(heard('delegated')).toEqual(both('Briefy’s chat wrote the Done when and constraints of this task, not the owner.'));
-    expect(heard('goal', 'add the box\nDone when: it opens')).toEqual(both('The goal’s plan wrote the Done when of this task, not the owner.'));
-    expect([heard('delegated', 'add the box'), heard('typed'), heard(null)]).toEqual([[[], []], [[], []], [[], []]]);
+    await withLegReads(h, async () => {
+      expect(await heard('delegated')).toEqual(both('Briefy’s chat wrote the Done when and constraints of this task, not the owner.'));
+      expect(await heard('goal', 'add the box\nDone when: it opens')).toEqual(both('The goal’s plan wrote the Done when of this task, not the owner.'));
+      expect([await heard('delegated', 'add the box'), await heard('typed'), await heard(null)]).toEqual([[[], []], [[], []], [[], []]]);
+    });
   });
 
   it('inherits goal decisions only within the brief’s repository, even when task and goal repositories match', () => {

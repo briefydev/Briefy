@@ -3,13 +3,14 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { fakeDone } from './completion-fixture.js';
 import { freshStore } from './fixture.js';
 import { handedOut } from './front-follow.js';
+import { createBus, type EventBus } from '../core/events.js';
 import { FRONT_ONLY } from '../core/words.js';
 import { taskIn, type Origin, type Store } from '../memory/store.js';
 
-const followed = (): { readonly store: Store; readonly handed: ReturnType<typeof handedOut> } => {
-  const store = freshStore();
+const followed = (): { readonly store: Store; readonly bus: EventBus; readonly handed: ReturnType<typeof handedOut> } => {
+  const store = freshStore(), bus = createBus();
   onTestFinished(() => { store.close(); });
-  return { store, handed: handedOut({ store }) };
+  return { store, bus, handed: handedOut({ store, bus }) };
 };
 
 /** …and a goal turn t1 filed there. */
@@ -19,6 +20,13 @@ const withGoal = (): ReturnType<typeof followed> & { readonly goal: string } => 
   return { ...at, goal: goal.value };
 };
 
+/** A task that goal filed. */
+const indexTask = (store: Store, goal: string): string => {
+  const task = store.addTaskFrom({ kind: 'goal', ref: goal }, 'add the index', 'implement');
+  if (!task.ok) throw task.error;
+  return task.value;
+};
+
 describe('the work a turn handed out', () => {
   it('is a goal the turn filed with no task yet, followed until that goal rests', () => {
     const { store, handed, goal } = withGoal();
@@ -26,9 +34,8 @@ describe('the work a turn handed out', () => {
     handed.add([]);
     handed.by('t1');
     expect([store.updateGoal(goal, { state: 'planning' }).ok, handed.any(), handed.rested({ news: true }) !== null]).toEqual([true, true, false]);
-    const task = store.addTaskFrom({ kind: 'goal', ref: goal }, 'add the index', 'implement');
-    if (!task.ok) throw task.error;
-    expect([store.updateTask(task.value, { goalId: goal, state: 'running' }).ok, store.updateGoal(goal, { state: 'running' }).ok, handed.rested({ news: true }) !== null]).toEqual([true, true, false]);
+    const task = indexTask(store, goal);
+    expect([store.updateTask(task, { goalId: goal, state: 'running' }).ok, store.updateGoal(goal, { state: 'running' }).ok, handed.rested({ news: true }) !== null]).toEqual([true, true, false]);
     expect([store.updateGoal(goal, { state: 'failed' }).ok, handed.rested({ news: true }) !== null, handed.rested({ news: false }) !== null, handed.any()]).toEqual([true, true, false, false]);
   });
 
@@ -78,6 +85,37 @@ describe('the work a turn handed out', () => {
   it('is told once more where it merged under the answer that said it was done, and then let go', () => {
     const { due, handed } = dueOver(['running', 'done', 'merged', 'merged']);
     expect([due, handed.any()]).toEqual([[null, line('has ended', 'done'), line('has ended', 'merged'), null], false]);
+  });
+
+  it('is followed again once a resume takes it up after it was told as over, and told at its new end', () => {
+    const { store, bus, handed } = followed();
+    const origins: readonly Origin[] = [{ kind: 'delegated', ref: 't1' }, { kind: 'typed', ref: 't0' }];
+    const filed = origins.map((origin) => store.addTaskFrom(origin, 'work', 'implement'));
+    const [mine = '', typed = ''] = filed.map((task) => { if (!task.ok) throw task.error; return task.value; });
+    handed.by('t1');
+    const moved = (state: string): string | null => { expect(store.updateTask(mine, { state }).ok).toBe(true); return handed.rested({ news: true }); };
+    expect([moved('failed'), handed.rested({ news: false }), handed.any()]).toEqual([line('has ended', 'failed'), null, false]);
+    // Work the chat never handed out is none of its to follow.
+    bus.emit({ type: 'task.resumed', taskId: typed });
+    expect(handed.any()).toBe(false);
+    bus.emit({ type: 'task.resumed', taskId: mine });
+    expect([handed.any(), moved('queued'), moved('running'), moved('merged'), handed.rested({ news: false }), handed.any()]).toEqual([true, null, null, line('has ended', 'merged'), null, false]);
+    // …and none of it once the person stopped the chat's own turn.
+    handed.drop();
+    bus.emit({ type: 'task.resumed', taskId: mine });
+    expect(handed.any()).toBe(false);
+  });
+
+  it.each(['once its goal was told as over and let go', 'while the chat was still saying how its goal ended'])('is followed by its own row where a resume took a task up %s', (when) => {
+    const { store, bus, handed, goal } = withGoal(), task = indexTask(store, goal), letGo = when.startsWith('once');
+    handed.by('t1');
+    expect([store.updateTask(task, { goalId: goal, state: 'failed' }).ok, store.updateGoal(goal, { state: 'failed' }).ok, handed.rested({ news: true }) !== null]).toEqual([true, true, true]);
+    if (letGo) expect([handed.rested({ news: false }), handed.any()]).toEqual([null, false]);
+    // The goal's own row still says how it ended while its task is at work again.
+    expect(store.updateTask(task, { state: 'queued' }).ok).toBe(true);
+    bus.emit({ type: 'task.resumed', taskId: task });
+    expect([handed.rested({ news: false }), handed.any()]).toEqual([null, true]);
+    expect([store.updateTask(task, { state: 'merged' }).ok, handed.rested({ news: true })?.includes(`#${task}: merged`)]).toEqual([true, true]);
   });
 
   it('is still going while it is being checked', () => {

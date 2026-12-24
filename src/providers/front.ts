@@ -2,13 +2,13 @@
 // (task row 95), else the fastest path E0 has measured. The order is data, dated; re-rank from E0, never by feel. A preference names a line
 // by one of its models, and stands for the newest of that line its family offers (task row 63).
 import type { Candidate } from './index.js';
-import { COMPAT, discovered } from './catalog.js';
-import type { AuthStatus } from './auth.js';
+import { COMPAT } from './catalog.js';
 import { KEYS, keyRows, type KeySpec } from './keys.js';
 import { calledOf, lineOf, rowsCalled } from './models.js';
 import { offlineCandidate } from './offline.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { frontPaid, unavailableCliChats } from './index.js';
+import { asAdapterId, runsNoWorker, splitIdentity } from '../workers/adapter.js';
+import { frontPays, unavailableCliChats } from './index.js';
 import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_CHAT_SETUP } from './logins.js';
 export { cliInstallation, planInstallation } from './cli-bins.js';
 export { calledOf, rowsCalled } from './models.js';
@@ -99,9 +99,18 @@ const selectedReady = (selected: Result<string, string>): Result<void, string> =
 /** /use and the turn's selector share this setter even when their options are spread into separate objects. */
 const selections = new WeakMap<Selection['keep'], { readonly id: string; readonly done: Promise<Result<string, string>>; readonly durable: () => boolean }>();
 
-/** What a name several rows carry is answered with: each row's id, which names it alone, and what pays for it. */
-export const severalCalled = (word: string, rows: readonly Pick<Candidate, 'id' | 'quota'>[]): string =>
-  `${String(rows.length)} models are called ${word}: ${rows.map((c) => `${c.id} (${frontPaid(c)})`).join(', ')} · /use <id> picks one`;
+/** What a name several rows carry is answered with: each row's id, which names it alone, and what pays for it.
+ *  `pick`: the command that takes one of them. `paid`: the caller's own words, where a row needs more than its quota says. */
+export const severalCalled = (word: string, rows: readonly (Pick<Candidate, 'id' | 'quota'> | { readonly id: string; readonly paid: string })[], pick = '/use <id>'): string =>
+  `${String(rows.length)} models are called ${word}: ${rows.map((c) => `${c.id} (${'paid' in c ? c.paid : frontPays(c)})`).join(', ')} · ${pick} picks one`;
+
+/** The id of the row a typed word names for a role that spawns, or the word itself where it names none. An adapter or its
+ *  identity is that word, whatever a row is called. Rows that run no worker count too: a name one of them shares with a
+ *  row on your key must not pick the key unasked. `pick`: the command that takes one id of several. */
+export const rowNamed = (rows: readonly Pick<Candidate, 'id' | 'model' | 'short' | 'quota'>[], word: string, pick: string): Result<string, string> => {
+  const named = asAdapterId(splitIdentity(word).adapter) !== null ? [] : rowsCalled(rows, word);
+  return named.length > 1 ? err(severalCalled(word, named.map((c) => ({ id: c.id, paid: `${frontPays(c)}${runsNoWorker(c.id) ? ', chat only' : ''}` })), pick)) : ok(named[0]?.id ?? word);
+};
 
 /** `fresh` reopens a row that already answers; `unasked` is a selection Briefy makes itself, recorded as such. */
 type SelectOptions = { readonly fresh?: boolean; readonly unasked?: boolean };
@@ -132,9 +141,9 @@ const selectingFront = async (o: Selection, next: Candidate, opts?: SelectOption
   return applied.ok ? applied.value : err(applied.error.message);
 };
 
-/** A row picked by its name is answered with what pays for it: the name alone does not say. */
+/** A row picked by its name is answered with what pays for it, which the name alone does not say; one on a key always is. */
 const pickedSaid = (said: Result<string, string>, next: Candidate, word: string): Result<string, string> =>
-  said.ok && next.id !== word ? ok(`${said.value} · ${frontPaid(next)}`) : said;
+  said.ok && (next.id !== word || next.quota === 'api') ? ok(`${said.value} · paid by ${frontPays(next)}`) : said;
 
 export const selectFront = (o: Selection, word: string, opts?: SelectOptions): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
@@ -396,15 +405,4 @@ const PAID_FIRST: Readonly<Record<Candidate['quota'], number>> = { plan: 0, loca
 export const rankCandidates = (available: readonly Candidate[], at: ReadonlyMap<string, number> = placed(available)): readonly Candidate[] => {
   const rank = (c: Candidate): number => at.get(c.id) ?? PREFERENCE.length;
   return [...available].sort((a, b) => rank(a) - rank(b));
-};
-
-/** A discovered catalog is not a login. Explain missing native rows without enabling or changing a route. **Nothing
- *  where Codex is already a row** (first-time walk, 2026-11-28): the installed CLI's own row stood as choice 2 while
- *  the card above it said "Codex detected · native login is off in this instance" — a first day's question with no
- *  answer on the screen. Where Codex is not offered at all, it says so in plain words, with the one step. */
-export const nativePickerNotice = (auth: AuthStatus, o: { readonly enabled: boolean }, fronts: readonly { readonly id: string }[]): string => {
-  if (fronts.some((f) => f.id.startsWith('codex-native-thread:'))) return '';
-  if (auth.nativeCodex?.ok === false) return auth.nativeCodex.error;
-  if (o.enabled) return 'Native Codex is enabled. Restart Briefy after setup to load its models; /codex-login shows setup.';
-  return discovered('codex-thread').length === 0 ? '' : 'Codex is installed but not offered here: its own login is off for this Briefy. /codex-login native shows how to turn it on, then restart Briefy.';
 };

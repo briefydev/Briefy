@@ -56,8 +56,9 @@ export type PressureInputs = { readonly quota: readonly QuotaReading[]; readonly
 export type Drop = { readonly adapter: string; readonly taskId: string; readonly heardAt: number };
 
 /** Where a start is placed (`harness/assign.ts Placement`): the adapter it runs on, and `billed` when that adapter bills a
- *  key (S115) — work the day's dollars hold and no plan's window does. Absent, a start's placement is not known. */
-export type Start = { readonly adapter: string; readonly billed?: true };
+ *  key (S115) — work the day's dollars hold and no plan's window does. `asked`: the user's own request in the chat, whose
+ *  turn waits on it, so no plan's pace slows it. Absent, a start's placement is not known. */
+export type Start = { readonly adapter: string; readonly billed?: true; readonly asked?: true };
 
 /** The cap a start meets now, and why it is under the owner's number — '' when nothing presses. */
 export type Admission = { readonly cap: number; readonly why: string };
@@ -180,7 +181,8 @@ export const admission = (cap: number, i: PressureInputs, start?: Start): Admiss
   if (!Number.isInteger(cap) || cap < 1) return { cap, why: '' };
   const drops = i.drops ?? [];
   const logins = [...new Set(weighed(drops, start).map((d) => d.adapter))].map((adapter) => dropShare(adapter, drops, i.now));
-  const plan = tightest([...weighed(i.quota, start).map((r) => quotaShare(r, i.now)), ...logins]);
+  const paced = start?.asked === true ? [] : weighed(i.quota, start);
+  const plan = tightest([...paced.map((r) => quotaShare(r, i.now)), ...logins]);
   const all = tightest([plan, memoryShare(i.memory)]);
   if (all.share >= 1) return { cap, why: '' };
   return { cap: Math.max(1, Math.min(cap, Math.floor(cap * plan.share))), why: all.why };

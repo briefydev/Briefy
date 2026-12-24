@@ -1,6 +1,6 @@
 // What a client may ask of one repo (R25): every task, goal, memory and rules call, bound to one attachment. The
 // daemon owns the socket and the routing; this file owns the answers.
-import { nativePickerNotice } from '../providers/front.js';
+import { nativePickerNotice } from '../providers/logins.js';
 import { whyOf } from './why.js';
 import { relayUp } from './relay-reach.js';
 import { DECLARATION, declaredChecks, declaredPolicy } from './checks.js';

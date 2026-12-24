@@ -72,6 +72,24 @@ describe('ctrl+v in the composer', () => {
     m.app.quit();
   });
 
+  it.each(['look', ''])('puts the picture in your line, %j, at a card with set answers only, and answers nothing', async (line) => {
+    const { m, answer } = standing();
+    if (line !== '') m.term.feed(line);
+    emitted(m, { type: 'question.asked', questionId: 'q1', text: 'run it?', options: ['y', 'n'], seq: 1, at: Date.now(), repo: '/r/triage' });
+    await settle();
+    said(m);
+    m.term.feed(CTRL_V);
+    await answer(PICTURE);
+    expect(said(m)).toContain('draft kept');
+    expect(said(m)).toContain('1. Yes');
+    m.term.feed('\r');
+    expect(m.fake.asked.filter((a) => a.method === 'question.answer')).toEqual([]);
+    m.term.feed('2');
+    said(m);
+    expect(m.app.state().editor.text).toMatch(/^(?:look)?\s?@\S+-paste\.png $/u);
+    m.app.quit();
+  });
+
   const secret = (m: Mounted): void => { emitted(m, { type: 'question.asked', questionId: 'q1', text: 'Paste the key', options: [], secret: true, seq: 1, at: Date.now(), repo: '/r/triage' }); };
   it.each([
     { where: 'there is none', meanwhile: () => undefined, got: { kind: 'none', why: 'no picture on the clipboard' }, left: 'look', why: 'no picture on the clipboard' },

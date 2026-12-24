@@ -54,8 +54,9 @@ export const OWN_SHELLS: ReadonlySet<string> = new Set([...OWN_DOES, 'shell']);
 export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_SHELLS, 'git']);
 
 /** The sandbox a harness's own commands run in: the jail, what they alone are told (their proxy), and its end. `shut`:
- *  why the folder is read-only there, or null; `storeShut`: why its git store is, where the folder is written. */
-export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly storeShut?: string; readonly done: () => void };
+ *  why the folder is read-only there, or null; `storeShut`: why its git store is, where the folder is written; `late`: what a folder
+ *  that did not answer in time left closed, '' where none did. */
+export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly storeShut?: string; readonly late?: string; readonly done: () => void };
 /** What a harness that runs inside the sandbox whole needs there past its commands' own: `vendor`, its own home, written
  *  and pinned, as a worker's is, since the daemon writes in it by its path; `doors`, Briefy's ports it reaches (its login forwarder, its tool bridge); `reads`, files of Briefy's home it reads;
  *  `programs`, the folders its own programs lie in, read where that is a hidden folder (`~/.codex/packages`). */
@@ -95,12 +96,17 @@ export type OwnDoor = {
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
    *  words (shell, read_file, edit, search), never the vendor's — and a file it edits is kept as it was, for `^Z`. */
   readonly seen: (id: string, call: OwnCall, shown: { readonly name: string; readonly input: unknown }) => void;
-  /** …and its answer: an edit that went through is one `^Z` can take back; one that failed leaves nothing to undo. */
-  readonly said: (id: string, output: unknown, failed: boolean) => void;
+  /** …and its answer: an edit that went through is one `^Z` can take back; one that failed leaves nothing to undo.
+   *  `refused`: the harness says it never ran, so its error is no run's failure. */
+  readonly said: (id: string, output: unknown, failed: boolean, refused?: boolean) => void;
   /** An edit that went through, measured (`harness/made-here.ts`): one line of facts for the model's answer, or null. */
   readonly measured?: (id: string) => Promise<string | null>;
   /** What a command's model is told of a card for a site that held it (`tools/site-cards.ts`), or null. */
   readonly waited?: (id: string) => string | null;
+  /** A command's harness moved it to the background by itself: it runs on past the answer that comes next. */
+  readonly left?: (id: string) => void;
+  /** A command left running past its answer has ended. */
+  readonly over?: (id: string) => void;
 };
 
 export type ToolCall = { readonly id: string; readonly name: string; readonly input: unknown };

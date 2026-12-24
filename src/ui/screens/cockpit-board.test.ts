@@ -247,6 +247,31 @@ describe('the board, drawn', () => {
     expect(lines(board({ rows: [] })).filter((l) => HEAD_WORDS.test(l)).map((l) => l.replace(/\s+/gu, ' ').trim())).toEqual(['Needs you 0', 'Working 0']);
   });
 
+  it('counts in the Working heading what the line below counts, and says the rows at rest beside it', () => {
+    const running = (kind: BoardRow['kind'], n: number): BoardRow[] => Array.from({ length: n }, (_, i) => row({ key: `${kind}${String(i)}`, section: 'running', kind }));
+    const said = (rows: readonly BoardRow[], w: number): string => lines(board({ rows }), { ...RECT, w }).find((l) => l.includes('Working'))?.trim() ?? '';
+    const mixed = [...running('working', 2), ...running('queued', 3)];
+    for (const w of [60, 40]) expect(said(mixed, w)).toBe('▼ Working  2 · 3 queued');
+    expect(said(mixed, 21)).toBe('▼ Working  2 · 3 ○');
+    expect(said([...mixed, ...running('closed', 1)], 60)).toBe('▼ Working  2 · 3 queued · 1 closed');
+    expect(said(running('queued', 3), 60)).toBe('▼ Working  0 · 3 queued');
+    // The pane of an 80-column window, 19 columns inside its border: every row is still counted where neither the words nor the marks fit.
+    expect(said(running('queued', 6), 21)).toBe('▼ Working  0 · 6 ○');
+    expect(said(running('queued', 12), 21)).toBe('▼ Working  0 +12');
+    expect(said([...running('queued', 6), ...running('closed', 2)], 21)).toBe('▼ Working  0 +8');
+    expect(said([...running('working', 11), ...running('queued', 120)], 21)).toBe('▼ Working  11 +120');
+    expect(said([...running('working', 1), ...running('starting', 1), ...running('stopping', 1), ...running('planning', 1)], 60)).toBe('▼ Working  4');
+  });
+
+  it.each([52, 20])('says how a calm board stands with every lane folded, then where its rows are, at %i columns', (w) => {
+    const now = new Date(2026, 11, 24, 13).getTime();
+    const landed = row({ key: '90', section: 'done today', kind: 'landing', mergedAt: now - 60_000 });
+    const calm = board({ rows: [landed], hasTasks: true, now, view: { folded: { 'done today': true } } });
+    const said = inspection(boardPane(calm, { ...RECT, w })).map((line) => text(line).trim()).filter(Boolean).join(' ');
+    expect(said).toMatch(/^✓ Nothing needs/u);
+    expect(said).toContain('0 working · 1 landed today, the last one 1 min ago Open a lane heading to see its tasks.');
+  });
+
   it('resolves no folded rows and reveals just the lane an explicit selection enters', () => {
     const pr = row({ key: '#9', section: 'pull requests', kind: 'pr' });
     const landed = row({ key: '90', section: 'done today', kind: 'merge' });

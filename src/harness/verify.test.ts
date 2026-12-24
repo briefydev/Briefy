@@ -283,7 +283,7 @@ describe('verifier gate', () => {
     expect(refused.checks[0]?.evidence).toContain('sandbox_apply: Operation not permitted');
     // One that names what it could not read has answered: its review ends here, and the review loop says it.
     const blind = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: { ...report([]), unread: ['book.xlsx, a binary file'] } });
-    expect([blind.passed, blind.checks[0]]).toMatchObject([true, { ok: false, warning: true, evidence: 'it could not read book.xlsx, a binary file · s' }]);
+    expect([blind.passed, blind.checks[0]]).toMatchObject([true, { ok: true, warning: true, evidence: 'warning: it could not read book.xlsx, a binary file · s · 0 findings at confidence 1' }]);
     // A finding about the whole change has no line to name, and its review is not sent back for one.
     const whole = { ...report([]), findings: [{ path: '', line: 0, severity: 'blocker' as const, claim: 'it does not do what was asked' }] };
     expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: whole })).passed).toBe(true);
@@ -468,13 +468,12 @@ describe('a task’s own new checks run beside the project’s', () => {
     expect(verifiedRows(v).own?.map((c) => [c.name, c.refused])).toEqual([['fetches', ['site.example']], ['smoke', undefined]]);
   });
 
-  // A worker's declaration never decides how long the gate holds the machine's one check queue (the read of the first
-  // build: one branch added 40 checks of an hour each).
-  it('adds the first three checks a branch declares, each in the project’s longest time, and says how many it left out', async () => {
-    const slow = Array.from({ length: 5 }, (_, i) => ({ name: `slow-${String(i)}`, run: 'sleep 3599', minutes: 60 }));
-    expect(await addedBy([{ ...render, minutes: 10 }], slow)).toEqual([[['slow-0', 10], ['slow-1', 10], ['slow-2', 10]], '.briefy.json: render · the branch added slow-0 · slow-1 · slow-2, run as the task’s own: no gate until it lands; it declared 2 more, not run: a task adds 3 checks at most']);
-    // A project check that gives no minutes runs in the verifier's five, and so does each check a branch adds there.
-    expect((await addedBy([render], slow.slice(0, 1)))[0]).toEqual([['slow-0', 5]]);
+  // A branch's first declaration of a long build was cut to five minutes, and the cut run then refused the work.
+  it('adds the first three checks a branch declares, each for the minutes it declares, and says a long one and how many it left out', async () => {
+    const slow = Array.from({ length: 5 }, (_, i) => ({ name: `slow-${String(i)}`, run: 'sleep 3599', minutes: i === 0 ? 90 : 10 }));
+    expect(await addedBy([{ ...render, minutes: 10 }], slow)).toEqual([[['slow-0', 90], ['slow-1', 10], ['slow-2', 10]], '.briefy.json: render · the branch added slow-0 (may run 90 min) · slow-1 · slow-2, run as the task’s own: no gate until it lands; it declared 2 more, not run: a task adds 3 checks at most']);
+    // The base declares none: the branch's first declaration keeps its minutes too, and one that gives none has the default.
+    expect((await addedBy([], [...slow.slice(0, 1), { name: 'lint', run: 'true' }]))[0]).toEqual([['slow-0', 90], ['lint', undefined]]);
   });
 
   // A name is the worker's own words, and it reaches every surface's checks line: one line, and cut.
