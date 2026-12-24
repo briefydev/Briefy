@@ -38,6 +38,7 @@ export const createInputs = (s: Session, d: Deps): Inputs => {
   const card = (): string => cardIdOf({ question: s.derived().question, login: s.state().screen.login });
   const reads = (i: Key): boolean => letterHeld(s.keyContext(i.input, i.key, i.named));
   const run = (i: Key, at?: number): void => {
+    if (d.ready.tooSoon(i)) return;
     if (i.input.length > 1) {
       d.ready.burst(i.input);
       if (d.insertDrop(i.input)) return;

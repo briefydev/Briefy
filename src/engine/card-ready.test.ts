@@ -95,11 +95,21 @@ describe('a card and the keys typed as it comes', () => {
     expect(entered(m)).toEqual([]);
     vi.advanceTimersByTime(FRAME);
     const shown = screen(m);
-    process.stdout.write(`@@${String(cols)}\n${shown}\n`);
     expect(shown).toContain(ASKS);
     expect(shown).toContain('draft kept');
     expect(shown).toContain('Enter answers after');
     expect(m.app.frame().every((r) => r.length <= cols)).toBe(true);
+  });
+
+  it.each([['a permission', PERMISSION], ['a question for words', WORDS]])('leaves %s as it was for the letter of a ^A chord', (_name, card) => {
+    comes(m, card);
+    vi.advanceTimersByTime(TYPED_LATELY_MS);
+    m.term.feed('\u0001');
+    m.term.feed('d');
+    vi.advanceTimersByTime(FRAME);
+    expect(m.app.state().ui.wordsOver ?? []).toEqual([]);
+    expect(m.app.state().ui.cardKeys).toMatchObject({ drawn: true, held: false });
+    expect([m.app.state().editor.text, answers(m)]).toEqual(['', []]);
   });
 
   describe('a letter that is one of a card’s keys', () => {
@@ -491,6 +501,27 @@ describe('a card and the keys typed as it comes', () => {
       }
       expect(answers(m)).toEqual(['red']);
       expect(screen(m)).toContain('1. keep');
+    });
+
+    it.each([['1', 'red', 'keep'], [ENTER, 'red', 'keep']])('ignores %j pressed too soon after an answer, types nothing and says why once', (key, first, second) => {
+      two();
+      for (let i = 0; i < 3; i += 1) { m.term.feed(key); vi.advanceTimersByTime(400); }
+      expect(answers(m)).toEqual([first]);
+      expect(m.app.state().editor.text).toBe('');
+      expect(screen(m)).toContain('1. keep');
+      expect(m.app.state().extra.outcomes.filter((o) => o.text.startsWith('That key came right after'))).toHaveLength(1);
+      paused();
+      m.term.feed(key);
+      expect(answers(m)).toEqual([first, second]);
+    });
+
+    it('keeps a line that starts with a number where the last card was answered elsewhere', () => {
+      two();
+      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'q1', answer: 'red' }, { seq: 40, at: 40, repo: '/r/triage' }));
+      vi.advanceTimersByTime(FRAME);
+      keys(m, '1 more thing', 80);
+      expect(answers(m)).toEqual([]);
+      expect(m.app.state().editor.text).toBe('1 more thing');
     });
 
     it('stays up and takes one key a pause after the last: that was an answer, not a line', () => {

@@ -1,7 +1,8 @@
 // When a card comes up, and when it may take your keys. It stands in the composer's place, so one that comes while you
 // type waits until you pause: the line stays under your hands, and the corner and the bar say the card is there. Once up
-// it takes no key before the screen has shown it for as long as an eye needs, and none in the same run of keys as the one
-// before it: a second Enter on its way to the last card is no answer to this one. A key you type before then is your
+// it takes no key before the screen has shown it for as long as an eye needs, and none within a pause of the key before
+// it: a second Enter on its way to the last card is no answer to this one, and a held one is none where its repeats begin
+// within that pause. A key you type before then is your
 // line's, and the card steps back until you pause again. Over a line you had begun that holds for every letter, however
 // late: only a digit, an arrow, Esc or a click is the card's. Letters no card reads are your line's too, begun or not.
 // Enter over a kept line answers only where you moved the bar.
@@ -31,6 +32,9 @@ const ANSWER_WITHIN_MS = 1000;
 export type CardReady = {
   /** A key is about to be routed; `at`: when it was pressed, where that was before now. */
   readonly key: (i: Extract<Input, { kind: 'key' }>, at?: number) => void;
+  /** An Enter or a digit on its way to the card you just answered, not to the one now up: it answers nothing, and is no
+   *  text either. Said once for a card. */
+  readonly tooSoon: (i: Extract<Input, { kind: 'key' }>) => boolean;
   /** Text is about to be pasted. */
   readonly pasted: (text: string) => void;
   /** Several characters came as one key, without a paste's marks. */
@@ -54,6 +58,9 @@ const types = ({ input, key }: Extract<Input, { kind: 'key' }>): boolean => key.
 /** A key that can only be more of a line: a digit or Enter is also the card's. */
 const letter = (i: Extract<Input, { kind: 'key' }>): boolean => types(i) && !i.key.return && !OPTION_DIGITS.includes(i.input);
 
+/** A key of a terminal you hold, the next one of a `^A` chord, an open menu's or an asking box's: no word of yours. */
+const spokenFor = (ui: ReturnType<Session['state']>['ui']): boolean => holdingKeys(ui) || ui.prefix || ui.rowMenu !== null || (ui.confirm ?? null) !== null;
+
 /** One wait on the clock at a time. */
 const createWait = (): { readonly start: (ms: number, then: () => void) => void; readonly stop: () => void } => {
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -64,7 +71,7 @@ const createWait = (): { readonly start: (ms: number, then: () => void) => void;
   return { stop, start: (ms, then) => { stop(); timer = setTimeout(() => { timer = null; then(); }, Math.max(1, Math.ceil(ms))); } };
 };
 
-export const createCardReady = (s: Session, o: { readonly write: (bytes: string) => void; readonly changed: () => void; readonly now?: () => number }): CardReady => {
+export const createCardReady = (s: Session, o: { readonly write: (bytes: string) => void; readonly changed: () => void; readonly say: (text: string) => void; readonly now?: () => number }): CardReady => {
   const now = o.now ?? ((): number => performance.now());
   let typedAt = -Infinity;
   /** The last key that writes, sends or answers: `typedAt` leaves out an answer and an Enter with no line. */
@@ -76,6 +83,9 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
   /** The card that came while you were typing, and the last one your keys were given to. */
   let interrupts: string | null = null;
   let had: string | null = null;
+  /** The card that came up as you answered the one before it, and the one whose early key was explained. */
+  let after: string | null = null;
+  let told: string | null = null;
 
   const held = (): CardKeys => s.state().ui.cardKeys ?? { id: '', drawn: false, held: false };
   const put = (next: Partial<CardKeys>): void => { s.patch({ cardKeys: { ...held(), ...next } }); };
@@ -105,7 +115,7 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
     put({ drawn: true });
     o.changed();
   };
-  /** The keys, once the last one is a pause old: keys that keep coming, a held Enter's too, were not pressed for this card. */
+  /** The keys, once the last one is a pause old: keys that keep coming were not pressed for this card. */
   const giveAfter = (id: string, ms: number): void => {
     if (ms <= 0) give(id);
     else pause.start(ms, () => { giveAfter(id, pressedAt + PAUSE_MS - now()); });
@@ -130,6 +140,7 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
     forget();
     const typing = id !== '' && !wentTo(id, from) && (now() - typedAt < TYPED_LATELY_MS || begun());
     interrupts = typing ? id : null;
+    after = id !== '' && from !== '' && had === from && now() - pressedAt < PAUSE_MS ? id : null;
     s.patch({ cardKeys: { id, drawn: false, held: typing } });
   };
 
@@ -144,6 +155,8 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
     typedAt = now();
     if (held().id === '' || held().id !== cardIdOf(onScreen())) return;
     interrupts = held().id;
+    // The keys are the line's again, so what is pressed next answers no card.
+    had = null;
     forget();
     put({ held: true, seen: false, drawn: false });
     wait();
@@ -170,10 +183,18 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
       if (!types(i)) return;
       const { ui } = s.state();
       pressedAt = at ?? now();
-      if (holdingKeys(ui) || (i.key.return && !begun())) return;
+      if (spokenFor(ui) || (i.key.return && !begun())) return;
       if (!i.key.return) more();
       if (forLine(i)) { if (!over(i.input)) stepBack(); }
       else if (wordsAt(s.derived().question, i.input)) over(i.input);
+    },
+    tooSoon: (i) => {
+      const { id, drawn } = held();
+      if (after === null || after !== id || drawn || !types(i) || letter(i)) return false;
+      pressedAt = now();
+      if (told !== id) o.say('That key came right after your last answer, so it answered nothing. Pause, then press it again.');
+      told = id;
+      return true;
     },
     // A card with a row for words takes a paste there (`pty-input.ts wordsRow`).
     pasted: (text) => { more(); if ((takesWords(s.derived().question) || !over(text)) && forDraft()) stepBack(); },

@@ -268,7 +268,7 @@ export const rowOfAnswer = (q: Question | null, input: string): number => {
 
 /** **A letter that is a card's key may also begin a word**, so it waits for the next key (`engine/inputs.ts`): an answer,
  *  the row for your words, what a card only shows, or what brings a hidden one back. A digit or a blank never waits. */
-export const letterHeld = (c: KeyContext): boolean => c.focus === 'card' && c.input.length === 1 && c.input !== ' ' && !OPTION_DIGITS.includes(c.input) && readsLetter(c);
+export const letterHeld = (c: KeyContext): boolean => c.focus === 'card' && c.input.length === 1 && c.input !== ' ' && !OPTION_DIGITS.includes(c.input) && !c.ui.prefix && c.ui.rowMenu === null && readsLetter(c);
 
 const readsLetter = (c: KeyContext): boolean => {
   const q = c.question;
