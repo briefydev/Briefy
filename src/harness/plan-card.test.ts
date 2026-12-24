@@ -124,6 +124,7 @@ const answering = (answers: readonly string[]): { readonly asker: Asker; readonl
     },
     answer: () => false,
     pending: () => [],
+    here: () => [],
     denyAll: () => 0,
     withdraw: () => 0,
     waitedOn: () => [],
