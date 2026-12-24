@@ -13,6 +13,7 @@ import type { GoalsOptions } from './goals.js';
 import { goalReport } from './integrate.js';
 import { browserGoalChecks, goalFork, type GoalCheckRow } from './goal-report.js';
 import { verdictSaid } from './merge-after.js';
+import { reachingAs } from '../workers/check-door.js';
 import { git } from './results.js';
 import { reinstallIn } from './throwaway.js';
 import { changedIn, verifyWorktree } from './verify.js';
@@ -64,7 +65,7 @@ export const verifiedGoal = async (o: { readonly store: Pick<Store, 'goal' | 're
   const base = await goalFork(goal);
   // Unread, the declared full form runs.
   const scope = await goalTestScope(goal, base);
-  const v = await verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: checks.value.trim(), mode: 'implement', report, sentBack: () => true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) });
+  const v = await reachingAs(goal.repo, goalId, () => verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: checks.value.trim(), mode: 'implement', report, sentBack: () => true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) }));
   // The tests reaching the goal's files run in the check's own scoped form: red there is the declared check's red, and
   // only a run cut at its time that named no failure is left to the merge's full run (`verdictSaid`).
   const said = verdictSaid(v);
