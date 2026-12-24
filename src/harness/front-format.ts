@@ -29,7 +29,7 @@ const flat = (s: string): string => {
 };
 
 /** The first field of these that carries text, in the order a reader would want them. */
-const firstText = (o: Record<string, unknown>, keys: readonly string[]): string => keys.map((k) => o[k]).find((v) => typeof v === 'string' && v !== '') ?? '';
+const firstText = (o: Record<string, unknown>, keys: readonly string[]): string => keys.map((k) => o[k]).find((v): v is string => typeof v === 'string' && v !== '') ?? '';
 
 /** A worker's checkpoint arrives as JSON. The reader wants the sentence inside it, never the braces. */
 const said = (text: string): string => {
