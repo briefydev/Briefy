@@ -29,12 +29,12 @@ export const noHands = (repo: string): string =>
 
 /** A chat's do and check run on a browse worker's lease: none free refuses, and nothing falls through to a supervisor. */
 export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Promise<Result<T, string>>): Promise<Result<T, string>> =>
-  ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive));
+  ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive), ctx.progress);
 
 /** A read plans nothing and judges nothing: a goal's plan and its check are a browse worker's (`chatHands`). */
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));
 
-export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal'> => ({
+export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal' | 'asked'> => ({
   ...storeSeed(ctx.store, ctx.repo, Date.now()),
   ...learnSeed(ctx.curator),
   sites: sitesFor({ curator: ctx.curator }),
@@ -42,6 +42,7 @@ export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGo
   once: worker?.once ?? NO_WORKER,
   cheap: worker?.once ?? NO_WORKER,
   zoom: worker?.zoom ?? null,
+  ...(worker?.asked === undefined ? {} : { asked: worker.asked }),
   decided,
   profile: ctx.tasks.profile,
   mode: 'browse',

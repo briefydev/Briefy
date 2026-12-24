@@ -89,7 +89,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const cards = goalCards(d, ask.goal);
   const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '', noted: '', paying: false, pays: false };
   const elapsed = (): number => Date.now() - began;
-  const allowed = allowance(s);
+  const allowed = allowance(s, d.asked);
   const stop = (why: string): Stop => ({ why: whyLine(why, s.tried, elapsed()) });
   /** The files of step `i` the person never named and this goal never downloaded (`gate.ts`). */
   const unasked = (i: number): readonly string[] => { const st = s.steps[i]; return st === undefined ? [] : filesUnasked(ask, st, hands.downloaded?.() ?? []); };

@@ -23,10 +23,13 @@ export type WorkerDrive = {
   readonly pending: () => BrowserReply;
   readonly answer: (decision: string, text: string, signal?: AbortSignal) => Promise<BrowserReply>;
   readonly close: (why: string) => void;
+  /** When the goal it drives was asked for (`allowance.ts`), where that was before the worker had it. */
+  readonly asked?: number;
 };
 
-/** One chat tool call borrows a worker session while its original call owns the hands and result. */
-export type DriveRoute = <T>(work: (drive: WorkerDrive) => Promise<Result<T, string>>) => Promise<Result<T, string>>;
+/** One chat tool call borrows a worker session while its original call owns the hands and result. `tell` hears what the
+ *  call waits for until the worker has it. */
+export type DriveRoute = <T>(work: (drive: WorkerDrive) => Promise<Result<T, string>>, tell?: (text: string) => void) => Promise<Result<T, string>>;
 
 const failure = (text: string): BrowserReply => ({ workerDrive: true, isError: true, content: [{ type: 'text', text }] });
 

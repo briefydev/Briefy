@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
+import { GOAL } from '../core/budgets.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { workerDrive } from '../drive/worker.js';
 import { SCRIPTED } from '../evals/scripted.js';
@@ -65,7 +66,8 @@ const browseRig = (o: { readonly capability: Partial<Worker['capability']> & Pic
   const lease: Leased = { worker, adapter: capability.id, taskId: null, mode: 'browse', model: null, worktree: { repo: '/repo', path: '/repo/task', branch: 'briefy/side', base: 'main' }, jail: jailForCheckout('off', '/repo/task', { writable: [], guarded: [] }), port: 0, warm: true };
   const env = {
     pool: { acquire: vi.fn((p: Parameters<Pool['acquire']>[0]): Promise<Result<Leased, string>> => Promise.resolve(ok({ ...lease, taskId: p.taskId }))), release: vi.fn(() => Promise.resolve()) },
-    slots: { take: vi.fn(() => Promise.resolve()), release: vi.fn(), cancel: vi.fn(() => false) },
+    slots: { ...createSemaphore({ all: () => 1, here: () => 1 }), take: vi.fn(() => Promise.resolve()), release: vi.fn(), cancel: vi.fn(() => false) },
+    limits: { holds: () => 8, slowed: () => '' },
     browsers: { accessFor: vi.fn(() => access), close: vi.fn(() => Promise.resolve()), bind: vi.fn((): Result<void, string> => ok(undefined)) },
     assign: { rank: vi.fn(() => [{ adapter: capability.id, model: null }]) },
     adapters: () => [{ capability, spawn: () => worker }], bus,
@@ -217,6 +219,7 @@ describe('a chat drive on the browse lease', () => {
     const env = {
       ...r.env,
       slots: {
+        ...queue,
         take: vi.fn((...args: Parameters<typeof queue.take>) => queue.take(...args)),
         release: vi.fn((...args: Parameters<typeof queue.release>) => { queue.release(...args); }),
         cancel: vi.fn((id: string) => queue.cancel(id)),
@@ -233,6 +236,66 @@ describe('a chat drive on the browse lease', () => {
     expect(r.ended).toEqual([]);
     expect(env.slots.release).toHaveBeenCalledTimes(0);
     queue.release('/repo', 'occupied');
+  });
+
+  /** A chat goal behind a plan whose pace leaves one worker's place, and that place taken. */
+  const heldByPlan = async () => {
+    const r = browseRig({ capability: { id: 'codex' } });
+    const slots = createSemaphore({ all: () => 1, here: () => 4 });
+    await slots.take('4', '/repo');
+    const plan = { used: 88 };
+    const env = { ...r.env, slots, limits: { holds: () => 8, slowed: () => `plan ${String(plan.used)}% used` } };
+    const said: string[] = [];
+    const drive = chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'held-chat', signal: new AbortController().signal });
+    return { r, slots, plan, said, start: (work: Parameters<typeof drive<number | undefined>>[0]) => drive(work, (line) => { said.push(line); }) };
+  };
+
+  it('says what holds a waiting goal, again when that changes, and that it starts', async () => {
+    const h = await heldByPlan();
+    const asked = Date.now();
+    const result = h.start((drive) => Promise.resolve(ok(drive.asked)));
+    expect(h.said).toEqual(['queued · next for a slot · slowed: plan 88% used']);
+    const moved = (): void => { h.r.bus.emit({ type: 'wip.changed', taken: 1, waiting: 1, limit: 1 }); };
+    moved();
+    expect(h.said).toHaveLength(1);
+    h.plan.used = 89;
+    moved();
+    expect(h.said.slice(1)).toEqual(['queued · next for a slot · slowed: plan 89% used']);
+    h.slots.release('/repo', '4');
+    const got = await result;
+    expect(got.ok && (got.value ?? 0) >= asked).toBe(true);
+    expect(h.said.slice(2)).toEqual(['starting']);
+    moved();
+    expect(h.said).toHaveLength(3);
+  });
+
+  it('ends a goal still waiting when the whole goal’s time is spent, and names what held it', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const h = await heldByPlan();
+    const work = vi.fn(() => Promise.resolve(ok(1)));
+    const result = h.start(work);
+    await vi.advanceTimersByTimeAsync(GOAL.mostMs - 1);
+    expect(h.slots.state().waiting).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toEqual(err('the goal never started: the most time a goal may take (600 s) is spent — queued · next for a slot · slowed: plan 88% used'));
+    expect([h.slots.state().waiting, h.slots.state().taken]).toEqual([0, 1]);
+    expect([work.mock.calls.length, h.r.env.pool.acquire.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('ends a goal whose worker does not come up in the goal’s time, and gives back the one that comes late', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const r = browseRig({ capability: { id: 'codex' } });
+    const up = Promise.withResolvers<undefined>();
+    const env = withAcquire(r, async (claim) => { await up.promise; return r.env.pool.acquire(claim); });
+    const work = vi.fn(() => Promise.resolve(ok(1)));
+    const result = chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'slow-chat' })(work);
+    await vi.advanceTimersByTimeAsync(GOAL.mostMs);
+    expect(await result).toEqual(err('the goal never started: the most time a goal may take (600 s) is spent'));
+    up.resolve(undefined);
+    await vi.waitFor(() => { expect(env.slots.release).toHaveBeenCalledTimes(1); });
+    expect([work.mock.calls.length, env.pool.release.mock.calls.length]).toEqual([0, 1]);
   });
 
   it.each([
