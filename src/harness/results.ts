@@ -18,7 +18,7 @@ import { laterFork } from './diff-base.js';
 import { shortHash } from './identity.js';
 import { leftSaid } from '../core/changes.js'; import { removeWorktree, uncommittedFiles, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js';
 import { rulesEditedIn } from '../workers/rules-files.js';
-import { advanceBranch, workBack } from '../workers/head.js';
+import { advanceBranch, reverted, workBack } from '../workers/head.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { oneAtATime } from '../core/serialize.js';
 import { isGoalRef } from '../core/goal.js';
@@ -360,7 +360,7 @@ const undone = async (deps: { readonly store: Store; readonly bus: EventBus }, r
   if (row.named !== undefined) await putBack(git, repo, { id: row.id, branch: row.named });
   const branch = row.named ?? row.branch;
   const back = await workBack({ path: row.worktree ?? '', branch, repo }, was);
-  const byHand = was.revert === '' ? '' : `. Reverting ${shortHash(was.revert)}, the revert commit, puts it back`;
+  const byHand = `. Reverting ${was.revert === '' ? 'the revert commit' : `${shortHash(was.revert)}, the revert commit,`} puts it back`;
   const taken = creditUndone(deps.store, deps.bus, row.id, { repo, now: Date.now() });
   return ok(`undid the merge of ${label(row)} with a revert commit${tookBack(taken)}${back.ok ? '' : ` — ${branch} could not take the work back, so a merge of it would not land all of it: ${back.error.message.trim()}${byHand}`}`);
 };
@@ -401,18 +401,6 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
     const revert = await reverted(repo, [...(parents.length > 1 ? ['-m', '1'] : []), landed]);
     return revert.ok ? undone(deps, repo, row, { landed, revert: revert.value }) : revert;
   }));
-
-/** The revert made, and which commit it is by git's own record of it — your next commit may already stand on it — or ''
- *  where git keeps none. */
-const reverted = async (repo: string, commits: readonly string[]): Promise<Result<string, string>> => {
-  const made = await git(repo, ['revert', '--no-edit', ...commits]);
-  if (!made.ok) {
-    await git(repo, ['revert', '--abort']);
-    return err(`the revert did not apply and was aborted: ${made.error}`);
-  }
-  const revert = await git(repo, ['log', '-g', '-1', '--grep-reflog=^revert: ', '--format=%H', 'HEAD']);
-  return ok(revert.ok ? revert.value.trim() : '');
-};
 
 /** The full report as the worker (or the goal) returned it, rendered here where its shape is known — a schema is not
  *  a thing to read, so never the raw JSON; the raw text stays in the store for any other client and the ledger. */

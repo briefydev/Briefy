@@ -2,7 +2,7 @@
 // listed row reads each field the listing does not keep back from the store, the whole row every time (`task-state.ts`).
 // And what a merge does with the files its task's checks kept (`kept-saved.ts`): saves them into the project's Exports/.
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -260,6 +260,16 @@ describe('work whose merge was undone, merged again', () => {
     expect(await undoSays(r, bus)).toBe('undid the merge of task #1 with a revert commit');
     expect(await merge(r)).toContain('merged task #1');
     expect(filesOf(r.repo).split('\n')).toEqual(expect.arrayContaining(['WORK.md', 'YOURS.md']));
+  });
+
+  it.each([['merge', true], ['squash', false]] as const)('says the work of a landing by %s is not put back where git keeps no reflog: %s', async (way, lost) => {
+    const r = await finished(way);
+    expect(await merge(r)).toContain('merged task #1');
+    git(r.repo, ['config', 'core.logAllRefUpdates', 'false']);
+    rmSync(join(r.repo, '.git', 'logs'), { recursive: true, force: true });
+    const said = await undoSays(r);
+    expect(said.includes('git keeps no reflog here')).toBe(lost);
+    expect(said.includes('Reverting the revert commit puts it back')).toBe(lost);
   });
 
   it('waits for its turn in your checkout, behind what is landing there', async () => {

@@ -10,6 +10,7 @@
 // merge read (§5). Only the writing moved out here, to the one side of the fence that is trusted.
 import { existsSync, type Stats, unwatchFile, watchFile } from 'node:fs';
 import { join } from 'node:path';
+import { git } from '../core/git-output.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { daemonGit, pinnedGitdir } from './daemon-git.js';
 import { withRulesAside } from './rules-files.js';
@@ -41,6 +42,18 @@ export const advanceBranch = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'
   return moved.ok ? ok(head.value) : moved;
 };
 
+/** The revert made, and which commit it is by git's own record of it — your next commit may already stand on it — or ''
+ *  where git keeps none. */
+export const reverted = async (repo: string, commits: readonly string[]): Promise<Result<string, string>> => {
+  const made = await git(repo, ['revert', '--no-edit', ...commits]);
+  if (!made.ok) {
+    await git(repo, ['revert', '--abort']);
+    return err(`the revert did not apply and was aborted: ${made.error}`);
+  }
+  const revert = await git(repo, ['log', '-g', '-1', '--grep-reflog=^revert: ', '--format=%H', 'HEAD']);
+  return ok(revert.ok ? revert.value.trim() : '');
+};
+
 /** `made` merged into a branch that has commits newer than its landing, as a commit nothing points at yet. */
 const joined = async (repo: string, branch: string, made: string): Promise<Result<string, Error>> => {
   const tree = await daemonGit(repo, ['merge-tree', '--write-tree', branch, made]);
@@ -56,20 +69,25 @@ const movedUp = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, sha: strin
   return moved.ok ? advanceBranch(w) : moved;
 };
 
+/** What the revert took out, put back on top of it, as a commit nothing points at yet. */
+const restored = async (repo: string, was: { readonly landed: string; readonly revert: string }): Promise<Result<string, Error>> => {
+  if (was.revert === '') return err(new Error('git keeps no reflog here, so which commit is the revert is not known'));
+  const words = await daemonGit(repo, ['log', '-1', '--format=%B', was.landed]);
+  return words.ok ? daemonGit(repo, ['commit-tree', `${was.revert}^1^{tree}`, '-p', was.revert, '-m', words.value.trim()]) : words;
+};
+
 /** **Undone work merges again**: a merge commit or a rebase leaves the work's commits in the history its revert is on,
  *  where git finds nothing left to merge. The branch moves forward onto the `revert`, with one commit that puts back what
  *  the revert took out, in the words the work `landed` with — merged in where the branch has newer commits. All of it is
  *  read from the revert, never from HEAD, which may have moved on. A squash brings no commit of the branch's: all the two
  *  share was there before it landed, and the branch stays as it is. */
 export const workBack = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, was: { readonly landed: string; readonly revert: string }): Promise<Result<string, Error>> => {
-  const bases = await daemonGit(w.repo, ['merge-base', '--all', w.branch, was.revert]);
+  const bases = await daemonGit(w.repo, ['merge-base', '--all', w.branch, was.revert === '' ? 'HEAD' : was.revert]);
   if (!bases.ok) return bases;
   const shared = bases.value.trim().split('\n');
   const brought = await daemonGit(w.repo, ['rev-list', '-1', ...shared, `^${was.landed}^1`]);
   if (!brought.ok || brought.value.trim() === '') return brought;
-  const words = await daemonGit(w.repo, ['log', '-1', '--format=%B', was.landed]);
-  if (!words.ok) return words;
-  const made = await daemonGit(w.repo, ['commit-tree', `${was.revert}^1^{tree}`, '-p', was.revert, '-m', words.value.trim()]);
+  const made = await restored(w.repo, was);
   if (!made.ok) return made;
   const tip = await daemonGit(w.repo, ['rev-parse', `refs/heads/${w.branch}`]);
   if (!tip.ok) return tip;

@@ -11,7 +11,7 @@ import { RELEASE_NAMESPACE } from '../core/release-sig.js';
 import { layoutOf, type Layout } from '../core/versions.js';
 import { gzipSync } from 'node:zlib';
 import { tempDir } from '../workers/fixture.js';
-import { platformName } from './self-update.js';
+import { platformName } from '../clients/self-update.js';
 
 export type ReleaseKey = { readonly file: string; readonly pub: string };
 
