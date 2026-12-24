@@ -66,12 +66,13 @@ export const landedAfter = (rows: readonly BoardRow[], seen: number | undefined)
 /** A verdict's own mark: one with no check in it passes too, and that is no pass to draw. */
 const verdictSaid = (verdict: Verified | null | undefined): BoardRow['check'] =>
   verdict === null || verdict === undefined ? undefined : !verdict.passed ? 'failed' : verdict.ungated === true ? 'not run' : 'passed';
-/** The latest check reading already held by the client; a new gate run supersedes its previous result. */
+/** The latest check reading already held by the client: a new gate run supersedes its previous result, and a verdict the
+ *  quick checks read before it. */
 const boardCheck = ({ watched }: Pick<FrameInput, 'watched'>, t: TaskNode): BoardRow['check'] => {
   if (t.stage === 'verify') return 'running';
-  if (t.lastAction.startsWith('gate refused')) return 'failed';
-  const run = watched.checked?.[t.taskId];
-  return run === undefined ? verdictSaid(watched.verification?.[t.taskId]?.verdict) : run ? 'passed' : 'failed';
+  const run = watched.checked?.[t.taskId], verdict = watched.verification?.[t.taskId]?.verdict;
+  const older = (watched.checkedSeq?.[t.taskId] ?? Infinity) < (verdict?.seq ?? 0);
+  return run === undefined || older ? verdictSaid(verdict) : run ? 'passed' : 'failed';
 };
 
 /** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. */
