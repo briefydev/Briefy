@@ -11,6 +11,7 @@ import { withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { addUsage, answered, type ChatMessage, type ChatRequest, type Effort, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
 import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
+import { answerOf } from './filter.js';
 import { fuller, shownLess } from './mask.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, proseReport, type ReportContext } from './report.js';
 
@@ -185,9 +186,12 @@ async function* leg({ spec, provider, o, history, thinks, hidden }: Session, sig
     // reasoning sealed in place — and this history only ever grows, so no seal is voided (task row 52).
     history.push(answered(r));
     for (const call of r.calls) {
-      yield { type: 'tool', id: '', name: call.name, input: call.input, parent: null };
+      yield { type: 'tool', id: call.id, name: call.name, input: call.input, parent: null };
       const result = call.name === REPORT_TOOL.name ? { ok: true as const, value: 'reported' } : await callRawTool(o, call.name, call.input);
-      history.push({ role: 'tool', callId: call.id, name: call.name, output: result.ok ? result.value : result.error, isError: !result.ok });
+      const output = result.ok ? result.value : result.error;
+      history.push({ role: 'tool', callId: call.id, name: call.name, output, isError: !result.ok });
+      // The call's end: until it, a command still running holds the turn's silence clock (`harness/silence.ts`).
+      yield { type: 'result', id: call.id, ...answerOf(output, { ok: result.ok }) };
     }
     hidden.count = letGo({ spec, history, hidden }, r.reading);
     const final = finalOutput(r, report);

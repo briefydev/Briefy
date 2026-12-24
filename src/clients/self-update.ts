@@ -1,17 +1,14 @@
-// **Briefy updates itself, as agent CLIs do** (the owner, 2026-10-13). The release says what is newest in one signed
-// file, `latest.json` beside `install.sh` on briefy.sh: the version, and per platform the binary's url and sha256
-// (`core/latest-release.ts`: believed on its signature alone). Here: the binary fetched, gzipped where the release
-// has it so (`core/resumed-download.ts`: no clock on the whole, and a broken download goes on where it stopped), its
-// sha256 matched, run once in a folder of its own to say its version, then put in place by a rename —
-// `versions/<v>/briefy` (`core/versions.ts`) — and the link on the PATH moved to it by another. The last three
-// versions are kept, and the one the link names. Only a copy the install laid out updates itself: a checkout pulls,
-// and an npm install is told npm's own line, never this one's — which would lay a second copy beside npm's
-// (`install.ts installedAs`). What restarts the daemon onto it is the caller's (`update-notice.ts`, `briefy update`).
+// **Briefy updates itself**: the newest release's binary is fetched, matched to the sha256 in the signed `latest.json`
+// (`core/latest-release.ts`), run once to say its version, and put in place by a rename, then the link on the PATH moves to
+// it by another, so no step leaves half a program. Only a copy the install laid out does this: a checkout pulls, and an npm
+// install is told npm's own line, since a second copy beside npm's would hide it (`harness/install.ts installedAs`).
+// The caller restarts the daemon onto it (`update-notice.ts`, `briefy update`).
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { pageOf } from '../core/fit.js';
 import { VERSION, type Latest } from '../core/latest-release.js';
 import { downloadSigned, partIn, sha256Of, unpacked, type Download } from '../core/resumed-download.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
@@ -57,7 +54,7 @@ const pointLink = async (l: Layout, version: string): Promise<Result<void, strin
 const prune = async (l: Layout, running: string | null): Promise<void> => {
   const held = await snapshotsInUse();
   if (!held.ok) return;
-  const kept = new Set([...versionsOn(l).slice(0, KEEP), linked(l), running, ...held.value.map((file) => versionIn(l, file))]);
+  const kept = new Set([...pageOf(versionsOn(l), 0, KEEP).items, linked(l), running, ...held.value.map((file) => versionIn(l, file))]);
   for (const name of existsSync(l.versions) ? readdirSync(l.versions) : []) {
     const leftover = name.startsWith('.') && name.endsWith('.partial') && Date.now() - statSync(join(l.versions, name)).mtimeMs > LEFT_MS;
     if (leftover || (VERSION.test(name) && !kept.has(name))) await rm(join(l.versions, name), { recursive: true, force: true });

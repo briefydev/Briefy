@@ -3,7 +3,7 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck, worktreesCheck } from './doctor.js';
+import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, prCheck, repositoryChecks, storeCheck, worktreesCheck } from './doctor.js';
 import { variablesCheck } from '../workers/variables-check.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
@@ -15,7 +15,8 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import * as config from '../core/config.js';
 import * as auth from '../providers/auth.js';
 import { nativeSignIn } from '../providers/native-chat.js';
-import { tempDir, tempRepo } from '../workers/fixture.js';
+import { gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import type { Gh } from './gh.js';
 import type { Held } from '../workers/owned.js';
 import * as fs from 'node:fs';
 import * as stores from '../memory/store.js';
@@ -299,6 +300,19 @@ describe('the store line', () => {
     const check = storeCheck({ home: dir, db: broken });
     expect(check.ok).toBe(false);
     expect(doctorLines([check])).toEqual([`✗ store      ${failure.error.message}`]);
+  });
+});
+
+describe('the gh row', () => {
+  it('says whose host a repo’s issues are not read from, and the sign-in for it, and nothing of a repo on GitHub', async () => {
+    const repo = await tempRepo(), signed: string[] = [];
+    const gh: Gh = (_cwd, args) => Promise.resolve(ok(args[0] === '--version' ? 'gh version 2.96.0' : JSON.stringify({ hosts: Object.fromEntries(signed.map((host) => [host, []])) })));
+    const plain = { name: 'gh', ok: true, detail: 'gh version 2.96.0' };
+    expect(await prCheck(repo, gh)).toEqual(plain);
+    gitIn(repo, ['remote', 'add', 'origin', 'https://code.example.com/o/r.git']);
+    expect(await prCheck(repo, gh)).toEqual({ ...plain, more: ['no GitHub issues are read for this repo: its remote is on code.example.com, and gh is not signed in there', 'if that is GitHub Enterprise: gh auth login --hostname code.example.com'] });
+    signed.push('code.example.com');
+    expect(await prCheck(repo, gh)).toEqual(plain);
   });
 });
 
