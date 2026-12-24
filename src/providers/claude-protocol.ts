@@ -326,8 +326,7 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
     applyFlagSettings: async (settings) => { await (await source.ready).control({ subtype: 'apply_flag_settings', settings }); },
     close: () => {
       inbox.close();
-      closing ??= (async () => { await source.close(); await pumping; await source.closed(); })();
-      return closing;
+      return closing ??= (async () => { await source.close(); await pumping; await source.closed(); })();
     },
   };
 };
