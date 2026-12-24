@@ -29,7 +29,6 @@ describe('the folders you name for workers and the chat to read', () => {
     expect(nameFolders(['~/sdks', join(home, '.kit')], home)).toEqual([]);
     const s = built(plainSpec(home, own)), rules = jailRules(s);
     expect(['sdks/kit/lib.a', '.kit/data', 'other/x', '.aws/credentials'].map((f) => rules.reads(join(home, f)))).toEqual([true, true, false, false]);
-    expect(['sdks/kit/lib.a', '.kit/data'].map((f) => rules.writes(join(home, f)))).toEqual([false, false]);
     const args = bwrapArgs({ ...s, backend: 'bwrap' }).join(' ');
     for (const open of ['sdks', '.kit']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
     expect(args).not.toContain(join(home, 'other'));
@@ -69,13 +68,25 @@ describe('the folders you name for workers and the chat to read', () => {
     for (const [whose, own] of WHOSE) expect(['sdks/kit/lib.a', 'other/x'].map((f) => jailRules(built(plainSpec(home, { worktree: repo, ...own }))).reads(join(home, f))), whose).toEqual([true, false]);
   });
 
-  it('leave a chat’s own project writable where one lies in it', async () => {
-    const home = await homeWith(), project = join(home, 'sdks');
-    nameFolders(['~/sdks/kit'], home);
-    const s = built(plainSpec(home, { worktree: project, chat: true }));
-    expect(jailRules(s).writes(join(project, 'kit/lib.a'))).toBe(true);
-    const args = bwrapArgs({ ...s, backend: 'bwrap' }).join(' ');
-    expect(args.lastIndexOf(`--bind ${project} ${project}`)).toBeGreaterThan(args.lastIndexOf(`--ro-bind ${join(project, 'kit')} `));
+  it('are refused where the path leads through a link, by the folder’s own name', async () => {
+    const home = await homeWith();
+    symlinkSync(join(home, 'other'), join(home, 'sdks', 'linked'));
+    const why = nameFolders(['~/sdks/linked', '~/sdks/kit'], home);
+    expect(why).toEqual([`~/sdks/linked — it stays closed to workers and the chat’s commands: on the disk it is ${join(home, 'other')}: name that folder`]);
+    expect(built(plainSpec(home, { chat: true })).named).toEqual([join(home, 'sdks/kit')]);
+  });
+
+  onHost('leave a chat’s project written and what lies beside it read, where one holds the project or lies in it', async () => {
+    const home = await homeWith(mkdtempSync(join(dirname(tmpdir()), 'named-'))), project = join(home, 'sdks', 'app');
+    onTestFinished(() => { rmSync(home, { recursive: true, force: true }); });
+    put(join(project, 'kit', 'x'));
+    nameFolders(['~/sdks', '~/sdks/app/kit'], home);
+    const run = shellIn(jailFor(plainSpec(home, { backend: hostBackend(), worktree: project, chat: true })), { cwd: project, home });
+    for (const line of ['echo y > made', 'echo y > kit/x', `cat '${join(home, 'sdks/kit/lib.a')}'`]) { const did = run(line); expect(did.status, `${line}: ${did.stderr}`).toBe(0); }
+    expect(run(`echo y > '${join(home, 'sdks/kit/lib.a')}'`).status).not.toBe(0);
+    // The chat's look at the same project writes nothing.
+    const look = shellIn(jailFor(plainSpec(home, { backend: hostBackend(), worktree: project, chat: true, readOnly: { root: project, writable: [] } })), { cwd: project, home });
+    expect([look(`cat '${join(home, 'sdks/kit/lib.a')}'`).status === 0, look('echo y > kit/x').status === 0]).toEqual([true, false]);
   });
 
   onHost.each(WHOSE)('are read and not written inside the jail of %s', async (_whose, own) => {
