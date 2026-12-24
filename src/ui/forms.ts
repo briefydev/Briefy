@@ -389,7 +389,7 @@ const goalMoment = (e: Exclude<GoalEvent, Planning | { readonly type: 'goal.inpu
     // Keyed by its moment: a goal that a fix reopened checks its branch again, and says so again.
     case 'goal.checking':
       // Live while it checks (the alive design, 2026-10-23): its `⎿` line ticks off the goal's own step until it reports.
-      return pair({ key: `checking:${e.goalId}:${String(e.seq)}`, verb: e.goalId, subject: 'checking its own branch', fact: e.branch, result: `each check may take up to ${shortClock(KILL.verifyTimeoutMs)} · it reports next`, live: { taskId: e.goalId, says: 'doing' } });
+      return pair({ key: `checking:${e.goalId}:${String(e.seq)}`, verb: e.goalId, subject: 'checking its own branch', fact: e.branch, result: `each check may take the minutes it declares, ${shortClock(KILL.verifyTimeoutMs)} where it gives none · it reports next`, live: { taskId: e.goalId, says: 'doing' } });
     case 'goal.done':
       return goalDone(e);
   }
