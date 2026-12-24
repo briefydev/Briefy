@@ -32,6 +32,16 @@ describe('createOwnDoor', () => {
     expect(decided).toEqual(['shell:read:{"command":"touch made.txt"}', 'edit:write:{"path":"README.md"}']);
   });
 
+  it('asks the person again for a call the harness’s own check hands them, past an “always” and the dial', async () => {
+    const { ctx, door, decided } = opened();
+    const call = { kind: 'other', name: 'mcp__docs__create', input: {} } as const;
+    const now = Date.now(), cards: (readonly string[])[] = [];
+    ctx.store.grant({ repo: ctx.repo, tool: 'other', target: call.name, createdAt: now, expiresAt: now + 60_000, source: 'chat' });
+    Object.assign(ctx, { ask: (_text: string, options: readonly string[]) => { cards.push(options); return Promise.resolve('n'); } });
+    expect(await door.permit(call, undefined, 'u1', { reason: 'why', person: true })).toBe('denied by user: other');
+    expect([cards, decided]).toEqual([[['y', 'n']], []]);
+  });
+
   // The Cursor and Copilot chats, and a Codex chat on your own login, run no command in the sandbox and said nothing.
   it('says once that the chat’s commands run as the person, before the first one’s row, and again after a chat in the sandbox', () => {
     const { events, door } = opened();

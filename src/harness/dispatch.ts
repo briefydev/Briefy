@@ -88,7 +88,7 @@ const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: str
   if (answer === 'always') ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });
   return answer;
 };
-const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
+export const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
   const target = tool.alwaysOf?.(input) ?? null;
   const answer = await (target === null ? asks(tool, input, ctx) : onceFor(tool, input, ctx, target));
   return ['y', 'allow', 'always'].includes(answer) ? 'allow' : { refused: cardRefused(tool.name, answer) };
