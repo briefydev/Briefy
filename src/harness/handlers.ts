@@ -34,7 +34,7 @@ import { cancelParams, planFileParams, STOP_NAMES_TURN, cockpitSizes, frameParam
 import { err, mapErr, mapOk, ok, type Result } from '../core/result.js';
 import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
-import { tasksHere } from './assign.js';
+import { pinHeard, tasksHere } from './assign.js';
 import { NOT_A_REPO } from './booted.js';
 import { mergeTask, revertMerge } from './results.js'; import { reportSaid } from '../tools/unreported.js';
 import { dropTask } from './drop-work.js';
@@ -177,7 +177,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     }),
   );
   handlers.set('task.review', taking(reviewParams, 'task.review needs {taskId}', (p) => b.tasks.review(p.taskId, p.again)));
-  handlers.set('task.pin', taking(pinParams, 'task.pin needs {target, adapter?}', (p) => b.tasks.pin(p.target, p.adapter)));
+  handlers.set('task.pin', taking(pinParams, 'task.pin needs {target, adapter?}', async (p, who) => pinHeard(await heardFrom(who), b.tasks)(p.target, p.adapter)));
   handlers.set('profile.get', () => Promise.resolve(ok(b.tasks.profile())));
   // The cockpit's dragged edges, kept per folder (T20): what `status` answers the next client that attaches here.
   handlers.set('cockpit.sizes', taking(cockpitSizes, 'cockpit.sizes needs {sidebar?, dock?, diff?, tree?, agents?}: positive integers, a split tree with shares in 0..1, and {task, label} tabs', async (p) => {

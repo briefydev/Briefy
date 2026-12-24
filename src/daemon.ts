@@ -26,7 +26,7 @@ import { firstRun } from './harness/first-run.js';
 import { keepAwake, type Awake } from './harness/awake.js'; import { lidHold } from './harness/lid.js';
 import { keepUpMarks } from './harness/up-marks.js';
 import { saySwept, sweepGone, sweptLine } from './harness/gone.js';
-import { logRoomHomes } from './harness/room-homes.js';
+import { logRoomHomes } from './workers/room-homes.js';
 import { holdersAtBoot, keeperFiles, keeperRoots, type Holders } from './workers/keeper-identity.js';
 import { afterBoot, clearRunFiles, trimLogs } from './harness/earlier-life.js'; import { keepTrimming } from './harness/kept-retention.js';
 import { clearOldLogins } from './workers/login-sweep.js';

@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tempDir, tempRepo, until } from '../workers/fixture.js';
+import { commitFiles, gitSync, tempDir, tempRepo, until } from '../workers/fixture.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import { writeConfig } from '../core/config.js';
@@ -667,6 +667,85 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: 'trim the rows', mode: 'implement' } } : null);
     expect((await over(...ids)).at(-1)).toBe('yours');
     expect([typedIn(b.store), rowsSay(b.store).at(-1)]).toEqual([[...names, follows], ['delegated', true]]);
+    await stop();
+  });
+
+  /** Whether each agent asked for from here on is opened as the person's. */
+  const opensAgents = (b: Awaited<ReturnType<typeof given>>['b']): readonly boolean[] => {
+    const asked: boolean[] = [], opens = (asPerson: unknown) => { asked.push(asPerson !== undefined); return Promise.resolve(ok('9')); };
+    vi.spyOn(b.tasks, 'room').mockImplementation((_cli, _pick, asPerson) => opens(asPerson));
+    vi.spyOn(b.tasks, 'roomRace').mockImplementation((_clis, _prompt, asPerson) => opens(asPerson));
+    vi.spyOn(b.tasks, 'again').mockImplementation((_cli, _task, _turn, asPerson) => opens(asPerson));
+    return asked;
+  };
+
+  it.each([['task.room', { cli: 'codex', prompt: 'add split' }], ['room.bring', { cli: 'codex', chat: 'c-1' }]] as const)('opens an agent by %s as the person’s only for the terminal checked at this machine', async (method, params) => {
+    const { b, stop } = await given([]), asked = opensAgents(b), open = handlersFor(b).handlers.get(method);
+    for (const who of ['here', 'window', 'program'] as const) await open?.({ ...params, ranAsPerson: true }, undefined, () => Promise.resolve(who));
+    // The relay names no caller.
+    await open?.(params);
+    expect(asked).toEqual([true, false, false, false]);
+    await stop();
+  });
+
+  it.each(['/drive codex', '/drive race codex gemini add split', '/again codex 1 2'])('opens an agent by %s as the person’s only on a line of theirs', async (line) => {
+    const { b, stop } = await given([]), asked = opensAgents(b);
+    for (const by of [{ here: true }, { from: 'briefy say', sender: 'say' }, { from: 'an agent', sender: 'mcp' }] as const) await b.front.run(line, by);
+    expect(asked).toEqual([true, false, false]);
+    await stop();
+  });
+
+  /** A task of the person's in a repo with a branch `dev`, and what is said of it once another's words reach it. */
+  const spokenTo = async () => {
+    const { b, ids: [id = ''], stop } = await given([['add split', true]]), said: string[] = [], { handlers } = handlersFor(b);
+    await commitFiles(b.repo, { 'a.txt': 'a\n' }, 'Add a file');
+    gitSync(b.repo, ['branch', 'dev']);
+    b.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'declared') said.push(`${e.taskId}: ${e.detail}`); });
+    vi.spyOn(b.tasks, 'switchOffers').mockReturnValue([{ id: 'codex', models: [] }]);
+    const switches = vi.spyOn(b.tasks, 'switch').mockResolvedValue(ok('moved')), pins = vi.spyOn(b.tasks, 'pin').mockReturnValue(ok('pinned'));
+    const call = async (method: string, params: object, who?: 'here' | 'program') => handlers.get(method)?.({ taskId: id, ...params }, undefined, who === undefined ? undefined : () => Promise.resolve(who));
+    return { b, id, said, switches, pins, call, stop };
+  };
+
+  it.each([{}, { model: 'm-2', effort: 'high' }, { note: 'go on with it' }])('takes a switch from another caller as their words, and one refused or by the person as nobody’s: %j', async (more) => {
+    const { id, said, switches, call, stop } = await spokenTo(), to = { adapter: 'codex', ...more };
+    await call('task.switch', to, 'here');
+    switches.mockResolvedValueOnce(err('it is at work'));
+    await call('task.switch', to, 'program');
+    expect(said).toEqual([]);
+    await call('task.switch', to);
+    expect([said, switches.mock.calls.length]).toEqual([[`${id}: took words from your phone, so what comes of it runs in the sandbox`], 3]);
+    await stop();
+  });
+
+  it('takes a pin of a task from another caller as their words, and one refused, of the repo or by the person as nobody’s', async () => {
+    const { id, said, pins, call, stop } = await spokenTo(), to = { target: id, adapter: 'codex' };
+    await call('task.pin', to, 'here');
+    await call('task.pin', { ...to, target: 'repo' }, 'program');
+    pins.mockReturnValueOnce(err('no such adapter: codex'));
+    await call('task.pin', to, 'program');
+    expect(said).toEqual([]);
+    await call('task.pin', to, 'program');
+    expect([said, pins.mock.calls.length]).toEqual([[`${id}: took words from another program on this machine, so what comes of it runs in the sandbox`], 4]);
+    await stop();
+  });
+
+  it('takes the branch another caller lands a task on as their words, and one refused or named by the person as nobody’s', async () => {
+    const { b, id, said, call, stop } = await spokenTo();
+    await call('task.into', { branch: 'dev' }, 'here');
+    await call('task.into', { branch: 'gone' }, 'program');
+    expect([said, taskIn(b.store, id)?.landsOn]).toEqual([[], 'dev']);
+    await call('task.into', { branch: 'dev' }, 'program');
+    expect(said).toEqual([`${id}: took words from another program on this machine, so what comes of it runs in the sandbox`]);
+    await stop();
+  });
+
+  it.each(['/pin # codex', '/switch # codex', '/switch # codex go on with it', '/into # dev'])('takes the words of %s as its sender’s', async (line) => {
+    const { b, id, said, stop } = await spokenTo(), typed = line.replace('#', id);
+    await b.front.run(typed, { here: true });
+    expect(said).toEqual([]);
+    await b.front.run(typed, { from: 'briefy say', sender: 'say' });
+    expect(said.filter((each) => each.endsWith('runs in the sandbox'))).toHaveLength(1);
     await stop();
   });
 

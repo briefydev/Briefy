@@ -6,10 +6,14 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import * as roomFixture from '../workers/room-fixture.js';
 import { screenText, until } from '../workers/fixture.js';
+import { ok } from '../core/result.js';
+import { ownWorkIn } from '../memory/store-goals.js';
+import { asPersonFor } from '../memory/work-origin.js';
 import { BACK } from './room-done.js';
 import { AWAY_MS } from './room-away.js';
 import { PUT } from './room-checks.js';
 import { turnControls } from './room-turns.js';
+import type { RoomOpen } from './rooms-api.js';
 import { CLI, opened, roomsOn, typed, WAIT_MS, type Held } from './rooms-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 
@@ -27,10 +31,10 @@ const text = (r: { readonly ok: true; readonly value: string } | { readonly ok: 
 
 /** A room open, numbered past `rooms.test.ts`'s — a room's worker id is its task's, and both files share the run's
  *  home: two `room-1`s at once would share one terminal fifo — and the commands on its turns. */
-const roomHere = async (answer = BACK): Promise<{ readonly h: Held; readonly id: string; readonly c: ReturnType<typeof turnControls> }> => {
+const roomHere = async (answer = BACK, how?: RoomOpen): Promise<{ readonly h: Held; readonly id: string; readonly c: ReturnType<typeof turnControls> }> => {
   const h = await roomsOn(answer);
   h.store.ensureTask('40', 'a task filed before the rooms', 'implement');
-  return { h, id: await opened(h), c: turnControls(h.rooms, 'no pool') };
+  return { h, id: await opened(h, how), c: turnControls(h.rooms, 'no pool') };
 };
 
 describe('a room’s turns', () => {
@@ -170,6 +174,18 @@ describe('a room’s turns', () => {
     h.rooms.tell(id, '');
     expect(await until(() => (h.rooms.said(id)?.claimed ?? '').startsWith('did: Carry on with what I asked: write told.txt yes'), WAIT_MS)).toBe(true);
     expect(text(await c.turns(id, ''))).toContain(' 3  Carry on with what I asked: write told.txt yes');
+    await h.close();
+  });
+
+  onHost('tries a turn again in an agent of the person’s only while the one it comes from is theirs', async () => {
+    const asPerson = asPersonFor('here'), { h, id, c } = await roomHere(BACK, { asPerson }), own = ownWorkIn(() => h.store, () => undefined);
+    await turn(h, id, 'write a.txt one');
+    const again = async (): Promise<string> => /^agent #(\d+) runs/u.exec(text(await c.again(CLI, id, '1', asPerson)))?.[1] ?? '';
+    const before = await again();
+    expect([id, before].map(own.traced)).toEqual([true, true]);
+    own.heard('phone')(id, () => ok('told'));
+    const after = await again();
+    expect([h.row(after).origin?.kind, own.traced(after), own.traced(before)]).toEqual(['room', false, true]);
     await h.close();
   });
 

@@ -13,6 +13,7 @@
 // it to the evidence, said as such.
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
+import type { AsPerson } from '../memory/work-origin.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import type { Checked } from './room-done.js';
@@ -74,7 +75,7 @@ export const repoHead = async (repo: string): Promise<Result<string, string>> =>
 };
 
 export type RoomRace = {
-  readonly start: (clis: readonly AdapterId[], prompt: string) => Promise<Result<string, string>>;
+  readonly start: (clis: readonly AdapterId[], prompt: string, /** The person starts it: each room is opened as theirs. */ asPerson?: AsPerson) => Promise<Result<string, string>>;
   /** A room's verdict: true where a race holds it — no card is raised for it then. */
   readonly judged: (taskId: string, v: Verdict) => boolean;
   /** A room's CLI was asked a prompt (its prompt's hook): from here its next rest is its turn's end. */
@@ -86,7 +87,7 @@ export type RaceDeps = {
   readonly bus: EventBus;
   /** The commit both rooms start from: your branch's now. */
   readonly base: () => Promise<Result<string, string>>;
-  readonly open: (cli: AdapterId, again: { readonly from: string; readonly first: string }) => Promise<Result<string, string>>;
+  readonly open: (cli: AdapterId, again: { readonly from: string; readonly first: string; readonly asPerson?: AsPerson | undefined }) => Promise<Result<string, string>>;
   readonly done: (taskId: string) => Promise<Result<string, string>>;
   readonly card: (taskId: string, v: Extract<Verdict, { readonly checked: Checked }>) => void;
   readonly say: (taskId: string, line: string) => void;
@@ -187,22 +188,22 @@ export const createRoomRace = (d: RaceDeps): RoomRace => {
     }
   });
   /** The rooms opened, in the order given, or why one did not open. */
-  const opening = async (clis: readonly AdapterId[], from: string, first: string): Promise<Result<readonly string[], string>> => {
+  const opening = async (clis: readonly AdapterId[], how: Parameters<RaceDeps['open']>[1]): Promise<Result<readonly string[], string>> => {
     const opened: string[] = [];
     for (const cli of clis) {
-      const got = await d.open(cli, { from, first });
+      const got = await d.open(cli, how);
       if (!got.ok) return err(`${cli} did not open: ${got.error}${opened.length === 0 ? '' : ` — #${opened.join(', #')} is open and yours`}`);
       opened.push(got.value);
     }
     return ok(opened);
   };
-  const start = async (clis: readonly AdapterId[], prompt: string): Promise<Result<string, string>> => {
+  const start: RoomRace['start'] = async (clis, prompt, asPerson): Promise<Result<string, string>> => {
     if (clis.length !== RACERS || prompt.trim() === '') return err('usage: /drive race <cli> <cli> <prompt> — two agents on one prompt, the evidence picks the winner');
     const base = await d.base();
     if (!base.ok) return err(`no commit to race from: ${base.error}`);
     const since = Date.now();
     starting += 1;
-    const opened = await opening(clis, base.value, prompt.trim()).finally(() => {
+    const opened = await opening(clis, { from: base.value, first: prompt.trim(), asPerson }).finally(() => {
       starting -= 1;
     });
     if (!opened.ok) return opened;

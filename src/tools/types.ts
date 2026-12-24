@@ -2,7 +2,7 @@
 // registry holds heterogeneous tools without a single cast.
 import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
-import type { PlanFrom } from '../memory/work-origin.js';
+import type { AsPerson, PlanFrom } from '../memory/work-origin.js';
 import type { Mode } from '../core/intent.js';
 import type { Plan } from '../core/goal.js';
 import type { Meter } from '../core/meter.js';
@@ -125,8 +125,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
    *  False for a task that is not waiting for one. */
   readonly hold: (taskId: string, why: string) => boolean;
   /** **A room** (rooms P1b, task row 4): your own agent CLI, named as you type it at your shell, on its real terminal in a
-   *  worktree of its own — the task id it opened on, or why none did. */
-  readonly room: (cli: string, pick?: RoomPick) => Promise<Result<string, string>>;
+   *  worktree of its own — the task id it opened on, or why none did. `asPerson`: given where the person opens it. */
+  readonly room: (cli: string, pick?: RoomPick, asPerson?: AsPerson) => Promise<Result<string, string>>;
   /** The CLIs a room opens on here, and what each can be started on — the `+` form's choices (2026-10-01). Absent where
    *  a runner has no rooms. */
   readonly roomClis?: () => Promise<readonly RoomCliOffer[]>;
@@ -154,7 +154,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly roomSignIn: (cli: string) => Promise<string>;
   /** `/room race <cli> <cli> <prompt>` (rooms P4): two rooms on one prompt; the evidence picks the winner, whose card
    *  alone is shown. */
-  readonly roomRace: (clis: readonly string[], prompt: string) => Promise<Result<string, string>>;
+  readonly roomRace: (clis: readonly string[], prompt: string, asPerson?: AsPerson) => Promise<Result<string, string>>;
   /** **A room's turn ledger** (rooms P2, task row 6): `/turns [task] [n]` — every prompt you sent it and what each turn
    *  changed, or turn `n`'s own diff. '' is the one room open, and a turn is its number. */
   readonly turns: (taskId: string, turn: string) => Promise<Result<string, string>>;
@@ -164,7 +164,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly undo: (taskId: string, turn: string) => Promise<Result<string, string>>;
   /** `/again <cli> [task] [n]`: a room's turn tried again in another CLI — a new room from where the turn began, the
    *  same prompt its CLI's first. */
-  readonly again: (cli: string, taskId: string, turn: string) => Promise<Result<string, string>>;
+  readonly again: (cli: string, taskId: string, turn: string, asPerson?: AsPerson) => Promise<Result<string, string>>;
   /** **The effort chosen in this folder**, read by every worker's leg as it starts, so a change holds from the next
    *  leg of every running task. Null where none is chosen: every CLI keeps its own level. */
   readonly effort: () => Effort | null;

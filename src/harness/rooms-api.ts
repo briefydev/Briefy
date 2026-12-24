@@ -14,6 +14,7 @@ import type { RoomState } from '../workers/room-signals.js';
 import { turnLedger, type Room, type TurnLedger } from './room-ledger.js';
 import type { RoomWay } from './room-login.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import type { AsPerson } from '../memory/work-origin.js';
 import type { EventBus } from '../core/events.js';
 import type { Meter } from '../core/meter.js';
 import type { HeldHere } from './held-work.js';
@@ -22,7 +23,7 @@ import { board } from './task-row.js';
 /** How a room opens: `/again`'s — the commit its branch starts at, where that turn began, and the prompt its CLI starts
  *  on — or the `+` form's pick (2026-10-01): the prompt, and the model and effort it runs at, each absent for the CLI's
  *  own default. */
-export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string };
+export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string; /** The person opens it: its row says so (`room-done.ts fileRoomTask`). */ readonly asPerson?: AsPerson | undefined };
 
 /** A switch, in place (task row 113): the CLI the room goes on in — absent, its own — the model and effort it starts on,
  *  each absent for the CLI's own, the words it starts with — your line — what another CLI is handed (task row 122), and
@@ -190,6 +191,8 @@ export type Rooms = {
   readonly open: (cli: AdapterId, how?: RoomOpen) => Promise<Result<string, string>>;
   /** The CLIs a room can open on here, as their own checks last said (`rooms.ts`), for the `+` form. */
   readonly clis: () => readonly RoomCliOffer[];
+  /** Whether a room is the user's own work: `/again` on another sender's opens no room of the user's. */
+  readonly traced: (taskId: string) => boolean;
   /** A room's turn ledger, with what the commands on it need; '' is the one room open. */
   readonly ledger: (taskId: string) => Result<Ledgered, string>;
   readonly has: (taskId: string) => boolean;
@@ -227,7 +230,7 @@ export type Rooms = {
    *  one room open. */
   readonly done: (taskId: string) => Promise<Result<string, string>>;
   /** `/room race <cli> <cli> <prompt>`: two rooms on one prompt, the evidence picks the winner (`room-race.ts`). */
-  readonly race: (clis: readonly AdapterId[], prompt: string) => Promise<Result<string, string>>;
+  readonly race: (clis: readonly AdapterId[], prompt: string, asPerson?: AsPerson) => Promise<Result<string, string>>;
   /** `/room login <cli>`: a long-lived login for that CLI's rooms, kept sealed. */
   readonly login: (cli: AdapterId) => Promise<Result<string, string>>;
   /** The `+` form's offers, each with where its rooms stand on a login (sign in on the fly, `room-login.ts roomWay`). */
