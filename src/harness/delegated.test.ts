@@ -273,7 +273,22 @@ describe('work the chat chose starts at once', () => {
       acks.push(await delegated(f.o, brief, said));
     }
     expect([f.asked.length, f.started.length]).toEqual([0, 4]);
-    expect(acks.filter((ack, i) => ack.endsWith(` · /kill ${f.started[i] ?? ''} stops it`))).toHaveLength(4);
+    expect(acks.filter((ack, i) => ack.endsWith(` · /kill ${f.started[i] ?? ''} stops it\n${checks.NONE_DECLARED}`))).toHaveLength(4);
+    await f.stop();
+  });
+
+  // The chat reads the ack and not the row, so with nothing declared it told the person the work lands only once checks pass.
+  it('tells the chat no check gates the work where none is declared where it lands, and only then', async () => {
+    const f = await repoFiling();
+    const pieces: Plan = { tasks: [{ line: 'add the api', mode: 'implement', depends_on: [], adapter: null }, { line: 'add its page', mode: 'implement', depends_on: [0], adapter: null }] };
+    const told = async (line: string, how: Partial<Said>): Promise<boolean> => (await delegated(f.o, line, how)).includes(checks.NONE_DECLARED);
+    expect(await told('add a README', said)).toBe(true);
+    expect(await told('add an api and its page', { ...said, plan: pieces })).toBe(true);
+    // Nothing of an investigation lands, and a line the person typed has the fact on its own row.
+    expect(await told('why is it slow', { ...said, mode: 'investigate' })).toBe(false);
+    expect(await told('add a LICENSE', { person: true })).toBe(false);
+    await commitFiles(f.o.repo, { [checks.DECLARATION]: checks.declarationText([{ name: 'test', run: 'true' }]) }, 'declare a check');
+    expect(await told('add a CHANGELOG', said)).toBe(false);
     await f.stop();
   });
 
@@ -291,8 +306,10 @@ describe('work the chat chose starts at once', () => {
     const f = await repoFiling();
     f.dial('auto-edits');
     const ack = await delegated(billed(f.o), 'build a snake game in plain HTML and JS', said);
-    // One line for the chat, naming no second way to start it (the owner, 2026-10-14: "is queued… Type /resume 186").
-    expect(ack).toMatch(/^→ implement #\d+ · waits for your start on its card$/u);
+    // One line on its start, naming no second way to start it; then that no check is declared here.
+    const [first, ...rest] = ack.split('\n');
+    expect(first).toMatch(/^→ implement #\d+ · waits for your start on its card$/u);
+    expect(rest).toEqual([checks.NONE_DECLARED]);
     expect(f.asked.map((c) => c.options)).toEqual([['start', 'not yet']]);
     // Each item on its own line under its label (the owner, 2026-10-14: the `·`-joined card was one dense block).
     expect(f.asked[0]?.text.split('\n')).toEqual(['#1 runs on your API key, which is paid per call.', 'build a snake game in plain HTML and JS', 'Done when:', '· arrow keys steer it', 'Limits:', '· plain JS, no build step', 'Briefy’s chat wrote these, not you.', 'Start it?']);
@@ -466,7 +483,7 @@ describe('a paid Start card goes with its task', () => {
     const real = f.o.store;
     const store: Filing['store'] = { ...real, tasks: () => { const rows = real.tasks(); return rows.ok ? { ...rows, value: rows.value.map((r) => ({ ...r, state: 'failed' })) } : rows; } };
     // Control: the same line on the real rows raises its card; on rows that say stopped, none goes up.
-    expect(await delegated({ ...f.o, store }, 'write the code of conduct', { waits: true })).toBe('task #1 was stopped before it started — nothing is waiting on you');
+    expect(await delegated({ ...f.o, store }, 'write the code of conduct', { waits: true })).toMatch(/^task #1 was stopped before it started — nothing is waiting on you$/mu);
     expect(f.asked).toHaveLength(0);
     expect(await delegated(f.o, 'write the security policy', { waits: true })).toMatch(/^→ /u);
     expect(await until(() => f.asked.length > 0, 5_000)).toBe(true);

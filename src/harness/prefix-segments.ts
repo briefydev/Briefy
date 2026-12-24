@@ -8,14 +8,11 @@ import { memoryRef } from '../memory/rules.js';
 import type { Store } from '../memory/store.js';
 import { repoNotes, type RepoNote } from '../workers/repo-notes.js';
 
-// **What the agent cannot know by itself, and nothing more** (2026-12-16). 1,200 words stood here, each sentence the mend
-// of one fault: the chat read them on every turn and did what they said where nobody had asked. A CLI told that its edits
-// "keep a ^Z copy" wrote `stats.js^Z` beside the file it changed. So this text names what Briefy has and whose word moves
-// a task; what a tool takes, what a door refuses and where a made file is are said by that tool, when it is used. A fault
-// is not mended with a sentence here.
+// **What the agent cannot know by itself, and nothing more**: the chat reads this on every turn, and does what it says
+// where nobody asked. It names what Briefy has and whose word moves a task; what a tool takes, what a door refuses and
+// where a made file is are said by that tool, when it is used. A fault is not mended with a sentence here.
 //
-// The chat is Briefy, in one voice: told it was a part of it, the chat reported its own refusals as a quarrel between two
-// parties ("Briefy refused the bump").
+// The chat is Briefy, in one voice: told it is a part, it reports its own refusals as another party's.
 const PROFILE = [
   [
     'You are Briefy: one chat that does the user\'s work here and runs other coding agents beside it. What your workers and',
@@ -23,9 +20,9 @@ const PROFILE = [
   ],
   [
     'Do the work here yourself, as you would alone. The delegate tool hands a piece to a worker in an isolated checkout, with',
-    'the project\'s checks, a fresh review and a merge or PR, while you go on talking. It takes minutes and many tokens: it',
-    'suits a big change, pieces that can run side by side, or the user asking for it. A worker\'s packages are installed for it,',
-    'and its work lands only when the project\'s checks pass.',
+    'the checks the project declares, if any, a fresh review and a merge or PR, while you go on talking. It takes minutes and',
+    'many tokens: it suits a big change, pieces that can run side by side, or the user asking for it. A worker\'s packages are',
+    'installed for it.',
   ],
   ['What the board, the model, the limits and the cost are now is the board tool\'s to say.'],
 ].map((part) => part.join(' ')).join('\n\n');
@@ -64,10 +61,8 @@ export const notesChanged = (prefix: readonly Segment[], cwd: string, repo: stri
   return repoNotes(rootOf(cwd, repo), cwd).flatMap((n) => (told.includes(noteOf(n)) ? [] : [n.name]));
 };
 
-/** **The rules kept or let go since the prefix was built** (the first-run walk, 2026-11-28): the prefix holds the rules
- *  as they were when the session began — the same bytes every turn — so a rule typed in the conversation bound every
- *  worker at once while the chat that heard it kept answered "that rule is not among the rules I am shown this turn".
- *  The turn's state says what changed, as it does for the notes (`notesChanged`). Each as its compiled line. */
+/** **The rules kept or let go since the prefix was built**, each as its compiled line: the prefix stays the same bytes
+ *  every turn, so the turn's state says what changed, as it does for the notes (`notesChanged`). */
 export const rulesChanged = (prefix: readonly Segment[], store: Store, repo: string): { readonly kept: readonly string[]; readonly gone: readonly string[] } => {
   const told = prefix.find((s) => s.name === 'rules')?.text;
   if (told === undefined) return { kept: [], gone: [] };
@@ -76,11 +71,9 @@ export const rulesChanged = (prefix: readonly Segment[], store: Store, repo: str
   return { kept: now.filter((l) => !was.includes(l)), gone: was.filter((l) => !now.includes(l)) };
 };
 
-/** **The rules as the chat reads them, each with its number** (walk 3, 2026-11-28: refusing a clashing task, the chat
- *  said "run /memory to see the rule's number" for a rule the ack had just called #14): the number `/forget` takes,
- *  matched to its row by its words. Briefy's own default is no row, and has none to give. Written
- *  `rule m17`, never `#17`: the chat said it as it read it, and the screen draws `#17` in a reply as task 17's name
- *  (walk 4, 2026-11-29: "Your rule Review · Convert the project… says never change package.json"). */
+/** **The rules as the chat reads them, each with its number**: the number `/forget` takes, matched to its row by its
+ *  words. Briefy's own default is no row, and has none to give. Written `rule m17`, never `#17`, which the screen draws
+ *  in a reply as task 17's name. */
 const numberedRules = (store: Store, repo: string): string => {
   const rows = store.byKind('rule', repo);
   const ids = new Map((rows.ok ? rows.value : []).map((m) => [`- ${m.text}`, m.id]));
