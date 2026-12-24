@@ -15,12 +15,20 @@ const shownRole = (rows: readonly RoleRow[], role: Role): string => {
   return row === undefined ? `${role}: no model` : roleRunsSaid(row, rows);
 };
 
+/** The chat's pick, typed as `/use` or as `/role front`: one reading, one answer, and one wait for the
+ *  daemon's ask where the kept list is old or lacks it. */
+export const chosenChat = async (front: Pick<Front, 'select'>, said: string): Promise<string> => {
+  await fitDiscovered([said]);
+  const r = await front.select(said);
+  return r.ok ? r.value : r.error;
+};
+
 /** Only the slash command requires an explicit clear. A pick waits for the daemon's one ask where the kept list is old or
  *  lacks it (`discovery.ts fitDiscovered`), so the answer reads what its sign-in offers today: on the pick as it will be
  *  saved, so a later read of the list knows it was asked about. */
 const chosenRole = async (o: FrontOptions, front: Front, role: Role, said: string): Promise<Answer> => {
   if (said.toLowerCase() === AUTO) return `use ${clearRole(role)} to clear the saved choice`;
-  if (role === 'front' && said !== CLEAR) return fitDiscovered([said]).then(() => front.select(said)).then((r) => r.ok ? r.value : `No chat model named ${said}`);
+  if (role === 'front' && said !== CLEAR) return chosenChat(front, said);
   const model = roleWord(role, said === CLEAR ? '' : said, { now: o.tasks.roles().find((r) => r.role === role) });
   if (!model.ok) return model;
   await fitDiscovered([model.value]);
