@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { commitAll, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import { installBelow } from '../workers/nested-fixture.js';
 import { freshStore } from './fixture.js';
 import { createBus } from '../core/events.js';
 import { checksLine, gatedRecord, pinnedWhole, ranIn, runnerIn, verdictSaid } from './merge-after.js';
@@ -82,6 +83,7 @@ describe('the gate on the merged tree', () => {
     commitAll(repo, 'declare the guard');
     gitIn(repo, ['checkout', '-q', '-b', 'briefy/task-1']);
     for (const [path, text] of Object.entries(branch)) {
+      await mkdir(dirname(join(repo, path)), { recursive: true });
       await writeFile(join(repo, path), text);
       commitAll(repo, `worker: ${path}`);
     }
@@ -92,6 +94,21 @@ describe('the gate on the merged tree', () => {
   /** `/merge 1`'s landing into the checkout: a task squashes, a goal keeps its merge commit (`merge-way.ts wayFor`). */
   const landed = (repo: string, kind: 'task' | 'goal', read = git): ReturnType<typeof landWhere> =>
     landWhere({ gits: { repo: read, checkout: inCheckout }, repo, into: null, message: 'Merge task #1', still: () => null }, { branch: 'briefy/task-1', worktree: null, kind, label: 'task #1', id: '1' });
+
+  it('names the packages below the top its checkout lacks, beside the checks that passed, and records only the checks', async () => {
+    vi.stubEnv('BRIEFY_JAIL', 'off');
+    try {
+      const repo = await branched({ 'client/package.json': '{}' });
+      gitIn(repo, ['checkout', '-q', '-b', 'kept', 'briefy/task-1']);
+      await installBelow(repo);
+      const sha = gitIn(repo, ['rev-parse', 'HEAD']);
+      const ran = await ranIn(git, repo, { sha, from: gitIn(repo, ['rev-parse', 'main']), checks: [{ name: 'guard', run: 'sh guard.sh' }] });
+      expect(checksLine(ran)).toBe('guard ✓ · nested packages △ (client)');
+      expect((await gatedRecord(git, repo, { sha, contractAt: sha, ran }))?.checks).toEqual([{ name: 'guard', verdict: 'pass' }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('reuses a checked tip, checks only the target-side difference, and holds a scoped red twice', async () => {
     vi.stubEnv('BRIEFY_JAIL', 'off');

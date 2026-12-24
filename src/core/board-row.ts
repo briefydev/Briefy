@@ -17,6 +17,10 @@ export const rowReview = z.object({ state: wireEnum(['none', 'reviewed', 'failed
 /** Its worker's plan: the steps done of all it holds (`worker-plan.ts`). */
 export const rowPlan = z.object({ done: count, total: count });
 export type RowChange = z.infer<typeof rowChange>;
+/** **Whether work has nothing of its own to merge**: a review, which commits nothing, and an investigation, until files of
+ *  it are on its branch — the row's count of them (`row-news.ts`), read from the same commits `/merge` lands. */
+export const nothingToMerge = (t: { readonly mode?: string | undefined; readonly change?: Pick<RowChange, 'files'> | undefined }): boolean =>
+  t.mode === 'review' || (t.mode === 'investigate' && (t.change?.files ?? 0) === 0);
 export type RowReview = z.infer<typeof rowReview>;
 export type RowPlan = z.infer<typeof rowPlan>;
 type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly goalLandedAt?: number; readonly tokensSpent?: number };
@@ -89,4 +93,7 @@ export const boardRow = z.object({
   /** Its work is finished and Briefy's own review of it is still out (`harness/review-out.ts`): said by the whole board
    *  (`board.list` asked for no page), and absent on every other row, in a `task.row`, and from an older daemon. */
   reviewing: z.boolean().optional(),
+  /** Its work is finished and Briefy is deciding on it, reading it or merging it by itself (`harness/board-list.ts hands`): said on
+   *  every read and in a `task.row`; absent on every other row, and from an older daemon. */
+  inHand: z.boolean().optional(),
 });

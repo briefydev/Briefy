@@ -21,7 +21,7 @@ import { refusedSaid, type RefusedHosts } from '../workers/check-door.js'; impor
 import { confidenceOf, type Report } from '../workers/report.js';
 import { keptByBriefy } from '../workers/rules-files.js';
 import { leftOut } from './verify-sparse.js';
-import { freshenInstalls, uncommittedWork } from '../workers/worktree.js';
+import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
 import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
@@ -414,15 +414,15 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = 
   if (bare !== null) return { passed: false, checks: [...answers, bare] };
   // A worker that added a package changed the lockfile under the packages the checkout was cut with: the right ones
   // first, or the checks run on the old (`kept-install.ts freshenedFor`). A receipt names the install it ran on.
-  const installed = await installedFor(cwd, repo, ownInstall);
+  const installed = await installedFor(cwd, repo, ownInstall), lacked = await lackedRow({ repo, dir: cwd });
   // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
   // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
   const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass, packages });
   const by = provedBy(ran, own), [summary, ...deeper] = await whatChanged({ cwd, base, report, by: contract.ok ? by : 'project' });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
   const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), by);
-  const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...deeper.map((c) => onceOnly(c, { sentBack }))];
-  await keep(ran, checks); return { passed: noneRed([...checks, ...own]), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
+  const judged = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...deeper.map((c) => onceOnly(c, { sentBack }))];
+  await keep(ran, judged); /* the note of `lacked` is no finding of a check */ const checks = [...judged, ...lacked]; return { passed: noneRed([...checks, ...own]), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };
 
 /** How a report the verifier refused for the last time reads as the task's outcome, and how a reader tells that
@@ -442,7 +442,7 @@ const listed = (checks: readonly Check[]): string => checks.map((c) => `- ${c.na
  *  going back, and a worker that fixes them with the rest saves the reader a question. A flaky check is left out: it
  *  went green on its own, and a worker sent after it chases a failure that is not its own (task row 105). */
 export const verifierPrompt = (v: Verification): string => {
-  const warnings = v.checks.filter((c) => c.warning === true && !isFlaky(c));
+  const warnings = v.checks.filter((c) => c.warning === true && !isFlaky(c) && !lackedIn(c));
   const also = warnings.length === 0 ? '' : `\nAlso, said and not refused — fix it with the rest:\n${listed(warnings.map((c) => ({ ...c, evidence: c.evidence.slice(WARNING.length) })))}`;
   return `The verifier rejected the report. Fix these and report again:\n${listed(v.checks.filter((c) => !c.ok))}${also}`;
 };

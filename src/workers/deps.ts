@@ -89,7 +89,7 @@ const holdsPackages = async (repo: string, name: string): Promise<boolean> => {
   return entries.ok && entries.value.some(aPackage);
 };
 
-const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
+export const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
 
 /** **A link of the install points where it points from the checkout**: what it names in the repo's tree is the
  *  checkout's own. A workspace package (`node_modules/@app/ui -> ../../packages/ui`) is the checkout's `packages/ui`,

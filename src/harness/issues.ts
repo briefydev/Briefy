@@ -13,8 +13,8 @@ import { repoRoot } from '../core/repo.js';
 import { repoKey } from '../core/same-path.js';
 import type { Gh } from './gh.js';
 import { git } from './landed.js';
+import { addressesIn, githubAsker } from '../core/git-host.js';
 import { OWN_MARK } from './pr-read.js';
-import { originPlace } from './pr-publication-remote.js';
 import { noteOnce } from '../memory/store-notices.js';
 import { everyLook, type Away, type Looks } from './looks.js';
 
@@ -84,15 +84,15 @@ const github = (gh: Gh, cwd: string): Tracker<Issue> => ({
 const intakeOn = async (path: string, folder: string): Promise<boolean> => { const config = await heldConfig(path); return featureOn(config, 'issues') && !config.issuesOff.includes(folder); };
 
 /** Whether git names a place that may be GitHub: a folder that is no repo, or one with no remote but folders of this
- *  computer, has no issues to read. Read at each look, so a remote added later is found; where git cannot tell, GitHub is asked. */
-const mayBeOnGithub = async (cwd: string): Promise<boolean> => {
+ *  computer or other hosts, has no issues to read. Read at each look, so a remote added later is found; where git cannot tell, GitHub is asked. */
+const mayBeOnGithub = async (cwd: string, onGithub: (remote: string) => Promise<boolean>): Promise<boolean> => {
   const remotes = await git(cwd, ['remote', '-v']);
   if (!remotes.ok) { const root = await repoRoot(cwd); return !root.ok || root.value !== ''; }
-  return remotes.value.split('\n').some((line) => line !== '' && originPlace(line.split('\t')[1] ?? '') !== 'folder');
+  return (await Promise.all(addressesIn(remotes.value).map(onGithub))).includes(true);
 };
 
 /** `file` is the front's door; absent — no front up — nothing is taken. The config is read at each look. */
-export const takeIssues = (d: Intake & { readonly gh: Gh; readonly cwd: string; readonly file: () => FileIssue | null; readonly everyMs?: number; readonly config?: string }): Looks => everyLook(async (away) => {
+export const takeIssues = (d: Intake & { readonly gh: Gh; readonly cwd: string; readonly file: () => FileIssue | null; readonly everyMs?: number; readonly config?: string }, onGithub = githubAsker((args) => d.gh(d.cwd, args))): Looks => everyLook(async (away) => {
   const file = d.file();
-  if (file !== null && (await away(intakeOn(d.config ?? paths.config, repoKey(d.cwd)))) && (await away(mayBeOnGithub(d.cwd)))) await takeFrom(d, github(d.gh, d.cwd), file, away);
+  if (file !== null && (await away(intakeOn(d.config ?? paths.config, repoKey(d.cwd)))) && (await away(mayBeOnGithub(d.cwd, onGithub)))) await takeFrom(d, github(d.gh, d.cwd), file, away);
 }, d.everyMs ?? EVERY_MS, 'issues');

@@ -267,7 +267,6 @@ describe('the packages a task’s own checks run on', () => {
       expect([after.includes('is not installed here'), after.includes("this checkout's own copy"), await rulesEditedIn(c.worktree)]).toEqual([false, true, []]);
     } finally { await chmod(aside[0] ?? '', 0o755); }
   });
-
   // Whatever stands in the mark's place, the look ends, and the packages beside it are taken for no lockfile's.
   const afreshOver = async (place: (mark: string, was: { readonly key: string; readonly repo: string }) => unknown): Promise<void> => {
     const c = await cut('lock 1'), install = installing();

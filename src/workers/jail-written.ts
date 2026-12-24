@@ -51,7 +51,7 @@ const downTo = (dir: string, root: string | null = vendorOf(dir)): readonly stri
 };
 
 /** Opened never following a link, and never waiting on a pipe's other end. */
-const READING = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+export const READING = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const NOT_PLAIN = 'is not a plain file with one name';
 /** Whether an open file is a plain one with one name, and still what its folder holds under that name. */
 const plain = (stat: Stats): boolean => stat.isFile() && stat.nlink === 1;

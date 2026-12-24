@@ -360,13 +360,14 @@ describe('worker environment', () => {
 
   // S196: eslint held 650 MB beside four workers. A check's heap is capped and its pools run few threads; a worker's
   // own environment is left as it was, and a heap cap the owner set is theirs.
-  it('runs a check with a capped heap and few threads, and keeps a heap cap the owner set', () => {
+  it('runs a check with a capped heap and few threads, alone with neither, and keeps a heap cap the owner set', () => {
     vi.stubEnv('NODE_OPTIONS', '--enable-source-maps');
     try {
       const env = checkEnv();
       expect(env['NODE_OPTIONS']).toBe('--enable-source-maps --max-old-space-size=2048');
       expect([env['VITEST_MAX_WORKERS'], env['UV_THREADPOOL_SIZE'], env['GOMAXPROCS'], env['CARGO_BUILD_JOBS']]).toEqual(['2', '2', '2', '2']);
       expect([spawnEnv({ port: 1 })['NODE_OPTIONS'], spawnEnv({ port: 1 })['VITEST_MAX_WORKERS']]).toEqual(['--enable-source-maps', undefined]);
+      expect([checkEnv(true)['NODE_OPTIONS'], checkEnv(true)['GOMAXPROCS'], checkEnv(true)['CARGO_BUILD_JOBS'], checkEnv(true)['CI']]).toEqual(['--enable-source-maps', undefined, undefined, '1']);
       vi.stubEnv('NODE_OPTIONS', '--max-old-space-size=8192');
       expect(checkEnv()['NODE_OPTIONS']).toBe('--max-old-space-size=8192');
     } finally {

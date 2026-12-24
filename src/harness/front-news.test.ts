@@ -12,6 +12,7 @@ import { taskIn, type Store } from '../memory/store.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
 import type { Stamped } from '../core/events.js';
+import { FRONT_ONLY, stopResumes } from '../core/words.js';
 import { transcriptLines } from '../ui/conversation.js';
 import { initial, reduce } from '../ui/state.js';
 
@@ -80,6 +81,32 @@ describe('the front on a model, woken by news', () => {
     await b.stop();
   });
 
+  it('tells the chat alone how a task you stopped goes on, and says nothing of it where its goal was dropped', async () => {
+    const b = await chatOn(await tempRepo(), MODEL);
+    const goals = ['ship search', 'ship export'].map((words) => {
+      const goal = b.store.addGoalFrom({ kind: 'typed', ref: 't0' }, words);
+      if (!goal.ok) throw goal.error;
+      return goal.value;
+    });
+    for (const [k, goalId] of goals.entries()) {
+      const taskId = String(k + 7);
+      b.store.ensureTask(taskId, 'add the index', 'implement');
+      expect(b.store.updateTask(taskId, { goalId, state: 'failed' }).ok).toBe(true);
+    }
+    expect(b.store.updateGoal(goals[1] ?? '', { state: 'dropped' }).ok).toBe(true);
+    let drawn = '';
+    b.bus.subscribe((e) => { if (e.type === 'turn.delta') drawn += e.text; });
+    sent.length = 0;
+    for (const taskId of ['7', '8']) b.bus.emit({ type: 'task.failed', taskId, message: 'killed by you: stopped from the board' });
+    await until(() => drawn.includes('task #8 stopped by you'), WAIT_MS);
+    await b.front.idle();
+    expect(drawn).not.toContain(FRONT_ONLY);
+    await b.front.run('what now?');
+    expect(sent).toHaveLength(1);
+    expect(['task #7 stopped by you', 'task #8 stopped by you', ...['7', '8'].map((id) => `${FRONT_ONLY}${stopResumes(id)}`)].map((said) => sent[0]?.includes(said))).toEqual([true, true, true, false]);
+    await b.stop();
+  });
+
   /** The door a row keeps and the work its turn filed, read back by that turn's id. */
   const handedBy = (store: Store, id: string): readonly unknown[] => {
     const origin = taskIn(store, id)?.origin;
@@ -130,6 +157,12 @@ describe('the front on a model, woken by news', () => {
     }), (line, id) => line.includes(`the work you handed out has ended — #${id}: failed`) && line.includes(`task #${id} failed`));
   });
 
+  /** That job goes on through `states`, and its merge is said. */
+  const lands = (b: Awaited<ReturnType<typeof chatOn>>, id: string, states: readonly string[]): void => {
+    for (const state of states) expect(b.store.updateTask(id, { state }).ok).toBe(true);
+    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+  };
+
   it('writes the closing words of work that waited on you and went on, once each time it comes to rest', async () => {
     handsOut = true;
     const { b, id } = await handedOn('full-auto'), before = sent.length, heard: Stamped[] = [];
@@ -138,14 +171,31 @@ describe('the front on a model, woken by news', () => {
     for (const state of ['running', 'paused']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
     b.bus.emit({ type: 'task.paused', taskId: id, why: 'its plan is spent', lift: `/resume ${id}` });
     await turns(1);
-    for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
-    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+    lands(b, id, ['queued', 'running', 'merged']);
     await turns(2);
     // …in its own words alone: the lines it was given are no part of any turn a screen, a phone or a transcript reads.
     expect(JSON.stringify(heard)).toContain(MODEL_SAID);
     expect(JSON.stringify(heard)).not.toMatch(/handed out|not to say/u);
     expect(transcriptLines(heard.reduce(reduce, initial(MODEL)), 80, [], { look: { depth: 'truecolor', theme: 'clay' } }).map((l) => l.map((s) => s.text).join('')).join('\n')).not.toMatch(/handed out|not to say|event:/u);
     expect(sent.slice(before).map((line) => [line.includes(`handed out has stopped before its end — #${id}: paused`), line.includes(`handed out has ended — #${id}: merged`), line.includes(`task #${id} merged by Briefy`)])).toEqual([[true, false, false], [false, true, true]]);
+    await b.stop();
+    handsOut = false;
+  });
+
+  it('writes the closing words of work you stopped, was told of, and resumed', async () => {
+    handsOut = true;
+    const { b, id } = await handedOn('full-auto'), before = sent.length;
+    const turns = async (n: number): Promise<void> => { await until(() => sent.length >= before + n, WAIT_MS); await b.front.idle(); };
+    const message = 'killed by you: stopped from the board';
+    for (const patch of [{ state: 'running' }, { state: 'failed', summary: message }]) expect(b.store.updateTask(id, patch).ok).toBe(true);
+    b.bus.emit({ type: 'task.failed', taskId: id, message });
+    await turns(1);
+    expect(b.store.updateTask(id, { state: 'queued' }).ok).toBe(true);
+    b.bus.emit({ type: 'task.resumed', taskId: id });
+    // Nothing the chat reads lands between the resume and the merge.
+    lands(b, id, ['running', 'merged']);
+    await turns(2);
+    expect(sent.slice(before).map((line) => [line.includes(`handed out has ended — #${id}: failed`), line.includes(`handed out has ended — #${id}: merged`)])).toEqual([[true, false], [false, true]]);
     await b.stop();
     handsOut = false;
   });
