@@ -35,7 +35,7 @@ describe('browser tool', () => {
   it('tells a goal’s card nobody answered from one the user refused', async () => {
     const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
     const said = (answer: string): Promise<string> => handsSeed({ ...toolCtx(), ask: () => Promise.resolve(answer) }).card(press);
-    expect(await Promise.all(['allow', 'deny', NO_CLIENT].map(said))).toEqual(['allowed', 'refused', 'unanswered']);
+    expect(await Promise.all(['allow', 'deny', NO_CLIENT, WITHDRAWN].map(said))).toEqual(['allowed', 'refused', 'unanswered', 'unanswered']);
   });
 
   it('gives a goal the user’s answer to its question, and none where nobody gave one', async () => {

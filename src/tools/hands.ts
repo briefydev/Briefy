@@ -9,7 +9,7 @@ import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
 import { err, type Result } from '../core/result.js';
-import { NO_CLIENT, ownAnswer } from '../harness/ask.js';
+import { ownAnswer } from '../harness/ask.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { DeviceGoalDeps } from '../device/goals.js';
 import type { Sites } from '../drive/keep.js';
@@ -47,7 +47,7 @@ export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGo
   mode: 'browse',
   card: async (req) => {
     const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY]);
-    return said === ALLOW ? 'allowed' : said === NO_CLIENT ? 'unanswered' : 'refused';
+    return said === ALLOW ? 'allowed' : ownAnswer(said) ? 'refused' : 'unanswered';
   },
   // A card nobody answered — taken down with its turn, or no client left — is no answer: the goal stops, it never
   // reads the closing word as one.

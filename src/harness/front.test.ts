@@ -474,7 +474,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(timed).toHaveBeenCalledWith(WORKER.askTimeoutMs);
     clock.abort();
     expect(turnText(await phoned)).toBe('went on');
-    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ unanswered: 'the user has not answered: nothing waits on its answer any more.' })]]);
+    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ unanswered: 'the user has not answered: the card closed before they did.' })]]);
   });
 
   it('routes a scripted day without resolving or calling the supervisor', async () => {

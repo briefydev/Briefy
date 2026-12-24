@@ -28,6 +28,7 @@ import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
+import { NO_CLIENT } from '../harness/ask.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { chatPictures } from '../workers/scratch.js';
@@ -174,6 +175,9 @@ describe('the shell tool', () => {
       expect(await shell.invoke({ command: 'npm test' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish', outside: true }, ctx)).toEqual({ ok: false, error: 'denied by user: shell' });
+      // A card nobody answered is no word of the user's.
+      const nobody = await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect(nobody.ok ? '' : nobody.error).toMatch(/^not allowed: shell\. Its card closed with/u);
       expect(await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve('y') })).toEqual({ ok: true, value: 'done' });
       // Outside it, what the reading finds is named first, as a line with no sandbox has it.
       expect(asked).toEqual([`It publishes; and ${OUTSIDE.charAt(0).toLowerCase()}${OUTSIDE.slice(1)}. Run “npm publish”?`]);

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { FRONT } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
-import { ownAnswer, whyOf } from '../harness/ask.js';
+import { ownAnswer, whyOf, WITHDRAWN } from '../harness/ask.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 
@@ -12,7 +12,7 @@ import { defineTool, toolOk, type ToolContext } from './types.js';
 const ALONE = 'Briefy did not put this question to the user, so this is not their answer: Briefy is set to full-auto, where nobody is asked on a card. If this is about what the user means and your tools cannot settle it, ask it in your answer in one short line and start nothing. Otherwise decide yourself: look it up with your tools first (never guess a site or a place), take the option a careful engineer would, go on with it, and say in one line what you chose';
 
 /** A card that closed with no answer, in words that never read as the user's. */
-const unanswered = (said: string): string => `the user has not answered: ${whyOf(said)}.`;
+const unanswered = (said: string): string => `the user has not answered: ${said === WITHDRAWN ? 'the card closed before they did' : whyOf(said)}.`;
 
 /** One question on its card: what the person answered, or why nobody did. A question, not a permission: the card carries
  *  the words under `briefy asks`, never a `run` label. `signal`: whoever asked stopped waiting, so its card comes down. */
