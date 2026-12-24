@@ -22,9 +22,13 @@ describe('the environment kept out of workers', () => {
   });
 });
 
+const logged = vi.hoisted((): string[] => []);
+vi.mock('../core/log.js', async (original) => ({ ...(await original<typeof import('../core/log.js')>()), log: (line: string) => { logged.push(line); } }));
+
 /** The modules fresh, so one test's answers and chat model are not the next one's. */
 const fresh = async (): Promise<{ readonly kept: typeof import('./kept-out.js'); readonly keys: typeof import('../providers/keys.js') }> => {
   vi.resetModules();
+  logged.length = 0;
   return { kept: await import('./kept-out.js'), keys: await import('../providers/keys.js') };
 };
 /** How the session puts a question to `c` (`front-session.ts asideFor`), unmetered here. */
@@ -34,18 +38,18 @@ const chatModel = (id: string, reply: string): ReturnType<typeof askedRow> => as
 const GOPROXY = 'https://proxy.golang.org,direct', TOKEN = 'q8Zr-31kd-Lw0p-77xa-Hc2n';
 const SHELL = { PATH: '/usr/bin:/bin', GOPROXY, DEPLOY_TOKEN: TOKEN };
 const nobody = (): Promise<Readonly<Record<string, boolean>>> => Promise.resolve({});
-/** Fresh modules judging on a new store, with nobody's word, and what they said. */
+/** Fresh modules judging on a new store, with nobody's word, and what the person was told. */
 const judging = async (): Promise<Awaited<ReturnType<typeof fresh>> & { readonly store: ReturnType<typeof seedStore>; readonly said: string[] }> => {
   const modules = await fresh(), store = seedStore([]), said: string[] = [];
   await modules.kept.judgeEnvNames({ store, yours: nobody, said: (line) => said.push(line) });
   return { ...modules, store, said };
 };
 
-/** The chat moves to a model that answers GOPROXY holds a setting, and is heard once `said` has `lines` lines. */
-const nextModelHeard = async (judged: Awaited<ReturnType<typeof judging>>, lines: number): Promise<ReturnType<typeof chatModel>> => {
+/** The chat moves to a model that answers GOPROXY holds a setting, and is heard once its answer is applied. */
+const nextModelHeard = async (judged: Awaited<ReturnType<typeof judging>>): Promise<ReturnType<typeof chatModel>> => {
   const next = chatModel('openai-api:next', '{"GOPROXY": false}');
   judged.kept.chatIs(next.c, askOf(next.c));
-  await vi.waitFor(() => { expect(judged.said).toHaveLength(lines); });
+  await vi.waitFor(() => { expect(judged.keys.keyVariables(['GOPROXY'])).toEqual([]); });
   return next;
 };
 
@@ -57,13 +61,16 @@ describe('which environment variables hold a secret, asked of the chat model by 
     expect(keys.keyVariables(['GOPROXY', 'DEPLOY_TOKEN'])).toEqual(['GOPROXY', 'DEPLOY_TOKEN']);
     const chat = chatModel('openai-api:m', '```json\n{"GOPROXY": false, "DEPLOY_TOKEN": true}\n```');
     kept.chatIs(chat.c, askOf(chat.c));
-    await vi.waitFor(() => { expect(said).toHaveLength(1); });
+    await vi.waitFor(() => { expect(logged).toHaveLength(1); });
     const sent = JSON.stringify(chat.asked);
     expect([sent.includes('GOPROXY'), sent.includes('DEPLOY_TOKEN'), sent.includes(GOPROXY), sent.includes(TOKEN), chat.asked.map((q) => q.tools)]).toEqual([true, true, false, false, [[]]]);
     expect(keys.secretsHidden(`${GOPROXY} ${TOKEN}`)).toBe(`${GOPROXY} [secret hidden]`);
     expect(keys.keyVariables(['GOPROXY', 'DEPLOY_TOKEN'])).toEqual(['DEPLOY_TOKEN']);
     expect(store.envNamesJudged()).toEqual(ok(new Map([['GOPROXY', false], ['DEPLOY_TOKEN', true]])));
-    expect([said[0]?.includes('GOPROXY'), said[0]?.includes('DEPLOY_TOKEN'), chat.closed()]).toEqual([true, false, 1]);
+    // It holds nothing of the person's, so it is the log's to keep and no news to them.
+    expect([logged[0]?.includes('GOPROXY holds a setting, not a secret'), logged[0]?.includes('"envSecrets": {"GOPROXY":true}'), logged[0]?.includes('DEPLOY_TOKEN'), chat.closed()]).toEqual([true, true, false, 1]);
+    ['GOPROXY', 'DEPLOY_TOKEN'].forEach(kept.secretHeld);
+    expect(said).toEqual([]);
   });
 
   it('asks a name once: a later daemon reads the kept answer, and your word stands over the model', async () => {
@@ -86,21 +93,25 @@ describe('which environment variables hold a secret, asked of the chat model by 
     kept.chatIs(vague.c, askOf(vague.c));
     await vi.waitFor(() => { expect(vague.closed()).toBe(1); });
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), store.envNamesJudged()]).toEqual(['[secret hidden] [secret hidden]', ok(new Map())]);
-    const next = await nextModelHeard(judged, 1);
+    const next = await nextModelHeard(judged);
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), next.asked]).toEqual([`${GOPROXY} [secret hidden]`, [expect.anything()]]);
   });
 
-  it('asks again at the next chance where the question failed, and says why the values stay secrets', async () => {
+  it('asks again at the next chance where the question failed, and says why a value stays a secret only once it holds work', async () => {
     const { kept, keys, said } = await judging();
     await kept.learnKeptOut(SHELL);
     const events: StreamEvent[] = [{ type: 'error', message: 'the network is down' }], chat = askedRow('openai-api:m', events);
     kept.chatIs(chat.c, askOf(chat.c));
-    await vi.waitFor(() => { expect(said.map((line) => line.includes('the network is down'))).toEqual([true]); });
-    expect([said[0]?.includes('2 environment variables'), keys.secretsHidden(`${GOPROXY} ${TOKEN}`)]).toEqual([true, '[secret hidden] [secret hidden]']);
+    await vi.waitFor(() => { expect(logged.map((line) => line.includes('the network is down'))).toEqual([true]); });
+    expect(said).toEqual([]);
+    // Named as a read of it is, by its value; told once, and never of a file or a variable answered for.
+    ['the value of DEPLOY_TOKEN', 'DEPLOY_TOKEN', '.env'].forEach(kept.secretHeld);
+    expect([said.length, said[0]?.includes('DEPLOY_TOKEN may hold a secret, and openai-api:m could not be asked whether it does (the network is down)'), keys.secretsHidden(`${GOPROXY} ${TOKEN}`)]).toEqual([1, true, '[secret hidden] [secret hidden]']);
     events.splice(0, events.length, ...replying('{"GOPROXY": false, "DEPLOY_TOKEN": true}'));
     expect(await kept.takeShellEnv(SHELL)).toEqual(ok(0));
-    await vi.waitFor(() => { expect(said).toHaveLength(2); });
-    expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), chat.asked.length]).toEqual([`${GOPROXY} [secret hidden]`, 2]);
+    await vi.waitFor(() => { expect(keys.secretsHidden(`${GOPROXY} ${TOKEN}`)).toBe(`${GOPROXY} [secret hidden]`); });
+    ['GOPROXY', 'DEPLOY_TOKEN'].forEach(kept.secretHeld);
+    expect([said.length, chat.asked.length]).toEqual([1, 2]);
   });
 
   it('holds the read of a short variable only once it is said to hold a secret, never its value, and follows a long one with spaces then', async () => {
@@ -134,32 +145,34 @@ describe('which environment variables hold a secret, asked of the chat model by 
     } finally { vi.useRealTimers(); }
   });
 
-  it('asks again after a round that throws, and says once that it could not ask', async () => {
+  it('asks again after a round that throws, and logs that it could not ask', async () => {
     const { kept, keys, said, store } = await judging(), judge = { yours: nobody, said: (line: string) => said.push(line) };
     await kept.judgeEnvNames({ ...judge, store: { envNamesJudged: store.envNamesJudged, judgeEnvName: () => { throw new Error('the store is closed'); } } });
     const chat = chatModel('openai-api:m', '{"GOPROXY": false, "DEPLOY_TOKEN": true, "DB_PASS": true}');
     kept.chatIs(chat.c, askOf(chat.c));
     await kept.takeShellEnv({ ...SHELL, DB_PASS: 'hunter2' });
-    await vi.waitFor(() => { expect(said.map((line) => line.includes('the store is closed'))).toEqual([true]); });
+    await vi.waitFor(() => { expect(logged.map((line) => line.includes('the store is closed'))).toEqual([true]); });
     await kept.judgeEnvNames({ ...judge, store });
     await vi.waitFor(() => { expect(keys.keyVariables(['GOPROXY', 'DEPLOY_TOKEN', 'DB_PASS'])).toEqual(['DEPLOY_TOKEN', 'DB_PASS']); });
-    expect(said).toHaveLength(2);
+    expect(said).toEqual([]);
   });
 
   // An agent chat's only door besides its conversation runs the agent with its own tools in the person's folder.
-  it('asks nothing of a chat model with no door without tools, keeps every value a secret, says so once, and asks the next model', async () => {
+  it('asks nothing of a chat model with no door without tools, keeps every value a secret, says so once one holds work, and asks the next model', async () => {
     const judged = await judging(), { kept, keys, said } = judged;
     await kept.learnKeptOut(SHELL);
     const agent = askedRow('acp:cursor', replying('{"GOPROXY": false}')), c = { ...agent.c, sealed: null, proof: agent.c.open };
     kept.chatIs(c, askOf(c));
-    await vi.waitFor(() => { expect(said).toHaveLength(1); });
-    expect([said[0]?.startsWith('acp:cursor is not asked whether environment variables hold secrets (the chat’s model (acp:cursor) has no tool-free door to ask through)'), agent.asked, keys.secretsHidden(`${GOPROXY} ${TOKEN}`)]).toEqual([true, [], '[secret hidden] [secret hidden]']);
-    // The line to paste keeps each a secret as it stands, so pasted unread it gives nothing away.
-    expect(said[0]).toContain('"envSecrets": {"GOPROXY":true,"DEPLOY_TOKEN":true}');
+    await vi.waitFor(() => { expect(logged).toHaveLength(1); });
+    expect([said, agent.asked, keys.secretsHidden(`${GOPROXY} ${TOKEN}`)]).toEqual([[], [], '[secret hidden] [secret hidden]']);
+    ['GOPROXY', 'GOPROXY'].forEach(kept.secretHeld);
+    expect([said.length, said[0]?.includes('GOPROXY may hold a secret, and acp:cursor is not asked which variables do (the chat’s model (acp:cursor) has no tool-free door to ask through)')]).toEqual([1, true]);
+    // The line to paste keeps it a secret as it stands, so pasted unread it gives nothing away.
+    expect(said[0]).toContain('"envSecrets": {"GOPROXY":true}');
     expect(await kept.takeShellEnv({ ...SHELL, OTHER_TOKEN: 'Zx81-Qp02-Lm77-Rt45-Kd19' })).toEqual(ok(1));
     await new Promise((resolve) => setImmediate(resolve));
     expect([said.length, agent.asked]).toEqual([1, []]);
-    const next = await nextModelHeard(judged, 2);
+    const next = await nextModelHeard(judged);
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), JSON.stringify(next.asked).includes('OTHER_TOKEN')]).toEqual([`${GOPROXY} [secret hidden]`, true]);
   });
 });

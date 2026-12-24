@@ -15,6 +15,7 @@ import { openSite, PARK_MS } from './floors.js';
 import { nobodyAskedFor } from './never.js';
 import { AT_ONCE, lineLimit, runsLimited } from '../tools/hard-limit.js';
 import { createTaint, type Taint } from '../tools/taint.js';
+import { secretHeld } from '../workers/kept-out.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
@@ -52,10 +53,9 @@ const targetOf = (deps: Deps, req: PermissionRequest): string => {
 };
 const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
 
-/** **Where an "always" on this card is written** (T61): a card covering a worker's whole session asks the same
- *  question in every checkout, so the answer is the machine's and not one repo's — the drive answered it three
- *  times in thirty minutes, the third for a folder it had never seen. Every other grant stays scoped to the repo
- *  it was given in (M14.0), and a machine-wide row is still listed and revoked from every repo's `/grants`. */
+/** **Where an "always" on this card is written**: a card covering a worker's whole session asks the same
+ *  question in every checkout, so the answer is the machine's and not one repo's. Every other grant stays scoped to
+ *  the repo it was given in, and a machine-wide row is still listed and revoked from every repo's `/grants`. */
 const grantRepo = (deps: Deps, req: PermissionRequest): string => (sessionReachOf(req) === null ? deps.repo : EVERY_REPO);
 
 /** Nobody refused this: the card timed out, or the last client went. Saying "denied by the user" for either is
@@ -88,12 +88,10 @@ const toDecision = (answer: string): Decision => {
 const DECIDED: Readonly<Record<string, 'allow' | 'always' | 'deny'>> = { allow: 'allow', always: 'always', deny: 'deny' };
 const typed = (answer: string): Decision => DECIDED[optionSaid(answer, OPTIONS, PERMISSION_KEYS) ?? ''] ?? { deny: answer };
 
-/** **A card nobody waits on comes down** (a live session, 2026-10-01): the worker's turn was interrupted under the card
- *  and the vendor cancelled the call, so an answer now decides a call nobody makes — "allowed once" a minute later went
- *  into nothing. Withdrawn by its id, as every raiser takes its own card down: off every client and out of
- *  `status.pending`, and an answer after it is refused, told why (`ask.ts closedLine`). Says whether it was this
- *  that took the card down: a kill takes it down first (`ask.ts withdraw`) and the vendor's cancel follows, and that card
- *  is the stop's. */
+/** **A card nobody waits on comes down**: once the vendor cancels the call, an answer decides nothing. Withdrawn by its
+ *  id, as every raiser takes its own card down: off every client and out of `status.pending`, and an answer after it is
+ *  refused, told why (`ask.ts closedLine`). Says whether it was this that took the card down: a kill takes it down first
+ *  (`ask.ts withdraw`) and the vendor's cancel follows, and that card is the stop's. */
 const downWhenAbandoned = (deps: Deps, id: string, signal: AbortSignal | undefined): (() => boolean) => {
   let downed = false;
   const down = (): void => {
@@ -106,11 +104,10 @@ const downWhenAbandoned = (deps: Deps, id: string, signal: AbortSignal | undefin
 
 const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' => (d === 'ask' ? 'deny' : typeof d === 'string' ? d : 'edit' in d ? 'edit' : 'deny');
 
-/** **What the dial may take of this gate's cards** (the owner, 2026-09-16, #70: a card up when the dial reached
- *  full-auto "should adapt"): the one full-auto allows outright — inside the worktree, not outward, not a fetch that
- *  is run (`modes.ts rulingUnder`). Everything else full-auto would have
- *  sent to the judge, and there it parks or waits on a model; a park is a refusal, and with the owner at the dial the
- *  card they can see stays theirs to answer. A path past the worktree is the plainest case: a card on every dial. */
+/** **What the dial may take of this gate's cards**, where one is up as the dial reaches full-auto: the one full-auto
+ *  allows outright — inside the worktree, not outward, not a fetch that is run (`modes.ts rulingUnder`). Anything else
+ *  it might park, and a park is a refusal: with the owner at the dial, the card they can see stays theirs to answer. A
+ *  path past the worktree is the plainest case: a card on every dial. */
 const dialTakes = (deps: Deps, ref: WorkerRef, req: PermissionRequest): { readonly dialTakes?: true } => (!unfenced(deps, req) && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
 
 /** The card the dial took, listed: allowed, as full-auto allows this call, and when. */
@@ -142,9 +139,8 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly t
   const decision = said === 'always' && !options.includes(said) ? 'allow' : said;
   deps.bus.emit({ type: 'permission.decision', requestId: o.requestId, decision: label(decision) });
   // A card its own clock refused comes down on every client and out of `status.pending`: the call it decided was not
-  // run, so a late answer has nothing left to decide, and a card kept for one was restored to every client that
-  // attached (loose-ends filing #1, M17). After the decision, because the room writes a refusal's row only for a card
-  // still open when it arrives. A card answered any other way is closed already, and this finds nothing.
+  // run, so a late answer has nothing left to decide. After the decision, because the room writes a refusal's row only
+  // for a card still open when it arrives. A card answered any other way is closed already, and this finds nothing.
   deps.asker.answer(o.requestId, NO_CLIENT);
   if (decision === 'always') deps.store.grant({ repo: grantRepo(deps, req), tool: req.tool, target: targetOf(deps, req), createdAt: o.now, expiresAt: o.now + GRANT.ttlMs, source: `permission:${o.workerId}` });
   return decision;
@@ -183,7 +179,11 @@ const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Hel
   const task = taskIn(deps.store, at.id), cwd = task?.worktree ?? '';
   const why = await lineLimit(commandOf(at.req), { store: deps.store, repo: deps.repo, cwd: cwd === '' ? deps.repo : cwd }, { temp: null, since: at.now, signal: at.signal });
   // The line itself before what the task read earlier: a line that reads a secret is that read, not one after it.
-  if (why === null) return tainted === null ? null : { because: 'taint', why: `${tainted} was read earlier in this task, so what leaves now is not checkable from here`, lift: OFF_THE_DIAL };
+  if (why === null) {
+    if (tainted === null) return null;
+    secretHeld(tainted);
+    return { because: 'taint', why: `${tainted} was read earlier in this task, so what leaves now is not checkable from here`, lift: OFF_THE_DIAL };
+  }
   return { because: why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
 };
 
@@ -270,11 +270,10 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
  *  who if anyone is asked here, and the card that asks them. */
 type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: boolean; readonly card: () => Promise<Decision>; readonly signal: AbortSignal | undefined };
 
-/** **The one line a whole session's approval leaves** (T61). The dial grants the reach it is named for, so nobody
- *  is asked — and a blanket nobody was asked for is the one thing that must still be said. Once per session,
- *  where the room already draws what briefy decided for you (`ui/forms.ts`: `granted` is drawn, in accent), and
- *  never a card: the worktree is the sandbox, and asking leave to write inside it contradicts both the dial and
- *  the jail. Silence here would be the opposite defect of the three cards it replaces. */
+/** **The one line a whole session's approval leaves**. The dial grants the reach it is named for, so nobody is asked —
+ *  and a blanket nobody was asked for is the one thing that must still be said. Once per session, where the room
+ *  already draws what briefy decided for you (`ui/forms.ts`: `granted` is drawn, in accent), and never a card: the
+ *  worktree is the sandbox, and asking leave to write inside it contradicts both the dial and the jail. */
 const saySession = (deps: Deps, granted: Set<string>, at: At, by: Profile): void => {
   const key = `session:${at.ref.workerId}`, detail = `${at.req.what} · granted by ${by}, not asked`, again = `said:${at.id}:${detail}`;
   if (sessionReachOf(at.req) === null || granted.has(key)) return;

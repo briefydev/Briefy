@@ -98,6 +98,15 @@ describe('the one reading of which commands ask first', () => {
     expect(await read).toEqual([null, 'it reads a secret']);
   });
 
+  it('says why a variable no one answered for holds a line once it does, not before', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base')), { answer, said } = await namesBeingAsked('openai-api:silent', '{}');
+    answer();
+    await vi.waitFor(() => { expect(inQuestion(SETTING)).toBe(false); });
+    expect([await hardLimit('ls', ctx, null), said]).toEqual([null, []]);
+    expect(await hardLimit(['echo $', SETTING].join(''), ctx, null)).toBe('it reads a secret');
+    expect(said.map((line) => line.includes(`${SETTING} may hold a secret, and openai-api:silent gave no answer for it`))).toEqual([true]);
+  });
+
   it('waits on no answer for a read that is of no variable in question, and stops waiting with the turn', async () => {
     const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base')), stop = new AbortController(), line = ['echo $', SETTING].join('');
     await namesBeingAsked('openai-api:stop');

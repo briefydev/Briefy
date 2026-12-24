@@ -24,7 +24,7 @@ import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { ownHome, ownLog, secretPlace } from '../workers/jail.js';
-import { inQuestion, namesAnswered } from '../workers/kept-out.js';
+import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
 import { takesYours } from './yours.js';
 
@@ -80,7 +80,11 @@ type Limit = (command: string, at: At) => string | undefined;
 const secretOf: Limit = (command, { ctx, there }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
   const secret = secretReadIn(req, there);
-  if (secret !== null) return inQuestion(secret) ? READS_ASKED : READS_SECRET;
+  if (secret !== null) {
+    if (inQuestion(secret)) return READS_ASKED;
+    secretHeld(secret);
+    return READS_SECRET;
+  }
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
   return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p)) ? KEYS : undefined;
 };

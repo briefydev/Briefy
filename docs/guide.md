@@ -924,16 +924,16 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   space is words, so following them would take ordinary files and output for secrets, and a variable that holds one
   is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker. Which variables hold a secret and which a setting (`GOPROXY`, a
   terminal's bundle id) is asked of the chat model once per variable, those with a short or spaced value included, by
-  the variable's name alone, never its value; the answer is kept in Briefy's store and a notice names the variables it
-  called settings whose values were held until then. Once a variable with a short or spaced value is said to hold a
+  the variable's name alone, never its value; the answer is kept in Briefy's store, and the daemon's log
+  (`~/.briefy/daemon.log`) names the variables it called settings whose values were held until then. Once a variable with a short or spaced value is said to hold a
   secret, a read of it is held; a value of 16 characters or more with spaces is then hidden and held wherever it shows,
   and a shorter one is still not looked for in text. Until the model has answered, a longer value with no space is a
   secret; a command that reads one being asked about waits up to 15 seconds for the answer and is decided on it. The
   question goes only through the model's door with no tools, is booked as the chat's own calls are, and on a local
   model waits its turn. A chat model with no such door (an agent chat such as Cursor or Copilot, or integrated plan
-  chat) is not asked: a notice says so once, with the `envSecrets` line to edit, the values stay secrets, and the next
-  chat model you pick is asked. Where
-  the question fails (offline, signed out), a notice says so and it is asked again the next time you open `briefy`. A
+  chat) is not asked: the values stay secrets, and the next chat model you pick is asked. Where the question fails
+  (offline, signed out), it is asked again the next time you open `briefy`. Either is in the log, and in the chat only
+  once a variable nobody has answered for holds work: why it counts as a secret, with the `envSecrets` line to edit. A
   setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
   model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon
   starts and each time you open `briefy`. A key Briefy holds, and a credential in its vendor's format, stay secrets

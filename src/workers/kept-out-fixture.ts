@@ -8,12 +8,14 @@ import { chatIs, judgeEnvNames, learnKeptOut, namesAnswered } from './kept-out.j
 
 export const SETTING = 'GOPROXY', TOKEN = 'DEPLOY_TOKEN';
 
-/** `SETTING` and `TOKEN` learnt and asked about under a chat model named `id`; `answer` lets its reply come. */
-export const namesBeingAsked = async (id: string): Promise<{ readonly answer: () => void }> => {
+/** `SETTING` and `TOKEN` learnt and asked about under a chat model named `id`; `answer` lets its `reply` come; `said`: what
+ *  the person was told. */
+export const namesBeingAsked = async (id: string, reply = JSON.stringify({ [SETTING]: false, [TOKEN]: true })): Promise<{ readonly answer: () => void; readonly said: readonly string[] }> => {
+  const told: string[] = [];
   let answer = (): void => undefined;
   const heard = new Promise<void>((resolve) => { answer = resolve; });
-  const chat = askedRow(id, replying(JSON.stringify({ [SETTING]: false, [TOKEN]: true })), heard);
-  const judge = { store: seedStore([]), yours: () => Promise.resolve({}), said: () => undefined };
+  const chat = askedRow(id, replying(reply), heard);
+  const judge = { store: seedStore([]), yours: () => Promise.resolve({}), said: (line: string) => { told.push(line); } };
   onTestFinished(async () => {
     answer();
     await namesAnswered();
@@ -26,5 +28,5 @@ export const namesBeingAsked = async (id: string): Promise<{ readonly answer: ()
   await judgeEnvNames(judge);
   chatIs(chat.c, askedOn(chat.c, (door) => door));
   await vi.waitFor(() => { if (chat.asked.length === 0) throw new Error('not asked yet'); });
-  return { answer };
+  return { answer, said: told };
 };
