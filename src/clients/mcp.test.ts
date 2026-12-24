@@ -779,7 +779,8 @@ const WAYS: Readonly<Record<string, () => Promise<Way>>> = {
   'ACP, over briefy mcp': async () => {
     const asked = channel<unknown>(), cli = acpAgent((m) => { asked.push(m.id); }), room = chatRoom('/r', false, { open: openAcp }), prompts = asked[Symbol.asyncIterator]();
     await room.start();
-    const ends = async (): Promise<void> => { const next = await prompts.next(); cli.send({ jsonrpc: '2.0', id: next.done === true ? null : next.value, result: { stopReason: 'end_turn' } }); };
+    // With words: a chat turn that ends with none is asked for its answer again.
+    const ends = async (): Promise<void> => { const next = await prompts.next(); cli.chunk('noted'); cli.send({ jsonrpc: '2.0', id: next.done === true ? null : next.value, result: { stopReason: 'end_turn' } }); };
     return { room, ends, ...(await bridged(room)) };
   },
 };
