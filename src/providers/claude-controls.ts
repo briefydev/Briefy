@@ -1,7 +1,8 @@
 // The installed CLI's enforcing callbacks, shared by the worker and whole chat harness.
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { BinaryControls } from './claude-protocol.js';
+import type { BinaryControls, ClaudeProtocol } from './claude-protocol.js';
+import { tryCatch } from '../core/result.js';
 
 const permission = z.object({
   tool_name: z.string(), input: z.record(z.string(), z.unknown()), tool_use_id: z.string(), request_id: z.string(),
@@ -25,6 +26,16 @@ const afterCall = (matchers: Matchers): NonNullable<BinaryControls['hooks']> => 
     callbacks: Object.fromEntries(matcher.hooks.map((hook, i) => [`PostToolUse-${String(index)}-${String(i)}`, async (input: unknown, signal: AbortSignal) => ({ ...await hook(afterInput.parse(input), undefined, { signal }) })])),
   })),
 });
+
+/** A permission mode as the CLI says it back, in an answer or on a hook: `manual` is its `default`. */
+export const modeSaid = (mode: string): string => (mode === 'manual' ? 'default' : mode);
+/** Null where an open CLI took `mode`, by its own answer; else why not, in its own words. It throws where the CLI does not run. */
+export const takesMode = async (protocol: Pick<ClaudeProtocol, 'control' | 'alive'>, mode: string): Promise<string | null> => {
+  const said = await tryCatch(() => protocol.control({ subtype: 'set_permission_mode', mode }));
+  if (!said.ok && !protocol.alive) throw said.error;
+  if (!said.ok) return said.error.message;
+  return said.value['mode'] === modeSaid(mode) ? null : `it is in ${String(said.value['mode'])} mode`;
+};
 
 export const claudeHookReply = async (hooks: BinaryControls['hooks'], input: unknown, signal: AbortSignal): Promise<Readonly<Record<string, unknown>>> => {
   const hook = z.object({ callback_id: z.string(), input: z.unknown() }).parse(input);

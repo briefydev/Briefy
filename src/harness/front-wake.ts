@@ -190,9 +190,11 @@ const routine = (e: Stamped): boolean => {
 
 /** One line of the front's news, made as it is said — work moves on while its line waits — and whether it is routine (`routine`). */
 type News = { readonly line: () => string; readonly routine: boolean; readonly about: readonly NewsAbout[] };
+/** …and as it was said. */
+export type SaidNews = Omit<News, 'line'> & { readonly line: string };
 
-/** What a line of news is about, off its event: the task it names, and whether the work failed. */
-const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 'taskId' in e && typeof e.taskId === 'string' ? { taskId: e.taskId } : {}), ...(e.type === 'task.failed' || (e.type === 'goal.done' && e.failed > 0) ? { failed: true as const } : {}) });
+/** What a line of news is about, off its event: the task or the goal it names, and whether the work failed. */
+const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 'taskId' in e && typeof e.taskId === 'string' ? { taskId: e.taskId } : {}), ...(e.type.startsWith('goal.') && 'goalId' in e && typeof e.goalId === 'string' ? { goalId: e.goalId } : {}), ...(e.type === 'task.failed' || (e.type === 'goal.done' && e.failed > 0) ? { failed: true as const } : {}) });
 
 /** A verdict, kept for the finish it lets through: one that ran no check, or the judge took over red, is said done. */
 const heardVerdict = (gates: Map<string, string>, e: Of<'task.verified'>): void => {
@@ -212,7 +214,7 @@ export type Wake = { readonly stop: () => void };
 /** `push` runs one turn on the front with the lines as its input and resolves when it is over; the wake never
  *  runs two at once, and lines that land during one wait for it. `routine`: every line of the batch is, so the front
  *  says it without its model (`routine`); one line that is not sends the whole batch to the model. */
-export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[]) => Promise<void>; readonly taskOf?: TaskOf; readonly stands?: Stands };
+export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[], /** The same, line by line. */ each: readonly SaidNews[]) => Promise<void>; readonly taskOf?: TaskOf; readonly stands?: Stands };
 
 /** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered (2026-09-30: "merge it
  *  with /merge 5" over a room still racing); as it settles, the winner. */
@@ -300,7 +302,8 @@ export const createWake = (o: WakeOptions): Wake => {
     running = true;
     const batch = waiting.splice(0);
     try {
-      await o.push(`${EVENT_PREFIX}${batch.map((n) => n.line()).join('\n')}`, batch.every((n) => n.routine), batch.flatMap((n) => n.about));
+      const each = batch.map((n): SaidNews => ({ ...n, line: n.line() }));
+      await o.push(`${EVENT_PREFIX}${each.map((n) => n.line).join('\n')}`, each.every((n) => n.routine), each.flatMap((n) => n.about), each);
     } finally {
       running = false;
     }

@@ -29,7 +29,7 @@ import { dependentWhy, notesOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
 import { UNREAD_SAID } from '../workers/report.js';
 import { moveTask } from './task-row.js';
-export { answerIn, reportOf, reviewerOutput, reviewerResult } from './review-output.js';
+export { answerIn, askedInFull, reportOf, reviewerOutput, reviewerResult } from './review-output.js';
 export { independentReviewAssignments } from './worker-answer.js';
 
 /** The review checks each contract line, rather than judging the worker's headline. */

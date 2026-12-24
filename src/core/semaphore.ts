@@ -144,6 +144,9 @@ export type Semaphore = {
    *  (`core/pressure.ts`) — starts the waiters it now has room for, fairest first. A cap that fell stops nothing that
    *  holds a slot; it only holds the next start. */
   readonly admit: () => void;
+  /** Hear every `admit`: what holds a waiter may have changed though no slot moved, and its row says what holds it.
+   *  Answers the stop. */
+  readonly onAdmit: (heard: () => void) => () => void;
   /** What the pane header and the bar say of the workers' places: how many are running, how many wait, out of how many —
    *  the most any running or waiting start meets, so work a plan's pace does not slow never reads as held by it, with
    *  or without a queue. With neither, the cap a start of unknown placement meets. */
@@ -392,9 +395,8 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     return started;
   };
   // No repo freed anything, so no prefix is warm: whoever has waited longest, and a fresh run for each.
-  const admit = once((): void => {
-    if (drain() > 0) run = 0;
-  });
+  const admit = once((): void => { if (drain() > 0) run = 0; });
+  const admitHeard = new Set<() => void>();
   /** The caps of every start of this lane running or waiting; empty when there is neither. */
   const capsHeld = (lane: Lane): readonly number[] => [...[...placed.values()].filter((p) => p.lane === lane).map((p) => caps.all(p.start)), ...queue.filter((q) => q.lane === lane).map((q) => capFor(q.start))];
   const placesOf = (lane: Lane): Places => {
@@ -435,7 +437,8 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       books.release(group, id);
       freed(group);
     }),
-    admit,
+    admit: () => { admit(); for (const heard of [...admitHeard]) heard(); },
+    onAdmit: (heard) => { admitHeard.add(heard); return () => { admitHeard.delete(heard); }; },
     state: once(() => placesOf('work')),
     reviews: once(() => placesOf('review')),
     here: (group) => ({ running: runningIn(group), limit: caps.here(group) }),

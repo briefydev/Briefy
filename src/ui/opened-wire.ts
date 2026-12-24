@@ -23,6 +23,7 @@ import { stampedSchema } from '../core/events.js';
 import { eachOf } from '../core/schema.js';
 import { NO_BLOCKERS, verdictSaid } from './forms.js';
 import { waitsOnMerge } from './offer.js';
+import { notReadLines } from '../memory/view.js';
 import { shortOfIdentity } from '../providers/models.js';
 
 /** All three need is one verb. Asking for the whole client would let this file attach or close a socket it has
@@ -201,7 +202,7 @@ const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
 };
 
 /** What a memory row carries that the list draws: the fact, its kind, where it came from and how long it holds. */
-const memoryJson = z.array(z.object({ id: z.number(), kind: z.string(), text: z.string(), source: z.string(), provenance: z.string().default(''), repo: z.string().nullable().optional(), expiresAt: z.number().nullable().default(null) }));
+const memoryJson = z.array(z.object({ id: z.number(), kind: z.string(), text: z.string(), source: z.string(), provenance: z.string().default(''), repo: z.string().nullable().optional(), expiresAt: z.number().nullable().default(null), owner: z.literal(true).optional() }));
 
 const DAY_MS = 86_400_000;
 const heldFor = (expiresAt: number | null, now: number): string => (expiresAt === null ? 'kept' : `expires in ${String(Math.max(0, Math.round((expiresAt - now) / DAY_MS)))}d`);
@@ -214,6 +215,7 @@ const memoryOf = async (client: Asking, arg: string, now: number): Promise<Opene
     memory: {
       kind: arg,
       kept: kept.map((m) => ({ id: m.id, kind: m.kind, text: m.text, source: `${m.source} (${m.provenance})`, note: `${heldFor(m.expiresAt, now)} · ${m.repo === undefined ? 'scope not reported' : (m.repo ?? '') || 'every repo'}` })),
+      notRead: notReadLines(kept),
       grants: [...grants],
       at: 0,
       keys: MEMORY_KEYS,

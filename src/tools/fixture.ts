@@ -1,4 +1,5 @@
 // Test-only: a ToolContext every tool test needs (R7: one place for the boilerplate).
+import { execFile } from 'node:child_process';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,3 +39,6 @@ export const remotePair = async (): Promise<{ readonly work: string; readonly re
 };
 /** The branches a repo holds, one a line. */
 export const branchesIn = (repo: string): string => gitIn(repo, ['branch', '--format=%(refname:short)']);
+/** Whether git, run with `env` added, ended well. */
+export const went = (cwd: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<boolean> =>
+  new Promise((done) => { execFile('git', [...args], { cwd, env: { ...process.env, ...env } }, (e) => { done(e === null); }); });

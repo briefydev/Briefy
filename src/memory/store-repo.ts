@@ -4,6 +4,7 @@
 // and nothing could honestly say whose they were — so nothing is shown to an attachment it has nothing to do
 // with, and nothing is guessed either (§13).
 import { ok, type Result } from '../core/result.js';
+import type { Stamped } from '../core/events.js';
 import type { Store } from './store.js';
 import type { GoalRow } from './store-goals.js';
 import type { TaskRow } from './store-tasks.js';
@@ -76,4 +77,39 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo): Store
     recent,
     byKind,
   };
+};
+
+/** **The same store, showing only the work `of` says yes to**: its rows, and the events about it. What a turn the chat takes
+ *  by itself for the person reads (`harness/front.ts`), by whichever tool or command. */
+export const onlyWork = (store: Store, of: (id: string) => boolean): Store => {
+  const some = <T extends { readonly id: string }>(rows: Result<readonly T[], Error>): Result<readonly T[], Error> => (rows.ok ? ok(rows.value.filter((r) => of(r.id))) : rows);
+  const about = (e: Stamped): boolean => { const id = ('taskId' in e ? e.taskId : undefined) ?? ('goalId' in e ? e.goalId : undefined); return typeof id === 'string' && of(id); };
+  return {
+    ...store,
+    tasks: () => some(store.tasks()),
+    tasksIn: (repo, page) => { const read = store.tasksIn(repo, page); return read.ok ? ok({ ...read.value, rows: read.value.rows.filter((r) => of(r.id)) }) : read; },
+    goalTasks: (goalId) => some(store.goalTasks(goalId)),
+    goals: () => some(store.goals()),
+    task: (id) => (of(id) ? store.task(id) : ok(null)),
+    goal: (id) => (of(id) ? store.goal(id) : ok(null)),
+    goalDone: (goalId) => (of(goalId) ? store.goalDone(goalId) : ok(null)),
+    events: (id, ...how) => (of(id) ? store.events(id, ...how) : ok([])),
+    recent: (...asked) => { const read = store.recent(...asked); return read.ok ? ok(read.value.filter(about)) : read; },
+  };
+};
+
+const views = new WeakMap<Store, Store>();
+/** **The same store, showing only the memories the person kept** (`store-memories.ts Memory.owner`): all the chat reads of
+ *  them while it runs as the person. One view a store, so what is compiled from it is kept (`compile.ts`). */
+export const keptHere = (store: Store): Store => {
+  const made = views.get(store);
+  if (made !== undefined) return made;
+  const view: Store = {
+    ...store,
+    byKind: (...asked) => { const read = store.byKind(...asked); return read.ok ? ok(read.value.filter((m) => m.owner === true)) : read; },
+    memoryById: (id) => { const read = store.memoryById(id); return read.ok && read.value?.owner !== true ? ok(null) : read; },
+    recall: (query, limit, repo, scope) => store.recall(query, limit, repo, { ...scope, owner: true }),
+  };
+  views.set(store, view);
+  return view;
 };

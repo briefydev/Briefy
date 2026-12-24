@@ -1,4 +1,4 @@
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -16,7 +16,7 @@ import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
 import { hostBackend, insideJail, needs, onHost, signalGroup } from './jail-fixture.js';
-import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
+import { answeringOn, BLOCK, dialling, osShuts, shutIn } from './jail-net-fixture.js';
 import { chatPictures, createScratches, picturesOf, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
 import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
 import { proxyEnv } from './egress.js';
@@ -55,6 +55,14 @@ describe('the jail', () => {
         expect(read.stdout).not.toContain('private-turn-owner');
       }
     } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
+  // Whoever reaches the daemon's socket can type into the chat: nothing a worker runs is on that side of it.
+  onHost('keeps a worker off the daemon’s own socket', async () => {
+    const worktree = await tempDir(), [file, ...args] = dialling(paths.socket);
+    const jail = jailFor(spec({ backend: hostBackend(), worktree, net: 'https', home: homedir() })), jailed = jail.wrap(file, args);
+    const said = (of: { readonly file: string; readonly args: readonly string[] }): Promise<string> => new Promise((resolve) => { execFile(of.file, [...of.args], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS }, (_e, out) => { resolve(out.trim()); }); });
+    await answeringOn(paths.socket, async () => { expect([await said({ file, args }), await said(jailed)]).toEqual(['reached', 'refused']); });
   });
 
   it('writes a seatbelt profile that denies by default, hides secrets and Briefy home, and opens only the worktree and the tool home', () => {
@@ -440,7 +448,8 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     const lines = (at: Jailed | undefined): readonly string[] => at?.args.join('\n').split('\n') ?? [];
     const opened = new Set(lines(shut.through?.(door, false)));
     expect(lines(shut).filter((line) => !opened.has(line))).toEqual([`(deny network-outbound (remote ip "localhost:${String(door)}"))`]);
-    expect([...opened].filter((line) => !lines(shut).includes(line))).toEqual([]);
+    // Its own refusals carry the door's mark, and open nothing.
+    expect([...opened].filter((line) => !lines(shut).includes(line))).toEqual([`(deny network* (with message "briefy-check-door:${String(door)}:"))`]);
     // A door that lets something through brings the service a certificate is checked with, and no other way to a name.
     expect(lines(shut.through?.(door, true)).filter((line) => !opened.has(line))).toEqual(['(allow mach-lookup (global-name "com.apple.SecurityServer"))']);
     // Under bubblewrap the door is carried into the network of its own the run still has.

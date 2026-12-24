@@ -1054,14 +1054,14 @@ describe('one call with the diff on the other model (fix 4)', () => {
   };
   const WAIT_MS = 10_000;
   /** A finished task, reviewed by a judge that says `one-call` with this reviewer answering, waited for. */
-  type Reviewed = { readonly h: ReturnType<typeof bootHarness>; readonly id: string; readonly started: string[]; readonly review: Review };
+  type Reviewed = { readonly h: ReturnType<typeof bootHarness>; readonly repo: string; readonly id: string; readonly started: string[]; readonly review: Review };
   const reviewedWith = async (o: { readonly answer?: (line: string) => string; readonly then?: Readonly<Record<string, string>>; readonly judge?: Arbiter; readonly brief?: string }): Promise<Reviewed> => {
     const h = bootHarness();
     const { repo, id } = await finished(h, o.then, o.brief);
     const started: string[] = [];
     const review = reviewing(h, started, { judge: o.judge ?? judgeSaying({ depth: 'one-call' }).judge, repo, ...(o.answer === undefined ? {} : { answer: o.answer }) });
     await doneOn(h, id, started);
-    return { h, id, started, review };
+    return { h, repo, id, started, review };
   };
   const reviewedOn = (answer: (line: string) => string): Promise<Reviewed> => reviewedWith({ answer });
   /** The fix task a verdict filed, '' for none. */
@@ -1353,6 +1353,17 @@ describe('one call with the diff on the other model (fix 4)', () => {
     review.stop();
   });
 
+  it.each([['what it could not read', { unread: ['book.xlsx, a binary file'] }], ['a session', { session: true }]])('takes the full review a quick one asked for as the last, though Briefy restarted between them: %s', async (_asked, quick) => {
+    const { h, repo, id, started, review } = await reviewedWith({ answer: replying(JSON.stringify(emptyReport({ confidence: 0.4, ...quick }))) });
+    review.stop();
+    const next = reviewing(h, started, { repo }), reviews = taskRows(h.store).filter((r) => r.reviewOf === id), full = reviews.find((r) => r.state === 'queued')?.id ?? '';
+    h.store.updateTask(full, { adapter: 'other-cli', model: 'model-b', base: reviews.find((r) => r.state === 'done')?.inputState?.head ?? '', report: JSON.stringify(emptyReport({ summary: 'read the rest', confidence: 0.9, unread: ['book.xlsx, a binary file'] })) });
+    reportDone(h, full);
+    expect(await until(() => h.seen.some((e) => e.type === 'task.reviewed') || started.length > 1, WAIT_MS)).toBe(true);
+    next.stop();
+    expect([started.length, h.seen.flatMap((e) => (e.type === 'task.reviewed' ? [e.unread] : []))]).toEqual([1, ['book.xlsx, a binary file']]);
+  });
+
   it('hands that session what the quick reviewer had already found, to check against the branch', async () => {
     const { started, review } = await reviewedWith({ answer: replying('{"findings":[{"path":"README.md","line":3,"severity":"must-fix","claim":"the total loses a saved item"},{"severity":"must-fix","claim":"it does not do what was asked"}],"session":true}') });
     review.stop();
@@ -1561,10 +1572,12 @@ describe('a review that could not read the change (row 4)', () => {
   };
 
   it.each([
-    { found: [], chat: '', row: ' · /review' },
-    { found: [{ path: 'src/cart.cjs', line: 1, severity: 'nit' as const, claim: 'name it' }], chat: ' · 1 note', row: ' · /review' },
-  ])('reads a change once more in full where a review could not, then goes on saying it is not reviewed: $found.length found', async ({ found, chat, row }) => {
-    const { h, repo, started, review, id } = await cartReview(recordedHarness(), { judge: judgeSaying({ depth: 'session' }).judge }, FINISHED);
+    { found: [], chat: '', row: ' · /review', restarts: false },
+    { found: [], chat: '', row: ' · /review', restarts: true },
+    { found: [{ path: 'src/cart.cjs', line: 1, severity: 'nit' as const, claim: 'name it' }], chat: ' · 1 note', row: ' · /review', restarts: false },
+  ])('reads a change once more in full where a review could not, then goes on saying it is not reviewed: $found.length found, restarted between $restarts', async ({ found, chat, row, restarts }) => {
+    const judge = judgeSaying({ depth: 'session' }).judge, first = await cartReview(recordedHarness(), { judge }, FINISHED), { h, repo, started, id } = first;
+    let review = first.review;
     const report = emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] });
     const answers = async (reviewId: string): Promise<void> => {
       await completes(h, reviewId, { repo, report });
@@ -1574,6 +1587,7 @@ describe('a review that could not read the change (row 4)', () => {
       await answers(filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH }));
       expect([started.length, h.seen.some((e) => e.type === 'task.reviewed')]).toEqual([1, false]);
       expect(started[0]).toContain('could not read book.xlsx, a binary file');
+      if (restarts) { review.stop(); review = reviewing(h, started, { repo, judge }); }
       await answers(taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '');
       const said = 'not reviewed: the reviewer could not read book.xlsx, a binary file';
       const verdict = h.seen.find((e): e is Extract<Stamped, { type: 'task.reviewed' }> => e.type === 'task.reviewed');
