@@ -1039,6 +1039,10 @@ When you open a CLI yourself, more of it is yours:
   later checkout on the same lockfile a copy that takes no disk until something is written into it. The three newest
   installs of a repo are kept. A repo that tracks its packages, or has no such lockfile, is left as it was. Briefy
   never installs into your own folder: after a merge that changes the lockfile, run your package manager there.
+  Only the packages at the top of the repo are given, so a command run in a folder below it (a workspace member, a
+  nested project) can get another version than in your main folder. Briefy looks up each such folder's packages in both
+  and names the folder and the two versions in the worker's rules, on the task's start line, and on the verdict as
+  `△ nested packages`; the merge's checks and a goal's say it too. It is a note and holds nothing back.
 - **Cleanup counts forced stops.** The daemon log's `ignored the ask and were killed` count includes processes killed
   together as a group.
 - **One closing report per worker run.** The pane combines structured report deliveries and their streamed echoes,

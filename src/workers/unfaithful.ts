@@ -218,7 +218,8 @@ export const withUnfaithfulEdits = async (dir: string, status: Result<string, Er
 };
 
 const NAMED = 12;
-const listed = (names: readonly string[]): string => (names.length <= NAMED ? names.join(', ') : `${names.slice(0, NAMED).join(', ')} and ${String(names.length - NAMED)} more`);
+/** The first `most` names of a line, and how many more there are. */
+export const listed = (names: readonly string[], most: number = NAMED): string => (names.length <= most ? names.join(', ') : `${names.slice(0, most).join(', ')} and ${String(names.length - most)} more`);
 const quoted = (path: string): string => (/^[\w./+-]+$/u.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
 
 /** How every sentence about these files says it: one spelling for the notice, the rule, the refusal and the tests. */
