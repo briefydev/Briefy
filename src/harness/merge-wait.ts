@@ -12,6 +12,7 @@ import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { completionEvidence } from '../memory/task-completion.js';
 import { goalWork } from '../memory/short-jobs.js';
 import { isFrom } from '../memory/work-origin.js';
+import { label } from './landed.js';
 import { clip, DONE_STATES, idsOf, TERMINAL } from './landing.js';
 import { outOfCrew } from './crew.js';
 import { paneOf, runningReview } from './findings.js';
@@ -75,7 +76,7 @@ export const mergeWait = (store: Pick<Store, 'tasks' | 'task'>, row: MergeRow, b
   // A task out of the crew is work the goal waits on no longer (`crew.ts outOfCrew`, as `goals.ts` judges it): 2026-10-28,
   // g187's removed round-2 fix refused the owner's `/merge g187` as "awaiting; only finished work merges".
   if (row.state !== 'done' && carried.some((r) => !DONE_STATES.has(r.state) && !outOfCrew(r))) return unfinishedWhy(store, row);
-  return blockerOf(store, { id: row.id, label: row.kind === 'goal' ? `goal ${row.id}` : `task #${row.id}` }, { reviewing: by.reviewing, carried, owner: by.auto !== true });
+  return blockerOf(store, { id: row.id, label: label(row) }, { reviewing: by.reviewing, carried, owner: by.auto !== true });
 };
 /** What the owner's /merge says of what was still open on the work it lands — a review running, a fix on its way, a
  *  request changed after its checks: the merge is the owner's word, and goes on (2026-12-15). */
@@ -94,8 +95,23 @@ const steeredSince = (store: Pick<Store, 'task' | 'events' | 'findReceipt'>, row
   if (!read.ok) return `task #${row.id} did not merge: ${read.error.message}`;
   return read.value?.current === false ? `task #${row.id} did not merge: its request changed after its completion evidence was recorded; nothing landed — /resume ${row.id} has it verified again, then /merge ${row.id}` : null;
 };
+/** Work whose merge you undid, its own or work its branch carries, with nothing finished or merged on it since: only your
+ *  word lands or publishes it again. A history that cannot be read holds it as well. */
+export const takenBack = (store: Pick<Store, 'tasks' | 'task' | 'events'>, id: string): string | null => {
+  for (const of of [id, ...carriedBy(store, id).map((r) => r.id)]) {
+    const last = store.events(of, 1, ['task.done', 'task.reverted', 'task.merged']);
+    if (!last.ok) return last.error.message;
+    if (last.value[0]?.type === 'task.reverted') return of === id ? 'its merge was undone' : `it carries task #${of}, whose merge was undone`;
+  }
+  return null;
+};
 /** Everything on the board that refuses this merge before git is touched. */
-export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => mergeWait(store, row, by) ?? (by.auto === true ? steeredSince(store, row) : null);
+export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => {
+  const held = mergeWait(store, row, by);
+  if (held !== null || by.auto !== true) return held;
+  const undone = takenBack(store, row.id);
+  return undone === null ? steeredSince(store, row) : `${label(row)} did not merge: ${undone} — /merge ${row.id} lands it again`;
+};
 
 /** The rows one row's branch carries besides its own work: the task a review's fix answers to (`review.ts fixesWhat` —
  *  a fix is cut from that task's branch, a still-stands fix from the fix before it), the work a conflict's fix brings in
