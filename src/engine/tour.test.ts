@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { basename } from 'node:path';
+import { frontList } from '../evals/frame-fixture.js';
 import { ok } from '../core/result.js';
 import type { Client } from '../ui/client.js';
 import { cwdOf, stand, taskStarted } from './loop-fixture.js';
@@ -152,6 +153,15 @@ describe('the dry run, from the client (task row 54)', () => {
     t.s.patch({ tour: { back: '/demo' } });
     t.s.reattach({ repo: '/home/.briefy/dry-runs/1/dry-run', folder: '/home/.briefy/dry-runs/1/dry-run', candidate: 'none:no-model', pending: [], fronts: null, board: [], profile: 'auto-edits', adapters: ['dry-run'], tail: [] });
     expect(t.s.state().ui.tour).toEqual({ back: '/demo' });
+  });
+
+  it('opens no model picker over the run, which has no model to pick', () => {
+    const t = tourOn(), fronts = frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: false });
+    const to = (folder: string): boolean => { t.s.reattach({ repo: folder, folder, candidate: 'none:no-model', pending: [], fronts, board: [], profile: 'auto-edits', adapters: [], tail: [] }); return t.s.state().ui.picking; };
+    t.s.patch({ tour: { back: '/demo' } });
+    expect(to('/dry-run')).toBe(false);
+    t.s.patch({ tour: null });
+    expect(to('/new')).toBe(true);
   });
 
   it('leaves every line alone outside the run', () => {

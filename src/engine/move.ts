@@ -55,11 +55,21 @@ const arrived = (st: State, folder: string, place: Place | undefined): Kept => {
  *  project or a reconnect rebuilt them, and a window set still moved again. */
 const windowSwitches = (ui: Ui): Partial<Ui> => ({ motion: ui.motion, details: ui.details, mouse: ui.mouse, ...(ui.wheelRows === undefined ? {} : { wheelRows: ui.wheelRows }), ...(ui.wheelBoost === undefined ? {} : { wheelBoost: ui.wheelBoost }) });
 
+/** **Whether the picker is open after a move**: in a folder with no chat model it opens, as at the launch (`derive.ts
+ *  initialUi`). A reconnect to the folder on screen keeps it as you left it, and a room drawn from memory waits for the
+ *  daemon's list — the one here is the folder being left's. The dry
+ *  run has no model to pick. */
+const pickerAt = (was: Ui, fresh: Ui, o: { readonly same: boolean; readonly answered: boolean; readonly drawn: boolean }): Pick<Ui, 'picking' | 'pick' | 'pickFor'> => {
+  if (o.drawn || was.tour !== null) return { picking: false, pick: -1, pickFor: 0 };
+  const { picking, pick, pickFor } = o.same && (was.picking || !o.answered) ? was : fresh;
+  return { picking, pick, pickFor };
+};
+
 /** A session's two moves, over its state: `get` reads it, `put` is the state the move lands. */
 export const movesOf = (props: ClientProps, get: () => State, put: (next: State) => void, frame: () => FrameInput): Pick<Session, 'reattach' | 'restore'> => {
   /** `asked`: the daemon's answer to a move already drawn from what the folder kept (`switch.ts`). On the folder on
    *  screen it is the same attachment, so nothing asks again; a reconnect, unasked, is a new one and asks once. */
-  const moveTo = (room: Room, o: { readonly fronts: Attachment['fronts']; readonly sizes: Attachment['sizes']; readonly asked?: boolean }): void => {
+  const moveTo = (room: Room, o: { readonly fronts: Attachment['fronts']; readonly sizes: Attachment['sizes']; readonly asked?: boolean; readonly drawn?: true }): void => {
     const st = get();
     const places = { ...st.places, [st.attached.folder]: leftPlace(st, frame()) };
     const ui = initialUi({ profile: room.profile, fronts: o.fronts, mouse: props.caps.mouse && mouseEnabled(process.env), shadow: room.shadow, leave: st.ui.leave });
@@ -67,11 +77,12 @@ export const movesOf = (props: ClientProps, get: () => State, put: (next: State)
     const same = folder === st.attached.folder;
     const place = places[folder];
     // The dry run rides a switch (task row 54): the move into its repo is a switch, and the way home has to survive it.
-    const { cockpitAt, picking, pick, pickFor, tour } = st.ui;
+    const { cockpitAt, tour } = st.ui;
+    const picker = pickerAt(st.ui, ui, { same, answered: o.asked === true, drawn: o.drawn === true });
     const kept = same ? stayed(st, frame()) : arrived(st, folder, place);
     const fresh = same && o.asked !== true;
     const extra = fresh ? { ...kept.extra, diff: null, boardReads: {} } : kept.extra;
-    put({ ...st, attached_seq: o.asked === true && same ? st.attached_seq : st.attached_seq + 1, attached: room.attached, places, screen: room.screen, tree: room.tree, watched: room.watched, editor: place?.editor ?? emptyEditor(), aside: null, transcript: emptyTranscript(), ui: { ...ui, cockpitAt: sizedAt(cockpitAt, o.sizes), ...placeUi(ui.cockpit, place, o.sizes, room.tree), picking, pick, pickFor, tour, ...kept.ui, ...windowSwitches(st.ui) }, extra: { ...extra, fronts: o.fronts, day: st.extra.day ?? null }, review: null, repo: kept.repo, paged: null });
+    put({ ...st, attached_seq: o.asked === true && same ? st.attached_seq : st.attached_seq + 1, attached: room.attached, places, screen: room.screen, tree: room.tree, watched: room.watched, editor: place?.editor ?? emptyEditor(), aside: null, transcript: emptyTranscript(), ui: { ...ui, cockpitAt: sizedAt(cockpitAt, o.sizes), ...placeUi(ui.cockpit, place, o.sizes, room.tree), ...picker, tour, ...kept.ui, ...windowSwitches(st.ui) }, extra: { ...extra, fronts: o.fronts, day: st.extra.day ?? null }, review: null, repo: kept.repo, paged: null });
   };
   return {
     reattach: (a, o = {}) => {
@@ -84,7 +95,7 @@ export const movesOf = (props: ClientProps, get: () => State, put: (next: State)
       const room = st.places[folder]?.room;
       if (room === undefined) return false;
       const questions = [...room.screen.questions.filter((q) => q.repo === undefined), ...carriedFrom(st.screen)];
-      moveTo({ ...room, screen: reduceClient(room.screen, { type: 'local.restore', questions }) }, { fronts: st.extra.fronts, sizes: undefined });
+      moveTo({ ...room, screen: reduceClient(room.screen, { type: 'local.restore', questions }) }, { fronts: st.extra.fronts, sizes: undefined, drawn: true });
       return true;
     },
   };

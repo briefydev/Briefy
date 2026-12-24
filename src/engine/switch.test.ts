@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { answerCardIn, cannotOpen, createSwitch } from './switch.js';
 import { createSession, type ClientProps } from './session.js';
-import { TEST_CAPS } from '../evals/frame-fixture.js';
+import { frontList, TEST_CAPS } from '../evals/frame-fixture.js';
+import { cockpitFrom } from '../ui/screens/cockpit-live.js';
+import { cockpitScreen } from '../ui/screens/cockpit.js';
 import type { Client, There } from '../ui/client.js';
 import { reduceEditor } from '../ui/editor.js';
 import { ok, err, type Result } from '../core/result.js';
@@ -265,6 +267,35 @@ const backToA = async () => {
   const release = v.d.hold('/a');
   return { ...v, release, moving: v.switchRepo('/a') };
 };
+
+describe('the model picker in a folder you move to', () => {
+  /** `/a` runs on a model; `/b` has none, until `choose`. */
+  const between = (cols: number) => {
+    const { client, attached } = daemon();
+    const chosen = new Set(['/a']);
+    const listed: Client = { ...client, call: (method, params) => (method === 'front.list' ? Promise.resolve(ok(frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: chosen.has(attached.at(-1) ?? '/a') }))) : client.call(method, params)) };
+    const s = createSession({ client: listed, caps: TEST_CAPS, repo: '/a', candidate: 'fake:a', adapters: [], pending: [], fronts: frontList(), board: [], profile: 'auto-edits', tail: [] }, { cols, rows: 30 });
+    const switchRepo = createSwitch({ client: listed, session: s, say: () => undefined, after: () => undefined, adopted: () => undefined });
+    const drawn = (): boolean => { s.dispatch({ type: 'local.restore', questions: [] }); return cockpitScreen(cockpitFrom(s.frame())).rows.some((r) => r.cells.map((c) => c.text).join('').includes('welcome to briefy')); };
+    return { s, switchRepo, drawn, choose: (folder: string) => { chosen.add(folder); } };
+  };
+
+  it.each([60, 80, 140])('opens in one with no chat model, as at a launch, and in no other (%i columns)', async (cols) => {
+    const { s, switchRepo, drawn, choose } = between(cols);
+    expect(drawn()).toBe(false);
+    await switchRepo('/b');
+    expect(drawn()).toBe(true);
+    // Left unanswered, it neither follows you to a folder that has a model nor is lost on the way back.
+    await switchRepo('/a');
+    expect([drawn(), s.state().ui.picking]).toEqual([false, false]);
+    await switchRepo('/b');
+    expect(drawn()).toBe(true);
+    await switchRepo('/a');
+    choose('/b');
+    await switchRepo('/b');
+    expect([drawn(), s.state().ui.picking]).toEqual([false, false]);
+  });
+});
 
 // S17: coming back to a project drew nothing of it until the daemon had answered five reads; a failed read wiped
 // it with empty stand-ins, an event heard during the reads was lost, and a late answer landed over a newer move.
