@@ -808,6 +808,16 @@ describe('what the checks of a task’s work may reach', () => {
     expect(await p.reach('w-9', 'solc.example')).toBe(true);
   });
 
+  it('is known as refused where you said no to it for that worker, once the work is over too; never where nobody answered', async () => {
+    const p = proxied(), id = p.running('w-1'), other = p.running('w-2'), no = (work: string): boolean | undefined => link.checks(work).refused?.('feeds.example');
+    const reached = p.reach('w-1', 'feeds.example');
+    expect(no(id)).toBe(false);
+    expect(await p.answered('no', reached)).toEqual([false]);
+    void p.reach('w-2', 'feeds.example');
+    p.move(id, { state: 'failed' });
+    expect([no(id), no(other), no('404'), link.checks(id).refused?.('other.example')]).toEqual([true, false, false, false]);
+  });
+
   it('asks nobody for work that is over, or that is nobody’s', async () => {
     const p = proxied(), id = p.running('w-1');
     expect(await p.answered(ONCE, p.reach('w-1', 'solc.example'))).toEqual([true]);

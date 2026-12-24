@@ -694,6 +694,10 @@ describe('the board’s rows', () => {
     const f = { ...base, live: { ...base.live, tree } };
     expect(keys(f)).toEqual(['needs you:1']);
     expect(needsYou(boardOf(f, { focused: false }))).toBe(1);
+    // An investigation of its own that wrote files waits on the merge that lands them, and says so on its row.
+    const wrote = [...rows.slice(0, 2), { ...boardRow(2, 'done'), mode: 'investigate', change: { added: 9, removed: 0, files: 1 } }].reduce((t, row) => reduceTree(t, ev({ type: 'task.row', taskId: row.id, row })), filed);
+    const shown = boardOf({ ...f, live: { ...f.live, tree: wrote } }, { focused: false });
+    expect([needsYou(shown), shown.rows.find((r) => r.key === '3')?.chips.map((chip) => chip.line)]).toEqual([2, ['/merge 3', '/review 3']]);
     // Its goal's merge marks the plan merged with it: landed work it is not, so "Done today" does not count it.
     const merged = reduceTree(tree, ev({ type: 'task.row', taskId: '3', row: { ...rows[2], state: 'merged', mergedAt: AT } }));
     expect(keys({ ...f, live: { ...f.live, tree: merged, now: AT + SECOND } })).toEqual(['needs you:1']);
@@ -802,6 +806,15 @@ it('counts actual local-day merges, keeps dismissed landings, and expires them a
   expect(board.until).toBe(boardDay(now).end);
   const later = boardOf({ ...f, live: { ...f.live, now: boardDay(now).end } }, { focused: true });
   expect(later.rows.map((row) => row.key)).toEqual(['5']);
+});
+
+it('counts a merged investigation that wrote files as landed, never one without, and marks neither’s checks as passed', () => {
+  const base = frameInput(), now = new Date(2026, 9, 24, 13).getTime();
+  const wire = (id: number, files: number) => ({ ...boardRow(id, 'done'), state: 'merged', mode: 'investigate', mergedAt: now - MINUTE, change: { added: files, removed: 0, files } });
+  const verdict = (taskId: string): Stamped => ev({ type: 'task.verified', taskId, passed: true, checks: [] });
+  const watched = ['1', '2'].map(verdict).reduce(reduceWatched, base.watched);
+  const { rows } = boardOf({ ...base, watched, live: { ...base.live, tree: restoreTree([wire(0, 1), wire(1, 0)]), now } }, { focused: true });
+  expect(rows.map((row) => [row.key, row.section, row.check])).toEqual([['1', 'done today', 'not run']]);
 });
 
 describe('work landed on its goal’s branch', () => {

@@ -119,7 +119,7 @@ describe('the words a command takes', () => {
     for (const c of COMMANDS) {
       expect(c.takes.length, c.name).toBeGreaterThan(0);
       // Free text only ends a form, and a closed set is never empty and holds single lowercase words.
-      expect(c.takes.flatMap((form) => form.slice(0, -1).filter((slot) => slot.is === 'text')), c.name).toEqual([]);
+      expect(c.takes.flatMap((form) => form.slice(0, -1).filter((slot) => slot.is === 'text' || slot.is === 'model')), c.name).toEqual([]);
       const sets = c.takes.flat().flatMap((slot) => (slot.is === 'one' ? [slot.of] : []));
       expect(sets.filter((of) => of.length === 0 || of.some((w) => w !== w.toLowerCase() || /\s/u.test(w))), c.name).toEqual([]);
       expect(c.args === '' ? c.takes : [[]], c.name).toEqual([[]]);
