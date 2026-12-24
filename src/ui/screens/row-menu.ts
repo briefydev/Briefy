@@ -133,7 +133,7 @@ export const BOARD_MENU: Readonly<Record<BoardKind, readonly RowMenuItem[]>> = {
 /** What a menu is open on: a sidebar row by its place in the list the sidebar drew, or a board row by its key — a
  *  task's id, `#N` for a pull request — and the kind it had when the menu opened, so the items cannot change under the
  *  pointer when the row moves on. */
-export type RowMenuOn = { readonly kind: 'crewFilter'; readonly selected: CrewFilter | null } | { readonly kind: 'repo' | 'worker'; readonly index: number; /** A worker row whose task has ended: the menu offers no pause or stop. */ readonly ended?: true } | { readonly kind: 'board'; readonly key: string; readonly of: BoardKind };
+export type RowMenuOn = { readonly kind: 'crewFilter'; readonly selected: CrewFilter | null } | { readonly kind: 'repo' | 'worker'; readonly index: number; /** A worker row whose task has ended: the menu offers no pause or stop. */ readonly ended?: true } | { readonly kind: 'board'; readonly key: string; readonly of: BoardKind; /** The repo has no origin: the menu offers no pull request. */ readonly noOrigin?: true };
 /** …where the pointer opened it, and the item the bar is on. */
 export type RowMenuAt = RowMenuOn & {
   readonly x: number; readonly y: number; readonly at: number;
@@ -149,10 +149,11 @@ export const endedMenu = (state: string | undefined): { readonly ended?: true } 
 
 /** The items a row's menu offers: an ended worker's leave out what needs it running, which could only be refused —
  *  `stop` on a stopped row was `rejected: task #N is already failed; nothing to stop` (the owner, 2026-10-05), and
- *  `tell` and `switch model and effort` were the same dead end (row 68). */
+ *  `tell` and `switch model and effort` were the same dead end (row 68). A board row's leave out the pull request where
+ *  the repo has no origin to open one on. */
 export const rowMenuItems = (on: RowMenuOn): readonly RowMenuItem[] => {
   if (on.kind === 'crewFilter') return FILTER_OPTIONS.map((filter) => ({ label: `${filter === on.selected ? '✓' : ' '} ${filter === null ? 'All' : FILTER_LABELS[filter]}`, run: '' }));
-  if (on.kind === 'board') return BOARD_MENU[on.of];
+  if (on.kind === 'board') return on.noOrigin === true ? BOARD_MENU[on.of].filter((item) => item.asks !== 'pr') : BOARD_MENU[on.of];
   return on.kind === 'worker' && on.ended === true ? ROW_MENU.worker.filter((item) => item.live !== true) : ROW_MENU[on.kind];
 };
 

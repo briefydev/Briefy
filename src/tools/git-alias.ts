@@ -1,19 +1,12 @@
 // **A git line with its alias written out**, as git itself reads one (`git help config`, alias.*), so that what a line is
 // asked about and held to is what git runs.
-import { GIT_VALUES } from '../harness/shell-line.js';
 import { SHUT } from '../harness/git-shut.js';
 import { gitIn } from '../workers/worktree.js';
+import { verbOf } from './git-program-said.js';
 
 type Args = readonly string[];
 type Alias = { readonly key: string; readonly value: string };
 type Aliases = (verb: string) => Alias | undefined;
-
-/** Where the verb stands, past git's own leading options and the values the closed set says they take. */
-export const verbAt = (args: Args): number => {
-  let at = 0;
-  while (at < args.length && (args[at] ?? '').startsWith('-')) at += 1 + Number(GIT_VALUES.has(args[at] ?? ''));
-  return at;
-};
 
 const PREFIX = 'alias.', COMMAND = '.command';
 /** Whether `key` names `verb`: `alias.<name>` in any case, `alias.<name>.command` as spelled. */
@@ -51,7 +44,7 @@ const writtenOut = async (cwd: string, args: Args, aliases: Aliases): Promise<Ar
   const seen = new Set<string>();
   let line = args;
   for (;;) {
-    const at = verbAt(line), verb = line[at] ?? '', alias = aliases(verb);
+    const { verb, lead } = verbOf(line), at = lead.length, alias = aliases(verb);
     if (alias === undefined || (await gitsOwn(cwd, verb))) return line;
     const program = `${alias.key}=${alias.value}`;
     if (alias.value.startsWith('!')) return line.slice(0, at).includes(program) ? line : [...line.slice(0, at), '-c', program, ...line.slice(at)];

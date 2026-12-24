@@ -265,6 +265,15 @@ describe('what a restart picks up again', () => {
       store.close();
     }
   });
+  it('says nothing of a review that ends after its task was stopped, and leaves the row its reason', async () => {
+    const { store, cwd, id } = await finishedAt(), why = 'stopped by Briefy: its work landed without it';
+    expect(store.updateTask(id, { state: 'failed', summary: why, stopReason: why, lastAction: '' }).ok).toBe(true);
+    const merge = vi.fn(() => Promise.resolve(ok('merged')));
+    try {
+      await booted(store, cwd, { merge, beside: (bus) => { bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] }); return { stop: () => undefined }; } });
+      expect([merge.mock.calls.length, taskIn(store, id)?.lastAction, store.events(id, 10, ['task.alert'])]).toEqual([0, '', ok([])]);
+    } finally { store.close(); }
+  });
   // A task that ends asks for its own newest verdict: where that one's round went is read off the board, not every one's.
   it('lists the board no more often for the many verdicts stored than for one', async () => {
     const listed = async (others: number): Promise<number> => {
@@ -374,7 +383,7 @@ describe('what a restart picks up again', () => {
     gitSync(cwd, ['checkout', '-q', 'main']);
     await commitFiles(cwd, { [c.main]: 'main moved\n' }, 'main moved');
     const id = await finishedReviewed(store, cwd);
-    const tasks = { start: vi.fn(), join: vi.fn() };
+    const tasks = { start: vi.fn(), join: vi.fn(), kill: vi.fn() };
     // Real git outlasts two turns: a boot ends once every tip read and merge it started has answered.
     const pending: Promise<unknown>[] = [];
     const tracked = <T>(p: Promise<T>): Promise<T> => {
@@ -981,7 +990,7 @@ describe('where the work stands when nothing more will happen to it', () => {
   it.each([
     { why: 'quiet', note: 'nothing read this: its branch changes no file a review reads' },
     { why: 'waived', note: 'not reviewed: the judge saw the task line and the report, not the diff, and asked for no review' },
-    { why: 'unread', note: 'review could not be read: it read nothing, and once more when asked again' },
+    { why: 'unread', note: 'not reviewed: its review gave no verdict, and none when asked again' },
   ] as const)('takes a finished task nobody read on full-auto, with why as a note on its merge ($why)', async ({ why, note }) => {
     const s = await nobodyRead(why);
     await vi.waitFor(() => { expect(s.merged).toEqual([s.of]); });

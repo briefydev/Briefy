@@ -7,6 +7,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { quoted } from '../core/shell.js';
+import { cardRefused } from '../core/words.js';
 import { checkoutLine } from '../harness/checkout-now.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { settleSnap, takeSnap } from '../harness/snapshot.js';
@@ -14,7 +15,8 @@ import { gh, type Gh } from '../harness/gh.js';
 import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
 import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
-import { asGitReads, asGitRuns, verbAt } from './git-alias.js';
+import { asGitReads, asGitRuns } from './git-alias.js';
+import { type Line, programSaid, settingSaid, unknownOption, verbOf } from './git-program-said.js';
 import { hooksPassed } from './hooks-passed.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
@@ -57,18 +59,6 @@ const ELSEWHERE = /^(?:-C|--git-dir(?:=.*)?|--work-tree(?:=.*)?)$/u;
 const elsewhere = (args: readonly string[]): boolean => args.some((a) => ELSEWHERE.test(a) || NESTED.test(a));
 const WRITES_A_FILE = /^(?:-o|--output(?:=.*)?)$/u;
 
-/** git's own options that only change how it looks. Any other before the verb — `-c`, `--config-env`, `--exec-path`,
- *  `--attr-source` — hands git a program or a place to find one: `-c core.fsmonitor=<cmd> status` runs <cmd>. */
-const LOOKS: ReadonlySet<string> = new Set(['--no-pager', '-P', '--no-replace-objects', '--no-optional-locks', '--no-lazy-fetch', '--no-advice', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs']);
-
-type Line = { readonly verb: string; readonly lead: readonly string[]; readonly rest: readonly string[] };
-
-/** The verb, past git's own leading options (`verbAt`): `-c k=v push` is a push, and the program behind `submodule` is it. */
-const verbOf = (args: readonly string[]): Line => {
-  const at = verbAt(args), verb = args[at] ?? '';
-  return { verb: verb === 'submodule--helper' ? 'submodule' : verb, lead: args.slice(0, at), rest: args.slice(at + 1) };
-};
-
 /** What one git line needs of the dial. Unknown verbs are writes: a verb this table has not read is not proven to
  *  only look, and the price of a card on `git gc` is one card. */
 const leaves = (verb: string, rest: readonly string[]): boolean => OUTWARD.has(verb) || (verb === 'remote' && OUTWARD_SUB.has(rest[0] ?? ''));
@@ -110,24 +100,38 @@ const configKey = (rest: readonly string[]): string => {
   }
   return (names[0] === 'set' ? names[1] : names[0]) ?? '';
 };
-const configSetsAProgram = (rest: readonly string[]): boolean =>
-  !listing('config', rest) && (rest.some((a) => CONFIG_ELSEWHERE.test(a)) || (!rest.some((a) => CONFIG_REMOVES.test(a)) && !PLAIN_KEY.test(configKey(rest))));
+/** The option or the key by which a `config` line sets what could name a program, '' where it names neither (`config -e`);
+ *  undefined where it sets none. */
+const configSetsAProgram = (rest: readonly string[]): string | undefined => {
+  if (listing('config', rest)) return undefined;
+  const key = configKey(rest);
+  return rest.find((a) => CONFIG_ELSEWHERE.test(a)) ?? (rest.some((a) => CONFIG_REMOVES.test(a)) || PLAIN_KEY.test(key) ? undefined : key);
+};
 
 /** **A line that hands git a program** (security pass 2026-09-25, measured on git 2.50): `grep -O<cmd>`, `rebase -x
  *  <cmd>`, `-c alias.x='!<cmd>' x`, or `config core.fsmonitor <cmd>` and then any `status` — Briefy's own included —
  *  runs <cmd> as the owner, unjailed, where a worker's runs in its jail. A card on every dial, as a push is: <cmd> can
  *  leave the machine, and full-auto was never consent to that (§13). Never a phone's, whose `!` line is refused for
- *  the same reason. Only look-only options may come before the verb: `-c`, `--config-env`, `--exec-path` name one. */
+ *  the same reason. Before the verb only look-only options and plain settings pass (`unknownOption`). */
 const PROGRAM_VERBS: ReadonlySet<string> = new Set(['difftool', 'mergetool', 'filter-branch']);
-const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => boolean> = new Map<string, (rest: readonly string[]) => boolean>([
-  ['grep', (rest) => rest.some(grepPager)],
-  ['rebase', (rest) => rest.some((a) => /^-[a-zA-Z]*x/u.test(a) || spells(a, '--exec', '--ex'))],
-  ['archive', (rest) => rest.some((a) => /^--(?:remote|exec)(?:=|$)/u.test(a))],
-  ['bisect', (rest) => rest[0] === 'run'],
-  ['submodule', (rest) => rest.includes('foreach')],
+/** By verb, the word of the line that does it; '' where the verb alone does. */
+const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => string | undefined> = new Map<string, (rest: readonly string[]) => string | undefined>([
+  ['grep', (rest) => rest.find(grepPager)],
+  ['rebase', (rest) => rest.find((a) => /^-[a-zA-Z]*x/u.test(a) || spells(a, '--exec', '--ex'))],
+  ['archive', (rest) => rest.find((a) => /^--(?:remote|exec)(?:=|$)/u.test(a))],
+  ['bisect', (rest) => (rest[0] === 'run' ? rest[0] : undefined)],
+  ['submodule', (rest) => rest.find((a) => a === 'foreach')],
   ['config', configSetsAProgram],
 ]);
-const handsAProgram = ({ verb, lead, rest }: Line): boolean => !lead.every((a) => LOOKS.has(a)) || PROGRAM_VERBS.has(verb) || (PROGRAM_FLAGS.get(verb)?.(rest) ?? false);
+/** **What in a line hands git a program**, as its card says it, or null where nothing does: one reading, so a line that is
+ *  asked about for this always says so. */
+const programIn = ({ verb, lead, rest }: Line): string | null => {
+  const option = unknownOption(lead, PLAIN_KEY);
+  if (option !== null) return settingSaid(option);
+  const word = PROGRAM_VERBS.has(verb) ? '' : PROGRAM_FLAGS.get(verb)?.(rest);
+  return word === undefined ? null : programSaid(verb, word);
+};
+const handsAProgram = (line: Line): boolean => programIn(line) !== null;
 
 /** A fetch that can take no branch of yours: git refuses one that would lose commits unless `+` forces it, and only a prune
  *  deletes those a `from:to` names. */
@@ -146,13 +150,16 @@ const bringsIn = ({ verb, lead, rest }: Line): boolean =>
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
 const INIT_ALONE = 'nothing ran: the steps chained after `git init` were the problem. Send `git init` alone first (this tool, no arguments, no other steps): it sets the repo up through briefy’s own card, with a first commit; then send the other steps';
 
+/** Verbs that are something else with no words after them. `init` is the offer's own card (`/init`, T32): a question with
+ *  its own consent, or the dial's word that nobody is asked, and never a permission card on top of it. `help` prints git's
+ *  usage; with a command it opens a manual, in a program the config names. */
+const ALONE: ReadonlyMap<string, Permission> = new Map([['init', 'ask'], ['help', 'read']]);
 export const gitPermission = (args: readonly string[]): Permission => {
   const line = verbOf(args);
   const { verb, rest } = line;
   if (leaves(verb, rest) || handsAProgram(line)) return 'outward';
-  // `git init`, alone, is the offer's own card (`/init`, T32): a question with its own consent — or the dial's
-  // word that nobody is asked — and never a permission card on top of it. With arguments it is an ordinary write.
-  if (verb === 'init' && rest.length === 0) return 'ask';
+  const alone = rest.length === 0 ? ALONE.get(verb) : undefined;
+  if (alone !== undefined) return alone;
   // A file named by `--output` is written whatever the verb: a stash's, a reflog's and a note's listings take log options.
   if (rest.some((a) => WRITES_A_FILE.test(a) || gitReadActs(verb, a))) return 'write';
   if (LISTS_UNLESS.has(verb)) return listsOnly(verb, rest) && listing(verb, rest) ? 'read' : 'write';
@@ -344,10 +351,11 @@ const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd).then((kept) => (kept.ok ? kept.value : null));
   const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
-  if (unkept && nobodyAskedFor(ctx.tasks.profile()) && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
-  const said = await run();
+  const said = unkept && nobodyAskedFor(ctx.tasks.profile()) ? await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n']) : 'y';
+  if (said !== 'y') return err(cardRefused(said, 'git'));
+  const ran = await run();
   const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
-  return toolOk(changed === 0 ? said : `${said}\n^Z takes it back: ${String(changed)} kept as they were`);
+  return toolOk(changed === 0 ? ran : `${ran}\n^Z takes it back: ${String(changed)} kept as they were`);
 };
 
 /** **A config that reads a file a shell line writes is refused** before any git of this tool runs (`git-shut.ts`). */
@@ -387,8 +395,10 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   // also judges the lines a model's own harness runs unjailed (`own.ts gitRead`), where no handler refuses anything.
   permissionOf: (input, place) => asGitReads(place?.cwd, input, permitted),
   // The line as it would be typed (task row 102): the card printed its JSON. A push says where it goes (`git-push-said.ts`).
+  // One that hands git a program says first what in it does, since the line alone can look like a local change.
   asked: (typed, place) => asGitReads(place?.repo, typed, (input) => {
-    const line = `run “${typedAs(input)}” in this checkout?`;
+    const why = commandsIn(input).map((args) => programIn(verbOf(args))).find((said) => said !== null) ?? null;
+    const line = `${why === null ? 'run' : `${why}. Run`} “${typedAs(input)}” in this checkout?`;
     const push = commandsIn(input).map(verbOf).find((l) => l.verb === 'push' && l.lead.length === 0);
     const asked = input.pr === true && push !== undefined ? line.replace(/\?$/u, ', then open a pull request for it?') : line;
     return push === undefined || place === undefined ? asked : pushSaid(place.repo, push.rest).then((said) => `${asked}${said}`);

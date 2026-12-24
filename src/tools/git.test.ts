@@ -174,7 +174,7 @@ describe('a submodule', () => {
     await symlink(join(away, '.git'), join(link, 'sub', '.git'));
     for (const [repo, held] of [[folder, 'sub'], [nested, 'sub/deep'], [pointer, 'sub'], [link, 'sub']] as const) {
       gitSync(repo, ['config', 'alias.subs', 'submodule update --recursive']);
-      for (const args of [['submodule', 'update', '--recursive', 'sub'], ['submodule--helper', 'update', '--recursive', 'sub'], ['subs', 'sub']]) expect(await ran(repo, args), args.join(' ')).toMatch(new RegExp(`^not run: ${held} ${OTHER}`, 'u'));
+      for (const args of [['submodule', 'update', '--recursive', 'sub'], ['submodule--helper', 'update', '--recursive', 'sub'], ['-c', 'color.ui=always', 'submodule', 'update', '--recursive', 'sub'], ['subs', 'sub']]) expect(await ran(repo, args), args.join(' ')).toMatch(new RegExp(`^not run: ${held} ${OTHER}`, 'u'));
       // A line that only reads answers from this repo, alone or in a batch, and says why it is no more.
       const recorded = gitSync(repo, ['rev-parse', 'HEAD:sub']);
       for (const said of [await ran(repo, ['submodule', 'status']), await ran(repo, ['submodule', 'status'], [['log', '-1']])]) expect([said.includes(`160000 ${recorded} 0\tsub`), said.includes(`${held} ${OTHER}`)], said).toEqual([true, true]);
@@ -373,6 +373,7 @@ describe('an alias', () => {
     for (const [name, permission] of Object.entries(asked)) expect(await asks([name]), name).toBe(permission);
     expect([await git.programOf?.({ args: ['through'] }, { cwd: repo }), await git.programOf?.({ args: ['status'] }, { cwd: repo }), await git.bringsIn?.({ args: ['get'] }, { cwd: repo })]).toEqual(['a git line that runs a program', null, true]);
     expect(await git.askedOf?.({ args: ['st'], then: [['twice']] }, { repo })).toBe('run “git status --short && git status --short” in this checkout?');
+    expect(await git.askedOf?.({ args: ['through'] }, { repo })).toMatch(/^Briefy does not know “-c alias\.run” to be harmless.*\. Run “git -c /u);
     const said = async (name: string): Promise<string> => { const r = await git.invoke({ args: [name] }, toolCtx(repo)); return r.ok ? String(r.value) : r.error; };
     expect([await said('words'), await said('status'), existsSync(marker)]).toEqual(['one two  end', expect.stringContaining('On branch main'), false]);
     await said('through');

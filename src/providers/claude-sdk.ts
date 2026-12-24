@@ -4,6 +4,7 @@ import type { UUID } from 'node:crypto';
 import { setImmediate as written } from 'node:timers/promises';
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { Channel } from '../core/channel.js';
+import { commandsListed } from '../core/cli-commands.js';
 import { lazyClaudeQuery, matchesTurn, metadata, STEERS, type ClaudeQuery } from './claude-protocol.js';
 
 let sdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | undefined;
@@ -55,6 +56,8 @@ export const sdkClaudeQuery = (prompt: Channel<SDKUserMessage>, options: (sdk: t
         return true;
       },
       unsteer: async (uuid) => { await writing; return takesBack(opened) && await opened.cancelAsyncMessage(uuid); },
+      // The SDK keeps the list its CLI pushes in place of the one its start answered.
+      commands: async () => commandsListed({ commands: await opened.supportedCommands() }),
       close: () => q.close(),
     };
   });

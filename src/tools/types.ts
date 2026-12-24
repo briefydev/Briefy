@@ -113,6 +113,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** Stop after the next checkpoint, resumable by id. `why` is who asked, said in the row it leaves behind:
    *  the developer by default, or the goal or update that paused it. */
   readonly pause: (taskId: string, why?: string) => Result<string, string>;
+  /** Whether a pause was asked of its worker and has not landed: its row says `running` until the checkpoint. */
+  readonly pausing?: (taskId: string) => boolean;
   /** `door` is the command the kill came through (`/kill`), named in the row's reason; none is the board. */
   readonly kill: (taskId: string, door?: string) => Result<string, string>;
   /** The owner's override (S58, `/first`): a queued task goes ahead of every rank and starts when the next slot frees;

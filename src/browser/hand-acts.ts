@@ -22,12 +22,17 @@ const MAX_MOVES = 40;
 const PICKER_MS = 4000;
 /** How long a drag is given to be taken up as the page's own (HTML draggable) before it is pointer moves alone. */
 const DRAG_MS = 400;
+const DRAG_BEGUN = 'Input.dragIntercepted';
+/** A drag begun after that time: none of its path reached the page, and it was ended with nothing dropped. */
+const DRAG_LATE = 'the browser began the drag too late, so it was cancelled and nothing was dropped';
+/** No drag of the browser's own: whether the page took the pointer's path as one is only on its screen. */
+const DRAG_NONE = 'the browser began no drag of its own there: the pointer was carried along with the button held and let go, which moves something only where the page follows the pointer';
 /** What code in the page answers, at most: a value to read, not a dump. */
 const SAID_CHARS = 2000;
 const BUTTONS: Readonly<Record<string, number>> = { left: 1, right: 2, middle: 4 };
 
-const mouse = (debug: Debug, type: string, at: At, o: { readonly button: string; readonly held: boolean; readonly count?: number }): Promise<Result<unknown, string>> =>
-  debug('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' && !o.held ? 'none' : o.button, buttons: o.held ? (BUTTONS[o.button] ?? 1) : 0, clickCount: o.count ?? (type === 'mouseMoved' ? 0 : 1) });
+const mouse = (debug: Debug, type: string, at: At, o: { readonly button: string; readonly held: boolean; readonly count?: number; readonly wait?: Parameters<Debug>[2] }): ReturnType<Debug> =>
+  debug('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' && !o.held ? 'none' : o.button, buttons: o.held ? (BUTTONS[o.button] ?? 1) : 0, clickCount: o.count ?? (type === 'mouseMoved' ? 0 : 1) }, o.wait);
 
 /** The points between two, `STEP_PX` apart: the path a hand takes. */
 const between = (a: At, b: At): readonly At[] => {
@@ -49,7 +54,7 @@ const nativeDrag = async (debug: Debug, path: readonly At[], button: string): Pr
   const moves = along(path);
   const first = moves[0];
   if (first === undefined) return ok(false);
-  const taken = await debug('Input.dispatchMouseEvent', { type: 'mouseMoved', x: first.x, y: first.y, button, buttons: BUTTONS[button] ?? 1 }, { event: 'Input.dragIntercepted', ms: DRAG_MS });
+  const taken = await debug('Input.dispatchMouseEvent', { type: 'mouseMoved', x: first.x, y: first.y, button, buttons: BUTTONS[button] ?? 1 }, { event: DRAG_BEGUN, ms: DRAG_MS });
   const data = taken.ok ? taken.value.event?.['data'] : undefined;
   // Not taken up in time: the interception stays on, so a drag the browser begins late is never a real one.
   if (data === undefined) return ok(false);
@@ -62,12 +67,14 @@ const nativeDrag = async (debug: Debug, path: readonly At[], button: string): Pr
   return ok(true);
 };
 
-/** The pointer carried along the path with the button held, and let go at its end: where that was. */
-const carried = async (debug: Debug, start: At, path: readonly At[], button: string): Promise<At> => {
-  for (const p of along(path)) await mouse(debug, 'mouseMoved', p, { button, held: true });
-  const end = path.at(-1) ?? start;
-  await mouse(debug, 'mouseReleased', end, { button, held: false });
-  return end;
+/** The pointer carried along the path with the button held, and let go at its end: where that was, and whether the
+ *  browser began a drag of its own on the way, which keeps the path from the page. */
+const carried = async (debug: Debug, start: At, path: readonly At[], button: string): Promise<{ readonly end: At; readonly dragged: boolean }> => {
+  const end = path.at(-1) ?? start, wait = { event: DRAG_BEGUN, ms: 0 };
+  const sent: Awaited<ReturnType<Debug>>[] = [];
+  for (const p of along(path)) sent.push(await mouse(debug, 'mouseMoved', p, { button, held: true, wait }));
+  sent.push(await mouse(debug, 'mouseReleased', end, { button, held: false, wait }));
+  return { end, dragged: sent.some((x) => x.ok && x.value.event !== null) };
 };
 
 /** A drag the browser began too late to be taken up, ended where the pointer was let go, and the interception with
@@ -87,7 +94,7 @@ const clicks = async (debug: Debug, at: At, o: { readonly button: string; readon
 };
 
 /** The pointer pressed at the first point, carried along the rest with the button held, let go at the last. One
- *  point is a click — `count` of them, a double-click at two. */
+ *  point is a click — `count` of them, a double-click at two. A drag that did not take is said, never a success. */
 export const pointerAct = async (debug: Debug, path: readonly At[], o: { readonly button: string; readonly count: number }): Promise<Result<string, string>> => {
   const start = path[0];
   if (start === undefined) return err('a pointer step needs a point');
@@ -101,9 +108,10 @@ export const pointerAct = async (debug: Debug, path: readonly At[], o: { readonl
     const dragged = await nativeDrag(debug, path, o.button);
     if (dragged.ok && dragged.value) return ok('');
   }
-  const end = await carried(debug, start, path, o.button);
-  if (native) await ended(debug, end);
-  return ok('');
+  const { end, dragged } = await carried(debug, start, path, o.button);
+  if (!native) return ok('');
+  await ended(debug, end);
+  return dragged ? err(DRAG_LATE) : ok(DRAG_NONE);
 };
 
 /** Files into the picker a press at the point opens: the picker intercepted, never shown, and given the files by
