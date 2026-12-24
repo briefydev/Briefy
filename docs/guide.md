@@ -10,7 +10,10 @@ covers merges and conflicts, files, packs and what Briefy can control on each ro
 curl -fsSL https://briefy.sh/install.sh | sh
 ```
 
-The script (`scripts/install.sh`) checks the release's signature and the binary's checksum, puts `briefy` in
+The script (`scripts/install.sh`) reads which release is newest from GitHub, where it is published. If GitHub does not
+answer, or the signature on what it answers does not check out, the script asks `briefy.sh` instead, which can be up to
+ten minutes behind, and says that a newer release may be out. With `BRIEFY_RELEASE` set, only that release folder is
+read. Whichever answers, the script checks the release's signature and the binary's checksum, puts `briefy` in
 `~/.local/bin` and runs `briefy doctor --brief`. Nothing else is installed: the binary carries its own runtime. A
 copy installed that way updates itself, looking each time you open a window and every hour: it restarts between agent turns, or after two minutes if they are still going
 (`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). A pill at the right end of the
