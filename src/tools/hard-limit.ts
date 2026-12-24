@@ -23,7 +23,7 @@ import { turnBegan } from '../harness/turn-scratch.js';
 import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { agentShared } from '../workers/agent-homes.js';
-import { ownHome, ownLog, secretPlace } from '../workers/jail.js';
+import { chatReads, ownHome, secretPlace } from '../workers/jail.js';
 import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
 import { takesYours } from './yours.js';
@@ -49,7 +49,7 @@ const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']
 const placeOf = (cwd: string, w: string): string => resolve(cwd, w.replace(/^~(?=\/|$)/u, homedir()).replace(/^\$\{?HOME\}?(?=\/|$)/u, homedir()));
 const pathish = (w: string): boolean => w.includes('/') || w.startsWith('.') || w.startsWith('~') || w.startsWith('$HOME');
 const placesOf = (cwd: string, command: string): readonly string[] => shellWords(command).filter(pathish).map((w) => placeOf(cwd, w));
-const own = (place: string): boolean => ownHome(place) && !ownLog(place);
+const own = (place: string): boolean => ownHome(place) && !chatReads(place);
 /** Every piece of a text between quotes, spaces, `=` and the shell's joins. */
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 

@@ -7,6 +7,8 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Debug } from './hand-acts.js';
 import { runHand } from './hand-run.js';
 import { isHand, type HandStep } from './hand-steps.js';
+import { keepPicture } from './pixels.js';
+import { captureScreen } from './read.js';
 import type { Backend } from './backend.js';
 import type { Answer, Fact, Ref, Step } from './protocol.js';
 
@@ -36,8 +38,9 @@ const rebased = (r: RunAnswer, base: number): RunAnswer => ({
   ...(r.untrusted === undefined ? {} : { untrusted: base + r.untrusted }),
 });
 
-/** `tabId`: the tab the hands are on now (`follow.ts`); `say`: what an act left to read, kept as the tab's words. */
-export const handsOn = (o: { readonly link: Backend; readonly tabId: () => number; readonly say: (line: string) => void; readonly tree: (ref: string) => Promise<Result<Tree, string>>; readonly onPage: (steps: readonly Step[]) => Promise<Result<RunAnswer, string>> }): TabHands => {
+/** `tabId`: the tab the hands are on now (`follow.ts`); `say`: what an act left to read, kept as the tab's words;
+ *  `pictures`: the folder a picture is kept in; `keep`: one taken, by its path. */
+export const handsOn = (o: { readonly link: Backend; readonly tabId: () => number; readonly say: (line: string) => void; readonly pictures: string | undefined; readonly keep: (path: string) => void; readonly tree: (ref: string) => Promise<Result<Tree, string>>; readonly onPage: (steps: readonly Step[]) => Promise<Result<RunAnswer, string>> }): TabHands => {
   const deps = {
     debug: debugOn(o.link, o.tabId),
     boxes: async (ref: string) => {
@@ -48,13 +51,23 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
       await o.onPage([{ step: 'scroll', ref }]);
     },
     mac: MAC,
+    picture: async (): Promise<Result<string, string>> => {
+      if (o.pictures === undefined) return err('this caller has no folder for a picture');
+      // A tab may miss one capture as it draws: asked once more, then the browser's own word stands.
+      const first = await captureScreen(o.link, o.tabId()), shot = first.ok ? first : await captureScreen(o.link, o.tabId());
+      const kept = shot.ok ? await keepPicture(shot.value, o.pictures) : shot;
+      if (kept.ok) o.keep(kept.value);
+      return kept;
+    },
   };
-  /** One hand step at `at` of the program: nothing on success, else the runner's answer that stops it. */
-  const hand = async (s: HandStep, at: number, facts: readonly Fact[]): Promise<RunAnswer | null> => {
+  /** One hand step at `at` of the program: nothing on success, else the runner's answer that stops it — or the error that ends the goal. */
+  const hand = async (s: HandStep, at: number, facts: readonly Fact[]): Promise<Result<RunAnswer | null, string>> => {
     const made = await runHand(deps, s);
-    if (!made.ok) return { of: 'run', done: at, error: `step ${String(at + 1)} ${s.step}: ${made.error}`, facts: [...facts] };
+    // A picture is what was asked for, not a way to it: no other plan makes up for one, so the goal ends here.
+    if (!made.ok && s.step === 'picture') return err(`${s.step}: ${made.error}`);
+    if (!made.ok) return ok({ of: 'run', done: at, error: `step ${String(at + 1)} ${s.step}: ${made.error}`, facts: [...facts] });
     if (made.value !== '') o.say(made.value);
-    return null;
+    return ok(null);
   };
   const run = async (steps: readonly (Step | HandStep)[]): Promise<Result<RunAnswer, string>> => {
     let done = 0;
@@ -63,7 +76,8 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
       const next = steps[done];
       if (next !== undefined && isHand(next)) {
         const stopped = await hand(next, done, facts);
-        if (stopped !== null) return ok(stopped);
+        if (!stopped.ok) return stopped;
+        if (stopped.value !== null) return ok(stopped.value);
         done += 1;
         continue;
       }

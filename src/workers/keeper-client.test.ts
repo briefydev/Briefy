@@ -31,7 +31,7 @@ vi.mock('./keeper-link.js', async () => {
   return { linkKeeper: () => Promise.resolve(ok({ call, tell: () => undefined, close: () => undefined, finish: () => undefined, live: () => true })), linkOlder: () => Promise.resolve(err('no holder answers')) };
 });
 
-const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], net: 'proxied', home: '/tmp/home', denied: [], guarded: [], vendor: [], scratch: '/tmp/private-room-9', pinned: ['/tmp/private-room-9'] };
+const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], net: 'proxied', home: '/tmp/home', denied: [], guarded: [], vendor: [], scratch: '/tmp/private-room-9', pinned: ['/tmp/private-room-9'], reads: ['/tmp/pictures-of-room-9'] };
 const DEFAULT = { cols: 78, rows: 40 };
 const PANE = { cols: 55, rows: 35 };
 
@@ -76,6 +76,8 @@ describe('a room’s terminal over the holder', () => {
     opened('room-codex', catalog);
     const packet = await answered(DEFAULT);
     expect(packet.room.cli.modelCatalog).toBe(catalog);
+    // A room's jail in the holder reads the pictures its goals take, as the daemon drew it.
+    expect(packet.jail.reads).toEqual(SPEC.reads);
   });
 
   it('keeps a size asked for before the holder answered, and sends it once it has', async () => {

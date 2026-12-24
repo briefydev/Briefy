@@ -6,7 +6,7 @@
 // push, a publish or any other write there is refused at the request, whatever command, script or alias made it, and
 // no login rides through; with the door off, they are cards too. What the person's own git runs later is never the
 // line's to write: git's config, hooks and the files that point git at a store, in this repo and in any repo below, nor
-// what the plan's own CLI runs from the folder: its settings and its servers. Of Briefy's own home a line reads its logs alone.
+// what the plan's own CLI runs from the folder: its settings and its servers. Of Briefy's own home a line reads its logs and the chat's own pictures of pages.
 // A push or a publish the person allows runs outside the sandbox, as them, one line on their card (`shell.ts`), or
 // through the git tool. The chat on the plan's own CLI runs its commands here too, the whole session on one caller,
 // through that CLI's command prefix (`harness/own-door.ts`, `workers/jail-prefix.ts`); the Codex chat on a token
@@ -23,8 +23,9 @@ import { toolCaches } from '../harness/typed-reach.js';
 import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
-import { detectJailBackend, jailFor, ownLog, type JailBackend } from '../workers/jail.js';
+import { chatReads, detectJailBackend, jailFor, type JailBackend } from '../workers/jail.js';
 import { realFoldersAsync } from '../workers/jail-paths.js';
+import { chatPictures } from '../workers/scratch.js';
 import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
 import { CONFIG_DIR } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
@@ -147,12 +148,14 @@ const placesOf = async (cwd: string, backend: JailBackend): Promise<Places> => {
   return repo.ok ? repo.value : readOnly(root, `git could not read it: ${repo.error}`);
 };
 
-/** **Briefy's own home, hidden but for its logs** (`ownLog`): the rest holds logins, keys and tokens. Where the folder
+/** **Briefy's own home, hidden but for its logs and the pictures the chat's browser goals took** (`chatReads`), whose folder
+ *  is made here, as a jail opens only what is there: the rest holds logins, keys and tokens. Where the folder
  *  holds that home, it is hidden there too, though the folder is written. */
 const ownHomeOf = async (root: string): Promise<{ readonly reads: readonly string[]; readonly denied: readonly string[] }> => {
+  await realFoldersAsync(paths.home, chatPictures());
   const [folder, own, names] = await Promise.all([realOf(root), realOf(paths.home), tryCatch(() => readdir(paths.home))]);
   if (!names.ok) return { reads: [], denied: [] };
-  return { reads: names.value.map((name) => join(paths.home, name)).filter(ownLog), denied: within(own, folder) ? [paths.home] : [] };
+  return { reads: [...names.value.map((name) => join(paths.home, name)).filter(chatReads), chatPictures()], denied: within(own, folder) ? [paths.home] : [] };
 };
 
 /** Why a harness that needs Briefy's ports cannot run whole in the sandbox here: bubblewrap gives a jail a loopback of

@@ -23,8 +23,9 @@ export type Browsers = {
   /** The task's session, opened on the first ask — or null for a task that holds no browser. */
   readonly forTask: (taskId: string) => Promise<Result<BrowserSession, string> | null>;
   /** A worker's reach, read at the call: the task it is on now, or none for a spare not yet leased. The goals
-   *  (T5) raise their cards on the worker's own channels. */
-  readonly accessFor: (taskOf: () => string | null, channels: Channels) => BrowserAccess;
+   *  (T5) raise their cards on the worker's own channels, and put the pictures they take in `pictures`, a folder its
+   *  jail reads. */
+  readonly accessFor: (taskOf: () => string | null, channels: Channels, pictures?: string) => BrowserAccess;
   /** Bind a chat's drive while it borrows a worker; close revokes the binding and its tools. */
   readonly bind?: (taskId: string, brief: string) => Result<void, string>;
   /** The app a task's worker put on a phone (T22), read off its output; null when none was. */
@@ -135,9 +136,9 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     return task === null ? null : { card: async (req) => denialOf(await channels.onPermission(req, signal)), line: task.brief.split('\n')[0] ?? '' };
   };
   /** The goals for a task, on its worker's channels. */
-  const goalsFor = (taskId: string, channels: Channels, signal?: AbortSignal): Goals | null => {
+  const goalsFor = (taskId: string, channels: Channels, { signal, pictures }: { readonly signal: AbortSignal | undefined; readonly pictures: string | undefined }): Goals | null => {
     const seed = seedFor(taskId, channels, signal);
-    return seed === null ? null : goalsOnBackend(seed);
+    return seed === null ? null : goalsOnBackend(pictures === undefined ? seed : { ...seed, pictures });
   };
   /** The phone's goals for a task (T22): the same seed and cards, the target chosen through the worker's question. */
   const deviceFor = (taskId: string, channels: Channels, signal?: AbortSignal): DeviceGoals | null => {
@@ -153,13 +154,13 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
       jobs.set(taskId, { brief, mode: 'browse' });
       return ok(undefined);
     },
-    accessFor: (taskOf, channels) => ({
+    accessFor: (taskOf, channels, pictures) => ({
       timing: () => {
         const taskId = taskOf();
         return taskId === null ? undefined : (sample) => { o.bus?.emit?.({ type: 'browser.actionTime', taskId, ...sample }); };
       },
       session: () => { const taskId = taskOf(); return taskId === null ? Promise.resolve(null) : forTask(taskId); },
-      goals: (signal) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, signal); },
+      goals: (signal) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, { signal, pictures }); },
       device: (signal) => { const taskId = taskOf(); return taskId === null ? null : deviceFor(taskId, channels, signal); },
       gate: (signal) => { const taskId = taskOf(); return taskId === null ? null : gateFor(taskId, channels, signal); },
       pairedScreenshot: () => {

@@ -65,6 +65,16 @@ describe('a picture one of Briefy’s tools opens', () => {
     expect(JSON.stringify(events.filter((e) => e.type === 'tool.result'))).not.toContain(data);
     base.store.close();
   });
+
+  it('is drawn for each a goal took of its page, and the answer keeps where they are', async () => {
+    const { ctx: base, events } = watchedCtx('taken-pictures'), dir = await tempDir(), pictures = [join(dir, '1.png'), join(dir, '2.png')];
+    for (const at of pictures) await writeFile(at, pngOf(6, 4, () => [0, 128, 255]));
+    const goal = defineTool({ name: 'goal', description: '', schema: z.object({}), permission: 'read', cost: 'free', handler: () => Promise.resolve(toolOk({ done: true, pictures })) });
+    const dispatcher = createDispatcher({ registry: createRegistry([goal]), bus: base.bus, context: () => base, permits: askingPermits });
+    expect(await dispatcher.call('c1', 'goal', {})).toEqual(ok({ done: true, pictures }));
+    await vi.waitFor(() => { expect(new Set(events.flatMap((e) => (e.type === 'turn.picture' && e.callId === 'c1' ? [e.id] : []))).size).toBe(2); });
+    base.store.close();
+  });
 });
 
 describe('cancelled tool calls', () => {

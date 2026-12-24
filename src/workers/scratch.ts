@@ -147,6 +147,17 @@ export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: bo
   return set.length === 0 ? wrap : (file, args) => { const n = named(file, args); return wrap(n.file, n.args); };
 };
 
+/** **The pictures goals took of their pages, a folder for each asker** under Briefy's home, which is closed: a page may be
+ *  one the person is signed in to, so its picture is read by the jail that asked for it (`JailSpec.reads`) and by no other.
+ *  A worker's is its checkout's, kept and dropped with its scratch: a warm spare's jail is drawn before it has a task. */
+export const CHECKOUT_PICTURES = join('shots', 'pages');
+export const picturesOf = (checkout: string): string => join(paths.home, CHECKOUT_PICTURES, scratchKey(checkout));
+/** …and the chat's. */
+export const CHAT_PICTURES = join('shots', 'chat');
+export const chatPictures = (): string => join(paths.home, CHAT_PICTURES);
+/** What showed a task's work, for the person alone: no jail reads it. */
+export const taskShots = (taskId: string): string => join(paths.home, 'shots', taskId);
+
 export type Scratches = { readonly for: (checkout: string) => string; readonly drop: (checkout: string) => void; readonly close: () => void };
 
 type Where = { readonly root?: string | undefined; readonly env?: NodeJS.ProcessEnv; readonly home?: string };
@@ -157,6 +168,7 @@ export const scratchKey = (checkout: string, chars: number = KEY_CHARS): string 
 
 /** A checkout's scratch taken off the disk, whoever made it — this daemon's pool or one that crashed (`drop-work.ts`). */
 export const dropScratch = async (checkout: string): Promise<void> => {
+  await rm(picturesOf(checkout), { recursive: true, force: true });
   const at = attempt(() => scratchOf(checkout));
   if (at.ok) await rm(at.value.dir, { recursive: true, force: true });
 };
@@ -190,8 +202,10 @@ export const createScratches = (rootPath?: string): Scratches => {
     const dir = held.get(checkout);
     if (dir === undefined) return;
     held.delete(checkout);
-    const aside = `${dir}.${randomUUID()}`;
-    if (attempt(() => { renameSync(dir, aside); }).ok) removeBehind(aside);
+    for (const spent of [dir, picturesOf(checkout)]) {
+      const aside = `${spent}.${randomUUID()}`;
+      if (attempt(() => { renameSync(spent, aside); }).ok) removeBehind(aside);
+    }
   };
   return {
     for: (checkout) => {
@@ -199,6 +213,8 @@ export const createScratches = (rootPath?: string): Scratches => {
       realFolders(root, dir);
       // The tool home a jail opens is there before the jail is built: one that never existed would be left closed.
       realFolders(paths.home, toolHome());
+      // So is its pictures' folder: bubblewrap binds only what is there when the jail starts.
+      realFolders(paths.home, picturesOf(checkout));
       // A lease's own scratch is the host's, made private there: the jail refuses it a mode change.
       if (!leased) chmodSync(root, PRIVATE);
       chmodSync(dir, PRIVATE);

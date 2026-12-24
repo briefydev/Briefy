@@ -2,7 +2,7 @@ import { openDb, type Db } from './db.js';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
-import { rewind, seedStore } from './fixture.js';
+import { openedAt, rewind, seedStore } from './fixture.js';
 import { BASE_VERSION, EVENTS_SCHEMA, openStore, SCHEMA_VERSION, USAGE_SCHEMA } from './store.js';
 import { MEMORIES_SCHEMA, MEMORY_SCOPE_V13 } from './store-memories.js';
 import { GOALS_V10, GOALS_V14, GOALS_V9 } from './store-goals.js';
@@ -325,6 +325,17 @@ describe('migrations forever', () => {
       ['3', none, undefined, undefined],
     ]);
     expect(shapeOf(path).version).toBe(SCHEMA_VERSION);
+  });
+
+  it('has each browser flow from before a goal could take a picture planned once more, and leaves a phone’s', async () => {
+    const { path, db } = await rewound(71);
+    const row = db.prepare("INSERT INTO flows (at, hands, origin, goal_key, goal, start, steps, fingerprint, requests, ok_runs, pays) VALUES (1, ?, 'o', 'g', 'g', 'o', '[]', '[]', '[]', 3, 0)");
+    for (const hands of ['browser', 'device']) row.run(hands);
+    db.close();
+    const store = openedAt(path);
+    const flows = ['browser', 'device'].map((hands) => store.flowOf(hands, 'o', 'g'));
+    store.close();
+    expect(flows.map((f) => (f.ok ? [f.value?.pays, f.value?.okRuns] : f.error))).toEqual([[null, 3], [false, 3]]);
   });
 
   it('refuses a store a newer Briefy wrote instead of downgrading it', async () => {

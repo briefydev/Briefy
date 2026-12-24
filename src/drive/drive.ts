@@ -34,7 +34,7 @@ type Judged = Finding & { readonly humanVerification?: true };
 /** `said`: the screen's words where the goal ended, `SAID_LINES` at most — what a goal that reads ("read the top 3
  *  posts") answers from. A goal had acted and brought back nothing of the page (2026-09-24). */
 /** `at`: the URL the goal ended on — "report the exact URL of this page" came back done with none (2026-09-24). */
-export type Outcome = Clock & { readonly done: boolean; readonly line: string; readonly table?: readonly (readonly string[])[]; readonly findings: readonly Finding[]; readonly cost: { readonly usd: number; readonly turns: number }; readonly thoughtMs: number; readonly why: string; readonly said?: readonly string[]; readonly at?: string };
+export type Outcome = Clock & { readonly done: boolean; readonly line: string; readonly table?: readonly (readonly string[])[]; readonly findings: readonly Finding[]; readonly cost: { readonly usd: number; readonly turns: number }; readonly thoughtMs: number; readonly why: string; readonly said?: readonly string[]; readonly at?: string; /** The file of each picture the goal took of its page, absent when it took none. */ readonly pictures?: readonly string[]; /** What the planner had to say of its last plan, in its own words. */ readonly note?: string };
 
 /** The screen's words a goal brings back, at most: a page, not a transcript — about a thousand tokens. */
 const SAID_LINES = 40;
@@ -251,6 +251,12 @@ const onward = async ({ d, r, ask, hands, filled }: Run): Promise<{ readonly sto
   return { stopped, judged: limitSaid(r, await lastWord({ d, r, ask, hands, filled }, judged)) };
 };
 
+/** What the goal took of its page and what its planner said, each only where there is one. */
+const handedOver = (hands: Hands, note: string): Pick<Outcome, 'pictures' | 'note'> => {
+  const pictures = hands.pictures?.() ?? [];
+  return { ...(pictures.length === 0 ? {} : { pictures }), ...(note === '' ? {} : { note }) };
+};
+
 /** The plan run to its end or its stop, then the validator's word — none for a kept flow whose every check
  *  held — and what the run leaves; the line says which (D12). */
 const carried = async (run: Run, usd: () => number, clock: () => Clock): Promise<Outcome> => {
@@ -263,7 +269,7 @@ const carried = async (run: Run, usd: () => number, clock: () => Clock): Promise
   const why = stopped?.why ?? failed?.why ?? '';
   const note = r.s.note === '' ? '' : ` · ${r.s.note}`;
   const line = done ? `${HEAD[ask.kind].done}: ${ask.goal} · ${counted({ steps: r.s.executed, turns: r.s.turns, ms: r.elapsed(), clock: clock(), hands: run.d.words.hands })}${note}` : `${HEAD[ask.kind].not}: ${why}${note}`;
-  return { ...outcomeOf({ done, line, findings, turns: r.s.turns, usd: usd(), ms: r.elapsed(), why, clock: clock() }), said: saidOf(r.s.look.text), at: hands.where() };
+  return { ...outcomeOf({ done, line, findings, turns: r.s.turns, usd: usd(), ms: r.elapsed(), why, clock: clock() }), said: saidOf(r.s.look.text), at: hands.where(), ...handedOver(hands, r.s.noted) };
 };
 
 /** A replay is one call on the wire (`browser/record-net.ts replayOn`), and every millisecond of it is the browser's. */

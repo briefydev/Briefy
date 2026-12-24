@@ -1,14 +1,13 @@
 // Daemon composition: workers receive the resulting BrowserAccess through SpawnOptions.
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { learnSeed, storeSeed } from '../browser/goals.js';
 import { replayFor } from '../browser/replay.js';
 import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
-import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import type { SpawnOptions, WorkerRef } from '../workers/adapter.js';
+import { taskShots } from '../workers/scratch.js';
 import { createBrowsers, type Browsers, type GoalSeed } from '../workers/browsers.js';
 import type { WorkerDeps } from './booted.js';
 import { browseRun, serving } from './browse-run.js';
@@ -60,7 +59,7 @@ export const browseChecksOn = (browsers: Browsers, channelsFor: (ref: WorkerRef)
   async (p) => {
     const app = browsers.appOf(p.taskId);
     if (!(await looksAt(p, app))) return [];
-    const access = browsers.accessFor(() => p.taskId, channelsFor({ workerId: BROWSE_WORKER, taskId: p.taskId, mode: 'run' }));
+    const access = browsers.accessFor(() => p.taskId, channelsFor({ workerId: BROWSE_WORKER, taskId: p.taskId, mode: 'run' }), taskShots(p.taskId));
     const work = async (): Promise<readonly Check[]> =>
       [...(await browseRun({ goals: access.goals(), brief: p.brief, port: p.port, replay: (live) => replayFor(repo, live) })), ...(await deviceRun({ goals: access.device(), brief: p.brief, app }))];
     return checkedInWorker(access, work, p.drive);
@@ -83,10 +82,6 @@ export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curat
       const task = d.store.task(taskId);
       return task.ok ? task.value : null;
     },
-    shotsFor: (taskId) => {
-      const dir = join(paths.home, 'shots', taskId);
-      mkdirSync(dir, { recursive: true });
-      return dir;
-    },
+    shotsFor: (taskId) => { const dir = taskShots(taskId); mkdirSync(dir, { recursive: true }); return dir; },
     seed: seedOn(d, profile),
   });

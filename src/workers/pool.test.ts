@@ -30,6 +30,7 @@ import { seedStore } from '../memory/fixture.js';
 import { runCommand } from './raw-tools.js';
 import { ended, hostBackend, onHost, signalPid } from './jail-fixture.js';
 import { pinnedDirs } from './daemon-git.js';
+import { picturesOf } from './scratch.js';
 import { jailSpecOf, real, type JailBackend } from './jail.js';
 import { paths, socketTooLong } from '../core/paths.js';
 import { spawnEnv } from './env.js';
@@ -218,6 +219,8 @@ const expectWriteBoundary = ({ worktree, jail, port }: Leased, { readOnly }: { r
   expect(jail.rules.writes(join(scratch, 'review-scratch'))).toBe(true);
   expect(jail.rules.writes(scratch)).toBe(false);
   expect(jail.rules.writes(join(paths.home, 'tmp', 'another-task', 'file'))).toBe(false);
+  // The pictures its goals take are its own to read, spare or not, and no other checkout's are.
+  expect([picturesOf(worktree.path), picturesOf(`${worktree.path}-other`)].map((dir) => jail.rules.reads(join(dir, 'a.jpg')))).toEqual([true, false]);
   const vendor = jailSpecOf(jail)?.vendor[0];
   if (vendor === undefined) throw new Error('missing private vendor home');
   expect(jail.rules.writes(join(vendor, 'session'))).toBe(true);
