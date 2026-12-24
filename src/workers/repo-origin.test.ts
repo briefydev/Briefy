@@ -1,12 +1,12 @@
 // Whether an attached repo has an origin, as `repos.list` answers it, and how often git is asked.
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import { err, ok } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
 import { withOrigin } from './repo-origin.js';
+import { err, ok } from '../core/result.js';
 
 vi.mock('./daemon-git.js', { spy: true });
 
