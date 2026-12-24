@@ -1403,7 +1403,8 @@ When you open a CLI yourself, more of it is yours:
   A task that has already done work keeps its checkout for recovery,
   including when the turn asking for a checkpoint never starts.
 - **A stalled turn keeps its work.** After a turn's first activity, its clock counts silence, not its age:
-  a tool call still running or a card waiting on you holds it. A turn whose first 5 minutes bring only the
+  a tool call still running or a card waiting on you holds it, and so does a wait for its turn on a local model;
+  the silence after any of them is counted from its end, not from before it. A turn whose first 5 minutes bring only the
   vendor's retries, or a later silence of 15 minutes, says so on its row —
   `vendor: waiting for <model> — <why>; goes on from its checkout if it stays silent`.
   After 15 minutes of silence the session is not asked for a checkpoint it cannot write:
