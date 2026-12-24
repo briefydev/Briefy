@@ -12,6 +12,7 @@ import type { Result } from '../core/result.js';
 import { attachRepo, bootShared } from './boot.js';
 import { handlersFor } from './handlers.js';
 import type { FrontOptions } from './front.js';
+import type { TaskRunnerOptions } from './legs.js';
 import * as bootedDeps from './booted.js';
 import * as goalConstructors from './goals.js';
 import type { Profile } from './modes.js';
@@ -51,7 +52,9 @@ vi.mock('./front.js', async (importOriginal) => {
 let executorEnded: PoolOptions['onExecutorExit'];
 let workerRules: PoolOptions['rules'] | undefined;
 let poolTraced: PoolOptions['traced'];
+let dialledHere: (() => boolean) | undefined;
 let poolContext: PoolOptions['context'];
+let commandsUnasked: TaskRunnerOptions['commandsUnasked'];
 let unfenced: Parameters<typeof gates.permissionGate>[0]['unfenced'];
 
 vi.mock('./disposition.js', async (importOriginal) => {
@@ -91,6 +94,7 @@ vi.mock('./permissions.js', async (importOriginal) => {
       handed.gate = deps.profile;
       handed.gateDial = deps.dial ?? null;
       unfenced = deps.unfenced;
+      dialledHere = deps.dialledHere;
       return actual.permissionGate(deps);
     },
   };
@@ -120,6 +124,14 @@ vi.mock('../workers/pool.js', async (importOriginal) => {
       return actual.createPool(o);
     },
   };
+});
+
+vi.mock('./tasks.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./tasks.js')>();
+  return { ...actual, createTaskRunner: (o: Parameters<typeof actual.createTaskRunner>[0]) => {
+    commandsUnasked = o.commandsUnasked;
+    return actual.createTaskRunner(o);
+  } };
 });
 
 /** The offline model — it answers every call, and spawns nothing — as the one chat a boot can pick. */
@@ -201,9 +213,9 @@ it('holds the dial as set at this machine until another client moves it, back to
     expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['full-auto', false]);
     // A line typed at this terminal sets it; one sent there by a program only moves it.
     await b.front.run('/mode manual', { sender: 'typed', here: true });
-    expect(b.tasks.dialledHere()).toBe(true);
+    expect([b.tasks.dialledHere(), dialledHere?.()]).toEqual([true, true]);
     await b.front.run('/mode auto-edits', { sender: 'program', from: 'a program' });
-    expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['auto-edits', false]);
+    expect([b.tasks.profile(), b.tasks.dialledHere(), dialledHere?.()]).toEqual(['auto-edits', false, false]);
     // Moved away and back while the connection is checked: the position stands, and it is not the one set here.
     const checked = Promise.withResolvers<'here'>(), setting = handlersFor(b).handlers.get('profile.set')?.({ profile: 'manual' }, undefined, () => checked.promise);
     await set('plan', 'program');
@@ -556,6 +568,14 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     expect([b.tasks.shadow().state, ...acting()]).toEqual(['off', 'manual', 'manual', 'manual']);
     b.tasks.setProfile('full-auto');
     expect([b.tasks.shadow().state, ...acting()]).toEqual(['live', 'full-auto', 'full-auto', 'full-auto']);
+    await b.stop();
+  });
+
+  it('has the commands of a worker with a sandbox run unasked on every dial but manual, and of one with none on no dial', async () => {
+    const b = await booted(), unasked = (): readonly unknown[] => [commandsUnasked?.({}), commandsUnasked?.({ open: true })];
+    expect(unasked()).toEqual([true, false]);
+    b.tasks.setProfile('manual');
+    expect(unasked()).toEqual([false, false]);
     await b.stop();
   });
 

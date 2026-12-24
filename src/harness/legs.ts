@@ -98,11 +98,11 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly judge?: Arbiter;
   /** Whether nobody is asked here — the dial at full-auto (`never.ts nobodyAskedFor`) — so
    *  the judge's `ask` is not on offer and no card goes up that nobody would answer. Absent reads as somebody is. */
-  readonly nobodyAsked?: () => boolean;
-  /** Whether a worker's commands run with no card, held by its sandbox alone: every dial but manual. */ readonly commandsUnasked?: () => boolean;
+  readonly nobodyAsked?: (by?: { readonly open?: boolean | undefined }) => boolean;
+  /** Whether a worker's commands run with no card, held by its sandbox alone: on every dial but manual, of one that has a sandbox. */ readonly commandsUnasked?: (by: { readonly open?: boolean | undefined }) => boolean;
   /** A run task's checks in the paired Chrome at its report (T5, `browse-run.ts`), on the task's port and brief.
    *  Absent — an eval, a test — and a run task verifies as it always did. */
-  readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;
+  readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly open?: true | undefined; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;
   /** **The effort chosen for this repo**, read as every leg starts; null where none is, and the leg's CLI keeps the
    *  level its own settings give it. Absent — an eval, a test — reads the same. */
   readonly effort?: () => Effort | null;

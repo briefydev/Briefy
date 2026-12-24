@@ -56,6 +56,8 @@ type Who = { readonly workerId: string; readonly known: boolean };
 export type Egress = {
   /** The same policy, reached by a resident room's proxy. */
   readonly allows?: EgressPolicy;
+  /** A worker is about to start, `open` where it has no sandbox: its sites are then not asked about. */
+  readonly starts?: (workerId: string, run: { readonly open?: true | undefined }) => void;
   readonly close?: () => void;
   /** The proxy's port, 0 until it listens (a process told 0 reaches nothing: the jail fails closed). */
   readonly port: () => number;

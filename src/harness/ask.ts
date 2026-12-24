@@ -14,7 +14,7 @@ type PendingQuestion = { readonly questionId: string; readonly at?: number; read
 
 /** A permission's own facts: who asked, what would run, what it reaches, and whether it can be taken back. They ride the
  *  card, not only the `permission.request` event: a client that attaches after it was raised has no event to read. */
-type Detail = { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean };
+type Detail = { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; /** Why it is asked although the dial would settle it. */ readonly why?: string | undefined };
 
 /** What each answer costs, keyed by the answer it belongs to — never a positional array: `choicesFor` reorders
  *  a permission card's options, so an index-aligned list would desync the moment anything else does the same.
@@ -26,10 +26,10 @@ type Consequences = Readonly<Record<string, string>>;
  *  `dialTakes`, the card is one full-auto would not have raised, so the dial reaching full-auto takes it down (`unask`)
  *  and whoever raised it answers as full-auto would have. A card without it — a path past the worktree, a plan, a
  *  floor — is a card on every dial, and stays yours. */
-type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true; /** It waits for a person however long they are away: the last client going leaves it up. */ readonly stands?: boolean; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string } & AskedAgain & Placed;
+type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true | 'here'; /** It waits for a person however long they are away: the last client going leaves it up. */ readonly stands?: boolean; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string } & AskedAgain & Placed;
 /** Asked again after a restart by what raised it — a boot's scan, a goal's revive, the next attempt — so an update need
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
-type AskedAgain = { readonly kept?: true; /** Raised by the chat or a worker that runs as the user: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void };
+type AskedAgain = { readonly kept?: true; /** Its answer is input for the task's worker, one picked too (`handlers.ts onlyPicked`). */ readonly toWorker?: true; /** Raised by the chat or a worker that runs as the user: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
  *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: whose chat asked. */
 type Placed = { readonly repo?: string; readonly raisedIn?: string; /** Of a chat's card for sites. Never on the event. */ readonly sites?: SitesAsked };
@@ -178,14 +178,14 @@ const placed = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === u
 const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detail?: Detail } & AskedAgain & Placed => ({
   ...carried(extra), ...placeOf(extra),
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
-  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.here === true ? { here: true } : {}),
+  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.here === true ? { here: true } : {}), ...(extra?.toWorker === true ? { toWorker: true } : {}),
   ...placed(extra),
 });
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
  *  no run waits on), and whether the dial reaching full-auto does. */
-type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: boolean; readonly stands: boolean; readonly turn: string; readonly answeredHere: (() => void) | undefined };
-const closedBy = (extra: AskExtra | undefined): Omit<Waiting, 'resolve' | 'question'> => ({ stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes === true, stands: extra?.stands === true, turn: extra?.stopsWithTurn ?? '', answeredHere: extra?.answeredHere });
+type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: AskExtra['dialTakes']; readonly stands: boolean; readonly turn: string; readonly answeredHere: (() => void) | undefined };
+const closedBy = (extra: AskExtra | undefined): Omit<Waiting, 'resolve' | 'question'> => ({ stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes, stands: extra?.stands === true, turn: extra?.stopsWithTurn ?? '', answeredHere: extra?.answeredHere });
 
 /** **A card's name, given once**: its name answers it, so no two cards may ever share one, across gates and daemons — a
  *  stale card on a phone would answer the new one. Every name counts on in this process and carries when it started. */
@@ -251,7 +251,7 @@ export const createAsker = (bus: EventBus): Asker => {
     denyAll: () => closeAll((w) => !w.stands, NO_CLIENT),
     withdraw: (key, cause) => (key === '' ? 0 : closeAll((w) => w.stopsWith === key || w.turn === key, WITHDRAWN, cause === 'stopped' ? STOPPED : NOTHING_WAITS)),
     waitedOn: (taskId) => (taskId === '' ? [] : [...waiting.values()].filter((w) => w.stopsWith === taskId).map((w) => w.question)),
-    unask: (dial) => closeAll((w) => w.dialTakes && (dial?.here === true || w.question.here !== true), UNASKED),
+    unask: (dial) => closeAll((w) => w.dialTakes !== undefined && (dial?.here === true || (w.dialTakes === true && w.question.here !== true)), UNASKED),
     closed: (questionId) => closed.get(questionId),
     left: (questionId, taskId) => { remember(closed, questionId, { ...(taskId === undefined ? {} : { taskId }), why: whyOf(RESTARTED) }); },
   };

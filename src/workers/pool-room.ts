@@ -50,10 +50,10 @@ export const workerIdOf = (s: { readonly room: RoomClaim | undefined; readonly t
 export const spareServes = (a: { readonly resume: string | undefined; readonly room: RoomClaim | undefined }): boolean => a.resume === undefined && a.room === undefined;
 
 /** Whether anyone can be asked about this pool's work: the runner's `nobodyAsked` (`never.ts nobodyAskedFor`). */
-type Asked = { readonly nobodyAsked?: (() => boolean) | undefined };
+type Asked = { readonly nobodyAsked?: ((by?: { readonly open?: boolean | undefined }) => boolean) | undefined; /** The start has no sandbox. */ readonly open?: boolean | undefined };
 
 /** The binary an adapter's workers spawn now (`Capability.bin`), '' for one that spawns no CLI. */
-const binOf = (adapter: WorkerAdapter, o: Asked = {}): string => adapter.capability.bin?.({ unattended: o.nobodyAsked?.() === true }) ?? '';
+const binOf = (adapter: WorkerAdapter, o: Asked = {}): string => adapter.capability.bin?.({ unattended: o.nobodyAsked?.(o) === true }) ?? '';
 
 /** **The binary a spawn runs, and the one it passed over** (2026-11-17): where nobody can be asked, a route may run
  *  another of its installed binaries than attended work would (`codex.ts`), and the start line says which and why

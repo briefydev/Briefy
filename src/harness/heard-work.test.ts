@@ -1,6 +1,6 @@
 // **Once anybody but the user at this machine has spoken to a task or its goal, that task runs in the sandbox**: a worker
 // open on it is closed before the words are passed on, and the one after it, sandboxed, reads them.
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onAbort } from '../core/abort.js';
 import type { Stamped } from '../core/events.js';
 import { notAnswered, type Who } from '../core/hello.js';
@@ -10,8 +10,8 @@ import { MOVED } from '../core/worker-instructions.js';
 import { mustBoot, NO_AUTH, observed, reportEvent, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { Store } from '../memory/store.js';
-import type { Provider } from '../providers/types.js';
-import { denialOf, PARKED_CALL, type Decision, type SpawnOptions, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
+import type { Launch, Provider } from '../providers/types.js';
+import { denialOf, PARKED_CALL, wordsOf, type Decision, type SpawnOptions, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
 import { fixtureRepo, gitSync, until } from '../workers/fixture.js';
 import { cuttable } from '../workers/parking.js';
 import { emptyCheckpoint } from '../workers/report.js';
@@ -29,16 +29,19 @@ const PARK_AFTER_MS = 150;
 const GOAL_BRANCH = 'goal/tidy-the-notes';
 const WORDS = 'also keep the old name';
 const OWN: OriginFacts = { ranAsPerson: true };
-const QUESTION = 'which name should the notes keep?';
+const QUESTION = 'which name should the notes keep?', PICKED = 'jottings';
 const CLEANUP = { tool: 'Bash', input: { command: 'rm -rf build' }, what: 'run: rm -rf build', blastRadius: 'the worktree', reversible: false };
 const ANSWER = 'the old one', CHAT_MODEL = 'plan-b:model-b';
 
 /** The task whose question the chat answers, with `ANSWER`; null where the daemon opens the chat of its own login. */
 let answered: string | null = null;
-/** A chat that tells that task its answer in the turn its question takes, and keeps no session of the user's own. */
+/** Where the chat's turn runs; null where it keeps no session of the user's own. */
+let seated: Launch | null = null;
+/** A chat that tells that task its answer in the turn its question takes. */
 const chat = (): Provider => {
   const quiet = listeningModel([], () => 'the chat has read it');
-  return { ...quiet, toolMode: 'dispatch', keepsHistory: false, async *stream(req) {
+  const sessions: Pick<Provider, 'sits' | 'seat'> = seated === null ? {} : { sits: ({ mine }) => { seated = mine ? 'yours' : 'sandbox'; return Promise.resolve({ launch: seated, holds: false }); }, seat: () => seated ?? 'sandbox' };
+  return { ...quiet, ...sessions, toolMode: 'dispatch', keepsHistory: false, async *stream(req) {
     const last = req.messages.at(-1);
     if (answered !== null && last?.role === 'user' && last.content.includes(`#${answered} asks: “`)) yield { type: 'tool_call', call: { id: 'c1', name: 'act', input: { verb: 'tell', id: answered, text: ANSWER } } };
     yield* quiet.stream(req);
@@ -51,7 +54,7 @@ vi.mock(import('../providers/index.js'), async (importOriginal) => {
 
 /** What the workers of one daemon did: every input with the worker that took it, each worker closed, each line steered
  *  into a running turn, and each command and what was decided of it. */
-type Log = { readonly sent: { readonly worker: string; readonly open: boolean; readonly input: string }[]; readonly closed: string[]; readonly steered: string[]; readonly decided: Decision[] };
+type Log = { readonly sent: { readonly worker: string; readonly open: boolean; readonly input: string }[]; readonly closed: string[]; readonly steered: string[]; readonly decided: Decision[]; /** What an open worker's question was answered with. */ readonly answers: string[] };
 type Doing = { /** What an open worker does as it is spawned. */ readonly spawned?: () => void; /** An open worker asks for a command, and works on once it is decided; or a sandboxed one does, and reports. */ readonly asks?: 'open' | 'sandboxed'; /** An open worker works on through an interrupt. */ readonly worksOn?: true; readonly steers?: true; /** An open worker asks a question: one only the user can answer, or one the chat may. */ readonly wonders?: 'owner' | 'anyone'; /** An open worker ends its turn on a checkpoint that needs an answer. */ readonly checkpoints?: true; /** How long a worker waits on an answer before it gives its process back. */ readonly parkAfterMs?: number };
 
 const stopped = (signal: AbortSignal): Promise<void> => new Promise((resolve) => { onAbort(signal, resolve); });
@@ -82,7 +85,7 @@ const worker = (log: Log, does: Doing): WorkerAdapter => {
         if (!open && does.asks === 'sandboxed') log.decided.push(await channels.onPermission(CLEANUP));
         if (!open) { yield reportEvent('kept the old name'); return; }
         if (does.checkpoints === true) { yield { type: 'output', output: emptyCheckpoint({ goal: 'rename the notes', needs_answer: [QUESTION] }) }; return; }
-        if (does.wonders !== undefined) await channels.onAsk(QUESTION, ['old', 'new'], undefined, does.wonders === 'owner' ? 'owner' : undefined);
+        if (does.wonders !== undefined) log.answers.push(wordsOf(await channels.onAsk(QUESTION, [PICKED, 'memos'], undefined, does.wonders === 'owner' ? 'owner' : undefined)));
         if (does.asks === 'open') {
           const decided = await channels.onPermission(CLEANUP);
           log.decided.push(decided);
@@ -102,12 +105,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const b of booted.splice(0)) await b.stop();
   holdSettings({});
-  answered = null;
+  [answered, seated] = [null, null];
 });
 
 /** A daemon whose user opens their own work. */
 const stand = async (does: Doing = {}): Promise<Stand> => {
-  const log: Log = { sent: [], closed: [], steered: [], decided: [] };
+  const log: Log = { sent: [], closed: [], steered: [], decided: [], answers: [] };
   const cwd = await fixtureRepo({ 'notes.md': 'the old name\n' }, 'the notes');
   const b = await mustBoot({ cwd, db: ':memory:', workers: 'cold', preferred: null, auth: NO_AUTH, dial: 'manual', ...(does.parkAfterMs === undefined ? {} : { parkAfterMs: does.parkAfterMs }), adapters: [worker(log, does)] });
   booted.push(b);
@@ -272,21 +275,39 @@ const afterRefusal = async (method: string, params: object) => {
   return { kept, open: s.log.sent.map((each) => each.open) };
 };
 
-it('hands the chat’s answer to an open worker’s question to the sandboxed one, where the chat ran in the sandbox', async () => {
-  answered = '';
-  const s = await stand({ wonders: 'anyone' });
-  await s.b.front.select(CHAT_MODEL);
-  const filed = s.b.store.addTaskFrom({ kind: 'delegated', ref: 't1', facts: OWN }, 'rename the notes', 'investigate');
-  if (!filed.ok) throw filed.error;
-  answered = filed.value;
-  expect((await s.run(answered)).ok).toBe(true);
-  expect(s.log.sent.map((each) => [each.open, each.input.includes(ANSWER)])).toEqual([[true, false], [false, true]]);
-  expect(s.rows(answered)).toEqual(['words came from the chat, while it ran in the sandbox, so it goes on in the sandbox']);
-  expect(s.seen.filter((e) => e.type === 'question.asked')).toEqual([]);
-}, CASE_MS);
+describe('a chat that answers first', () => {
+  /** The user's own task, filed by the chat, whose open worker puts its question to that chat. */
+  const filedByChat = async (chatOf: { readonly sessions: 'one' | 'two' }): Promise<{ readonly s: Stand; readonly id: string }> => {
+    [answered, seated] = ['', chatOf.sessions === 'two' ? 'sandbox' : null];
+    const s = await stand({ wonders: 'anyone' });
+    await s.b.front.select(CHAT_MODEL);
+    expect((await s.b.front.run('good morning', { here: true })).ok).toBe(true);
+    const filed = s.b.store.addTaskFrom({ kind: 'delegated', ref: 't1', facts: OWN }, 'rename the notes', 'investigate');
+    if (!filed.ok) throw filed.error;
+    answered = filed.value;
+    return { s, id: filed.value };
+  };
 
-it('hands the answer another sender typed to an open worker’s question to the sandboxed one', async () => {
-  const s = await stand({ wonders: 'owner' }), id = s.file(OWN), done = s.run(id), answer = 'neither of them';
+  it('leaves the worker as it is, which reads the answer, where its turn ran as the user', async () => {
+    const { s, id } = await filedByChat({ sessions: 'two' }), done = s.run(id);
+    expect(await until(() => s.log.answers.length === 1, WAIT_MS)).toBe(true);
+    expect(s.log.answers[0]).toContain(ANSWER);
+    expect([s.log.sent.map((each) => each.open), s.log.closed, s.rows(id), s.seen.filter((e) => e.type === 'question.asked')]).toEqual([[true], [], [], []]);
+    s.b.tasks.kill(id);
+    await done;
+  }, CASE_MS);
+
+  it('moves the task to the sandbox, whose worker reads the answer, where its turn ran there', async () => {
+    const { s, id } = await filedByChat({ sessions: 'one' });
+    expect((await s.run(id)).ok).toBe(true);
+    expect(s.log.sent.map((each) => [each.open, each.input.includes(ANSWER)])).toEqual([[true, false], [false, true]]);
+    expect(s.rows(id)).toEqual(['words came from the chat, while it ran in the sandbox, so it goes on in the sandbox']);
+    expect(s.seen.filter((e) => e.type === 'question.asked')).toEqual([]);
+  }, CASE_MS);
+});
+
+it.each([['typed', 'neither of them'], ['picked from its card', PICKED]] as const)('hands the answer another sender %s to an open worker’s question to the sandboxed one', async (_how, answer) => {
+  const s = await stand({ wonders: 'owner' }), id = s.file(OWN), done = s.run(id);
   expect(await until(() => s.b.asker.pending().length === 1, WAIT_MS)).toBe(true);
   expect(await s.calls('question.answer', { questionId: s.b.asker.pending()[0]?.questionId, answer })).toMatchObject({ ok: true });
   expect(others(s, id)).toBe(true);

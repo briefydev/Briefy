@@ -3,6 +3,8 @@ export type Profile = 'manual' | 'auto-edits' | 'full-auto' | 'plan';
 /** **The dial as work with no sandbox reads it.** Only the user at this machine decides that it goes on unasked: a position
  *  set anywhere else is `manual` for it, and `plan`, which lets nothing change, stays. */
 export const ownDial = (dial: Profile, { here }: { readonly here: boolean }): Profile => (here || dial === 'plan' ? dial : 'manual');
+/** The dial as one worker reads it: that way where it has no sandbox, as it stands where it has one. */
+export const dialOf = (dial: Profile, { open, here }: { readonly open?: true | undefined; readonly here: boolean }): Profile => (open === true ? ownDial(dial, { here }) : dial);
 /** What a prompt says where the dial would have settled it. */
 export const NOT_DIALLED_HERE = 'asked because the dial was not last set at this machine: set it with /mode in Briefy’s own terminal here';
 /** Whether the position `now` of a folder is the one the user last set at this machine, by what the config keeps: a folder

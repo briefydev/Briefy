@@ -372,6 +372,19 @@ describe('the person’s own terminal, connected', () => {
     await b.stop();
   });
 
+  it('is input for the user’s own work only on a prompt its worker reads, one picked too', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), marked: string[] = [];
+    vi.spyOn(b.front, 'ownContext').mockReturnValue(true);
+    vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });
+    for (const [taskId, who, extra] of [['1', 'window', {}], ['2', 'window', { toWorker: true }], ['3', 'here', { toWorker: true }]] as const) {
+      const answered = b.asker.ask('which?', ['a', 'b'], { taskId, kind: 'question', ...extra });
+      expect(await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'a' }, undefined, () => Promise.resolve(who))).toEqual(ok(true));
+      expect(await answered).toBe('a');
+    }
+    expect(marked).toEqual(['2']);
+    await b.stop();
+  });
+
   it('is the one whose words leave a task the person’s alone, said to it or typed on its card', async () => {
     const b = await frontOn(await tempDir()), { handlers } = handlersFor(b);
     vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));

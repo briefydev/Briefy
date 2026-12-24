@@ -80,6 +80,8 @@ const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged',
 const named = (p: z.infer<typeof turnParams>): boolean => p.door === 'remote' || p.via !== undefined;
 /** A line as its client sent it, and who that is. */
 const lineSaid = (p: z.infer<typeof turnParams>, who: Who | undefined): Parameters<Booted['front']['run']>[1] => ({ ...lineFrom(p, who), sender: lineSender(p, who), ...(p.ref === undefined ? {} : { ref: p.ref }), ...(p.kind === undefined ? {} : { as: p.kind }), ...(p.context === undefined ? {} : { context: p.context }), ...(p.door === undefined ? {} : { door: p.door }), ...(p.toolOwner === undefined ? {} : { toolOwner: p.toolOwner }) });
+/** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is. */
+const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, answer: string, { own }: { readonly own: boolean }): boolean => card?.options.includes(answer) === true && !(card.toWorker === true && own);
 /** Each attachment's lines in flight, whichever of its tables took them. */
 const lines = new WeakMap<Booted, { n: number }>();
 
@@ -162,10 +164,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     return Promise.resolve(ok(listMemories(store, { repo: b.repo, ...(kind === null ? {} : { kind }) })));
   });
   handlers.set('memory.forget', taking(forgetParams, 'memory.forget needs {id}', (p) => b.curator.forget(p.id)));
-  // The two reads behind the `/memory` and `/checks` surfaces (pass 4 §2). Read-only, and **additional**: the
-  // commands themselves are untouched and still answer with text, because the relay and any client with no
-  // screens have nothing else (R25). Without these the two modals cannot be drawn at all — a grant lives only in
-  // SQLite, and the detector is never reached once a declaration exists.
+  // The two reads behind the `/memory` and `/checks` screens. The commands answer with text, for a client with no screens.
   handlers.set('grants.list', () => {
     const rows = store.grants(b.repo);
     return Promise.resolve(rows.ok ? ok(rows.value.map((g) => ({ id: g.id, tool: g.tool, target: g.target, state: grantState(g, Date.now()), used: g.used }))) : err(rows.error.message));
@@ -279,8 +278,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     const by = await who?.(), card = asker.pending().find((q) => q.questionId === p.questionId), no = notAnswered(by, card);
     if (no !== null) return err(no);
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    // One of the card's own answers, picked, is nobody's words.
-    const heard = about === undefined || card?.options.includes(p.answer) === true ? asItIs : await heardFrom(who);
+    const heard = about === undefined || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? asItIs : await heardFrom(who);
     return heard(about ?? '', () => (asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId)))));
   }));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
