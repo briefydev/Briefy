@@ -50,7 +50,7 @@ const fakeLink = (answers: (call: Asked) => Result<Answer, string>, o: { readonl
   };
 };
 
-const docs = (text: string, table: string[][] | null = null): ((call: Asked) => Result<Answer, string>) => (call) => (call.type === 'navigate' ? ok({ of: 'navigate', tabId: TAB, url: call.url }) : call.type === 'get_text' ? ok({ of: 'get_text', title: 'Docs', text, table }) : err('not asked'));
+const docs = (text: string, table: string[][] | null = null): ((call: Asked) => Result<Answer, string>) => (call) => (call.type === 'navigate' ? ok({ of: 'navigate', tabId: TAB, url: call.url }) : call.type === 'get_text' ? ok({ of: 'get_text', title: 'Docs', text, table, links: [] }) : err('not asked'));
 
 describe('readable', () => {
   it('takes a web URL, a bare host as https, and nothing of the browser\'s own', () => {
@@ -73,6 +73,16 @@ describe('a page in parts', () => {
     while (at.next !== undefined) at = partOf(all, at.next);
     expect(at.lines.at(-1)).toBe('line 3000');
     expect(partOf(['x'.repeat(20_000)], 1)).toEqual({ lines: ['x'.repeat(20_000)], from: 1, total: 1 });
+  });
+
+  it('gives each part the links of its own lines, weighed with them, and loses none', () => {
+    const all = Array.from({ length: 300 }, (_, i) => `story ${String(i + 1)}`);
+    const links = all.map((text, i) => ({ line: i + 1, text, url: `https://news.example/${'x'.repeat(80)}/${String(i + 1)}` }));
+    const parts = [partOf(all, 1, links)];
+    for (let next = parts[0]?.next; next !== undefined; next = parts.at(-1)?.next) parts.push(partOf(all, next, links));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.flatMap((p) => p.links ?? [])).toEqual(links);
+    for (const p of parts) expect(p.links?.map((l) => l.line)).toEqual(p.lines.map((_, i) => p.from + i));
   });
 });
 
@@ -198,7 +208,7 @@ describe('readPage', () => {
       if (call.type === 'navigate') return ok({ of: 'navigate', tabId: TAB, url: call.url });
       if (call.type !== 'get_text') return err('not asked');
       asks += 1;
-      return ok({ of: 'get_text', title: 'Feed', text: asks < 3 ? '' : 'Ada Lovelace\nShipped the engine', table: null });
+      return ok({ of: 'get_text', title: 'Feed', text: asks < 3 ? '' : 'Ada Lovelace\nShipped the engine', table: null, links: [] });
     };
     const page = await readPage(fakeLink(late).link, 'https://feed.example/', { wordsMs: 5000 });
     expect(page).toEqual({ ok: true, value: { url: 'https://feed.example/', title: 'Feed', settled: true, lines: ['Ada Lovelace', 'Shipped the engine'], from: 1, total: 2 } });
@@ -218,6 +228,20 @@ describe('readPage', () => {
     const page = await readPage(f.link, 'https://x/');
     expect(page).toEqual({ ok: true, value: { url: 'https://x/', title: 'Docs', settled: true, lines: ['Plans', 'Plan | Price', 'A | 1', 'Ask us for more'], from: 1, total: 4 } });
     expect(await readPage(fakeLink(docs('Plans\nPlan | Price\nA | 1\nAsk us for more')).link, 'https://x/', { from: 3 })).toMatchObject({ ok: true, value: { lines: ['A | 1', 'Ask us for more'], from: 3, total: 4 } });
+  });
+  it('answers where the page’s links go, by the line each stands in', async () => {
+    const words = docs('Top stories\nOne | Two');
+    const f = fakeLink((call) => {
+      const said = words(call);
+      return said.ok && said.value.of === 'get_text' ? ok({ ...said.value, links: [{ line: 1, text: 'Two', url: 'https://two.example/' }] }) : said;
+    });
+    expect(await readPage(f.link, 'https://x/')).toMatchObject({ ok: true, value: { lines: ['Top stories', 'One | Two'], links: [{ line: 2, text: 'Two', url: 'https://two.example/' }] } });
+  });
+  it('says an older extension sent no links, and never of a page that has none', async () => {
+    const older = fakeLink((call) => (call.type === 'get_text' ? ok({ of: 'get_text', title: 'Docs', text: 'Top stories', table: null }) : docs('')(call)));
+    expect(await readPage(older.link, 'https://x/')).toMatchObject({ ok: true, value: { lines: ['Top stories'], unlinked: 'this browser extension is older and sent no links; reload it' } });
+    const none = await readPage(fakeLink(docs('Top stories')).link, 'https://x/');
+    expect(none.ok && [none.value.unlinked, none.value.links]).toEqual([undefined, undefined]);
   });
   it('reads a page that never settles once its patience is spent, and says so', async () => {
     const f = fakeLink(docs('slow words'), { settle: 'never' });

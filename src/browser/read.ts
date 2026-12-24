@@ -15,7 +15,9 @@ import type { Answer, Fact } from './protocol.js';
 /** What a read answers: one part of the page's lines under its title and where it ended up — line `from` on, of
  *  `total`, and `next`, the line the following part starts at, absent on the last. `where` (T33 reopened): said when
  *  the page was not read in the person's own browser, so a logged-out page is never taken for theirs. */
-export type Page = { readonly url: string; readonly title: string; readonly settled: boolean; readonly where?: string; readonly lines: readonly string[]; readonly from: number; readonly total: number; readonly next?: number };
+export type Page = { readonly url: string; readonly title: string; readonly settled: boolean; readonly where?: string; readonly lines: readonly string[]; readonly from: number; readonly total: number; readonly next?: number; readonly links?: readonly PageLink[]; /** Said when the browser's extension sent no word of links: the page may have some. */ readonly unlinked?: string };
+/** A link among a part's lines: its words, its address, and the line it stands in, counted as `from` is. */
+type PageLink = { readonly line: number; readonly text: string; readonly url: string };
 
 /** The characters of whole lines one part holds, about three thousand tokens. */
 const PART_CHARS = 12_000;
@@ -42,11 +44,15 @@ export const readable = (text: string): Result<string, string> => {
   return SCHEMES.has(url.protocol) ? ok(url.href) : err(`browser: only http and https pages are read, not ${url.protocol}`);
 };
 
-/** The part of a page's lines from line `from` that fits `PART_CHARS`; a line too long to fit alone comes whole. */
-export const partOf = (all: readonly string[], from: number): Pick<Page, 'lines' | 'from' | 'total' | 'next'> => {
-  const lines = packed(all.slice(from - 1), PART_CHARS, (line) => line.length + 1)[0] ?? [];
-  const to = from - 1 + lines.length;
-  return { lines, from, total: all.length, ...(to < all.length ? { next: to + 1 } : {}) };
+const linkChars = (links: readonly PageLink[]): number => links.reduce((n, l) => n + l.text.length + l.url.length + 1, 0);
+/** The part of a page's lines from line `from` that fits `PART_CHARS` with the links in them; a line too long to fit
+ *  alone comes whole. */
+export const partOf = (all: readonly string[], from: number, links: readonly PageLink[] = []): Pick<Page, 'lines' | 'from' | 'total' | 'next' | 'links'> => {
+  const by = Map.groupBy(links, (l) => l.line);
+  const rows = all.map((line, i) => ({ line, links: by.get(i + 1) ?? [] }));
+  const part = packed(rows.slice(from - 1), PART_CHARS, (row) => row.line.length + 1 + linkChars(row.links))[0] ?? [];
+  const to = from - 1 + part.length, held = part.flatMap((row) => row.links);
+  return { lines: part.map((row) => row.line), from, total: all.length, ...(to < all.length ? { next: to + 1 } : {}), ...(held.length === 0 ? {} : { links: held }) };
 };
 
 /** `frame` (T38): the frame the fact is about; none for the top document. */
@@ -127,9 +133,10 @@ export const wordsOf = async (link: Backend, tabId: number, o: Options): ReturnT
   }
 };
 
+const UNLINKED = 'this browser extension is older and sent no links; reload it';
 /** The text carries a table's rows where they stand, so text and tables come together. */
 const pageOf = (text: Extract<Answer, { readonly of: 'get_text' }>, head: Pick<Page, 'url' | 'title' | 'settled'>, from: number): Page =>
-  ({ ...head, ...partOf(text.text.split('\n').filter((l) => l !== ''), from) });
+  ({ ...head, ...partOf(text.text.split('\n').filter((l) => l !== ''), from, (text.links ?? []).map((l) => ({ ...l, line: l.line + 1 }))), ...(text.links === undefined ? { unlinked: UNLINKED } : {}) });
 
 /** Release only the debugger attachment; cancellation must not leave it on the person's page. */
 const releaseTab = async (link: Backend, tabId: number | undefined): Promise<void> => {

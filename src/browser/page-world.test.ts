@@ -75,8 +75,12 @@ onHost('E97 snapshot, nav-diff and read primitives on their actual pages', async
 }, 120_000);
 
 const articlePage = fixturePage('An article', `<header>Site name</header><aside>Sidebar</aside>
-<article><header><h1>On engines</h1><p>By Ada</p></header><nav>Contents</nav><p>The text.</p><aside>A note beside it.</aside><footer>Sources</footer></article>
+<article><header><h1>On engines</h1><p>By Ada</p></header><nav>Contents</nav><p>The text.</p><table><tr><td></td></tr><tr><td>Ada</td><td><a href="/ada">Her page</a></td></tr></table><p>See <a href="https://two.example/a?b=1">the notes</a>.</p><aside>A note beside it.</aside><footer>Sources</footer></article>
 <footer>Terms</footer>`);
+/** A file held in a link's address, a script, and a long directory listing with a blank line in it. */
+const FILES = 600, HELD_FILE = 3_000_000;
+const linksPage = fixturePage('Links', `<main><p><a href="data:text/plain,${'x'.repeat(HELD_FILE)}">Save it</a> <a href="javascript:void 0">Run</a> <a href="https://x.example/${'y'.repeat(5000)}">Far</a> <a href="mailto:ada@x.example">Write</a></p>
+<pre>Index\n\n${Array.from({ length: FILES }, (_, i) => `<a href="/f${String(i)}">f${String(i)}</a>  ${String(i)} KB`).join('\n')}</pre></main>`);
 const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
 
@@ -87,11 +91,23 @@ const boardOfFive = (): Promise<Result<Client, string>> => {
 };
 
 onHost('the extension reads an article whole, says what a replay left out, and shows how many finished tasks there are', async () => {
-  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
+  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
     ['article', async () => {
       const read = await readPage(s.link(), f.origin);
-      expect(read.ok ? read.value.lines : read.error).toEqual(['On engines', 'By Ada', 'The text.', 'A note beside it.', 'Sources']);
+      expect(read.ok ? read.value.lines : read.error).toEqual(['On engines', 'By Ada', 'The text.', 'Ada | Her page', 'See the notes .', 'A note beside it.', 'Sources']);
+      expect(read.ok && read.value.links).toEqual([{ line: 4, text: 'Her page', url: `${f.origin}/ada` }, { line: 5, text: 'the notes', url: 'https://two.example/a?b=1' }]);
       return held([['the article came with its own header, aside and footer, and without the page’s', true]]);
+    }],
+    ['links', async () => {
+      const parts = [await readPage(s.link(), `${f.origin}/links`)].flatMap((p) => (p.ok ? [p.value] : []));
+      for (let next = parts[0]?.next; next !== undefined; next = parts.at(-1)?.next) { const p = await readPage(s.link(), `${f.origin}/links`, { from: next }); if (!p.ok) throw new Error(p.error); parts.push(p.value); }
+      const links = parts.flatMap((p) => p.links ?? []), lines = parts.flatMap((p) => p.lines);
+      const length = 'data:text/plain,'.length + HELD_FILE;
+      expect(links.slice(0, 4).map((l) => l.url)).toEqual([`(data: address of ${String(length)} characters, not sent)`, '(javascript: address of 17 characters, not sent)', '(https: address of 5018 characters, not sent)', 'mailto:ada@x.example']);
+      expect(links.slice(4).map((l) => [l.text, l.url, lines[l.line - 1]])).toEqual(Array.from({ length: FILES }, (_, i) => [`f${String(i)}`, `${f.origin}/f${String(i)}`, `f${String(i)}  ${String(i)} KB`]));
+      expect(parts.length).toBeGreaterThan(1);
+      for (const p of parts) expect([...p.lines, ...(p.links ?? []).flatMap((l) => [l.text, l.url])].join('').length).toBeLessThanOrEqual(12_000);
+      return held([['a held file is said, not sent, and each file of a listing has its own line', true]]);
     }],
     ['replay', async () => {
       const answered = await s.link().ask({ type: 'replay', requests: [{ url: `${f.origin}/long` }, { url: `${f.origin}/short` }] });
@@ -117,7 +133,7 @@ onHost('the extension reads an article whole, says what a replay left out, and s
       return held([['the panel says 3 of 5, and one press lists the rest', true]]);
     }],
   ], { front: boardOfFive });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['replay', true], ['panel', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['panel', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

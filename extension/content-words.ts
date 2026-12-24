@@ -43,11 +43,39 @@ export const installWords = (): void => {
   /** A wrapper with `display: contents` has no box, so `checkVisibility()` says no — but what it wraps is drawn.
    *  LinkedIn wraps every post in one: the feed read as no words at all (2026-09-24). Its children say for themselves. */
   const boxless = (el: Element): boolean => getComputedStyle(el).display === 'contents';
+  /** A link's address whole when it is one to open and of a size to send; of any other — a file held in the address, a
+   *  script, one past `ADDRESS_CHARS` — its scheme and length, so what is left out is said. */
+  const ADDRESS_CHARS = 4000;
+  const OPENED = new Set(['http:', 'https:', 'mailto:']);
+  const addressOf = (el: HTMLAnchorElement): string => {
+    const { href } = el;
+    return OPENED.has(el.protocol) && href.length <= ADDRESS_CHARS ? href : `(${el.protocol} address of ${String(href.length)} characters, not sent)`;
+  };
+  /** The links of a code block, each by the block's own line it stands in, counted as `wholeLines` keeps them. */
+  const codeLinks = (pre: Element): readonly (readonly [Element, number])[] => {
+    const found: [Element, number][] = [];
+    const walker = document.createTreeWalker(pre, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let done = 0, words = false;
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (node instanceof Element) { if (node.tagName === 'A') found.push([node, done]); continue; }
+      for (const [i, part] of (node.nodeValue ?? '').split('\n').entries()) {
+        if (i > 0) { done += words ? 1 : 0; words = false; }
+        words ||= part.trim() !== '';
+      }
+    }
+    return found;
+  };
   /** What is rendered under an element: its open shadow root's nodes, else its own — a slot among them
    *  standing for what was put in it, its fallback when nothing was. */
   const under = (el: Element): readonly Node[] => (el.shadowRoot !== null ? [...el.shadowRoot.childNodes] : [...el.childNodes]).flatMap((n) => (n instanceof HTMLSlotElement ? n.assignedNodes({ flatten: true }) : [n]));
-  const linesOf = (root: Element, skip: string): string[] => {
+  /** `links`: each link's words and address, by the line it stands in. */
+  type Read = { readonly lines: string[]; readonly links: { line: number; text: string; url: string }[] };
+  const linesOf = (root: Element, skip: string): Read => {
     const lines: string[] = [];
+    const links: Read['links'] = [];
+    const linkOf = (el: Element, below = 0): void => {
+      if (el instanceof HTMLAnchorElement && el.href !== '') links.push({ line: lines.length + below, text: collapse(el.textContent), url: addressOf(el) });
+    };
     let current = '';
     const flush = (): void => {
       const t = collapse(current);
@@ -69,13 +97,18 @@ export const installWords = (): void => {
         else if (SPACED.has(node.tagName)) current += ' ';
       };
       edge();
-      if (whole !== null) lines.push(...whole);
+      linkOf(node);
+      if (whole !== null) {
+        for (const [el, below] of node.tagName === 'PRE' ? codeLinks(node) : [...node.querySelectorAll('a')].map((a) => [a, 0] as const)) linkOf(el, below);
+        lines.push(...whole.filter((l) => l !== ''));
+      }
       else for (const child of under(node)) walk(child);
       edge();
     };
     walk(root);
     flush();
-    return lines;
+    // A link with no words after the last line belongs to that line.
+    return { lines, links: links.map((l) => ({ ...l, line: Math.min(l.line, Math.max(0, lines.length - 1)) })) };
   };
   const getText = (): Answer => {
     const main = document.querySelector('main, [role="main"]');
@@ -83,10 +116,10 @@ export const installWords = (): void => {
     const chrome = root === document.body ? CHROME : NAV;
     const skip = `${NOISE}, ${chrome}`;
     const heeded = linesOf(root, skip);
-    const lines = heeded.length > 0 || !hidden(root) ? heeded : linesOf(root, `${DRAWN_NOISE}, ${chrome}`);
+    const { lines, links } = heeded.lines.length > 0 || !hidden(root) ? heeded : linesOf(root, `${DRAWN_NOISE}, ${chrome}`);
     const tables = [...root.querySelectorAll('table')].filter((t) => !t.matches(skip));
     const table = tables.length === 1 && tables[0] !== undefined ? [...tables[0].querySelectorAll('tr')].map(cellsOf) : null;
-    return { of: 'get_text', title: document.title, text: lines.join('\n'), table };
+    return { of: 'get_text', title: document.title, text: lines.join('\n'), table, links };
   };
 
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (a: Answer) => void) => {
