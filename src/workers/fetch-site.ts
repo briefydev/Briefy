@@ -28,5 +28,8 @@ export const fetchRefusal = async (o: { readonly allowHost?: EgressPolicy; reado
   if (tool !== FETCH_TOOL || o.allowHost === undefined || o.workerId === undefined) return null;
   const to = destinationOf(input);
   if (to === null) return null;
-  return (await o.allowHost({ ...to, workerId: o.workerId })) ? null : `${to.host} is not reachable from this worker: not on the list, not allowed for this repo, and refused on its card`;
+  const may = await o.allowHost({ ...to, workerId: o.workerId });
+  if (may === true) return null;
+  const off = `${to.host} is not reachable from this worker: not on the list, not allowed for this repo`;
+  return may === null ? `${off}, and nobody answered its card. That is no refusal: go on without it, and a later call that wants it asks again` : `${off}, and refused on its card`;
 };
