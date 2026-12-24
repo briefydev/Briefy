@@ -3,6 +3,7 @@ import { FRONT } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { ownAnswer, whyOf, WITHDRAWN } from '../harness/ask.js';
 import { nobodyAskedFor } from '../harness/never.js';
+import { askedElsewhere } from './own.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 
 /** What the front hears where nobody is asked (the owner, 2026-09-24: "I'm in fully auto mode and it keeps asking
@@ -14,13 +15,16 @@ const ALONE = 'Briefy did not put this question to the user, so this is not thei
 /** A card that closed with no answer, in words that never read as the user's. */
 const unanswered = (said: string): string => `the user has not answered: ${said === WITHDRAWN ? 'the card closed before they did' : whyOf(said)}.`;
 
+/** The words, and why they are asked where full-auto was not set at this machine. */
+const withWhy = (text: string, ctx: ToolContext): string => [text, askedElsewhere(ctx, 'question')].filter((part) => part !== '').join('\n\n');
+
 /** One question on its card: what the person answered, or why nobody did. A question, not a permission: the card carries
  *  the words under `briefy asks`, never a `run` label. `signal`: whoever asked stopped waiting, so its card comes down. */
 export const askPerson = async (text: string, options: readonly string[], { ctx, signal }: { readonly ctx: ToolContext; readonly signal?: AbortSignal | undefined }): Promise<Result<string, string>> => {
   if (nobodyAskedFor(ctx.tasks.profile())) return err(ALONE);
   const past = options.slice(FRONT.askMaxOptions);
   const whole = past.length === 0 ? text : `${text}\n\n${String(past.length)} more with no key here, to type instead:\n${past.map((o) => `- ${o}`).join('\n')}`;
-  const said = await ctx.ask(whole, options.slice(0, FRONT.askMaxOptions), { kind: 'question', ...(signal === undefined ? {} : { signal }) });
+  const said = await ctx.ask(withWhy(whole, ctx), options.slice(0, FRONT.askMaxOptions), { kind: 'question', ...(signal === undefined ? {} : { signal }) });
   return ownAnswer(said) ? ok(said) : err(unanswered(said));
 };
 
@@ -32,7 +36,7 @@ export const askPlan = async (plan: string, file: string, ctx: ToolContext): Pro
   const dial = ctx.tasks.profile();
   if (dial === 'plan') return 'the dial is at plan, so nothing is changed: say your plan is ready, and the user moves the dial to have it done.';
   if (nobodyAskedFor(dial)) return null;
-  const said = await ctx.ask(`Go ahead with this plan?\n\n${plan}${file === '' ? '' : `\n\nKept in ${file}`}`, [GO, KEEP], { kind: 'question' });
+  const said = await ctx.ask(withWhy(`Go ahead with this plan?\n\n${plan}${file === '' ? '' : `\n\nKept in ${file}`}`, ctx), [GO, KEEP], { kind: 'question' });
   if (said === GO) return null;
   if (!ownAnswer(said)) return `${unanswered(said)} The plan has no yes, so nothing is changed yet.`;
   return said === KEEP ? 'the user wants you to keep planning: ask in one short line what to change.' : `the user has not said yes to the plan. They said: ${said}`;

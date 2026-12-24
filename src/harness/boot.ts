@@ -6,7 +6,7 @@ import { closeLeftCards } from './cards-left.js';
 import { rowFacts, rowNews } from './row-news.js';
 import { themeOf, type Theme } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
-import { rolesIn, type Config } from '../core/config.js';
+import { rolesIn, type Config } from '../core/config.js'; import { dialledHere } from '../core/profile.js';
 import { homedir } from 'node:os';
 import { createBus, type EventBus, type RootBus } from '../core/events.js';
 import { recordRequestLog } from './request-diagnostics.js';
@@ -154,7 +154,7 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
     warmth: createWarmth({ idleMs: WORKER.idleSpareMs }),
     asker, askers: new Set(), tellers: new Map(),
     // A project made for a line keeps the settings of the folder it was typed in; a later call of the line finds it by its key.
-    offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to) => save(carriedFrom(from, to)).catch((e: unknown) => { process.stderr.write(`could not keep the settings of ${from} for ${to}: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
+    offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to, by) => save(carriedFrom(from, to, by)).catch((e: unknown) => { process.stderr.write(`could not keep the settings of ${from} for ${to}: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
     prepare: createPrepare({ asker, bus, home: homedir(), stateOf: folderState }),
     // The daemon's own logins read the key ring where they are used (task row 109): a key given while it runs needs no restart.
     auth: o.auth ?? (await detectAuth(config().endpoints, { plan: holdsPlan(store.value), live: ownRing(o, store.value, config, save), nativeCodex: config().nativeCodex.enabled })),
@@ -188,7 +188,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const bus = shared.bus.forRepo(folder);
   const { config, save } = shared;
   const auth = authOf(shared, o);
-  const dial: Dial = { profile: dialOf(shared.config(), folder, o.dial), effort: effortOf(shared.config(), folder), goals: null, review: null, disposition: null, loop: null };
+  const profile = dialOf(shared.config(), folder, o.dial), dial: Dial = { profile, here: dialledHere(shared.config(), folder, profile), moves: 0, effort: effortOf(shared.config(), folder), goals: null, review: null, disposition: null, loop: null };
   // The front is not built until below (it needs `tasks`, which needs the workers the body is booting) — read
   // through a box filled in once it exists, the same way `dial` already stands in for a not-yet-final review (R27).
   const frontRef: { current: Front | null } = { current: null };

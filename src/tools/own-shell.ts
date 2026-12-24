@@ -5,7 +5,7 @@ import { tryCatch } from '../core/result.js';
 import { taken } from '../core/taken.js';
 import { settleSnap } from '../harness/snapshot.js';
 import type { HarnessAsk } from '../providers/types.js';
-import type { OwnDecided } from './own.js';
+import { askedElsewhere, type OwnDecided } from './own.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
@@ -20,7 +20,7 @@ type Native = OwnDecided & { readonly snap: Snap | null; readonly why: string | 
 
 const nativeCommand = async (call: Command, ctx: ToolContext): Promise<Native> => {
   // In the person's own launch the project was kept as the call came (`first`), and what is asked is theirs to answer.
-  const { why, snap } = call.asYou === true ? { why: await limitOn(call, ctx) ?? '', snap: null } : await weighed(call, ctx);
+  const { why, snap } = call.asYou === true ? { why: await limitOn(call, ctx) ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx);
   const push = call.asYou === true && why === PUBLISHING ? await pushNamed(call.command, ctx.cwd) : null, said = push === null ? why : `${PUBLISHING}${forcedSaid(push)}`;
   return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, snap, why, push };
 };

@@ -125,7 +125,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   /** **What the daemon says about full-auto here** (part E item 3, split 3), never computed on this side: the
    *  state, the one sentence about the run, and whether the switch may be taken yet. A client that worked the
    *  rate out for itself would be a second reading of the number the digest prints (R7). */
-  readonly shadow: { readonly state: 'off' | 'shadow' | 'live'; readonly line: string; readonly mayConfirm: boolean };
+  readonly shadow: { readonly state: 'off' | 'shadow' | 'live'; readonly line: string; readonly mayConfirm: boolean; /** The position was not last set at the daemon's machine. */ readonly elsewhere?: true | undefined };
   readonly picking: boolean;
   /** The row the picker's bar is on; −1 follows whichever row is chosen for the target. */
   readonly pick: number;

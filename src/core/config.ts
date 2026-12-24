@@ -113,6 +113,9 @@ const schema = z.object({
    *  everything the owner had just said not to ask about (2026-09-16). A word this build does not know is read
    *  as the default (`harness/modes.ts asProfile`). */
   dials: z.record(z.string(), z.string()).default({}),
+  /** The dial by folder as the user last set it at this machine's own terminal, '' once another client moved it. It counts
+   *  only while it is the position in `dials`; one that cannot be read is none. */
+  dialsHere: z.record(z.string(), z.string().catch('')).catch({}).default({}),
   /** **The effort dial**, by folder like the dial above (the owner, 2026-09-25): `low` · `medium` · `high`, how fast
    *  work goes and what it buys (`harness/effort.ts`). Absent is `medium`; a word this build does not know is too. */
   efforts: z.record(z.string(), z.string()).default({}),

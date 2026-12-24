@@ -158,10 +158,9 @@ const say = (d: Pick<RenewDeps, 'bus'>, e: Omit<Renewed, 'name'> & { readonly pa
 type Aside = { readonly repo: string; readonly oldId: string; readonly how: 'new' | 'legacy' | 'bare'; readonly now: number };
 
 /** Every row under the path goes under its set-aside key, with a mark of its own so `/repo` can list it, and a
- *  full-auto confirmation the old repo earned is not the new one's. Briefy's own checkouts of the old repo are the
- *  attach's sweep to take (`settleMark`), and only the ones no row still points at: the whole directory went here
- *  once, a stopped task's edits with it, while the old repo was alive one folder over (tasks 2026-09-25 row 7). A
- *  bare folder's all stay: the repo may come back from the Trash with the `.git` they belong to (R20 review, M11). */
+ *  full-auto confirmation the old repo earned, or a dial set for it at this machine, is not the new one's. Its checkouts are
+ *  the attach's sweep to take (`settleMark`), and only the ones no row still points at, as the old repo may be alive one
+ *  folder over. A bare folder's all stay: it may come back from the Trash with the `.git` they belong to. */
 const setAside = async (d: RenewDeps, a: Aside): Promise<void> => {
   const previous = previousKey(a.repo, a.oldId);
   const label = asideLabel(a.repo, lastSeen(d.shared, a.repo, a.now));
@@ -173,7 +172,7 @@ const setAside = async (d: RenewDeps, a: Aside): Promise<void> => {
   }
   d.shared.setMark({ repo: previous, id: a.oldId, roots: old.ok && old.value !== null ? old.value.roots : [] }, a.now);
   const c = d.config();
-  if (c.fullAuto.includes(a.repo)) await d.save({ fullAuto: c.fullAuto.filter((r) => r !== a.repo) });
+  if (c.fullAuto.includes(a.repo) || c.dialsHere[a.repo] !== undefined) await d.save({ fullAuto: c.fullAuto.filter((r) => r !== a.repo), dialsHere: Object.fromEntries(Object.entries(c.dialsHere).filter(([at]) => at !== a.repo)) });
   say(d, { path: a.repo, previous, label, tasks: moved.value.tasks, facts: moved.value.facts, how: a.how });
 };
 

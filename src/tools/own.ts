@@ -8,6 +8,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
+import { NOT_DIALLED_HERE, ownDial, type Profile } from '../core/profile.js';
 import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
 import type { HarnessAsk, Launch, OwnCall } from '../providers/types.js';
@@ -17,6 +18,7 @@ import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { heldPlaces } from './held-places.js';
 import { calledAs, defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
+import { inForce } from '../harness/shadow.js';
 
 /** Why a call may not run before any dial is read: a phone's turn runs no program on this machine, and a tool Briefy does
  *  not know runs on a line the person typed alone (`typed`). It may act outside this chat or later on, and on any other
@@ -172,10 +174,25 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
   }
 };
 
+/** **A turn that runs with no sandbox, on the dial it reads** (`core/profile.ts ownDial`): the CLI's own mode, and whatever
+ *  Briefy decides of its calls, take it from here. */
+export const onOwnDial = (now: ToolContext): ToolContext => {
+  const { tasks } = now, profile = (): Profile => ownDial(tasks.profile(), { here: tasks.dialledHere() });
+  return { ...now, tasks: { ...tasks, profile }, dialElsewhere: now.dialElsewhere ?? (() => { const set = tasks.profile(); return profile() === set ? undefined : set; }) };
+};
+/** Why a call is asked about that the dial, had it been set at this machine, would have let through; '' for any other. */
+export const askedElsewhere = ({ dialElsewhere, tasks }: Pick<ToolContext, 'dialElsewhere' | 'tasks'>, call: 'edit' | 'other' | 'question'): string => {
+  const set = dialElsewhere?.();
+  // Full-auto that is not switched on puts no question to anybody either; a call is decided by what is in force.
+  if (set === undefined || call === 'question') return set === 'full-auto' ? NOT_DIALLED_HERE : '';
+  const dial = inForce(set, tasks.shadow().state);
+  return dial === 'full-auto' || (dial === 'auto-edits' && call === 'edit') ? `${NOT_DIALLED_HERE}. It holds from your next line` : '';
+};
+
 /** **The turn as one of the chat's two sessions has it**. The other session's turn lends its line, its sender's reach and
  *  the dial to nothing that runs on from this one's; and a card of the person's own session is answered at this machine. */
 export const sessionTurn = (now: ToolContext, { mine, launch }: { readonly mine: boolean; readonly launch: Launch }): ToolContext => ({
-  ...now, asYou: launch === 'yours' ? true : undefined,
+  ...(launch === 'yours' ? onOwnDial(now) : now), asYou: launch === 'yours' ? true : undefined,
   ...(launch === 'yours' ? { ask: (text, options, extra) => now.ask(text, options, { ...extra, here: true }) } : {}),
   ...(mine ? {} : { turnKind: 'event', turnLine: '', turnFrom: 'work an earlier line left running' }),
 });

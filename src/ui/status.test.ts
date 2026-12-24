@@ -93,6 +93,12 @@ describe('the dial', () => {
     expect((['manual', 'auto-edits'] as const).flatMap((profile) => [word('yours', { profile }), word('sandbox', { profile })])).toEqual(['manual · runs as you', 'manual', 'auto-edits · runs as you', 'auto-edits']);
   });
 
+  it('says the position the session reads where the dial was not last set at this machine, and the dial itself for every other turn', () => {
+    const drawn = (launch: 'yours' | 'sandbox', over: Parameters<typeof inputOf>[0]): readonly unknown[] => { const input = inputOf({ elsewhere: true, ...over }), { dial } = statusOf({ ...input, screen: { ...input.screen, launch } }); return [dial?.mark, dial?.word]; };
+    expect([drawn('yours', { profile: 'full-auto' }), drawn('yours', { profile: 'full-auto', shadowed: true }), drawn('yours', { profile: 'plan' }), drawn('sandbox', { profile: 'full-auto' })])
+      .toEqual([['⏸', asYouWord('manual')], ['⏸', asYouWord('manual')], ['◇', asYouWord('plan')], ['▸▸', 'full-auto']]);
+  });
+
   it('is not on the bar while you hold a terminal\'s keys: its CLI has its own modes, and shift+tab is its key (2026-10-01)', () => {
     const s = statusOf(inputOf({ attached: true, held: true }));
     expect(s.dial).toBeUndefined();

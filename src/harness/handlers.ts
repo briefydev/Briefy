@@ -86,13 +86,8 @@ const lines = new WeakMap<Booted, { n: number }>();
 export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy: () => boolean } => {
   b.bus.subscribe((e) => { if (REPO_CHANGES.has(e.type) && b.repo !== '') forgetRepo(b.repo); });
   const { front, asker, store } = b; const logins = loginsBehind(() => front.loginStatus(), () => { b.bus.emit({ type: 'models.discovered', models: front.list().length, asked: new Date().toISOString() }); }); logins();
-  // Every path here is this attachment's repo: one daemon serves several, and its own cwd is only one of them
-  // (R20 review — the results loop was running git in the wrong checkout). An attachment that is on no repo at
-  // all used to fall back to `process.cwd()` — the folder the daemon happened to be started in, which nobody
-  // attached to and nobody was told about. Driven 2026-09-05 with a daemon started outside a repo: `repo.read`
-  // handed `.ssh/id_rsa` and `.env` back over the socket, `repo.files` listed that folder, `repo.state` called
-  // it `(detached)`, and `/export` would have written AGENTS.md into it. There is no repo here to answer about,
-  // so every call that is about one says that state instead — the words the pool already says (R17, bugs.md).
+  // Every path here is this attachment's repo: one daemon serves several, and its own cwd is only one of them. On no
+  // repo at all, a call that is about one says so, in the words the pool says it.
   const inRepo = <T>(then: (root: string) => Promise<Result<T, string>>): Promise<Result<T, string>> => (b.repo === '' ? Promise.resolve(err(NOT_A_REPO)) : then(b.repo));
   // The lines answering or waiting their turn: `status.busy` until the last of them is answered — counted by attachment,
   // so the table built again for a folder grown into a repo still counts the line answering on this one (`serve.ts`).
@@ -190,11 +185,13 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     await b.sizes.keep(p);
     return ok(true);
   }));
-  // **The owner takes the switch with the rate on screen** (part E item 3, split 3) — the only way shadow ends.
-  // The whole of what confirming *is* lives in `boot.ts` beside the config it writes; this is the terminal path.
-  handlers.set('profile.confirm', () => b.tasks.confirmFullAuto());
-  handlers.set('profile.set', taking(profileParams, 'profile.set needs {profile}', (p) => {
+  // The user takes the switch with the rate on screen: the only way shadow ends (`shadow.ts dialledIn`).
+  handlers.set('profile.confirm', async (_params, _signal, who) => b.tasks.confirmFullAuto({ here: await who?.() === 'here' }));
+  handlers.set('profile.set', taking(profileParams, 'profile.set needs {profile}', async (p, who) => {
+    // Moved at once, for the calls behind this one; whose move it was takes asking the connection.
     b.tasks.setProfile(p.profile);
+    const moves = b.tasks.dialMoves();
+    if (await who?.() === 'here' && b.tasks.dialMoves() === moves) b.tasks.setProfile(p.profile, { here: true });
     return ok(p.profile);
   }));
   const byTask = (name: string, fn: (taskId: string) => Promise<Result<unknown, string>> | Result<unknown, string>): void => { handlers.set(name, taking(taskParams, `${name} needs {taskId}`, (p) => fn(p.taskId))); };

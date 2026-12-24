@@ -43,8 +43,8 @@ import { effortSetter, fastOn, fastSetter } from './effort-dial.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { heldRuns, landings, namedCheckouts } from './reclaim.js'; import { heldNames } from '../workers/branch-names.js';
 import { createCompiler } from './spec-expand.js';
-import { publishingDoor } from '../core/config.js'; import { dialMovedTo, nobodyAskedFor } from './never.js';
-import type { Profile } from './modes.js';
+import { publishingDoor, type Config } from '../core/config.js'; import { dialMovedTo, nobodyAskedFor } from './never.js';
+import { dialledHere, type Profile } from '../core/profile.js';
 import { egressOn, egressRulesOf, permissionGate } from './permissions.js';
 import { createTaint } from '../tools/taint.js';
 import { segments } from './prefix-segments.js';
@@ -216,30 +216,34 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   const curator = createCurator(store, bus, repo);
   const settled = await settle(sh, { store, asker, curator, repo }).catch((cause: unknown) => err(toError(cause).message));
   if (!settled.ok) { dropAsker(); return settled; }
+  // A repo set aside here took with it where the dial was set.
+  dial.here &&= dialledHere(config(), folder, dial.profile);
   const { mark, booted } = settled.value; const workers = booted.workers;
   // Everything the dial does about shadow, built where the pool and the config file both are (part E item 3).
-  const dialled = dialledIn({ store, bus, repo: folder, profile: () => dial.profile, state: sh.shadow, pool: (p) => workers?.pool.dial(p), keep: () => shared.save((now) => ({ fullAuto: [...new Set([...now.fullAuto, folder])] })) });
+  const markedHere = (now: Config): Pick<Config, 'dialsHere'> => ({ dialsHere: { ...now.dialsHere, [folder]: dial.here ? dial.profile : '' } });
+  const dialled = dialledIn({ store, bus, repo: folder, profile: () => dial.profile, state: sh.shadow, here: () => dial.here, pool: (p) => workers?.pool.dial(p), keep: ({ here }) => {
+    // Taken anywhere else, the switch changes what the position does, so it is no longer the one the user set here.
+    if (!here) dial.moves += 1;
+    dial.here = here;
+    return shared.save((now) => ({ fullAuto: [...new Set([...now.fullAuto, folder])], ...markedHere(now) }));
+  } });
   const cut = afterRestart(store, bus, repo, workers?.pool);
   await cut.laidOut;
   reviveRooms(workers);
-  // **One owner for the dial, and the event rides with the write** (R29). Three callers moved `dial.profile`
-  // and none of them said so: a client's copy of the profile, fetched once at attach, was the only thing the
-  // action bar had — so `/mode` from another client, and a plan card answered "ask me at each step", left the
-  // bar reading a word the daemon had stopped meaning. Every running worker's own status line follows too, on
-  // its next redraw, without a respawn.
-  const setProfile = (p: Profile): void => {
-    if (dial.profile === p) return;
-    dial.profile = p;
+  // **One owner for the dial, and the event rides with the write**, so every client's bar and every running worker's status
+  // line follow it. Any other client's move ends what the user set here, back to the same position included.
+  const setProfile: TaskControls['setProfile'] = (p, by) => {
+    const moved = dial.profile !== p, here = by?.here === true || (dial.here && !moved);
+    if (!moved && here === dial.here) return;
+    dial.profile = p; dial.here = here; if (moved) dial.moves += 1;
     dialled.set(p);
-    // A card up when the dial reaches full-auto is nobody's to answer any more (the owner, 2026-09-16, #70). After the
-    // dial is written and said, so a raiser that answers for it reads the position the owner just chose.
-    dialMovedTo({ dial: p, asker });
-    void shared.save((now) => ({ dials: { ...now.dials, [folder]: p } })).catch((e: unknown) => { process.stderr.write(`could not save the dial for ${folder}: ${e instanceof Error ? e.message : String(e)}\n`); });
+    // After the dial is written and said, so a raiser that answers for a card taken down reads the new position.
+    dialMovedTo({ dial: p, asker, here });
+    // A position confirmed is not one moved: `switchedOn` reads `dials` for whether anybody did.
+    void shared.save((now) => ({ ...(moved ? { dials: { ...now.dials, [folder]: p } } : {}), ...markedHere(now) })).catch((e: unknown) => { process.stderr.write(`could not save the dial for ${folder}: ${e instanceof Error ? e.message : String(e)}\n`); });
   };
-  // **The git card is the dial's** (row 12, the owner 2026-09-16: "ask — but in fully auto mode nothing should be
-  // asked"). The offer is the machine's and has no dial of its own; this attachment hands it the one reading every
-  // card a task can reach is decided by (`never.ts nobodyAskedFor`) — the folder's dial as asked for, live — so
-  // `/init`, the composer's line and a task with no pool all ask, or do not, by the same word.
+  // **The git card is the dial's**: the offer is the machine's and has no dial of its own, so it is handed the folder's as
+  // asked for, live, and `/init`, the composer's line and a task with no pool ask by the same word.
   const offer: Offer = (at, by) => shared.offer(at, { ...by, raisedIn: folder, nobody: nobodyAskedFor(dial.profile) });
   const told = tellsFrom({ store: shared.store, tellers: shared.tellers, repo }, workers);
   const tasks = taskControls(workers, {

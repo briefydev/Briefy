@@ -137,14 +137,14 @@ export type Offer = (folder: string, o?: Asked) => Promise<Result<Raised, string
 /** Why the offer is raised, which is what its card asks: `work` (the default), a line about to go to workers; `git`, git
  *  asked for itself — `/init` typed, or run by the chat for "commit this" — with no worker coming. */
 type Why = 'work' | 'git';
-export type Asked = { /** Nobody is asked here, as `never.ts nobodyAskedFor` reads the folder's dial; absent where somebody is, as a caller with no dial (`/init` on a machine-wide asker, the evals) leaves it. */ readonly nobody?: boolean; /** Why it is raised (`Why`); absent is `work`. */ readonly why?: Why; /** A project of its own for the line, even where one lives (the delegate's `project: "new"`). */ readonly anew?: true; /** The new project's name, as the chat gave it (`project: "new: <name>"`); absent or empty, it is named by the day. */ readonly name?: string; readonly callId?: string; readonly here?: true; /** The folder whose chat asks (`ask.ts Placed`). */ readonly raisedIn?: string; readonly words?: readonly string[]; readonly progress?: (text: string) => void; readonly from?: string; readonly more?: string; /** The key of the line you sent (`delegated.ts Said.line`): one project per line, found by it (`OfferDeps.lineMade`). */ readonly line?: string; /** **Where the line goes, told to the filing that asked** (the owner, 2026-11-30): a project made for it, or one made before that it was taken to. The filing files the line there itself, in the same call (`delegated.ts`); `takeBack` is for a call stopped before it filed. */ readonly made?: (at: MadeAt) => void };
+export type Asked = { /** Nobody is asked here, as `never.ts nobodyAskedFor` reads the folder's dial; absent where somebody is, as a caller with no dial (`/init` on a machine-wide asker, the evals) leaves it. */ readonly nobody?: boolean; /** Why it is raised (`Why`); absent is `work`. */ readonly why?: Why; /** A project of its own for the line, even where one lives (the delegate's `project: "new"`). */ readonly anew?: true; /** The new project's name, as the chat gave it (`project: "new: <name>"`); absent or empty, it is named by the day. */ readonly name?: string; readonly callId?: string; readonly here?: true; /** The line is the user's own work, from this machine (`OriginFacts.ranAsPerson`). */ readonly own?: true; /** The folder whose chat asks (`ask.ts Placed`). */ readonly raisedIn?: string; readonly words?: readonly string[]; readonly progress?: (text: string) => void; readonly from?: string; readonly more?: string; /** The key of the line you sent (`delegated.ts Said.line`): one project per line, found by it (`OfferDeps.lineMade`). */ readonly line?: string; /** **Where the line goes, told to the filing that asked** (the owner, 2026-11-30): a project made for it, or one made before that it was taken to. The filing files the line there itself, in the same call (`delegated.ts`); `takeBack` is for a call stopped before it filed. */ readonly made?: (at: MadeAt) => void };
 /** A project the line goes to: the folder, where it is in Finder's words, and how what was made for it is taken back. */
 export type MadeAt = { readonly folder: string; readonly place: string; readonly takeBack: () => Promise<string> };
 /** How a folder is born: its state, who was not asked and why (`unaskedBy`), and — for a folder Briefy made for a line —
  *  where it is and that line as it goes there (`repo.initialised.made`), the files dropped in for it, each in its first
  *  commit whatever the ignore file says (`init-repo.ts`), and the folder the line was typed in (`from`), whose settings it
  *  keeps (`OfferDeps.carry`). */
-export type Birth = { readonly state: FolderState; /** `line`: Briefy's own setup for your line, on every dial (the owner, 2026-11-30). */ readonly unasked: 'dial' | 'moved' | 'line' | null; readonly made?: { readonly place: string; readonly line: string; readonly asked: string; readonly key?: string; readonly copies?: { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore?: string }; readonly drops?: readonly string[]; readonly from?: string; /** The line Briefy set the folder up for with no card: on the birth, for `^Z`. */ readonly key?: string };
+export type Birth = { readonly state: FolderState; /** `line`: Briefy's own setup for your line, on every dial (the owner, 2026-11-30). */ readonly unasked: 'dial' | 'moved' | 'line' | null; readonly made?: { readonly place: string; readonly line: string; readonly asked: string; readonly key?: string; readonly copies?: { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore?: string }; readonly drops?: readonly string[]; readonly from?: string; /** `Asked.own`, for what is kept of `from`. */ readonly own?: true | undefined; /** The line Briefy set the folder up for with no card: on the birth, for `^Z`. */ readonly key?: string };
 
 /** The daemon's one offer, and which folders it is making a repo of right now. `git init` and the first commit
  *  are two git calls with a gap between them, and a daemon that reads `.git` in that gap (`serve.ts`, T32) must
@@ -203,21 +203,19 @@ export const settled = async (offer: Offer, folder: string, by: Asked = {}): Pro
  *  and the sentence it hands back is what the pick or the offer says instead of asking anything (R20 review, row 4).
  *  `carry`: a project made for a line keeps the settings of the folder the line was typed in (`choices.ts carriedFrom`).
  *  Absent — a test, an eval — and it is not done. */
-export type OfferDeps = { readonly asker: Asker; readonly bus: EventBus; readonly home: string; readonly stateOf: (folder: string) => Promise<Result<FolderState, string>>; readonly carry?: (from: string, to: string) => Promise<void>; /** The project already made for a line, by its key (`made-project.ts lineMade`), or null. */ readonly lineMade?: (line: string) => Promise<string | null>; /** Whether a line undo took this folder's safety net back (cards2-10). */ readonly undoneIn?: (folder: string) => boolean; /** The folder's disk (`local-disk.ts diskKind`): a test's own. */ readonly disk?: ((folder: string, home: string) => Promise<DiskKind>) | undefined };
+export type OfferDeps = { readonly asker: Asker; readonly bus: EventBus; readonly home: string; readonly stateOf: (folder: string) => Promise<Result<FolderState, string>>; readonly carry?: (from: string, to: string, by: { readonly own: boolean }) => Promise<void>; /** The project already made for a line, by its key (`made-project.ts lineMade`), or null. */ readonly lineMade?: (line: string) => Promise<string | null>; /** Whether a line undo took this folder's safety net back (cards2-10). */ readonly undoneIn?: (folder: string) => boolean; /** The folder's disk (`local-disk.ts diskKind`): a test's own. */ readonly disk?: ((folder: string, home: string) => Promise<DiskKind>) | undefined };
 
 /** Raise the offer for a folder, or say why it will never be offered. `ok` means the folder is a repo now and
  *  the caller may go on; `err` carries the sentence a person reads. */
 export const createPrepare = (d: OfferDeps): Prepare => async (folder) => {
   const at = repoKey(folder);
   // **A folder that is not there is not a folder that failed** (§P4). It is the one refusal with something to
-  // do about it, and it used to come back as `ENOENT: no such file or directory, scandir '<path>'` — which the
-  // client then prefixed with the same path again. Said here, so the relay and the phone hear it too — and
-  // before git is asked, whose own word for a folder it cannot enter is a failure to answer, not "gone".
+  // do about it. Said here, so the relay and the phone hear it too, and before git is asked, whose own word for a
+  // folder it cannot enter is a failure to answer, not "gone".
   if (!existsSync(at)) return err(goneFrom(at, d.home));
   // **A repo is a repo wherever it is.** The refusal list is about folders briefy might be asked to *make* into
   // one — nobody's home directory, nobody's whole disk, nothing inside a folder that syncs — and a project
-  // somebody already keeps in `~/Dropbox` is none of those. Asked before this, it refused to open a fully
-  // committed repo there, which is a folder briefy would have opened a commit ago (R20 review, blocker).
+  // somebody already keeps in `~/Dropbox` is none of those.
   const asked = await d.stateOf(at);
   if (!asked.ok) return asked;
   const state = asked.value;
@@ -275,7 +273,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
       // Nobody was asked (full-auto): nobody is asked now either — the one line, with the way out.
       // A failed first commit is one line with the fix (the owner, 2026-11-30): no card to try again on.
       if (!made.ok) return err(failedLine(folder, made.error, b));
-      if (b.from !== undefined) await d.carry?.(b.from, folder);
+      if (b.from !== undefined) await d.carry?.(b.from, folder, { own: b.own === true });
       // On the folder's own stream (the owner, 2026-11-30): what `^Z` there reads. It still reaches every client (`serve.ts`).
       d.bus.forRepo(folder).emit({ type: 'repo.initialised', folder, files: made.value.files, ignored: made.value.ignored, how: 'card', ...(b.made === undefined ? { kept: true as const } : { made: b.made }), ...(b.key === undefined ? {} : { setup: { line: b.key, ignore: isEmpty(what) ? '' : what.ignore } }) });
       const why = b.unasked === null ? '' : ` · set up without asking: ${unaskedBy(b.unasked)}`;
