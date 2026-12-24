@@ -69,6 +69,7 @@ const answer = (threadId: string, line: string, tokenUsage: unknown = { total: u
   say('item/started', { item: { type: 'userMessage', id: 'u0', content: [{ type: 'text', text: line }] } });
   if (line.includes('SPAWN')) spawnAgent(threadId);
   if (line.includes('ESC')) return;
+  if (line.includes('FAILS')) say('item/completed', { item: { type: 'commandExecution', id: 'c1', command: 'curl https://x.invalid', aggregatedOutput: '', status: 'failed', exitCode: 28 } });
   // A spent plan, said as a try the server makes again (S206): it would, five times, until the turn is interrupted.
   if (line.includes('SPENT')) {
     planOut();
@@ -793,6 +794,15 @@ describe('a codex chat in its own harness (task row 99)', () => {
     // Its process is its own: it stops with the chat, and its say on the proxy ends.
     expect(vi.mocked(releaseServer)).toHaveBeenCalledWith(logins.at(-1)?.owner);
     expect(door.done).toEqual(['done']);
+  });
+
+  it('is told of a card that held a command of its turn which then failed', async () => {
+    fresh();
+    const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', own: { ...OPEN_DOOR, waited: (id) => `the card of ${id}` } });
+    try {
+      await events(p, request('FAILS'));
+      expect(sent('thread/inject_items')).toEqual([{ threadId: 'th1', items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '"curl https://x.invalid": the card of c1' }] }] }]);
+    } finally { await p.close(); }
   });
 
   it('runs as the person where this machine has no sandbox, told so, with a publish read off its commands', async () => {
