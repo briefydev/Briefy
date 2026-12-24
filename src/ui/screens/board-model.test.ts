@@ -11,6 +11,7 @@ import { emptyTree, reduceTree, restoreTree } from '../tree.js';
 import { heldDue } from '../paint/living.js';
 import { markOf } from './cockpit-sidebar.js';
 import { boardOf, litRow, needsYou, type BoardRow } from './board-model.js';
+import { cockpitFrom } from './cockpit-live.js';
 import type { PrWire } from '../../core/rpc.js';
 import type { FrameInput } from './frame.js';
 import type { Question } from '../state.js';
@@ -484,10 +485,14 @@ it('counts every open card no row carries under needs you: a command of the chat
   const cards = (at: FrameInput) => boardOf(at, { focused: false }).rows.filter((r) => r.kind === 'card').map((r) => [r.section, r.id, r.title, r.word.text, r.answers]);
   expect(cards(g)).toEqual([
     ['needs you', 'chat', 'A command the chat runs wants to reach example.org:443. Allow it?', 'asks you', []],
-    ['needs you', '#900', 'Keep the draft?', 'asks you', ['y', 'n']],
+    ['needs you', '#900', 'Keep the draft?', 'asks you', []],
   ]);
   expect(needsYou(boardOf(g, { focused: false }))).toBe(needsYou(boardOf(f, { focused: false })) + 2);
-  expect(cards({ ...g, ui: { ...g.ui, cardHidden: site.questionId } })[0]?.at(-1)).toEqual(['y', 'n']);
+  // Its row shows its first line alone, so no answer is taken there, put away or not.
+  expect(cards({ ...g, ui: { ...g.ui, cardHidden: site.questionId } })[0]?.at(-1)).toEqual([]);
+  // Where the board is folded, the count rides its rail.
+  const folded = (at: FrameInput, columns: number): number | undefined => cockpitFrom({ ...at, size: { ...at.size, columns }, ui: { ...at.ui, diffPin: 'auto', cockpit: { ...at.ui.cockpit, front: true } } }).boardNeedsYou;
+  for (const columns of [120, 80, 50]) expect([columns, folded(g, columns)]).toEqual([columns, (folded(f, columns) ?? NaN) + 2]);
 });
 
 // The sixth walk, 2026-11-29: the chat said "add a search command and an export command" and the board's rows for that

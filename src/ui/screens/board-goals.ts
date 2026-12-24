@@ -37,15 +37,18 @@ const cardTitle = (text: string): { readonly words: string; readonly shape: stri
 const goalTitle = (f: FrameInput, goalId: string | undefined, raw: string): string =>
   (goalId === undefined ? '' : workTitle(goalId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names })) || raw;
 
-/** The card whose open dialog owns its answer controls. The board cache reads the same identity. */
-export const cardOnTop = (f: FrameInput): string | undefined =>
-  cardShown(f) !== null || (f.question?.kind === 'plan' && viewShown(f)?.kind === 'plan') ? f.question?.questionId : undefined;
+/** The goal whose open dialog owns its answer controls. The board cache reads the same identity. */
+export const goalCardOnTop = (f: FrameInput): string | undefined => {
+  if (f.question?.kind !== 'plan') return undefined;
+  return cardShown(f) !== null || viewShown(f)?.kind === 'plan' ? f.question.questionId : undefined;
+};
 
 /** What a card's row is called: its goal's plan, the task that asked, or the chat it is answered in. */
 const calledOf = (q: Question): string => (q.kind === 'plan' ? 'plan' : q.taskId === undefined ? 'chat' : `#${q.taskId}`);
 
 /** **Every open card is on the board**: a goal's plan, a command of the chat's, a question of Briefy's each wait on you as
- *  a task's card does — which rides its task's row (`answer`), where the board has one. */
+ *  a task's card does — which rides its task's row (`answer`), where the board has one. Only a plan is answered here: any
+ *  other card asks about more than its row shows, such as a command, so its row brings the card up instead. */
 const cardRows = (f: FrameInput, answering: string | undefined): readonly BoardRow[] =>
   f.conversation.screen.questions.flatMap((q): BoardRow[] => {
     if (q.taskId !== undefined && f.live.tree.tasks[q.taskId] !== undefined) return [];
@@ -55,7 +58,7 @@ const cardRows = (f: FrameInput, answering: string | undefined): readonly BoardR
     const title = `${goalTitle(f, q.goalId, card.words)}${card.shape}`;
     const kept = q.goalId === undefined ? '' : keptWord(f, { goalId: q.goalId, line: `${card.words}${card.shape}` });
     // Its open dialog owns the answers: repeating them here makes a click on the first label dismiss that dialog.
-    return [{ key: q.questionId, section: 'needs you', kind: 'card', mark, id: called, title, word: c('warn', 'asks you'), head: [bold(c(inkOf('text'), called)), c(inkOf('overlay1'), `${SEP}asks you`)], body: kept === '' ? title : `${title}${SEP}you said: ${kept}`, answers: answering === q.questionId ? [] : answersOf(q), chips: [], opens: '', loud: true }];
+    return [{ key: q.questionId, section: 'needs you', kind: 'card', mark, id: called, title, word: c('warn', 'asks you'), head: [bold(c(inkOf('text'), called)), c(inkOf('overlay1'), `${SEP}asks you`)], body: kept === '' ? title : `${title}${SEP}you said: ${kept}`, answers: q.kind !== 'plan' || answering === q.questionId ? [] : answersOf(q), chips: [], opens: '', loud: true }];
   });
 
 const planningRow = (f: FrameInput, g: PlanningGoal): BoardRow => {
@@ -130,6 +133,6 @@ const elsewhereRows = (f: FrameInput): readonly BoardRow[] => {
 /** The rows of what is no task yet: the loose cards and the goals ready to merge first among what needs you, the goals
  *  being planned among what runs. */
 export const goalRows = (f: FrameInput): { readonly cards: readonly BoardRow[]; readonly planning: readonly BoardRow[] } => ({
-  cards: [...cardRows(f, cardOnTop(f)), ...Object.values(f.watched.ready ?? {}).map((g) => readyRow(f, g)), ...elsewhereRows(f)],
+  cards: [...cardRows(f, goalCardOnTop(f)), ...Object.values(f.watched.ready ?? {}).map((g) => readyRow(f, g)), ...elsewhereRows(f)],
   planning: Object.values(f.watched.goals ?? {}).map((g) => planningRow(f, g)),
 });

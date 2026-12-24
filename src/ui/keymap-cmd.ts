@@ -5,7 +5,8 @@ import type { Profile } from '../harness/modes.js';
 import { UI } from '../core/budgets.js';
 import { keyToAction, type EditorAction } from './editor.js';
 
-export const patch = (p: Partial<Ui>): Command => ({ type: 'patch', patch: p });
+export type Patch = Extract<Command, { readonly type: 'patch' }>;
+export const patch = (p: Partial<Ui>): Patch => ({ type: 'patch', patch: p });
 
 export const call = (method: string, params?: unknown): Command => (params === undefined ? { type: 'call', method } : { type: 'call', method, params });
 
