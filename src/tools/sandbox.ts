@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { paths, toolHome } from '../core/paths.js';
 import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { REPOS_CLOSED } from '../core/submodules.js';
 import { realOf, within } from '../harness/git-programs.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { readyCacheLogins } from '../workers/cache-logins.js';
@@ -29,7 +28,6 @@ import { realFoldersAsync } from '../workers/jail-paths.js';
 import { chatPictures } from '../workers/scratch.js';
 import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
 import { CONFIG_DIR } from '../workers/own-config.js';
-import { namesClosed } from './closed-repos.js';
 import { cliFiles, gitHeld } from './held-places.js';
 import { reposThere, reposWatched, type ReposAside } from './repos-aside.js';
 import { submoduleFolders } from './submodule-held.js';
@@ -57,10 +55,10 @@ const chatProxy = (): Egress => {
 };
 
 /** What a line writes and what git runs from there unasked. `unwritten`: patterns no line writes (`JailSpec.unwritten`);
- *  `closed`: those of a repo below the root that a line is told of (`closed-repos.ts`);
+ *  `reposClosed`: set where the folder is in a repo, whose submodules' stores a line is told are closed;
  *  `shut`: why the folder is read-only, or null; `storeShut`: why its git store is, where the folder is written. */
-type Places = { readonly root: string; readonly stores: readonly string[]; readonly guarded: readonly string[]; readonly hooks: readonly string[]; readonly unwritten: readonly string[]; readonly closed: readonly string[]; readonly shut: string | null; readonly storeShut: string | null };
-const placesIn = (root: string, o: Partial<Omit<Places, 'root'>>): Places => ({ root, stores: [], guarded: [], hooks: [], unwritten: [], closed: [], shut: null, storeShut: null, ...o });
+type Places = { readonly root: string; readonly stores: readonly string[]; readonly guarded: readonly string[]; readonly hooks: readonly string[]; readonly unwritten: readonly string[]; readonly reposClosed: Pick<Sandbox, 'reposClosed'>; readonly shut: string | null; readonly storeShut: string | null };
+const placesIn = (root: string, o: Partial<Omit<Places, 'root'>>): Places => ({ root, stores: [], guarded: [], hooks: [], unwritten: [], reposClosed: {}, shut: null, storeShut: null, ...o });
 const readOnly = (root: string, why: string): Places => placesIn(root, { shut: why });
 /** Why the git store is read-only on bubblewrap, which holds only what is there (`repoPlaces`). */
 export const STORE_SHUT = 'this machine’s sandbox (bubblewrap) cannot keep what git would run as the user from a line written there';
@@ -70,10 +68,8 @@ const literally = (path: string): string => path.replace(/[.*+?^${}()|[\]\\]/gu,
 /** Every `.git` below `folder`, a folder or a file, there or made later: a repo of its own, whose config the person's
  *  git reads when they work there, and the superproject's `status` when it is a submodule. `self`: the folder's own too. */
 const reposBelow = (folder: string, o: { readonly self: boolean }): string => `^${literally(folder)}/${o.self ? '(.+/)?' : '.+/'}\\.git(/|$)`;
-/** The submodules' stores, there or made later. */
-const moduleStores = (common: string): string => `^${literally(common)}/modules(/|$)`;
-/** Each linked worktree's pointer to its store and its own config, there or made later. */
-const worktreePointers = (common: string): string => `^${literally(common)}/worktrees/[^/]+/(commondir|config\\.worktree)$`;
+/** Each linked worktree's pointer to its store, its own config and its submodules' stores, there or made later. */
+const worktreePointers = (common: string): string => `^${literally(common)}/worktrees/[^/]+/((commondir|config\\.worktree)$|modules(/|$))`;
 
 /** Each submodule's `.git` in the work tree, where the superproject's `status` runs git with the config it names, and
  *  every other `.git` below the root: a repo of the person's, or a linked worktree's pointer to its store. Needed on
@@ -98,11 +94,10 @@ const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Pl
   const { gitdir, common, hooks, held } = git.value;
   const stores = [...new Set([gitdir, common])];
   const guarded = [...held, ...nested.value];
+  const reposClosed = { reposClosed: true } as const;
+  if (backend !== 'seatbelt') return ok(placesIn(root, { guarded: [...guarded, ...stores], hooks, reposClosed, storeShut: STORE_SHUT }));
   const [realRoot, realCommon] = await Promise.all([realOf(root), realOf(common)]);
-  const modules = [...new Set([common, realCommon])].map(moduleStores);
-  if (backend !== 'seatbelt') return ok(placesIn(root, { guarded: [...guarded, ...stores], hooks, closed: modules, storeShut: STORE_SHUT }));
-  const below = [...new Set([root, realRoot])].map((folder) => reposBelow(folder, { self: false }));
-  return ok(placesIn(root, { stores, guarded, hooks, closed: [...modules, ...below], unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
+  return ok(placesIn(root, { stores, guarded, hooks, reposClosed, unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
 };
 
 /** **What the plan's own CLI runs from a folder** (`FOLDER_SETTINGS`, `FOLDER_SERVERS`): its settings' `env` and hooks,
@@ -165,17 +160,13 @@ const madeBefore = async (blanks: readonly string[]): Promise<void> => { for (co
  *  names in `XDG_CACHE_HOME` (`workers/scratch.ts`). */
 export const chatCaches = (home: string = homedir()): readonly string[] => toolCaches(home).filter((cache) => !within(cache, join(home, '.cache')));
 
-/** What a failed line is told where its answer names a repository `closed` holds (`Sandbox.closedRepo`). */
-const closedTold = (cwd: string, closed: readonly string[]): Pick<Sandbox, 'closedRepo'> =>
-  (closed.length === 0 ? {} : { closedRepo: async (said) => ((await namesClosed(said, cwd, closed)) ? REPOS_CLOSED : null) });
-
 /** **The sandbox for one line of the chat's**, or why there is none: no backend on this machine, or the sandbox turned
  *  off. `reach`: the line's card for a site off the list. `given`: what a harness run in it whole needs there. */
 export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso = {}): Promise<Result<Sandbox, string>> => {
   const also = { ...NOTHING_ELSE, ...given };
   const backend = backendFor(also);
   if (!backend.ok) return backend;
-  const { root, stores, guarded, hooks, unwritten, closed, shut, storeShut } = await placesOf(cwd, backend.value);
+  const { root, stores, guarded, hooks, unwritten, reposClosed, shut, storeShut } = await placesOf(cwd, backend.value);
   const egress = chatProxy();
   const port = (await egress.listening?.()) ?? egress.port();
   const own = await ownHomeOf(root);
@@ -198,7 +189,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const caller = `chat-${String(callers)}`;
   lines.set(caller, reach);
   const done = (): void => { lines.delete(caller); egress.release?.(caller); };
-  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), ...closedTold(cwd, closed), done, ...(shut === null ? { repos: () => reposWatched(root) } : {}) });
+  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), ...reposClosed, done, ...(shut === null ? { repos: () => reposWatched(root) } : {}) });
 };
 
 /** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy

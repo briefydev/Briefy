@@ -456,6 +456,7 @@ describe('the chat’s own commands', () => {
     });
     try {
       expect(shell?.said).toContain('Your Bash commands run in Briefy’s sandbox');
+      expect(shell?.said).toContain(REPOS_CLOSED);
       expect((await run('echo "${BRIEFY_PROBE_TOKEN:-unset}"')).stdout).toBe('unset\n');
       const pushed = await run('git push https://github.com/briefy-test/none.git HEAD:refs/heads/main');
       expect([pushed.failed, pushed.stderr.includes('Briefy refused a git push on github.com')]).toEqual([true, true]);
@@ -466,19 +467,6 @@ describe('the chat’s own commands', () => {
       // Its push is the door's to refuse, so the dial lets the call run with no card read off its words.
       expect(await harness.options.canUseTool?.('Bash', { command: 'git push origin main' }, ask)).toMatchObject({ behavior: 'allow' });
       expect(asked).toEqual([]);
-    } finally { harness.done?.(); await endTurn(dir, 't1'); }
-  }, 60_000);
-
-  inSandbox('have a failed one that met a submodule’s store told of the git tool, and any other failure left as it is', async () => {
-    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base');
-    const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) }), '', dir), shell = await harness.shell?.();
-    const failed = (tool: string, error: string): ReturnType<HookCallback> => run(harness.options.hooks?.PostToolUseFailure?.[0]?.hooks[0], { ...pre(tool, { command: 'x', file_path: join(dir, 'a.txt') }, 'u1'), hook_event_name: 'PostToolUseFailure', error } as Parameters<typeof run>[1]);
-    try {
-      const error = await new Promise<string>((done) => { execFile(shell?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', [`git -c protocol.file.allow=always submodule add ${dir} lib/x`], { cwd: dir }, (_error, stdout, stderr) => { done(`Exit code 128\n${stdout}${stderr}`); }); });
-      expect(shell?.said).toContain(REPOS_CLOSED);
-      expect(await failed('Bash', error), error).toEqual({ hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: REPOS_CLOSED } });
-      expect([await failed('Bash', 'Exit code 1'), await failed('Edit', error)]).toEqual([{}, {}]);
-      expect(existsSync(join(dir, '.git', 'modules'))).toBe(false);
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
   }, 60_000);
 

@@ -319,14 +319,11 @@ describe('a publish from the chat’s own shell', () => {
       expect([...new Set(repos.values())].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false, false]);
       const asideOf = (command: string): boolean => ((folder) => folder !== '' && existsSync(join(folder, repos.get(command) ?? '')))(asideIn(answers.get(command) ?? ''));
       expect(['git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir -p "$TMPDIR/r" && git init -q "$TMPDIR/r/in" && mv "$TMPDIR/r/in" in'].map(asideOf)).toEqual([onBwrap, onBwrap, true]);
-      // Whatever program met a closed repository, its answer names the git tool's way to add a submodule; one that met
-      // another closed place, or failed on none, is told nothing of it.
+      // No line adds a submodule, in a linked worktree's store or another's either; one moved aside names the git tool's way.
       const add = `git -c protocol.file.allow=always submodule add ${dir} lib/x`;
-      answers.set(add, await said(add));
-      answers.set('false', await said('false'));
-      const toldOf = (command: string): boolean => (answers.get(command) ?? '').includes(REPOS_CLOSED);
-      expect([add, 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'echo x >> .git/config', 'false'].map(toldOf)).toEqual([true, true, true, true, false, false]);
-      expect(['.git/modules', 'lib/x/.git', '.gitmodules'].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false]);
+      for (const cwd of [dir, linked]) for (const line of [add, `mkdir -p ${join(store, 'modules', 'm')}`, `mkdir -p ${join(dir, '.git', 'modules', 'm')}`]) await said(line, cwd);
+      expect([join(dir, '.git', 'modules'), join(store, 'modules'), join(dir, 'lib', 'x', '.git'), join(linked, 'lib', 'x', '.git')].map((p) => existsSync(p))).toEqual([false, false, false, false]);
+      expect(['git init -q sub', 'mkdir -p "$TMPDIR/r" && git init -q "$TMPDIR/r/in" && mv "$TMPDIR/r/in" in', 'echo x >> .git/config'].map((line) => (answers.get(line) ?? '').includes(REPOS_CLOSED))).toEqual([onBwrap, true, false]);
       // There too a servers file not there yet is held (`sandbox.ts cliSay`).
       if (!onBwrap) await said(`echo {} > ${FOLDER_SERVERS.toUpperCase()}`);
       if (!onBwrap) expect(existsSync(join(dir, FOLDER_SERVERS))).toBe(false);

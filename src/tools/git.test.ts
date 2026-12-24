@@ -3,7 +3,7 @@
 // none of it. The files are written here directly: what the jail lets a line write is the shell tests' to prove.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { toolCtx } from './fixture.js';
@@ -137,35 +137,77 @@ describe('the git tool runs nothing a shell line planted', () => {
 
 // The sandbox closes a submodule's store to every line, so this tool adds one, at the commit asked for.
 describe('a submodule', () => {
-  it('is added and pinned to a tag’s commit in one call, and committed', async () => {
-    const [source, repo] = [await tempRepo(), await tempRepo()];
-    await commitFiles(source, { 'v.txt': 'one\n' }, 'one');
+  /** A repo with two commits: the first's id, tagged, and its files past `v.txt`. */
+  const sourced = async (files: Readonly<Record<string, string>> = {}): Promise<{ readonly source: string; readonly first: string }> => {
+    const source = await tempRepo();
+    await commitFiles(source, { 'v.txt': 'one\n', ...files }, 'one');
     gitSync(source, ['tag', 'v1']);
     await commitFiles(source, { 'v.txt': 'two\n' }, 'two');
-    await commitFiles(repo, { 'a.txt': 'a\n' }, 'base');
-    const commit = gitSync(source, ['rev-parse', 'v1^{commit}']);
+    return { source, first: gitSync(source, ['rev-parse', 'v1^{commit}']) };
+  };
+  const pin = (commit: string, at: string): readonly string[] => ['update-index', '--cacheinfo', `160000,${commit},${at}`];
+  const ran = async (repo: string, args: readonly string[], then: readonly (readonly string[])[] = []): Promise<string> => {
     vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file');
     try {
-      const said = await git.invoke({ args: ['submodule', 'add', source, 'lib/x'], then: [['update-index', '--cacheinfo', `160000,${commit},lib/x`], ['submodule', 'update', 'lib/x'], ['commit', '-m', 'add x']] }, toolCtx(repo));
-      expect([gitSync(repo, ['ls-tree', 'HEAD', 'lib/x']), readFileSync(join(repo, 'lib', 'x', 'v.txt'), 'utf8')], JSON.stringify(said)).toEqual([`160000 commit ${commit}\tlib/x`, 'one\n']);
+      const said = await git.invoke({ args, ...(then.length === 0 ? {} : { then }) }, toolCtx(repo));
+      return said.ok ? String(said.value) : said.error;
     } finally { vi.unstubAllEnvs(); }
+  };
+  const OTHER = 'holds a git repository whose store is not among this repo’s own submodules';
+
+  it('is added and pinned to a tag’s commit in one call, and committed, in a linked worktree too', async () => {
+    const { source, first } = await sourced(), repo = await tempRepo(), linked = join(await tempDir(), 'linked');
+    await commitFiles(repo, { 'a.txt': 'a\n' }, 'base');
+    gitSync(repo, ['worktree', 'add', '-q', linked]);
+    for (const at of [repo, linked]) {
+      const said = await ran(at, ['submodule', 'add', source, 'lib/x'], [pin(first, 'lib/x'), ['submodule', 'update', 'lib/x'], ['commit', '-m', 'add x']]);
+      expect([gitSync(at, ['ls-tree', 'HEAD', 'lib/x']), readFileSync(join(at, 'lib', 'x', 'v.txt'), 'utf8')], said).toEqual([`160000 commit ${first}\tlib/x`, 'one\n']);
+      expect(await ran(at, ['submodule', 'status'])).toContain(`${first} lib/x`);
+    }
   });
 
   it('is never entered where its store is not this repo’s own, nor a repo inside it', async () => {
-    const marker = join(await tempDir(), 'entered'), planted = await replacedSub(`[filter "x"]\n\tsmudge = touch '${marker}'\n\tclean = touch '${marker}'\n`);
-    await writeFile(join(planted, 'sub', '.gitattributes'), '* filter=x\n');
-    const inner = await submoduled();
-    execFileSync('git', ['init', '-q', join(inner, 'sub', 'deep')]);
-    for (const [repo, held] of [[planted, 'sub'], [inner, 'sub/deep']] as const) {
-      for (const args of [['submodule', 'status'], ['submodule', 'update', '--recursive', 'sub']]) {
-        const said = await git.invoke({ args }, toolCtx(repo));
-        expect(said.ok && String(said.value), args.join(' ')).toContain(`not run: ${held} holds a git repository whose store is not in this repo’s own .git/modules`);
-      }
+    const [folder, nested, pointer, link, away] = [await replacedSub(''), await submoduled(), await submoduled(), await submoduled(), await tempRepo()];
+    execFileSync('git', ['init', '-q', join(nested, 'sub', 'deep')]);
+    for (const repo of [pointer, link]) await rm(join(repo, 'sub', '.git'));
+    await writeFile(join(pointer, 'sub', '.git'), `gitdir: ${join(away, '.git')}\n`);
+    await symlink(join(away, '.git'), join(link, 'sub', '.git'));
+    for (const [repo, held] of [[folder, 'sub'], [nested, 'sub/deep'], [pointer, 'sub'], [link, 'sub']] as const) {
+      for (const args of [['submodule', 'status'], ['submodule', 'update', '--recursive', 'sub']]) expect(await ran(repo, args), args.join(' ')).toContain(`not run: ${held} ${OTHER}`);
     }
+  });
+
+  it('is never added onto a folder that holds a repository, named or taken from the address', async () => {
+    const repo = await tempRepo();
+    for (const name of ['named', 'taken']) execFileSync('git', ['init', '-q', join(repo, name)]);
+    expect(await ran(repo, ['submodule', 'add', 'https://example.invalid/x.git', 'named'])).toContain(`not run: named ${OTHER}`);
+    for (const address of ['host.invalid:taken.git', 'https://example.invalid/a/taken.git/', 'https://example.invalid/taken/.git']) expect(await ran(repo, ['submodule', 'add', address]), address).toContain(`not run: taken ${OTHER}`);
+  });
+
+  it('runs no program its own settings name that a line could change', async () => {
+    const { source, first } = await sourced({ '.gitattributes': '* filter=x\n' }), repo = await tempRepo(), marker = join(await tempDir(), 'ran');
+    await ran(repo, ['submodule', 'add', source, 'x']);
+    const program = join(repo, 'program.sh'), store = join(repo, '.git', 'modules', 'x', 'config');
+    await runnable(program, `#!/bin/sh\ntouch '${marker}'\ncat\n`);
+    gitSync(repo, ['config', '--file', store, 'filter.x.smudge', program]);
+    const said = await ran(repo, pin(first, 'x'), [['submodule', 'update', 'x']]);
+    expect([readFileSync(join(repo, 'x', 'v.txt'), 'utf8'), existsSync(marker)], said).toEqual(['one\n', false]);
+    // Taken up again from its store alone, as after a deinit, it runs none either.
+    const again = await ran(repo, ['submodule', 'deinit', '-f', 'x'], [['submodule', 'update', '--init', 'x']]);
+    await rm(join(repo, 'x'), { recursive: true });
+    await ran(repo, ['submodule', 'update', 'x']);
+    expect([readFileSync(join(repo, 'x', 'v.txt'), 'utf8'), existsSync(marker)], again).toEqual(['one\n', false]);
+    // One that would fetch with it does not run; one that only looks does.
+    gitSync(repo, ['config', '--file', store, 'credential.helper', program]);
+    expect(await ran(repo, ['submodule', 'update', 'x'])).toContain('not run in x: this repo\'s git config runs credential.helper');
+    expect(await ran(repo, ['submodule', 'status'])).toContain(first);
+    gitSync(repo, ['config', '--file', store, '--unset', 'credential.helper']);
+    gitSync(repo, ['config', '--file', store, 'include.path', join(repo, 'more.cfg')]);
+    expect(await ran(repo, ['submodule', 'status'])).toContain(`not run: the git settings of x read ${join(repo, 'more.cfg')}`);
+    gitSync(repo, ['config', '--file', store, '--unset', 'include.path']);
+    gitSync(repo, ['config', 'submodule.x.update', `!${program}`]);
+    expect(await ran(repo, ['submodule', 'update', 'x'])).toContain('run a command of their own to update a submodule');
     expect(existsSync(marker)).toBe(false);
-    // One as git made it is read as before.
-    const plain = await git.invoke({ args: ['submodule', 'status'] }, toolCtx(await submoduled()));
-    expect(plain.ok && String(plain.value)).toMatch(/^ ?[0-9a-f]{40} sub/u);
   });
 });
 

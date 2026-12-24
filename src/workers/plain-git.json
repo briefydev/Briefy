@@ -63,7 +63,7 @@
   "src/providers/turn-check.ts": 1,
   "src/tools/held-places.ts": 2,
   "src/tools/push-secrets.ts": 1,
-  "src/tools/sandbox.ts": 1,
+  "src/tools/submodule-held.ts": 2,
   "src/workers/born.ts": 5,
   "src/workers/checkout-common.ts": 1,
   "src/workers/claude-code.ts": 1,

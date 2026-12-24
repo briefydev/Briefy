@@ -59,8 +59,8 @@ const REACHER = /^(?:credential(?:\..+)?\.helper|core\.sshcommand|core\.askpass|
 /** A credential helper with no `!` and no `/` is `git credential-<name>`, from git's own programs. */
 const helperValue = (key: string, value: string): string => (/\.helper$/iu.test(key) && !value.startsWith('!') && !value.includes('/') ? `git credential-${value}` : value);
 
-/** What git config runs here: the `-c` overrides that shut the untrusted drivers, the first such driver (null where none
- *  is), the first untrusted program a push or fetch would run, and the remotes' URLs, by name. */
+/** What git config runs here: the `-c` overrides that shut the untrusted drivers, the first such driver or null, the first
+ *  untrusted program a push or fetch would run, and the remotes' URLs, by name. `file`: that config alone, not all of `repo`'s. */
 export type Programs = { readonly overrides: readonly string[]; readonly driver: string | null; readonly reacher: string | null; readonly urls: ReadonlyMap<string, readonly string[]> };
 const NONE: Programs = { overrides: [], driver: null, reacher: null, urls: new Map() };
 
@@ -68,10 +68,10 @@ const entriesOf = (listed: string): readonly (readonly [string, string])[] =>
   listed.split('\0').filter((e) => e !== '').map((e) => [e.slice(0, Math.max(0, e.indexOf('\n'))) || e, e.includes('\n') ? e.slice(e.indexOf('\n') + 1) : ''] as const);
 const said = (key: string, value: string, what: string): string => `this repo's git config runs ${key} = ${value}, a program a shell line can change, so Briefy's git ${what}: run that git yourself`;
 
-export const programsOf = async (repo: string): Promise<Programs> => {
-  const [listed, top] = await Promise.all([gitIn(repo, ['config', '--list', '-z'], { closed: CLOSED }), gitIn(repo, ['rev-parse', '--show-toplevel'], { closed: CLOSED })]);
+export const programsOf = async (repo: string, o: { readonly tree?: string; readonly file?: readonly string[] } = {}): Promise<Programs> => {
+  const [listed, top] = await Promise.all([gitIn(repo, ['config', ...(o.file ?? []), '--list', '-z'], { closed: CLOSED }), gitIn(repo, ['rev-parse', '--show-toplevel'], { closed: CLOSED })]);
   if (!listed.ok) return NONE;
-  const w: Where = { tree: await realOf(top.ok ? top.value : repo), places: await writablePlaces() };
+  const w: Where = { tree: await realOf(o.tree ?? (top.ok ? top.value : repo)), places: await writablePlaces() };
   const read: Read = { overrides: [], urls: new Map(), driver: null, reacher: null };
   for (const [key, value] of entriesOf(listed.value)) await readOne(read, w, key, value);
   return read;

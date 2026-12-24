@@ -32,7 +32,7 @@ const typedAs = (line: string): string => spaced(spaced(line).replace(TICKED, '$
 
 export const shell = measuring(defineTool({
   name: 'shell',
-  description: 'One /bin/sh line here, in a sandbox: builds, tests, commits, files, the web. It writes only this folder, its git store and temp, never git’s config, hooks or a repo below; logins are hidden; code hosts and registries are read-only: push, fetch, and commit where an answer says the store is read-only, with the git tool; an unlisted site asks the user first. outside: true runs the one line outside the sandbox: a publish the user asked for, or a tool the sandbox stops (ssh, an app). One that reads a secret or deletes past the project asks the user first; other changes are kept for ^Z. $TMPDIR holds files between lines until the turn ends.',
+  description: 'One /bin/sh line here, in a sandbox: builds, tests, commits, files, the web. It writes only this folder, its git store and temp, never git’s config, hooks or a repo below; logins are hidden; code hosts and registries are read-only: push, fetch, add submodules, and commit where an answer says the store is read-only, with the git tool; an unlisted site asks the user first. outside: true runs the one line outside the sandbox: a publish the user asked for, or a tool the sandbox stops (ssh, an app). Reading a secret or deleting past the project asks the user first; other changes are kept for ^Z. $TMPDIR holds files between lines until the turn ends.',
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
@@ -62,7 +62,7 @@ export const shell = measuring(defineTool({
     const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(await noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box), snap, input.command, ctx);
+    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box?.storeShut), snap, input.command, ctx);
   },
 }));
 
@@ -104,11 +104,9 @@ const noteOf = (where: Where | null): string | null => {
   const shut = boxOf(where)?.shut ?? null;
   return shut === null ? null : `Briefy’s sandbox kept this folder read-only: ${shut}. A change here runs with outside: true, on the user’s yes.`;
 };
-/** …and, on a line that failed, a git store the sandbox kept read-only (`Sandbox.storeShut`): what git wrote there failed;
- *  and a repository closed to it that its answer names (`Sandbox.closedRepo`). */
-const noted = async (answer: Result<string, string>, note: string | null, box?: Sandbox): Promise<Result<string, string>> => {
-  const store = box?.storeShut === undefined ? null : `Briefy’s sandbox kept the git store read-only: ${box.storeShut}. Commit, stash, switch and the like with the git tool.`;
-  const told = answer.ok ? answer : err([answer.error, store, await box?.closedRepo?.(answer.error)].filter((line) => typeof line === 'string').join('\n'));
+/** …and, on a line that failed, a git store the sandbox kept read-only (`Sandbox.storeShut`): what git wrote there failed. */
+const noted = (answer: Result<string, string>, note: string | null, storeShut?: string): Result<string, string> => {
+  const told = answer.ok || storeShut === undefined ? answer : err(`${answer.error}\nBriefy’s sandbox kept the git store read-only: ${storeShut}. Commit, stash, switch, add a submodule and the like with the git tool.`);
   if (note === null) return told;
   return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };
@@ -141,7 +139,7 @@ const reposOf = async (box: Sandbox | undefined, command: string, ctx: ToolConte
     if (a === null) return null;
     ctx.bus.emit({ type: 'chat.repos', turnId: ctx.turnId, command, folder: a.folder, moved: a.moved, left: a.left, said: a.said });
     // Moved aside, where the sandbox could not refuse it: the way that keeps a submodule is the same.
-    return box?.closedRepo === undefined || a.moved === 0 ? a.said : `${a.said}\n${REPOS_CLOSED}`;
+    return box?.reposClosed !== true || a.moved === 0 ? a.said : `${a.said}\n${REPOS_CLOSED}`;
   };
 };
 /** An answer with what was said of the line's repos after it. */

@@ -5,7 +5,7 @@ import { access, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { GIT_VALUES, gitReadActs, grepPager, spells } from '../harness/shell-line.js';
-import { err, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { quoted } from '../core/shell.js';
@@ -19,7 +19,8 @@ import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/gi
 import { gitPlaces } from './held-places.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
-import { submodulesHeld } from './submodule-held.js';
+import { submodulesShut } from './submodule-held.js';
+import { submodulePlain, submoduleReaches, WRITES } from './submodule-verbs.js';
 
 const OUTPUT_CHARS = 12_000;
 
@@ -71,9 +72,9 @@ const verbOf = (args: readonly string[]): Line => {
   return { verb: args[at] ?? '', lead: args.slice(0, at), rest: args.slice(at + 1) };
 };
 
-/** What one git line needs of the dial. Unknown verbs are writes: a verb this table has not read is not proven to
- *  only look, and the price of a card on `git gc` is one card. */
-const leaves = (verb: string, rest: readonly string[]): boolean => OUTWARD.has(verb) || (verb === 'remote' && OUTWARD_SUB.has(rest[0] ?? ''));
+/** What one git line needs of the dial. A verb in no table asks as an outward one does: what it
+ *  runs is not known (`submodule-verbs.ts WRITES`). */
+const leaves = (verb: string, rest: readonly string[]): boolean => OUTWARD.has(verb) || (verb === 'remote' && OUTWARD_SUB.has(rest[0] ?? '')) || (verb === 'submodule' && submoduleReaches(rest));
 /** A list verb in a shape it reads in: `branch` and `tag` by every option, the rest by their subverb. */
 const listsOnly = (verb: string, rest: readonly string[]): boolean => {
   const options = LIST_OPTIONS.get(verb);
@@ -141,13 +142,15 @@ const losesNoBranch = (rest: readonly string[]): boolean => {
  *  (`--upload-pack`, clone's `-c` and `--template`), as an `ext::` address is one, and a fetch that says which
  *  branch of yours to write over (`+main:work`) can lose one. */
 const BRINGS_IN: ReadonlySet<string> = new Set(['-q', '--quiet', '--all', '--tags', '--no-tags', '--prune', '-p', '--single-branch', '--bare', '--depth', '--branch', '-b']);
+const plainFetch = (verb: string, rest: readonly string[]): boolean => rest.every((a) => (a.startsWith('-') ? BRINGS_IN.has(a) || /^--depth=\d+$/u.test(a) : !a.includes('::'))) && (verb === 'clone' || losesNoBranch(rest));
 const bringsIn = ({ verb, lead, rest }: Line): boolean =>
-  lead.length === 0 && (verb === 'clone' || verb === 'fetch') && rest.every((a) => (a.startsWith('-') ? BRINGS_IN.has(a) || /^--depth=\d+$/u.test(a) : !a.includes('::'))) && (verb === 'clone' || losesNoBranch(rest));
+  lead.length === 0 && (verb === 'submodule' ? submodulePlain(rest) : (verb === 'clone' || verb === 'fetch') && plainFetch(verb, rest));
 
 /** What a folder that is not a repo answers to everything but `init` — and where the one way through is. */
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
 const INIT_ALONE = 'nothing ran: the steps chained after `git init` were the problem. Send `git init` alone first (this tool, no arguments, no other steps): it sets the repo up through briefy’s own card, with a first commit; then send the other steps';
 
+const byTable = (verb: string): Permission => (READS.has(verb) ? 'read' : WRITES.has(verb) ? 'write' : 'outward');
 export const gitPermission = (args: readonly string[]): Permission => {
   const line = verbOf(args);
   const { verb, rest } = line;
@@ -158,7 +161,7 @@ export const gitPermission = (args: readonly string[]): Permission => {
   // A file named by `--output` is written whatever the verb: a stash's, a reflog's and a note's listings take log options.
   if (rest.some((a) => WRITES_A_FILE.test(a) || gitReadActs(verb, a))) return 'write';
   if (LISTS_UNLESS.has(verb)) return listsOnly(verb, rest) && listing(verb, rest) ? 'read' : 'write';
-  return READS.has(verb) ? 'read' : 'write';
+  return byTable(verb);
 };
 
 /** Closed administration verbs: an unfamiliar command cannot become a checkout-write escape on full-auto.
@@ -254,18 +257,18 @@ const prTail = (input: Chain): string | null => {
 const RANK: readonly Permission[] = ['read', 'ask', 'write', 'outward'];
 const chainPermission = (input: Chain): Permission =>
   commandsIn(input).map(gitPermission).reduce((was, p) => (RANK.indexOf(p) > RANK.indexOf(was) ? p : was), 'read');
-/** Why the line must not run, or null: a push of a secret (`push-secrets.ts`), or a submodule verb that would run git in
- *  a repo whose settings a shell line may have written (`submodule-held.ts`). */
-const heldLine = async (repo: string, args: readonly string[]): Promise<string | null> => {
+/** git's options for the line past the closed ones, or why it must not run: a push of a secret (`push-secrets.ts`), or a
+ *  submodule verb that would run what a shell line may have written (`submodule-held.ts`). */
+const heldLine = async (repo: string, args: readonly string[]): Promise<Result<readonly string[], string>> => {
   const line = verbOf(args);
-  if (line.verb === 'submodule') return submodulesHeld(repo, line.rest);
+  if (line.verb === 'submodule') return submodulesShut(repo, line.rest);
   const held = line.verb === 'push' ? await pushHeld(repo, line) : null;
-  return held === null ? null : `not pushed: ${held}`;
+  return held === null ? ok([]) : err(`not pushed: ${held}`);
 };
 /** git as this tool runs it: only a line nothing holds. */
 const ranGit = async (repo: string, args: readonly string[]): ReturnType<typeof shutGit> => {
   const held = await heldLine(repo, args);
-  return held === null ? shutGit(repo, args) : err(new Error(held));
+  return held.ok ? shutGit(repo, [...held.value, ...args]) : err(new Error(held.error));
 };
 /** The hooks git would have run for a verb, by its own names for them (`git help hooks`). */
 const HOOKS_OF: ReadonlyMap<string, readonly string[]> = new Map([
@@ -316,10 +319,10 @@ const ranSaid = async (repo: string, args: readonly string[], { more, from }: { 
   // the push would publish is read for secrets before either.
   const { verb, rest } = verbOf(args);
   const held = await heldLine(repo, args);
-  if (held !== null) return held;
+  if (!held.ok) return held.error;
   const lfs = await lfsFirst(repo, verb, rest);
   if (lfs !== null) return lfs;
-  const ran = await shutGit(repo, args);
+  const ran = await shutGit(repo, [...held.value, ...args]);
   const read = gitPermission(args) === 'read';
   const said = ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { from, again: read })) : clip(ran.error.message);
   if (read) return said;

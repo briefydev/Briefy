@@ -303,7 +303,7 @@ describe('the git tool (know and act)', () => {
       ['-c', 'core.fsmonitor=sh', 'status'], ['-c', 'alias.x=!sh', 'x'], ['--config-env=diff.external=EDITOR', 'diff'], ['--exec-path=/tmp', 'help', '-w', 'log'], ['-c', 'init.templateDir=/tmp/hooks', 'init'],
       ['config', 'core.fsmonitor', 'sh'], ['config', 'set', 'core.pager', 'sh'], ['config', '--global', 'diff.external', 'sh'], ['config', 'alias.st', '!sh'], ['config', '--comment', 'x', 'core.fsmonitor', 'sh'],
       ['config', '--file', '/Users/x/.bashrc', 'user.name', 'x'], ['config', '-e'], ['config', '--rename-section', 'user', 'alias'],
-      ['rebase', '-x', 'sh', 'HEAD~1'], ['rebase', '-ixsh', 'HEAD~1'], ['rebase', '--ex=sh', 'HEAD~1'], ['bisect', 'run', 'sh'], ['submodule', 'foreach', 'sh'], ['archive', '--remote=.', '--exec=sh', 'HEAD'],
+      ['rebase', '-x', 'sh', 'HEAD~1'], ['rebase', '-ixsh', 'HEAD~1'], ['rebase', '--ex=sh', 'HEAD~1'], ['bisect', 'run', 'sh'], ['submodule', 'foreach', 'sh'], ['submodule--helper', 'foreach', 'sh'], ['submodule--helper', 'update'], ['st'], ['submodule', 'add', 'https://example.com/x.git'], ['submodule', '--quiet', 'update', '--init'], ['archive', '--remote=.', '--exec=sh', 'HEAD'],
       ['difftool', '-y', 'HEAD~1'], ['filter-branch', '--tree-filter', 'sh'], ['instaweb'], ['daemon'],
     ];
     for (const args of programs) expect(gitPermission(args), args.join(' ')).toBe('outward');
@@ -311,7 +311,7 @@ describe('the git tool (know and act)', () => {
     expect(gitPermission(['-c', 'core.sshCommand=sh', 'push'])).toBe('outward');
     const writes = [
       ['blame', '--output', 'f', 'a.txt'], ['config', 'user.email', 'a@b.c'], ['config', '--global', 'pull.rebase', 'true'], ['config', 'branch.main.remote', 'origin'], ['config', '--unset', 'core.fsmonitor'], ['config', '--remove-section', 'core'],
-      ['stash'], ['stash', '-k'], ['branch', 'x'], ['tag', 'v1'], ['rebase', '-i', 'HEAD~2'], ['rebase', '-Xours', 'main'],
+      ['stash'], ['stash', '-k'], ['branch', 'x'], ['tag', 'v1'], ['rebase', '-i', 'HEAD~2'], ['rebase', '-Xours', 'main'], ['submodule', 'init'], ['submodule', 'sync'], ['update-index', '--refresh'], ['cherry-pick', 'x'],
     ];
     for (const args of writes) expect(gitPermission(args), args.join(' ')).toBe('write');
     const looks = [
