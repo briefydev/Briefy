@@ -64,6 +64,9 @@ const lineInverse = (line: Line, lines: Lines, tasks: readonly string[]): Undo =
   return { kind: 'call', method: 'line.undo', params: { line: line.id, tasks: [...tasks], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }) }, says: `take back your line ${quoted(line.text)}: ${stops}`, unquoted: `take back a line not known to be the user’s own: ${stops}`, confirm: `Take back your line ${quoted(line.text)}? ${stops}${backSaid(made, born, lines.copied.get(line.id))}.` };
 };
 
+/** The tasks filed with a line's very words: an id alone does not say two lines are one. */
+const sameWords = (line: Line, lines: Lines): readonly string[] => (lines.tasks.get(line.id) ?? []).filter((id) => lines.of.get(id)?.text === line.text);
+
 const createdInverse = (e: Extract<Stamped, { type: 'task.created' }>, lines: Lines): Undo | null =>
   e.line === undefined ? forkInverse(e) : lineInverse(e.line, lines, lines.tasks.get(e.line.id) ?? [e.taskId]);
 
@@ -87,7 +90,7 @@ const taskInverse = (e: Stamped, lines: Lines): Undo | null => {
   }
   if (e.type === 'task.failed' && e.message.startsWith('killed')) return killedInverse(e, lines);
   // Copies kept for a line whose work never started: the line is still its own `^Z` (a stop after the copy commit).
-  if (e.type === 'files.copied') return e.line === undefined ? null : lineInverse(e.line, lines, lines.tasks.get(e.line.id) ?? []);
+  if (e.type === 'files.copied') return e.line === undefined ? null : lineInverse(e.line, lines, sameWords(e.line, lines));
   return e.type === 'task.created' ? createdInverse(e, lines) : null;
 };
 

@@ -27,7 +27,7 @@ export const ownLaunch = (o: Launching): AsYou => ({
   start: async () => {
     if (!(await (o.asks ?? runsConfigHooks)('git'))) throw new Error(NO_PUSH_SIGNAL);
     const { env, close } = await pushAsks(pushed(o));
-    // Marked as every process the daemon starts: what it runs is known as Briefy's while it carries the mark.
+    // Marked as every process the daemon starts.
     return { env: { ...env, [BORN]: '1' }, done: () => { void close(); } };
   },
   dial: () => { const { tasks } = o.context(); return inForce(tasks.profile(), tasks.shadow().state); },
