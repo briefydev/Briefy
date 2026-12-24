@@ -456,6 +456,16 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(unjailed().forChecks().net).toBe('https');
   });
 
+  onHost('lowers its own priority and its children’s, never another process’s', async () => {
+    const root = await tempDir(), outside = spawn('sleep', ['60'], { stdio: 'ignore' });
+    try {
+      const inJail = (line: string): string => { const j = jailFor(spec({ backend: hostBackend(), worktree: root, writable: [], home: root })).wrap('/bin/sh', ['-c', line]), r = spawnSync(j.file, [...j.args], { cwd: root, encoding: 'utf8', timeout: RUN_MS }); return `${r.stdout}${r.stderr}`; };
+      expect(inJail('nice -n 5 echo ran')).toBe('ran\n');
+      expect(inJail('sleep 5 & renice 19 -p $! >/dev/null 2>&1 && echo lowered; kill $!')).toContain('lowered');
+      expect(inJail(`renice 19 -p ${String(outside.pid)} >/dev/null 2>&1 && echo lowered; true`)).toBe('');
+    } finally { outside.kill(); }
+  });
+
   it('loopback is loopback, not every connection; a signal reaches only its own tree; the guarded git files are never written; the private vendor home is', () => {
     const loop = seatbeltProfile(spec({ net: 'loopback', guarded: ['/repo/.git/hooks', '/repo/.git/config'], vendor: ['/Users/dev/.briefy/vendor/w1'] }));
     expect(loop).not.toContain('(allow network* ');
@@ -463,6 +473,7 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(loop).toContain('(allow network-outbound (remote ip "localhost:*"))');
     expect(loop).toContain('(allow signal (target same-sandbox))');
     expect(loop).not.toContain('signal sysctl-read');
+    expect(loop.match(/system-sched.*/gu)).toEqual(['system-sched (target same-sandbox))']);
     // guarded last of all file rules: after the home's line and the secrets, before the network
     expect(loop.lastIndexOf('/repo/.git/hooks')).toBeGreaterThan(loop.lastIndexOf('(regex #"^/Users/dev/")'));
     expect(loop.lastIndexOf('/repo/.git/hooks')).toBeGreaterThan(loop.lastIndexOf('/Users/dev/.ssh'));

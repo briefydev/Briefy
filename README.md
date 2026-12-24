@@ -175,6 +175,7 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **Exported keys.** A program can read keys `export`ed in the shell that started it. No sandbox stops that.
 - **Aider and Amp have no hooks Briefy can use.** The sandbox is their only wall.
 - **Calls out.** No telemetry. Each time you open a window and every hour, Briefy asks `briefy.sh` for a newer release;
+  `briefy update` and `/update` ask GitHub first;
   once a day it fetches a public model price list. [The guide](docs/guide.md#safety) says how to turn each off.
 
 ## Documentation

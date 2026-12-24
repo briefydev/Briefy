@@ -16,6 +16,7 @@
 // inside the folder run without asking, an edit in @
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { isObject } from '../core/schema.js';
 import { taken } from '../core/taken.js';
 import { forbidHook } from '../workers/claude-stream.js';
@@ -29,6 +30,7 @@ import { elicited } from './claude-elicit.js';
 import { PLAN_DONE, PLAN_TOOLS, planned, STILL_PLANNING } from './claude-plan.js';
 import { answered, QUESTION_TOOL } from './claude-question.js';
 import { plainWords, refusedFor } from './claude-refusal.js';
+import { claudeHome } from './login-homes.js';
 import { OWN_SHELLS, whereCommandsRun, type HarnessAsk, type OwnCall, type OwnDoor } from './types.js';
 
 /** **The chat holds the tools the CLI gives by default**, as the plain CLI on this machine does, a newer one's included.
@@ -62,6 +64,10 @@ const HARNESS = [
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
 type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string };
+/** **Where the CLI keeps the `rm` it puts first on its commands' PATH**, a guard over the system's (read from 2.1.358): in
+ *  its home, which is closed to them whole, so `rm` did not run. Opened to read and run, never to write; the login and
+ *  settings beside it stay closed, and so does what a link in it names. */
+const rmGuard = (): string => join(claudeHome(), 'rm-guard');
 /** **What the CLI sets on the commands it starts, past a worker's names**, as its own code sets them on its Bash, its
  *  hooks and its servers: git's editor, so a commit or a merge never waits on one; its session, effort and agent marks;
  *  zsh's temp prefix; Bun's options and the name its line reads them back from, without which that line refuses to run;
@@ -75,7 +81,7 @@ export const CLI_OWN: Names = {
 /** The environment the CLI is started with, and what the chat is told of it. */
 export type Shell = { readonly env: Readonly<Record<string, string>>; readonly said: string };
 const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> => {
-  const box = await own.sandbox?.();
+  const box = await own.sandbox?.({ programs: [rmGuard()] });
   if (box === undefined) return { env: {}, said: '' };
   const said = whereCommandsRun(box, 'Your Bash commands');
   if (!box.ok) return { env: {}, said };

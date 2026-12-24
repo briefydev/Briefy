@@ -95,13 +95,14 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    touched. <kbd>Esc</kbd> skips it; `/tour` runs it any time.
 3. **Say what you want**, in your own words: `add rate limiting to the upload route`. One piece of work runs as one
    task; for several, the chat lists them as linked tasks on one goal and shows the list before anything runs. Chat runs in a coding
-   CLI installed and signed in on its own login, or on your own API key: your first line asks which CLI answers, and no
-   switch stands before it. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
-   and no CLI, your first line asks which of its models answers. With neither, the welcome card,
+   CLI installed and signed in on its own login, or on your own API key: a folder with no chat
+   model yet opens the picker as you enter it, by starting Briefy there or by moving to it, and a line you type
+   there is sent once you pick. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
+   and no CLI, the picker lists its models. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
-   CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. Each new
-   folder asks once which model answers there; a model of your own you chose in another folder is offered first, and
+   CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. A new
+   folder takes the chat model your other folders share; where they differ, or none has one, it asks once, and
    the answer is kept for that folder. Under each reply, the chat names the model that answered it, as its vendor
    reported it. Where the vendor names none, it says the model Briefy asked for, followed by `(asked for)`; the
    status line, the board, a task's screen and a report's usage say it the same way.
@@ -675,6 +676,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   A saved flow remembers whether its goal pays and asks again before it runs. One saved before that was recorded is
   planned once more.
   Reaching a URL alone is not proof of success, including when a flow worked before.
+  Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
+  screen shows: done where it is met, else the line says what is still missing.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture of the page can bring it back as a file: the visible part of the page, drawn in the
   chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
@@ -860,7 +863,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   (`~/.local/share/pnpm`), only its store is written. pnpm 10 keeps the other pnpm versions a project's
   `packageManager` asks for beside the store, so run `pnpm` once in that project yourself first; pnpm 11 keeps them in the store.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
-  you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
+  you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out (`briefy update` and `/update` ask GitHub first, then `briefy.sh` where GitHub does not answer), and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public
   price list (models.dev, else LiteLLM's file on GitHub, about 5 MB) so a key's models can show a price. In
   `~/.briefy/config.json`, `"update": { "check": false }` stops the first, `"auto": false` makes it a notice instead of
@@ -893,7 +896,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
-  names). A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
+  names). Of that CLI's own home a command reads and runs one folder, where the CLI keeps the `rm` it puts in front of the
+  system's; its login, settings and history stay closed. A command can lower its own priority (`nice`), never another
+  program's. A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
   project brings, or on Linux one it makes there) is moved after the line into `~/.briefy/set-aside`, never deleted,
   and the line's answer and a row of yours in the chat say where; one that could not be moved is named on that row,
   in red, with why. A `.git` you had before the line stays as it is, wherever the line moves the folder that holds it.
@@ -906,6 +911,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   sandbox, ask first for those same files, on every dial,
   full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
   Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
+  With its file tool, the chat on your plan's own CLI can also read back the long outputs its own session saved in that CLI's home.
   Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
   (git's editor, its session, Bun's options), never one shaped like a key or token, whether Briefy's environment or
   that CLI's settings set it. On that CLI the same holds for its hooks and the servers it starts: a server's own `env`
