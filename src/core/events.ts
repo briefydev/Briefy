@@ -551,7 +551,8 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('merge.conflicted'), workId: z.string(), into: z.string(), files: z.array(z.string()), /** The tips of the branch it was going into and of the work: a fix is cut from the one and filed against the other. */ tip: z.string().default(''), from: z.string().default(''), /** The repo lands by rebase, so the conflict is yours: kept for its tips, and no fix is filed — one that merges your branch in cannot be rebased on it. */ yours: z.literal(true).optional() }),
   /** A task's merge held back by the project's own checks, run on the merged tree: the branch it was going into, and the
    *  checks that were red. */
-  z.object({ type: z.literal('merge.red'), workId: z.string(), into: z.string(), checks: z.array(z.string()) }),
+  // A row stored with its task under `workId` is the same fact, so it is read as one.
+  z.looseObject({ type: z.literal('merge.red') }).transform((e) => ({ taskId: e['workId'], ...e })).pipe(z.object({ type: z.literal('merge.red'), taskId: z.string(), into: z.string(), checks: z.array(z.string()) })),
   /** The goal's work all landed and its own branch is being checked now (task row 102): what it waits on, said.
    *  Its stored line travels with it: the client may never have seen its planning. Empty on older events. */
   z.object({ type: z.literal('goal.checking'), goalId: z.string(), branch: z.string(), line: z.string().default('') }),

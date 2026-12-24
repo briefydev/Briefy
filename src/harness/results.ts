@@ -280,7 +280,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     // gate on the merged tree (T72), run on a trial of the merge before the branch moves (S121): a red check, or a blocker
     // filed meanwhile (`still`), leaves the branch where it was and the row `done`, the state a second `/merge` needs.
     const style = styleOf(await recentSubjects(repo, landing.value));
-    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', workId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: (commits) => typedAs(landingTitleOf(row.id, deps.store), style, { branch: row.branch, commits }) }) }, { ...row, label: label(row), brief: evidenceBriefOf(deps.store, row) });
+    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', taskId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: (commits) => typedAs(landingTitleOf(row.id, deps.store), style, { branch: row.branch, commits }) }) }, { ...row, label: label(row), brief: evidenceBriefOf(deps.store, row) });
     // What the card set aside goes back as soon as the merge is over, landed or not (S20): nothing touched your checkout
     // before the fast-forward, so it goes back on whatever the merge left.
     const back = await putAsideBack(git, repo, cleared.stash);
