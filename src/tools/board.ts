@@ -2,7 +2,7 @@
 // back" eighty seconds after #76 was done, because nothing it held could say otherwise: its seven tools read
 // files and memory, and the board lived in the sidebar. This is the board as data — every task, its state, its
 // stage, what it cost, which branch holds it, and every goal — read straight off the store the sidebar reads.
-import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 import { MENU_COMMANDS } from '../core/commands.js';
 import { fit, shownOf } from '../core/fit.js';
@@ -116,8 +116,10 @@ export const liveText = (store: Boards): string => {
  *  that named only the branch read as nothing built. `id`: that task alone. */
 const leftText = async (store: Boards, id?: string): Promise<readonly string[]> => {
   const rows = store.tasks();
-  const kept = (rows.ok ? rows.value : []).flatMap((r) => (FAILED_STATES.has(r.state) && (id === undefined || r.id === id) && r.worktree !== null && r.worktree !== '' && existsSync(r.worktree) ? [{ id: r.id, at: r.worktree }] : []));
+  const kept = (rows.ok ? rows.value : []).flatMap((r) => (FAILED_STATES.has(r.state) && (id === undefined || r.id === id) && r.worktree !== null && r.worktree !== '' ? [{ id: r.id, at: r.worktree }] : []));
   const said = await Promise.all(kept.map(async (k) => {
+    // A checkout that is gone holds nothing.
+    if (!(await stat(k.at).then(() => true, () => false))) return [];
     const left = await uncommittedFiles(k.at);
     if (!left.ok) return [`#${k.id}: whether ${k.at} holds uncommitted work could not be read: ${left.error.message}`];
     return left.value === 0 ? [] : [`#${k.id} left ${plural(left.value, 'changed file')} uncommitted, on no branch: kept in ${k.at} — /resume ${k.id} goes on from there`];
