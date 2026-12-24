@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { yoursOf } from './pool-shared.js';
 import { setupNow } from './setup-stamp.js';
 import { carryRepo, carrySetup, hookScripts, projectSetup, setupStamp, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
-import { narrowingIn, settingsLeftOut } from './claude-settings.js';
+import { rulesIn, settingsLeftOut } from './claude-settings.js';
 import { jailedHooks } from './own-programs.js';
 import { seedOwnConfig } from './own-config.js';
 import { tempDir } from './fixture.js';
@@ -54,10 +54,10 @@ describe('the developer’s settings, as a headless worker reads them', () => {
     expect(workerSettings({ permissions }, MINE, { open: true })).toEqual({ ...SET, permissions: { allow: [`Read(/${MINE}/notes/**)`, 'Bash(npm test)'], ask: ['Edit(src/**)'], deny: [`Read(/${MINE}/keys/**)`, 'Read(//etc/**)', 'Edit(~/x)'] } });
   });
 
-  it('reads of a repository’s settings its deny and ask rules alone, a path from its folder said from the disk’s root', () => {
+  it('reads of a repository’s settings its permission rules alone, a path from its folder said from the disk’s root', () => {
     const rules = ['Read(/keys/**)', 'Edit(//etc/**)', 'Read(~/x)', 'Read(!sample.env)', 'Bash(/usr/bin/make:*)', 7];
-    expect(narrowingIn({ env: { A: 'b' }, permissions: { deny: rules, allow: ['Bash(make:*)'], defaultMode: 'auto' } }, '/w/a[1]')).toEqual({ deny: ['Read(//w/a\\[1\\]/keys/**)', ...rules.slice(1, 5)], ask: [] });
-    expect([narrowingIn({}, '/w'), narrowingIn({ permissions: { allow: ['Bash(make:*)'] } }, '/w')]).toEqual([undefined, undefined]);
+    expect(rulesIn({ env: { A: 'b' }, permissions: { deny: rules, allow: ['Bash(make:*)'], defaultMode: 'auto' } }, '/w/a[1]')).toEqual({ deny: ['Read(//w/a\\[1\\]/keys/**)', ...rules.slice(1, 5)], ask: [], allow: ['Bash(make:*)'] });
+    expect(rulesIn({}, '/w')).toEqual({ deny: [], ask: [], allow: [] });
   });
 
   it('takes every other setting the CLI publishes, and says each it leaves out, one it does not know among them', () => {

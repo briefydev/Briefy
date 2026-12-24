@@ -2,18 +2,20 @@
 // each call, and what it asks is the person's to answer. Briefy asks before that check at a publish, a secret, a delete or
 // an edit past the project, and git asks at a push. Where the CLI does not take the dial's mode, it is put in the one
 // that asks most, and each call but a look or a report is put to Briefy's reading; the task's pane says so.
-import type { CanUseTool, HookCallback, PermissionMode } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, HookCallback, PermissionMode, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 import { withAbort } from '../core/abort.js';
+import { signInsHidden } from '../core/git-address.js';
 import type { Profile } from '../core/profile.js';
 import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
-import { TAKES_NONE, type CliAsk } from '../providers/claude-controls.js';
+import { forSession, suggestedIn, TAKES_NONE, type CliAsk } from '../providers/claude-controls.js';
 import { askedElsewhere, ASKS, callIn, firstHook, fromTop, LOOKS, OURS } from '../providers/claude-first.js';
 import type { ClaudeQuery } from '../providers/claude-protocol.js';
 import { plainWords } from '../providers/claude-refusal.js';
 import { folderOf } from '../providers/command-actions.js';
 import type { OwnCall } from '../providers/types.js';
 import { SHOWN_AS_COMMAND, type Decision, type PermissionRequest, type SpawnOptions, type WorkerEvent } from './adapter.js';
+import { forProject, keptAs, ruleText, saveRules } from './claude-local.js';
 import { permissionGate, type Walls } from './claude-stream.js';
 import { REPORTS } from './final-call.js';
 import { startedOnce } from './open-env.js';
@@ -31,6 +33,28 @@ const refusedMode = (mode: string, why: string, reset: string | null): string =>
 /** The answer to a call put to the person as `shown`: an edit of words that are not the call's own runs nothing. */
 const answerTo = (req: PermissionRequest, shown: PermissionRequest, said: Decision): Decision =>
   typeof said === 'object' && 'edit' in said && shown.input !== req.input ? { refused: SHOWN_AS_COMMAND } : said;
+
+/** What those updates cover, as the CLI's settings spell its rules. */
+const covers = (updates: readonly PermissionUpdate[]): string => signInsHidden(plainWords(updates.flatMap((u) => {
+  if ('rules' in u) return u.rules.map(ruleText);
+  return 'directories' in u ? u.directories.map((dir) => `the folder ${dir}`) : [];
+}).join(', ')));
+
+/** What a yes may last for: the CLI's session, and the project where the CLI would save its rules there; where they cannot be
+ *  saved, the first says why. */
+const lasting = async (cwd: string, updates: readonly PermissionUpdate[]): Promise<PermissionRequest['lasts']> => {
+  if (updates.length === 0) return undefined;
+  const session = covers(updates), rules = forProject(updates);
+  if (rules.length === 0) return { session };
+  const kept = await keptAs(cwd, rules);
+  return kept.ok ? { session, project: kept.value } : { session: `${session}; not for the project: ${kept.error}` };
+};
+
+/** What the CLI asks, with its reason, and what a yes may last for. */
+const askedWith = (req: PermissionRequest, { decisionReason }: CliAsk, lasts: PermissionRequest['lasts']): PermissionRequest => {
+  const reason = plainWords(decisionReason);
+  return { ...req, what: reason === '' ? req.what : `${req.what} (${reason})`, lasts };
+};
 
 type Launch = NonNullable<SpawnOptions['asYou']>;
 type Given = {
@@ -136,6 +160,8 @@ const ownMode = (given: Given, asYou: Launch): Calls => {
     if (!asks.ok || asks.value) return 'person';
     return call.kind === 'shell' ? 'look' : 'gate';
   };
+  /** The calls Briefy asked about before the CLI's own check: each is answered for that call alone. */
+  const raised = new Set<string>();
   /** What Briefy's hook says of a call before the CLI's own check. */
   const asked: HookCallback = async (input, id, options) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
@@ -145,7 +171,10 @@ const ownMode = (given: Given, asYou: Launch): Calls => {
     const made = isObject(input.tool_input) ? input.tool_input : {}, call = { ...input, cwd: o.cwd, tool_input: fromTop(input.tool_name, made, { cwd: o.cwd, at }) };
     if (!mode.decides()) return undecided(call, id, options);
     if (call.tool_name.startsWith(OURS)) return ASKS;
-    return ownPlan(walls.own, call.tool_name, call.tool_input) ? {} : first(commandOf(input.tool_name, made))(call, id, options);
+    if (ownPlan(walls.own, call.tool_name, call.tool_input)) return {};
+    const said = await first(commandOf(input.tool_name, made))(call, id, options);
+    if (said === ASKS) raised.add(input.tool_use_id);
+    return said;
   };
   let told: string | null = null;
   /** What the task's pane is still to say of its permissions. */
@@ -157,6 +186,9 @@ const ownMode = (given: Given, asYou: Launch): Calls => {
     if (why !== null && why !== told) notes.push(why);
     told = why;
   };
+  /** What a yes may cover past this call: what the CLI suggests, where its own check is what asks. */
+  const offered = ({ toolUseID, suppressAlwaysAllowRule, suggestions }: Parameters<CanUseTool>[2]): readonly PermissionUpdate[] =>
+    (raised.delete(toolUseID) || !mode.decides() || suppressAlwaysAllowRule === true ? [] : suggestedIn(suggestions));
   return {
     mode: OWN_MODE[o.profile],
     decides: mode.decides,
@@ -167,7 +199,7 @@ const ownMode = (given: Given, asYou: Launch): Calls => {
       return said.ok ? said.value : ASKS;
     },
     gate: async (tool, made, options) => {
-      const id = options.toolUseID, now: Pick<PermissionRequest, 'cliDecidesNow'> = mode.decides() ? { cliDecidesNow: true } : {};
+      const updates = offered(options), id = options.toolUseID, now: Pick<PermissionRequest, 'cliDecidesNow'> = mode.decides() ? { cliDecidesNow: true } : {};
       const input = fromTop(tool, made, { cwd: o.cwd, at: folders.get(id) }), call = callOf(tool, input);
       const put: SpawnOptions['onPermission'] = (req, signal) => held.onPermission({ ...req, ...now, callId: id }, signal);
       /** Ruled on as it reads from the top, and run as it was made where nobody edited it. */
@@ -181,14 +213,19 @@ const ownMode = (given: Given, asYou: Launch): Calls => {
       };
       const by = await answered();
       if (by !== 'person') return ruled(put, by === 'look' ? made : input);
-      const reason = plainWords(options.decisionReason);
-      return ruled(async (req, signal) => {
-        const shown = await asYou.asked(call, { ...req, ...now, what: reason === '' ? req.what : `${req.what} (${reason})` });
-        return answerTo(req, shown, await put(shown, signal));
+      let kept: readonly PermissionUpdate[] = [];
+      const result = await ruled(async (req, signal) => {
+        const shown = await asYou.asked(call, { ...askedWith(req, options, await lasting(o.cwd, updates)), ...now });
+        const said = await put(shown, signal);
+        if (said === 'session' || said === 'project') kept = forSession(updates);
+        const unsaved = said === 'project' ? await saveRules(o.cwd, forProject(updates)) : null;
+        if (unsaved !== null) notes.push(`Your yes holds for this session only, not for the project: ${unsaved}`);
+        return answerTo(req, shown, said);
       });
+      return result?.behavior === 'allow' && kept.length > 0 ? { ...result, updatedPermissions: [...kept] } : result;
     },
     turn: async function* inMode(turn, signal) {
-      asYou.ended(); folders.clear();
+      asYou.ended(); raised.clear(); folders.clear();
       await follow(signal);
       yield* noted();
       for await (const e of turn) {

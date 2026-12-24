@@ -25,9 +25,10 @@ import type { OwnCall } from '../providers/types.js';
 import { callsOf } from './claude-open.js';
 import { openGate } from '../tools/open-run-fixture.js';
 import { workerLaunch } from '../tools/worker-launch.js';
-import { blankScreen, rawSpawn, tempDir, tempRepo } from './fixture.js';
+import { blankScreen, gitIn, rawSpawn, tempDir, tempRepo } from './fixture.js';
 import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { sharedLogin } from '../providers/login-homes.js';
+import { keepLocal, localProject } from './saved-rules-fixture.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import type { BrowserAccess, BrowserInput } from './browser-tool.js';
 import { HEADLESS_TURN, TOOL_USE_ID, RESUMED_TOTAL_USD, RESUMED_TURN, RESUMED_TURN_USD, SESSION_ID } from './transcripts/headless-turn.js';
@@ -237,10 +238,10 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     expect([hooks['PreToolUse']?.length, hooks['Stop']?.at(-1), hooks['PostToolUse']]).toEqual([1, mine, [mine]]);
   });
 
-  it('gives the attach terminal the repo’s rules its headless session was given', async () => {
-    const o = rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), narrows = { deny: ['Read(*.pem)'], ask: ['Bash(gh:*)'] };
+  it('gives the attach terminal the project’s rules its headless session was given', async () => {
+    const o = rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), rules = { deny: ['Read(*.pem)'], ask: ['Bash(gh:*)'], allow: ['Bash(make tidy:*)'] };
     const settings = (args: readonly string[]): unknown => JSON.parse(args[args.indexOf('--settings') + 1] ?? '');
-    expect(settings(attachArgs(o, '/facts', { session: 's', mcp: null, narrows }))).toMatchObject({ permissions: narrows });
+    expect(settings(attachArgs(o, '/facts', { session: 's', mcp: null, rules }))).toMatchObject({ permissions: rules });
     expect(settings(attachArgs(o, '/facts', { session: 's', mcp: null }))).not.toHaveProperty('permissions');
   });
 });
@@ -903,7 +904,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
 
 describe('a plan worker with no sandbox', () => {
   beforeEach(installedClaude);
-  afterEach(() => { vi.restoreAllMocks(); });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
   type Launch = NonNullable<SpawnOptions['asYou']>;
   /** A launch that asks first at `git push` alone, and marks what it puts to the person. */
@@ -994,6 +995,70 @@ describe('a plan worker with no sandbox', () => {
       expect(onPermission.mock.lastCall?.[0].input).toEqual({ command: 'cat /worktree/.env' });
       expect(read).toEqual({ behavior: 'deny', message: SHOWN_AS_COMMAND, toolUseID: 'u1' });
       expect(await asksLeave(run, 'Bash')).toMatchObject({ behavior: 'allow', updatedInput: { command: 'cat other.txt' } });
+    });
+  });
+
+  const RULE = { type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash', ruleContent: 'make tidy:*' }] };
+  const FOLDER = { type: 'addDirectories', directories: ['/elsewhere'] };
+  it.each([
+    ['a rule for this session', { ...RULE, destination: 'session' }, 'Bash(make tidy:*)'],
+    ['a rule for the project’s local file, where no project is known', { ...RULE, destination: 'localSettings' }, 'Bash(make tidy:*); not for the project: Briefy finds no project folder that would keep it'],
+    ['a rule for the person’s settings', { ...RULE, destination: 'userSettings' }, 'Bash(make tidy:*)'],
+    ['a folder', { ...FOLDER, destination: 'localSettings' }, 'the folder /elsewhere'],
+    ['a rule for the settings the repo commits', { ...RULE, destination: 'projectSettings' }, undefined],
+    ['a rule for the command line', { ...RULE, destination: 'cliArg' }, undefined],
+    ['a rule that refuses', { ...RULE, behavior: 'deny', destination: 'session' }, undefined],
+    ['a mode', { type: 'setMode', mode: 'acceptEdits', destination: 'session' }, undefined],
+    ['a kind Briefy does not know', { type: 'somethingNew' }, undefined],
+  ])('offers %s for the session alone, and sends back nothing it did not offer', async (_what, suggested, offered) => {
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockResolvedValue('session');
+    await withBinary({ asYou: launch(), onPermission }, async (worker, run) => {
+      await eventsOf(worker);
+      const said = await asksLeave(run, 'Bash', { permission_suggestions: [suggested] });
+      expect(onPermission.mock.lastCall?.[0].lasts).toEqual(offered === undefined ? undefined : { session: offered });
+      expect(isObject(said) ? said['updatedPermissions'] ?? [] : said).toEqual(offered === undefined ? [] : [{ ...suggested, destination: 'session' }]);
+    });
+  });
+
+  /** The deny, ask and allow rules handed to a CLI apart from the user's own. */
+  const rulesOf = ({ args }: BinaryRun): unknown => {
+    const settings: unknown = JSON.parse(args[args.indexOf('--settings') + 1] ?? '{}');
+    return isObject(settings) ? settings['permissions'] : settings;
+  };
+
+  it('keeps an “always” for the project in the file the user’s own CLI reads, which its next open worker starts with, and no other worker', async () => {
+    const here = await localProject(), other = await localProject(), asYou = launch(), permission_suggestions = [{ ...RULE, destination: 'localSettings' }];
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockResolvedValue('project');
+    await withBinary({ cwd: here.checkout, asYou, onPermission }, async (worker, run) => {
+      await eventsOf(worker);
+      expect(rulesOf(run)).toBeUndefined();
+      expect(await asksLeave(run, 'Bash', { permission_suggestions })).toMatchObject({ behavior: 'allow', updatedPermissions: [{ ...RULE, destination: 'session' }] });
+      expect(onPermission.mock.lastCall?.[0].lasts?.project).toContain(`Bash(make tidy:*), saved in ${here.file}`);
+    });
+    const starts = [{ cwd: here.checkout, asYou }, { cwd: here.checkout }, { cwd: other.checkout, asYou }], held: unknown[] = [];
+    for (const start of starts) await withBinary(start, (_worker, run) => { held.push(rulesOf(run)); return Promise.resolve(); });
+    expect(held).toEqual([{ deny: [], ask: [], allow: ['Bash(make tidy:*)'] }, undefined, undefined]);
+  });
+
+  it('says in the task’s pane where an “always” could not be kept', async () => {
+    const { checkout, repo, file } = await localProject();
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockImplementation(async () => { await keepLocal(file, {}); gitIn(repo, ['add', '-f', file]); return 'project'; });
+    await withBinary({ cwd: checkout, asYou: launch(), onPermission }, async (worker, run) => {
+      await eventsOf(worker);
+      await asksLeave(run, 'Bash', { permission_suggestions: [{ ...RULE, destination: 'localSettings' }] });
+      expect(await eventsOf(worker)).toContainEqual({ type: 'unmodeled', kind: 'permissions', text: 'Your yes holds for this session only, not for the project: git tracks .claude/settings.local.json' });
+    });
+  });
+
+  it('sends no rule on a yes for once, and offers none where Briefy asked first or the CLI says not to', async () => {
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockResolvedValue('allow'), permission_suggestions = [{ ...RULE, destination: 'session' }];
+    await withBinary({ onPermission, asYou: launch() }, async (worker, run) => {
+      await eventsOf(worker);
+      expect(await asksLeave(run, 'Bash', { permission_suggestions })).not.toHaveProperty('updatedPermissions');
+      await asksLeave(run, 'Bash', { permission_suggestions, suppress_always_allow_rule: true });
+      await hooked(run, { tool: 'Bash', input: { command: 'git push' } });
+      await asksLeave(run, 'Bash', { permission_suggestions });
+      expect(onPermission.mock.calls.map(([req]) => req.lasts?.session)).toEqual(['Bash(make tidy:*)', undefined, undefined]);
     });
   });
 

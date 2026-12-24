@@ -204,20 +204,38 @@ describe('an open worker’s launch, for a CLI whose own mode decides its calls'
     writeFileSync(join(work, '.env'), 'SERVICE_KEY=held\n');
     return work;
   };
+  /** A call the CLI asks leave for, put to the person as the adapter does; `session`: what the CLI suggests with it. */
+  const putBy = ({ asYou, onPermission }: ReturnType<typeof launched>, work: string, session?: string) =>
+    async (tool: string, input: Readonly<Record<string, unknown>>, call: OwnCall): Promise<unknown> => onPermission(await asYou.asked(call, { ...describePermission(tool, input, work), lasts: session === undefined ? undefined : { session, project: session }, cliDecidesNow: true }));
+  /** The calls Briefy asks about in a CLI's stead: a read of a secret, by command and by tool. */
+  const readSecret = async (put: ReturnType<typeof putBy>, work: string): Promise<void> => {
+    await put('Bash', { command: 'cat .env' }, shell('cat .env'));
+    await put('Read', { file_path: join(work, '.env') }, { kind: 'read', path: join(work, '.env') });
+  };
 
   it('puts what the CLI asks, and a script’s push, to the person on full-auto, and parks a read of a secret', async () => {
     const work = await keyed();
-    const { cards, parked, gate, close } = openGate(work, { dial: 'full-auto', reply: 'deny', ...CLI_DECIDES }), { asYou, onPermission } = launched(work, gate, CLI_DECIDES);
-    const put = async (tool: string, input: Readonly<Record<string, unknown>>, call: OwnCall): Promise<unknown> => onPermission(await asYou.asked(call, { ...describePermission(tool, input, work), cliDecidesNow: true }));
+    const { cards, parked, gate, close } = openGate(work, { dial: 'full-auto', reply: 'deny', ...CLI_DECIDES }), open = launched(work, gate, CLI_DECIDES), put = putBy(open, work);
     try {
       await put('Bash', { command: 'make tidy' }, shell('make tidy'));
       await put('Bash', { command: NAMED }, shell(NAMED));
-      expect(await scripted(asYou, work, { person: true })).toBe(false);
+      expect(await scripted(open.asYou, work, { person: true })).toBe(false);
       expect([cards.length, parked.length]).toEqual([3, 0]);
-      await put('Bash', { command: 'cat .env' }, shell('cat .env'));
-      await put('Read', { file_path: join(work, '.env') }, { kind: 'read', path: join(work, '.env') });
+      await readSecret(put, work);
       expect([cards.length, parked.length]).toEqual([3, 2]);
     } finally { close(); }
+  });
+
+  it('offers what the CLI suggests for its session or the project on the CLI’s own asks, never where Briefy asks', async () => {
+    const work = await keyed(), offered: (string | undefined)[] = [];
+    const put = putBy(launched(work, (req) => { offered.push(req.lasts?.project); return Promise.resolve('allow'); }, CLI_DECIDES), work, 'the CLI’s rule');
+    const own = ['make tidy', 'git -c user.name=x status', 'GIT_CONFIG_NOSYSTEM=1 git status'];
+    const once = [NAMED, 'git -c hook.name.enabled=true status', 'git -c include.path=own.cfg status', 'git --config-env=includeIf.gitdir:/w/.path=OWN status', 'GIT_CONFIG_COUNT=1 make tidy', "bash -c 'export GIT_CONFIG_PARAMETERS=x; make tidy'", 'env -u GIT_CONFIG_VALUE_0 make tidy'];
+    for (const command of [...own, ...once]) await put('Bash', { command }, shell(command));
+    await readSecret(put, work);
+    await put('Edit', { file_path: '/etc/hosts' }, { kind: 'edit', path: '/etc/hosts' });
+    // The last three: a secret read by a command and by a tool, and a file outside the project.
+    expect(offered).toEqual([...own.map(() => 'the CLI’s rule'), ...once.map(() => undefined), undefined, undefined, undefined]);
   });
 
   it('asks first at a publish, a secret and a file outside the project, and of the rest only while the CLI’s mode is not the dial’s', async () => {

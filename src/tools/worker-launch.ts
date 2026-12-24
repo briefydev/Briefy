@@ -16,7 +16,7 @@ import { onDiskSoFar } from '../workers/jail-paths.js';
 import type { OpenLaunch } from '../workers/sandbox-for.js';
 import { terminalEnv } from '../workers/terminal-env.js';
 import { AT_ONCE, lineLimit } from './hard-limit.js';
-import { forcedSaid, pushNamed, sendsWork, spends, type Named } from './named-push.js';
+import { forcedSaid, mayLast, pushNamed, sendsWork, spends, type Named } from './named-push.js';
 import { pushed, startedAsking } from './own-launch.js';
 import { ownTool, secretRead } from './own.js';
 import { othersKept, pushSaid, workersUnasked, type Push } from './push-ask.js';
@@ -32,7 +32,7 @@ const lineOf = ({ url, refs }: Push, replaced: readonly string[]): string => {
 const requestOf = (push: Push, { replaced, run }: { readonly replaced: readonly string[]; readonly run: string | null }): PermissionRequest =>
   ({ ...describePermission('Bash', { command: lineOf(push, replaced) }, push.at), what: `a command it ran pushes: ${pushSaid(push, replaced)}`, exact: digestOf(push.to, run) });
 
-const allowed = (d: Decision): boolean => d === 'allow' || d === 'always';
+const allowed = (d: Decision): boolean => d === 'allow' || d === 'always' || d === 'session' || d === 'project';
 const commandIn = ({ input }: PermissionRequest): string | null => (isObject(input) && typeof input['command'] === 'string' ? input['command'] : null);
 const hidesIn = (command: string): 'all' | 'sign-in' => (sendsWork(command) ? 'all' : 'sign-in');
 /** A command as the gate reads it: no address in it carries a sign-in, so none is shown or logged, nor a query where it
@@ -49,9 +49,12 @@ const editBack = (d: Decision, command: string): Decision => {
 /** A call's digest, by a key of this daemon's life alone: a request may be logged, and what it digests may hold a sign-in. */
 const KEY_BYTES = 32, KEY = randomBytes(KEY_BYTES);
 const digestOf = (...parts: readonly (string | null)[]): string => createHmac('sha256', KEY).update(JSON.stringify(parts)).digest('hex');
-/** A command as its card says it: with where its push goes, if it names one. */
-const addressed = (req: PermissionRequest, push: Named | null): PermissionRequest =>
-  (push === null ? req : { ...req, what: `${req.what}, to ${shownAddress(push.to) ?? NOT_SHOWN}${forcedSaid(push)}` });
+/** A command as its card says it: with where its push goes, if it names one. No yes to a command that sends work, or that
+ *  sets git's hooks for its own run, lasts past that call. */
+const addressed = (req: PermissionRequest, command: string, push: Named | null): PermissionRequest => {
+  const asked = mayLast(command) ? req : { ...req, lasts: undefined };
+  return push === null ? asked : { ...asked, what: `${req.what}, to ${shownAddress(push.to) ?? NOT_SHOWN}${forcedSaid(push)}` };
+};
 
 /** A read of a file as the gate reads one: the command it amounts to. */
 const readAs = (path: string, cwd: string): PermissionRequest => describePermission('Bash', { command: `cat ${quoted(resolve(cwd, path))}` }, cwd);
@@ -105,7 +108,7 @@ export const workerLaunch: OpenLaunch = {
         if (command === null) return askedAsRead(onPermission, cwd)(req, signal);
         named.delete(id);
         const push = await pushNamed(command, cwd), exact = digestOf(command, push?.to ?? null);
-        const decision = await onPermission({ ...addressed(unsigned(req, command), push), exact }, signal);
+        const decision = await onPermission({ ...addressed(unsigned(req, command), command, push), exact }, signal);
         if (allowed(decision) && push !== null) named.set(id, push);
         return editBack(decision, command);
       },
@@ -114,10 +117,12 @@ export const workerLaunch: OpenLaunch = {
           || (drifted && call.kind !== 'read' && !(call.kind === 'shell' && plainlyLooks(describePermission('Bash', { command: made ?? call.command }, cwd)))),
         asked: async (call, req) => {
           const read = await tryCatch(() => weigh(call, req)), weighed = read.ok ? read.value : null;
-          if (weighed?.secret !== true) return personal(req, weighed?.why);
-          if (call.kind !== 'read') return req;
+          // What Briefy asks about, or could not weigh, is answered once each time.
+          const put = read.ok && weighed === null ? req : { ...req, lasts: undefined };
+          if (weighed?.secret !== true) return personal(put, weighed?.why);
+          if (call.kind !== 'read') return put;
           const line = readAs(call.path, cwd);
-          return await lineOver(commandIn(line) ?? '', req) === null ? personal(req, weighed.why) : { ...line, what: req.what };
+          return await lineOver(commandIn(line) ?? '', req) === null ? personal(put, weighed.why) : { ...line, what: req.what };
         },
         ended: (callId) => { if (callId === undefined) named.clear(); else named.delete(callId); },
         start: (over, { asking, person } = {}) => {

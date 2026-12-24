@@ -7,7 +7,7 @@ import type { EventBus, TestRun } from '../core/events.js'; import type { Meter 
 import type { BrowserAccess } from './browser-tool.js'; import type { Profile } from '../core/profile.js'; import type { Result } from '../core/result.js';
 import { bareModel } from '../providers/models.js';
 import type { StreamEvent, Usage } from '../providers/types.js';
-import type { Jail, WorkerNetwork } from './jail.js'; import type { LaunchAsYou } from './open-launch.js';
+import type { Jail, WorkerNetwork } from './jail.js'; import type { CommandShell, LaunchAsYou } from './open-launch.js';
 import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js';
 import type { ToolBridge } from '../providers/mcp-rpc.js'; import type { Push } from '../tools/push-ask.js'; import type { TerminalEnvironment } from './terminal-env.js';
 
@@ -187,9 +187,6 @@ export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
   'codex-native': { cli: 'codex', oldest: '0.163.0', newest: '0.163.0' },
 };
 
-/** The shell a CLI hands each command to, with `-c`: `sh`, or the bash or zsh its environment's `SHELL` names. */
-export type CommandShell = '/bin/sh' | '$SHELL';
-
 export type Capability = {
   readonly id: AdapterId;
   /** What of this route's running work Briefy can stop, steer, gate, meter and cap (`RouteControls`). */
@@ -260,16 +257,20 @@ export type PermissionRequest = {
   /** The CLI's own mode decides this call, which is then read as one of the chat's own session where the worker's CLI may
    *  decide (`WorkerRef.cliDecides`). Absent where it does not, or nobody knows: Briefy then reads the whole of it. */
   readonly cliDecidesNow?: true;
+  /** What a yes may last for where the CLI itself suggests it, each with what it covers in the words of the CLI's own rules:
+   *  until its session ends, or for the project, with the file that keeps it. */
+  readonly lasts?: { readonly session: string; readonly project?: string } | undefined;
 };
 
-/** edit: allow, but with the input the user rewrote on the card (`e`). deny-with-words: the user typed what to do
+/** session, project: allow, for as long as the request's `lasts` says. Only for a request that offers it.
+ *  edit: allow, but with the input the user rewrote on the card (`e`). deny-with-words: the user typed what to do
  *  instead, and those words are the reason the worker reads (R27); only the card's own answer, by its text or its key, allows or denies bare.
  *  refused: no developer was involved — a rule, a mode or an unanswered card refused it, and the rule's own
  *  words are what the worker is told. Every one of those used to arrive as the bare `deny` below, so a task the
  *  developer never saw read "denied by the user" and retried eight times against it (2026-09-03, task #40). */
 /** ask: the person at the vendor's own prompt decides — only ever answered for a request that was `present`, and
  *  only the terminal they are at can put that prompt in front of them. */
-export type Decision = 'allow' | 'deny' | 'always' | 'ask' | { readonly edit: unknown } | { readonly deny: string } | { readonly refused: string };
+export type Decision = 'allow' | 'deny' | 'always' | 'session' | 'project' | 'ask' | { readonly edit: unknown } | { readonly deny: string } | { readonly refused: string };
 
 /** Told for an `ask` that reached a path with no prompt of the vendor's to show: nothing runs that nobody allowed. */
 const NO_PROMPT = 'only the developer at the worker’s own terminal can answer this, and it was asked where there is none';

@@ -125,12 +125,21 @@ export const permissionsFrom = (permissions: unknown, folder: string): Readonly<
   Object.fromEntries(Object.entries(isObject(permissions) ? permissions : {}).map(([key, value]) => [key, Array.isArray(value) ? value.map((rule: unknown) => (typeof rule === 'string' ? rootedIn(folder)(rule) : rule)) : value]));
 
 const textsIn = (list: unknown): readonly string[] => (Array.isArray(list) ? list.filter((rule): rule is string => typeof rule === 'string') : []);
-/** The rules of a repository's own settings that a worker with no sandbox is held to, as its user's terminal is there. */
-export type Narrowing = { readonly deny: readonly string[]; readonly ask: readonly string[] };
-export const narrowingIn = (settings: Readonly<Record<string, unknown>>, folder: string): Narrowing | undefined => {
+/** The permission rules of one settings file. */
+export type Rules = { readonly deny: readonly string[]; readonly ask: readonly string[]; readonly allow: readonly string[] };
+export const NO_RULES: Rules = { deny: [], ask: [], allow: [] };
+export const rulesIn = (settings: Readonly<Record<string, unknown>>, folder: string): Rules => {
   const permissions = permissionsFrom(settings['permissions'], folder), rules = (key: string): readonly string[] => textsIn(permissions[key]);
-  const deny = rules('deny'), ask = rules('ask');
-  return deny.length + ask.length === 0 ? undefined : { deny, ask };
+  return { deny: rules('deny'), ask: rules('ask'), allow: rules('allow') };
+};
+const LIFTS = /^(Read|Edit)\(!/u;
+/** The two in one list. A pattern that lifts others lifts those before it in the same list, and in the CLI's own files never
+ *  one of another file: so the repository's come first, and one of the user's that would lift them stays out. One that lifts
+ *  what is allowed stays: it can only narrow. */
+export const joinedRules = (repo: Rules, own: Rules): Rules | undefined => {
+  const beside = (theirs: readonly string[], yours: readonly string[]): readonly string[] => [...theirs, ...yours.filter((rule) => theirs.length === 0 || !LIFTS.test(rule))];
+  const deny = beside(repo.deny, own.deny), ask = beside(repo.ask, own.ask), allow = [...repo.allow, ...own.allow];
+  return deny.length + ask.length + allow.length === 0 ? undefined : { deny, ask, allow };
 };
 
 /** Your settings as a worker reads them, less your hooks (`own-programs.ts`): the ones that come, your deny and ask rules,

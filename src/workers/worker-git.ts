@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { errorSaidBy } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { commandIn, onPathAsync } from '../providers/cli-bins.js';
-import type { CommandShell } from './adapter.js';
+import type { CommandShell } from './open-launch.js';
 import { commandPath, prepareWorkerShells, spawnEnv } from './env.js';
 import { execOff } from './spawn-off.js';
 import type { TerminalEnvironment } from './terminal-env.js';

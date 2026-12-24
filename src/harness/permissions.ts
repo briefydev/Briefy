@@ -43,10 +43,10 @@ const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
 /** Asked each time, with no "always" offered and no grant honoured, whatever a row says: a press that changes a site,
  *  since an "always" for one would let the next press there through, a one-click buy among them; and a run outside the
  *  sandbox, since what a script or build tool loads in turn is the worker's to rewrite, so no target pins a later run. So is
- *  whatever a worker that runs open asks: a grant may come from a sandboxed worker's card, or from another client. */
+ *  whatever an open worker asks, since a grant may be another worker's; what its CLI remembers itself (`lasts`) leaves none. */
 const ONCE: readonly string[] = ['allow', 'deny'];
 const askedEachTime = (ref: { readonly open?: true | undefined }, req: PermissionRequest): boolean => ref.open === true || browserChangesTheWorld(req) || isUnjailed(req);
-const optionsFor = (ref: { readonly open?: true | undefined }, req: PermissionRequest): readonly string[] => (askedEachTime(ref, req) ? ONCE : OPTIONS);
+const optionsFor = (ref: { readonly open?: true | undefined }, req: PermissionRequest): readonly string[] => (req.lasts !== undefined ? ['allow', ...Object.keys(req.lasts), 'deny'] : askedEachTime(ref, req) ? ONCE : OPTIONS);
 
 /** What a grant covers: for a shell tool the programs it runs, or the exact command where nothing fences it, or where it
  *  publishes or leaves this machine; the blast radius for anything else. */
@@ -69,7 +69,7 @@ const STOPPED = 'the task was stopped before anyone answered the card, so this w
 /** …nor this: the worker stopped waiting on the call and its card came down (`downWhenAbandoned`), on a task that goes on. */
 const ABANDONED = 'the worker stopped waiting on this call before anyone answered the card, so this was not run';
 
-const toDecision = (answer: string): Decision => {
+const toDecision = (answer: string, options: readonly string[]): Decision => {
   // The dial took the card: only a card full-auto allows outright is marked as its (`dialTakes`), so the answer is allow.
   if (answer === UNASKED) return 'allow';
   if (answer === NO_CLIENT) return { refused: PARKED };
@@ -81,13 +81,13 @@ const toDecision = (answer: string): Decision => {
       return 'deny';
     }
   }
-  return typed(answer);
+  return typed(answer, options);
 };
 
 /** The card's own answer, by its text or its key; anything else typed is a refusal that carries the user's own words:
  *  the worker reads why, and what to do instead. */
-const DECIDED: Readonly<Record<string, 'allow' | 'always' | 'deny'>> = { allow: 'allow', always: 'always', deny: 'deny' };
-const typed = (answer: string): Decision => DECIDED[optionSaid(answer, OPTIONS, PERMISSION_KEYS) ?? ''] ?? { deny: answer };
+const DECIDED: Readonly<Record<string, 'allow' | 'always' | 'session' | 'project' | 'deny'>> = { allow: 'allow', always: 'always', session: 'session', project: 'project', deny: 'deny' };
+const typed = (answer: string, options: readonly string[]): Decision => DECIDED[optionSaid(answer, [...options, ...OPTIONS], PERMISSION_KEYS) ?? ''] ?? { deny: answer };
 
 /** **A card nobody waits on comes down**: once the vendor cancels the call, an answer decides nothing. Withdrawn by its
  *  id, as every raiser takes its own card down: off every client and out of `status.pending`, and an answer after it is
@@ -103,7 +103,7 @@ const downWhenAbandoned = (deps: Deps, id: string, signal: AbortSignal | undefin
   return () => downed;
 };
 
-const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' | 'unanswered' => (d === 'ask' ? 'deny' : typeof d === 'string' ? d : 'edit' in d ? 'edit' : 'refused' in d ? 'unanswered' : 'deny');
+const label = (d: Decision): 'allow' | 'deny' | 'always' | 'session' | 'project' | 'edit' | 'unanswered' => (d === 'ask' ? 'deny' : typeof d === 'string' ? d : 'edit' in d ? 'edit' : 'refused' in d ? 'unanswered' : 'deny');
 
 /** **What the dial may take of this gate's cards**, where one is up as the dial reaches full-auto: the one full-auto
  *  allows outright — inside the worktree, not outward, not a fetch that is run (`modes.ts rulingUnder`). Anything else
@@ -128,7 +128,7 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly o
   const options = optionsFor(o, req), stands = o.silent.has(o.workerId);
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, ...o.why, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
-  const answered = deps.asker.ask(`${o.workerId}: ${[req.what, ...Object.values(o.why)].join(' · ')}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...o.why }, stopsWithTask: true, stands, ...o.takes });
+  const answered = deps.asker.ask(`${o.workerId}: ${[req.what, ...Object.values(o.why)].join(' · ')}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...o.why }, ...(req.lasts === undefined ? {} : { consequences: req.lasts }), stopsWithTask: true, stands, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
   const parked = new Promise<string>((resolve) => {
     setTimeout(() => {
@@ -139,7 +139,7 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly o
   if (answer === NO_CLIENT) o.silent.add(o.workerId);
   else if (ownAnswer(answer)) o.silent.delete(o.workerId);
   if (answer === UNASKED) sayTaken(deps, o, req);
-  const said = abandoned() ? { refused: ABANDONED } : toDecision(answer);
+  const said = abandoned() ? { refused: ABANDONED } : toDecision(answer, options);
   // A typed `always` still arrives where none was offered — answers are free text — and there it is the allow it says.
   const decision = said === 'always' && !options.includes(said) ? 'allow' : said;
   deps.bus.emit({ type: 'permission.decision', requestId: o.requestId, decision: label(decision) });

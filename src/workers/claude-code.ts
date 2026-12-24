@@ -38,7 +38,7 @@ import { claudeExecutable, onPath } from '../providers/cli-bins.js';
 import { mcpConfigFile } from './own-config.js';
 import { ruledAgain } from './final-call.js';
 import { REWRITES, type Hooks } from './own-programs.js'; import { callsOf } from './claude-open.js';
-import { carryRepo, carrySetup, projectSetup, repoRules, setupStamp, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
+import { openRules } from './claude-local.js'; import { carryRepo, carrySetup, projectSetup, setupStamp, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
 import { nestedNotes } from './nested-notes.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
@@ -217,9 +217,9 @@ async function* stoppedBy(turn: AsyncGenerator<WorkerEvent>, signal: AbortSignal
 /** The flags the attach terminal is started with: the same boundary the headless session runs inside, and the
  *  session to resume. Never a fresh conversation — a terminal that opens on a blank session is not this
  *  worker's terminal, it is a second worker loose in its worktree. */
-export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly session: string; readonly mcp: string | null; readonly wall?: readonly Readonly<Record<string, unknown>>[]; readonly plugins?: readonly string[]; readonly hooks?: Hooks; readonly narrows?: Setup['narrows'] }): readonly string[] => [
+export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly session: string; readonly mcp: string | null; readonly wall?: readonly Readonly<Record<string, unknown>>[]; readonly plugins?: readonly string[]; readonly hooks?: Hooks; readonly rules?: Setup['rules'] }): readonly string[] => [
   // The hooks handed on beside Briefy's, but those that may change a call: here nothing rules on it again (`final-call.ts`).
-  '--settings', hookSettings(facts, { ...permissionsOf(at.narrows), disableRemoteControl: true, statusLine: statusLine(facts) }, at.wall, Object.fromEntries(Object.entries(at.hooks ?? {}).filter(([event]) => event !== REWRITES))),
+  '--settings', hookSettings(facts, { ...permissionsOf(at.rules), disableRemoteControl: true, statusLine: statusLine(facts) }, at.wall, Object.fromEntries(Object.entries(at.hooks ?? {}).filter(([event]) => event !== REWRITES))),
   '--permission-mode', PERMISSION_MODE[o.profile],
   // The developer's own settings, as the private home holds them (`worker-setup.ts`) — never the repo's project or
   // local ones (the security pass of 2026-09-25). Briefy's hooks and status line above are flag settings, which
@@ -247,7 +247,7 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     file: CLI,
     // The developer at their own CLI (task row 7), on what the headless session of this home opened with: their settings,
     // skills, plugins and servers, and the repo's where they trusted it, less what `worker-setup.ts` keeps out; and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
-    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: w.setup.servers.path, wall: wall.hooks, plugins: [...(o.packs ?? []), ...w.setup.plugins], hooks: w.setup.hooks, narrows: w.setup.narrows }),
+    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: w.setup.servers.path, wall: wall.hooks, plugins: [...(o.packs ?? []), ...w.setup.plugins], hooks: w.setup.hooks, rules: w.setup.rules }),
     present: true,
     // What the CLI draws for on the attach terminal: its own colours at truecolor, its own key protocol.
     env: { ...cliEnv(o, w), ...ROOM_TERMINAL },
@@ -396,15 +396,15 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
     const opened = (): ClaudeQuery => { const on = { ...options, env: { ...env, ...ownEnv }, ...settingsWith(flags, setup) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
     // What your setup left out heads the first turn; a setup that failed fails that turn through the session instead.
-    const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads, serversStartIn(jail, o.workerId, first), { open: o.asYou !== undefined })), told = saidFirst(() => yours.then((mine) => [...claudeApart(o, env), ...mine.said], () => []));
+    const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads, serversStartIn(jail, o.workerId, first), { open: o.asYou !== undefined })), rules = o.asYou === undefined ? undefined : openRules(o.cwd), told = saidFirst(() => Promise.all([yours, rules]).then(([mine, held]) => [...claudeApart(o, env), ...mine.said, ...held?.said ?? []], () => []));
     // …and the servers its CLI starts itself, yours here, your plugins' and the context ones, in their file. A job answered
     // from its own text starts none, and no hook.
     const q = lazyClaudeQuery(async () => {
-      const [mine, project, narrows] = await Promise.all([yours, o.textOnly === true ? NO_PROJECT : projectSetup(o.cwd).then((found) => carryRepo(home, found)), o.asYou === undefined ? undefined : repoRules(o.cwd)]);
+      const [mine, project, ofProject] = await Promise.all([yours, o.textOnly === true ? NO_PROJECT : projectSetup(o.cwd).then((found) => carryRepo(home, found)), rules]);
       rewrites = mine.rewrites === true;
       ownEnv = await calls.env(env);
       const plugins = [...(project.plugin === null ? [] : [project.plugin]), ...mine.plugins];
-      setup = o.textOnly === true ? { ...NO_SETUP, plugins } : { plugins, hooks: mine.hooks, narrows, servers: mcpConfigFile({ ...mine.servers, ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }) };
+      setup = o.textOnly === true ? { ...NO_SETUP, plugins } : { plugins, hooks: mine.hooks, rules: ofProject?.rules, servers: mcpConfigFile({ ...mine.servers, ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }) };
       return opened();
     });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal

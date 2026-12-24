@@ -92,6 +92,17 @@ export const pushNamed = async (command: string, cwd: string): Promise<Named | n
   return rest.every((named) => named?.push === first?.push) ? first : null;
 };
 
-/** Whether a git this command runs, in the lines inside it too, sends work elsewhere. */
-export const sendsWork = (command: string): boolean =>
-  linesIn(command).some((line) => commandsOf(line).some(({ from, to }) => runsIn(line.slice(from, to)).some((run) => run[0]?.split('/').at(-1) === 'git' && gitPublishes(run))));
+/** Every git a command runs, in the lines inside it too. */
+const gitsIn = (command: string): readonly (readonly string[])[] =>
+  linesIn(command).flatMap((line) => commandsOf(line).flatMap(({ from, to }) => runsIn(line.slice(from, to)).filter((run) => run[0]?.split('/').at(-1) === 'git')));
+/** Whether a git this command runs sends work elsewhere. */
+export const sendsWork = (command: string): boolean => gitsIn(command).some(gitPublishes);
+/** git's config for hooks, or a file of config it reads too, given before the verb. */
+const HOOK_CONFIG = /^(?:--config-env=)?(?:hook|include|includeif)\./iu;
+/** The variables git reads config from. */
+const CONFIG_VARIABLE = /GIT_CONFIG_(?:COUNT|PARAMETERS|(?:KEY|VALUE)_\d+)(?!\w)/u;
+/** Whether a yes to this command may last: no git it names sends work elsewhere or is given config for its hooks, and no
+ *  word of it names a variable git reads config from. */
+export const mayLast = (command: string): boolean =>
+  !gitsIn(command).some((run) => gitPublishes(run) || run.slice(0, gitVerbAt(run)).some((w) => HOOK_CONFIG.test(w)))
+  && !linesIn(command).some((line) => commandsOf(line).some(({ words }) => words.some(({ said }) => CONFIG_VARIABLE.test(said))));

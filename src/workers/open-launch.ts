@@ -2,6 +2,9 @@
 import type { AsYou, OwnCall } from '../providers/types.js';
 import type { PermissionRequest } from './adapter.js';
 
+/** The shell a CLI hands each command to, with `-c`: `sh`, or the bash or zsh its environment's `SHELL` names. */
+export type CommandShell = '/bin/sh' | '$SHELL';
+
 /** What the run a push belongs to hears of it. `waits`: its answer is awaited, and `refuse` ends that wait as a no, with why,
  *  and takes its card down. `refused`: it was not let go. `apart`: the run is no command of the worker's, so its pushes spend no yes
  *  one was given, and a yes to one of them ends with the run. */

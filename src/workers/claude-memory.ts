@@ -10,6 +10,7 @@
 // stand-in for the API on loopback, no model: the CLI read the note in the folder it was pointed at, inside the room's
 // jail as outside it, and a note it tried to save in a folder it could not write was refused with the session going on.
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pinnedDirs } from './daemon-git.js';
 import { real } from './jail.js';
@@ -40,6 +41,11 @@ export const projectKey = (path: string): string => {
 const mainCheckoutOf = (checkout: string): string | null => {
   const common = pinnedDirs(checkout)?.common;
   return common === undefined ? null : real(basename(common) === '.git' ? dirname(common) : common);
+};
+/** That checkout where it may be taken for a project: the user's home folder holds their own settings, and is none. */
+export const projectOf = (checkout: string): string | null => {
+  const main = mainCheckoutOf(checkout);
+  return main === real(homedir()) ? null : main;
 };
 
 /** **The memory your own CLI keeps for the repo a checkout belongs to**, for a room to read. Null where you keep none

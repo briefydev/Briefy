@@ -29,8 +29,10 @@ export const ownFolder = (from?: string): string => (from === undefined ? claude
 /** The developer's own file of user-scope MCP servers, beside a config directory in its usual place rather than in it. */
 const SERVERS_FILE = '.claude.json';
 export const SETTINGS = 'settings.json';
+/** …and the user's own beside them in a project, which git leaves out. */
+export const LOCAL_SETTINGS = 'settings.local.json';
 /** The settings a project folder gives the CLI, each time it opens there: their `env` and hooks run as the person. */
-export const FOLDER_SETTINGS: readonly string[] = [SETTINGS, 'settings.local.json'].map((name) => join(CONFIG_DIR, name));
+export const FOLDER_SETTINGS: readonly string[] = [SETTINGS, LOCAL_SETTINGS].map((name) => join(CONFIG_DIR, name));
 /** The servers a project folder names for the CLI: it starts them each time it opens there, and fills the headers of one
  *  on the web from its own environment, logins included. */
 export const FOLDER_SERVERS = '.mcp.json';
@@ -44,6 +46,8 @@ const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh',
 export const objectAt = (path: string): Record<string, unknown> | null => objectOf(attempt((): unknown => JSON.parse(readFileSync(path, 'utf8'))));
 /** `objectAt`, off the daemon's loop. */
 export const objectIn = async (path: string): Promise<Record<string, unknown> | null> => objectOf(await tryCatch(async (): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'))));
+/** `objectAt`, of a text already read. */
+export const objectFrom = (text: string): Record<string, unknown> | null => objectOf(attempt((): unknown => JSON.parse(text)));
 /** What a file read as JSON holds, where it is an object. */
 const objectOf = (read: Result<unknown, Error>): Record<string, unknown> | null => (read.ok && isObject(read.value) ? read.value : null);
 

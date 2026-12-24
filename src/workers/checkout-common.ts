@@ -63,7 +63,7 @@ const freshFile = async (path: string, text: string): Promise<void> => {
 };
 
 /** What stands at `path`, not followed if it is a link (`look`, unless told to); null where nothing does. */
-const standing = (path: string, look: (path: string) => Promise<Stats> = lstat): Promise<Stats | null> =>
+export const standing = (path: string, look: (path: string) => Promise<Stats> = lstat): Promise<Stats | null> =>
   look(path).catch((e: unknown) => {
     if (e instanceof Error && 'code' in e && e.code === 'ENOENT') return null;
     throw e;

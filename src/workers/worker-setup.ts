@@ -45,7 +45,7 @@ import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/claude-trust.js';
 import { PLANS_DIR } from './claude-home.js';
-import { narrowingIn, settingsCarried, settingsLeftOut, type Narrowing, type Open } from './claude-settings.js';
+import { rulesIn, settingsCarried, settingsLeftOut, type Open, type Rules } from './claude-settings.js';
 import { commandOf, checkedHead, jailedHooks, joinedHooks, onlyHeadless, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
 import { REPORTS } from './final-call.js';
 import type { ServerStart } from './plugin-languages.js';
@@ -362,8 +362,9 @@ export const projectSetup = async (cwd: string, env: NodeJS.ProcessEnv = process
   };
 };
 
-/** The rules of the checkout's own settings that narrow what a worker may do: nothing else of that file is read. */
-export const repoRules = async (cwd: string): Promise<Narrowing | undefined> => narrowingIn(await jsonAt(join(cwd, CONFIG_DIR, SETTINGS)), cwd);
+/** The permission rules of the settings a checkout commits, with the paths they have in `cwd`: nothing else of that file is
+ *  read. */
+export const repoRules = async (checkout: string, cwd = checkout): Promise<Rules> => rulesIn(await jsonAt(join(checkout, CONFIG_DIR, SETTINGS)), cwd);
 
 /** How deep the folders that are copied whole are looked through. */
 const COPY_DEEP = 5;

@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { paths } from '../core/paths.js';
-import type { CommandShell } from '../workers/adapter.js';
+import type { CommandShell } from '../workers/open-launch.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import { workerEnv } from '../workers/env.js';
 import { workerGit, type WorkerShells } from '../workers/worker-git.js';
