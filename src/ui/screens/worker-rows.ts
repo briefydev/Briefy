@@ -86,6 +86,9 @@ const handoverOf = (s: Seen, leg: number): Stream['calls'][number] => {
 /** The kinds the pane draws apart (T18 row 2): a command is a block with its last lines, a sub-agent nests its
  *  calls, everything else — a read, a grep, a check, an edit with its hunk — is one line with its duration. */
 const KIND: Readonly<Record<string, ToolKind>> = { bash: 'block', agent: 'agent' };
+const neverRan = (s: Seen): boolean => s.gave?.refused === true;
+/** A refused call has no output to draw as a block: its reason is said whole on the row under it. */
+const kindOf = (s: Seen): ToolKind => (neverRan(s) ? 'inline' : (KIND[s.verb] ?? 'inline'));
 
 /** Where a call stands. A call with no answer while the task runs is running — or waiting, when it is the last
  *  such call and a card is open for the task: the card was raised by the hook on that very call. A call whose
@@ -117,7 +120,7 @@ const tookOf = (s: Seen, state: ToolState, now: number): Pick<ToolRow, 'took' | 
 
 /** The call in its words, its tense the call's state. Commands keep their original bytes for disclosure. */
 const descriptionOf = (s: Seen, state: ToolState): Pick<ToolRow, 'said' | 'command'> => ({
-  said: workerCallPhrases(s, state),
+  said: workerCallPhrases(s, neverRan(s) ? 'refused' : state),
   ...(s.command === undefined || s.command.trim() === '' ? {} : { command: s.command }),
 });
 
@@ -126,7 +129,7 @@ const toolOf = (s: Seen, o: { readonly running: boolean; readonly waitingOn: boo
   if (!isCall(s)) return null;
   const state = stateOf(s, o);
   return {
-    kind: KIND[s.verb] ?? 'inline',
+    kind: kindOf(s),
     state,
     ...tookOf(s, state, o.now),
     lines: s.gave?.lines ?? [],

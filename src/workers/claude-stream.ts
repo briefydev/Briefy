@@ -31,6 +31,7 @@ import { isObject } from '../core/schema.js';
 import { pngSizeOf } from '../ui/paint/png.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
 import { plainly } from './plainly.js';
+import { deniedCall, gaveBack, rejectedIn, unanswered, type Denied } from './claude-denied.js';
 import { claudeSpeaker, unreadKind, type Kind } from '../providers/claude-plain.js';
 import { SESSION_ENDED, withCause } from '../core/fault.js';
 import { claudeCause, claudeHeard, type ClaudeHeard } from '../providers/cause.js';
@@ -45,7 +46,7 @@ const askInput = z.object({ questions: z.array(z.object({ question: z.string(), 
 /** What the session learns as its messages go past: the running cost the vendor reports cumulatively, the id of
  *  the session itself — the one thing `--resume` needs to open a real terminal on this conversation — and the
  *  context of the last request the worker itself made, which is what a turn's `usage` says its context is. */
-export type Marks = {
+export type Marks = Denied & {
   /** What the CLI has said that a failure is read with (`providers/cause.ts`). */
   heard?: ClaudeHeard;
   readonly usageSeen?: WorkerUsageLookup | undefined;
@@ -142,8 +143,9 @@ const fromUser = (m: Extract<SDKMessage, { type: 'user' }>, s: Marks): WorkerEve
   if (typeof content === 'string') return [];
   // The message's structured twin is one answer's (`tool_use_result`): only where the message carries one answer.
   const start = content.filter((block) => block.type === 'tool_result').length === 1 ? startOf(m.tool_use_result) : {};
+  const rejected = rejectedIn(m);
   return content.flatMap((block): WorkerEvent[] => {
-    if (block.type === 'tool_result') return [{ type: 'result' as const, id: block.tool_use_id, ...answerOf(block.content, { ok: block.is_error !== true }), ...launchOf(block.tool_use_id, s), ...start }, ...picturesOf(block.tool_use_id, block.content, s)];
+    if (block.type === 'tool_result') return [{ type: 'result' as const, id: block.tool_use_id, ...gaveBack(block, rejected, s), ...launchOf(block.tool_use_id, s), ...start }, ...picturesOf(block.tool_use_id, block.content, s)];
     return SAID_BLOCKS.has(block.type) ? [] : [plainly(claudeSpeaker(s), `user/${block.type}`, block)];
   });
 };
@@ -210,7 +212,7 @@ const apiTime = (m: Extract<SDKMessage, { type: 'result' }>): WorkerEvent[] =>
 
 const NOTHING_HEARD: ClaudeHeard = {};
 const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, s: Marks, report?: ReportContext): WorkerEvent[] => {
-  const accounting = [usageEvent(m, s), ...apiTime(m)];
+  const accounting = [...unanswered(s).flatMap((denial) => unreadKind(denial, READ, s)), usageEvent(m, s), ...apiTime(m)];
   const failed = (said: string, status: number | null | undefined): WorkerEvent => ({ type: 'error', message: filterOutput(said, WORKER.relayedTextChars), ...withCause(claudeCause(s.heard ?? {}, status ?? null)) });
   if (m.subtype !== 'success') return [...accounting, failed(`${m.subtype}: ${m.errors.join('; ')}`, null)];
   if (m.is_error) return [...accounting, ...rateLimited(m.api_error_status), failed(m.result, m.api_error_status)];
@@ -270,7 +272,7 @@ export const fromMessage = (m: SDKMessage, s: Marks, report?: ReportContext): re
 };
 
 /** A message none of the above read: nothing where its kind is one Briefy reads for its marks, else said plainly. */
-const leftOver = (m: SDKMessage, s: Marks): WorkerEvent[] => unreadKind(m, READ, s).map((said) => (bookkeeping(m, said.kind) ? { ...said, known: true } : said));
+const leftOver = (m: SDKMessage, s: Marks): WorkerEvent[] => deniedCall(m, s) ? [] : unreadKind(m, READ, s).map((said) => (bookkeeping(m, said.kind) ? { ...said, known: true } : said));
 
 /** The CLI's own bookkeeping, by its kinds and a status's fields: a line's progress, a sub-agent's, the list of them, its
  *  list of slash commands, a tool's heartbeat, a model request going out, the mode it is in. Yielded all the same: the

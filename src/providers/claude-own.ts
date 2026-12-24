@@ -16,7 +16,6 @@
 // inside the folder run without asking, an edit in @
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
-import { stripVTControlCharacters } from 'node:util';
 import { isObject } from '../core/schema.js';
 import { taken } from '../core/taken.js';
 import { forbidHook } from '../workers/claude-stream.js';
@@ -29,6 +28,7 @@ import type { CliAsk } from './claude-controls.js';
 import { elicited } from './claude-elicit.js';
 import { PLAN_DONE, PLAN_TOOLS, planned, STILL_PLANNING } from './claude-plan.js';
 import { answered, QUESTION_TOOL } from './claude-question.js';
+import { plainWords, refusedFor } from './claude-refusal.js';
 import { OWN_SHELLS, whereCommandsRun, type HarnessAsk, type OwnCall, type OwnDoor } from './types.js';
 
 /** **The chat holds the tools the CLI gives by default**, as the plain CLI on this machine does, a newer one's included.
@@ -100,9 +100,6 @@ const ours = (from: { readonly name: string; readonly source: string } | undefin
 
 /** How the CLI names a tool of Briefy's. */
 const OURS = 'mcp__briefy__';
-
-/** The CLI's words on one line, with no terminal codes: they can carry a file's or a command's. */
-const plainWords = (words: string | undefined): string => stripVTControlCharacters(words ?? '').replace(/\s+/gu, ' ').trim();
 /** Why the CLI asks. `classifier` is its own safety check, handing the call to the person. */
 const whyAsked = ({ decisionReason, decisionReasonType, toolUseID }: CliAsk, planning: ReadonlySet<string>): HarnessAsk => {
   const why = plainWords(decisionReason), person = decisionReasonType === 'classifier';
@@ -183,15 +180,6 @@ const refusedEarly = (own: OwnDoor, calls: Calls, id: string, callOf: CallOf): v
   if (call === undefined || hooked) return;
   const shown = shownOf(call.tool, call.input, calls.cwd);
   if (shown !== null) own.seen(id, callOf(call.tool, call.input), shown);
-};
-
-/** The CLI's own refusal in the words a person reads: its `<tool_use_error>` wrapping gone. */
-const refusal = (content: unknown): unknown => (typeof content === 'string' ? content.replace(/<\/?tool_use_error>/gu, '').trim() : content);
-
-/** …with the reason the CLI gave for refusing it by itself, where those words leave it out. */
-const refusedFor = (content: unknown, why = ''): unknown => {
-  const words = refusal(content);
-  return typeof words !== 'string' || plainWords(words).includes(why) ? words : `${words}\n${why}`;
 };
 
 /** An answer of text parts alone, as the one text it is: a helper agent's report came back so, and its row said "1 item". */
