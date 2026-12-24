@@ -10,10 +10,11 @@ import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
 import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type Jailed, type JailSpec } from './jail.js';
+import { browserInstalled } from './browser.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
-import { hostBackend, insideJail, onHost, signalGroup } from './jail-fixture.js';
+import { hostBackend, insideJail, needs, onHost, signalGroup } from './jail-fixture.js';
 import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
 import { chatPictures, createScratches, picturesOf, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
 import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
@@ -142,6 +143,37 @@ describe('the jail', () => {
     expect(p).toContain('(global-name "com.apple.FSEvents")');
     // The clipboard, the keychain's server, Apple Events and app launching are not on it.
     for (const name of ['com.apple.pasteboard.1', 'com.apple.SecurityServer', 'com.apple.coreservices.appleevents', 'com.apple.coreservices.launchservicesd']) expect(p).not.toContain(`"${name}"`);
+    // One name to offer and one driver to open, for a headless browser; what it reaches on the network is as it was.
+    expect(p.match(/\(allow mach-register.*/gu)).toEqual(['(allow mach-register mach-lookup (global-name-regex "^org\\\\.chromium\\\\.Chromium\\\\.MachPortRendezvousServer\\\\.[0-9]+$"))']);
+    expect(p.match(/\(allow iokit.*/gu)).toEqual(['(allow iokit-open-user-client (iokit-user-client-class "RootDomainUserClient"))']);
+  });
+
+  /** Asks macOS for each service by name, to offer it and to look it up, and prints the names it was given. */
+  const ASKED = `import { dlopen, ptr } from 'bun:ffi';
+    const { symbols: c } = dlopen('/usr/lib/libSystem.B.dylib', { mach_task_self: { args: [], returns: 'u32' }, task_get_special_port: { args: ['u32', 'i32', 'ptr'], returns: 'i32' }, bootstrap_check_in: { args: ['u32', 'cstring', 'ptr'], returns: 'i32' }, bootstrap_look_up: { args: ['u32', 'cstring', 'ptr'], returns: 'i32' } });
+    const boot = new Uint32Array(1), port = new Uint32Array(1), BOOTSTRAP = 4;
+    c.task_get_special_port(c.mach_task_self(), BOOTSTRAP, ptr(boot));
+    const given = (ask) => process.argv.slice(1).filter((name) => ask(boot[0], ptr(Buffer.from(name + '\\0')), ptr(port)) === 0);
+    console.log(JSON.stringify({ offered: given(c.bootstrap_check_in), found: given(c.bootstrap_look_up) }));`;
+
+  onHost('lets a jailed Chromium offer its own service and look it up, and no other name', async (ctx) => {
+    needs(ctx, { 'the macOS sandbox': hostBackend() === 'seatbelt' });
+    const root = await tempDir(), own = `org.chromium.Chromium.MachPortRendezvousServer.${String(process.pid)}`;
+    const others = [`com.google.Chrome.MachPortRendezvousServer.${String(process.pid)}`, `${own}.x`, `x.${own}`, 'com.example.briefy-test', 'com.apple.pasteboard.1', 'com.apple.coreservices.launchservicesd', 'com.apple.coreservices.appleevents', 'com.apple.windowserver.active', 'com.apple.SecurityServer'];
+    const j = jailFor(spec({ worktree: root, writable: [], home: root })).wrap(process.execPath, ['-e', ASKED, own, ...others]);
+    const asked = spawnSync(j.file, [...j.args], { cwd: root, encoding: 'utf8', timeout: RUN_MS });
+    expect(asked.stdout.trim(), asked.stderr).toBe(JSON.stringify({ offered: [own], found: [own] }));
+  });
+
+  onHost('starts a headless Chromium that draws a page of the worktree', async (ctx) => {
+    const installed = await browserInstalled();
+    const shell = installed.ok ? readdirSync(installed.value).map((dir) => join(installed.value, dir, 'chrome-headless-shell')).find((file) => existsSync(file)) : undefined;
+    needs(ctx, { 'the macOS sandbox': hostBackend() === 'seatbelt', 'Playwright’s headless shell': shell !== undefined });
+    const root = realpathSync(await tempDir());
+    writeFileSync(join(root, 'page.html'), '<p id="a"></p><script>a.textContent = `drawn ${6 * 7}`</script>');
+    const j = jailFor(spec({ worktree: root, writable: [] })).wrap(shell ?? '', ['--no-sandbox', `--user-data-dir=${join(root, 'profile')}`, '--dump-dom', `file://${join(root, 'page.html')}`]);
+    const drawn = spawnSync(j.file, [...j.args], { cwd: root, encoding: 'utf8', timeout: RUN_MS });
+    expect([drawn.status, drawn.stdout.includes('drawn 42')], drawn.stderr).toEqual([0, true]);
   });
 
   it('lets a jail with a way out verify its TLS, and keeps the keychain server shut for one with none (2026-09-30)', () => {

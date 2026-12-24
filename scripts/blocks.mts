@@ -1,8 +1,7 @@
-// **Who stopped the work** (owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows"). Every task that
-// failed or paused in the window, sorted by who stopped it (`src/evals/stops/who-stopped.ts`): the owner, the checks the
-// project's own `.briefy.json` declared, the world outside (sign-ins, quotas, a folder gone), or Briefy itself. Briefy's
-// own count is the number that must fall to zero; the rules folder's size is the one that must shrink. It only reads:
-// the store is opened read-only.
+// **Who stopped the work.** Every task that failed or paused in the window, sorted by who stopped it
+// (`src/evals/stops/who-stopped.ts`): the user, the checks the project's own `.briefy.json` declared, the world outside
+// (sign-ins, quotas, a folder gone), or Briefy itself. Briefy's own count is the number that must fall to zero; the rules
+// folder's size is the one that must shrink. It only reads: the store is opened read-only.
 // Usage: bun scripts/blocks.mts [days] [--json]   (days: 30 by default)
 import { paths } from '../src/core/paths.js';
 import { openDbReading } from '../src/memory/db.js';
@@ -42,6 +41,6 @@ if (args.includes('--json')) {
   console.log(JSON.stringify({ days, done, stopped: counts, briefyTop: Object.fromEntries(top), harnessLines: lines }, null, 2));
   process.exit(0);
 }
-console.log(`Last ${String(days)} days: ${String(done)} tasks done · stopped by the owner ${String(counts.owner)} · by the project's declared checks ${String(counts.project)} · by the world outside ${String(counts.outside)} · Briefy's own side jobs dropped ${String(counts.tidy)} · by Briefy itself ${String(counts.briefy)}`);
+console.log(`Last ${String(days)} days: ${String(done)} tasks completed · stopped by the user ${String(counts.owner)} · by the project's declared checks ${String(counts.project)} · by external causes ${String(counts.outside)} · by Briefy ${String(counts.briefy)} · side jobs dropped ${String(counts.tidy)}`);
 console.log(`Rules code (src/harness, not tests or their helpers): ${lines.toLocaleString('en-US')} lines`);
-if (top.length > 0) console.log(`\nBriefy's own stops, most first:\n${top.map(([said, n]) => `  ${String(n).padStart(4)}  ${said}`).join('\n')}`);
+if (top.length > 0) console.log(`\nStops attributed to Briefy, most frequent first:\n${top.map(([said, n]) => `  ${String(n).padStart(4)}  ${said}`).join('\n')}`);

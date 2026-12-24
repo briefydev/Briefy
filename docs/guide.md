@@ -264,6 +264,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   every worker. What a worker leaves out of your setup, and why, is the first row of its first turn in the task's pane,
   and is in the log; a server of your own or the repo's left out is in the log alone. A change you make to your setup
   reaches the next task that starts, and not a worker already running.
+  - **A call your deny rules or hooks refuse reads as refused** in the task's pane, `Refused: run touch`, with the CLI's
+    whole reason under it, and never as a command that ran and failed.
   - **Your hooks run inside the sandbox**: each command hook run by bash and each prompt hook. Keep their scripts in the
     `hooks` folder of your CLI's config folder, which the sandbox can read; the rest of that folder it cannot. Left out:
     a hook that would run outside the sandbox (one with `args`, a PowerShell, http, agent or MCP tool hook), one that
@@ -860,6 +862,17 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
   browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
   folder made in your home after the worker starts is hidden as well.
+- **A browser in the sandbox.** On macOS a command can run a headless Chromium: Playwright's headless shell, which its
+  tests start by default, on a file of the project or a server on this machine. It reaches the web on the same terms as any
+  other command. Chromium's own inner sandbox cannot start inside this one, so it runs with `--no-sandbox`, as Playwright
+  starts it. A full Chrome window or Chrome's own headless mode does not start there: it needs macOS services that open
+  apps, and those stay closed, as do your clipboard and your keychain.
+  Two things are open for it, to every sandboxed command. One is Chromium's own service name, with any process id, since the
+  sandbox is set before the browser has one. The other is macOS's power driver: through it a command can read and change
+  power settings, put the Mac to sleep or keep it awake, but not shut it down or restart it, and it opens no secret and no
+  write outside the work. It is there for projects whose Playwright is older than 1.65: the Chromium of 1.63 (build 1243)
+  crashes without it, that of 1.65 (build 1254) does not need it, and 1.64's was not tried. It goes when those builds are
+  no longer in use.
 - **Package managers in the sandbox.** npm uses a cache folder of Briefy's, with your downloaded packages linked in. What
   `npx` installed for you is not used there: a task installs it again, and later tasks reuse that. A check that runs with no
   network takes it from the downloaded packages, and fails if they are not all there. Of pnpm's folder

@@ -6,7 +6,7 @@
 // the confinement inherited through sh → node → sh. Two backends behind one interface — seatbelt on macOS,
 // bubblewrap on Linux — and no backend means no worker: the jail fails closed. `BRIEFY_JAIL=off` is the one way
 // to run unconfined, and it is said out loud at boot.
-import { SERVICES } from './jail-services.js';
+import { serviceRules } from './jail-services.js';
 import { existsSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
@@ -299,8 +299,8 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // A signal to any process was allowed: a worker could kill the daemon (R20 review). Its own tree only, and so is a
     // priority: `nice` and `renice` lower its own, and the system lets none raise one.
     '(allow process-exec* process-fork sysctl-read ipc-posix-shm)',
-    // The system services a jailed process may reach, and no other (`SERVICES`).
-    `(allow mach-lookup ${SERVICES.map((name) => `(global-name ${sbString(name)})`).join(' ')})`,
+    // The system services a jailed process may reach, and no other (`jail-services.ts`).
+    ...serviceRules(),
     '(allow signal (target same-sandbox))', '(allow system-sched (target same-sandbox))',
     // A worker's real terminal (M17 17.2): the program sizes and reads its own tty with ioctls, and only its own —
     // `wrapOnTty` writes the name in. Every other tty the developer owns stays as it was (R20 review: an ioctl

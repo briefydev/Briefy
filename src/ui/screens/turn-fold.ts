@@ -67,8 +67,8 @@ export type FoldInput = {
   readonly running: boolean;
 };
 
-/** A call that only looks — not one that gave back a picture, which is shown — is what a run of looking is made of. */
-const looking = (s: Seen): Looked | null => (isCall(s) && s.edit === undefined && s.parent === undefined && s.pictured !== true ? lookedAt(s) : null);
+/** A call that only looks — not one that gave back a picture or was refused, which are shown — is what a run of looking is made of. */
+const looking = (s: Seen): Looked | null => (isCall(s) && s.edit === undefined && s.parent === undefined && s.pictured !== true && s.gave?.refused !== true ? lookedAt(s) : null);
 
 /** One run: the indices of its first and past its last row, in step with the blocks. */
 type Run = { readonly from: number; readonly to: number };
