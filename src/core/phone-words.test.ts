@@ -1,11 +1,11 @@
 // The phone live proof, 2026-10-01: a room's row reached the phone as "failed to resume: exit 1 — ^A a tries again",
 // a key only the terminal has. What leaves through the relay says what a phone can do instead.
 import { describe, expect, it } from 'vitest';
-import { answerOf } from './relay-fixture.js';
+import { answerOf } from '../harness/relay-fixture.js';
 import { phoneLine, phoneWords } from './phone-words.js';
-import { ok } from '../core/result.js';
-import { createBus } from '../core/events.js';
-import { heldInShadow } from './shadow.js';
+import { ok } from './result.js';
+import { createBus } from './events.js';
+import { heldInShadow } from '../harness/shadow.js';
 
 const KEY = /\^A [a-z]\b(?! at your Mac)|\^Q\b(?! at your Mac)/u;
 
@@ -26,6 +26,7 @@ describe('a line a phone reads', () => {
   // The phone, 2026-11-25: a room's ready line, a card's answer and a full-auto hold named desk commands.
   it('says a card’s act where the desk names its command', () => {
     expect(phoneLine('ready — nothing blocks · /merge 3 lands it on main, /pr 3 opens a PR')).toBe('ready — nothing blocks · its card takes it into main or opens a PR');
+    expect(phoneLine('ready — nothing blocks · /merge 3 lands it on main')).toBe('ready — nothing blocks · its card takes it into main');
     expect(phoneLine('nothing is merged; /review 3 again buys another, and task #3 stays ready')).toBe('nothing is merged; another review is yours to ask for, and task #3 stays ready');
     expect(phoneLine('nothing is merged; /review 3 reads them, and task #3 stays ready')).toBe('nothing is merged; its review lists them, and task #3 stays ready');
     expect(phoneWords(heldInShadow('12'))).toBe('full-auto not switched on: finished work waits for you to take it · it is switched on at your Mac');

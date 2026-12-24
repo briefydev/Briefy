@@ -24,6 +24,9 @@ import type { Wheel } from './motion.js';
  *  around it. A mouse's notches come one at a time and never inside a frame, so they never start a stream. */
 export const STREAM_MS = 100;
 const HALF = 2;
+/** How often a debt is paid. A pane under your hand is followed by the eye, so it moves at the pace a display draws,
+ *  twice as often as the rest of the motion clock (`FRAME_MS`). */
+export const WHEEL_MS = 16;
 
 /** What the wheel is set to in this window (`settings-look.ts`; the owner, 2026-11-11): the rows a notch moves,
  *  and whether a long spin gathers pace. Absent, the desktop's own step, and it does. */
@@ -76,7 +79,7 @@ export const stepAt = (owed: number, notch: number): number => {
 export const owing = (w: Wheel, debt: { readonly id: string; readonly rows: number; readonly turned: boolean }, now: number): { readonly wheel: Wheel; readonly now: boolean } => {
   const before = w.owed[debt.id] ?? 0;
   const reversed = debt.turned || (before !== 0 && Math.sign(before) !== Math.sign(debt.rows));
-  return { wheel: { ...w, owed: { ...w.owed, [debt.id]: reversed ? debt.rows : before + debt.rows } }, now: reversed || (before === 0 && now - w.at >= FRAME_MS) };
+  return { wheel: { ...w, owed: { ...w.owed, [debt.id]: reversed ? debt.rows : before + debt.rows } }, now: reversed || (before === 0 && now - w.at >= WHEEL_MS) };
 };
 
 /** Rows a report owes a region — a pane and a sidebar half alike, by the gesture rule (a half scrolled by whole

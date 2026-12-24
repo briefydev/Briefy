@@ -59,8 +59,8 @@ import { createReconnect, holderOf } from './reconnect.js';
 import { chatTail, cockpitKept, repos as listRepos, sizedAt } from './attach.js';
 import type { Term } from './terminal.js';
 import { createAway } from '../ui/away.js';
-import { inFlight, moved } from './motion.js';
-import { atRest, stepped, turnsAt } from './motion-settle.js';
+import { moved } from './motion.js';
+import { atRest, createStepper, motionPace, turnsAt } from './motion-settle.js';
 import { takesKeys } from '../ui/breakpoint.js';
 import type { Painted } from '../ui/screens/frame.js';
 import { STEP_MS } from '../ui/paint/living.js';
@@ -330,17 +330,18 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     else { painter.reply(i.text); ready.reply(i.text); trace?.reply(i.text); }
   };
   const keys = decodeStream({ onInput: (i) => { alone(() => { handle(i); }); }, onSettle: () => { alone(settle); }, escapeMs: ESCAPE_MS, pasteMs: PASTE_MS });
-  // The clock runs at the pace the screen needs and stops when nothing moves (2.1d iv, `clock-pace.ts`): thirty a second
-  // while a value is mid-flight, eight while a glyph lives, four while work runs; stopped, it wakes for a clock drawn.
+  // The clock runs at the pace the screen needs and stops when nothing moves (2.1d iv, `clock-pace.ts`): sixty a second
+  // while the wheel owes rows, thirty while a value is mid-flight, eight while a glyph lives, four while work runs;
+  // stopped, it wakes for a clock drawn.
   const cadence = (): number | null => {
     if (props.caps.reader) return null;
-    if (s.alive && inFlight(s.state().motion, s.targets())) return FRAME_MS;
-    if (s.living() || (s.state().ui.boardRest?.due ?? -Infinity) > s.state().now) return STEP_MS;
-    return s.derived().idle ? null : CLOCK_MS;
+    const rest = s.living() || (s.state().ui.boardRest?.due ?? -Infinity) > s.state().now ? STEP_MS : s.derived().idle ? null : CLOCK_MS;
+    return motionPace(s) ?? rest;
   };
   // …and pays the wheel's debt a frame's worth at a time (T21, `wheel.ts`): what a burst owed beyond the notch.
+  const step = createStepper(s);
   const tick = (): void => {
-    stepped(s, nowOf(s.props));
+    step(nowOf(s.props));
     painter.schedule();
     pace();
   };
