@@ -8,8 +8,8 @@
 // is it row 64's toggle. Pure: the cards and the state in, the card and the commands out (R7).
 import { panesIn, type Cockpit } from './cockpit-tree.js';
 import { holdingKeys } from './breakpoint.js';
-import type { Command, Ui } from './keymap.js';
-import { patch } from './keymap-cmd.js';
+import type { Ui } from './keymap.js';
+import { patch, type Patch } from './keymap-cmd.js';
 import type { Question } from './state.js';
 
 /** Where on the strip a tab shows this task in one of its panes, or -1 where none does. */
@@ -65,7 +65,7 @@ export const cardAsks = (cards: readonly Question[], ui: Where & Pick<Ui, 'focus
 
 /** The card opened here, on no tab jump. Over a CLI whose keys you hold the keys come off it while you answer and go
  *  back to it after (`keysBack`) — the program hears the focus leave and come back, and is not detached. */
-export const summon = (ui: Pick<Ui, 'focus' | 'attached'>, q: Question): readonly Command[] => [
+export const summon = (ui: Pick<Ui, 'focus' | 'attached'>, q: Question): readonly Patch[] => [
   patch({ summoned: q.questionId, cardHidden: null, choice: 0, answering: null, modalScroll: 0, ...(holdingKeys(ui) && ui.attached !== null ? { focus: 'input', keysBack: ui.attached } : {}) }),
 ];
 

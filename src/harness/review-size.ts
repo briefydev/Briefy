@@ -18,7 +18,7 @@ import { blockingIn, standingRow } from './severity.js';
 import { findingsOf, reviewOnRecord, runningReview } from './findings.js';
 import { madeDepthSaid } from '../core/made.js';
 import { madeOf } from './made-of.js';
-import { FILED_READ, filedEvent } from './filed-word.js';
+import { filedEvent } from '../memory/task-filing.js';
 import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
@@ -236,7 +236,7 @@ const measuredDepth = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
 };
 
 /** The person asked for this work to be reviewed in depth when it was filed (`delegate` `review`): a session reads it. */
-const askedFull = (store: Store, taskId: string): boolean => filedEvent(store, taskId, FILED_READ)?.review === 'full';
+const askedFull = (store: Store, taskId: string): boolean => filedEvent(store, taskId)?.review === 'full';
 const ASKED_FULL = 'review: full · you asked for a full review — a reviewer’s session reads the branch';
 
 /** **How much review this finished change gets, said on its row.** A task that made a file (a film, a deck, a PDF) or

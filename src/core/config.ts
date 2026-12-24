@@ -179,7 +179,7 @@ const schema = z.object({
   /** Your word on which of your environment's variables hold a secret (`workers/kept-out.ts`): `{ "GOPROXY": false,
    *  "DEPLOY_TOKEN": true }`. It stands over the chat model's answer; a name in neither is a secret. */
   envSecrets: z.record(z.string(), z.boolean()).default({}),
-  /** Folders of yours every worker may read, whole and never written (`workers/named-folders.ts`): `["~/sdks/kit"]`. Your
+  /** Folders of yours workers and the chat's commands may read, whole (`workers/named-folders.ts`): `["~/sdks/kit"]`. Your
    *  hand alone writes it. */
   workerReads: z.array(z.string()).default([]),
   /** API refusals survive a restart: reset times only; null waits for an explicit provider fix. */
@@ -322,10 +322,12 @@ export const onConfigNote = (hear: (line: string) => void): (() => void) => {
   return () => noted.delete(hear);
 };
 const onceSaid = new Set<string>();
+/** Says `line` of your settings to whoever listens. */
+export const noteConfig = (line: string): void => { for (const hear of noted) hear(line); };
 const noteOnce = (line: string): void => {
   if (onceSaid.has(line)) return;
   onceSaid.add(line);
-  for (const hear of noted) hear(line);
+  noteConfig(line);
 };
 
 /** How many steps a file says it has had: none where it says nothing a count can be read from. */

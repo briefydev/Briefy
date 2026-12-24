@@ -309,8 +309,8 @@ describe('the offer to make a folder a repo', () => {
 
   it('names the front call it holds up on its card, when a call filed the line (2026-10-14)', async () => {
     const { offer, cards } = withAnswer('not now');
-    await offer(fixture(), { callId: 'm4' });
-    expect(firstCard(cards).callId).toBe('m4');
+    await offer(fixture(), { callId: 'm4', turnId: 't1' });
+    expect(firstCard(cards)).toMatchObject({ callId: 'm4', turnId: 't1' });
   });
 
   // A `.git` can exist and not be a repository — an old worktree teardown leaves one with no HEAD and no

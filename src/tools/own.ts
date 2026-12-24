@@ -13,7 +13,7 @@ import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
 import type { HarnessAsk, Launch, OwnCall } from '../providers/types.js';
 import { agentShared, loginNamed } from '../workers/agent-homes.js';
-import { keptSecret, liesIn, secretPlace } from '../workers/jail.js';
+import { keptSecret, liesIn, secretToRead } from '../workers/jail.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { heldPlaces } from './held-places.js';
 import { calledAs, defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
@@ -65,7 +65,7 @@ const editOutside = defineTool({ name: 'edit', description: 'a change outside th
 /** A read, silent as `read_file` is. */
 const read = defineTool({ name: 'read_file', description: 'a read', schema: onPath, permission: 'read', cost: 'io', handler: never });
 
-/** A read of a login or a key (`jail.ts secretPlace`, but for an agent CLI's skills, commands and the like:
+/** A read of a login or a key (`jail.ts secretToRead`, but for an agent CLI's skills, commands and the like:
  *  `agentShared`): what is read goes to the model's vendor, so it
  *  is a card on every dial. No worker may read these at all. */
 const readSecret = defineTool({ name: 'read_file', description: 'a read of a secret', schema: onPath.extend({ why: z.string() }), permission: 'outward', cost: 'io', asked: (i) => `read ${i.path}? It ${i.why}.`, handler: never });
@@ -162,7 +162,7 @@ const BESIDE = 'is kept where logins and keys are';
 export const secretRead = (cwd: string, { path: named, saved }: Extract<OwnCall, { readonly kind: 'read' }>): string | null => {
   const path = resolve(cwd, named), given = saved !== undefined && liesIn(path, [saved]);
   if (riskOf(path) === 'secret') return HOLDS;
-  if (!secretPlace(path) || given || agentShared(path)) return null;
+  if (!secretToRead(path) || given || agentShared(path)) return null;
   return [path, onDiskSoFar(path)].some(loginNamed) ? HOLDS : BESIDE;
 };
 

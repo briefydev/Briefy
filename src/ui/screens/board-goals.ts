@@ -11,6 +11,7 @@ import type { FrameInput } from './frame.js';
 import type { PlanningGoal, ReadyGoal } from './planning-goals.js';
 import { answersOf } from '../card-model.js';
 import { forTask } from '../offer.js';
+import type { Question } from '../state.js';
 import { titleOf as workTitle } from '../work-title.js';
 import { momentOf } from './live.js';
 import { boardMark } from './board-cells.js';
@@ -42,18 +43,22 @@ export const goalCardOnTop = (f: FrameInput): string | undefined => {
   return cardShown(f) !== null || viewShown(f)?.kind === 'plan' ? f.question.questionId : undefined;
 };
 
-/** **A goal's plan card is on the board**: it is work waiting on you, as a task's card is — which rides its task's row
- *  (`answer`). The chat's own cards — its permissions, its questions — stay the chat's, and a card hidden there says
- *  none of its words here: the row names the goal, and only its words. */
+/** What a card's row is called: its goal's plan, the task that asked, or the chat it is answered in. */
+const calledOf = (q: Question): string => (q.kind === 'plan' ? 'plan' : q.taskId === undefined ? 'chat' : `#${q.taskId}`);
+
+/** **Every open card is on the board**: a goal's plan, a command of the chat's, a question of Briefy's each wait on you as
+ *  a task's card does — which rides its task's row (`answer`), where the board has one. Only a plan is answered here: any
+ *  other card asks about more than its row shows, such as a command, so its row brings the card up instead. */
 const cardRows = (f: FrameInput, answering: string | undefined): readonly BoardRow[] =>
   f.conversation.screen.questions.flatMap((q): BoardRow[] => {
-    if (q.kind !== 'plan' || (q.taskId !== undefined && f.live.tree.tasks[q.taskId] !== undefined)) return [];
+    if (q.taskId !== undefined && f.live.tree.tasks[q.taskId] !== undefined) return [];
     const mark = boardMark('card', undefined, momentOf(f.live), markOf('blocked', f.ui.marks));
     const card = cardTitle(q.text);
+    const called = calledOf(q);
     const title = `${goalTitle(f, q.goalId, card.words)}${card.shape}`;
     const kept = q.goalId === undefined ? '' : keptWord(f, { goalId: q.goalId, line: `${card.words}${card.shape}` });
     // Its open dialog owns the answers: repeating them here makes a click on the first label dismiss that dialog.
-    return [{ key: q.questionId, section: 'needs you', kind: 'card', mark, id: 'plan', title, word: c('warn', 'asks you'), head: [bold(c(inkOf('text'), 'plan')), c(inkOf('overlay1'), `${SEP}asks you`)], body: kept === '' ? title : `${title}${SEP}you said: ${kept}`, answers: answering === q.questionId ? [] : answersOf(q), chips: [], opens: '', loud: true }];
+    return [{ key: q.questionId, section: 'needs you', kind: 'card', mark, id: called, title, word: c('warn', 'asks you'), head: [bold(c(inkOf('text'), called)), c(inkOf('overlay1'), `${SEP}asks you`)], body: kept === '' ? title : `${title}${SEP}you said: ${kept}`, answers: q.kind !== 'plan' || answering === q.questionId ? [] : answersOf(q), chips: [], opens: '', loud: true }];
   });
 
 const planningRow = (f: FrameInput, g: PlanningGoal): BoardRow => {

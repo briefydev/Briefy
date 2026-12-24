@@ -9,6 +9,7 @@ import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, describeSession, UNJAILED, worldChangeReach } from '../workers/describe.js';
 import { outsideRequest } from '../workers/outside.js';
+import { notAnswered } from '../core/hello.js';
 import { createAsker, WITHDRAWN, type Asker } from './ask.js';
 import { closeLeftCards } from './cards-left.js';
 import { freshStore, WRITE_REQUEST as WRITE } from './fixture.js';
@@ -375,6 +376,15 @@ describe('a worker that runs open beside sandboxed ones', () => {
     expect(await g.ask(REF, PUSH)).toBe('allow');
     expect(denialOf(await g.ask(OPEN, PUSH))).toContain('parked because: outward');
     expect(g.asked()).toEqual([]);
+  });
+
+  it('has its prompt answered at this machine alone, and a sandboxed one’s from any client', async () => {
+    const g = gateFor('manual', null), asked = [REF, OPEN].map((ref) => g.ask(ref, WRITE));
+    await vi.waitFor(() => { expect(g.asker.pending()).toHaveLength(2); });
+    const cards = g.asker.pending();
+    expect(cards.map((card) => (['program', 'window', 'here'] as const).map((who) => notAnswered(who, card) === null))).toEqual([[true, true, true], [false, false, true]]);
+    for (const card of cards) g.asker.answer(card.questionId, 'deny');
+    expect(await Promise.all(asked)).toEqual(['deny', 'deny']);
   });
 
   it('changes nothing where BRIEFY_JAIL=off runs every worker unconfined: each one’s is held', async () => {

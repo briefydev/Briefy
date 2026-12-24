@@ -17,9 +17,10 @@ export const working = (m: SDKMessage): boolean =>
 export type Kind = Exclude<SDKMessage['type'], 'system'> | `system/${Extract<SDKMessage, { type: 'system' }>['subtype']}`;
 const SDK_READ: readonly Kind[] = ['stream_event', 'assistant', 'user', 'result', 'rate_limit_event', 'tool_progress', 'prompt_suggestion', 'system/init', 'system/api_retry', 'system/thinking_tokens', 'system/commands_changed', 'system/permission_denied'];
 /** The kinds the chat session reads: its words, thought and calls, its end, its plan's limit, the signs of a tool at
- *  work, a call it refused (`claude-own.ts`), the CLI's guess at your next line, its commands as they change (`ClaudeProtocol.commands`), and a line's
- *  progress (`claude-steered.ts`), a frame the SDK's types omit. */
-const READ: ReadonlySet<string> = new Set([...SDK_READ, ...[...WORK].map((subtype) => `system/${subtype}`), 'command_lifecycle']);
+ *  work, a call it refused (`claude-own.ts`), the CLI's guess at your next line, its commands as they change (`ClaudeProtocol.commands`), and two
+ *  frames the SDK's types omit: a line's progress (`claude-steered.ts`), and the CLI noting that the checkout's git state
+ *  moved, which the checkout itself says. */
+const READ: ReadonlySet<string> = new Set([...SDK_READ, ...[...WORK].map((subtype) => `system/${subtype}`), 'command_lifecycle', 'system/vcs_state_changed']);
 const SAID_BLOCKS: ReadonlySet<string> = new Set(['text', 'thinking', 'redacted_thinking', 'tool_use']);
 
 /** `said` keeps the CLI's version, as its first message says it: what its plain output is counted under. */

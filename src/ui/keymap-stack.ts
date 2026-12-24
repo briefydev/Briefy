@@ -157,10 +157,10 @@ const confirmationKey = (c: KeyContext): readonly Command[] | null => {
   return menu?.kind === 'board' && menu.confirm !== undefined ? (c.key.escape ? [patch({ rowMenu: null })] : rowMenuKey(c, menu)) : null;
 };
 
-/** ^L is readline's redraw: the region with the keys home, as `^End` does (`ui.scroll` alone moved nothing on the cockpit,
- *  T62 row 2) — under a dialog too, which takes every key (`keys.ts` lists it for always): the loop drew the screen again
+/** ^L is readline's redraw: the region with the keys home, as `^End` does — under a dialog too, which takes every key
+ *  (`keys.ts` lists it for always): the loop drew the screen again
  *  already (`loop.ts apply`), and the new-task form said "^L is not bound" (developer drive, 2026-12-10). */
-export const redraw = (c: KeyContext): Command[] => [patch({ scroll: 0, screen: null, cockpit: atLiveEnd(c.ui.cockpit) })];
+export const redraw = (c: KeyContext): Command[] => [patch({ screen: null, cockpit: atLiveEnd(c.ui.cockpit) })];
 const orRedraw = (c: KeyContext, keys: readonly Command[] | null): readonly Command[] | null => (keys?.length === 0 && c.key.ctrl && c.input === 'l' ? redraw(c) : keys);
 
 export const firstKeys = (c: KeyContext): readonly Command[] | null => {

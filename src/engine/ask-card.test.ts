@@ -90,6 +90,22 @@ describe('a card with the CLI’s own reason over its question', () => {
   });
 });
 
+describe('a site’s card for a command the chat runs', () => {
+  it.each([160, 120, 80, 50])('says at %i columns that the command waits on you, and counts on the board where it is drawn', (cols) => {
+    const m = mount({ size: { cols, rows: 44 } });
+    m.fake.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'fetch the feed', seq: 1, at: 1 });
+    m.fake.emit({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: { command: 'curl example.org' }, seq: 2, at: 1 });
+    m.fake.emit({ type: 'question.asked', questionId: 'q1', callId: 'c1', text: cardOf('example.org:443', [{ id: 'c1', command: 'curl example.org' }]), options: ['y', 'n'], seq: 3, at: 1 });
+    m.app.flush();
+    const shown = m.frame().join('\n');
+    expect(shown).toMatch(/⎿ .*waiting on you/u);
+    if (cols === 160) expect(shown).toMatch(/Needs you +1/u);
+    m.fake.emit({ type: 'question.answered', questionId: 'q1', answer: 'y', seq: 4, at: 2 });
+    m.app.flush();
+    expect(m.frame().join('\n')).not.toMatch(/waiting on you|Needs you +1/u);
+  });
+});
+
 const asks = (questionId: string, text: string, options: string[]) => ({ type: 'question.asked' as const, questionId, text, options, kind: 'question' as const, seq: 1, at: 1 });
 const FIRST = asks('q1', 'Which colour?', ['red', 'blue', 'green']);
 const answeredElsewhere = { type: 'question.answered' as const, questionId: FIRST.questionId, answer: 'red', seq: 2, at: 2 };

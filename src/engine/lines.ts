@@ -215,7 +215,6 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
         if (!s.state().extra.gone && !text.startsWith('/') && !text.startsWith('!') && keysIn(text).length === 0) d.call('turn.steer', { input: text });
       },
       turn: () => {
-        s.patch({ scroll: 0 });
         // Nothing is kept to send again (piece 10 of the cards step): a card the line raises is answered inside its own
         // call, and a line stopped before its work starts stays in the history, where ↑ brings it back.
         d.sent(text);

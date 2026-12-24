@@ -119,7 +119,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    no review, and the line under that turn says `not reviewed`. Below
    full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
-   board row goes there. The chat, too, is told of the cards its own windows open,
+   board row goes there. Every open card counts under **Needs you**, one for a command the chat runs included; Enter on such a
+   row opens the card, and it is answered there. The chat, too, is told of the cards its own windows open,
    and only how many wait in other repos.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).
@@ -369,7 +370,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   before new build work, unless you have put a task ahead with `/first`.
 - **A task parked on your card holds no slot.** Its row says `waiting on you · parked` and other work runs meanwhile.
   Once you answer, it goes on at once in the same session, even one over your limit; only a machine short of memory or
-  cores can hold it, and its row then says so.
+  cores can hold it, and its row then says so. A browser or phone goal you asked for in the chat gives its place to
+  other work while its card is open, too, and goes on at once when you answer.
 - **Done needs a change or your checks' word, and a review needs a change.** A task whose branch changes no file has
   nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
   checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red
@@ -460,6 +462,36 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   any other wording is Briefy's.
 
 In depth — merges and conflicts, processes, context and memory: [docs/how-it-works.md](how-it-works.md).
+
+### How work merges
+
+There are three ways to merge finished work:
+
+| Value | What lands on your branch |
+| --- | --- |
+| `squash` | one commit that holds the whole change |
+| `merge` | every commit as it was made, under a merge commit |
+| `rebase` | every commit replayed onto the branch, with no merge commit |
+
+Briefy uses the first of these that applies:
+
+1. The repository's `.briefy.json`, where the team sets one way for everyone: `"merge": "squash"`, `"merge": "merge"` or
+   `"merge": "rebase"`. Any other value is ignored. It is read from the last commit, so commit the change.
+2. Separate commits you asked for. Ask the chat for them on a task or on planned work ("one commit per helper"), and it
+   merges by `merge`. A **Merge method** of `rebase` keeps commits separate already, so it stays in force. Planned work
+   lands as one: asked for on any task of it, separate commits apply to all of it. Commits the worker made to correct its
+   own work are kept too.
+3. **Merge method** in `/settings`: `squash`, `merge commit` or `rebase`, for this repository or for every one.
+4. The default, `standard` in `/settings`: a task is squashed, and planned work keeps a merge commit.
+
+The chat is told how work will land when it files it, before the work starts. Where `.briefy.json` says `squash` and you
+asked for separate commits, that answer says so. The same request filed again is the task that already exists: the
+answer says how that task will land, and separate commits asked for only the second time are not added to it. Where
+Briefy cannot read whether you asked for them, it keeps the commits and says so.
+
+Pull requests that Briefy merges on GitHub follow the same order without the Merge method setting, and GitHub must allow
+the way chosen. A `rebase` needs your checkout to be on the branch the work lands on. Only the final result is checked,
+so a commit in the middle may not pass the checks on its own.
 
 ## Your agents
 
@@ -620,7 +652,7 @@ remember: answer in plain words and say the result first
 The chat's model keeps a rule when you ask it to, in your words. Every rule is pinned, as you wrote it, into each brief
 it applies to and into the chat's own instructions. Briefy never reads a rule's words to refuse, hold or allow
 anything. What must hold is a check declared in `.briefy.json`, which the gate runs. What Briefy itself does (the branch
-work lands on, how it merges, how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
+work lands on, [how it merges](#how-work-merges), how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
 Whatever is kept new — a rule, a note on how you like things, a fact about you, a reviewer's line you keep from a pull
 request, a lesson you say yes to — applies to this repo, or to every repo if `/settings` says so; a note stays a note,
 and is never turned into a rule. A team's rules are the `ask` lines of its committed
@@ -833,7 +865,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
   A task's card also offers “any site for this task”: every site it asks for by name passes with no further card,
-  each one said in the conversation, until its work lands, it fails or is stopped, it reads a secret, or Briefy restarts. The task could send project files to any of them.
+  each one said in the conversation, until its work lands, it fails or is stopped, it reads a secret, or you revoke it in
+  `/memory`. A restart of Briefy keeps it, but not for an agent in a tab. The task could send project files to any of them.
   On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
   sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
   whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
@@ -871,12 +904,13 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   stay closed, and a program installed after a worker starts stays closed to that worker. A folder that does not answer in
   1.5 seconds, such as one on a network disk that is away, does not hold a worker up: it starts with what was last found
   there, its rules and the task's start line name the folder, and Briefy looks again before the next worker. Everything else there is
-  closed too, so a tool that needs its own data files may still not work. To let workers read a whole folder, name it
-  in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, read when the daemon starts. They can then read
-  everything in it, never write it, and what they read goes to their model. A folder that is, holds or lies in a place
-  Briefy keeps closed for its logins or keys is refused by name, when the daemon starts and in `briefy doctor`; Briefy
-  does not know every app's folder, so name the tool's own and none above it. A repository cannot name one, and the
-  chat's commands do not get it. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
+  closed too, so a tool that needs its own data files may still not work. To let workers and the chat's commands read a whole folder, name it
+  in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, and the next worker and the next command of the chat have it, with no restart; what already runs keeps what it had. They can then read
+  everything in it, whatever a file there is called, and what they read goes to their model. The setting covers the chat too,
+  so check the folders you already name in it. Naming a folder never lets anything be written there. A folder that is, holds or lies in a place
+  Briefy keeps closed for its logins or keys is refused by name, when Briefy reads the setting and in `briefy doctor`, and one a link leads elsewhere opens
+  there and is named in the same places. Browser profiles and password apps' stores stay closed inside a folder you name; Briefy
+  does not know every app's folder, so name the tool's own and none above it. A chat command that opens a file there named as a key or a login still asks. A repository cannot name one. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
   opened as the path itself: one the worker replaced with a link to another folder opens nothing of that folder in the
   next sandbox, and a link in the repository's installed dependencies or source opens nothing it points at. Your home,
   and the folders on the way to what is open, cannot be listed; the repository folder
@@ -966,7 +1000,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   sandbox, ask first for those same files, on every dial,
   full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
   Briefy's own home it reads the logs alone. Of your home it reads what a worker does: the packages your package managers
-  downloaded, and none of your logins or other dot-files. A command that opens a downloaded package is not asked about.
+  downloaded, any folder you name in `workerReads`, and none of your logins or other dot-files. A command that opens a downloaded package is not asked about.
   Its own file search does not look through those folders; a command can.
   With its file tool, the chat on your plan's own CLI can also read back the long outputs its own session saved in that CLI's home.
   Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
@@ -1073,7 +1107,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is
     kept of it does not count. What was kept before this version counts as yours.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
-    and the card goes on waiting.
+    and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's sandbox.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
     conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
     told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of

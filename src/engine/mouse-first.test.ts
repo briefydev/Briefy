@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FrontListResult } from '../core/rpc.js';
 import { NEW_WORD } from '../ui/screens/cockpit-sidebar.js';
-import { agreed, askedFor, clickOn, emitted, findText as find, mount, settle, type Mounted } from './drive-fixture.js';
+import { agreed, askedFor, clickOn, emitted, findText as find, mount, needingYou, settle, type Mounted } from './drive-fixture.js';
 
 const ESC = String.fromCharCode(27);
 const CTRL_A = String.fromCharCode(1);
@@ -80,9 +80,12 @@ describe('a card that names its consequences', () => {
 
     const hidden = mount();
     emitted(hidden, CARD);
+    for (const part of ['1. keep', '2. take back']) expect(hidden.frame().join('\n')).toContain(part);
     clickOn(hidden, 'esc hide');
     expect(answered(hidden)).toEqual([]);
-    expect(hidden.frame().join('\n')).not.toContain('conflicts with main');
+    // The card is gone, its answers and its keys with it; what it asks is one row of the board.
+    for (const part of ['1. keep', '2. take back', 'the branch stays as it is', 'esc hide']) expect(hidden.frame().join('\n')).not.toContain(part);
+    expect(needingYou(hidden)).toEqual(['◆ the merge of #4 conflicts with main']);
   });
 });
 

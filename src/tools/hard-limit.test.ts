@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { fixtureRepo } from '../workers/fixture.js';
+import * as folders from '../workers/named-folders.js';
 import { toolCtx } from './fixture.js';
 import { chatPictures, picturesOf } from '../workers/scratch.js';
 import { hardLimit, UNREAD_LINE } from './hard-limit.js';
@@ -76,6 +77,16 @@ describe('the one reading of which commands ask first', () => {
     expect(await unasked(ordinary)).toEqual(ordinary);
     const theirs = ["bash <<'E'\ngit push\nE", "sh <<E\ncat .env\nE", 'x=1 git push', 'cd a && git push', 'bash -c "git push"', 'echo "$(cat .env)"', 'cat <<E\n$(cat .env)\nE', 'npm publish', 'sudo ls', "cat .env <<'E'\nE", "ssh host <<'E'\nls\nE", 'echo hi | sudo tee /etc/x', 'env A=1 sudo ls', 'xargs git push', 'time git push', "eval 'git push'", 'git push --no-verify', 'security find-generic-password -s x -w', 'timeout 5 ssh h ls', 'source .env'];
     expect(await unasked(theirs)).toEqual([]);
+  });
+
+  it('asks nothing for a dot folder the user named, in the sandbox alone, and still asks for the one beside it', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.txt': 'x\n' }, 'base')), KEPT = 'it opens a folder where keys and logins are kept';
+    const named = vi.spyOn(folders, 'namedFolders').mockReturnValue([join(homedir(), '.kit')]);
+    try {
+      expect(await Promise.all(['cat ~/.kit/data', 'cat ~/.kits/data', 'cat ~/.ssh/config'].map((line) => hardLimit(line, ctx, null, { jailed: true })))).toEqual([null, KEPT, KEPT]);
+      expect(await hardLimit('cat ~/.kit/data', ctx, null)).toBe(KEPT);
+    } finally { named.mockRestore(); }
+    expect(await hardLimit('cat ~/.kit/data', ctx, null, { jailed: true })).toBe(KEPT);
   });
 
   it('says which of them it is: a secret, a folder where keys are kept, or Briefy’s own home', async () => {

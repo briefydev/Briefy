@@ -4,14 +4,16 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { KILL, WORKER } from '../core/budgets.js';
-import type { EventBus } from '../core/events.js';
-import { attempt } from '../core/result.js';
+import { createBus, type EventBus } from '../core/events.js';
+import { attempt, ok } from '../core/result.js';
+import { holdSettings } from '../core/setting.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { openStore, type Store, type TaskRow } from '../memory/store.js';
-import type { WorkerAdapter } from '../workers/adapter.js';
+import type { SpawnOptions, WorkerAdapter } from '../workers/adapter.js';
 import { createBrowsers } from '../workers/browsers.js';
 import { commitAll, NO_RULES, tempDir, tempRepo, until } from '../workers/fixture.js';
-import { createPool } from '../workers/pool.js';
+import { createPool, type Leased, type PoolOptions } from '../workers/pool.js';
+import { moveAll, type Mover } from '../workers/sandbox-move.js';
 import { standInDoor } from '../workers/room-fixture.js';
 import { createWarmth } from '../workers/warmth.js';
 import { capabilityNamed } from '../evals/kit.js';
@@ -25,6 +27,35 @@ export const CLI = 'raw-openai';
 const MODELS: readonly string[] = ['m-1', 'm-2'];
 
 export type Held = { /** Where the stand-in keeps what a room's CLI writes of itself (`room-fixture.ts standInDoor`). */ readonly dir: string; readonly rooms: Rooms; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly cards: readonly { readonly text: string }[]; readonly row: (id: string) => TaskRow; readonly close: () => Promise<void>; /** A second holder of the same repo's rooms, on the same store and pool: what a daemon's restart builds. */ readonly again: () => Rooms };
+
+/** What a pool under a test runs on, but for its repo, its adapters, its bus and its warmth: no spares, no sandbox, every card allowed. */
+const POOL: Omit<PoolOptions, 'repo' | 'adapters' | 'bus' | 'warmth'> = {
+  browsers: createBrowsers({ taskOf: () => null, shotsFor: () => '', installed: () => Promise.resolve(false) }), rules: () => NO_RULES, profile: () => 'auto-edits', size: () => 0, fanOut: () => KILL.fanOut, onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve(''), forbid: () => null, ephemeral: true, jail: 'off', spareModel: () => null, weigh: { afterMs: WORKER.weighAfterMs, into: () => undefined }, fleet: createSemaphore({ all: () => KILL.wipLimit, here: () => KILL.wipLimit }), parkAfterMs: WORKER.parkAfterMs, named: () => [],
+};
+
+type OpenPool = { readonly pool: ReturnType<typeof createPool>; readonly start: (taskId: string) => Promise<Leased>; readonly own: Set<string>; readonly spawned: readonly SpawnOptions[]; readonly closed: readonly string[]; readonly move: () => readonly string[] };
+/** A pool over a repo whose user opens their own work, on an adapter that may open: the options each worker was spawned
+ *  with, each one closed, and the tasks that are the user's own, which `start` adds to. */
+export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> => {
+  const repo = await tempRepo(), own = new Set<string>(), spawned: SpawnOptions[] = [], closed: string[] = [], movers = o.movers ?? new Set<Mover>();
+  const capability = { ...capabilityNamed('codex', 'plan', MODELS), mayOpen: true as const };
+  const adapter: WorkerAdapter = { capability, spawn: (s) => {
+    spawned.push(s);
+    return {
+      id: s.workerId, capability, interrupt: () => Promise.resolve(), close: () => { closed.push(s.workerId); return Promise.resolve(); },
+      park: () => Promise.resolve(ok('session')), async *send() { /* No turn runs on it. */ },
+    };
+  } };
+  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter], bus: createBus(), jail: 'seatbelt', traced: (id) => own.has(id), restsOn: () => true, movers, ...o });
+  const start = async (taskId: string): Promise<Leased> => {
+    own.add(taskId);
+    holdSettings({ [repo]: { ownWork: 'open' } });
+    const got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', branch: `feat/own-${taskId}` });
+    if (!got.ok) throw new Error(got.error);
+    return got.value;
+  };
+  return { pool, start, own, spawned, closed, move: () => moveAll(movers)('1', (id) => `#${id} moved`) };
+};
 
 /** A repo whose checks say `hello.txt` must be there, and the rooms of it; every card answered `answer`. */
 export const roomsOn = async (answer: string, o: { readonly checks?: readonly { readonly name: string; readonly run: string }[]; readonly also?: readonly WorkerAdapter[] } = {}): Promise<Held> => {
@@ -46,7 +77,7 @@ export const roomsOn = async (answer: string, o: { readonly checks?: readonly { 
   // Two models, as the `+` form offers them (`rooms.ts clis`): the stand-in says which it was started on.
   const capability = capabilityNamed(CLI, 'api', MODELS);
   const adapter: WorkerAdapter = { capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: standInDoor(dir, capability) };
-  const pool = createPool({ repo, adapters: [adapter, ...(o.also ?? [])], browsers: createBrowsers({ taskOf: () => null, shotsFor: () => '', installed: () => Promise.resolve(false) }), rules: () => NO_RULES, profile: () => 'auto-edits', size: () => 0, fanOut: () => KILL.fanOut, bus, onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve(''), forbid: () => null, ephemeral: true, jail: 'off', spareModel: () => null, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), weigh: { afterMs: WORKER.weighAfterMs, into: () => undefined }, fleet: createSemaphore({ all: () => KILL.wipLimit, here: () => KILL.wipLimit }), parkAfterMs: WORKER.parkAfterMs, named: () => [] });
+  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter, ...(o.also ?? [])], bus });
   const quota = createQuota([adapter, ...(o.also ?? [])], store, bus);
   const holder = (): Rooms => createRooms({ store, bus, asker, repo, pool, adapters: [adapter, ...(o.also ?? [])], quota });
   const rooms = holder();

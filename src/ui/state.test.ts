@@ -48,26 +48,30 @@ describe('screen reducer', () => {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'commit this work', seq: 1, at: 0, repo: '' });
     s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'Setting up git.', seq: 2, at: 500, repo: '' });
-    s = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'set up git?', options: ['set it up', 'not now'], seq: 2, at: 1000, repo: '' });
+    s = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'set up git?', options: ['set it up', 'not now'], turnId: 't1', seq: 2, at: 1000, repo: '' });
     s = reduce(s, { type: 'question.asked', questionId: 'q2', text: 'a worker asks', options: ['y', 'n'], taskId: '7', seq: 3, at: 2000, repo: '' });
     s = reduce(s, { type: 'question.answered', questionId: 'q1', answer: 'not now', seq: 4, at: 3_601_000, repo: '' });
     s = reduce(s, { type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 3_612_000, seq: 5, at: 3_612_000, repo: '' });
     expect(s.lines.flatMap((l) => (l.kind === 'ended' ? [[l.ms, l.waited]] : []))).toEqual([[12_000, 3_600_000]]);
   });
-  it('counts a wait only on the turn’s own cards: its repo’s, and one its own call raised about another folder', () => {
+  it('counts a wait only on the turn’s own cards: those that name it, and one its own call raised about another folder', () => {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-    const waitedOn = (card: { readonly repo: string; readonly callId?: string }): unknown => {
+    const waitedOn = (card: { readonly repo: string; readonly callId?: string; readonly turnId?: string }): unknown => {
       let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'fix the bugs', seq: 1, at: 0, repo: '/kanban' });
       s = reduce(s, { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: {}, seq: 2, at: 1000, repo: '/kanban' });
       s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'Fixed.', seq: 3, at: 2000, repo: '/kanban' });
-      s = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'allow it?', options: ['y', 'n'], ...card, seq: 4, at: 3000 });
+      s = reduce(s, stampedSchema.parse({ type: 'question.asked', questionId: 'q1', text: 'allow it?', options: ['y', 'n'], ...card, seq: 4, at: 3000 }));
       s = reduce(s, { type: 'question.answered', questionId: 'q1', answer: 'y', seq: 5, at: 20_000, repo: card.repo });
       s = reduce(s, { type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 60_000, seq: 6, at: 60_000, repo: '/kanban' });
       return s.lines.flatMap((l) => (l.kind === 'ended' ? [[l.ms, l.waited]] : []));
     };
     expect(waitedOn({ repo: '/express' })).toEqual([[60_000, undefined]]);
     expect(waitedOn({ repo: '/express', callId: 'another repo’s call' })).toEqual([[60_000, undefined]]);
-    expect(waitedOn({ repo: '/kanban' })).toEqual([[43_000, 17_000]]);
+    expect(waitedOn({ repo: '/kanban', turnId: 't1' })).toEqual([[43_000, 17_000]]);
+    expect(waitedOn({ repo: '/kanban', turnId: 't2' })).toEqual([[60_000, undefined]]);
+    expect(waitedOn({ repo: '/express', turnId: 't1' })).toEqual([[60_000, undefined]]);
+    // Briefy's own card, or one kept from before cards named their turn.
+    expect(waitedOn({ repo: '/kanban' })).toEqual([[60_000, undefined]]);
     expect(waitedOn({ repo: '/new-project', callId: 'c1' })).toEqual([[43_000, 17_000]]);
   });
   it('opens the chat’s own card about another folder in its window, and times it; another chat’s it holds apart, untimed', () => {
@@ -93,7 +97,7 @@ describe('screen reducer', () => {
       let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'write the vault', seq: 1, at: 0, repo: '/r' });
       const add = (e: Parameters<typeof reduce>[1]): void => { s = reduce(s, e); };
       add({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: {}, seq: 2, at: 5 * SECOND, repo: '/r' });
-      add({ type: 'question.asked', questionId: 'q1', text: 'allow it?', options: ['y', 'n'], seq: 3, at: 10 * SECOND, repo: '/r' });
+      add({ type: 'question.asked', questionId: 'q1', text: 'allow it?', options: ['y', 'n'], turnId: 't1', seq: 3, at: 10 * SECOND, repo: '/r' });
       beside(add);
       add({ type: 'turn.delta', turnId: 't1', text: 'Built.', seq: 90, at: 1599 * SECOND, repo: '/r' });
       add({ type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 1600 * SECOND, seq: 91, at: 1600 * SECOND, repo: '/r' });

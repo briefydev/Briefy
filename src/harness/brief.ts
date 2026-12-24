@@ -87,6 +87,9 @@ const hostRules = (h: HostEvidence | undefined): readonly string[] =>
  *  `SHELL`), and the jail the pool wrapped it in — read here, so the brief tells no worker a machine it is not on. */
 export const hostOf = (lease: Pick<Leased, 'jail' | 'open'>): HostEvidence => ({ platform: process.platform, shell: process.env['SHELL'] ?? '', jail: lease.jail.backend, net: lease.jail.net, open: lease.open });
 
+/** Said first to a session taken up again, whose brief told it that it ran open and which goes on in the sandbox. */
+export const sandboxedNow = (was: Pick<Leased, 'open'>, now: Leased): string => (was.open === true && now.open !== true ? `This task now goes on in the sandbox. ${jailSaid(hostOf(now))}\n` : '');
+
 /** What the other live tasks are doing, for the legacy brief's sibling segment (pain 5). */
 export const siblingsOf = (store: Store, taskId: string): string[] => {
   const rows = store.tasks();
@@ -150,7 +153,7 @@ const taskRules = (store: Store, line: string, context: MemoryContext): { items:
  *  `queued`: its tells the next leg hands over instead (`answers.ts ownersWord`). `host`: the machine and jail the
  *  worker runs on, told it in the house rules; without one it is told to read them itself. `rulesLoaded`: the worker's
  *  route loads the rules file as its CLI's own instructions (`Capability.rulesLoaded`), so the brief does not point at it. */
-export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; /** The repo's declared checks, one line each: how and where its tests run. */ readonly checks?: readonly string[]; readonly mode?: Mode; readonly repo?: string; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
+export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; /** The repo's declared checks, one line each: how and where its tests run. */ readonly checks?: readonly string[]; /** It lands as separate commits, as the person asked. */ readonly separate?: boolean; readonly mode?: Mode; readonly repo?: string; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
 
 /** **The owner's word above the brief** (S97): a worker resumed or handed over read the owner's card answers and
  *  `/resume` words below the brief's literal line, kept to the line, and undid what they had decided — task #215's
@@ -185,6 +188,8 @@ const keptWhole = (text: string): string => {
   return `${text.slice(0, half)}\n[Cut for size: ${String(cut)} characters of the owner's text]\n${text.slice(-half)}`;
 };
 
+/** A section of its own: `legs.ts briefFor` says the task from its line, not from the brief's task section. */
+const landingItems = ({ separate }: BriefInput): SegmentSpec['items'] => lines(separate === true ? 'This work lands as separate commits.' : '', SPEC_PRIORITY);
 export const buildBrief = (store: Store, input: BriefInput): Brief => {
   const { line, spec: whole } = splitSpec(input.line);
   const { spec, review } = specAndReview(whole);
@@ -207,6 +212,7 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     { name: 'task', cap: WHOLE, items: [{ text: keptWhole(line), priority: TASK_PRIORITY }] },
     // Beside the task, not in it: `legs.ts briefFor` says the task from its own line, and drops the section above.
     { name: WRITER_SEGMENT, cap: WHOLE, items: writtenBy(taskIn(store, input.taskId ?? '')?.origin, parseBriefLine(line)).map((text) => ({ text, priority: TASK_PRIORITY })) },
+    { name: 'landing', cap: WHOLE, items: landingItems(input) },
     { name: 'spec', cap: WHOLE, items: lines(readersSpec(spec), SPEC_PRIORITY) },
     // The review job after the spec (`spec.ts REVIEW_HEAD`), one item and uncapped here: it is capped at source.
     ...(review === '' ? [] : [{ name: REVIEW_SEGMENT, cap: Number.POSITIVE_INFINITY, items: [{ text: review, priority: SPEC_PRIORITY }] }]),

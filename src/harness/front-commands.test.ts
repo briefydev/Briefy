@@ -178,6 +178,9 @@ describe('a short status with details on request', () => {
       const done = (mode: string): string => { const t = b.store.addTask(`work for ${mode}`, mode); if (!t.ok) throw t.error; const saved = fakeWorkerDone(b.store, t.value, b.bus); if (!saved.ok) throw saved.error; return t.value; };
       const [one, two] = [done('implement'), done('implement')];
       done('review');
+      const empty = done('implement');
+      b.bus.emit({ type: 'task.verified', taskId: empty, passed: false, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '', empty: true }] });
+      expect(b.store.updateTask(empty, { change: { added: 0, removed: 0, files: 0 } }).ok).toBe(true);
       const [, wrote] = [done('investigate'), done('investigate')];
       expect(b.store.updateTask(wrote, { change: { added: 9, removed: 0, files: 1 } }).ok).toBe(true);
       expect(text(await b.front.run('/status')).split('\n')).toContain(`Ready to merge: #${one}, #${two}, #${wrote} · /merge ${one}`);
@@ -489,8 +492,10 @@ describe('a command that publishes or spends', () => {
     const reached = await ghStoodIn();
     vi.spyOn(b.tasks, 'adapters').mockReturnValue(['codex', 'raw-openai']);
     const cards: string[] = [];
+    const turns: string[] = [], named: unknown[] = [];
     const answers: string[] = [];
-    b.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); b.asker.answer(e.questionId, answers.shift() ?? 'cancel'); } });
+    b.bus.subscribe((e) => { if (e.type === 'turn.started' && e.kind === 'command') turns.push(e.turnId); });
+    b.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); named.push(e.turnId); b.asker.answer(e.questionId, answers.shift() ?? 'cancel'); } });
     expect(text(await b.front.run('/publish it'))).toBe(`nothing was published: no repository was made for ${b.folder}`);
     expect(text(await b.front.run('/race condition in the pool'))).toBe('no race was started');
     expect(text(await b.front.run('/every day the build breaks'))).toBe('nothing was scheduled');
@@ -499,6 +504,7 @@ describe('a command that publishes or spends', () => {
       'Run “condition in the pool” as 2 attempts at once, on codex and raw-openai? Each attempt spends its model’s usage, and the best by evidence goes out.',
       expect.stringMatching(/^Run “the build breaks” every day, as if you typed it each time, first at .+\? Each run spends usage, until \/every off\.$/u),
     ]);
+    expect(named).toEqual(turns);
     expect([reached, b.store.tasks()]).toEqual([[], ok([])]);
     expect(text(await b.front.run('/every'))).toContain('nothing here runs on a clock');
     // Its yes is the one thing that reaches `gh`, with exactly what the card named.

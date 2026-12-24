@@ -124,7 +124,8 @@ describe('the asking tab’s chip', () => {
 
   it('wears the mark while another tab is in front, and not on its own tab', () => {
     expect(tabsAsked([OF_57, UNHOMED], COCKPIT)).toEqual(new Set([0]));
-    expect(chips(ON_TASK, [OF_57])).toEqual([['briefy', false], ['✳ #57 ●', true], ['#59', false]]);
-    expect(chips(ON_CLI, [OF_57])).toEqual([['briefy', false], ['✳ #57', false], ['#59', false]]);
+    // The Briefy chip counts the open card, as the board does.
+    expect(chips(ON_TASK, [OF_57])).toEqual([['briefy · 1', false], ['✳ #57 ●', true], ['#59', false]]);
+    expect(chips(ON_CLI, [OF_57])).toEqual([['briefy · 1', false], ['✳ #57', false], ['#59', false]]);
   });
 });

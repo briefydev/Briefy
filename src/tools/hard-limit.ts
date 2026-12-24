@@ -23,7 +23,7 @@ import { turnBegan } from '../harness/turn-scratch.js';
 import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { agentShared } from '../workers/agent-homes.js';
-import { chatReads, liesIn, ownHome, secretPlace } from '../workers/jail.js';
+import { chatReads, liesIn, ownHome, secretPlace, secretToRead } from '../workers/jail.js';
 import type { OwnCall } from '../providers/types.js';
 import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
@@ -78,7 +78,7 @@ type At = { readonly ctx: Place; readonly there: (path: string) => boolean; /** 
 type Limit = (command: string, at: At) => string | undefined;
 // No word of a line shows that it pays, so none is read for it: the site a line reaches is the sandbox door's to ask
 // (`egress-policy.ts`).
-const secretOf: Limit = (command, { ctx, there, saved }) => {
+const secretOf: Limit = (command, { ctx, there, door, saved }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
   const secret = secretReadIn(req, there);
   if (secret !== null) {
@@ -87,7 +87,9 @@ const secretOf: Limit = (command, { ctx, there, saved }) => {
     return READS_SECRET;
   }
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
-  return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p) && (saved === undefined || !liesIn(p, [saved]))) ? KEYS : undefined;
+  // In the sandbox it only reads there; outside it the line may change what it opens.
+  const closed = door ? secretToRead : secretPlace;
+  return placesOf(ctx.cwd, opened(command)).some((p) => closed(p) && !agentShared(p) && (saved === undefined || !liesIn(p, [saved]))) ? KEYS : undefined;
 };
 
 /** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's

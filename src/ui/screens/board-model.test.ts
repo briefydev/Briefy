@@ -11,6 +11,7 @@ import { emptyTree, reduceTree, restoreTree } from '../tree.js';
 import { heldDue } from '../paint/living.js';
 import { markOf } from './cockpit-sidebar.js';
 import { boardOf, litRow, needsYou, type BoardRow } from './board-model.js';
+import { cockpitFrom } from './cockpit-live.js';
 import type { PrWire } from '../../core/rpc.js';
 import type { FrameInput } from './frame.js';
 import type { Question } from '../state.js';
@@ -520,6 +521,24 @@ it('stands a goal being planned under running, and a card no task carries under 
   const hidden = { ...shown, ui: { ...shown.ui, cardHidden: plan.questionId } };
   expect(boardOf(hidden, { focused: false }).rows.find((r) => r.key === plan.questionId)?.answers).toEqual(plan.options);
   expect(boardOf(shown, { focused: false }).rows.find((r) => r.key === plan.questionId)?.answers).toEqual([]);
+});
+
+it('counts every open card no row carries under needs you: a command of the chat’s, and a task’s the board does not hold', () => {
+  const f = frameOf();
+  const site: Question = { questionId: 'qs', callId: 'c1', text: 'A command the chat runs wants to reach example.org:443. Allow it?\nThe command: “cat”', options: ['y', 'n'] };
+  const unheld: Question = { questionId: 'q900', taskId: '900', text: 'Keep the draft?', options: ['y', 'n'] };
+  const g: FrameInput = { ...f, question: site, conversation: { ...f.conversation, screen: { ...f.conversation.screen, questions: [site, unheld] } } };
+  const cards = (at: FrameInput) => boardOf(at, { focused: false }).rows.filter((r) => r.kind === 'card').map((r) => [r.section, r.id, r.title, r.word.text, r.answers]);
+  expect(cards(g)).toEqual([
+    ['needs you', 'chat', 'A command the chat runs wants to reach example.org:443. Allow it?', 'asks you', []],
+    ['needs you', '#900', 'Keep the draft?', 'asks you', []],
+  ]);
+  expect(needsYou(boardOf(g, { focused: false }))).toBe(needsYou(boardOf(f, { focused: false })) + 2);
+  // Its row shows its first line alone, so no answer is taken there, put away or not.
+  expect(cards({ ...g, ui: { ...g.ui, cardHidden: site.questionId } })[0]?.at(-1)).toEqual([]);
+  // Where the board is folded, the count rides its rail.
+  const folded = (at: FrameInput, columns: number): number | undefined => cockpitFrom({ ...at, size: { ...at.size, columns }, ui: { ...at.ui, diffPin: 'auto', cockpit: { ...at.ui.cockpit, front: true } } }).boardNeedsYou;
+  for (const columns of [120, 80, 50]) expect([columns, folded(g, columns)]).toEqual([columns, (folded(f, columns) ?? NaN) + 2]);
 });
 
 // The sixth walk, 2026-11-29: the chat said "add a search command and an export command" and the board's rows for that
@@ -1299,4 +1318,10 @@ it('keeps out of needs you what waits on nobody: an investigation, a goal’s ta
   const f = frameInput();
   const board = boardOf({ ...f, live: { ...f.live, tree: crew.reduce(reduceTree, emptyTree()) } }, { focused: false });
   expect(board.rows.filter((r) => r.section === 'needs you').map((r) => r.key).sort()).toEqual(['90', '94']);
+  // An empty branch has nothing in it to merge; a count of no files alone may be a lock file's change.
+  const waiting = (unchanged: { readonly unchanged?: true }): readonly string[] => {
+    const row = ev({ type: 'task.row', taskId: '90', row: { ...boardRow(90, 'done'), change: { added: 0, removed: 0, files: 0 }, ...unchanged } });
+    return boardOf({ ...f, live: { ...f.live, tree: [...crew, row].reduce(reduceTree, emptyTree()) } }, { focused: false }).rows.filter((r) => r.section === 'needs you').map((r) => r.key).sort();
+  };
+  expect([waiting({ unchanged: true }), waiting({})]).toEqual([['94'], ['90', '94']]);
 });

@@ -14,7 +14,7 @@ import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from
 import { leasedCredit } from './credit.js'; import { createProving } from './route-proof.js';
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
-import { RETAKEN } from '../core/worker-instructions.js'; import { announce, board, briefFor, charged, cutShort, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './task-row.js'; import { sayLanding } from './lands-on.js';
+import { MOVED, RETAKEN } from '../core/worker-instructions.js'; import { announce, board, briefFor, charged, cutShort, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './task-row.js'; import { sayLanding } from './lands-on.js';
 import { browseOnTask } from './browsers.js';
 import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } from './spend.js';
 import { handBack, requeueLight } from './relight.js';
@@ -22,10 +22,10 @@ import { STARTUP_HOLD, startupFailure } from './silence.js'; import { loadedRefu
 import { createGate } from './gate.js'; import { quotaWaiting, retryQuota, type Failed } from './quota.js'; import { causeIn } from '../core/fault.js';
 import { createParking, type Checkpointed } from './parking.js';
 import { afterRefusal, onto, type Next as Judged, type Refusals } from './recourse.js';
-import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
+import { claimedBy, verifyWorktree } from './verify.js'; import { heardBy, verifiedRows } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
 import { overRounds, readied } from './readied.js'; import { inputBasis, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, unsaid, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
 import { keptTells, letGo, queuedTells, tellPaused, tellRunning } from './tell-card.js';
-import { drained, earlyStep, fromTheUser, owe, notHeard, owedTo, owing, taken, unanswered, type Step } from './early-ask.js';
+import { drained, earlyStep, fromTheUser, owe, notHeard, owedTo, owing, taken, unanswered, unsent, type Step, type Turn } from './early-ask.js'; import { hasLeft } from '../workers/sandbox-move.js'; import { sandboxedNow } from './brief.js';
 import { rideOut } from './offline.js'; import { clearRole } from '../core/commands.js';
 import { diedBuilding, keptOn } from './salvage.js';
 import type { Alert } from './watch.js';
@@ -67,7 +67,7 @@ export type TaskRunner = Pick<TaskControls, 'tell' | 'pause' | 'kill' | 'first' 
 type Attempt = { readonly kept?: string | null | undefined; readonly outcome: Result<Report, string>; readonly touched: boolean; readonly refused?: true };
 /** A task's progress watch before its first leg has started. */
 const NOT_YET: ProgressWatch = { stop: () => undefined, history: () => [] };
-type Next = { readonly p: Progress; readonly input: string }; type Stepped = { readonly outcome: Result<Report, string> } | { readonly next: Next };
+type Next = Turn & { readonly p: Progress }; type Stepped = { readonly outcome: Result<Report, string> } | { readonly next: Next };
 const stepOf = (r: Result<Next, string>): Stepped => (r.ok ? { next: r.value } : { outcome: r });
 
 
@@ -78,8 +78,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   /** Words told to a paused task, kept for the first leg its resume runs (S46), those a daemon before this one kept too. */
   const kept = keptTells(o.store, o.repo);
   const pauses = new Map<string, string>(); const checkpointing = new Set<string>();
-  // Set by the daemon's stop: a run that was compiling or queued then never starts after it, where the store is shut
-  // (CI 2026-11-07: a hand-on's remainder read its row after the test closed the store, an unhandled rejection).
+  // Set by the daemon's stop: a run that was compiling or queued then never starts after it, where the store is shut.
   const userKills = new Map<string, string>(); let halted = false;
   /** Tasks between taking a slot and having a worker: a kill here is answered as "asked to stop", and honoured. */
   const starting = new Set<string>();
@@ -110,8 +109,10 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // each wait out a usage cap on their own route, again on the session capacity left them, rather than failing the task.
   const recovered: NonNullable<TaskRunnerOptions['recover']> = (p, input, turn) => { let on = p; return withQuota(p.taskId, p.lease.adapter, async () => { const r = await capacity.run(on, input, queuedTells(tells, o.bus, turn)); on = r.p; return r; }, ({ leg: { error, cause } }) => error === null ? null : { error, cause }).finally(() => { unanswered(tells, p.taskId); }); };
   const inputFor = (p: Progress): Promise<string> => p.lease.answer === true ? Promise.resolve(answerInput(o.store, p, owing(tells, p.taskId))) : briefFor(o, p, () => owing(tells, p.taskId));
+  /** What the worker that took over from `was` reads first: a session taken up again, its last input where no worker got it; a new one, the brief. */
+  const turnAfter = async (was: Progress, now: Progress, { extra, again }: { readonly extra: string; readonly again: Required<Turn> | undefined }): Promise<Turn> => { const after = `${again?.after ?? ''}\n${extra}`; return now.retaken === true ? { input: `${sandboxedNow(was.lease, now.lease)}${again?.input ?? (hasLeft(was.lease) ? MOVED : RETAKEN)}\n${extra}` } : { input: `${await inputFor(now)}${after}`, after }; };
   /** A worker that paused continues in place — unless a switch is pending or its session stopped answering. */
-  const proceed = async (p: Progress, paused: Paused): Promise<Result<Next, string>> => {
+  const proceed = async (p: Progress, paused: Paused, again?: Required<Turn>): Promise<Result<Next, string>> => {
     const wanted = switches.get(p.taskId) ?? (paused.fresh === true ? capacity.instead(p) : null);
     switches.delete(p.taskId);
     // A kill while they were awaited ends the task here, before a session is reopened or a new one spawned (`parking.answers`).
@@ -124,10 +125,10 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     if (wanted === null && paused.fresh !== true) return handed(await parking.inPlace(p, paused.cp, `Continue.\n${handoff(paused.cp, p.prev).text}\n${extra}`));
     const rotated = await rotation.rotate(p, paused, wanted);
     if (!rotated.ok) return rotated;
-    const input = `${rotated.value.retaken === true ? RETAKEN : await inputFor(rotated.value)}\n${extra}`;
+    const turn = await turnAfter(p, rotated.value, { extra, again });
     // A kill said once the next worker took the task — on `worker.rotated`, or while its brief was built — sends it nothing.
     const killed = parking.killed(p.taskId);
-    return killed === null ? handed(ok({ p: rotated.value, input })) : err(killed);
+    return killed === null ? handed(ok({ p: rotated.value, ...turn })) : err(killed);
   };
 
   /** The runner has asked this worker to stop mid-leg: a switch, a message or a pause — a
@@ -143,8 +144,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const onAlert = (p: Progress) => (a: Alert): void => { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: a.kind, detail: a.detail }); };
 
   /** One attempt is over. It is only the task's outcome when the worker did something: an adapter that never got
-   *  going hands the task to the next one, and announcing that as a failure would block the task's dependents on a
-   *  verdict that is about to be replaced (R20 review). */
+   *  going hands the task to the next one, and its failure would block the task's dependents on a verdict about to change. */
   const spent = (taskId: string, tried: Pick<Attempt, 'touched'>): void => { pauses.delete(taskId); holds.end(taskId); owe(kept, taskId, [...letGo({ bus: o.bus, heard: tells.heard }, taskId, tried), ...notHeard(tells, taskId), ...unsaid(o.store, taskId, drained(told, taskId))], true); switches.delete(taskId); active.delete(taskId); };
   const finish = async (p: Progress, tried: Attempt, l: Loop): Promise<Attempt | Next> => {
     p.progress.stop(); let outcome = !tried.outcome.ok && cleanupHeld(tried.outcome.error) ? tried.outcome : await keptOn((tried.touched ? await refusals.check({ taskId: p.taskId, pick: workerRoute(p), mode: p.mode, last: tried.outcome, killed: userKills.has(p.taskId) }) : null) ?? tried.outcome, { byYou: userKills, cwd: p.lease.worktree.path, taskId: p.taskId, reported: tried.kept, died: diedBuilding(p, tried), asker: o.asker, nobodyAsked: o.nobodyAsked });
@@ -200,7 +200,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? ready.checks.checks.map((c) => c.name) : [] });
     const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => reachingAs(p.lease.worktree.repo, p.taskId, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, mustPass: rowOf(p.taskId)?.mustPass, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) })));
-    leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v), ...firstUngated(o.store, { repo: o.repo, taskId: p.taskId }, { passed: v.passed, ...verifiedRows(v) }) }); const report = overRounds(p.mode, ready.report, l.refused);
+    leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v, claimedBy(ready.report)), ...firstUngated(o.store, { repo: o.repo, taskId: p.taskId }, { passed: v.passed, ...verifiedRows(v) }) }); const report = overRounds(p.mode, ready.report, l.refused);
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
     const next = await afterRefusal(o, p, { v, report }, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, next));
@@ -220,7 +220,8 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
 
   type StartOptions = RunOptions & { readonly projection?: RequestBasis }; type Start = { readonly taskId: string; readonly line: string; readonly mode: Mode; readonly pick: Placement; readonly options: StartOptions; readonly wanted: AssignTask }; type Beginning = { readonly base: string; readonly handed: string; readonly projection?: RequestBasis | undefined; /** A CLI outside its route's tested versions (`route-versions.ts`): said on the start line. */ readonly untested: Untested; /** Why this worker took the task, read before the start is on its row: after that the row says only that it resumed. */ readonly why: string };
   const runningPatch = (s: Start, lease: Leased, id: Identity, base: string) => ({ state: 'running', fromStates: ['queued', 'running'], workerId: lease.worker.id, adapter: lease.adapter, worktree: lease.worktree.path, branch: lease.worktree.branch, base, rulesHash: id.rulesHash, cardHash: id.cardHash, dismissedAt: 0, reopen: reopened(s.options, lease) ? JSON.stringify(s.options.reopen) : '', model: lease.model ?? '' });
-  type Loop = { readonly refused: Refusals; touched: boolean };
+  const ungot = (p: Progress, r: Leg, turn: Turn, l: Loop): Loop['again'] => (r.requestDelivered === true ? undefined : hasLeft(p.lease) ? unsent(tells, p.taskId, turn) : l.again);
+  type Loop = { readonly refused: Refusals; touched: boolean; /** What a worker that left for the sandbox never got. */ again?: Required<Turn> | undefined };
 
   const freshBranch = (row: TaskRow | undefined): boolean => (row?.branch ?? '') === '';
   const warming = (s: Start): void => { if (o.pool.spares(s.pick.adapter) === 0) waiting(o, s.taskId, WARMING); }; const proving = createProving({ pool: o.pool, store: o.store, bus: o.bus, waiting: (taskId, line) => { waiting(o, taskId, line); } });
@@ -233,15 +234,13 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     const cp = s.options.checkpoint ?? null;
     // The checkpoint's handoff, and whatever a re-placement carries over (P16), in the one segment the brief has
     // for "what the worker before you left" — never a second grammar for the same thing. The carry goes first: the
-    // segment's lines rank by position (`handoff.ts`), and below a long checkpoint it was cut (1345, 2026-10-22).
+    // segment's lines rank by position (`handoff.ts`), and below a long checkpoint it is cut.
     // The branch follows the worker's commits while it works, so the owner's own `git log feat/…` in their own
     // terminal is current (1.40, `head.ts`). Correctness does not rest on it: `/diff` advances before it reads,
     // and a checkout is never reclaimed before its branch has been. This is what makes the branch *live*.
     const p: Progress = switcher.held({ taskId: s.taskId, stopRevision: taskStopRevision(s.options), lease, line: projectionLine(saved.value, s.line), prepared, preparedLease: lease, mode: s.mode, handoffText: [s.options.carry ?? '', handed].filter((t) => t !== '').join('\n'), prev: cp, rotations: 0, watch: watch.value, progress: NOT_YET, head: headForAnswer(lease, s.options.answer), briefId: id.brief, role: legForMode(s.mode) });
     active.set(s.taskId, lease);
-    // `warm prefix` says this repo sent a brief inside the cache window, so the bytes in front of this ask were
-    // already paid for (M17 E6). It rides the reason rather than a new field: nothing about the event's shape
-    // changes, and the one line a developer reads about why this worker took this task now says it.
+    // `warm prefix` says this repo sent a brief inside the cache window, so the bytes in front of this ask were already paid for.
 
     // The fork point is recorded once, when the branch is made: a resume must not re-attribute a goal branch's
     // commits to this task (R20 review). `base` is it, where it is this repo's (`diff-base.ts keptBase`), else the lease's.
@@ -257,7 +256,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
 
   /** A park that interrupted the leg on purpose, or the network that ended it: the worker's own outcome waits (`offline.ts`). */
   // …and before both, an ask that met a leg with no call in it (`early-ask.ts`): nothing to checkpoint, no vendor failed.
-  const settle = async (p: Progress, r: Leg, l: Loop): Promise<Step<Progress> | Awaited<ReturnType<typeof parking.afterLeg>> | Awaited<ReturnType<typeof rideOut<Progress>>>> => earlyStep(r, p, { pauses, ...tells }, () => pausedHere(p, l, null, null)) ?? (await parking.afterLeg(p)) ?? (await rideOut(o, p, { cause: r.cause, killed: () => userKills.get(p.taskId) })) ?? startupFailure(r.error, l);
+  const settle = async (p: Progress, r: Leg, l: Loop): Promise<Step<Progress> | Awaited<ReturnType<typeof parking.afterLeg>> | Awaited<ReturnType<typeof rideOut<Progress>>>> => (hasLeft(p.lease) ? null : earlyStep(r, p, { pauses, ...tells }, () => pausedHere(p, l, null, null))) ?? (await parking.afterLeg(p)) ?? (await rideOut(o, p, { cause: r.cause, killed: () => userKills.get(p.taskId) })) ?? startupFailure(r.error, l);
   /** A pause lands with a checkpoint on the row: the leg's, else the last one, else one naming the goal and the error
    *  the checkpoint ask ended in (S112). The worker was there, so it is never "this adapter never got going". */
   const pausedHere = (p: Progress, l: Loop, paused: Paused | null, error: string | null): { readonly outcome: Result<Report, string> } => { l.touched = true; board(o, p.taskId, { checkpoint: JSON.stringify(paused?.cp ?? p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line, remaining: [splitSpec(p.line).line], hypothesis: `paused before it wrote a checkpoint${error === null ? '' : ` (its checkpoint ask ended: ${error})`}; its work is in the worktree and on its branch` })) }); return { outcome: err(pausedOutcome(pauses.get(p.taskId) ?? BY_YOU)) }; };
@@ -288,7 +287,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
    *  fails stops the watch the send-back started after a swap (`verify watchedAgain`): finish stops only `was`'s. */
   const sentOn = async (back: Next, was: Progress, paused: Paused): Promise<Stepped> => { const moved = await proceed(back.p, paused); if (!moved.ok && back.p.progress !== was.progress) back.p.progress.stop(); return stepOf(moved); };
   const onward = async ({ p, paused, leg }: Checkpointed, l: Loop): Promise<Stepped> => {
-    if (paused !== null) return stepOf(await proceed(p, paused));
+    if (paused !== null) return stepOf(await proceed(p, paused, l.again));
     const v = p.lease.answer === true ? await completions.answer(p, leg) : await verify(p, leg, l);
     if ('outcome' in v) return v;
     const back = onto(p, v); return switches.has(back.p.taskId) ? sentOn(back, p, sentBack(back.p, leg, v.retry)) : { next: back };
@@ -312,7 +311,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
    *  started is queued for the next leg (`tell-card.ts`), never in this brief as well (E26); one said while it was paused
    *  is this leg's (S46), once, as `## from the user`. */
   // A brief that cannot be built is this task's failure, ended as every one is (`finish`): thrown past it, the run kept its worker and its followers (the third walk, 2026-11-28).
-  const opening = async (began: Progress, l: Loop, again?: Kept): Promise<Attempt | Next> => { const prepared = preparedProgress(o.store, began, again); const p: Progress = { ...prepared, progress: await progressFor(began.taskId, began.lease) }; const killed = parking.killed(p.taskId); const owed = taken(kept, p.taskId, tells); if (killed !== null) return finish(p, { outcome: err(killed), touched: true }, l); const first = needsFreshInput(again) ? await tryCatch(() => briefFor(o, p, () => [...owed, ...(told.get(p.taskId) ?? [])])) : ok(reopenInput(again, p.handoffText)); return first.ok ? { p, input: `${first.value}${owedCorrection(o.store, p.taskId)}${fromTheUser(owed)}` } : finish(p, { outcome: err(`${OWN_FAULT}${first.error.message}`), touched: true }, l); };
+  const opening = async (began: Progress, l: Loop, again?: Kept): Promise<Attempt | Next> => { const prepared = preparedProgress(o.store, began, again); const p: Progress = { ...prepared, progress: await progressFor(began.taskId, began.lease) }; const killed = parking.killed(p.taskId); const owed = taken(kept, p.taskId, tells); if (killed !== null) return finish(p, { outcome: err(killed), touched: true }, l); const first = needsFreshInput(again) ? await tryCatch(() => briefFor(o, p, () => [...owed, ...(told.get(p.taskId) ?? [])])) : ok(reopenInput(again, p.handoffText)); const after = owedCorrection(o.store, p.taskId); return first.ok ? { p, input: `${first.value}${after}${fromTheUser(owed)}`, ...(needsFreshInput(again) ? { after } : {}) } : finish(p, { outcome: err(`${OWN_FAULT}${first.error.message}`), touched: true }, l); };
 
   /** What the first leg runs on — or, for a task whose checks an update cut (`update-leave.ts`), those checks again on the
    *  report they were on, no new leg. */
@@ -334,9 +333,8 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // An empty branch leaves the list when its task stops (`setAsideSpent`): a resume has it back before it is checked out, and it stays though the task lands meanwhile.
     const fresh = freshBranch(was), acquired = await takingUp(o.repo, { ...was, id: s.taskId }, { back: (row) => putBack(git, o.repo, row), cut: () => withQuota(s.taskId, s.pick.adapter, async () => leaseFor(s, id, { fresh, ...(await leasedCredit(o, s.taskId)) }), (r) => r.ok ? null : { error: r.error, cause: causeIn(r) }) });
     starting.delete(s.taskId);
-    // Stopped while its worker was still booting: parked without a leg, never run and then stopped twice (R20 review, M4).
-    // Asked before the lease's own failure: a stop takes the task's cards down, a lease waiting on one then fails on
-    // that refusal, and a task whose failed lease nobody announced sat `queued` for good (ask-in-auto review, round 3).
+    // Stopped while its worker was still booting: parked without a leg. Asked before the lease's own failure: a stop takes
+    // the task's cards down, and a lease waiting on one fails on that refusal, which nobody would announce.
     if (taskRunStopped(o.store, s.taskId, s.options.stopRevision, userKills)) return stoppedStarting(s.taskId, acquired);
     if (!acquired.ok) return rejectedStart(s, acquired);
     const l: Loop = { refused: loadedRefusals(o, s.taskId), touched: false };
@@ -349,17 +347,17 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     flushAnswers(s.taskId);
     const first = await firstOf(s, began.value, l);
     if ('outcome' in first) return first;
-    let { p, input } = first; active.set(s.taskId, p.lease);
+    let { p } = first, turn: Turn = first; active.set(s.taskId, p.lease);
     for (;;) {
       holds.leg(s.taskId, pauses.has(s.taskId));
-      const r = await leg(o, p, { input, onAlert: onAlert(p), reply: sessionReply(o, p.lease, () => rowOf(p.taskId)) }); p = switcher.held(r.on); l.touched ||= r.touched;
+      const r = await leg(o, p, { input: turn.input, onAlert: onAlert(p), reply: sessionReply(o, p.lease, () => rowOf(p.taskId)) }); p = switcher.held(r.on); l.touched ||= r.touched; l.again = ungot(p, r, turn, l);
       const step = await afterLeg(p, r, l);
       // Finished on the lease the task holds now: a checkpoint ask that resumed across a park ends its leg on the
       // session it reopened (`parking.checkpoint`), and parking the one before left that worker open until the pool closed.
       const next = 'outcome' in step ? await finish(onHeld(p), { outcome: step.outcome, touched: l.touched, kept: r.kept }, l) : step.next; if ('outcome' in next) return next;
       p = next.p;
       active.set(s.taskId, p.lease);
-      input = next.input;
+      turn = next;
     }
   };
 
@@ -393,9 +391,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
         last = err(pausedOutcome(`${outcome.error}; ${STARTUP_HOLD}`));
         break;
       }
-      // Why it produced nothing is the whole question, and the outcome has been carrying the answer all along:
-      // the rotation announced the symptom and dropped the reason, which is why "a vendor produces nothing under
-      // concurrent spawn" stayed a mystery through three sessions (§13). Say it.
+      // Why it produced nothing is said with the move.
       passedOn(taskId, pick.adapter, order[i + 1], { error: outcome.error, cause: causeIn(outcome) });
     }
     // Every adapter refused or fell over before doing anything: only now is that the task's outcome, and it is
@@ -406,13 +402,10 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
 
   const compileFor = async (taskId: string, line: string, mode: Mode, options: RunOptions): Promise<Awaited<ReturnType<Compiler>>> => { const compile = o.compile; if (compile === undefined || options.answer === true) return { brief: line, refused: '' }; const r = await tryCatch(() => compile({ taskId, line, mode, cwd: o.repo, base: '', stopped: () => userKills.get(taskId) })); return r.ok ? r.value : { brief: line, refused: `the spec could not be written: ${r.error.message}` }; }; const compiledRefusal = (taskId: string, compiled: { readonly refused: string; readonly closed?: boolean }): Result<never, string> | null => { if (compiled.refused === '') return null; if (compiled.closed !== true) announce(o, taskId, err(pausedOutcome(compiled.refused)), ''); return err(compiled.refused); };
   const runOnce: TaskRunner['run'] = async (taskId, said, mode, options = {}) => {
-    // A kill is spent the moment the task stops. Nothing ever cleared it, so `^Z` on a killed task — which the
-    // undo table offers as the inverse of a kill — spawned a worker, ran a leg, and failed with the same
-    // "killed by you" every time, forever (R20 review). Starting it again is the developer saying otherwise.
+    // A kill is spent the moment the task stops: starting it again, as `^Z` on a kill does, is the developer saying otherwise.
     // Where it was asked to start goes on its row before it queues, kept by the time it leaves the queue (#1483, `keepStart`).
     const stopped = prepareRetryAdmission(o, { taskId, said, mode, ...options }); if (stopped !== '') return err(stopped); userKills.delete(taskId); const kept = keepStart(o, rowOf(taskId), options.from);
-    // The day's ceiling, before every spawn — it was written down and enforced nowhere (§25.26 row 10, P14).
-    // On one line: this file is at its 300-line cap (R6). `asked` is also where the start is placed (S213).
+    // The day's ceiling, before every spawn. `asked` is also where the start is placed.
     const asked: AssignTask = { taskId, mode, ...againstOf(options) }; const today = gate.overToday(asked); if (today !== '') { announce(o, taskId, err(pausedOutcome(today)), ''); return err(today); }
     // A refused selected route waits on its incident, even when every slot is occupied. Check again after the
     // grant: its login may have lapsed while this start waited for capacity.
@@ -448,8 +441,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // Brief construction and learning can read after shutdown closed the store too: even a voided run keeps its Result.
   const run: TaskRunner['run'] = (taskId, said, mode, options) => { const identity = creationRefusal(o, taskId, options?.taskAt); if (identity !== null) return Promise.resolve(err(identity)); const revision = options?.stopRevision ?? rowOf(taskId)?.stopRevision ?? 0; let entered = false; return withoutCancellation(() => halted ? Promise.resolve(err(BY_A_RESTART)) : options?.answer === true && mode !== 'investigate' && mode !== 'review' ? Promise.resolve(err('a worker answer must be investigate or review')) : oneRun(going, taskId, busy(taskId), () => heldRun(o, rowOf(taskId)) ?? ownedTaskRun(o.store, taskId, busy(taskId), () => { entered = true; return back.settled(taskId).then(() => halted ? err(BY_A_RESTART) : runOnce(taskId, said, mode, { ...options, stopRevision: revision })).catch(async (cause: unknown) => { const lease = active.get(taskId), held = cause instanceof WorkerCleanupError ? cleanupHold(cause) : await gaveBack(o.pool, lease); if (held === null) spent(taskId, { touched: false }); const outcome = err(held ?? toError(cause).message); announce(o, taskId, outcome, lease?.worker.id ?? ''); return outcome; }); })).finally(() => { if (entered && !halted) void back.ended(taskId); })); };
 
-  // On one line: this file is at its 300-line cap (R6).
-  const interrupt = (taskId: string, verb: string): Result<string, string> => { if (!active.has(taskId)) return err(`task #${taskId} is not running`); holds.cut(taskId); return ok(`task #${taskId} ${verb}`); }; const steer = (taskId: string, text: string, line: SteeredLine): boolean => !holds.isCut(taskId) && !waits(taskId) && active.get(taskId)?.worker.steer?.(text, line) === true;
+  const interrupt = (taskId: string, verb: string): Result<string, string> => { if (!active.has(taskId)) return err(`task #${taskId} is not running`); holds.cut(taskId); return ok(`task #${taskId} ${verb}`); }; const gone = (taskId: string): boolean => { const lease = active.get(taskId); return lease !== undefined && hasLeft(lease); }, away = (taskId: string, lease: Leased): Result<never, string> | null => (o.pool.parked(lease) !== null ? err(`task #${taskId} is parked on your answer — its session reopens once you give it`) : hasLeft(lease) ? err(`task #${taskId} is moving into the sandbox — try again in a moment`) : null); const steer = (taskId: string, text: string, line: SteeredLine): boolean => !gone(taskId) && !holds.isCut(taskId) && !waits(taskId) && active.get(taskId)?.worker.steer?.(text, line) === true;
 
   /** A control asked of the worker that is running — a pause, a switch — and the note the runner keeps for the
    *  next checkpoint. The note is kept only where the ask was taken: a note nothing accepted is not a request, and would
@@ -472,9 +464,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const stopNow = (taskId: string, state: string, announced = false): Result<string, string> => {
     // The ask is a **fact about the task**, not a reply to whoever typed it (P5). Without it only the client that
     // ran `/kill` could know, and every other client — and the relay, and the phone — went on drawing `working`
-    // until the outcome arrived. `kill` is the kind the supervisor's own kill already uses, so this adds no event
-    // and no kind, and the room draws neither of them (`ui/forms.ts` `ACTED`) because the row now says it. On one
-    // line because this file is at its 300-line cap and the emit is part of the guard, not a branch of its own.
+    // until the outcome arrived. The room draws no `kill` alert (`ui/forms.ts` `ACTED`): the row says it.
     // A worker parking is let go of here, at the kill (R20 review, M3; R29): `pool.park` forgets its hold before its first
     // await, so a park that ends while the runner is still settling the stop has no hold to announce `worker.parked` from.
     // A close that fails is said by `finish`, whose own park closes it again.
@@ -494,7 +484,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // A task waiting on your card is not interrupted by a tell, and a line that is that card's own answer is sent back to the card
     // (`tell-card.ts`), and nor is one between legs: no leg to cut, it is asked to stop or over, or waits on a person (S150).
     // A paused task keeps the words for its next leg (S46).
-    tell: (taskId, text, by) => (active.has(taskId) ? tellRunning({ asker: o.asker, bus: o.bus, told, heard: tells.heard, interrupt, steer, between: (id) => holds.isCut(id) || waits(id) }, taskId, text, by) : tellPaused({ bus: o.bus, kept, row: rowOf(taskId), repo: o.repo, resumable }, taskId, text, by)),
+    tell: (taskId, text, by) => (active.has(taskId) ? tellRunning({ asker: o.asker, bus: o.bus, told, heard: tells.heard, interrupt, steer, between: (id) => gone(id) || holds.isCut(id) || waits(id) }, taskId, text, by) : tellPaused({ bus: o.bus, kept, row: rowOf(taskId), repo: o.repo, resumable }, taskId, text, by)),
     // A queued task is paused where it stands (S197): out of the slot queue, or a row with no run under way; else its worker's.
     pause: (taskId, why = BY_YOU) => gate.pause(taskId, why) ?? (going.has(taskId) || active.has(taskId) ? null : pauseIdle(o, rowOf(taskId), why)) ?? askWorker(taskId, 'pauses at next checkpoint', () => pauses.set(taskId, why)),
     // `/kill` says what is true (M11.5, E50): a worker is asked to stop and the row says stopped when it has; a task
@@ -509,15 +499,14 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     switch: switcher.switch, first: gate.first, hold: gate.hold,
     resumable, running: (taskId) => going.has(taskId) || active.has(taskId), pausing: (taskId) => pauses.has(taskId), holding: () => workersHeld(active, { waits, checking: (taskId) => rowOf(taskId)?.state === 'verifying', reviewing: (taskId) => rowOf(taskId)?.mode === 'review' }),
     whenIdle: (taskId) => taskId === undefined ? Promise.allSettled([...going.values()]).then(() => undefined) : going.get(taskId)?.then(() => undefined, () => undefined) ?? Promise.resolve(),
-    screen: (taskId) => { const lease = active.get(taskId); return lease === undefined ? screens.screen(taskId) : screenOfLease(taskId, lease); },
+    screen: (taskId) => { const lease = active.get(taskId); return lease === undefined ? screens.screen(taskId) : (gone(taskId) ? away(taskId, lease) : null) ?? screenOfLease(taskId, lease); },
     // `^A a` and Esc reach the **running** worker only: a finished one's screen is kept to look at, and there
     // is no session left to resume (17.3).
     ...attachControls((taskId) => {
       const lease = active.get(taskId);
       // A parked worker has no process to attach to, and a terminal opened on its session would write it beside the
       // resumed worker (R20 review, B1): the session reopens when the answer comes, and `^A a` works from then.
-      if (lease !== undefined && o.pool.parked(lease) !== null) return err(`task #${taskId} is parked on your answer — its session reopens once you give it`);
-      return lease === undefined ? err(`task #${taskId} is not running`) : ok(lease.worker);
+      return lease === undefined ? err(`task #${taskId} is not running`) : away(taskId, lease) ?? ok(lease.worker);
     }),
     // An update's deadline (scale step 4): the task left where it stands, the next daemon's to take up (`update-leave.ts`);
     // the daemon's stop: every task left as a crash leaves it, each one's session kept the same way for its resume.
