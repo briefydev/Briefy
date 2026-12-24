@@ -22,6 +22,7 @@ import { type WorkerAdapter } from '../workers/adapter.js';
 import { adaptersFor, roomAdapters } from '../workers/index.js';
 import { detectJailBackend } from '../workers/jail.js';
 import { createPool } from '../workers/pool.js';
+import { couldOpen } from '../workers/sandbox-for.js';
 import { browseChecksOn, browsersOn } from './browsers.js';
 import { WORKER } from '../core/budgets.js';
 import { repoAsker, type Asker } from './ask.js';
@@ -86,19 +87,20 @@ const teamRulesAt = (team: Team, file: TeamFile): void => {
   for (const line of file.ask) team.curator.propose(declaredRule(line));
 };
 
-/** The jail this machine confines a worker in, and the one alert where it confines none. */
-const jailOn = (bus: EventBus): ReturnType<typeof detectJailBackend> => {
-  const jail = detectJailBackend();
+/** What this machine confines a worker with, as the body's boot found it. */
+type Jailed = { readonly jail: ReturnType<typeof detectJailBackend> };
+/** That, and the one alert where it confines none. */
+const jailOn = ({ jail, bus }: Jailed & { readonly bus: EventBus }): Jailed['jail'] => {
   if (jail.ok && jail.value === 'off') bus.emit({ type: 'task.alert', taskId: '', kind: 'no-start', detail: 'BRIEFY_JAIL=off: workers run unconfined on this daemon' });
   return jail;
 };
 
-const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & { readonly loginEvents: EventBus; readonly askChat: AskChat }): Promise<Result<{ readonly workers: Workers; readonly noPool: string; readonly browse?: BrowseWorkers }, string>> => {
+const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & Jailed & { readonly loginEvents: EventBus; readonly askChat: AskChat }): Promise<Result<{ readonly workers: Workers; readonly noPool: string; readonly browse?: BrowseWorkers }, string>> => {
   await planInstallation.ready();
   const adapters = (): readonly WorkerAdapter[] => o.adapters ?? adaptersFor(auth, { planInstalled: planInstallation.binary() !== null });
   const why = absentReason({ ...o, adapters: adapters() }, auth, deps.repo); if (why !== null) return ok({ workers: null, noPool: why });
   // The jail fails closed (M11-A): a machine that cannot confine a worker does not get one, and says why.
-  const jail = jailOn(deps.bus); if (!jail.ok) return err(jail.error);
+  const jail = jailOn(deps); if (!jail.ok) return err(jail.error);
   // Read before the quota hears the bus: a read that fails leaves nothing subscribed behind it.
   const declared = await declaredSelf(deps.repo), packs = await repoPacks(deps.repo, declaredPacks);
   const quota = createQuota(adapters, deps.store, deps.bus);
@@ -110,11 +112,8 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // Assignment is built *before* the pool, and neither the quota nor the outcomes need one: the pool warms its
     // spares on the model the role table names, and `warm()` runs on the next line — a callback that reached for
     // an `assign` declared below would find the temporal dead zone on the very first spare.
-    // How heavy a worker this repo wants (P16), from the declaration it committed. Read once, here, because that
-    // is where the repo itself is settled: the file is a commit, not a setting, so it changes when the checkout
-    // does and a daemon that outlives a commit to it is answering for the checkout it was started on.
-    // …and with it, in the same read, the rules this repo ships and the limits it holds itself to (P11, P14).
-    // This repo's own limits join the fold before anything can spawn.
+    // The repo's declaration is read once, here, where the repo itself is settled: it is a commit, not a setting. Its
+    // own limits join the fold before anything can spawn.
     deps.limits.attach(deps.repo, declared.limits);
     // The repo's own rules, `.briefy.json`'s `ask` list, are kept as rules of this repo: every worker and the chat are
     // told them like the owner's own, and a line the team took out of the file takes its row with it.
@@ -179,13 +178,13 @@ export type Body = {
 };
 type Grown = Body & { readonly goals: Goals; readonly prs: PrRoad };
 
-type Parts = { readonly store: Store; readonly asker: Asker; readonly curator: Curator; readonly repo: string };
+type Parts = Jailed & { readonly store: Store; readonly asker: Asker; readonly curator: Curator; readonly repo: string };
 
 /** What the workers are handed: the body's own store, bus and asker, the daemon's shared limits, and the box through
  *  which they reach a front that is built after them. */
-const workerDeps = (sh: Shell, { store, asker, curator, repo }: Parts): Parameters<typeof bootWorkers>[2] => {
+const workerDeps = (sh: Shell, { store, asker, curator, repo, jail }: Parts): Parameters<typeof bootWorkers>[2] => {
   const { shared, bus, dial } = sh;
-  return { store, bus, traced: (id) => sh.frontRef.current?.traced(id) === true, restsOn: (id, on) => sh.frontRef.current?.restsOn(id, on) === true, movers: shared.movers, askChat: (q, signal) => sh.frontRef.current?.asked(q, signal) ?? Promise.resolve(undefined), loginEvents: shared.bus, asker, curator, config: shared.config, judgeModel: sh.o.judgeModel ?? ((taskId) => (prompt, tokens, ms) => sh.frontRef.current?.aside(taskId)(prompt, tokens, ms) ?? Promise.resolve(err('the chat is not up yet'))), profile: () => dial.profile, ground: () => groundOf(themeOf(shared.config().theme)), effort: () => dial.effort, fast: () => fastOn(shared.config(), dial.effort), context: () => shared.config().context, egress: egressRulesOf(shared.config().scale), keepRooms: () => shared.config().scale.releaseRooms, repo, slots: shared.slots, limits: shared.limits, warmth: shared.warmth, saved: { ...shared.saved, pin: pinFor(shared.config(), repo) }, save: (patch) => shared.save(patch.pin === undefined ? patch : { pins: { ...shared.config().pins, [repo]: patch.pin } }), keep: shared.save, roles: sh.roles, shadow: sh.shadow };
+  return { store, bus, jail, traced: (id) => { const front = sh.frontRef.current; return front?.traced(id) === true && front.ownContext(id); }, restsOn: (id, on) => sh.frontRef.current?.restsOn(id, on) === true, movers: shared.movers, askChat: (q, signal) => sh.frontRef.current?.asked(q, signal) ?? Promise.resolve(undefined), loginEvents: shared.bus, asker, curator, config: shared.config, judgeModel: sh.o.judgeModel ?? ((taskId) => (prompt, tokens, ms) => sh.frontRef.current?.aside(taskId)(prompt, tokens, ms) ?? Promise.resolve(err('the chat is not up yet'))), profile: () => dial.profile, ground: () => groundOf(themeOf(shared.config().theme)), effort: () => dial.effort, fast: () => fastOn(shared.config(), dial.effort), context: () => shared.config().context, egress: egressRulesOf(shared.config().scale), keepRooms: () => shared.config().scale.releaseRooms, repo, slots: shared.slots, limits: shared.limits, warmth: shared.warmth, saved: { ...shared.saved, pin: pinFor(shared.config(), repo) }, save: (patch) => shared.save(patch.pin === undefined ? patch : { pins: { ...shared.config().pins, [repo]: patch.pin } }), keep: shared.save, roles: sh.roles, shadow: sh.shadow };
 };
 
 /** Which repo this folder holds now, settled before the card is compiled from its rows (`renew.ts`), then its workers.
@@ -206,13 +205,14 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   const { shared, o, folder, bus, dial } = sh; const { config, save } = shared;
   // The store and the card stay keyed on `repo`: those are a git repo's, and a folder that is not one has none — but the
   // view replays the events by the folder, the stamp the attachment's bus writes (`boot.ts`).
-  const store = forRepo(shared.store, repo, folder);
+  // Found once a boot, so filing a line waits on no probe and what its work keeps is what the pool starts it by.
+  const jail = detectJailBackend(), store = forRepo(shared.store, repo, folder, () => couldOpen({ jail, repo }));
   // A card belongs to the repo it was asked in: its own asker on its own bus, so one client's question does not
   // appear — or get answered — in another repo's client (R20 review). Once cards crossed to every client, an answer from
   // another repo's goes to the repo the card lives in (S206), never "closed" for a card still open.
   const { asker, drop: dropAsker } = repoAsker(bus, shared, repo, folder);
   const curator = createCurator(store, bus, repo);
-  const settled = await settle(sh, { store, asker, curator, repo }).catch((cause: unknown) => err(toError(cause).message));
+  const settled = await settle(sh, { store, asker, curator, repo, jail }).catch((cause: unknown) => err(toError(cause).message));
   if (!settled.ok) { dropAsker(); return settled; }
   // A repo set aside here took with it where the dial was set.
   dial.here &&= dialledHere(config(), folder, dial.profile);

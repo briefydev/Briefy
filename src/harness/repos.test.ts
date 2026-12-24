@@ -12,6 +12,7 @@ import { AT_WINDOW, attachedTo, births, freshStore } from './fixture.js';
 import { repoRoot } from '../core/repo.js';
 import { refusal, withoutGit } from '../core/git-fixture.js';
 import { repoKey, sameKey } from '../core/same-path.js';
+import { holdSettings } from '../core/setting.js';
 import { attachRepo, type Booted, type BootOptions } from './boot.js';
 import { handlersFor } from './handlers.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -553,6 +554,24 @@ describe('createRepos', () => {
     expect({ turns: b.turns.n, started: started.filter((line) => line === LINE).length, filed: said.ok ? said.value.filed.length : -1, rows: filedIn(b.stood, b.bare), repo: b.before.repo }).toEqual({ turns: 1, started: 1, filed: 1, rows: 1, repo: b.bare });
     expect(await attachedTo(b.stood, b.bare)).toBe(b.before);
     expect(b.stood.repos.of(b.bare)).toBe(b.before);
+  });
+
+  it('keeps a line’s work as able to open by the repo that files it: one its folder became, and one another repo was sent', async () => {
+    vi.stubEnv('BRIEFY_JAIL', '');
+    onTestFinished(() => { vi.unstubAllEnvs(); holdSettings({}); });
+    const b = await onBare('briefy-grows-open-'), [open, shut] = [await rootOf(madeRepo()), await rootOf(madeRepo())];
+    // With a commit to file from: a repo that has none asks to be set up first.
+    for (const at of [open, shut]) committed(at);
+    holdSettings({ [b.bare]: { ownWork: 'open' }, [open]: { ownWork: 'open' }, [shut]: { ownWork: 'sandbox' } });
+    const facts = (at: string): readonly unknown[] => { const rows = forRepo(b.stood.shared.store, at).tasks(); return rows.ok ? rows.value.map((row) => row.origin?.facts) : [rows.error]; };
+    // Typed straight to the board: a chat with one session runs no turn as the user, so what it files is not marked theirs.
+    const ran = b.before.front.run(LINE, { as: 'task', here: true, sender: 'typed' });
+    b.stood.shared.asker.answer(await b.card, 'y');
+    await ran;
+    expect(facts(b.bare)).toEqual([{ ranAsPerson: true, mayOpen: true }]);
+    // The origin as the repo the line was typed in had it, whichever that was.
+    for (const [at, mayOpen] of [[open, undefined], [shut, true]] as const) await b.stood.shared.fileIn?.current(at, LINE, { origin: { kind: 'typed', ref: 't1', facts: { ranAsPerson: true, mayOpen } } });
+    expect([open, shut].map(facts)).toEqual([[{ ranAsPerson: true, mayOpen: true }], [{ ranAsPerson: true }]]);
   });
 
   // Item 17's two halves of Esc: the client sends `turn.cancel` only while `status` says busy, and the turn that asked
