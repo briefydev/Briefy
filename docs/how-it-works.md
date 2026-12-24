@@ -890,7 +890,7 @@ measured.
 | --- | --- | --- |
 | The checkout | private data | — |
 | Programs in your user data folder (`~/Library/Application Support`, `~/.local/share`) | private data, narrowly: only files every user may run, with the names beside them, read and never written | — |
-| Folders you name in `workerReads` | private data | You name them in your own config, never a repository: every worker and the chat's commands read all of one, and naming it lets none of them write it. A folder that is, holds or lies in a place Briefy keeps closed for logins or keys is refused |
+| Folders you name in `workerReads` | private data | You name them in your own config, never a repository: every worker and the chat's commands read all of one, and naming it lets none of them write it. A folder that is, holds or lies in a place Briefy keeps closed for logins or keys, or whose path leads through a link, is refused |
 | Browser `open`, `text`, `console`, `network`, `screenshot` on a page not on this machine | untrusted input | The page can only be loopback or a host the brief names |
 | Browser `click` on a page not on this machine | a change outside | Judged by what the worker declares the click does, never by its words: one declared to change the site, remove something or pay, or one that declares nothing, asks on a card, and one that submits a card field is money; full-auto refuses it |
 | Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it |

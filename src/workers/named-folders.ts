@@ -1,7 +1,7 @@
 // **The folders you name for workers and the chat's commands to read** (`workerReads` in your own config): a tool's whole
 // folder, where opening its programs alone (`installed-programs.ts`) is not enough. Yours alone to name: no repository, task or chat sets it.
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { within } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { isDir, secretsOf } from './jail-home.js';
@@ -20,7 +20,10 @@ const refusedFor = (said: string, home: string): string => {
   const named = [resolve(at), real(resolve(at))], secrets = [...secretsOf(home), paths.home].flatMap((k) => [k, real(k)]);
   if ([home, real(home)].some((h) => named.some((d) => lies(h, d)))) return 'it holds your whole home';
   if (named.some((d) => secrets.some((k) => lies(k, d) || lies(d, k)))) return 'it is, holds or lies in a place Briefy keeps logins or keys closed';
-  return isDir(at) ? '' : 'no folder is there';
+  if (!isDir(at)) return 'no folder is there';
+  // What opens is the folder you wrote: one that leads elsewhere is yours to name.
+  const spelledOnDisk = join(real(home), relative(home, resolve(at))), [, onDisk = ''] = named;
+  return [resolve(at), spelledOnDisk].includes(onDisk) ? '' : `on the disk it is ${onDisk}: name that folder`;
 };
 
 /** Each refused one by name, with why, in the order you wrote them. */
