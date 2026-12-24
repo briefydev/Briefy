@@ -253,6 +253,12 @@ export const createGate = (o: GateOptions): Gate => {
   /** A limit can come or go with no slot moving. Asked on a clock, so nothing is written unless a row reads otherwise. */
   const reread = (): void => { if (linesNow().some(([id, line]) => line !== '' && said.get(id) !== line)) restamp(); };
   let unheard: (() => void) | null = null;
+  /** Listens while anything waits, and not after. */
+  const listen = (): void => {
+    if (waiting.size > 0) { unheard ??= o.slots.onAdmit(reread); return; }
+    unheard?.();
+    unheard = null;
+  };
   const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
     const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), { plan, taskId: task.taskId });
     if (!read.ok) return allowanceUnavailable(read.error);
@@ -353,7 +359,7 @@ export const createGate = (o: GateOptions): Gate => {
       const slot = enterFor(place, lane)(taskId, o.repo, rankOf(o.store, taskId, rank), start);
       // Every take until it settles: `restamp` says nothing of a task with no place.
       waiting.add(taskId);
-      unheard ??= o.slots.onAdmit(reread);
+      listen();
       restamp();
       try {
         await slot;
@@ -377,7 +383,7 @@ export const createGate = (o: GateOptions): Gate => {
         starts.delete(taskId);
         said.delete(taskId);
         pausing.delete(taskId);
-        if (waiting.size === 0) { unheard?.(); unheard = null; }
+        listen();
         restamp();
       }
     },

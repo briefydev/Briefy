@@ -7,9 +7,7 @@
 // its span and its spend are written the way every screen writes them. The board is one more way of *reading*
 // the crew, so it can never say a thing about a row the sidebar or the chat would say differently.
 import { columnOf } from '../../core/board.js';
-import { followsItsWork, landsElsewhere, nothingOfYours, readyKind, reviewOut } from './board-waits.js';
-import { holderOf } from '../../core/limits.js';
-import { afterOf } from '../../core/words.js';
+import { followsItsWork, landsElsewhere, nothingOfYours, readyKind, reviewOut, waitsOn } from './board-waits.js';
 import { executionFor } from '../verification.js';
 import { forTask, offerRow, type Chip } from '../offer.js';
 import { heldDue } from '../paint/living.js';
@@ -145,18 +143,10 @@ const waitedSince = (t: TaskNode, kind: Kind): number => (kind === 'answer' ? (t
  *  detail's first line names. */
 const WORDS: Readonly<Record<Kind, string>> = { answer: 'asks you', asks: 'asks you', merge: 'ready', turn: 'your turn', failed: 'failed', resume: 'resume', working: 'writing', landing: 'landing', starting: 'starting', stopping: 'stopping', closed: 'closed', queued: 'queued' };
 
-/** **A queued row says what it waits on** (row 59): `after 131`, or `after 132+2` for three — the board's ids carry no
- *  `#`, and the word stays short so the titles keep their room. One waiting for a slot names what holds it, `plan 85% used`; `queued`
- *  is left for a row nothing has explained yet. */
-const queuedWord = (t: TaskNode): string => {
-  const [first, ...more] = afterOf(t.lastAction);
-  return first === undefined ? holderOf(t.lastAction) || WORDS.queued : `after ${first}${more.length === 0 ? '' : `+${String(more.length)}`}`;
-};
-
 const wordText = (t: TaskNode, kind: Kind, w: WorkerNode | undefined): string => {
   if (hasLanded(t, kind)) return t.state === 'merged' ? 'landed' : 'on goal';
   if (kind === 'working') return t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
-  return kind === 'queued' ? queuedWord(t) : WORDS[kind];
+  return (kind === 'queued' ? waitsOn(t) : '') || WORDS[kind];
 };
 const wordInk = (kind: Kind): Ink => kind === 'answer' || kind === 'asks' ? 'warn' : kind === 'merge' ? 'ok' : kind === 'failed' ? 'fail' : 't3';
 

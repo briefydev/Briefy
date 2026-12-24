@@ -403,9 +403,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     return started;
   };
   // No repo freed anything, so no prefix is warm: whoever has waited longest, and a fresh run for each.
-  const admit = once((): void => {
-    if (drain() > 0) run = 0;
-  });
+  const admit = once((): void => { if (drain() > 0) run = 0; });
   const admitHeard = new Set<() => void>();
   /** The caps of every start of this lane running or waiting; empty when there is neither. */
   const capsHeld = (lane: Lane): readonly number[] => [...[...placed.values()].filter((p) => p.lane === lane).map((p) => caps.all(p.start)), ...queue.filter((q) => q.lane === lane).map((q) => capFor(q.start))];
@@ -457,14 +455,8 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       if (id !== undefined) placed.delete(id);
       freed(group);
     }),
-    admit: () => {
-      admit();
-      for (const heard of [...admitHeard]) heard();
-    },
-    onAdmit: (heard) => {
-      admitHeard.add(heard);
-      return () => { admitHeard.delete(heard); };
-    },
+    admit: () => { admit(); for (const heard of [...admitHeard]) heard(); },
+    onAdmit: (heard) => { admitHeard.add(heard); return () => { admitHeard.delete(heard); }; },
     state: once(() => placesOf('work')),
     reviews: once(() => placesOf('review')),
     here: (group) => ({ running: runningIn(group), limit: caps.here(group) }),

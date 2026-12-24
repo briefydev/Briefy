@@ -1,5 +1,6 @@
 // What waits on you on the board, and what does not: the rows `board-model.ts` keeps out of needs you.
-import { taskWord } from '../../core/words.js';
+import { holderOf } from '../../core/limits.js';
+import { afterOf, taskWord } from '../../core/words.js';
 import { ASKED_AGAIN, LEFT_BEHIND } from '../../memory/short-jobs.js';
 import type { TaskNode } from '../tree.js';
 
@@ -14,6 +15,13 @@ export const reviewOut = (t: Pick<TaskNode, 'stage'>): boolean => t.stage === 'r
 /** A finished row is Briefy's own work while its review is out or the merge queue lands it (`tree.ts inQueue`); else it waits
  *  on your merge. */
 export const readyKind = (t: Pick<TaskNode, 'stage' | 'inQueue'>): 'working' | 'landing' | 'merge' => (t.inQueue > 0 ? 'landing' : reviewOut(t) ? 'working' : 'merge');
+/** **What a queued row waits on** (row 59): `after 131`, or `after 132+2` for three — the board's ids carry no `#`, and the
+ *  word stays short so the titles keep their room. One waiting for a slot names what holds it, `plan 85% used`; '' where
+ *  nothing has explained it yet. */
+export const waitsOn = (t: Pick<TaskNode, 'lastAction'>): string => {
+  const [first, ...more] = afterOf(t.lastAction);
+  return first === undefined ? holderOf(t.lastAction) : `after ${first}${more.length === 0 ? '' : `+${String(more.length)}`}`;
+};
 export const nothingOfYours = (t: TaskNode): boolean => taskWord(t) === 'stopped' || taskWord(t) === 'closed' || t.summary === LEFT_BEHIND || t.summary === ASKED_AGAIN;
 
 /** **A fix follows the work it fixes** (the owner, 2026-11-26: "Needs you 187"; 2026-12-16: "An item whose cause is gone
