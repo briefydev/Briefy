@@ -664,6 +664,23 @@ describe('the store showing what open work in a repo is told', () => {
     expect(keptHere(store, A).memoryById(2)).toMatchObject({ ok: true, value: { source: 'turn:t1', tags: ['release'] } });
   });
 
+  it('holds the flows such work left, by their own steps, and none that another goal kept or kept again', () => {
+    const store = freshStore(), own = keptHere(store, A), at = ['browser', 'https://app.example', 'add milk'] as const;
+    const flow = { hands: 'browser', origin: 'https://app.example', goalKey: 'add milk', goal: 'add milk', start: '', steps: '[]', fingerprint: '[]', requests: '[]' };
+    const ids = (from: Store): readonly unknown[] => [[from.flowOf(...at)].flatMap((f) => (f.ok && f.value !== null ? [String(f.value.id)] : [])), listed(from.flowsOf('browser', 'https://app.example'), (f) => String(f.id)), listed(from.flowsOfGoal('browser', 'add milk'), (f) => String(f.id))];
+    store.keepFlow(flow, 1);
+    store.setFlowModule(1, 'app.example.ts');
+    // The chat's own session reads every flow, as before.
+    expect([own, keptHere(store), store].map(ids)).toEqual([[[], [], []], [['1'], ['1'], ['1']], [['1'], ['1'], ['1']]]);
+    own.keepFlow(flow, 2);
+    expect([own, store].map(ids)).toEqual([[['2'], ['2'], ['2']], [['2'], ['2'], ['2']]]);
+    expect([own, store].map((from) => { const row = from.flowOf(...at); return row.ok && row.value?.module; })).toEqual([null, 'app.example.ts']);
+    own.flowRan(2, 3);
+    expect(ids(own)).toEqual([['2'], ['2'], ['2']]);
+    store.keepFlow(flow, 4);
+    expect([own, store].map(ids)).toEqual([[[], [], []], [['3'], ['3'], ['3']]]);
+  });
+
   it('is what work is told whose words are the person’s alone, and what an open worker is told whatever its work became', () => {
     const store = freshStore();
     for (const [text, owner] of [['ANOTHER’S', false], ['theirs', true]] as const) store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: A, ...(owner ? { owner } : {}) });

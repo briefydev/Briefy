@@ -383,6 +383,15 @@ describe('migrations forever', () => {
     expect(flows.map((f) => (f.ok ? [f.value?.pays, f.value?.okRuns] : f.error))).toEqual(kept);
   });
 
+  it('reads a flow kept before whose work ran it was recorded as nobody’s own', async () => {
+    const { path, db } = await rewound(75);
+    db.exec("INSERT INTO flows (at, hands, origin, goal_key, goal, start, steps, fingerprint, requests, ok_runs, pays) VALUES (1, 'browser', 'o', 'g', 'g', 'o', '[]', '[]', '[]', 3, 0)");
+    db.close();
+    const store = openedAt(path), flow = store.flowOf('browser', 'o', 'g');
+    store.close();
+    expect(flow).toMatchObject({ ok: true, value: { okRuns: 3, own: false } });
+  });
+
   it('refuses a store a newer Briefy wrote instead of downgrading it', async () => {
     const dir = await tempDir();
     const path = join(dir, 'future.sqlite');
