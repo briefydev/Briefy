@@ -7,6 +7,7 @@ import { openStore, type Origin, type Store, type TaskPatch, type TaskRow } from
 import { forRepo } from '../memory/store-repo.js';
 import { err } from '../core/result.js';
 import type { TaskControls } from '../tools/types.js';
+import type { Asked } from './taking.js';
 import { createAsker, type Asker } from './ask.js';
 import { fileTask } from './identity.js';
 import type { FileIssue } from './issues.js';
@@ -40,6 +41,9 @@ export const EVERY_DIAL = ['manual', 'auto-edits', 'full-auto', 'plan'] as const
 /** What a turn said, whichever way it went — the answer, or the refusal, as one string. Every caller of
  *  `front.run` reads it this way and two had written it out identically (R7). */
 export const turnText = (r: Result<{ readonly text: string }, string>): string => (r.ok ? r.value.text : r.error);
+
+/** A caller at one of Briefy's own windows, as `serve` says it of a connection. */
+export const AT_WINDOW: Asked = () => Promise.resolve('window');
 
 /** A front with nothing signed in, on a throwaway repo: the offline front answers, and no vendor is paid for a test.
  *  `dial`: a position the dial was moved to, for a case about shadow — a folder nobody dialled is never in it. */

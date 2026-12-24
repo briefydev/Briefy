@@ -22,7 +22,7 @@ import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bri
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
-import { inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
+import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
 import { literals, sbNet, sbString, subpaths } from './jail-net.js';
@@ -121,9 +121,10 @@ export type JailSpec = Programs & Named & {
    *  CLI's held hook files (`held-hooks.ts`). A process of the jail makes and changes what lies in them; the folder itself
    *  stays where the CLI reads it. Seatbelt denies writes to the folder's own path, last; bubblewrap makes each a mount. */
   readonly pinned?: readonly string[];
-  /** **Files of Briefy's own home read and never written**: its logs, which the chat's shell reads as the person does
-   *  (`tools/sandbox.ts`); the rest of that home holds logins, keys and tokens. Files alone, bound read-only on either
-   *  backend. Absent for every other jail. */
+  /** **What a jail reads of Briefy's own home and never writes**, a file or a folder: Briefy's logs, which the chat's shell
+   *  reads as the person does (`tools/sandbox.ts`), and the pictures its own browser goals took (`scratch.ts picturesOf`).
+   *  The rest of that home holds logins, keys and tokens, and what other tasks were shown. A folder is there before the
+   *  jail starts, and what is put in it later is read too. */
   readonly reads?: readonly string[];
   /** **Paths never written, by pattern** (regular expressions over the path as the disk has it): what no list of paths
    *  can hold, such as a `.git` made later at any depth. Seatbelt alone; bubblewrap binds paths, never patterns, so a
@@ -249,10 +250,11 @@ export const secretPlace = (path: string, home: string = homedir()): boolean => 
 /** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */
 export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && !liesIn(path, [paths.worktrees, paths.goalFiles, ...dropsIn()]);
 
-/** Briefy's own logs, the one thing of its home a chat may be asked to read: the rest holds logins, keys and tokens. */
-export const ownLog = (path: string): boolean => {
+/** What a chat may be asked to read of Briefy's own home: its logs, and the pictures the chat's own browser goals took. The
+ *  rest holds logins, keys and tokens, and what tasks were shown. */
+export const chatReads = (path: string): boolean => {
   const at = onDiskSoFar(path);
-  return dirname(at) === onDiskSoFar(paths.home) && at.endsWith('.log');
+  return dirname(at) === onDiskSoFar(paths.home) && at.endsWith('.log') || liesIn(path, [chatPictures()]);
 };
 
 /** The seatbelt profile (macOS). Later rules win: everything readable, Briefy's own home denied, the worktree

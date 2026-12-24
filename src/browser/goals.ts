@@ -37,6 +37,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   /** Who is asking (T42): the front, a task by its id, a replay — each on a tab of its own and in a lane of its
    *  own; '' for a caller with no name, who shares the nameless tab. */
   readonly caller?: string;
+  /** Where the pictures this caller's goals take are kept: a folder it can read and no other caller can. */
+  readonly pictures?: string;
   /** The caller's question with options: which browser, where Briefy is connected in two, asked of the person through
    *  their own channel — the front's question, a worker's ask. Absent for a caller with nobody to ask. */
   readonly choose?: (what: string, options: readonly string[]) => Promise<string>;
@@ -146,7 +148,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
     if (!start.ok) return Promise.resolve(start);
     let keep: ReturnType<typeof keepScreenshot> | undefined;
     const open: DriveDeps['open'] = async (url) => {
-      const tab = await openTab(link, url, { seed, caller, secrets: d.secrets ?? null, log: d.log, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
+      const tab = await openTab(link, url, { seed, caller, pictures: d.pictures, secrets: d.secrets ?? null, log: d.log, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
       if (d.signal?.aborted === true) {
         if (tab.ok) tab.value.close();
         return err(TURN_STOPPED);

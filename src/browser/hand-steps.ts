@@ -44,20 +44,14 @@ export const handStep = z.discriminatedUnion('step', [
   /** Code run in the page, the body of an async function: what it returns is read back. For what no hand
    *  reaches — a value the page keeps, a list read whole, an app's own API. */
   z.object({ step: z.literal('code'), js: z.string().min(1), ...foreseen }),
+  /** The page as it is on the screen now, kept as a file whoever asked for the goal is handed. */
+  z.object({ step: z.literal('picture') }),
 ]);
 export type HandStep = z.infer<typeof handStep>;
 
 const HANDS: ReadonlySet<string> = new Set(handStep.options.map((o) => o.shape.step.value));
 /** Whether a step is the browser's own hands' rather than the page's runner's. */
 export const isHand = (s: { readonly step: string }): s is HandStep => HANDS.has(s.step);
-
-/** Every ref a hand step names: its own point, a drag's target, a path's points. */
-export const refsOfHand = (s: HandStep): readonly string[] => {
-  const own = 'ref' in s && s.ref !== undefined ? [s.ref] : [];
-  if (s.step === 'drag') return s.to.ref === undefined ? own : [...own, s.to.ref];
-  if (s.step === 'pointer') return s.path.flatMap((p) => (p.ref === undefined ? [] : [p.ref]));
-  return own;
-};
 
 const at = (p: Point): string => p.ref ?? (p.x === undefined ? 'focus' : `${String(Math.round(p.x))},${String(Math.round(p.y ?? 0))}`);
 const names = (list: readonly string[]): string => list.map((f) => f.split('/').at(-1) ?? f).join(', ');
@@ -83,5 +77,7 @@ export const handSaid = (s: HandStep): string => {
       return wheeled(s);
     case 'code':
       return `${String(s.js.length)} chars`;
+    case 'picture':
+      return 'of the page';
   }
 };

@@ -1,6 +1,7 @@
 // Race a promise against an AbortSignal so a stalled session turn cannot hang a caller forever.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { WORKER } from './budgets.js';
+import { typedHere } from './relay.js';
 
 type Cancellation = { readonly signal: AbortSignal; readonly pending: Set<Promise<unknown>> };
 const current = new AsyncLocalStorage<Cancellation>();
@@ -65,7 +66,7 @@ export const onAbort = (signal: AbortSignal | undefined, stop: () => void): (() 
  *  daemon's news, a script, a phone) it comes down when a worker's card would, so a card nobody sees holds no turn.
  *  `own`: whoever asked has stopped waiting, which takes the card down on any turn. */
 export const cardStop = (by: { readonly kind: string; readonly door: string; readonly from: string | undefined }, stopping: { readonly signal?: AbortSignal }, own?: AbortSignal): { readonly signal?: AbortSignal } => {
-  const typed = by.kind !== 'event' && by.door !== 'remote' && by.from === undefined;
+  const typed = typedHere(by);
   if (typed && own === undefined) return stopping;
   return { signal: AbortSignal.any([stopping.signal, own, typed ? undefined : AbortSignal.timeout(WORKER.askTimeoutMs)].filter((signal) => signal !== undefined)) };
 };

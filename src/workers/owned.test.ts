@@ -13,7 +13,7 @@ import { tempDir, tempRepo, until } from './fixture.js';
 import { spawnEnv } from './env.js';
 import { ended, onHost, signalGroup, signalPid } from './jail-fixture.js';
 import { endLeg, endLegConfirmed, etimeSeconds, fenceIn, footprint, heldTable, legMark, ownerOf, procRow, psRow, strays, sweepEvery, sweepStrays, sweptStraysLine, tooSlowToJudge, type Fence, type Held, type Sweeper } from './owned.js';
-import { asLaunched, markOf, OWNER, ownChildren, thisOwner } from './owner-mark.js';
+import { asLaunched, BORN, markOf, OWNER, ownChildren, thisOwner } from './owner-mark.js';
 import { darwinVariables } from './process-env.js';
 
 afterEach(() => {
@@ -92,7 +92,8 @@ describe('the mark', () => {
     expect(asLaunched(env)).toBe(env);
     ownChildren(env);
     expect(env[OWNER]).toBe(`${String(process.pid)}.1792339781`);
-    expect(asLaunched(env)).toEqual({ PATH: '/bin', [OWNER]: '7.1700000000' });
+    // The word that a daemon started it stays, and the sweep reads none of it.
+    expect(asLaunched(env)).toEqual({ PATH: '/bin', [OWNER]: '7.1700000000', [BORN]: '1' });
     expect(env[OWNER]).toBe(`${String(process.pid)}.1792339781`);
     ownChildren({});
     expect(asLaunched({ A: '1', [OWNER]: 'mine' })).toEqual({ A: '1', [OWNER]: '7.1700000000' });

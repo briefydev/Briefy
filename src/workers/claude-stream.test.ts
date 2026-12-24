@@ -221,6 +221,18 @@ describe('a headless turn, off the vendor’s own stream', () => {
     expect(stillest(calls.map((c) => c.t), from, to)).toBeLessThanOrEqual(stillest(pieces, from, to) + ALIVE_MS);
   });
 
+  // A worker writes a long script as one command, for minutes: its lines are what says the row is alive.
+  it.each(['Bash', 'mcp__briefy__outside'])('counts the lines of a command as %s is written, before it is whole', (name) => {
+    const from = recordedStream('claude-2.1.309-write.json').flatMap(({ m }) => (isSdkMessage(m) && m.type === 'stream_event' ? [m] : []))[0];
+    if (from === undefined) throw new Error('the recorded write lacks a stream event');
+    const marks: Marks = { costSoFar: 0, sessionId: SESSION_ID, context: null };
+    const heard = (event: typeof from.event): readonly WorkerEvent[] => fromMessage({ ...from, event }, marks);
+    const piece = (partial_json: string): readonly WorkerEvent[] => heard({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json } });
+    heard({ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'c1', name, input: {} } });
+    expect(piece('{"command":"cat > a.sh <<E\\necho 1\\necho 2')).toEqual([{ type: 'calling', id: 'c1', name, input: {}, lines: 3 }]);
+    expect(piece('\\necho 3')).toEqual([{ type: 'calling', id: 'c1', name, input: {}, lines: 4 }]);
+  });
+
   // Design #286 slice 10: a command sent to the background answers at launch, and its notification is its end.
   // The stream is the host's own, in its order (Claude Code 2.1.300, the owner's probe on this Mac, 2026-10-16 05:06
   // IST, `claude -p --output-format stream-json --verbose`). Its ids and words are as quoted; a field the SDK type

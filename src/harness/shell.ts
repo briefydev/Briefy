@@ -10,7 +10,7 @@ import { paths } from '../core/paths.js';
 import { z } from 'zod';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { EventBus, Stamped } from '../core/events.js';
-import { notTypedHere, type Door } from '../core/relay.js';
+import { notTypedHere, typedHere, type Door } from '../core/relay.js';
 import type { Store } from '../memory/store.js';
 import { workerEnv } from '../workers/env.js';
 import { gitVerbAt } from '../core/shell-line.js'; import { headOf, segmentsOf, wordsOf } from './shell-line.js';
@@ -69,7 +69,7 @@ export const createShellTurns = (o: { readonly cwd: string; readonly bus: EventB
       // Called after lane admission: a line queued before shutdown never starts after it, and the transcript says so.
       if (stop.signal.aborted) return local(o, turnId, { kind: 'command', input, ...from, answer: () => err(`Stopped at daemon shutdown: ${input}`) }).then(() => err('Chat stopped'));
       running = local(o, turnId, { kind: 'command', input, ...from, answer: async () => {
-        if (door === 'remote' || from.from !== undefined) return notTypedHere(from.from);
+        if (!typedHere({ door, from: from.from })) return notTypedHere(from.from);
         const command = input.slice(1).trim();
         if (command === '') return err('`!` needs a command after it — `!ls` runs ls here, as you');
         // Called before it runs: a daemon that dies under the line leaves this call without a result for the next boot.
@@ -218,9 +218,9 @@ export const segmentLoses = async (cwd: string, all: readonly string[]): Promise
   const loses = LOSES_BY[programOf(words[0] ?? '')];
   return loses === undefined ? false : loses(cwd, words.slice(1));
 };
-/** A command run in the read-only jail: the project's own check, after the chat's change. */
-export const lookFirst = async (cwd: string, command: string, signal?: AbortSignal): Promise<ShellRun> => {
-  const jail = await shellJail(cwd);
+/** The project's own check, after the chat's change: in the read-only jail, or `held`, a throwaway's own. */
+export const lookFirst = async (cwd: string, command: string, signal?: AbortSignal, held?: Result<Jail, string>): Promise<ShellRun> => {
+  const jail = held ?? await shellJail(cwd);
   if (!jail.ok) return { command, output: jail.error, ok: false };
   return lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...LOOK_ENV }, signal }));
 };
@@ -231,7 +231,7 @@ export const shellSaid = (ran: ShellRun): string => (ran.output === '' ? `exit $
 /** **A command that keeps running** — `caffeinate -t 3600`, a server — started and left to run: a process group of
  *  its own and no pipe back to the daemon, so it outlives this turn and the daemon alike, and the call answers at
  *  once with its pid. `runShell` would hold the turn until `RAW.toolTimeoutMs` and then kill it. It carries the mark
- *  the daemon was launched with, not the daemon's own, so the daemon's sweep leaves it be (`workers/owned.ts`). */
+ *  the daemon was launched with, not the daemon's own, so the daemon's sweep leaves it be (`workers/owned.ts`), and `BORN`, which stays with it. */
 export const startShell = (cwd: string, command: string, jail = unjailed(), o: { readonly ended?: (pid: number) => void; readonly env?: Readonly<Record<string, string>> } = {}): Promise<Result<number, string>> => new Promise((ready) => {
   // Answer only once the shell is running (inside a jail where one is given): a backend failing to start must reach the caller.
   const wrapped = jail.wrap('/bin/sh', ['-c', 'printf "started\\n"; exec /bin/sh -c "$1" >/dev/null 2>&1', 'briefy-shell', command]);

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { standUp, type Stood } from '../evals/daemon-fixture.js';
-import { attachedTo, births, freshStore } from './fixture.js';
+import { AT_WINDOW, attachedTo, births, freshStore } from './fixture.js';
 import { repoRoot } from '../core/repo.js';
 import { refusal, withoutGit } from '../core/git-fixture.js';
 import { repoKey, sameKey } from '../core/same-path.js';
@@ -164,7 +164,7 @@ const grownCommitted = async (before: Booted, bare: string): Promise<string> => 
 /** What a client's calls reach for the folder, through the daemon's router (`serve.ts`). */
 const routedTo = (stood: Stood, at: string): ((method: string, params?: Record<string, unknown>) => Promise<Result<unknown, string>>) => {
   const { route } = router(stood.repos);
-  return (method, params = {}) => route(method, { repo: at, ...params })?.({ repo: at, ...params }) ?? Promise.resolve(err(`no ${method}`));
+  return (method, params = {}) => route(method, { repo: at, ...params })?.({ repo: at, ...params }, undefined, AT_WINDOW) ?? Promise.resolve(err(`no ${method}`));
 };
 
 /** The first answer of a tool by name, as its row on the wire says it. */

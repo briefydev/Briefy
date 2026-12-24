@@ -11,7 +11,7 @@ import * as processes from './spawn-off.js';
 import { tempDir } from './fixture.js';
 import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
-import { createScratches } from './scratch.js';
+import { createScratches, picturesOf } from './scratch.js';
 import { jailFor, jailForCheckout, jailSpecOf } from './jail.js';
 import { paths, toolHome } from '../core/paths.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
@@ -282,9 +282,10 @@ describe('worker environment', () => {
     try {
       const first = scratches.for(checkout);
       writeFileSync(join(first, 'left'), 'x');
+      writeFileSync(join(picturesOf(checkout), 'left.jpg'), 'x');
       scratches.drop(checkout);
       const next = scratches.for(checkout);
-      expect([next, readdirSync(next)]).toEqual([first, []]);
+      expect([next, readdirSync(next), readdirSync(picturesOf(checkout))]).toEqual([first, [], []]);
       await vi.waitFor(() => { expect(readdirSync(root)).toEqual([basename(first)]); });
     } finally { scratches.close(); rmSync(root, { recursive: true, force: true }); }
   });
@@ -324,7 +325,8 @@ describe('worker environment', () => {
   // The owner, 2026-10-18 ("it should auto clean its mess"): what a worker starts is the daemon's, by the daemon's mark,
   // so the sweep finds it once the daemon is gone (`owned.ts`). The scrub dropped it, and with it every such process.
   it('keeps the owner mark through the scrub, so what a worker starts is found by the sweep', () => {
-    expect(workerEnv({ PATH: '/bin', BRIEFY_OWNER: '41.1792339780' })).toEqual({ PATH: '/bin', BRIEFY_OWNER: '41.1792339780' });
+    const marked = { PATH: '/bin', BRIEFY_OWNER: '41.1792339780', BRIEFY_BORN: '1' };
+    expect(workerEnv(marked)).toEqual(marked);
   });
 
   // The owner's #74 (2026-09-16): a worker served its build on 5000, the port macOS AirPlay holds, and read the

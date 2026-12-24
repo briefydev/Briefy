@@ -15,7 +15,7 @@ import { fromPanel, readWire, toPanel, type FromPanel, type PanelRow, type TabCo
 import type { Stamped } from '../core/events.js';
 import type { Result } from '../core/result.js';
 import { pageOf } from '../core/fit.js';
-import { CAN } from '../core/hello.js';
+import { CAN, PANEL_CLIENT } from '../core/hello.js';
 import { senderWords } from '../core/relay.js';
 import { boardResult, statusResult, type BoardRow } from '../core/rpc.js';
 import { TERMINAL } from '../harness/landing.js';
@@ -114,7 +114,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   };
   /** The hello: where the daemon sends rows, the board is read once and kept from then on. */
   const greeted = async (): Promise<void> => {
-    if (!(await greet(client, { client: 'panel', capabilities: [CAN.rows] })).includes(CAN.rows)) return;
+    if (!(await greet(client, { client: PANEL_CLIENT, capabilities: [CAN.rows] })).includes(CAN.rows)) return;
     const kept = keptBoard();
     board = kept;
     const read = await client.call('board.list');

@@ -597,6 +597,18 @@ describe('createReconnect', () => {
       stop();
       return { busy: s.state().screen.busy, next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
     };
+    // Every line is read with the hello before it: the first word on a socket is always the hello.
+    it('says hello before anything else on every socket, a call sent again when the first one died included', async () => {
+      const next = resuming({ more: false });
+      const { first, holder, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
+      first.die();
+      const again = holder.call('task.tell', { taskId: '6', text: 'use pnpm' });
+      await until(() => !s.state().extra.gone);
+      await again;
+      stop();
+      expect([first.calls[0], next.calls[0], next.calls.includes('task.tell')]).toEqual(['hello', 'hello', true]);
+    });
+
     it('stays in the folder on screen: every call after a restart is about it', async () => {
       const next = resuming({ more: false });
       const stamped: string[] = [];

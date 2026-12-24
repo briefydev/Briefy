@@ -10,6 +10,7 @@ import type { Stamped } from '../core/events.js';
 import { attachedResult, attachParams, encode, idOf, lineSplitter, request, type Request } from '../core/rpc.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { HOST } from '../core/budgets.js';
+import { whoOf, type Peer } from '../core/hello.js';
 import { begin, driftSampler, ranSince, SAMPLE_MS } from '../core/drift.js';
 import { heldBy, heldWords, NO_SCRIPT, type HeldBy } from '../core/held-by.js';
 import { log } from '../core/log.js';
@@ -157,9 +158,9 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
     return fresh.ok ? fresh.value : b;
   };
   // A folder grown in place is the same attachment with a new body: its table is the one built for that body (`tableFor`).
-  const rereading = (b: Booted, method: string, handler: Handler): Handler => async (params, signal) => {
+  const rereading = (b: Booted, method: string, handler: Handler): Handler => async (params, ...caller) => {
     const now = await reread(b, method);
-    const result = await (tableFor(now).get(method) ?? handler)(params, signal);
+    const result = await (tableFor(now).get(method) ?? handler)(params, ...caller);
     if (now.repo === '' && !AT_ONCE.has(method)) void reread(now, method).catch(() => undefined);
     return result;
   };
@@ -183,9 +184,9 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
         // waits for the successor and lands there, as the client's own re-attach would.
         const successor = repos.rebooting(wanted);
         if (successor === null) return () => Promise.resolve(err(`no repo attached at ${wanted} — call repo.attach with its path first`));
-        return async (params, signal) => {
+        return async (params, ...caller) => {
           const fresh = await successor;
-          return fresh.ok ? (tableFor(fresh.value).get(method)?.(params, signal) ?? Promise.resolve(err(`unknown method: ${method}`))) : fresh;
+          return fresh.ok ? (tableFor(fresh.value).get(method)?.(params, ...caller) ?? Promise.resolve(err(`unknown method: ${method}`))) : fresh;
         };
       }
       const handler = tableFor(attached).get(method);
@@ -200,6 +201,8 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
  *  is how one session serves every repo (17.1), and since §4b every bare folder as well. */
 export type Wire = Greeted & {
   repo: string;
+  /** Asks what the daemon's own check proves of the process that connected; none made proves nothing. */
+  readonly peer?: () => Promise<Peer>;
   /** The daemon's memory of commands by id (scale step 6c): a call sent again under its `cid` runs once. */
   readonly once?: Once;
   /** The connection moved off `from` — the folder it stood in — which may now idle (`repos.ts touch`). */
@@ -310,7 +313,7 @@ export const serve = (socket: Duplex, route: Route, wire: Wire, bounds: Bounds =
     // The hello is the connection's own, not a repo's (step 6a): it is kept on the wire later parts read.
     if (method === 'hello') return helloOn(wire);
     const handler = route(method, params);
-    return handler === null ? null : (p) => handler(p, gone.signal);
+    return handler === null ? null : (p) => handler(p, gone.signal, async () => { const peer = await wire.peer?.(); return whoOf(wire.hello, peer ?? 'unknown'); });
   };
   const conn: Conn = { socket, route: theirs, wire, bounds };
   const next = (): void => {

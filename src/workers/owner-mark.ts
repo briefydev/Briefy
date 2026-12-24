@@ -4,6 +4,10 @@
 /** The variable the mark travels in. */
 export const OWNER = 'BRIEFY_OWNER';
 
+/** Says that a Briefy daemon started this process, or one above it. Kept by `asLaunched` where the mark is not, so it
+ *  outlives the daemon and the parents between; the sweep reads only the mark. */
+export const BORN = 'BRIEFY_BORN';
+
 /** A process that starts others, by its pid and the second it started (Unix time). */
 export type Owner = { readonly pid: number; readonly start: number };
 
@@ -19,12 +23,19 @@ let launch: { readonly mark: string | undefined } | null = null;
 export const ownChildren = (env: NodeJS.ProcessEnv = process.env): void => {
   launch ??= { mark: env[OWNER] };
   env[OWNER] = markOf(thisOwner());
+  env[BORN] = '1';
 };
+
+const without = (env: NodeJS.ProcessEnv, dropped: string): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(env).filter(([name]) => name !== dropped));
 
 /** `env` for a process meant to outlive this one: with the mark this process was started with, or none if it had none
  *  — a copy, `env` untouched. Unchanged where this process never took ownership. */
 export const asLaunched = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
   if (launch === null) return env;
-  const rest = Object.fromEntries(Object.entries(env).filter(([name]) => name !== OWNER));
+  const rest = without(env, OWNER);
   return launch.mark === undefined ? rest : { ...rest, [OWNER]: launch.mark };
 };
+
+/** `env` for what is opened for the person — a browser, the file manager, an editor — or for the next daemon: theirs or
+ *  its own from here, so a terminal opened from it is not taken for a process Briefy started. */
+export const asOpened = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => without(asLaunched(env), BORN);

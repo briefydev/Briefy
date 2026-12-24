@@ -2,6 +2,7 @@
 // where it cannot. Where it stands in the conversation is the path's own stream's to say (`turn.steered`).
 import { describe, expect, it } from 'vitest';
 import type { Provider } from '../providers/types.js';
+import { err, ok } from '../core/result.js';
 import { steered, steerHandler, steering } from './front-steer.js';
 
 const path = (takes: boolean | null): Provider => ({
@@ -37,17 +38,31 @@ describe('a line for the answer in flight', () => {
     const { steer, unsteer } = steering({ into: () => ({ provider, live: true, inbox }), fits: () => Promise.resolve(true), kept: (l) => { heard.push(`+${l}`); }, gone: (l) => { heard.push(`-${l}`); } });
     // Sent and taken back at once: the taking back waits for the line to land.
     const [took, back] = await Promise.all([steer('also the docs'), unsteer('also the docs')]);
-    expect([took, back, inbox, heard]).toEqual([true, true, [], ['+also the docs', '-also the docs']]);
+    expect([took, back, inbox, heard]).toEqual([ok(true), ok(true), [], ['+also the docs', '-also the docs']]);
     await steer('and the tests');
     inbox.splice(0);
-    expect(await unsteer('and the tests')).toBe(false);
+    expect(await unsteer('and the tests')).toEqual(ok(false));
     // A path that holds the line itself gives it back, where the model has not read it.
     const own = steering({ into: () => ({ provider: { ...path(true), unsteer: (l) => Promise.resolve(l === 'waits') }, live: true }), fits: () => Promise.resolve(true), kept: () => undefined, gone: (l) => { heard.push(`own-${l}`); } });
-    expect([await own.unsteer('waits'), await own.unsteer('read'), heard.at(-1)]).toEqual([true, false, 'own-waits']);
+    expect([await own.unsteer('waits'), await own.unsteer('read'), heard.at(-1)]).toEqual([ok(true), ok(false), 'own-waits']);
+  });
+
+  it('keeps every other sender out of a checked terminal’s own turn, and lets that terminal in', async () => {
+    const inbox: string[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
+    let here = true;
+    const { steer, unsteer } = steering({ into: () => ({ provider, live: true, here, inbox }), fits: () => Promise.resolve(true), kept: () => undefined, gone: () => undefined });
+    for (const who of ['window', 'child', 'program', undefined] as const) {
+      expect(await steer('from elsewhere', who)).toEqual(ok(false));
+      expect(await unsteer('from elsewhere', who)).toEqual(err('the answer running now belongs to the terminal on this machine: only that terminal can take a line back from it'));
+    }
+    expect([await steer('mine', 'here'), inbox, await unsteer('mine', 'here'), inbox.length]).toEqual([ok(true), [], ok(true), 0]);
+    // Any other turn takes a line from wherever it took one before.
+    here = false;
+    expect([await steer('from a window', 'window'), inbox]).toEqual([ok(true), ['from a window']]);
   });
 
   it('answers `turn.steer` with whether the line was taken', async () => {
-    const handler = steerHandler((input) => Promise.resolve(input === 'yes'));
+    const handler = steerHandler((input) => Promise.resolve(ok(input === 'yes')));
     expect(await handler({ input: 'yes' })).toEqual({ ok: true, value: true });
     expect(await handler({ input: 'no' })).toEqual({ ok: true, value: false });
     expect(await handler({})).toMatchObject({ ok: false });

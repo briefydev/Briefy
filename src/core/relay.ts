@@ -105,6 +105,11 @@ export const PHONE_FROM = 'your phone';
  *  added without a name does not compile. Slack and Telegram are read on a phone, and stand where it does. */
 export const VIA_FROM = { say: 'briefy say', mcp: 'an agent', slack: PHONE_FROM, telegram: PHONE_FROM } as const;
 export type Via = keyof typeof VIA_FROM;
+/** A line from a connection that is none of Briefy's windows and names no client. */
+export const PROGRAM_FROM = 'a program';
+/** **Whether a turn is the person's own line, typed at one of Briefy's windows**: not sent from a phone, a script or an
+ *  agent, nor — where its `kind` is given — the chat's own turn on its news. */
+export const typedHere = (by: { readonly door: string | undefined; readonly from: string | undefined; readonly kind?: string }): boolean => by.kind !== 'event' && by.door !== 'remote' && by.from === undefined;
 /** A sender as a person reads it: a shell's lines carry the command's own name, which is no place. */
 export const senderWords = (from: string): string => (from === VIA_FROM.say ? 'the command line' : from);
 

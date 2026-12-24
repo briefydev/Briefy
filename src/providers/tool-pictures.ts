@@ -5,7 +5,7 @@ import type { EventBus } from '../core/events.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { pngSizeOf } from '../ui/paint/png.js';
-import { drawnOf, openedIn, pictureAt, type Encoded } from './picture.js';
+import { drawnIn, drawnOf, pictureAt, type Encoded } from './picture.js';
 
 /** The line or the call a picture stands under. */
 type Under = { readonly bus: Pick<EventBus, 'emit'>; readonly turnId: string; readonly callId?: string };
@@ -64,11 +64,11 @@ export const picturesApart = (under: Under, output: unknown): unknown => {
   return words;
 };
 
-/** The picture one of Briefy's own tools opened, by where its answer says it is. */
+/** The pictures one of Briefy's own tools opened or made, by where its answer says they are. */
 export const drawOpened = (under: Under, answer: Result<unknown, unknown>): void => {
-  const path = answer.ok ? openedIn(answer.value) : undefined;
-  if (path !== undefined) inLine(async () => {
-    const image = await tryCatch(() => pictureAt(path));
-    if (image.ok && image.value !== null) await emitted(under, [image.value]);
+  const paths = answer.ok ? drawnIn(answer.value) : [];
+  if (paths.length > 0) inLine(async () => {
+    const images = await Promise.all(paths.map((path) => tryCatch(() => pictureAt(path))));
+    await emitted(under, images.flatMap((image) => (image.ok && image.value !== null ? [image.value] : [])));
   });
 };

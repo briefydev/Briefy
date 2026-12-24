@@ -5,7 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { etimeSeconds, psLines } from './owned.js';
 import { OWNER } from './owner-mark.js';
-import { darwinVariables } from './process-env.js';
+import { environmentsOf } from './process-env.js';
 
 /** One process's CPU so far: its pid, the second it started — a reused pid is another process — its seconds of CPU and a
  *  short name for a person. */
@@ -62,10 +62,6 @@ export const spentTable = (): Promise<Result<readonly Spent[], string>> => (proc
 
 /** The mark each of `pids` carries (`owned.ts OWNER`), where this user can read it. */
 export const marksOf = async (pids: readonly number[]): Promise<ReadonlyMap<number, string>> => {
-  if (process.platform !== 'linux') return darwinVariables(pids, OWNER);
-  const read = await Promise.all(pids.map(async (pid) => [pid, await tryCatch(() => readFile(`/proc/${String(pid)}/environ`, 'utf8'))] as const));
-  return new Map(read.flatMap(([pid, r]) => {
-    const found = r.ok ? r.value.split('\0').findLast((w) => w.startsWith(`${OWNER}=`)) : undefined;
-    return found === undefined ? [] : [[pid, found.slice(OWNER.length + 1)] as const];
-  }));
+  const read = await environmentsOf(pids, [OWNER]);
+  return new Map([...read].flatMap(([pid, said]) => { const mark = said.get(OWNER); return mark === undefined ? [] : [[pid, mark] as const]; }));
 };
