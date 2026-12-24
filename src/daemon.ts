@@ -18,7 +18,7 @@ import { fanOut, router, serve, watchLoop, type Route, type Wire } from './harne
 import { offersOf } from './harness/hello.js';
 import { onceIn, type Once } from './harness/once.js';
 import { cardsGrace } from './harness/cards-left.js';
-import { pruneWorktreeRoots } from './workers/worktree.js'; import { installsWith } from './workers/kept-install.js'; import { freshIn } from './harness/throwaway.js';
+import { pruneWorktreeRoots } from './workers/worktree.js'; import { withOrigin } from './workers/repo-origin.js'; import { installsWith } from './workers/kept-install.js'; import { freshIn } from './harness/throwaway.js';
 import { foldersNear } from './harness/folders.js'; import { projectRoutes } from './harness/project-create.js';
 import { closeRepos, createRepos } from './harness/repos.js';
 import { goOnEverywhere } from './harness/restart.js';
@@ -226,7 +226,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // carried neither a result nor an error — a bare `{"id":N}`, which every client of this wire reads as a
   // *successful* call returning nothing (R25, R27).
   const spanning = new Map<string, (params: unknown) => Result<unknown, string> | Promise<Result<unknown, string>>>([
-    ['repos.list', () => repos.listed()],
+    ['repos.list', () => withOrigin(repos.rows())],
     // …and, for a phone (2026-11-24), where a new project may go and the folder made there, added as `/repo add` adds one.
     ['folders.list', () => ok(foldersNear(known()))], ['daemon.held', () => ok(heldIn(repos.all()))], ['daemon.stop', stopHandler({ mark: () => markStopped(), windows })], ...projectRoutes({ known, adopt: (folder) => repos.attach(folder, { adopt: true }) }),
     // `briefy memory import` while the daemon runs (scale step 4, one writer; the owner 2026-10-22: "Through the daemon").

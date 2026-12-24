@@ -8,7 +8,7 @@ import { repoIdOf, repoRoot } from '../core/repo.js';
 import { folderKey, insidePath, repoKey, sameKey } from '../core/same-path.js';
 import { err, ok, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
-import { reposSummary, withOrigin, type RepoSummary } from './repo-rows.js';
+import { reposSummary, type RepoSummary } from './repo-rows.js';
 import { idleRepos, type IdleOptions, type IdleRepos, type RepoHolds, type Wake } from './idle.js';
 import { workMoved } from './awake.js';
 import { dueWithin, schedulesKept } from './every.js';
@@ -35,10 +35,8 @@ export type Repos = {
   /** Stop a folder's attachment and forget it for good — the dry run's repo when it ends (task row 54): no call naming
    *  it boots it again, only an explicit attach. Nothing at that folder is a no-op. */
   readonly release: (folder: string) => Promise<void>;
-  /** Every repo the daemon knows whose folder is still there (§P4). */
+  /** Every repo the daemon knows whose folder is still there — `repos.list`, and every row the sidebar draws (§P4). */
   readonly rows: () => Result<readonly RepoSummary[], string>;
-  /** The same as `repos.list` answers it, for every row the sidebar draws: with what is read off git (`withOrigin`). */
-  readonly listed: () => Promise<Result<readonly RepoSummary[], string>>;
   /** The offer to make a folder a repo, for the callers that meet one before it has an attachment (§27.1 1.33). */
   readonly offer: Offer;
   /** What a pick does before the attach (§4b): refuse a place no project lives, and otherwise say what joining
@@ -88,7 +86,6 @@ export const createRepos = (o: ReposOptions): Repos => {
   // moved onto one. For a git folder the two keys are the same string.
   const attached = new Map<string, Booted>([[o.first.folder, o.first]]);
   const folders = (): string[] => [...attached.values()].map((b) => b.folder);
-  const rows = (): ReturnType<Repos['rows']> => reposSummary(o.shared.store, { known: o.shared.config().repos, archived: o.shared.config().archived, attached: folders() });
   // The rows a person can see, for `/repo remove` too (`boot.ts Shared.attached`): a bare folder is in no config list.
   // A host reads the daemon's copy, which has every host's.
   if (o.shared.attached !== undefined) o.shared.attached.current = folders;
@@ -409,8 +406,7 @@ export const createRepos = (o: ReposOptions): Repos => {
     all: () => [...attached.values()],
     release,
     touch,
-    rows,
-    listed: () => withOrigin(rows()),
+    rows: () => reposSummary(o.shared.store, { known: o.shared.config().repos, archived: o.shared.config().archived, attached: folders() }),
     stop: () => shutdown ??= (async () => {
       halted = true;
       idle?.stop();

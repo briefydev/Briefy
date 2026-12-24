@@ -1,19 +1,16 @@
 import { fakeDone } from './completion-fixture.js';
 // A folder that is gone is not a row (§P4), and a folder that comes back is one again. The rows the daemon
 // answers `repos.list` with, the ones it keeps out of that answer, and what archiving does to both (E7).
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createElsewhere, goneSummary, knownSummary, reposSummary, withOrigin, type Known } from './repo-rows.js';
+import { createElsewhere, goneSummary, knownSummary, reposSummary, type Known } from './repo-rows.js';
 import { openStore } from '../memory/store.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Store, TaskPatch } from '../memory/store.js';
-import { err, type Result } from '../core/result.js';
-import { daemonGit } from '../workers/daemon-git.js';
-
-vi.mock('../workers/daemon-git.js', { spy: true });
+import type { Result } from '../core/result.js';
 
 const store = (): Store => {
   const s = openStore(':memory:');
@@ -65,38 +62,6 @@ describe('reposSummary', () => {
     mkdirSync(back);
     expect(named(reposSummary(s, knows([back])))).toEqual([back]);
     rmSync(back, { recursive: true });
-  });
-
-  it('says whether an attached repo has an origin, and leaves the others unread', async () => {
-    const made = (): string => {
-      const at = mkdtempSync(join(tmpdir(), 'briefy-origin-'));
-      execFileSync('git', ['init', '-q', at]);
-      return at;
-    };
-    const local = made(), published = made(), other = made();
-    for (const at of [published, other]) execFileSync('git', ['-C', at, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
-    const rows = await withOrigin(reposSummary(store(), { ...knows([local, published, other]), attached: [local, published] }));
-    if (!rows.ok) throw new Error(rows.error);
-    expect(Object.fromEntries(rows.value.map((r) => [r.repo, r.origin]))).toEqual({ [local]: false, [published]: true, [other]: undefined });
-  });
-
-  it('asks git for the origin once, and again only when the repo’s config has changed', async () => {
-    const repo = mkdtempSync(join(tmpdir(), 'briefy-origin-once-'));
-    execFileSync('git', ['init', '-q', repo]);
-    const s = store();
-    const asked = (): number => vi.mocked(daemonGit).mock.calls.filter(([at, args]) => at === repo && args.join(' ') === 'remote').length;
-    const origin = async (): Promise<boolean | undefined> => {
-      const rows = await withOrigin(reposSummary(s, { ...knows([repo]), attached: [repo] }));
-      if (!rows.ok) throw new Error(rows.error);
-      return rows.value[0]?.origin;
-    };
-    expect([await origin(), await origin(), await origin(), asked()]).toEqual([false, false, false, 1]);
-    execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
-    expect([await origin(), await origin(), asked()]).toEqual([true, true, 2]);
-    // A read git refused is no answer: the row says nothing, and the next one asks again.
-    execFileSync('git', ['-C', repo, 'remote', 'remove', 'origin']);
-    vi.mocked(daemonGit).mockResolvedValueOnce(err(new Error('git was not there')));
-    expect([await origin(), await origin(), asked()]).toEqual([undefined, false, 4]);
   });
 
   // §4b: the row's second line says which of the three the folder is. It used to say `no git` to all of them,
