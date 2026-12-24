@@ -43,7 +43,7 @@ type OpenPool = { readonly repo: string; readonly pool: ReturnType<typeof create
  *  with, each one closed, and the tasks that are the user's own, which `start` adds to. */
 export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> => {
   const repo = await tempRepo(), own = new Set<string>(), spawned: SpawnOptions[] = [], closed: string[] = [], movers = o.movers ?? new Set<Mover>();
-  const capability = { ...capabilityNamed('codex', 'plan', MODELS), mayOpen: true as const };
+  const capability = { ...capabilityNamed('codex', 'plan', MODELS), mayOpen: '/bin/sh' as const };
   const adapter: WorkerAdapter = { capability, spawn: (s) => {
     spawned.push(s);
     return {

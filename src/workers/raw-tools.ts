@@ -46,8 +46,8 @@ type Touch = 'read' | 'write' | 'search';
 
 /** Where a tool runs and inside what — and the browser its task holds (T5). */
 /** What an open worker's command runs with beside its environment (`SpawnOptions.asYou`). `clock`: its time limit, which
- *  stands still while a push of its is asked about. */
-type OwnEnv = (clock: CommandClock) => Promise<Readonly<Record<string, string>>>;
+ *  stands still while a push of its is asked about. `over`: the environment it is laid over. */
+type OwnEnv = (clock: CommandClock, over: Readonly<Record<string, string>>) => Promise<Readonly<Record<string, string>>>;
 type ToolContext = Pick<SpawnOptions, 'cwd' | 'jail' | 'port' | 'browser' | 'egress' | 'leg'> & { readonly ownEnv?: OwnEnv | undefined };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -283,9 +283,9 @@ const bashTool: RawTool = {
   },
   permission: (input, cwd, jail) => describePermission('Bash', { command: str(input['command']) }, cwd, jail ?? ''),
   handler: async (input, ctx) => {
-    const clock = commandClock(), own = await tryCatch(async () => ctx.ownEnv?.(clock));
+    const clock = commandClock(), over = spawnEnv(ctx), own = await tryCatch(async () => ctx.ownEnv?.(clock, over));
     if (!own.ok) return err(`not run: ${own.error.message}`);
-    return runCommand(ctx.cwd, str(input['command']), ctx.jail, { env: { ...spawnEnv(ctx), ...own.value }, clock, shown: keptWhole(ctx), ...limitOf(input['timeout_ms']) });
+    return runCommand(ctx.cwd, str(input['command']), ctx.jail, { env: { ...over, ...own.value }, clock, shown: keptWhole(ctx), ...limitOf(input['timeout_ms']) });
   },
 };
 

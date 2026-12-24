@@ -184,7 +184,7 @@ export const quietWorker = (): WorkerAdapter =>
   );
 
 /** …whose adapter may run with no sandbox. */
-export const openableWorker = (): WorkerAdapter => { const quiet = quietWorker(); return { ...quiet, capability: { ...quiet.capability, mayOpen: true } }; };
+export const openableWorker = (): WorkerAdapter => { const quiet = quietWorker(); return { ...quiet, capability: { ...quiet.capability, mayOpen: '/bin/sh' } }; };
 
 /** A list of named checks, reported the same way everywhere: the failures by name, then the count. */
 export const reportChecks = (subject: string, checks: readonly (readonly [string, boolean])[]): { readonly ok: boolean; readonly passed: number } => {

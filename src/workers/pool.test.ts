@@ -845,7 +845,7 @@ describe('whose work a worker runs', () => {
   const ownOn = async (o: Omit<Parameters<typeof poolOn>[0], 'spareModel' | 'on'> = {}) => {
     const repo = await tempRepo();
     holdSettings({ [repo]: { ownWork: 'open' } });
-    return { repo, ...await poolOn({ spareModel: () => MODEL, on: repo, jail: 'seatbelt', mayOpen: true, open: OPEN, traced: (id) => id === OWN, ...o }) };
+    return { repo, ...await poolOn({ spareModel: () => MODEL, on: repo, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN, traced: (id) => id === OWN, ...o }) };
   };
   const start = async (pool: Pool, taskId: string, more: Partial<Parameters<Pool['acquire']>[0]> = {}): Promise<Leased> => {
     const got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/own-${taskId}`, ...more });
@@ -900,7 +900,7 @@ describe('whose work a worker runs', () => {
     execFileSync('git', ['init', '-q', empty]);
     writeFileSync(join(empty, 'notes.md'), 'mine\n');
     holdSettings({ [empty]: { ownWork: 'open' } });
-    const { pool, askedBy } = await poolOn({ spareModel: () => MODEL, on: empty, jail: 'seatbelt', mayOpen: true, open: OPEN, traced: (id) => id === OWN, size: () => 0 });
+    const { pool, askedBy } = await poolOn({ spareModel: () => MODEL, on: empty, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN, traced: (id) => id === OWN, size: () => 0 });
     try {
       await start(pool, taskId);
       expect(askedBy.map((ref) => [ref.workerId, ref.open])).toEqual([['briefy', open]]);
@@ -908,7 +908,7 @@ describe('whose work a worker runs', () => {
   });
 
   it('opens nothing where the pool is told of nobody’s work, or the user has not opened theirs', async () => {
-    const untold = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', mayOpen: true, open: OPEN }), unset = await ownOn();
+    const untold = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN }), unset = await ownOn();
     try {
       holdSettings({ '': { ownWork: 'open' } });
       expect(kind(await start(untold.pool, OWN))).toEqual(['seatbelt', false]);
@@ -1004,7 +1004,7 @@ describe('whose work a worker runs', () => {
       const [own, other] = [await start(pool, OWN), await start(pool, '2')];
       const of = (l: Leased): Spawned | undefined => spawned.find((s) => s.id === l.worker.id);
       expect(of(other)?.asYou).toBeUndefined();
-      const begun = await of(own)?.asYou?.start();
+      const begun = await of(own)?.asYou?.start({});
       if (begun === undefined) throw new Error('the open worker was given no launch');
       writeFileSync(join(own.worktree.path, 'ship.sh'), `git push ${JSON.stringify(remote)} HEAD:refs/heads/main\n`);
       const ran = await runCommand(own.worktree.path, 'sh ship.sh', own.jail, { env: { ...envOf(spawned, own.worker.id), ...begun.env } });

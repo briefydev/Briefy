@@ -61,7 +61,7 @@ const stopped = (signal: AbortSignal): Promise<void> => new Promise((resolve) =>
 
 /** A worker that may open. Open, it works until it is stopped, interrupted or closed; in the sandbox, it reports. */
 const worker = (log: Log, does: Doing): WorkerAdapter => {
-  const capability = { ...SCRIPTED, mayOpen: true as const };
+  const capability = { ...SCRIPTED, mayOpen: '/bin/sh' as const };
   const spawn = (o: SpawnOptions): ReturnType<WorkerAdapter['spawn']> => {
     const open = o.jail.backend === 'off';
     let session = o.kept?.session ?? o.resume ?? '';

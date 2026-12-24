@@ -18,7 +18,7 @@ const GIT = { ok: true, value: { file: '/usr/bin/git', version: 'git version 2.5
 const LAUNCH: NonNullable<Pool['open']> = { unasked: () => Promise.resolve(null), others: () => Promise.resolve([]), launch: (_cwd, onPermission) => ({ onPermission }) };
 const POOL: Pool = { jail: 'seatbelt', repo: REPO, bus: createBus(), traced: (id) => id === '1', open: LAUNCH };
 const CLI = capabilityNamed('claude-code', 'plan');
-const ADAPTER = { capability: { ...CLI, mayOpen: true } } as const;
+const ADAPTER = { capability: { ...CLI, mayOpen: '/bin/sh' } } as const;
 const START: Start = { adapter: ADAPTER, taskId: '1', mode: 'implement' };
 
 /** A reading of the workers' git, which puts what it is given to that git. */
@@ -93,10 +93,42 @@ describe('whether a worker starts open', () => {
     await vi.waitFor(() => { expect(notes).toEqual([['1', ANOTHER], ['2', ANOTHER]]); });
   });
 
+  it('is not where its adapter cannot open yet, which the row says once', () => {
+    const { starts, notes } = noted(), shut: Start = { ...START, adapter: { capability: CLI } };
+    expect([starts.opens(shut), starts.runsOf(shut).run, starts.runsOf(shut).run]).toEqual([false, {}, {}]);
+    expect(notes).toEqual([['1', `${SANDBOXED}Briefy cannot run claude-code outside it yet`]]);
+  });
+
+  it.each<{ readonly what: string; readonly start: Partial<Start> }>([
+    { what: 'a review', start: { mode: 'review' } },
+    { what: 'an answer', start: { answer: true } },
+    { what: 'a room', start: { room: {} } },
+  ])('says nothing of $what, which its kind keeps in the sandbox', ({ start }) => {
+    const { starts, notes } = noted();
+    for (const adapter of [START.adapter, { capability: CLI }]) starts.runsOf({ ...START, ...start, adapter });
+    expect(notes).toEqual([]);
+  });
+
   it('is not where no claim read its git, and the row says so', () => {
     const { starts, notes } = noted();
     expect(starts.runsOf(START).run).toEqual({});
     expect(notes).toEqual([['1', expect.stringContaining('is read as a task starts')]]);
+  });
+
+  it('reads it in the shell the claim’s CLI runs commands in, for that shell alone', async () => {
+    const run = (): never => { throw new Error('not run'); }, each = [{ shell: '/bin/sh', run }, { shell: '$SHELL', run }] as const, read: string[] = [];
+    const { starts, notes } = noted({ unasked: (_git, shells) => { read.push(...shells.each.map(({ shell }) => shell)); return Promise.resolve(null); } });
+    await starts.readGit(START, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each }) ?? null } }));
+    const other = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' as const } } };
+    expect([read, starts.opens(START), starts.opens(other)]).toEqual([['/bin/sh'], true, false]);
+    expect(notes).toHaveLength(1);
+  });
+
+  it('is not where the shell its CLI runs commands in is not there, though git answers in another', async () => {
+    const run = (): never => { throw new Error('not run'); }, { starts, notes } = noted(), start = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' as const } } };
+    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each: [{ shell: '/bin/sh', run }] }) ?? null } }));
+    expect(starts.opens(start)).toBe(false);
+    expect(notes).toEqual([['1', expect.stringContaining('no bash or zsh')]]);
   });
 
   it('says it on each task a reading keeps in the sandbox, whichever task’s claim made that reading', async () => {

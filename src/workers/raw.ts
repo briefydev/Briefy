@@ -189,9 +189,9 @@ const finalOutput = (r: Round, report: ReportContext | undefined): WorkerEvent |
 const ownEnvOf = ({ start }: NonNullable<SpawnOptions['asYou']>) => {
   let started: ReturnType<typeof start> | undefined, clock: CommandClock | undefined;
   return {
-    env: async (now: CommandClock): Promise<Readonly<Record<string, string>>> => {
+    env: async (now: CommandClock, over: Readonly<Record<string, string>>): Promise<Readonly<Record<string, string>>> => {
       clock = now;
-      started ??= start((answer) => { clock?.hold(answer); }).catch((e: unknown) => { started = undefined; throw e; });
+      started ??= start(over, { asking: { waits: (answer) => { clock?.hold(answer); } } }).catch((e: unknown) => { started = undefined; throw e; });
       return (await started).env;
     },
     done: async (): Promise<void> => { await started?.then(({ done }) => { done(); }, () => undefined); },

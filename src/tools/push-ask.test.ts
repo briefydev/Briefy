@@ -6,9 +6,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { paths } from '../core/paths.js';
+import type { CommandShell } from '../workers/adapter.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import { workerEnv } from '../workers/env.js';
-import { workerGit } from '../workers/worker-git.js';
+import { workerGit, type WorkerShells } from '../workers/worker-git.js';
 import { branchesIn, remotePair, saidIn, went } from './fixture.js';
 import { firstWay, gitsUnasked, othersKept, othersUnasked, pushAsks, pushSaid, pushWay, workersUnasked, type Push, type Way } from './push-ask.js';
 import { gitIn, tempDir } from '../workers/fixture.js';
@@ -358,26 +359,35 @@ describe('whether a git runs the push signal', () => {
     expect(await whyNone(pushWay(git))).toContain('it did not answer in time');
   }, 20_000);
 
-  it('is read for a worker through the shell its commands run in, whose startup may change git’s environment', async () => {
-    const home = await tempDir(), platform = process.platform, git = await onPathAsync('git') ?? '';
-    vi.stubEnv('HOME', home);
-    vi.stubEnv('SHELL', '/bin/bash');
-    vi.stubEnv('BRIEFY_WORKER_SHELL', undefined);
-    // Where the shells are not prepared, as on Linux, the user's own startup files run.
-    Object.defineProperty(process, 'platform', { value: 'linux' });
-    const asked = async () => { const read = await workerGit(home, workersUnasked); return read.ok ? { unasked: read.value.unasked } : read; };
-    // The same git first, where the machine's login startup puts its own there.
-    const profile = (more: string): void => { writeFileSync(join(home, '.bash_profile'), `export PATH=${JSON.stringify(dirname(git))}:"$PATH"\n${more}`); };
-    try {
-      profile('');
-      expect(await asked()).toEqual({ unasked: null });
+  describe('for a worker, in the shell its commands run in', () => {
+    const platform = process.platform;
+    /** The workers' environment names a shell of its own whose startup changes git's environment, as where Briefy prepares
+     *  none: what `ask` makes of the shells handed to it. */
+    const shellNamed = async (name: string, ask: (git: string, shells: WorkerShells) => Promise<string | null>) => {
+      const bin = await tempDir(), shell = join(bin, name), git = await onPathAsync('git') ?? '';
       // What it prints is no reason of git's.
-      profile('echo "error: welcome"\nexport GIT_CONFIG_COUNT=0\n');
-      const said = JSON.stringify(await asked());
+      writeFileSync(shell, `#!/bin/sh\necho "error: welcome"\nexport GIT_CONFIG_COUNT=0\n[ "$1" = -lc ] && echo "git version 0" && exec echo ${JSON.stringify(git)}\nexec /bin/sh "$@"\n`, { mode: 0o755 });
+      vi.stubEnv('SHELL', shell);
+      vi.stubEnv('BRIEFY_WORKER_SHELL', undefined);
+      Object.defineProperty(process, 'platform', { value: 'linux' });
+      const read = await workerGit(bin, ask);
+      return read.ok ? read.value.unasked : read.error;
+    };
+    const inOnly = (named: CommandShell) => (git: string, { env, each }: WorkerShells) => workersUnasked(git, { env, each: each.filter(({ shell }) => shell === named) });
+    afterEach(() => { Object.defineProperty(process, 'platform', { value: platform }); });
+
+    it('reads what that shell’s startup leaves of git’s environment, and in no other', async () => {
+      expect(await shellNamed('bash', inOnly('/bin/sh'))).toBeNull();
+      const said = await shellNamed('bash', inOnly('$SHELL'));
       expect(said).toContain('did not run a hook set in config');
       expect(said).not.toContain('welcome');
-      expect((await pushWay(git, undefined, ['config'])).ok).toBe(true);
-    } finally { Object.defineProperty(process, 'platform', { value: platform }); }
+    });
+
+    it('reads a bash or a zsh of the PATH where the environment names another shell', async () => {
+      expect(await shellNamed('fish', inOnly('$SHELL'))).toBeNull();
+      const kinds = await shellNamed('fish', async (_git, { each }) => (await Promise.all(each.slice(1).map(async ({ run }) => (await run('echo "$0"')).stdout.trim().split('/').at(-1)))).join());
+      expect(['bash', 'zsh', 'bash,zsh']).toContain(kinds);
+    });
   });
 
   it('is read directly for a worker where Briefy prepares no shell', async () => {

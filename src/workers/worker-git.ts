@@ -1,10 +1,11 @@
 // The git a worker's commands resolve, read in the shells Briefy prepares for it.
-import { mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { errorSaidBy } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { onPathAsync } from '../providers/cli-bins.js';
+import type { CommandShell } from './adapter.js';
 import { commandPath, prepareWorkerShells, spawnEnv } from './env.js';
 import { execOff } from './spawn-off.js';
 
@@ -14,29 +15,36 @@ export type WorkerGitResult = Result<{ readonly file: string; readonly version: 
 /** How long a git asked about itself may take to answer. */
 export const GIT_PROBE_MS = 5000;
 
+type InShell = { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly prepared: boolean; /** Login startup runs first. */ readonly login?: true };
 /** Only an unprepared shell's spawn failure retries: installed Git failures and prepared launchers stay errors. */
-const ranInShell = async (shell: string, line: string, o: { readonly cwd: string; readonly env: Record<string, string>; readonly prepared: boolean }): ReturnType<typeof execOff> => {
-  const run = { file: shell, args: ['-lc', line] };
-  const options = { cwd: o.cwd, env: o.env, timeout: GIT_PROBE_MS };
-  const result = await tryCatch(() => execOff(run.file, run.args, options));
+const ranInShell = async (shell: string, line: string, { cwd, env, prepared, login }: InShell): ReturnType<typeof execOff> => {
+  const args = [login === true ? '-lc' : '-c', line], options = { cwd, env, timeout: GIT_PROBE_MS };
+  const result = await tryCatch(() => execOff(shell, args, options));
   if (result.ok) return result.value;
-  if (o.prepared || shell === '/bin/sh' || !('code' in result.error) || result.error.code !== 'ENOENT') throw result.error;
-  return execOff('/bin/sh', run.args, options);
+  if (prepared || shell === '/bin/sh' || !('code' in result.error) || result.error.code !== 'ENOENT') throw result.error;
+  return execOff('/bin/sh', args, options);
 };
 
-type WorkerShell = { readonly name: string; /** Runs a line, with `more` in its environment, as that shell runs a worker's: login startup included. */ readonly run: (line: string, more?: Readonly<Record<string, string>>) => ReturnType<typeof execOff> };
-/** A worker's environment, and the shells Briefy prepares for it; none on Windows, where git is started directly. */
+type WorkerShell = { readonly shell: CommandShell; /** Runs a line, with `more` in its environment, as that shell runs a worker's command. */ readonly run: (line: string, more?: Readonly<Record<string, string>>) => ReturnType<typeof execOff> };
+/** A worker's environment, and each shell a CLI may hand its commands to; none on Windows, where git is started directly. */
 export type WorkerShells = { readonly env: Readonly<Record<string, string>>; readonly each: readonly WorkerShell[] };
-
-const shellNames = (env: Readonly<Record<string, string>>, dir?: string): readonly string[] => {
-  if (process.platform === 'win32') return [];
-  return dir === undefined ? [env['SHELL'] ?? '/bin/sh'] : ['bash', 'zsh'].map((name) => join(dir, name));
+/** The shell `SHELL` names where it is a bash or a zsh, else each of those on the PATH, one of which a CLI then takes. */
+const namedShell = async (env: InShell['env']): Promise<readonly string[]> => {
+  const own = env['SHELL'] ?? '';
+  if (['bash', 'zsh'].includes(basename(own)) && (await tryCatch(() => access(own))).ok) return [own];
+  return (await Promise.all(['bash', 'zsh'].map((name) => onPathAsync(name, { ...env, PATH: commandPath(env) })))).filter((file) => file !== null);
 };
-/** The version of the git each shell resolves, which must be `file`. */
-const versionIn = async (each: readonly WorkerShell[], file: string): Promise<string> => {
+const shellsFor = async (o: InShell): Promise<readonly WorkerShell[]> => {
+  if (process.platform === 'win32') return [];
+  const inOne = (shell: CommandShell) => (file: string): WorkerShell => ({ shell, run: (line, more) => ranInShell(file, line, { ...o, env: { ...o.env, ...more } }) });
+  return [inOne('/bin/sh')('/bin/sh'), ...(await namedShell(o.env)).map(inOne('$SHELL'))];
+};
+/** The version of the git each shell resolves at login, which must be `file`. */
+const versionIn = async (file: string, o: InShell, dir?: string): Promise<string> => {
+  if (process.platform === 'win32') return (await execOff(file, ['--version'], { cwd: o.cwd, env: o.env, timeout: GIT_PROBE_MS })).stdout.trim();
   let version = '';
-  for (const { name, run } of each) {
-    const lines = (await run('git --version && command -v git')).stdout.trim().split('\n');
+  for (const name of dir === undefined ? [o.env['SHELL'] ?? '/bin/sh'] : ['bash', 'zsh'].map((each) => join(dir, each))) {
+    const lines = (await ranInShell(name, 'git --version && command -v git', { ...o, login: true })).stdout.trim().split('\n');
     if (lines.at(-1) !== file) throw new Error(`worker shell ${name} resolves git to ${String(lines.at(-1))} instead of ${file}`);
     version = lines[0] ?? '';
   }
@@ -44,7 +52,7 @@ const versionIn = async (each: readonly WorkerShell[], file: string): Promise<st
 };
 
 /** The same prepared environment as a worker, including login startup, without a model or an account.
- *  Doctor reports every failure; an absent Git alone does not veto a worker lease. `asks` is asked about that git in the same shells. */
+ *  Doctor reports every failure; an absent Git alone does not veto a worker lease. `asks` is asked about that git in the shells a worker's commands run in. */
 export const workerGit = async (cwd: string, asks?: (git: string, shells: WorkerShells) => Promise<string | null>): Promise<WorkerGitResult> => {
   const result = await tryCatch(async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'briefy-git-'));
@@ -52,10 +60,9 @@ export const workerGit = async (cwd: string, asks?: (git: string, shells: Worker
       const prepared = await prepareWorkerShells(scratch), { shells: dir } = prepared, env = spawnEnv({ port: 0, jail: { scratch, ...prepared } });
       const file = await onPathAsync('git', { ...env, PATH: commandPath(env) });
       if (file === null) return null;
-      const each = shellNames(env, dir).map((name): WorkerShell => ({ name, run: (line, more) => ranInShell(name, line, { cwd, env: { ...env, ...more }, prepared: dir !== undefined }) }));
-      const version = each.length === 0 ? (await execOff(file, ['--version'], { cwd, env, timeout: GIT_PROBE_MS })).stdout.trim() : await versionIn(each, file);
+      const o = { cwd, env, prepared: dir !== undefined }, version = await versionIn(file, o, dir);
       if (asks === undefined) return { file, version };
-      const unasked = await tryCatch(() => asks(file, { env, each }));
+      const unasked = await tryCatch(async () => asks(file, { env, each: await shellsFor(o) }));
       return { file, version, unasked: unasked.ok ? unasked.value : unasked.error.message };
     } finally {
       await rm(scratch, { recursive: true, force: true });

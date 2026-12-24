@@ -1,12 +1,12 @@
 // **What a worker with no sandbox is started with** (`workers/sandbox-for.ts`): a push on which git runs its pre-push hook
 // from this launch, a script's or an alias's too, goes to the permission gate as the `git push` it amounts to. So the dial
 // decides it as it decides one the worker names: a card, or parked on full-auto.
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { NOT_SHOWN, shownAddress, signInsBack, signInsHidden } from '../core/git-address.js';
 import { isObject } from '../core/schema.js';
 import { quoted } from '../core/shell.js';
 import { denialOf, type Decision, type PermissionRequest } from '../workers/adapter.js';
-import { describePermission } from '../workers/describe.js';
+import { describePermission, UNJAILED } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
 import type { OpenLaunch } from '../workers/sandbox-for.js';
 import { forcedSaid, pushNamed, sendsWork, spends, type Named } from './named-push.js';
@@ -20,8 +20,11 @@ const lineOf = ({ url, refs }: Push, replaced: readonly string[]): string => {
   const specs = refs.map((ref) => { const [from = '', , to = ''] = ref.split(' '); return `${replaced.includes(to) ? '+' : ''}${from === DELETED ? '' : from}:${to}`; });
   return ['git push', ...[url ?? NOT_SHOWN, ...specs].map(quoted)].join(' ');
 };
-const requestOf = (push: Push, replaced: readonly string[]): PermissionRequest =>
-  ({ ...describePermission('Bash', { command: lineOf(push, replaced) }, push.at), what: `a command it ran pushes: ${pushSaid(push, replaced)}`, exact: digestOf(push.to) });
+/** `run`: what a run apart is told from every other by, or null; an answer kept for its push is then used by none of theirs. */
+const requestOf = (push: Push, { replaced, run }: { readonly replaced: readonly string[]; readonly run: string | null }): PermissionRequest =>
+  ({ ...describePermission('Bash', { command: lineOf(push, replaced) }, push.at), what: `a command it ran pushes: ${pushSaid(push, replaced)}`, exact: digestOf(push.to, run) });
+/** A request that is the person's to answer on every dial. */
+const personal = (req: PermissionRequest): PermissionRequest => ({ ...req, blastRadius: `${UNJAILED}: ${req.blastRadius}` });
 
 const allowed = (d: Decision): boolean => d === 'allow' || d === 'always';
 const commandIn = ({ input }: PermissionRequest): string | null => (isObject(input) && typeof input['command'] === 'string' ? input['command'] : null);
@@ -65,16 +68,25 @@ export const workerLaunch: OpenLaunch = {
         return editBack(decision, command);
       },
       asYou: {
-        ended: (callId) => { named.delete(callId); },
-        start: (asking) => startedAsking(pushed({
-          named: (push, replaced) => spends(named, push, replaced),
-          ask: async (push, replaced, signal) => {
-            const answer = onPermission(requestOf(push, replaced), signal);
-            asking?.(answer);
-            const decision = await answer;
-            return allowed(decision) ? null : `not pushed: ${denialOf(decision) ?? 'a push git has started cannot be edited'}`;
-          },
-        }), { folder: cwd, way: 'config' }),
+        ended: (callId) => { if (callId === undefined) named.clear(); else named.delete(callId); },
+        start: (over, { asking, person } = {}) => {
+          const run = asking?.apart === true ? randomUUID() : null;
+          const decide = pushed({
+            named: async (push, replaced) => run === null && spends(named, push, replaced),
+            ask: async (push, replaced, signal) => {
+              const req = requestOf(push, { replaced, run }), ended = new AbortController(), refusal = Promise.withResolvers<Decision>();
+              const answer = onPermission(person === true ? personal(req) : req, signal === undefined ? ended.signal : AbortSignal.any([signal, ended.signal]));
+              asking?.waits(answer, (why) => { refusal.resolve({ refused: `${why} — ${pushSaid(push, replaced)}` }); ended.abort(); });
+              const decision = await Promise.race([answer, refusal.promise]);
+              return allowed(decision) ? null : `not pushed: ${denialOf(decision) ?? 'a push git has started cannot be edited'}`;
+            },
+          });
+          return startedAsking(async (push, signal) => {
+            const why = await decide(push, signal);
+            if (why !== null) asking?.refused?.();
+            return why;
+          }, { env: over, folder: cwd, way: 'config' });
+        },
       },
     };
   },

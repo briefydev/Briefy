@@ -74,7 +74,7 @@ describe('the worker on your API key', () => {
     expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual([]);
   });
   it('lets only a worker open whose every call after the move to the sandbox is refused', () => onMoved(async (o) => {
-    for (const adapter of everyWorker().filter((a) => a.capability.mayOpen === true)) {
+    for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) {
       const made = Object.entries(AFTER_MOVE[adapter.capability.id] ?? {}).flatMap(([kind, told]) => (told === NO_SUCH_CALL ? [] : [{ kind, told }]));
       expect([adapter.capability.id, made.length > 0]).toEqual([adapter.capability.id, true]);
       for (const { kind, told } of made) expect([kind, await told(adapter, o)]).toEqual([kind, expect.stringContaining(MOVED_CALL)]);

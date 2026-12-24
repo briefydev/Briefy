@@ -186,6 +186,9 @@ export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
   'codex-native': { cli: 'codex', oldest: '0.163.0', newest: '0.163.0' },
 };
 
+/** The shell a CLI hands each command to, with `-c`: `sh`, or the bash or zsh its environment's `SHELL` names. */
+export type CommandShell = '/bin/sh' | '$SHELL';
+
 export type Capability = {
   readonly id: AdapterId;
   /** What of this route's running work Briefy can stop, steer, gate, meter and cap (`RouteControls`). */
@@ -203,8 +206,9 @@ export type Capability = {
   readonly rulesLoaded?: true;
   readonly quota: 'plan' | 'api';
   /** Its workers may run with no sandbox (`sandbox-for.ts`): nothing a command of theirs can reach is a credential Briefy
-   *  must keep from it, so it is no worse off than the vendor's plain CLI in the user's terminal. Absent, always sandboxed. */
-  readonly mayOpen?: true;
+   *  must keep from it, so it is no worse off than the vendor's plain CLI in the user's terminal. It names the
+   *  shell those commands run in, where git is asked whether it asks at a push. Absent, always sandboxed. */
+  readonly mayOpen?: CommandShell;
   /** Measured boot, so the pool knows how far ahead to warm. */
   readonly bootMs: number;
   /** Who makes the model calls — the daemon, or the worker process itself (a vendor CLI): decides its network (jail). */
@@ -291,6 +295,11 @@ export type AskSaid = string | { readonly answer: string };
 export const wordsOf = (said: AskSaid): string => (typeof said === 'string' ? said : said.answer);
 export const UNANSWERED_ASK = 'no answer yet: take the safer option, keep the question in needs_answer, continue';
 
+/** What the run a push belongs to hears of it. `waits`: its answer is awaited, and `refuse` ends that wait as a no, with why,
+ *  and takes its card down. `refused`: it was not let go. `apart`: the run is no command of the worker's, so its pushes spend no yes
+ *  one was given, and a yes to one of them ends with the run. */
+export type PushAsking = { readonly waits: (answer: Promise<unknown>, refuse: (why: string) => void) => void; readonly refused?: () => void; readonly apart?: true };
+
 export type SpawnOptions = {
   readonly workerId: string;
   /** Process lifetime evidence, including exits between turns and during retirement. */
@@ -339,12 +348,13 @@ export type SpawnOptions = {
   readonly kept?: KeptSession;
   /** The boundary every process this worker starts runs inside (M11-A): built per worktree by the pool. */
   readonly jail: Jail;
-  /** What an open worker's commands start with, so git's pre-push hook asks at a push of theirs (`sandbox-for.ts OpenLaunch`). `asking` is
-   *  handed each push's answer while it is awaited. Absent on a sandboxed worker, and where `BRIEFY_JAIL=off` confines none. */
+  /** What an open worker's commands start with, so git's pre-push hook asks at a push of theirs (`sandbox-for.ts OpenLaunch`). `over`:
+   *  the environment it is laid over, whose git config stays. `asking` hears of each push; `person`: a push is the person's to
+   *  answer on every dial. Absent on a sandboxed worker, and where `BRIEFY_JAIL=off` confines none. */
   readonly asYou?: {
-    readonly start: (asking?: (answer: Promise<unknown>) => void) => ReturnType<AsYou['start']>;
-    /** The call whose id a request carried is over: a yes to it covers no later push. */
-    readonly ended: (callId: string) => void;
+    readonly start: (over: Readonly<Record<string, string>>, o?: { readonly asking?: PushAsking; readonly person?: true }) => ReturnType<AsYou['start']>;
+    /** The call whose id a request carried is over, or every call where none is given: a yes to one covers no later push. */
+    readonly ended: (callId?: string) => void;
   };
   /** This worker's private vendor home — its login seeded in, nothing shared — or null for a worker with none. */
   readonly vendorHome: string | null;

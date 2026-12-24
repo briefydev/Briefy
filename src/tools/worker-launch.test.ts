@@ -1,8 +1,10 @@
 // A worker with no sandbox, on the real gate and a real remote: what its commands push asks as the dial says, whatever
 // starts the push.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { createBus, type Stamped } from '../core/events.js';
 import type { Profile } from '../core/profile.js';
 import { holdSettings } from '../core/setting.js';
@@ -11,8 +13,8 @@ import { createAsker } from '../harness/ask.js';
 import { freshStore } from '../harness/fixture.js';
 import { permissionGate } from '../harness/permissions.js';
 import { commandsThenReport } from '../harness/request-fixture.js';
-import type { PermissionRequest, WorkerRef } from '../workers/adapter.js';
-import { describePermission } from '../workers/describe.js';
+import type { Decision, PermissionRequest, PushAsking, SpawnOptions, WorkerRef } from '../workers/adapter.js';
+import { describePermission, isUnjailed } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
 import { gitIn, rawSpawn, tempDir } from '../workers/fixture.js';
 import { rawAdapter } from '../workers/raw.js';
@@ -50,7 +52,7 @@ const ran = async (commands: readonly string[], o: { readonly dial?: Profile; re
 /** An open worker's launch on `work`, begun, with every ask kept and allowed. */
 const started = async (work: string) => {
   const asked: PermissionRequest[] = [], { asYou, onPermission } = workerLaunch.launch(work, (req) => { asked.push(req); return Promise.resolve('allow'); });
-  const begun = await asYou?.start();
+  const begun = await asYou?.start({});
   if (begun === undefined) throw new Error('an open worker was given no launch');
   return { asked, begun, onPermission, ended: asYou?.ended };
 };
@@ -194,6 +196,13 @@ describe('a push from an open worker', () => {
   });
 });
 
+/** The launch of an open worker in `work`, on `gate`. */
+const launched = (work: string, gate: SpawnOptions['onPermission']) => {
+  const { asYou, onPermission } = workerLaunch.launch(work, gate);
+  if (asYou === undefined) throw new Error('an open worker was given no launch');
+  return { asYou, onPermission };
+};
+
 describe('an open worker’s launch', () => {
   afterEach(() => { holdSettings({}); });
 
@@ -204,7 +213,7 @@ describe('an open worker’s launch', () => {
     const bus = createBus(), notes: string[] = [];
     bus.subscribe((e) => { if (e.type === 'task.alert') notes.push(e.detail); });
     const starts = opensOn({ jail: 'seatbelt', repo: '/repo', bus, traced: () => true, open: { ...workerLaunch, unasked: (on, shells) => workersUnasked(on, shells, 300) } });
-    const start = { adapter: { capability: { ...capabilityNamed('raw-ollama', 'plan'), mayOpen: true } }, taskId: '1', mode: 'implement' } as const;
+    const start = { adapter: { capability: { ...capabilityNamed('raw-ollama', 'plan'), mayOpen: '/bin/sh' } }, taskId: '1', mode: 'implement' } as const;
     await starts.readGit(start, async (asks) => ({ ok: true, value: { file: git, version: '', unasked: await asks?.(git, { env: workerEnv(), each: [] }) ?? null } }));
     expect(starts.runsOf(start).run).toEqual({});
     expect(notes).toEqual([expect.stringContaining(`${git} did not run a hook set in config (git help config: hook.<name>.command, from git 2.54) — it did not answer in time`)]);
@@ -212,12 +221,73 @@ describe('an open worker’s launch', () => {
 
   it('hands on each push’s answer while it is awaited', async () => {
     const { work } = await remotePair(), awaited: Promise<unknown>[] = [];
-    const { asYou } = workerLaunch.launch(work, () => Promise.resolve('allow'));
-    if (asYou === undefined) throw new Error('an open worker was given no launch');
-    const { env, done } = await asYou.start((answer) => { awaited.push(answer); });
+    const { asYou } = launched(work, () => Promise.resolve('allow'));
+    const { env, done } = await asYou.start({}, { asking: { waits: (answer) => { awaited.push(answer); } } });
     try {
       expect(await went(work, ['push', 'origin', 'HEAD:main'], env)).toBe(true);
       expect(await Promise.all(awaited)).toEqual(['allow']);
+    } finally { done(); }
+  });
+
+  it('keeps the git config of the environment it is laid over', async () => {
+    const { work } = await remotePair(), { asYou } = launched(work, () => Promise.resolve('allow'));
+    const over = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.nickname', GIT_CONFIG_VALUE_0: 'ann' }, { env, done } = await asYou.start(over);
+    try {
+      const { stdout } = await promisify(execFile)('git', ['config', 'user.nickname'], { cwd: work, env: { ...process.env, ...over, ...env } });
+      expect(stdout.trim()).toBe('ann');
+    } finally { done(); }
+  });
+
+  it('marks a push as the person’s to answer on every dial where it is started so, and no other', async () => {
+    const { work } = await remotePair(), asked: PermissionRequest[] = [], { asYou } = launched(work, (req) => { asked.push(req); return Promise.resolve('deny'); });
+    for (const o of [{ person: true }, {}] as const) {
+      const { env, done } = await asYou.start({}, o);
+      try { expect(await went(work, ['push', 'origin', 'HEAD:main'], env)).toBe(false); } finally { done(); }
+    }
+    expect(asked.map(isUnjailed)).toEqual([true, false]);
+  });
+
+  it.each([
+    ['its own command', 'one', 2],
+    ['every command', undefined, 2],
+    ['another command', 'two', 1],
+  ])('counts what a push its command named asks, once %s is over', async (_what, over, cards) => {
+    const { work } = await remotePair(), asked: string[] = [], { asYou, onPermission } = launched(work, (req) => { asked.push(req.what); return Promise.resolve('allow'); });
+    await onPermission({ ...describePermission('Bash', { command: 'git push origin HEAD:main' }, work), callId: 'one' });
+    asYou.ended(over);
+    const { env, done } = await asYou.start({});
+    try { expect(await went(work, ['push', 'origin', 'HEAD:main'], env)).toBe(true); } finally { done(); }
+    expect(asked).toHaveLength(cards);
+  });
+
+  it('asks at a push of a run apart, whatever a command was allowed, and its yes is no other run’s', async () => {
+    const { work } = await remotePair(), asked: PermissionRequest[] = [], waits = (): void => undefined;
+    let reply: Decision = 'deny';
+    const { asYou, onPermission } = launched(work, (req) => { asked.push(req); return Promise.resolve(reply); });
+    const pushedBy = async (asking?: PushAsking): Promise<boolean> => {
+      const { env, done } = await asYou.start({}, asking === undefined ? {} : { asking });
+      try { return await went(work, ['push', 'origin', 'HEAD:main'], env); } finally { done(); }
+    };
+    for (const asking of [{ waits, apart: true }, { waits, apart: true }, undefined, undefined] as const) expect(await pushedBy(asking)).toBe(false);
+    const [one, two, worker, again] = asked.map(callKey);
+    expect([new Set([one, two, worker]).size, worker === again]).toEqual([3, true]);
+    reply = 'allow';
+    await onPermission({ ...describePermission('Bash', { command: 'git push origin HEAD:main' }, work), callId: 'one' });
+    reply = 'deny';
+    expect([await pushedBy({ waits, apart: true }), asked.length]).toEqual([false, 6]);
+    // The command's own yes is still there for its push.
+    expect([await pushedBy(), asked.length]).toEqual([true, 6]);
+  });
+
+  it('ends a push nobody waits for any more as refused, by name, and takes its card down', async () => {
+    const { work, remote } = await remotePair(), cards: (AbortSignal | undefined)[] = [], before = branchesIn(remote);
+    const { asYou } = launched(work, (_req, signal) => { cards.push(signal); return new Promise(() => undefined); });
+    let refused = 0;
+    const { env, done } = await asYou.start({}, { asking: { waits: (_answer, refuse) => { refuse('nobody answered'); }, refused: () => { refused += 1; } } });
+    try {
+      const said = await promisify(execFile)('git', ['push', 'origin', 'HEAD:refs/heads/new'], { cwd: work, env: { ...process.env, ...env } }).then(() => 'pushed', String);
+      expect(said).toMatch(/not pushed: nobody answered — it publishes: git sends \S+ to refs\/heads\/new/u);
+      expect([cards.map((signal) => signal?.aborted), refused, branchesIn(remote)]).toEqual([[true], 1, before]);
     } finally { done(); }
   });
 });

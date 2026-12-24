@@ -207,7 +207,7 @@ const wayOf = async (first: OnPath | undefined, env: NodeJS.ProcessEnv): Promise
 /** The same of the git that a run in `folder` finds first. */
 export const firstWay = async (from: From): Promise<Result<Way, string>> => wayOf((await gitsOn(from))[0], from.env);
 
-/** The same of a worker's commands, in each shell Briefy prepares for it: a shell's startup may change git's environment. */
+/** The same of a worker's commands, in each shell given: a shell's startup may change git's environment. */
 export const workersUnasked = async (git: string, { env, each }: WorkerShells, limit = GIT_PROBE_MS): Promise<string | null> => {
   if (each.length === 0) return pushUnasked(git, env, { limit });
   const why = await Promise.all(each.map((shell) => pushUnasked(git, env, {

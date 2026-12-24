@@ -3,7 +3,7 @@ import type { EventBus } from '../core/events.js';
 import type { Mode } from '../core/intent.js';
 import { tryCatch } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
-import type { SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { CommandShell, SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { Egress } from './egress.js';
 import type { WorkerGitResult, WorkerShells } from './worker-git.js';
 import type { detectJailBackend, JailBackend } from './jail.js';
@@ -23,7 +23,7 @@ export type OpenLaunch = {
 
 type Machine = { readonly jail: JailBackend; readonly repo: string };
 const isOpen = (repo: string): boolean => ownWorkOpens('worker', repo);
-const mayOpen = ({ capability }: Pick<WorkerAdapter, 'capability'>): boolean => capability.mayOpen === true;
+const mayOpen = ({ capability }: Pick<WorkerAdapter, 'capability'>): boolean => capability.mayOpen !== undefined;
 /** Whether that repo's own work may open, by its setting and its adapters now and what this machine was found to confine with
  *  at boot: what work keeps as it is filed (`memory/work-origin.ts`). Where no adapter may, it is told what all other work is. */
 export const couldOpen = ({ jail, repo, adapters }: { readonly jail: ReturnType<typeof detectJailBackend>; readonly repo: string; readonly adapters: () => readonly Pick<WorkerAdapter, 'capability'>[] }): boolean =>
@@ -38,10 +38,16 @@ type Pool = Machine & { readonly bus: EventBus; readonly egress?: Egress; readon
 /** How a worker runs: `run` goes on its lease and to the gate, `launch` into its spawn. An open one is given no proxy. */
 type Runs = { readonly run: Pick<WorkerRef, 'open'>; readonly egress: Egress | undefined; readonly launch: (...given: Parameters<OpenLaunch['launch']>) => Partial<ReturnType<OpenLaunch['launch']>> };
 
-const startMayOpen = (s: Start): boolean => s.adapter !== undefined && mayOpen(s.adapter) && s.room === undefined && !readsOnly(s);
+/** A room asks its own person, and what only reads stays read-only: neither opens, whoever it is for. */
+const kindOpens = (s: Start): boolean => s.room === undefined && !readsOnly(s);
 
 /** Said where a start meets no reading: the user opened their work, or the task became known as theirs, after it began. */
 const UNREAD = 'whether git asks at a push is read as a task starts, and this one had started';
+
+/** Said where the shells there are do not hold the one a worker's commands run in. */
+const NO_SHELL = 'there is no bash or zsh to read git in, and its commands run in one';
+
+const unaskedOf = (git: WorkerGitResult): string | null => (!git.ok ? git.error : git.value.unasked === undefined ? UNREAD : git.value.unasked);
 
 /** One pool's starts. What its git was last read to do is kept here, so each start that it alone keeps in the sandbox says
  *  why on its task's row, whichever way it came: a claim, a spare taken as it is, a rotation or a reopening. */
@@ -53,8 +59,8 @@ export const opensOn = (pool: Pool): {
    *  push. A rotation and a reopening go by the last reading. */
   readonly readGit: (s: Start, read: (asks?: OpenLaunch['unasked']) => Promise<WorkerGitResult>) => Promise<WorkerGitResult>;
 } => {
-  /** Why no worker opens on this git, or null where one may. */
-  let unasked: string | null = UNREAD;
+  /** By the shell commands run in: why no worker opens on this git, or null where one may. */
+  const readings = new Map<CommandShell, string | null>();
   /** The reason each task's row last gave, so one start asked about twice, or a rotation, does not repeat it. */
   const said = new Map<string, string>();
   const theirs = ({ taskId }: Start): boolean => pool.jail !== 'off' && isOpen(pool.repo) && taskId !== null && pool.traced?.(taskId) === true;
@@ -77,8 +83,10 @@ export const opensOn = (pool: Pool): {
     }
   };
   const launchFor = (s: Start): OpenLaunch | undefined => {
-    if (pool.open === undefined || s.taskId === null || !startMayOpen(s) || !theirs(s)) return undefined;
-    if (unasked !== null) { tell(s.taskId, unasked); return undefined; }
+    if (pool.open === undefined || s.adapter === undefined || s.taskId === null || !kindOpens(s) || !theirs(s)) return undefined;
+    const { mayOpen } = s.adapter.capability, read = mayOpen === undefined ? undefined : readings.get(mayOpen);
+    const why = mayOpen !== undefined ? (read === undefined ? UNREAD : read) : `Briefy cannot run ${s.adapter.capability.id} outside it yet`;
+    if (why !== null) { tell(s.taskId, why); return undefined; }
     said.delete(s.taskId);
     return pool.open;
   };
@@ -89,11 +97,15 @@ export const opensOn = (pool: Pool): {
       return open === undefined ? { run: {}, egress: pool.egress, launch: () => ({}) } : { run: { open: true }, egress: undefined, launch: open.launch };
     },
     readGit: async (s, read) => {
-      const { open } = pool;
-      if (open === undefined || !startMayOpen(s) || !theirs(s)) return read();
-      const git = await read(open.unasked);
-      unasked = !git.ok ? git.error : git.value.unasked === undefined ? UNREAD : git.value.unasked;
-      if (unasked === null && s.taskId !== null) void tellOthers(s.taskId, open);
+      const { open } = pool, shell = s.adapter?.capability.mayOpen;
+      if (open === undefined || shell === undefined || !kindOpens(s) || !theirs(s)) return read();
+      const asks: OpenLaunch['unasked'] = (file, { env, each }) => {
+        const own = each.filter((one) => one.shell === shell);
+        return own.length === 0 && each.length > 0 ? Promise.resolve(NO_SHELL) : open.unasked(file, { env, each: own });
+      };
+      const git = await read(asks), why = unaskedOf(git);
+      readings.set(shell, why);
+      if (why === null && s.taskId !== null) void tellOthers(s.taskId, open);
       return git;
     },
   };
