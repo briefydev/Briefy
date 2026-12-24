@@ -9,7 +9,7 @@
 // done goal leaves (`keep.ts`) is the flow that got it there whatever plan each step came from.
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
-import { describeGoalRetry, describeGoalWrite, worldChangeReach } from '../workers/describe.js';
+import { worldChangeReach } from '../workers/describe.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import { allowance, type Allowance } from './allowance.js';
 import { keptStep, type Kept, type Print } from './flows.js';
@@ -17,14 +17,14 @@ import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
 import { failedKind, heal, repeatKey, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
 import { filesUnasked, gated, paysOf, targetOf } from './gate.js';
-import { planSteps, shownWords, stepSaid, type Before, type PlanInput, type PlanStep, type RunStep } from './plan.js';
+import { IDLE, isRunnerStep, planSteps, refOf, settles, shownWords, stepSaid, type Before, type PlanInput, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
-import { GOAL_PAYS, goalPaysCard, stepConsequence } from './simulate.js';
+import { stepConsequence } from './simulate.js';
+import { goalCards } from './cards.js';
 import { yourWords } from './removal.js';
 import { given } from './addresses.js';
 import type { Ask, DriveDeps, Finding } from './drive.js';
 
-const IDLE: RunStep = { step: 'wait', signal: 'idle' };
 /** Asks a full-auto goal answers itself, re-planning on the screen read again: then it stops. */
 const ALONE_MAX = 2;
 const SETTLE: RunStep = { step: 'wait', signal: 'quiet' };
@@ -35,17 +35,10 @@ const RAN_OUT = /^step \d+ wait: (?:idle|quiet) did not come within \d+ ms$/u;
 /** What the planner is told instead of a card (T43): the login is kept, and typed by the daemon. */
 const LOGIN_KEPT = 'the login for this site is kept by the user and typed by Briefy: put {"step":"type","ref":<the username field>,"secret":"username"} and {"step":"type","ref":<the password field>,"secret":"password"} in the plan, with no text, then submit; never ask for them';
 
-const isRunnerStep = (s: PlanStep): s is RunStep => s.step !== 'navigate' && s.step !== 'ask';
-const refOf = (s: PlanStep): string | undefined => ('ref' in s ? s.ref : undefined);
-
 export type Stop = { readonly why: string };
 /** A step as it ran, by its words, with its print: what the flow is made of. */
 type FlowStep = { readonly step: PlanStep; readonly print: Print };
 type State = { /** Every page this goal has been on, by its address: where a navigate may go back to. */ been: Set<string>; /** The screen was read again for a planner that said it had not drawn: once a goal. */ reread: boolean; /** Asks answered by the planner itself on full-auto. */ alone: number; /** This plan deliberately ends to observe its next choice. */ observe: boolean; steps: readonly PlanStep[]; at: number; look: Look; /** The look the plan was written against: where a step's ref has its line. */ written: Look; ran: PlanStep[]; flow: FlowStep[]; executed: number; turns: number; replans: number; tried: string[]; rungs: Set<Rung>; seen: Set<string>; stuck: number; findings: Finding[]; asked: boolean; /** The planner asked the user for something: what was typed is not kept. */ askedFor: boolean; simulated: Set<number>; visited: Set<string>; /** The last step that failed on the screen, for a stop that comes after it. */ failed: string; /** The flow this goal ran to done before, if one is kept — the plan, with no turn paid. */ kept: Kept | null; known: boolean; /** What the site module had to say (T8) — on the line, so a row says it. */ note: string; /** The person let this goal pay, once its plan said it would. */ paying: boolean; /** A plan of this goal, or the flow it came from, declared that it pays. */ pays: boolean };
-
-/** A step that settles the screen: a wait, or a native box answered (T40) — the act before it ends the batch
- *  on the backend, and the screen is read again before anything else runs. */
-const settles = (step: RunStep): boolean => step.step === 'wait' || step.step === 'dialog';
 
 /** Where a batch ends: at a navigate or an ask, at a step still to be read before it runs (`stops`), and after a
  *  wait or a native box (T40) — the checks right behind it included — so every batch is one settle point, and the
@@ -91,6 +84,7 @@ export type Driver = Pick<Hands, 'look'> & {
 export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver => {
   const began = Date.now();
   const scope: Scope = scopeOf({ goal: ask.goal, start: ask.start, mode: ask.mode });
+  const cards = goalCards(d, ask.goal);
   const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '', paying: false, pays: false };
   const elapsed = (): number => Date.now() - began;
   const allowed = allowance(s);
@@ -131,8 +125,9 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const goalPaying = async ({ pays }: { readonly pays: boolean }): Promise<Result<null, string>> => {
     s.pays ||= pays;
     if (!pays || s.paying || d.profile() === 'plan') return ok(null);
-    s.paying = await d.card(goalPaysCard(d.words.hands, ask.goal, siteOf(hands.where())));
-    return s.paying ? ok(null) : err(`not started: ${ask.goal} — ${GOAL_PAYS}`);
+    const held = await cards.pays(siteOf(hands.where()));
+    s.paying = held === null;
+    return held === null ? ok(null) : err(held);
   };
   /** The kept flow as the plan, with no turn paid (D3): the module's steps when it has them, else the store's.
    *  One whose goal pays is asked for again, as a fresh plan is. */
@@ -193,7 +188,8 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const stalled = async (step: PlanStep, error: string, before: Look, recovery: { readonly kind: ObstacleKind; readonly needsObservation?: true | undefined }): Promise<Stop | null> => {
     if (recovery.needsObservation !== true && d.profile() !== 'full-auto' && !s.asked) {
       s.asked = true;
-      if (!(await d.card(describeGoalRetry(d.words, { goal: ask.goal, error })))) return stop(`${error}; you said not to try another way`);
+      const held = await cards.retry(error);
+      if (held !== null) return stop(held);
     }
     if (s.known && s.tried.length === 0) s.tried.push('the known flow');
     const obstacle = (): Obstacle => ({ step, error, kind: recovery.kind, before, now: s.look, written: s.written, goal: ask.goal, visited: s.visited, tried: s.rungs, mayReplan: s.replans < GOAL.replans });
@@ -237,7 +233,8 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
         d.log(`${d.words.hands}: refused navigate ${step.url} — writes outside the goal's scope (${scopeSaid(scope)}), and full-auto asks nobody`);
         return obstacle(`navigate ${step.url} refused: writes outside the goal's scope`, before);
       }
-      if (!(await d.card(describeGoalWrite(d.words, { goal: ask.goal, origin: siteOf(step.url), steps: acts })))) return stop(`you refused a write on ${siteOf(step.url)}`);
+      const held = await cards.write(siteOf(step.url), acts);
+      if (held !== null) return stop(held);
     }
     // A planner sees a link's words, never its address: a path nobody gave is a guess (`addresses.ts`). A kept flow's
     // navigates went somewhere real before.
@@ -306,22 +303,18 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const { line, origin } = at;
     const does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look), asked: yourWords(ask) });
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
-    if (!(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${does.said}`, does.reach(origin)))) return stop(`${d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${does.said}`);
-    return cleared();
+    return passed(await cards.press(step, { line, origin, said: does.said, reach: does.reach(origin) }));
   };
-  /** One card on the step at hand: its words and its reach, which names the origin. */
-  // The worker's request uses the same tool identity as its MCP/relay acts, so the existing gate reads its world
-  // change reach. A bare "browser"/"device" is unknown to that gate and full-auto would allow it as local work.
-  const carded = (step: RunStep, what: string, reach: string): Promise<boolean> => d.card({ tool: `mcp__briefy__${d.words.hands}`, input: { goal: ask.goal, step: stepSaid(step) }, what: `${d.words.hands}: ${what}`, blastRadius: reach, reversible: false });
   /** The step at hand read and let through: it runs at the head of the next batch. */
   const cleared = (): null => { s.simulated.add(s.at); return null; };
+  const passed = (held: string | null): Stop | null => (held === null ? cleared() : stop(held));
   /** Files the person's words never named and this goal never downloaded, into a page — where a page's words would
    *  steer a planner to send one: one card where the dial asks; on full-auto, which asks nobody, the goal stops
    *  saying so — no other plan makes an unnamed file named. */
   const filesIn = async (step: RunStep, files: readonly string[], origin: string): Promise<Stop | null> => {
     const what = `${stepSaid(step)} at ${origin} — ${files.join(', ')}: a file your words never named`;
     if (d.profile() === 'full-auto') return stop(`not put in: ${what}, and full-auto asks nobody — name it in your own line`);
-    return (await carded(step, what, worldChangeReach(origin))) ? cleared() : stop(`you refused ${what}`);
+    return passed(await cards.files(step, what, worldChangeReach(origin)));
   };
   /** A settle that ran out: said, the page read as it is, and the plan goes on past the wait — a wait this driver
    *  added to a batch is nobody's step, and the plan's next step is not skipped for it. */

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { err } from '../core/result.js';
 import { device } from './device.js';
-import { noHands } from './hands.js';
+import { NO_CLIENT } from '../harness/ask.js';
+import { handsSeed, noHands } from './hands.js';
 import { browser } from './browser.js';
 import { toolCtx } from './fixture.js';
 
@@ -29,6 +30,12 @@ describe('browser tool', () => {
     expect(await device.invoke({ do: 'open the app', app: 'dev.example.app' }, on)).toEqual(err('browse lease refused'));
     expect(drive).toHaveBeenCalledTimes(2);
     expect(sealed).toHaveBeenCalledTimes(0);
+  });
+
+  it('tells a goal’s card nobody answered from one the user refused', async () => {
+    const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
+    const said = (answer: string): Promise<string> => handsSeed({ ...toolCtx(), ask: () => Promise.resolve(answer) }).card(press);
+    expect(await Promise.all(['allow', 'deny', NO_CLIENT].map(said))).toEqual(['allowed', 'refused', 'unanswered']);
   });
 
   it('says why a goal has no hands and the way out, and that a browser from the shell crashes', async () => {
