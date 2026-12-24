@@ -30,12 +30,12 @@ import { platform } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { LOCK_FILES } from '../core/changes.js';
-import { outOfTheWay } from '../core/files.js';
 import { reached } from './git-pins.js';
 import { real } from './jail-paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { shortWritten } from './jail-written.js';
+import { outOfTheWay } from './left-behind.js';
 
 const run = promisify(execFile);
 

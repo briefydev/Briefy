@@ -261,13 +261,14 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
 const OWN_FOLDER = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 const OWNER_ALL = 0o700;
 /** `dir` and each folder in it made its user's to change, never one a link leads to: the mode is set on the folder opened,
- *  once that is the one the disk has at this very path. One that cannot be opened is left as it is. */
+ *  once that is the one the disk has at this very path, before its path is resolved and after. One that cannot be opened is
+ *  left as it is. */
 const madeWritable = async (dir: string): Promise<void> => {
   const mine = await tryCatch(async () => {
     const folder = await open(dir, OWN_FOLDER);
     try {
-      const [held, there, at] = await Promise.all([folder.stat(), lstat(dir), realpath(dir)]);
-      if (at !== dir || held.ino !== there.ino || held.dev !== there.dev) return false;
+      const held = await folder.stat(), standing = async (): Promise<boolean> => { const there = await lstat(dir); return there.ino === held.ino && there.dev === held.dev; };
+      if (!(await standing()) || (await realpath(dir)) !== dir || !(await standing())) return false;
       if ((held.mode & OWNER_ALL) !== OWNER_ALL) await folder.chmod(held.mode | OWNER_ALL);
       return true;
     } finally { await folder.close(); }

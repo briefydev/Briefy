@@ -6,10 +6,10 @@ import { chmod, mkdir } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
-import { outOfTheWay, removeBehind } from '../core/files.js';
 import { attempt } from '../core/result.js';
 import { existing, notLink, real, realBeside, realFolders } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
+import { outOfTheWay, removeBehind } from './left-behind.js';
 import type { Jail, Jailed } from './jail.js';
 import { SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 

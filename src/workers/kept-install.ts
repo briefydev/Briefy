@@ -18,10 +18,11 @@
 import { lstat, mkdir, readdir, rename, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { LOCK_FILES } from '../core/changes.js';
-import { asideName, outOfTheWay, removeBehind } from '../core/files.js';
+import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { cloned, installedIn, keyOf, MADE_FROM, madeFor, madeFrom, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed, type Lock } from './deps.js';
+import { ASIDE, asideName, outOfTheWay, removeBehind } from './left-behind.js';
 import { resealed, RULES_FILES, writeOwnFile } from './rules-files.js';
 import { jailWritten, wholeWritten } from './jail-written.js';
 
@@ -87,6 +88,7 @@ const keep = async (root: string, key: string, worktree: string): Promise<void> 
  *  what a failed one left is removed, so the rules never call half an install installed. */
 const fresh = async (root: string, key: string, worktree: string): Promise<boolean> => {
   const run = installer, made = run === null ? null : await tryCatch(() => run(worktree));
+  if (made?.ok === false) log(`a clean install in ${worktree} failed: ${made.error.message}`);
   if (made?.ok !== true || !made.value) {
     await outOfTheWay(join(worktree, SPREAD), `${basename(worktree)}-${SPREAD}`);
     return false;
@@ -104,9 +106,6 @@ const failedAt = new Map<string, number>();
 const AGAIN_MS = 600_000;
 const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > Date.now() - AGAIN_MS;
 
-/** The folder of what was set aside, by its end: one a stopped daemon left is cleared at the next start (`earlier-life.ts`). */
-export const ASIDE = '.aside';
-
 /** **What the checkout held, set aside** — beside the kept installs, same disk — while the right install is made: the
  *  main checkout's packages, of another lockfile, are still what it ran on before, and a failed install must not leave
  *  it with none. Null where it held nothing; false where it could not be moved, and is left as it is. */
@@ -122,12 +121,12 @@ const asideOf = async (at: At): Promise<string | null | false> => {
 };
 
 /** What placing a checkout's install came to: its packages already the ones its lockfile names, the kept one cloned
- *  in, a clean one made, one that could not be made, what it held unmovable (`stuck`), a clean one failed so lately it
+ *  in, a clean one made, one that could not be made, one that could not and left it with no packages (`without`), what it held unmovable (`stuck`), a clean one failed so lately it
  *  was not asked again (`lately`), or none asked for — no kept one and no installer to make one. */
-type Placing = 'right' | 'kept' | 'fresh' | 'failed' | 'stuck' | 'lately' | 'none';
+type Placing = 'right' | 'kept' | 'fresh' | 'failed' | 'without' | 'stuck' | 'lately' | 'none';
 
 /** **The install this lockfile names, into the checkout**: the kept one cloned (`have`), else a clean one. What the
- *  checkout held is set aside first and put back where neither can be made — it is never left with less than it had. */
+ *  checkout held is set aside first and put back where neither can be made; where that fails too, the log names where it is and the answer is `without`. */
 const placedRight = async (at: At, key: string, o: { readonly have: boolean }): Promise<Placing> => {
   const spread = join(at.worktree, SPREAD);
   const was = await asideOf(at);
@@ -138,8 +137,11 @@ const placedRight = async (at: At, key: string, o: { readonly have: boolean }): 
     return placed;
   }
   failedAt.set(`${at.kept}:${key}`, Date.now());
-  if (was !== null) await tryCatch(() => rename(was, spread));
-  return 'failed';
+  if (was === null) return 'without';
+  const back = await tryCatch(() => rename(was, spread));
+  if (back.ok) return 'failed';
+  log(`could not put back the packages ${at.worktree} had, which are at ${was} until Briefy next starts: ${back.error.message}`);
+  return 'without';
 };
 
 /** The checkout's packages made the ones its lockfile names — one at a time for a lockfile: the second checkout waits
@@ -149,7 +151,7 @@ const placing = (at: At, lock: Lock, key: string, before: () => void = () => und
     if (await right(at, lock, key)) return 'right';
     const have = await there(join(at.kept, key));
     if (!have && installer === null) return 'none';
-    if (!have && failedLately(`${at.kept}:${key}`)) return 'lately';
+    if (!have && failedLately(`${at.kept}:${key}`)) return (await there(join(at.worktree, SPREAD))) ? 'lately' : 'without';
     before();
     return placedRight(at, key, { have });
   });
@@ -163,18 +165,26 @@ export const providedFor = async (git: Git, at: At, given: Installed): Promise<I
   if (lock === null || !(await at.ignored(SPREAD))) return siblingOr(git, at.repo, at.worktree, given);
   const placed = await placing(at, lock, keyOf(lock));
   if (placed === 'right') return given;
-  return placed === 'kept' || placed === 'fresh' ? installedIn(at.worktree) : siblingOr(git, at.repo, at.worktree, given);
+  if (placed === 'kept' || placed === 'fresh') return installedIn(at.worktree);
+  return siblingOr(git, at.repo, at.worktree, placed === 'without' ? unspread(given) : given);
 };
+
+/** What is installed but the packages. */
+const unspread = (i: Installed): Installed => ({ linked: i.linked.filter((name) => name !== SPREAD), cloned: i.cloned.filter((name) => name !== SPREAD) });
+
+/** The rules' sentence on a checkout its packages could not be put back in. */
+const bareRule = (i: Installed): string => `${sharedRule(unspread(i))} ${SPREAD} is not installed here.`.trim();
 
 /** **The rules' sentence on the packages said anew** where they were swapped under it: "linked … do not install" no
  *  longer true. Only a file that still holds what Briefy wrote (`rules-files.ts resealed`), and never through a link. */
-const rewordRules = async (dir: string, from: string, to: string): Promise<void> => {
-  if (from === '' || from === to) return;
+const rewordRules = async (dir: string, held: Installed, to: string): Promise<void> => {
+  // Said without its packages by an earlier check, or as it holds them: the longer sentence first, which holds the other.
+  const froms = [bareRule(held), sharedRule(held)].filter((from) => from !== '' && from !== to);
   await Promise.all(RULES_FILES.map(async (name) => {
     const file = join(dir, name);
     const text = await tryCatch(() => wholeWritten(file));
-    const said = text.ok ? resealed(String(text.value), from, to) : null;
-    if (said !== null) await writeOwnFile(file, said);
+    const said = text.ok ? froms.map((from) => resealed(String(text.value), from, to)).find((one) => one !== null) : undefined;
+    if (said !== undefined) await writeOwnFile(file, said);
   }));
 };
 
@@ -193,7 +203,8 @@ export const freshenedFor = async (at: At, o: { readonly before: () => void }): 
   const held = await installedIn(at.worktree);
   const placed = await placing(at, lock, keyOf(lock), o.before);
   // The rules still said what the checkout held — "linked … do not install" — and now say what it holds.
-  if (placed === 'kept' || placed === 'fresh') await rewordRules(at.worktree, sharedRule(held), sharedRule(await installedIn(at.worktree)));
+  if (placed === 'kept' || placed === 'fresh') await rewordRules(at.worktree, held, sharedRule(await installedIn(at.worktree)));
+  if (placed === 'without') await rewordRules(at.worktree, held, bareRule(held));
   return placed === 'right' || placed === 'none' ? '' : `${SPREAD} did not match ${basename(lock.file)}, ${SAID[placed]}`;
 };
 
@@ -202,6 +213,7 @@ const SAID: Readonly<Record<Exclude<Placing, 'right' | 'none'>, string>> = {
   kept: 'so the install kept for it was cloned in before the checks',
   fresh: 'so it was installed afresh from it before the checks',
   failed: 'and a clean install from it failed: the checks ran on the packages the checkout had',
+  without: 'and a clean install from it failed: the checks ran without the packages it names',
   stuck: 'and what the checkout held could not be set aside, so nothing was installed: the checks ran on the packages it had',
   lately: 'and a clean install from it failed in the last ten minutes, so it was not tried again: the checks ran on the packages the checkout had',
 };

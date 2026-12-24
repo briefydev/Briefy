@@ -3,7 +3,7 @@
 // `tsc: command not found`.
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, rename, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { err } from '../core/result.js';
@@ -141,6 +141,18 @@ describe('the packages a new checkout is given', () => {
     expect([given, existsSync(join(c.worktree, 'node_modules', 'left-pad')), existsSync(join(c.worktree, 'node_modules', 'read-only'))]).toEqual([{ linked: ['node_modules'], cloned: [] }, true, false]);
   });
 
+  it('give back what the checkout held where a failed install left its own folder read-only', async () => {
+    const c = await cut('lock 2');
+    await mainInstalled(c.repo, -60);
+    installsWith(async (at) => {
+      await mkdir(join(at, 'node_modules', 'half'), { recursive: true });
+      await chmod(join(at, 'node_modules'), 0o555);
+      return false;
+    });
+    expect(await provide(c)).toEqual({ linked: ['node_modules'], cloned: [] });
+    expect(['left-pad', 'half'].map((name) => existsSync(join(c.worktree, 'node_modules', name)))).toEqual([true, false]);
+  });
+
   // An install runs the project's own scripts: what stands in its folder afterwards is not taken on trust.
   it.each(['the folder', 'the mark'])('are marked and kept only inside their own checkout, where %s is a link', async (linked) => {
     const c = await cut('lock 1'), elsewhere = await dir('elsewhere'), install = installing();
@@ -223,6 +235,29 @@ describe('the packages a task’s own checks run on', () => {
     await writeFile(join(c.worktree, LOCK), 'lock 2');
     expect(await readOnlyInside(join(c.worktree, 'node_modules'), () => freshen(c))).toEqual({ said: 1, unhandled: 0 });
     expect([install.ran, existsSync(join(c.worktree, 'node_modules', 'typescript')), existsSync(join(c.worktree, 'node_modules', 'read-only'))]).toEqual([[c.worktree], true, false]);
+  });
+
+  it('say they are gone, in the verdict and in the rules, where a failed install’s old ones cannot be put back', async () => {
+    const aside: string[] = [], { c, given } = await linkedOn('lock 1', async () => {
+      await chmod(aside[0] ?? '', 0o555);
+      return false;
+    });
+    aside.push(`${c.kept}.aside`);
+    await writeRulesFiles(withShared(compiled, given), c.worktree, 'x');
+    await writeFile(join(c.worktree, LOCK), 'lock 2');
+    const gone = `node_modules did not match ${LOCK}, and a clean install from it failed: the checks ran without the packages it names`;
+    try {
+      // Said the same by the next check, which does not ask the installer again.
+      expect([(await freshen(c)).said, (await freshen(c)).said]).toEqual([gone, gone]);
+      const rules = await readFile(join(c.worktree, 'AGENTS.md'), 'utf8');
+      expect([rules.includes('node_modules is not installed here.'), rules.includes('linked from the main checkout'), await rulesEditedIn(c.worktree)]).toEqual([true, false, []]);
+      expect(await readdir(aside[0] ?? '')).toHaveLength(1);
+      // An install that then finishes is what the rules name.
+      installsWith(installing().run);
+      expect((await freshen(c)).said).toContain('installed afresh');
+      const after = await readFile(join(c.worktree, 'AGENTS.md'), 'utf8');
+      expect([after.includes('is not installed here'), after.includes("this checkout's own copy"), await rulesEditedIn(c.worktree)]).toEqual([false, true, []]);
+    } finally { await chmod(aside[0] ?? '', 0o755); }
   });
 
   it('install nothing and stop nothing where the lockfile did not change', async () => {

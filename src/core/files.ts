@@ -1,12 +1,10 @@
 // Files inside one root (R3): resolve safely, read, list, search — shared by the front's read-only tools and
-// the raw worker's tools. Nothing here writes.
-import { mkdir, readFile, realpath, rename, rm } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+// the raw worker's tools. Nothing here writes, and `removeTree` alone removes.
+import { readFile, realpath, rm } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { cutAt, pageOf } from './fit.js';
-import { attempt, err, ok, toError, tryCatch, type Result } from './result.js';
-import { log } from './log.js';
+import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { git } from './git-output.js';
-import { paths } from './paths.js';
 import { walkFiles } from './walk.js';
 
 const SKIP_DIRS: ReadonlySet<string> = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', 'target', '.next', 'vendor']);
@@ -185,24 +183,3 @@ export const searchFiles = async (root: string, pattern: string, scope: SearchSc
 const REMOVE_RETRIES = 5;
 const REMOVE_RETRY_MS = 50;
 export const removeTree = (path: string): Promise<void> => rm(path, { recursive: true, force: true, maxRetries: REMOVE_RETRIES, retryDelay: REMOVE_RETRY_MS });
-const saidLeft = (path: string, e: unknown): void => { attempt(() => { log(`could not remove ${path}, which Briefy had set aside: ${toError(e).message}`); }); };
-/** **A folder Briefy set aside, removed behind the work that set it aside.** Nobody waits for it, so it never rejects:
- *  one that cannot be removed stays, the daemon's log names it and the reason, and the next start clears it
- *  (`earlier-life.ts afterBoot`). */
-export const removeBehind = (path: string): void => { void removeTree(path).catch((e: unknown) => { saidLeft(path, e); }); };
-
-/** Briefy's own trash under `home`, and when something was set aside, as the end of its name says. */
-export const trashOf = (home: string): string => join(home, 'trash');
-export const asideName = (label: string): string => `${label}-${String(Date.now())}`;
-export const setAsideAt = (name: string): number => Number(/-(\d+)$/u.exec(name)?.[1] ?? Number.NaN);
-/** **A folder out of the way at once** — renamed into Briefy's own trash, same disk — and removed behind the work; where
- *  the rename cannot be made, removed where it stands. Whether its place is clear: it never rejects, since what waits for
- *  it is a task's start, its checks or its end, and a folder that will not go is no reason to stop one. */
-export const outOfTheWay = async (dir: string, label: string): Promise<boolean> => {
-  const trash = trashOf(paths.home), moved = join(trash, asideName(label));
-  const aside = await tryCatch(async () => { await mkdir(trash, { recursive: true }); await rename(dir, moved); });
-  if (aside.ok) removeBehind(moved);
-  const gone = aside.ok ? aside : await tryCatch(() => removeTree(dir));
-  if (!gone.ok) saidLeft(dir, gone.error);
-  return gone.ok;
-};
