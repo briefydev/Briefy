@@ -1,3 +1,4 @@
+import { checksReachBy, reachingAs } from '../workers/check-door.js';
 import * as deps from '../workers/deps.js';
 import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1414,6 +1415,25 @@ const watched = async (): Promise<{ readonly dir: string; readonly c: ReturnType
 };
 
 describe('a check that passed on the exact same tree is not run again', () => {
+  it('runs again once what its work may reach has changed, before the run or during it', async () => {
+    const { dir, c } = await watched();
+    const site = { answers: 'none' }, off = checksReachBy(dir, () => ({ allows: () => Promise.resolve(false), answers: () => site.answers }));
+    const asWork = (run: typeof c.run): Promise<Check> => reachingAs(dir, '4', () => ask(dir, { run }));
+    try {
+      await asWork(c.run);
+      expect((await asWork(c.run)).reused).toBe(true);
+      site.answers = 'one site';
+      // Answered while it ran: the pass is kept under neither.
+      expect((await asWork(() => { site.answers = 'two sites'; return c.run(); })).reused).toBeUndefined();
+      expect((await asWork(c.run)).reused).toBeUndefined();
+      site.answers = 'one site';
+      expect((await asWork(c.run)).reused).toBeUndefined();
+      expect(c.runs()).toBe(4);
+      // Nobody's work reaches nothing, and no pass that could reach a site stands for it.
+      expect((await ask(dir, c)).reused).toBeUndefined();
+    } finally { off(); }
+  });
+
   it('reuses it in another checkout of the same commit or another commit of its tree, and runs it again on a new tree', async () => {
     useReceipts(freshStore());
     const dir = await tempRepo();

@@ -119,7 +119,7 @@ describe('the egress proxy', () => {
         { text: 'a worker wants to reach github.com:443', options: ['allow once', 'always for this repo', 'no'] },
       ]);
       const covers = {
-        'allow once': "example.com and its hosts on port 8080 for this worker's life",
+        'allow once': "example.com and its hosts on port 8080 for this worker's life, and for the checks of its work",
         'always for this repo': 'example.com and its hosts on port 8080 for every worker of this repo, for 7 days or until you revoke it',
         no: 'refused — its request fails',
       };

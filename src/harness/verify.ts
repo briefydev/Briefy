@@ -2,8 +2,7 @@
 // the worktree after a report, before the task reaches the developer; the evidence travels with the verdict.
 //
 // **The gate is the repo's, never the spec's** (the owner's #74, 2026-09-16). What refuses a report: something
-// committed and nothing left uncommitted, the checks contract and every check it names green. The `accept:` lines — shell commands a model wrote into the spec — are gone:
-// `npx serve -l 5000 … | grep root` failed three rounds on a port macOS holds while the build was green. What the
+// committed and nothing left uncommitted, the checks contract and every check it names green. What the
 // report says about itself — every changed path named, every assumption restated — is a **warning**: said on the
 // verdict and to the next leg, never a failed round. Paperwork is not the work.
 import { KILL } from '../core/budgets.js';
@@ -16,7 +15,7 @@ import { addedAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, name
 import { isFlaky } from './steady.js';
 import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
 import { answersBrief, namesABrief } from './identity.js';
-import type { Jail } from '../workers/jail.js';
+import { refusedSaid, type RefusedHosts } from '../workers/check-door.js'; import type { Jail, Jailed } from '../workers/jail.js';
 import { confidenceOf, type Report } from '../workers/report.js';
 import { keptByBriefy } from '../workers/rules-files.js';
 import { leftOut } from './verify-sparse.js';
@@ -28,7 +27,7 @@ import { CHECKS_REFUSED, RAN_NOTHING, UNGATED, UNGATED_OWN } from '../core/words
 import { notRead, reviewRan } from './reviewed.js';
 import { saidNo, testsTouched, TEST_FILES } from './test-files.js';
 import { inSeries } from '../core/series.js';
-import { ranOf, runCheck, runFacts, type CheckRun, type Jailed, type RunLoad } from './check-lane.js';
+import { ranOf, runCheck, runFacts, type CheckRun, type RunLoad } from './check-lane.js';
 import { recordedGate, receiptsFor, type GateProof } from './receipts.js'; import { gateChecks } from './gate-run.js';
 import { failedCasesOf, redCasesOf, type RedCase } from './red-alone.js';
 import { checkLog } from '../workers/check-log.js';
@@ -48,18 +47,16 @@ import { probeIn } from './kept-probe.js';
  *  `picked`: the test files its selection picked (`verify-scope.ts scopedCheck`). `ranMs` and `load` (the one-minute load
  *  average at its start and end, `check-lane.ts runCheck`) tell a cap kill from a slow file, a loaded machine or a hang.
  *  `execution`: cases actually started by file, files red at setup before any case, and files omitted by selection;
- *  absent on older evidence, which cannot establish execution. `empty`: `committed`, red only because the branch holds nothing beyond its base, on a clean tree. */
-export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; /** What its worker alone is told past the evidence (`workers/check-log.ts`). */ readonly log?: string; readonly empty?: true; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; /** Every case it failed by full name, read from all it printed: `evidence` is its tail (`red-alone.ts failedCasesOf`). */ readonly failedCases?: readonly string[] | null; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
+ *  absent on older evidence, which cannot establish execution. `refused`: the hosts its run tried to reach and was refused (`workers/check-door.ts`). `empty`: `committed`, red only because the branch holds nothing beyond its base, on a clean tree. */
+export type Check = RefusedHosts & { readonly name: string; readonly ok: boolean; readonly evidence: string; /** What its worker alone is told past the evidence (`workers/check-log.ts`). */ readonly log?: string; readonly empty?: true; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; /** Every case it failed by full name, read from all it printed: `evidence` is its tail (`red-alone.ts failedCasesOf`). */ readonly failedCases?: readonly string[] | null; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
 /** `ungated`: no check ran for real, so the work is done and nothing proved it — said so on the task's row, never
  *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the owner's card to
  *  accept or run again, never a failed task (`recourse.ts`).
  *
  *  **`own`: what the checks the task's own `.briefy.json` added beside the project's said** (`gateOf`), each run as a
  *  project check is, and never among `checks`. Every reader of `checks` judges the project's proof — what vouches, the
- *  tests a review may take as passing, the full-auto hold, the receipts — and the read of the
- *  second build found four that took a task's own check for the project's: a one-line `echo` of the test marker made a
- *  must-fix a nit, and a check of its own named `test` stood in for a goal's. So they are apart. A red one refuses the
- *  work all the same: `passed` reads both lists, and the verifier's row `OWN_REFUSED` among `checks` names it for the
+ *  tests a review may take as passing, the full-auto hold, the receipts — and
+ *  a one-line `echo` of the test marker must never pass for it. So they are apart. A red one refuses the work all the same: `passed` reads both lists, and the verifier's row `OWN_REFUSED` among `checks` names it for the
  *  refusal (`recourse.ts`, `verifierPrompt`). What a green one kept is saved (`core/made.ts`, `kept-saved.ts`). Absent
  *  where the task added none. */
 export type Verification = { readonly passed: boolean; readonly checks: readonly Check[]; readonly own?: readonly Check[]; readonly ungated?: true; readonly timedOut?: true };
@@ -105,8 +102,7 @@ const tail = (text: string): string => {
 //
 // Each run waits for a lane of the machine's one check queue first, never counted against `ms`, and is killed as a
 // whole group at it (`check-lane.ts runCheck`). A run never rejects, so a rejection is a lane that could not be had —
-// the daemon gone, the host's link broken: it ran nothing, and says the queue's own words; read as the run's, its error
-// was dropped and the check read 'did not run, saying nothing' (review of #817).
+// the daemon gone, the host's link broken: it ran nothing, and says the queue's own words.
 //
 // `timed`: handed all the run printed, cut at its cap or not, before its tail is taken — the per-file times a test
 // check keeps (`test-near.ts keepDurations`), never put on the Check, which a receipt stores whole.
@@ -145,20 +141,16 @@ const FLAGGED = /^(S|[a-z]) \d+ ([0-9a-f]+) \d+\t(.+)$/su;
 /** The same marks, as the process thread keeps them from the whole listing (`LISTING_BYTES`). */
 const MARKED = '^(S|[a-z]) ';
 
-/** **Edits git status does not show** (R20 pass 8, B3). A worker can set either bit — the worktree's index is its
- *  own — then edit or delete the file, and "working tree clean" was true while the checks ran on a tree no commit
- *  holds: the verdict certified a tree the branch does not have. A deletion is one of them. The one missing file that is not: a path a sparse checkout leaves out,
- *  which git marks skip-worktree itself — a new checkout inherits the developer's sparse checkout (measured,
- *  2026-09-13), and refusing those would refuse every task on such a repo. Nor is a rules file git leaves alone on
+/** **Edits git status does not show**. A worker can set either bit — the worktree's index is its own — then edit or
+ *  delete the file, and a clean tree would vouch for checks run on one no commit holds. The one missing file that is no
+ *  such edit: a path a sparse checkout leaves out, which git marks skip-worktree itself, and a new checkout inherits. Nor is a rules file git leaves alone on
  *  Briefy's word (row 52): its index holds the repo's own text, an edit the task made to it staged by the reading of
  *  uncommitted work that runs first, so what its file holds besides is Briefy's block. Nor is a path the checkout could
  *  not hold as its commit has it, which Briefy marked when it was cut (`unfaithful.ts`): that reading names an edit to
  *  one, from the bytes its file held at the cut. */
 const hiddenEdits = async (cwd: string, repo: string | undefined): Promise<Result<readonly string[], string>> => {
-  // **Every file is listed, and only the marked ones are read here** (2026-11-12). The whole listing came to the
-  // daemon in a 4 MB buffer: past some forty thousand files it overflowed, the failed read counted as no marked file,
-  // and a hidden edit passed unseen. The process thread keeps the marked records; a listing that cannot be read is
-  // said, never taken for a clean one.
+  // **Every file is listed, and only the marked ones are read here**: a big repo's whole listing overflows a buffer, so
+  // the process thread keeps the marked records; a listing that cannot be read is said, never taken for a clean one.
   const listed = await daemonGit(cwd, ['ls-files', '-v', '-s', '-z'], { raw: true, maxBuffer: LISTING_BYTES, keep: MARKED });
   if (!listed.ok) return err(`the index could not be listed for hidden edits: ${listed.error.message.split('\n')[0] ?? ''}`);
   const own = await unfaithfulNames(cwd);
@@ -221,7 +213,7 @@ export const changedIn = async (cwd: string, range: string, flags: readonly stri
 export const touchedIn = (cwd: string, range: string): Promise<readonly string[] | null> => changedIn(cwd, range, ['--no-renames']);
 
 /** "Did the summary drop anything" (pain 4, E16): every path the branch changed since its base is in the report's
- *  changes — said, not refused. A round was failed on "report omits: package-lock.json" over a green build (#74).
+ *  changes — said, not refused.
  *  The list is read from the commits now (`workers/committed.ts`), so what is left to say is a path the worker named
  *  that matches none of them (`unheld`), quoted whole as it wrote it; an omission is still said where git could not be read for it. */
 const summarised = (changed: readonly string[], report: Report): Check => {
@@ -329,18 +321,15 @@ const committedSince = async (o: { readonly cwd: string; readonly base: string }
   return changedSince(o, count, commits);
 };
 
-/** The working tree and the commit log as one verdict, for the two modes that both read them (R7). An uncommitted
- *  edit is said first because it is the thing to do next; what the log holds only means anything once the tree has
- *  nothing left in it. */
+/** The working tree and the commit log as one verdict. An uncommitted edit is said first: it is the thing to do next, and
+ *  what the log holds means something only once the tree has nothing left in it. */
 const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name, ok: tree.ok && commits.ok, evidence: tree.ok ? commits.evidence : tree.evidence, ...(tree.ok && commits.empty === true ? { empty: true as const } : {}) });
 
 /** A review is verified too, by its own contract (A3): it read the change, and it changed nothing.
  *
- *  **`read the change` is the whole gate on a review** (2026-09-22 drive, row 4). Every other mode is held to the
- *  repo, and what a report says about itself is only a warning there, because the checks are the truth. A review
- *  commits nothing for a check to run on — so the two checks below passed a review the sandbox had refused every
- *  read to: zero commits and zero findings, both trivially true. `done` is what a blocked review has been stored
- *  as five times across this machine's homes. The report's own crosses are read instead (`reviewed.ts`). */
+ *  **`read the change` is the whole gate on a review**. Every other mode is held to the repo, whose checks are the truth.
+ *  A review commits nothing for a check to run on, and one the sandbox refused every read to has zero commits and zero
+ *  findings, both trivially true. The report's own crosses are read instead (`reviewed.ts`). */
 const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput, 'cwd' | 'base' | 'report' | 'sentBack'> & { readonly repo: string | undefined }): Promise<Verification> => {
   // Committing is changing: a reviewer that commits its edits would otherwise pass the gate meant to stop it.
   const commits = await committedSince({ cwd, base, wants: 'no commit' });
@@ -377,7 +366,7 @@ const gatedBy = (contract: Check, by: ProvedBy): Check => (by === 'project' ? co
  *  its words. Never one of theirs among the project's rows. Red only by running past their time, it is marked timed out:
  *  the owner's to run again or take, as a project check's is, never the judge's (`verify-scope.ts lateAlone`). */
 const OWN_REFUSED = 'the task’s own checks';
-const ownRefused = (own: readonly Check[]): readonly Check[] => (own.every((c) => c.ok) ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, evidence: own.filter((c) => !c.ok).map((c) => `${nameSaid(c.name)}: ${c.evidence}`).join('\n'), ...(own.filter((c) => !c.ok).every(lateAlone) ? { timedOut: true as const } : {}) }]);
+const ownRefused = (own: readonly Check[], red = own.filter((c) => !c.ok)): readonly Check[] => (red.length === 0 ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, evidence: red.map((c) => `${nameSaid(c.name)}: ${withRefused(c)}`).join('\n'), ...(red.every(lateAlone) ? { timedOut: true as const } : {}) }]);
 const ungatedIf = (contract: Check): Pick<Verification, 'ungated'> => (contract.ungated === true ? { ungated: true } : {});
 
 /** **A check's own command, once, on the tree as it stands**, its receipt standing in where this exact tree has one: one
@@ -438,16 +427,17 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = 
 };
 
 /** How a report the verifier refused for the last time reads as the task's outcome, and how a reader tells that
- *  one failure from every other. One owner (R7): P16's light worker is re-placed on the vendor's worker for
- *  exactly this ending and for no other, and a prefix spelled in two files is a fallback that stops firing the
- *  day somebody rewords the message. */
+ *  one failure from every other: a light worker is re-placed on the vendor's worker for exactly this
+ *  ending, so its prefix is spelled here alone. */
 const REFUSED = CHECKS_REFUSED;
 
 export const refusedBy = (names: readonly string[]): string => `${REFUSED}${names.join(', ')} failed`;
 
 export const wasRefused = (error: string): boolean => error.startsWith(REFUSED);
 
-const listed = (checks: readonly Check[]): string => checks.map((c) => `- ${c.name}: ${c.evidence}${c.log === undefined ? '' : `\n${c.log}`}`).join('\n');
+/** A red check's words, and what its run was refused under them. */
+export const withRefused = (c: Check): string => [c.evidence, refusedSaid(c)].filter((said) => said !== '').join('\n· ');
+const listed = (checks: readonly Check[]): string => checks.map((c) => `- ${c.name}: ${withRefused(c)}${c.log === undefined ? '' : `\n${c.log}`}`).join('\n');
 
 /** What the next leg reads: what refused the report, then what was only said — the warnings are not why it is
  *  going back, and a worker that fixes them with the rest saves the reader a question. A flaky check is left out: it

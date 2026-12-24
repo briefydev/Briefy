@@ -40,7 +40,10 @@ export type EgressRules = { readonly tokens: boolean; readonly tunnels: number; 
    *  list, and is asked for its password (407) — the chat's sandbox's proxy (`tools/sandbox.ts`) lets its own lines
    *  through alone. */ readonly strict?: boolean };
 /** What the proxy decides by: the policy, the door that answers as a host, and who a request comes from. */
-type Ways = { readonly policy: EgressPolicy; readonly doorOf: DoorOf; readonly who: (req: IncomingMessage) => Who; readonly strict: boolean };
+type Ways = { readonly policy: EgressPolicy; readonly doorOf: DoorOf; readonly who: (req: IncomingMessage) => Who; readonly strict: boolean; readonly refused: Refused };
+/** Told each host the proxy turned a caller away from: how a check's own door knows what its run tried to reach
+ *  (`check-door.ts`). Apart from the rules, which cross to the egress thread as values. */
+type Refused = (host: string) => void;
 /** Who a request comes from: a worker the proxy knows by its password, or no one (`known` false), who reaches the list
  *  alone. Where passwords are off, every named worker is known, as before. */
 type Who = { readonly workerId: string; readonly known: boolean };
@@ -193,6 +196,7 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
     return;
   }
   if (port !== HTTPS || !(await allowed(ways, host, who))) {
+    ways.refused(host);
     client.end(REFUSED);
     return;
   }
@@ -230,6 +234,7 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
   }
   // A host any door answers as is reached over https alone, whoever asks.
   if (ways.doorOf(host, who.workerId) !== null || !(await allowed(ways, host, who, port))) {
+    ways.refused(host);
     res.writeHead(FORBIDDEN).end();
     return;
   }
@@ -272,10 +277,10 @@ export const proxyEnv = (workerId: string, password: string, port: number): Read
 export const NO_PASSWORD = 'x';
 
 /** `at`, the port to listen on where it is free: the same port again for a proxy made again (`egress-link.ts`). */
-export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rules: EgressRules = EGRESS_RULES, at = 0): Egress => {
+export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rules: EgressRules & { readonly refused?: Refused } = EGRESS_RULES, at = 0): Egress => {
   const passwords = new Map<string, string>();
   const owners = new WeakMap<object, string | null>();
-  const ways: Ways = { policy, doorOf, who: whoIn(rules, passwords, owners), strict: rules.strict === true };
+  const ways: Ways = { policy, doorOf, who: whoIn(rules, passwords, owners), strict: rules.strict === true, refused: rules.refused ?? (() => undefined) };
   const tunnels = new Set<Socket>();
   const held = tunnelCount(rules.tunnels);
   const server = createServer((req, res) => {

@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { built } from '../core/build-info.js';
 import { attempt } from '../core/result.js';
 import type { ReceiptStore } from '../memory/store-receipts.js';
+import { reachNow } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { installStamp } from '../workers/deps.js';
 import { checkEnv } from '../workers/env.js';
@@ -98,7 +99,7 @@ const sha = (text: string): string => createHash('sha256').update(text).digest('
 const sorted = (o: object): readonly (readonly [string, unknown])[] => Object.entries(o).sort(([a], [b]) => a.localeCompare(b));
 
 const keyOf = async (cwd: string, at: Snapshot, r: ReceiptRequest, boundary: Boundary): Promise<string> =>
-  sha(JSON.stringify([RECEIPT_VERSION, at.common, at.tree, r.purpose, sorted(r.declared), r.lines, r.ms, r.changed, r.base, boundary.backend, boundary.net, sha(JSON.stringify(sorted(checkEnv()))), await installStamp(cwd), built.version ?? 'source']));
+  sha(JSON.stringify([RECEIPT_VERSION, at.common, at.tree, r.purpose, sorted(r.declared), r.lines, r.ms, r.changed, r.base, boundary.backend, boundary.net, reachNow(), sha(JSON.stringify(sorted(checkEnv()))), await installStamp(cwd), built.version ?? 'source']));
 
 const SHORT = 8;
 const reusedFrom = (b: z.infer<typeof passed>, tree: string, at: number): Check => ({
@@ -137,10 +138,11 @@ const lookUp = (b: Book, key: string, hours: number): { readonly hit: Check } | 
   return body?.success === true ? { hit: reusedFrom(body.data, row.tree, row.at) } : { note: 'receipt unreadable, so it ran again' };
 };
 
-const ranAndKept = async (b: Book, o: Where & { readonly key: string; readonly at: Snapshot; readonly name: string }, run: () => Promise<Check>, note: string): Promise<Check> => {
+const ranAndKept = async (b: Book, o: Where & { readonly key: string; readonly at: Snapshot; readonly request: ReceiptRequest }, run: () => Promise<Check>, note: string): Promise<Check> => {
   const ran = noted(await run(), note);
-  if (!isProof(ran) || !same(await snapshot(o.cwd, o.tidy), o.at)) return ran;
-  const kept = b.keepReceipt({ key: o.key, repo: o.at.common, tree: o.at.tree, head: o.at.head, name: o.name, at: Date.now(), body: JSON.stringify(ran) });
+  // An answer given while it ran is one its key does not hold: kept, it would stand where that answer does not.
+  if (!isProof(ran) || !same(await snapshot(o.cwd, o.tidy), o.at) || await keyOf(o.cwd, o.at, o.request, o.boundary) !== o.key) return ran;
+  const kept = b.keepReceipt({ key: o.key, repo: o.at.common, tree: o.at.tree, head: o.at.head, name: o.request.declared.name, at: Date.now(), body: JSON.stringify(ran) });
   // Briefy's own bookkeeping never turns a pass red: a receipt it could not keep is a note.
   return kept.ok ? ran : noted(ran, `receipt not kept: ${kept.error.message}`);
 };
@@ -175,7 +177,7 @@ export const receipted = async (o: Where & { readonly request: ReceiptRequest },
   const stands = 'hit' in found ? await standingFor(b, { key, hours }, found.hit) : null;
   if (stands !== null) return stands;
   const note = 'hit' in found ? 'the files it kept are no longer in the store, so it ran again' : found.note;
-  const going = ranAndKept(b, { ...o, key, at, name: o.request.declared.name }, run, note).finally(() => {
+  const going = ranAndKept(b, { ...o, key, at }, run, note).finally(() => {
     inFlight.delete(key);
   });
   inFlight.set(key, going);

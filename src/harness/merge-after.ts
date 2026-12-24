@@ -34,6 +34,7 @@ import { flakyOf, isFlaky } from './steady.js';
 import { inSeries } from '../core/series.js';
 import { mergeChecks, type CheckRun } from './check-lane.js';
 import { mergeScope, type MergeScope } from './merge-scope.js';
+import { refusedSaid } from '../workers/check-door.js';
 import { existsIn, planned, QUEUE_DECIDES, timedOutOnly } from './verify-scope.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
@@ -46,8 +47,7 @@ export const lastWords = (evidence: string): string => {
   const red = failureLines(evidence);
   return (red.length > 0 ? red : evidence.trim().split('\n').filter((line) => line.trim() !== '').slice(-WORDS_LINES)).join(' · ').replace(/\s+/gu, ' ').split(' ').map(fromSlot).join(' ');
 };
-/** **A path in the task's checkout is said from the checkout** (walk 7, 2026-11-29: a red test's line was a wall of
- *  `/private/tmp/…/worktrees/…/slot-51013-1d85f27f-19/src/store.js`): `src/store.js`, as the repo names it. */
+/** **A path in the task's checkout is said from the checkout**: `src/store.js`, as the repo names it. */
 const fromSlot = (word: string): string => {
   const at = word.indexOf('/slot-');
   const end = at < 0 ? -1 : word.indexOf('/', at + 1);
@@ -60,22 +60,23 @@ const fromSlot = (word: string): string => {
  *  the merge's verdict reads like every other verdict in the product. **A red check carries its own last words**
  *  (task row 102): a goal's verdict said `test ✗` and nothing else, and the chat guessed a cause that was not it. */
 export const checksLine = (checks: readonly Check[]): string => checks.map(checkWords).join(' · ');
-/** A verdict's line: refused by timeouts alone is unknown, never red — g165's goal was failed on such a /recheck under load
- *  (2026-10-28) — each such check marked ⧖, as the goal judge reads it, with the test files it reached. */
+/** A verdict's line: refused by timeouts alone is unknown, never red, each such check marked ⧖ with the test files it reached. */
 export const verdictSaid = (v: { readonly passed: boolean; readonly checks: readonly Check[] }): { readonly passed: boolean; readonly words: string } => {
   if (v.passed || !timedOutOnly(v.checks)) return { passed: v.passed, words: checksLine(v.passed ? v.checks : v.checks.filter((c) => !c.ok)) };
   const reached = (c: Check): string => c.evidence.split('\n').findLast((line) => line.startsWith('· reached test files: '))?.replace('· ', '; ') ?? '';
   // A cut run that had named a failing file keeps the name: "failed nothing" was said over `2 failed` (2026-10-26).
   const named = (c: Check): string => ((c.failing ?? []).length === 0 ? '' : `; before it was stopped it named failing: ${(c.failing ?? []).join(', ')}`);
-  return { passed: true, words: v.checks.filter((c) => !c.ok).map((c) => `${c.name} ⧖ (${QUEUE_DECIDES}${reached(c)}${named(c)})`).join(' · ') };
+  return { passed: true, words: v.checks.filter((c) => !c.ok).map((c) => `${c.name} ⧖ (${beside(c)}${QUEUE_DECIDES}${reached(c)}${named(c)})`).join(' · ') };
 };
 
+/** What a red check's run was refused, before its words. */
+const beside = (c: Check): string => { const said = refusedSaid(c); return said === '' ? '' : `${said}; `; };
 /** One check on the line. A flaky one says so, with what its red run said (task row 105). */
 const checkWords = (c: Check): string => {
   if (!c.ok) {
     const reached = c.timedOut === true ? c.evidence.split('\n').findLast((line) => line.startsWith('· reached test files: ')) : undefined;
     const failing = (c.failing ?? []).length === 0 ? '' : `failing test files: ${(c.failing ?? []).join(', ')}; `;
-    return `${c.name} ✗ (${reached === undefined ? lastWords(c.evidence) : `timed out; ${failing}${reached.replace('· ', '')}`})`;
+    return `${c.name} ✗ (${beside(c)}${reached === undefined ? lastWords(c.evidence) : `timed out; ${failing}${reached.replace('· ', '')}`})`;
   }
   return isFlaky(c) ? `${c.name} ✓ (flaky: red, then green on a re-run · ${lastWords(c.evidence)})` : `${c.name} ✓`;
 };
@@ -89,10 +90,8 @@ export const ranIn = (git: Git, repo: string, o: { readonly sha: string; readonl
   const { ran: first, scope } = await ranOnce(git, repo, o, { receipted: true });
   const red = new Set(first.filter((c) => !c.ok).map((c) => c.name));
   if (red.size === 0) return first;
-  // **Red twice, or it is not red** (proof run 10, 2026-09-26): a checkout whose install broke under load failed
-  // test, lint and typecheck on a main that was green, and a repair was filed for nothing. What is red here
-  // fixes a PR or holds a merge back, so a failure is run once more, in a checkout of its own, before it counts.
-  // Green the second time, it says it was flaky (task row 105): before, the line read a plain `test ✓`. A flaky green
+  // **Red twice, or it is not red**: an install can break under load on a tree that is green, and what is red here holds
+  // a merge back, so a failure is run once more, in a checkout of its own, before it counts. A flaky green
   // vouches for no tree, so this run keeps no receipt (`receipts.ts`); a red never had one to find.
   const { ran: again } = await ranOnce(git, repo, { ...o, checks: o.checks.filter((c) => red.has(c.name)) }, { scope });
   return first.map((c) => (c.ok ? c : secondOf(c, again.find((a) => a.name === c.name))));
@@ -179,8 +178,7 @@ const MERGE_FILES = 6;
 /** The merge line's tail: the paths that landed, folded into a count past `MERGE_FILES`. The merge is the moment
  *  the empty folder fills, and saying which paths changed closes the loop the ⇡ row opened (R27). */
 export const landedLine = (all: readonly string[]): string => {
-  // Its lock files are counted as every other surface counts the change — out, said once (`changes.ts lockSaid`): the
-  // merge said "12 files landed" under an offer of 11 (walk 2, 2026-11-28).
+  // Its lock files are counted as every other surface counts the change: out, said once (`changes.ts lockSaid`).
   const names = all.filter((name) => !isLockFile(name)), lock = all.filter(isLockFile), locks = lockSaid(lock.map((file) => ({ file })));
   if (names.length === 0) return lock.length === 0 ? '' : ` — only ${plural(lock.length, 'lock file')} landed: ${lock.join(', ')}`;
   return ` — ${plural(names.length, 'file')} landed: ${names.slice(0, MERGE_FILES).join(', ')}${names.length > MERGE_FILES ? ` … +${String(names.length - MERGE_FILES)} more` : ''}${locks === '' ? '' : `, ${locks}`}`;

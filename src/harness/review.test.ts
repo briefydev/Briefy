@@ -1,6 +1,7 @@
 // What a reviewer is actually handed (M17 E1): the diff and the spec, and the one ask the field measured —
 // gaps against a written contract, never an opinion about how the code reads. A reviewer given only the task's
 // headline has to guess what the task was for, and then argues about naming.
+import { checksReachBy, reachNow } from '../workers/check-door.js';
 import { TEST_FILES } from './test-files.js';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { err, ok } from '../core/result.js';
@@ -73,7 +74,9 @@ const RUN_REQUEST = 'Give every blocker and must-fix a "check"';
 const CHECK = { file: 'proof/check.test.cjs', content: "require('node:assert').equal(1, 1);", run: 'node proof/check.test.cjs' };
 /** Briefy running each check at a round's end (`prove.ts runChecks`), every one answering `verdict`. */
 const PRINTED = { passed: 'Tests 1 passed', shown: 'AssertionError: still broken', unloaded: "Error: Cannot find module 'hono'" } as const;
-const ranChecks = (verdict: keyof typeof PRINTED) => vi.spyOn(prove, 'runChecks').mockImplementation((_cwd, _head, claims) => Promise.resolve(claims.map(({ path, line, claim }) => ({ claim: { path, line, claim, suggestion: '' }, verdict, test: null, evidence: PRINTED[verdict] }))));
+/** The work whose reach each round's checks ran with. */
+const ranAs: string[] = [];
+const ranChecks = (verdict: keyof typeof PRINTED) => vi.spyOn(prove, 'runChecks').mockImplementation((_cwd, _head, claims) => { ranAs.push(reachNow()); return Promise.resolve(claims.map(({ path, line, claim }) => ({ claim: { path, line, claim, suggestion: '' }, verdict, test: null, evidence: PRINTED[verdict] }))); });
 
 const workerReview = async (size: 'trivial' | 'small' | 'large', independent = true) => {
   const finding = { path: 'src/a.ts', line: 1, severity: 'nit', claim: 'the change needs a comment' };
@@ -303,6 +306,17 @@ describe('review decisions', () => {
       expect(findingsOf(r.h.store, r.id).map((f) => [f.severity, f.claim])).toEqual([['nit', `not a blocker, as its check passes after the one fix round — ${r.finding.claim}`]]);
       expect([taskIn(r.h.store, r.id)?.review?.blocking, r.start.mock.calls.length, r.h.asker.pending()]).toEqual([0, 1, []]);
     } finally { r.close(); }
+  });
+
+  // A check that builds needs the registry its task was allowed: without it, a fixed bug is never shown fixed.
+  it('a must-fix’s check after the round reaches what its task may', async () => {
+    const off = checksReachBy('/repo', (work) => ({ allows: () => Promise.resolve(true), answers: () => `the reach of ${work}` }));
+    ranAs.splice(0);
+    try {
+      const r = await oneRound('passed');
+      r.close();
+      expect(ranAs).toEqual([`the reach of ${r.id}`]);
+    } finally { off(); }
   });
 
   // Hono's task 49 (2026-12-16) merged with "0 of 1 must-fix now pass their check": a check that gave no result read as

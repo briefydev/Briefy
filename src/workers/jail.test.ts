@@ -9,7 +9,7 @@ import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
-import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
+import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type Jailed, type JailSpec } from './jail.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
@@ -399,6 +399,20 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
       expect(worker.wrap('/bin/true', []).args, net).toContain(was);
       expect(shutIn(was), net).toEqual(net === 'none' || over.doors === undefined ? [] : BLOCK.filter((port) => over.doors?.includes(port) !== true));
     }
+  });
+
+  it('opens one door to one run of a check, and nothing else with it', () => {
+    const door = DOORS.first + 7;
+    const jail = jailFor(spec({ net: 'proxied', proxy: DOORS.first + 3, doors: [DOORS.first + 3] })).forChecks(), shut = jail.wrap('/bin/true', []);
+    const lines = (at: Jailed | undefined): readonly string[] => at?.args.join('\n').split('\n') ?? [];
+    const opened = new Set(lines(shut.through?.(door, false)));
+    expect(lines(shut).filter((line) => !opened.has(line))).toEqual([`(deny network-outbound (remote ip "localhost:${String(door)}"))`]);
+    expect([...opened].filter((line) => !lines(shut).includes(line))).toEqual([]);
+    // A door that lets something through brings the service a certificate is checked with, and no other way to a name.
+    expect(lines(shut.through?.(door, true)).filter((line) => !opened.has(line))).toEqual(['(allow mach-lookup (global-name "com.apple.SecurityServer"))']);
+    // Under bubblewrap the door is carried into the network of its own the run still has.
+    const bw = jailFor(spec({ backend: 'bwrap' })).forChecks().wrap('/bin/true', []), carried = bw.through?.(door, false).args ?? [];
+    expect([bw.args, carried].map((args) => [args.includes('--unshare-net'), args.some((arg) => arg.includes(`.listen(${String(door)},'127.0.0.1'`))])).toEqual([[true, false], [true, true]]);
   });
 
   it("tells a check of no proxy, the worker's address and password neither", () => {
