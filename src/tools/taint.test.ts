@@ -69,6 +69,14 @@ describe('a task’s taint', () => {
     expect([taint.of('1'), taint.of('2'), read.mock.calls.length]).toEqual(['.env', null, reads]);
   });
 
+  it('leaves what is called from then on to those who judge it as it is made', () => {
+    const store = seedStore([]), bus = createBus((e) => store.nextSeq(e)), taint = createTaint({ store, there: () => there });
+    bus.emit({ type: 'worker.tool', taskId: '1', workerId: 'w-1', name: 'Bash', input: { command: 'cat .env' }, parent: null, id: '' });
+    expect([taint.of('1'), taint.state('1')]).toEqual([null, 'clear']);
+    const next = createTaint({ store, there: () => there });
+    expect([next.of('1'), next.state('1')]).toEqual(['.env', 'read']);
+  });
+
   it('does not call a task clear whose log cannot be read', () => {
     const store = seedStore([]);
     vi.spyOn(store, 'events').mockReturnValue(err(new Error('disk I/O error')));

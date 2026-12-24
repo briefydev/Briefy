@@ -12,7 +12,7 @@ import { inQuestion, namesAnswered } from '../workers/kept-out.js';
 type Read = Parameters<typeof secretReadIn>[0];
 type There = (path: string) => boolean;
 /** The log a task's earlier calls are read back from, and whether a path a call named is there. */
-type Before = { readonly store: Pick<Store, 'events'>; readonly there: (taskId: string) => There };
+type Before = { readonly store: Pick<Store, 'events' | 'lastSeq'>; readonly there: (taskId: string) => There };
 export type Taint = {
   readonly note: (taskId: string, secret: string) => void;
   /** A call on the way in, whatever becomes of it, since a read of `.env` is usually allowed outright. */
@@ -67,12 +67,14 @@ export const createTaint = (before?: Before): Taint => {
     tell(taskId);
   };
   const past = new Map<string, 'known' | 'unread' | Promise<void>>();
+  // Later calls are judged as they are made: a file one of them did not find may be there by the time it is read back.
+  const since = before === undefined ? 0 : before.store.lastSeq() + 1;
   const heard = (e: Stamped, there: Before['there']): void => {
     if (e.type === 'worker.tool') read(e.taskId, { input: e.input, what: e.name }, there(e.taskId));
     else if (e.type === 'permission.request') read(e.taskId, { input: e.input, what: e.what }, there(e.taskId));
     else if (e.type === 'worker.result' && e.secret !== undefined) note(e.taskId, e.secret);
   };
-  const readBack = (from: Before, taskId: string, until?: number): Promise<void> | undefined => {
+  const readBack = (from: Before, taskId: string, until: number): Promise<void> | undefined => {
     const page = from.store.events(taskId, PAGE, CALLS, until), oldest = page.ok ? page.value[0] : undefined;
     if (!page.ok || oldest === undefined || first.has(taskId)) { past.set(taskId, page.ok ? 'known' : 'unread'); return undefined; }
     for (const e of page.value) heard(e, from.there);
@@ -80,7 +82,7 @@ export const createTaint = (before?: Before): Taint => {
   };
   const recall: Taint['recall'] = (taskId) => {
     if (before !== undefined && !past.has(taskId)) {
-      const wait = readBack(before, taskId);
+      const wait = readBack(before, taskId, since);
       if (wait !== undefined) past.set(taskId, wait.catch(() => { past.set(taskId, 'unread'); }).then(() => { tell(taskId); }));
     }
     const at = past.get(taskId);
