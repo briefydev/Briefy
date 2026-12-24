@@ -350,9 +350,9 @@ describe('the row wears what the conversation no longer says (UITodo C, R29 live
     const row = (...events: readonly Stamped[]) => liveTasks({ tree: events.reduce(reduceTree, filedTree('12')), waiting: new Set(), stopping: new Set(), now: 20, selected: null, repo: 'r', adapters: [] })
       .groups.flatMap((g) => g.tasks)[0]?.mid.map((cell) => [cell.ink, cell.text]);
     const start: Stamped = { type: 'task.started', taskId: '12', workerId: 'w12', adapter: 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: '', light: false, seq: 1, at, repo: '' };
-    const verdict = (once: boolean): Stamped => ({ type: 'task.verified', taskId: '12', passed: false, checks: [{ name: 'committed', ok: false, evidence: '', rule: '', ...(once ? { once: true as const } : {}) }], seq: 2, at, repo: '' });
+    const verdict = (mark: { readonly once?: true }): Stamped => ({ type: 'task.verified', taskId: '12', passed: false, checks: [{ name: 'committed', ok: false, evidence: '', rule: '', ...mark }], seq: 2, at, repo: '' });
     const later: Stamped = { type: 'task.alert', taskId: '12', kind: 'pr', detail: 'gate refused is only a phrase here', seq: 3, at, repo: '' };
-    expect([row(start, verdict(true)), row(start, verdict(false)), row(start, verdict(false), later)]).toEqual([[['warn', 'went back once for committed']], [['fail', 'gate refused committed']], [['t3', 'raw-openai']]]);
+    expect([row(start, verdict({ once: true })), row(start, verdict({})), row(start, verdict({}), later)]).toEqual([[['warn', 'went back once for committed']], [['fail', 'gate refused committed']], [['t3', 'raw-openai']]]);
   });
 
   it('lets the last alert go when the task finishes — a hold said after the finish stays (T66 row 3)', () => {
