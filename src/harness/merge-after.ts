@@ -20,8 +20,8 @@
 import { plural } from '../core/words.js'; import { isLockFile, lockSaid } from '../core/changes.js';
 import { homedir } from 'node:os';
 import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
-import { err, ok, type Result } from '../core/result.js';
-import { detectJailBackend, jailFor } from '../workers/jail.js';
+import { ok, type Result } from '../core/result.js';
+import { detectedJail, detectJailBackend, type Jail } from '../workers/jail.js';
 import { gitWritableOf } from '../workers/checkout-common.js';
 import { checkoutAt } from './throwaway.js';
 import { clean, command, touchedIn, type Check } from './verify.js';
@@ -141,22 +141,22 @@ export const gatedRecord = async (git: Git, repo: string, o: { readonly sha: str
   return { sha: o.sha, tree: tree.value.trim(), contractAt: o.contractAt, checks: o.ran.map((c) => ({ name: c.name, verdict: 'pass' })), at: Date.now(), ...(proof === undefined ? {} : { proof: { ...proof, contractAt: o.contractAt } }) };
 };
 
-/** A check run in a throwaway checkout the way a task's gate runs it: jailed, the checkout alone writable, localhost and
- *  none of Briefy's doors (`jail.ts forChecks`). `whole`: each check's evidence is all it printed (`verify.ts command`).
- *  `receipted`: a check that passed this same request on this exact tree before is not run again (`receipts.ts`) — the
- *  merge's gate, where a red is run twice. */
+/** A throwaway checkout's jail for a check: the checkout alone writable, localhost and none of Briefy's doors (`jail.ts forChecks`). */
+export const checkJail = (dir: string): Result<Jail, string> => detectedJail({ worktree: dir, ...gitWritableOf(dir), net: 'local', doors: [], home: homedir(), denied: [], vendor: [] });
+/** A check run in a throwaway checkout the way a task's gate runs it (`checkJail`). `whole`: each check's evidence is
+ *  all it printed (`verify.ts command`). `receipted`: a check that passed this same request on this exact tree before is
+ *  not run again (`receipts.ts`) — the merge's gate, where a red is run twice. */
 export const runnerIn = (dir: string, o: { readonly whole?: true; readonly receipted?: true; readonly scope?: MergeScope | null; readonly timed?: Timed } = {}): Result<(c: DeclaredCheck) => Promise<Check>, string> => {
-  const backend = detectJailBackend();
-  if (!backend.ok) return err(backend.error);
-  const jail = jailFor({ backend: backend.value, worktree: dir, ...gitWritableOf(dir), net: 'local', doors: [], home: homedir(), denied: [], vendor: [] });
-  const one = (c: DeclaredCheck, line = c.run, whole = o.whole === true): Promise<Check> => command(dir, c.name, jail.wrap('/bin/sh', ['-c', line]), { ms: checkLimitMs(c), timed: (_stdout, run) => o.timed?.(c.name, run), ...(whole ? { whole: true } : {}) });
-  const receipt = receiptsFor({ cwd: dir, boundary: jail, tidy: () => clean(dir, undefined) });
+  const held = checkJail(dir);
+  if (!held.ok) return held;
+  const one = (c: DeclaredCheck, line = c.run, whole = o.whole === true): Promise<Check> => command(dir, c.name, held.value.wrap('/bin/sh', ['-c', line]), { ms: checkLimitMs(c), timed: (_stdout, run) => o.timed?.(c.name, run), ...(whole ? { whole: true } : {}) });
+  const receipt = receiptsFor({ cwd: dir, boundary: held.value, tidy: () => clean(dir, undefined) });
   return ok(async (c) => {
     const scope = o.scope ?? null;
     if (scope !== null && !covered(c, scope.files)) return { name: c.name, ok: true, reused: true, evidence: `covered by green baseline ${scope.sha}` };
     const files = scope?.files.filter((file) => covered(c, [file])) ?? null;
     // A check that keeps files keeps them here too: on the merged tree a file it did not make is red, as on a task's.
-    const run = async (): Promise<Check> => keeping(dir, c, await scopedIn(c, { dir, files, one }), { probe: probeIn(jail) });
+    const run = async (): Promise<Check> => keeping(dir, c, await scopedIn(c, { dir, files, one }), { probe: probeIn(held.value) });
     return o.receipted !== true ? run() : receipt({ purpose: 'run', declared: c, lines: [c.run], ms: checkLimitMs(c), changed: files, base: scope?.sha ?? '' }, run);
   });
 };
