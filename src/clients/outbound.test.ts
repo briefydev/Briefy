@@ -6,6 +6,7 @@ describe('relay mapping', () => {
   it('turns questions into keyboards and results into messages', () => {
     expect(outbound({ type: 'question.asked', questionId: 'q1', text: 'merge?', options: ['y', 'n'], seq: 1, at: 0, repo: '' })).toEqual({ text: 'merge?', options: ['y', 'n'], questionId: 'q1' });
     expect(outbound({ type: 'task.done', taskId: '3', summary: 'ok', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: null, seq: 2, at: 0, repo: '' })).toEqual({ text: 'task #3 done: ok' });
+    expect(outbound({ type: 'question.asked', questionId: 'q1', text: 'merge?', options: ['y', 'n'], seq: 1, at: 0, repo: '/w/kanban' })?.text).toBe('kanban: merge?');
     expect(outbound({ type: 'turn.delta', turnId: 't', text: 'x', seq: 3, at: 0, repo: '' })).toBeNull();
   });
 

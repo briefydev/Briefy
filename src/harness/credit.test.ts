@@ -255,8 +255,8 @@ const ownHook = (repo: string): void => {
  *  what it said, and how many times the hook was asked. */
 const mergedUnderOwnHook = async (coauthor: Coauthor, task: { readonly work: string; readonly brief: string; readonly summary: string; readonly cites?: string }): Promise<{ readonly message: string; readonly said: string; readonly asked: number }> => {
   const r = await landable({ attribution: undefined, coauthor });
-  // A branch of two commits, the work's then a leg's: the landing is titled by the work's (`merge-way.ts workSubject`),
-  // never by the leg after it or the report.
+  // A branch of two commits, the work's then a leg's: the landing is titled by what the task was asked (`merge-way.ts
+  // workSubject`), never by the leg or the report.
   git(r.path, ['commit', '-q', '--amend', '-m', task.work]);
   commitMore(r.path, ...(task.cites === undefined ? [] : [task.cites]));
   const completed = fakeDone(r.store, r.id, { brief: task.brief, summary: task.summary, report: reportJson(['WORK.md'], task.summary) });
@@ -280,7 +280,7 @@ describe('a /merge under this repo’s own hook', () => {
     ['carries no co-author line with your setting off', OFF, 0],
   ] as const)('lands a title over 60 columns whole on the first attempt, and %s', async (_, coauthor, lines) => {
     const said = 'Held every landing to the hook of the repo it lands in, and kept the owner’s credit on it';
-    const m = await mergedUnderOwnHook(coauthor, { work: said, brief: 'Hold every landing to the hook.', summary: 'Held it; the review was wrong', cites: 'R7, M11.' });
+    const m = await mergedUnderOwnHook(coauthor, { work: 'Hold landings to the hook', brief: `${said}. Write WORK.md.`, summary: 'Held it; the review was wrong', cites: 'R7, M11.' });
     const [subject = ''] = m.message.split('\n');
     expect([subject, m.message.includes(said), m.said.includes('landed in short'), m.asked]).toEqual(['Held every landing to the hook of the repo it lands in…', true, false, 1]);
     expect([times(m.message, BRIEFY_COAUTHOR), coauthored(m.message)]).toEqual([lines, lines > 0]);
@@ -291,12 +291,13 @@ describe('a /merge under this repo’s own hook', () => {
     ['keeps Briefy’s line, last, with your setting on', ON, `\n${BRIEFY_COAUTHOR}`],
     ['carries no co-author line with your setting off', OFF, ''],
   ] as const)('lands in short where the hook refuses its words, and the short form %s', async (_, coauthor, line) => {
-    const m = await mergedUnderOwnHook(coauthor, { work: `Held every landing to the owner’s own plan and credit, as ${VENDOR} logs in`, brief: 'Hold every landing to the plan. Write WORK.md.', summary: 'Held it', cites: 'R19. M11.' });
-    // Asked 5 times: the refused commit, the full message, the full message with the IDs its commits cite (refused for
-    // its words too, `merge-way.ts worded`), the short form, and the commit that lands it.
+    const m = await mergedUnderOwnHook(coauthor, { work: `Hold landings to the plan ${VENDOR} logs in with`, brief: `Held every landing to the owner’s own plan and credit, as ${VENDOR} logs in. Write WORK.md.`, summary: 'Held it', cites: 'R19. M11.' });
+    // Asked 6 times: the refused commit, the full message, the full message with the IDs its commits cite, the one titled
+    // by its first commit (both refused for their words too, `merge-way.ts worded`), the short form, and the commit that
+    // lands it.
     // Compare the trailer literally: the App's address contains regex syntax (`+` and brackets).
     expect(/^Held every landing to the owner’s own plan…\n\nR19\. M11\.\n\nBriefy-Task: \d+([\s\S]*)$/u.exec(m.message)?.[1]).toBe(line);
-    expect([m.message.toLowerCase().includes(VENDOR), coauthored(m.message), m.said.includes('so it landed in short'), times(m.said, 'Briefy’s co-author line'), m.asked]).toEqual([false, line !== '', true, 0, 5]);
+    expect([m.message.toLowerCase().includes(VENDOR), coauthored(m.message), m.said.includes('so it landed in short'), times(m.said, 'Briefy’s co-author line'), m.asked]).toEqual([false, line !== '', true, 0, 6]);
   });
 });
 

@@ -1,7 +1,7 @@
 // The budget this file exists to keep: what one delegated task costs the conversation — and, since UITodo C,
 // what shape it takes: a C2 pair or one quiet memo, never a sentence of prose.
 import { describe, expect, it } from 'vitest';
-import { deniedForm, formOf, riskOf } from './forms.js';
+import { decidedForm, formOf, riskOf } from './forms.js';
 import type { Proved } from './proved.js';
 import { initial, reduce, type Keyed, type Line, type Screen } from './state.js';
 import { stampedSchema, type Stamped } from '../core/events.js';
@@ -299,7 +299,7 @@ describe('what a task costs the conversation', () => {
       pairOf(ev({ type: 'task.alert', taskId: '9', kind: 'model-mismatch', detail: `served another model:\nmoved · ${long}` })),
       pairOf(ev({ type: 'task.answered', taskId: '9', from: 'memory', question: 'which\nport?', answer: 'the one in\n.env' })),
       pairOf(ev({ type: 'goal.waiting', goalId: 'g1', taskId: '9', reason: `it asked:\n${long}`, words: '' })),
-      asPair(deniedForm({ questionId: 'q2', text: 'w1', options: [], taskId: '3', detail: { who: 'w1', run: "run: cat <<'EOF'\nhello\nEOF", reach: 'worktree', reversible: false } })),
+      asPair(decidedForm({ questionId: 'q2', text: 'w1', options: [], taskId: '3', detail: { who: 'w1', run: "run: cat <<'EOF'\nhello\nEOF", reach: 'worktree', reversible: false } }, 'deny')),
     ];
     for (const p of said) for (const field of [p.subject, p.fact, p.result, p.right]) expect(field).not.toMatch(/\n|\s{2}/u);
     // A finish's line is its headline (the owner, 2026-10-15): the rest of its summary is the report's, never the line's.
@@ -310,9 +310,12 @@ describe('what a task costs the conversation', () => {
   });
 
   it('draws a refusal nobody was asked about, and nothing for an allowance the dial promised', () => {
-    const denied = deniedForm({ questionId: 'q1', text: 'w1: run: rm -rf dist', options: [], taskId: '3', detail: { who: 'w1', run: 'run: rm -rf dist', reach: 'worktree', reversible: false } });
-    expect(asPair(denied).subject).toBe('denied · rm -rf dist');
-    expect(asPair(denied).result).toContain('/why');
+    const card = { questionId: 'q1', text: 'w1: run: rm -rf dist', options: [], taskId: '3', detail: { who: 'w1', run: 'run: rm -rf dist', reach: 'worktree', reversible: false } };
+    const denied = asPair(decidedForm(card, 'deny'));
+    expect(denied.subject).toBe('denied · rm -rf dist');
+    expect(denied.result).toContain('/why');
+    expect(asPair(decidedForm(card, 'unanswered'))).toMatchObject({ subject: 'not run · rm -rf dist', result: 'nobody answered' });
+    expect(decidedForm(card, 'allow')).toBeNull();
   });
 });
 

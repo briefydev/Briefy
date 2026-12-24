@@ -27,7 +27,7 @@ import { boardFacts, boardDay, boardIndex, hasLanded, keepBoardIndex, landedAt, 
 import { boardMark } from './board-cells.js';
 import { boardAgent, boardTime, inspectorFacts, inspectorHead, inspectorInput, type InspectorInput, type InspectorTask } from './board-inspector.js';
 import type { PlanItem } from '../../core/worker-plan.js';
-import { boardView, inspectedIn } from './board-view.js';
+import { boardView } from './board-view.js';
 import { prRow } from './board-pr.js';
 import { rowTitle } from '../work-title.js';
 
@@ -73,6 +73,8 @@ export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' 
   readonly chips: readonly Chip[];
   /** The task ⏎ opens on a worker tab. */
   readonly opens: string;
+  /** The repo ⏎ moves this window to, on a row that is another repo's. */
+  readonly repo?: string;
   /** It waits on you: its word is spoken in its state's colour, and the Briefy tab's chip counts it. */
   readonly loud: boolean;
 };
@@ -82,8 +84,8 @@ export type { Board, BoardSection } from './board-types.js';
 
 /** What a task's column makes of it on the board, or null for a row that is over. */
 type Kind = 'answer' | 'asks' | 'merge' | 'turn' | 'failed' | 'resume' | 'working' | 'landing' | 'starting' | 'stopping' | 'closed' | 'queued';
-/** A task's kind, a pull request, a card no task's row carries, or a goal being planned (`board-goals.ts`). */
-export type BoardKind = Kind | 'pr' | 'card' | 'planning' | 'ready';
+/** A task's kind, a pull request, or a row of `board-goals.ts`: a loose card, a goal, another repo that waits on you. */
+export type BoardKind = Kind | 'pr' | 'card' | 'planning' | 'ready' | 'elsewhere';
 
 /** Each kind: its section, the state its mark wears (the sidebar's words, so the marks agree), and whether its
  *  word is spoken in that state's colour — only the words that need you are. */
@@ -112,7 +114,7 @@ const KINDS: Readonly<Record<Kind, { readonly section: BoardSection; readonly st
 const RANK: readonly Kind[] = ['answer', 'asks', 'merge', 'turn', 'failed', 'resume', 'working', 'starting', 'stopping', 'closed', 'queued', 'landing'];
 
 /** Whether a row of this kind waits on you — what its menu knows of it (task row 80). A pull request's stop is its own. */
-export const loudKind = (kind: BoardKind): boolean => kind === 'card' || kind === 'ready' || (kind !== 'pr' && kind !== 'planning' && KINDS[kind].loud);
+export const loudKind = (kind: BoardKind): boolean => kind === 'card' || kind === 'ready' || kind === 'elsewhere' || (kind !== 'pr' && kind !== 'planning' && KINDS[kind].loud);
 
 /** A task's kind on the board. `core/board.ts` owns the column; the board only splits `inbox` — a task a pause
  *  left waiting on `/resume` is yours, one waiting on a slot is not — and leaves a stop you made off the list. */
@@ -362,7 +364,7 @@ const boardUntil = (f: FrameInput, rows: readonly BoardRow[]): number => Math.mi
 export const boardOf = (f: FrameInput, o: { readonly focused: boolean }): Board => {
   const top = tabOf(f.ui.cockpit).panes[f.ui.cockpit.front ? BOARD_PANE : DIFF_PANE]?.back;
   const tasks = taskRows(f);
-  const deps = [tasks, f.live.tree.tasks, f.watched.checked, f.watched.verification, f.conversation.screen.questions, f.watched.goals, f.watched.ready, f.watched.owners, f.extra.prs, f.ui.marks, f.live.alive, f.look.theme, f.look.depth, goalCardOnTop(f)];
+  const deps = [tasks, f.live.tree.tasks, f.watched.checked, f.watched.verification, f.conversation.screen.questions, f.conversation.screen.elsewhere, f.extra.repos, f.watched.goals, f.watched.ready, f.watched.owners, f.extra.prs, f.ui.marks, f.live.alive, f.look.theme, f.look.depth, goalCardOnTop(f)];
   const kept = boards.get(f.live.tree.order);
   let rows = kept?.value ?? tasks;
   if (!fresh(kept, deps, f.live.now)) {
@@ -392,8 +394,6 @@ export const boardSubject = (b: Board, task: string | null | undefined, f: Frame
   const node = f.live.tree.tasks[task];
   return node === undefined ? undefined : lazyRow(f, node, kindOf(f, node) ?? 'merge', undefined);
 };
-/** With no explicit pick and nothing waiting, the foot speaks for the calm project. */
-export const inspectedRow = inspectedIn;
 
 /** How many rows need you: what the Briefy tab's chip counts while another tab has the screen. */
 export const needsYou = (b: Board): number => boardIndex(b.all ?? b.rows).loud;

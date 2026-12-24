@@ -122,6 +122,8 @@ export const BOARD_MENU: Readonly<Record<BoardKind, readonly RowMenuItem[]>> = {
   pr: [{ label: 'open in browser', act: 'browser' }, { label: 'copy link', act: 'link' }, BRANCH],
   // A card no task's row carries (`board-goals.ts`): answered in the chat, where it is — the row's ⏎ goes there.
   card: [{ label: 'answer it', act: 'answer' }],
+  // Another repo's cards: its row is keyed by its folder.
+  elsewhere: [{ label: 'go there', run: '/repo ' }],
   // A goal its planner is on: nothing of it runs yet, so dropping it is all there is to do.
   planning: [{ label: 'drop the goal', run: '/kill ', asks: 'stop' }],
   // A goal done and waiting on your merge: land it, or read what it changes first.

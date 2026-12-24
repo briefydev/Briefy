@@ -84,12 +84,12 @@ const end = (o: WaitOn, status: Said['status'], text: string): Said => ({ text, 
 
 /** The cards up, kept as the room keeps them. A card read here is answered on this connection's own attachment,
  *  which the client stamps on every call. */
-const cardsOf = (st: StatusResult): readonly Question[] => st.pending.map((p) => questionOf(p, ''));
+const cardsOf = (st: StatusResult): readonly Question[] => st.pending.map((p) => questionOf(p));
 
 /** The cards a `status` answer holds, each with the folder it names — or null where it is not one. */
 export const cardsIn = (status: unknown): readonly Question[] | null => {
   const st = statusResult.safeParse(status);
-  return st.success ? st.data.pending.map((p) => questionOf(p, p.repo ?? '')) : null;
+  return st.success ? st.data.pending.map((p) => questionOf(p)) : null;
 };
 
 /** The board and the cards up, read in one go — or why they could not be: a socket gone, or an answer this client
@@ -166,7 +166,7 @@ const goalStood = async (c: Client, o: WaitOn): Promise<Result<Said | null, stri
   if (!parsed.success) return err('the daemon returned an unreadable goal');
   const row = parsed.data;
   if (row?.id !== o.task) return ok(end(o, 'failed', `no goal ${o.task} here`));
-  if (row.card !== null) return ok({ ...end(o, 'asked', o.text), card: questionOf(row.card, '') });
+  if (row.card !== null) return ok({ ...end(o, 'asked', o.text), card: questionOf(row.card) });
   const status = ENDS[row.state];
   if (status === undefined) return ok(null);
   if (status !== 'done') return ok(end(o, status, row.text));

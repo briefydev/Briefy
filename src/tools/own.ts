@@ -10,12 +10,12 @@ import { err, tryCatch, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
 import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
-import type { OwnCall } from '../providers/types.js';
+import type { HarnessAsk, OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { keptSecret, secretPlace } from '../workers/jail.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { heldPlaces } from './held-places.js';
-import { defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
+import { calledAs, defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 
 /** Why a call may not run before any dial is read: a phone's turn runs no program on this machine, and a tool Briefy does
@@ -137,6 +137,12 @@ export const inScratch = (path: string): boolean => {
 };
 /** A call's tool and the input its card reads. */
 export type OwnDecided = { readonly tool: Tool; readonly input: unknown };
+/** The harness's own reason over the card's question. A call its safety check hands to the person takes no "always". */
+export const askedBy = (tool: Tool, { reason, person }: HarnessAsk): Tool => ({
+  ...tool,
+  ...(person ? { alwaysOf: () => null } : {}),
+  ...(reason === '' ? {} : { askedOf: async (input, place) => `${reason}\n${(await tool.askedOf?.(input, place)) ?? calledAs(tool.name, input)}` }),
+});
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
  *  chat's own scratch (`inScratch`), an edit `^Z` undoes. */
 const editTool = async ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string, o: { readonly scratch: boolean }): Promise<OwnDecided> => {

@@ -293,6 +293,24 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
     expect(lastMessage(r.repo)).toMatch(new RegExp(`^Fix the parser that the lexer reads from, where…\\n\\nBriefy-Task: ${r.id}$`, 'u'));
   });
 
+  it('/merge of several commits is named for the task and lists them, by its first commit where the hook holds a subject to its form', async () => {
+    const landedAs = async (hook?: string): Promise<{ readonly message: string; readonly said: string }> => {
+      const r = await readyTask();
+      git(r.path, ['commit', '-q', '--amend', '-m', 'test: pin the HTTP API']);
+      commitMore(r.path);
+      const completed = fakeDone(r.store, r.id, { brief: 'Migrate the HTTP layer to Fastify. Keep the API.', report: reportJson(['WORK.md'], 'Declared the checks') });
+      if (!completed.ok) throw completed.error;
+      if (hook !== undefined) withHook(r.repo, hook);
+      const done = await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id);
+      return { message: lastMessage(r.repo).replace(`Briefy-Task: ${r.id}`, 'Briefy-Task: 7'), said: done.ok ? done.value : done.error };
+    };
+    const listed = '- test: pin the HTTP API\n- more\n\nBriefy-Task: 7';
+    expect((await landedAs()).message).toBe(`Migrate the HTTP layer to Fastify\n\n${listed}`);
+    const held = await landedAs(`#!/bin/sh\nhead -n 1 "$1" | grep -qE '^(feat|fix|test): ' || { echo 'blocked: no type' >&2; exit 1; }\n`);
+    expect(held.message).toBe(`test: pin the HTTP API\n\n${listed}`);
+    expect(held.said).toContain('dropped: "Migrate the HTTP layer to Fastify"');
+  });
+
   it('refused in short and number-only forms too, it says both refusals and lands nothing', async () => {
     const r = await readyTask();
     withHook(r.repo, refusing('task'));

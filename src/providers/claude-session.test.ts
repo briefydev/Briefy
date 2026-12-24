@@ -101,11 +101,12 @@ async function* named(): AsyncGenerator<Record<string, unknown>> {
   yield { type: 'system', subtype: 'init', session_id: 'briefy-sid-1' };
 }
 
-/** Output the chat reads no part of: two statuses it does not know, after the two it does, and a block of the answer the API ran itself. */
+/** Output the chat reads no part of: two statuses it does not know, after the two it does and a call the CLI refused, and a block of the answer the API ran itself. */
 // eslint-disable-next-line @typescript-eslint/require-await
 async function* unread(): AsyncGenerator<Record<string, unknown>> {
   yield { type: 'system', subtype: 'status', status: 'requesting' };
   yield { type: 'system', subtype: 'status', status: null, permissionMode: 'plan' };
+  yield { type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: 'u1', decision_reason_type: 'classifier', decision_reason: 'It deletes.', message: 'Permission for this action was denied.' };
   yield { type: 'system', subtype: 'status', status: 'resting' };
   yield { type: 'system', subtype: 'status', status: null };
   yield { type: 'assistant', parent_tool_use_id: null, message: { model: 'm', usage: usageOf(1, 0, 1), content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'bun pty' } }, { type: 'text', text: 'Found it.' }] } };

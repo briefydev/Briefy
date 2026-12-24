@@ -1,6 +1,7 @@
 // The client's own update card and the local state carried into its replacement. Daemon work stays put.
 import { fields } from '../core/json.js';
 import { CLIENT } from '../core/budgets.js';
+import { openCards } from '../ui/card-queue.js';
 import { topModal } from '../ui/modal-stack.js';
 import { z } from 'zod';
 import { cockpitSizes } from '../core/rpc.js';
@@ -26,7 +27,7 @@ export type ReloadState = z.infer<typeof reloadState>;
 
 /** The local card shares the ordinary card stack, focus, arrows, click and answer paths. No daemon question. */
 export const updateCard = (s: Session, problem?: string): void => {
-  const questions = s.state().screen.questions.filter((q) => q.questionId !== UPDATE_CARD);
+  const questions = openCards(s.state().screen).filter((q) => q.questionId !== UPDATE_CARD);
   s.dispatch({ type: 'local.restore', questions: [...questions, { questionId: UPDATE_CARD, text: problem ?? OLDER, ...(problem === undefined ? { unlettered: OLDER_BY_NUMBER } : {}), options: ['R'] }] });
 };
 

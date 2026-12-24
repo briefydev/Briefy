@@ -18,7 +18,7 @@
 //
 // The room it moves to is either the daemon's fresh answer (`reattach`) or the one kept when it was left
 // (`restore`, S17): the same move either way, so the two can never disagree about what a switch clears.
-import { cacheOf, carriedFrom, leftPlace, placeUi, sizedAt, type Attachment, type Place, type Room } from './attach.js';
+import { cacheOf, leftPlace, placeUi, sizedAt, type Attachment, type Place, type Room } from './attach.js';
 import { settingsUi } from './settings-fetch.js';
 import type { ClientProps, Session, State } from './session.js';
 import { initialUi } from '../ui/derive.js';
@@ -27,6 +27,7 @@ import { emptyExtra, hereRepo, type Extra } from '../ui/live.js';
 import type { Ui } from '../ui/keymap.js';
 import { mouseEnabled } from '../ui/mouse.js';
 import { openedWatched } from '../ui/screens/live-worker.js';
+import { carriedFrom } from '../ui/card-queue.js';
 import { initial, reduceClient } from '../ui/state.js';
 import { emptyTranscript } from '../ui/transcript.js';
 import { restoreTree } from '../ui/tree.js';
@@ -75,15 +76,14 @@ export const movesOf = (props: ClientProps, get: () => State, put: (next: State)
   return {
     reattach: (a, o = {}) => {
       const attached = { repo: a.repo, folder: a.folder ?? a.repo, candidate: a.candidate, adapters: a.adapters, terminals: a.terminals ?? [] };
-      moveTo({ attached, screen: { ...initial(a.candidate, a.asks), relay: a.relay ?? false, browser: a.browser ?? null }, tree: restoreTree(a.board), watched: openedWatched(a.ready), profile: a.profile, shadow: a.shadow }, { fronts: a.fronts, sizes: a.sizes, ...(o.asked === undefined ? {} : { asked: o.asked }) });
+      moveTo({ attached, screen: { ...initial(a.candidate, a.asks), folder: attached.folder, relay: a.relay ?? false, browser: a.browser ?? null }, tree: restoreTree(a.board), watched: openedWatched(a.ready), profile: a.profile, shadow: a.shadow }, { fronts: a.fronts, sizes: a.sizes, ...(o.asked === undefined ? {} : { asked: o.asked }) });
     },
-    // Its own cards as it left them; another repo's are the ones open now, not the ones open when it was left.
+    // Every repo's cards are heard wherever this window stands, so the ones open now are the truth of what is open.
     restore: (folder) => {
       const st = get();
       const room = st.places[folder]?.room;
       if (room === undefined) return false;
-      const own = room.screen.questions.filter((q) => q.repo === undefined || q.repo === room.attached.repo);
-      const questions = [...own, ...carriedFrom(st.screen.questions, room.attached.repo)];
+      const questions = [...room.screen.questions.filter((q) => q.repo === undefined), ...carriedFrom(st.screen)];
       moveTo({ ...room, screen: reduceClient(room.screen, { type: 'local.restore', questions }) }, { fronts: st.extra.fronts, sizes: undefined });
       return true;
     },

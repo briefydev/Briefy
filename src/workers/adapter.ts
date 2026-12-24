@@ -281,9 +281,10 @@ export type Forbid = (tool: string, input: unknown, id?: string) => string | nul
  *  answered yet — and the resume is what carries the answer, once, on the same session. */
 export const PARKED_CALL = 'this call is waiting for the developer: this session is being parked and will be resumed with their answer — stop here and do nothing else';
 
-/** A call whose card timed out, or whose last client went: nobody refused it (`permissions.ts`). A park that settled on
+/** A call whose card timed out, or whose last client went: nobody refused it (`permissions.ts`), and the worker chooses
+ *  whether to ask again, go another way or report it. A park that settled on
  *  it is kept to ask again on `/resume` rather than resumed into it (S57, `waits.ts unanswered`). */
-export const UNANSWERED_CALL = 'nobody answered the card, so this was not run';
+export const UNANSWERED_CALL = 'nobody answered the card, so this was not run. It is not a refusal: you may make the call again when you need this step';
 
 /** A question raised mid-turn whose card timed out, or whose last client went: the answer nobody gave (`answers.ts`).
  *  A park that settled on it is kept to ask again on `/resume`, the same as a call's card (S57, `waits.ts unanswered`). */

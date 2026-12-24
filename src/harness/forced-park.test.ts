@@ -13,6 +13,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { PROGRESS } from '../core/budgets.js';
+import { paths } from '../core/paths.js';
 import type { Stamped } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
 import type { Caused } from '../core/fault.js';
@@ -22,6 +23,8 @@ import { ADAPTER_IDS, denialOf, PARKED_CALL, type Capability, type PermissionReq
 import { fixtureRepo, tempRepo, until } from '../workers/fixture.js';
 import { CHECKPOINT_PROMPT, emptyCheckpoint, type Checkpoint } from '../workers/report.js';
 import { cuttable } from '../workers/parking.js';
+import { runOutside } from '../workers/outside.js';
+import { BROWSER_TOOL_WIRE } from '../workers/browser-tool.js';
 import type { Booted } from './boot.js';
 import { board, FIRST_JUDGED_MS, JUDGED_MS, OWN_ERRORS } from './task-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -762,6 +765,65 @@ const twoStreaksThenGreen = (interrupts: Interrupts, sent: string[], unjudged: s
 
 /** Every write of `twoStreaksThenGreen` waited for, and the verifier's run on the report. */
 const STREAKS_MS = FIRST_JUDGED_MS + (2 * PROGRESS.backwardsRuns + 1) * JUDGED_MS;
+
+/** Waits on a card inside a call of one of Briefy's own tools, keeps what the call returned, and commits once `goOn` lets
+ *  it. A park cancels the call, as a vendor's client does when its turn is cut. */
+const asksInside = (told: string[], call: (s: SpawnOptions, signal: AbortSignal) => Promise<string>, goOn: Promise<unknown> = Promise.resolve()): WorkerAdapter =>
+  living([], (s, life) => {
+    const cancel = new AbortController();
+    const worker = parkable(s, { session: life.session, capability: SCRIPTED }, async function* () {
+      yield TOOL;
+      const said = await call(s, cancel.signal);
+      if (cancel.signal.aborted) { yield PARKED_LEG; return; }
+      told.push(said);
+      await goOn;
+      yield committed(s.cwd);
+    });
+    return { ...worker, park: () => { cancel.abort(); return Promise.resolve(ok(life.session)); } };
+  });
+
+const NOT_A_NO = 'nobody answered the card, so this was not run. It is not a refusal: you may make the call again when you need this step';
+const PRESS: PermissionRequest = { tool: BROWSER_TOOL_WIRE, input: { action: 'click' }, what: 'click Save', blastRadius: 'changes https://example.com', reversible: false };
+
+/** Its card is still up, its worker unparked and told nothing, once the time a park waits is well past. */
+const upPastThePark = async ({ seen }: Running, told: readonly string[]): Promise<void> => {
+  expect(await until(() => cardsIn(seen).length === 1, STEP_MS)).toBe(true);
+  await new Promise((resolve) => { setTimeout(resolve, PARK_AFTER_MS * 4); });
+  expect([answersOf(seen), seen.filter((e) => e.type === 'worker.parked').length, told]).toEqual([[], 0, []]);
+};
+const decisionsIn = (seen: readonly Stamped[]): readonly string[] => seen.flatMap((e) => (e.type === 'permission.decision' ? [e.decision] : []));
+
+describe('a card nobody answered, raised inside a call of a tool of Briefy’s own', () => {
+  onHost('stays up past the park, then tells the worker nobody answered, and its task runs on', async () => {
+    const told: string[] = [], goOn = Promise.withResolvers<undefined>();
+    const outside = async (s: SpawnOptions, signal: AbortSignal): Promise<string> => (await runOutside(s.browser?.outside, 'echo ran', signal)).content.map((part) => (part.type === 'text' ? part.text : '')).join('');
+    // In Briefy's home: a worker can write the shared temp folder, and a run outside the sandbox is refused there.
+    const r = await runOn(asksInside(told, outside, goOn.promise), await tempRepo(join(paths.home, `outside-park-${String(process.pid)}`)));
+    await upPastThePark(r, told);
+    r.b.asker.answer(cardsIn(r.seen)[0]?.id ?? '', NO_CLIENT);
+    expect(await until(() => told.length === 1, STEP_MS)).toBe(true);
+    await new Promise((resolve) => { setTimeout(resolve, SETTLE_MS); });
+    expect([told, decisionsIn(r.seen), board(r.b.store, '1')?.state]).toEqual([[`not run outside the sandbox: ${NOT_A_NO}`], ['unanswered'], 'running']);
+    expect(r.seen.some((e) => e.type === 'task.paused' || e.type === 'worker.parked')).toBe(false);
+    goOn.resolve(undefined);
+    await r.b.stop();
+  }, caseMs(4));
+
+  onHost('lets the task end as any other when the last client goes', async () => {
+    const told: string[] = [];
+    const press = (s: SpawnOptions, signal: AbortSignal): Promise<string> => {
+      const ask = async (): Promise<string> => (await s.browser?.gate(signal)?.card(PRESS)) ?? 'allowed';
+      return s.browser?.calling?.(ask) ?? ask();
+    };
+    const r = await runOn(asksInside(told, press), await tempRepo());
+    await upPastThePark(r, told);
+    expect(r.b.asker.denyAll()).toBe(1);
+    expect(await until(() => r.seen.some((e) => e.type === 'task.done' || e.type === 'task.failed' || e.type === 'task.paused'), STEP_MS)).toBe(true);
+    await r.b.stop();
+    expect([told, decisionsIn(r.seen)]).toEqual([[NOT_A_NO], ['unanswered']]);
+    expect(r.seen.filter((e) => e.type === 'task.done' || e.type === 'task.failed' || e.type === 'task.paused').map((e) => e.type)).toEqual(['task.done']);
+  }, caseMs(4));
+});
 
 // Bench task h-56675221 (2026-11-16): the check green, then red for six runs while the worker renamed a function across
 // files, each run on a tree it had changed. Its turn was cut at the first streak to tell it the step it had just

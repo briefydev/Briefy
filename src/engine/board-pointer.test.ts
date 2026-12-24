@@ -547,6 +547,18 @@ describe('the board under the pointer', () => {
     expect(s.state().ui.cockpit.front).toBe(false);
   });
 
+  it('moves this window to another repo on the second press of the row that says it waits', () => {
+    const { s, rowOf, build } = standing();
+    const went: string[] = [];
+    const onMouse = build({ attachRepo: (path) => { went.push(path); } });
+    s.event({ type: 'question.asked', questionId: 'q1', text: 'reach unpkg.com?', options: ['once', 'no'], seq: 30, at, repo: '/w/kanban' });
+    const press = (): void => { const p = rowOf('kanban'); for (const up of [undefined, 'm'] as const) onMouse(sgrReport(0, p.x, p.y, up)); };
+    press();
+    expect(went).toEqual([]);
+    press();
+    expect(went).toEqual(['/w/kanban']);
+  });
+
   it('moves the light rather than opening, when the press is on another row', () => {
     const { s, rowOf, click } = litOn('61');
     click(rowOf('60'));

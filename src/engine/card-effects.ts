@@ -7,12 +7,13 @@ import type { Command } from '../ui/keymap.js';
 import { topModal } from '../ui/modal-stack.js';
 import type { Notifier } from '../ui/notify.js';
 import { arrived, giveKeys, keysDue, reopenRoom, strayLine } from '../ui/room-keys.js';
+import { openCards } from '../ui/card-queue.js';
 import type { Session } from './session.js';
 
 export const cardEffects = (s: Pick<Session, 'state' | 'patch' | 'derived' | 'props'>, o: { readonly bell: Pick<Notifier, 'title'>; readonly changed: () => void }): readonly (() => void)[] => {
   let titled = -1;
   const title = (): void => {
-    const n = s.state().screen.questions.length;
+    const n = openCards(s.state().screen).length;
     if (n === titled) return;
     titled = n;
     o.bell.title(n === 0 ? 'briefy' : `${String(n)} awaiting you · briefy`);

@@ -69,6 +69,22 @@ describe('screen reducer', () => {
     expect(waitedOn({ repo: '/kanban' })).toEqual([[43_000, 17_000]]);
     expect(waitedOn({ repo: '/new-project', callId: 'c1' })).toEqual([[43_000, 17_000]]);
   });
+  it('opens the chat’s own card about another folder in its window, and times it; another chat’s it holds apart, untimed', () => {
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const asked = (callId?: string): unknown => {
+      let s = reduce({ ...initial('x'), folder: '/kanban' }, { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'make a site', seq: 1, at: 0, repo: '/kanban' });
+      s = reduce(s, { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'delegate', input: {}, seq: 2, at: 1000, repo: '/kanban' });
+      s = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'set up git?', options: ['y', 'n'], ...(callId === undefined ? {} : { callId }), seq: 3, at: 3000, repo: '/new-project' });
+      const open = [s.questions.length, s.elsewhere.length];
+      s = reduce(s, { type: 'question.answered', questionId: 'q1', answer: 'y', seq: 4, at: 20_000, repo: '/new-project' });
+      s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'Made.', seq: 5, at: 21_000, repo: '/kanban' });
+      s = reduce(s, { type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 60_000, seq: 6, at: 60_000, repo: '/kanban' });
+      return [...open, ...s.lines.flatMap((l) => (l.kind === 'ended' ? [l.waited] : []))];
+    };
+    expect(asked('c1')).toEqual([1, 0, 17_000]);
+    expect(asked('another chat’s')).toEqual([0, 1, undefined]);
+    expect(asked()).toEqual([0, 1, undefined]);
+  });
   it('times a turn as worked, not waited, when the only card up was left open before it began', () => {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let s = reduce(initial('x'), { type: 'question.asked', questionId: 'old', text: 'run soffice as you?', options: ['y', 'n'], seq: 1, at: 1000, repo: '' });
@@ -207,10 +223,10 @@ describe('screen reducer', () => {
     expect(s.lines.some((l) => l.kind === 'note')).toBe(false);
   });
   // Walk 7, 2026-11-29: one card that timed out read as two lines, `denied · npm test` and `paused — nobody answered`.
-  it('says a card nobody answered once: the pause, with what it would have run', () => {
+  it.each(['unanswered', 'deny'] as const)('says a card nobody answered once: the pause, with what it would have run (recorded as %s)', (decision) => {
     let s = initial('x');
     s = reduce(s, { type: 'permission.request', requestId: 'p-9', taskId: '10', workerId: 'w1', tool: 'Bash', what: 'run: npm test', blastRadius: 'shell in the worktree', reversible: false, input: {}, seq: 1, at: 0, repo: '' });
-    s = reduce(s, { type: 'permission.decision', requestId: 'p-9', decision: 'deny', seq: 2, at: 0, repo: '' });
+    s = reduce(s, { type: 'permission.decision', requestId: 'p-9', decision, seq: 2, at: 0, repo: '' });
     s = reduce(s, { type: 'task.paused', taskId: '10', why: '— nobody answered its card, kept to ask again', lift: '/resume 10', seq: 3, at: 0, repo: '' });
     const pairs = s.lines.flatMap((l) => (l.kind === 'pair' ? [`${l.subject} | ${l.result}`] : []));
     expect(pairs).toEqual(['paused — nobody answered its card (npm test), kept to ask again | /resume 10']);

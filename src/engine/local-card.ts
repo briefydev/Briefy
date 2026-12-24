@@ -3,13 +3,14 @@
 // daemon, which never asked it. Briefy was stopped (`stopped.ts`), and a sign-in that would open your browser
 // (`room-open.ts`), ask this way.
 import { fields } from '../core/json.js';
+import { openCards } from '../ui/card-queue.js';
 import type { Question } from '../ui/state.js';
 import type { Session } from './session.js';
 
 /** Each session's cards of its own up now, by id, and what answers each. */
 const held = new WeakMap<Session, Map<string, (answer: string) => void>>();
 
-const without = (s: Session, id: string): readonly Question[] => s.state().screen.questions.filter((q) => q.questionId !== id);
+const without = (s: Session, id: string): readonly Question[] => openCards(s.state().screen).filter((q) => q.questionId !== id);
 
 /** The card up, in place of one of its id already there; `answered` hears the option taken. `first`: in front of every
  *  other card — one that says nothing else here can be answered until it is (Briefy was stopped). */

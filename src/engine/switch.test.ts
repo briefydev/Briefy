@@ -28,10 +28,10 @@ const REPOS = [{ repo: '/a', name: 'a', attached: true, tasks: 0, counts: {} }, 
 const ATTACHED: Readonly<Record<string, unknown>> = { '/a': { repo: '/a', candidate: 'fake:a', adapters: [] }, '/b': { repo: '/b', candidate: 'fake:b', adapters: ['codex'] } };
 /** Where B stands with full-auto: in shadow, with enough agreement that the switch may be taken. */
 const SHADOW = { state: 'shadow', line: 'shadow: agreed 19 of 20 — full-auto may be switched on', mayConfirm: true } as const;
-/** What the daemon answers for everything but the attach: B's status carries one pending card, and its shadow run. */
+/** What the daemon answers for everything but the attach: `status` lists every repo's pending cards, one each here, and B's shadow run. */
 const ANSWERS: Readonly<Record<string, unknown>> = {
   'repos.list': REPOS,
-  status: { candidate: 'fake:b', prefixHash: '', busy: false, pending: [{ questionId: 'qb', text: 'store?', options: ['a', 'b'] }], adapters: ['codex'], shadow: SHADOW },
+  status: { candidate: 'fake:b', prefixHash: '', busy: false, pending: [{ questionId: 'qb', text: 'store?', options: ['a', 'b'], repo: '/b' }, { questionId: 'qa', text: 'cache?', options: ['a', 'b'], repo: '/a' }], adapters: ['codex'], shadow: SHADOW },
   'front.list': null,
   'board.list': [],
   'transcript.tail': [],
@@ -127,7 +127,7 @@ describe('createSwitch', () => {
     for (const to of ['b', 'a']) await switchRepo(to);
     // A card waits in the project: it stands in the line's place, and the draft is back once it is put away.
     expect(s.state().aside?.draft.text).toBe('ask the room about the limiter');
-    s.patch({ cardHidden: 'qb' });
+    s.patch({ cardHidden: 'qa' });
     const back = s.state().ui;
     expect([back.selected, s.state().editor.text]).toEqual(['3', 'ask the room about the limiter']);
     // The tabs as they were — less the `#…` one still waiting on an answer, which would bind to the wrong work.

@@ -136,7 +136,7 @@ const TYPED = `every command the user can type: ${MENU_COMMANDS.map((c) => c.nam
 export const board = defineTool({
   name: 'board',
   description:
-    'The board of this repo, as data: every task still queued, running, verifying or paused, and the newest finished ones — id, state, mode, worker, cost, branch, goal, the line it was filed with, its last action, its summary once it is over, and the uncommitted work a stopped or failed one left in its checkout — plus every goal in play, and which model answers, the dial, the limits and what has been spent. Read this before saying what is running, what finished, what a task cost or which branch holds it; never guess it. all: true lists every finished task; id gives one whole.',
+    'The board of this repo, as data: every task still queued, running, verifying or paused, and the newest finished ones — id, state, mode, worker, cost, branch, goal, the line it was filed with, its last action, and its summary once it is over — plus every goal in play, and which model answers, the dial, the limits and what has been spent. Read this before saying what is running, what finished, what a task cost or which branch holds it; never guess it. all: true lists every finished task; id gives one whole.',
   schema: z.object({ all: z.boolean().default(false), id: z.string().optional() }),
   permission: 'read',
   cost: 'free',
