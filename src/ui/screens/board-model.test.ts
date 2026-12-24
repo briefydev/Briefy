@@ -447,6 +447,16 @@ it('shows the merge a check held back over the branch’s own pass, until a late
     expect(drawn(done, w)).not.toContain('merge again');
     expect(drawn(red, w, 'checks')).toContain('test red on the merge into main · passed on its branch');
   }
+  // A row in review, or in the merge queue again, says what it is doing now.
+  const task = red.live.tree.tasks['84'];
+  if (task === undefined) throw new Error('no task 84');
+  const now = (patch: Partial<typeof task>): FrameInput => ({ ...red, live: { ...red.live, tree: { ...red.live.tree, tasks: { ...red.live.tree.tasks, '84': { ...task, ...patch } } } } });
+  const [reviewing, queued] = [now({ stage: 'review' }), now({ inQueue: AT })];
+  expect([rowOf(reviewing).kind, rowOf(queued).kind]).toEqual(['working', 'landing']);
+  for (const busy of [reviewing, queued]) {
+    expect(rowOf(busy).word.text).not.toBe('merge red');
+    expect(rowOf(busy).mark.text).not.toBe('✗');
+  }
   for (const over of [passed(), ev({ type: 'task.merged', taskId: '84', branch: 'fix/x', files: [], auto: false })]) {
     expect(rowOf(advance(red, over)).body).toBe('it works\nchecks  ✓ test 2 passed');
   }

@@ -77,11 +77,12 @@ const boardCheck = ({ watched }: Pick<FrameInput, 'watched'>, t: TaskNode): Boar
   return run === undefined ? verdictSaid(watched.verification?.[t.taskId]?.verdict) : run ? 'passed' : 'failed';
 };
 
-/** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. */
-export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent' | 'check' | 'redOnMerge'> => {
+/** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. A red merge marks only a row
+ *  whose next move is that merge: one in review, or landing again, says what it is doing now. */
+export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined, kind?: BoardKind): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent' | 'check' | 'redOnMerge'> => {
   if (t === undefined) return {};
   const check = boardCheck(f, t);
-  return { ...factsOf(t), ...(check === undefined ? {} : { check }), ...(redMergeFor(f.watched, t) ? { redOnMerge: true as const } : {}) };
+  return { ...factsOf(t), ...(check === undefined ? {} : { check }), ...(kind === 'merge' && redMergeFor(f.watched, t) ? { redOnMerge: true as const } : {}) };
 };
 
 export const boardIndex = (rows: readonly BoardRow[]): RowIndex => {

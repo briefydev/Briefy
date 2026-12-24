@@ -230,7 +230,7 @@ const indexes = new WeakMap<FrameInput['live']['tree']['order'], TaskIndex>();
 const sameDeps = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 const fresh = <T>(kept: Kept<T> | undefined, deps: readonly unknown[], now: number): kept is Kept<T> => kept !== undefined && now >= kept.at && now < kept.until && sameDeps(kept.deps, deps);
 const rowInput = (f: FrameInput, t: TaskNode, kind: Kind, w: WorkerNode | undefined): RowInput => {
-  const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined, facts = boardFacts(f, t);
+  const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined, facts = boardFacts(f, t, kind);
   return {
     task: { taskId: t.taskId, startedAt: t.startedAt, endedAt: t.endedAt, paused: t.paused, inQueue: t.inQueue,
       brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.review === undefined ? {} : { review: t.review }) },
