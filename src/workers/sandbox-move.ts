@@ -7,6 +7,8 @@ import { workLabel } from '../core/goal.js';
 import { log } from '../core/log.js';
 import { attempt } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
+import type { TaskRow } from '../memory/store.js';
+import { filedForSandbox } from '../memory/work-origin.js';
 import type { Forbid, SpawnOptions } from './adapter.js';
 import type { Jail, JailBackend } from './jail.js';
 import type { Leased } from './pool.js';
@@ -31,8 +33,10 @@ export const moveAll = (movers: ReadonlySet<Mover>): MoveOpen => (on, why) => {
   }
   return moved.flatMap(({ taskId, rests }) => (rests ? [taskId] : []));
 };
-/** What the open tasks of a goal are told where a task that is not the user's own alone joined it. */
-export const joinedBy = (goalId: string, taskId: string) => (): string => `${workLabel(taskId)} joined ${goalId} and is not yours alone, so this goes on in the sandbox too`;
+/** What the open tasks of a goal are told where a task joined it that is not the user's own alone, or is theirs and was filed
+ *  where their work does not open. */
+export const joinedBy = (goalId: string, { id, origin }: Pick<TaskRow, 'id' | 'origin'>) => (): string =>
+  `${workLabel(id)} joined ${goalId} ${filedForSandbox(origin) ? 'and was filed while your own work ran in the sandbox' : 'and is not yours alone'}, so this goes on in the sandbox too`;
 
 /** What a call of a closed worker is told. */
 export const MOVED_CALL = 'this session was ended: the task goes on in the sandbox, in a new session — stop here and do nothing else';

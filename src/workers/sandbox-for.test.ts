@@ -1,8 +1,12 @@
 // A worker starts open only where everything it takes holds: each input alone turned away from that is the sandbox.
 import { afterEach, describe, expect, it } from 'vitest';
 import { capabilityNamed } from '../evals/kit.js';
+import { seedStore } from '../memory/fixture.js';
+import { ownWorkIn } from '../memory/store-goals.js';
 import { holdSettings, settingPatchSchema } from '../core/setting.js';
-import { opensOn } from './sandbox-for.js';
+import { forRepo } from '../memory/store-repo.js';
+import { err, ok } from '../core/result.js';
+import { couldOpen, opensOn } from './sandbox-for.js';
 
 const REPO = '/repo';
 const POOL: Parameters<typeof opensOn>[0] = { jail: 'seatbelt', repo: REPO, traced: (id) => id === '1' };
@@ -36,6 +40,28 @@ describe('whether a worker starts open', () => {
   it('is not where nobody tells the pool whose work it is', () => {
     holdSettings({ [REPO]: { ownWork: 'open' } });
     expect(opensOn({ jail: 'seatbelt', repo: REPO })(START)).toBe(false);
+  });
+
+  it('stays the sandbox for work that could not open as it was filed, whatever is set since', () => {
+    const store = seedStore([]), own = ownWorkIn(() => store, () => undefined), here = forRepo(store, REPO, REPO, () => couldOpen({ jail: ok('seatbelt'), repo: REPO }));
+    const filed = (): string => { const id = here.addTaskFrom(own.asPerson({ kind: 'typed', ref: 't1' }), 'tidy the parser', 'implement'); if (!id.ok) throw id.error; return id.value; };
+    const opens = (taskId: string): boolean => opensOn({ ...POOL, traced: (id) => own.traced(id) && own.ownContext(id) })({ ...START, taskId });
+    holdSettings({ [REPO]: { ownWork: 'sandbox' } });
+    const before = filed();
+    holdSettings({ [REPO]: { ownWork: 'open' } });
+    const since = filed();
+    expect([before, since].map((id) => [own.ownContext(id), opens(id)])).toEqual([[false, false], [true, true]]);
+    // Set back, nothing opens, and what the work's workers are told stays as it was settled.
+    holdSettings({ [REPO]: { ownWork: 'sandbox' } });
+    expect([before, since].map((id) => [own.ownContext(id), opens(id)])).toEqual([[false, false], [true, false]]);
+    store.close();
+  });
+
+  it('is possible in a repo where the machine confines and the setting opens, whichever adapters are there', () => {
+    const here = (jail: Parameters<typeof couldOpen>[0]['jail']): readonly boolean[] => [REPO, '/other'].map((repo) => couldOpen({ jail, repo }));
+    expect(here(ok('bwrap'))).toEqual([false, false]);
+    holdSettings({ [REPO]: { ownWork: 'open' } });
+    expect([here(ok('bwrap')), here(ok('off')), here(err('no jail here'))]).toEqual([[true, false], [false, false], [false, false]]);
   });
 
   it('is not a client’s to set', () => {

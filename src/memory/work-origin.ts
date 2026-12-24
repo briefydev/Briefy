@@ -28,10 +28,11 @@ export type Origin = { readonly kind: OriginKind; readonly ref: string; readonly
 /** What the door knew as it filed the row and its readers ask again: the tip of the branch a land fix brings in, the
  *  paths a merge conflicted in, how many attempts a race has and which worker runs this one. `title`: the few words a
  *  goal's plan calls it by. `carries`: the task whose rest this one is, on rows an earlier version filed. `ranAsPerson`:
- *  the turn it was filed on ran as the person, which only the door that ran it says (`AsPerson`). `others`: somebody but
+ *  the turn it was filed on ran as the person, which only the door that ran it says (`AsPerson`). `mayOpen`: the
+ *  person's own work could open in the repo that filed it (`workers/sandbox-for.ts`), settled then and never since. `others`: somebody but
  *  the person at this machine said something to it since, which nothing takes back. `coming`: such words are on their way,
  *  and may have been taken. */
-const factsSchema = z.object({ title: z.string(), carries: z.string(), ranAsPerson: z.boolean(), others: z.boolean(), coming: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string() }).partial();
+const factsSchema = z.object({ title: z.string(), carries: z.string(), ranAsPerson: z.boolean(), mayOpen: z.boolean(), others: z.boolean(), coming: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string() }).partial();
 type OriginFacts = Readonly<z.infer<typeof factsSchema>>;
 
 /** Who files a goal: the door and its turn, and the request it spends. */
@@ -75,16 +76,28 @@ const TURN_KINDS: ReadonlySet<OriginKind> = new Set(['typed', 'delegated', 'race
 /** Whether a row began on a turn of theirs, by its own word. */
 const begun = ({ kind, facts }: Origin): boolean => TURN_KINDS.has(kind) && facts?.ranAsPerson === true;
 
+/** An origin as the repo that files its row keeps it: only there is it known whether the person's own work may open, and the
+ *  turn may have run in another folder. */
+export const filedWhere = (origin: Origin, mayOpen: (() => boolean) | undefined): Origin =>
+  (mayOpen === undefined || !begun(origin) ? origin : { ...origin, facts: { ...origin.facts, mayOpen: mayOpen() ? true : undefined } });
+/** Whether a row of the person's own was filed where their work may not open. */
+export const filedForSandbox = (origin: Origin | undefined): boolean => origin !== undefined && begun(origin) && origin.facts?.mayOpen !== true;
+
 /** An origin as a turn that runs as the person files a row with it, which says so (`OriginFacts.ranAsPerson`). */
 export type AsPerson = (origin: Origin) => Origin;
 
-type OwnWork = {
+export type OwnWork = {
   /** For the door that sees a turn run as the person: only this files work as theirs. */
   readonly asPerson: AsPerson;
   /** Whether a task or a goal leads back to a turn that ran as the person, door by door. */
   readonly traced: (id: string) => boolean;
   /** Whether `traced` of a task reads this other work: where it does not, nothing said to that work bears on the task. */
   readonly restsOn: (id: string, on: string) => boolean;
+  /** **Whether what its workers are told is the person's alone** (`OriginFacts.mayOpen`): every root it leads back to was filed
+   *  as theirs and able to open, and nobody else's words are known to be taken since. The same for all its workers, a
+   *  sandboxed one included. Words on their way change nothing yet, nor do those a daemon stopped on, which its row says
+   *  are coming and not whether they came: its workers are sandboxed then (`traced`), and told no more than before. */
+  readonly ownContext: (id: string) => boolean;
   /** **Words for a task or a goal from anybody but the person here**: once they were taken, and not where they were refused, it
    *  is no longer theirs alone, which is kept with it and said once. */
   readonly heard: (from: Speaker) => Heard;
@@ -99,8 +112,10 @@ type OwnWork = {
  *  puts running work that is no longer theirs in the sandbox, answering what it moved of the work the words were for; each row is told by it (`workers/sandbox-move.ts`). */
 export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: ((on: string, why: (taskId: string) => string) => readonly string[]) | undefined }): OwnWork => {
   const whys = new Map<string, string>();
-  /** Work words are on their way to, or that could not be kept as another's: nobody's until it is known. */
+  /** Work words are on their way to: nobody's until it is known. */
   const unsure: string[] = [];
+  /** Work that took another's words which could not be kept with its row. */
+  const lost = new Set<string>();
   /** Work marked `coming` here, where `unsure` says how it stands: any other mark is another daemon's or another front's. */
   const marked = new Set<string>();
   /** The goal it is or is part of, and that goal's tasks. */
@@ -110,16 +125,22 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
   };
   /** Whether another sender's words reached it, or may have. */
   const spokenTo = (id: string, facts: OriginFacts | undefined): boolean => facts?.others === true || (facts?.coming === true && !marked.has(id));
-  const root = (id: string, seen: ReadonlySet<string>): boolean => {
-    const origin = id === '' || seen.has(id) || unsure.includes(id) ? undefined : o.row(id)?.origin;
-    if (origin === undefined || spokenTo(id, origin.facts)) return false;
-    return FOR_WORK.has(origin.kind) ? root(origin.ref, new Set([...seen, id])) : begun(origin);
+  /** Whether every root a row leads back to is one of `is.root`, with no row on the way that `is.not`. */
+  const leadsTo = (is: { readonly root: (origin: Origin) => boolean; readonly not: (id: string, facts: OriginFacts | undefined) => boolean }): ((id: string) => boolean) => {
+    const root = (id: string, seen: ReadonlySet<string>): boolean => {
+      const origin = id === '' || seen.has(id) ? undefined : o.row(id)?.origin;
+      if (origin === undefined || is.not(id, origin.facts)) return false;
+      return FOR_WORK.has(origin.kind) ? root(origin.ref, new Set([...seen, id])) : is.root(origin);
+    };
+    // A chain that has a root ends there, so the work each row was filed for is followed no further than it.
+    const all = (id: string): boolean => {
+      const origin = o.row(id)?.origin;
+      return root(id, new Set()) && beside(id)?.every((each) => root(each, new Set())) === true && (origin === undefined || !FOR_WORK.has(origin.kind) || all(origin.ref));
+    };
+    return all;
   };
-  // A chain that has a root ends there, so the work each row was filed for is followed no further than it.
-  const traced = (id: string): boolean => {
-    const origin = o.row(id)?.origin;
-    return root(id, new Set()) && beside(id)?.every((each) => root(each, new Set())) === true && (origin === undefined || !FOR_WORK.has(origin.kind) || traced(origin.ref));
-  };
+  const traced = leadsTo({ root: begun, not: (id, facts) => lost.has(id) || unsure.includes(id) || spokenTo(id, facts) });
+  const ownContext = leadsTo({ root: (origin) => begun(origin) && origin.facts?.mayOpen === true, not: (id, facts) => lost.has(id) || facts?.others === true });
   /** A piece of work, then what each was filed for, as far back as the rows say. */
   const chain = (id: string, seen: readonly string[] = []): readonly string[] => {
     if (id === '' || seen.includes(id)) return seen;
@@ -136,7 +157,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
   };
   const taken = (from: Speaker, id: string, moved: readonly string[]): void => {
     const theirs = traced(id), goal = goalOf(id), why = `took words from ${sender(from)}`;
-    if (!o.keep(id)) unsure.push(id);
+    if (!o.keep(id)) lost.add(id);
     if (!theirs) return;
     whys.set(id, `${workLabel(id)} ${why}`);
     if (!moved.includes(id)) o.say(id, `${why}, so what comes of it${goal === '' ? '' : ` and of ${goal}`} runs in the sandbox`);
@@ -144,7 +165,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
   const heard = (from: Speaker): Heard => (named, then) => {
     const id = named.replace(/^#/u, '');
     // By its id alone: a front hears words for work of a repo whose rows it cannot read.
-    if (!unsure.includes(id)) {
+    if (!unsure.includes(id) && !lost.has(id)) {
       if (!o.coming(id)) return err(`the words for ${workLabel(id)} could not be recorded as another sender’s; they were not passed on`);
       marked.add(id);
     }
@@ -152,13 +173,15 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
     // Before the words are passed on, so no worker open on this work, or on work beside it, is there to read them.
     // Once a worker moved, words the work then refused count as taken: the move is what refuses an answer to its prompt.
     const moved = o.moves?.(id, movedBy(from, id)) ?? [];
-    const over = (said: Said): void => { unsure.splice(unsure.indexOf(id), 1); if (said.ok || moved.length > 0) taken(from, id, moved); else if (!unsure.includes(id) && marked.delete(id)) o.refused(id); };
-    const said = then();
-    // One that throws may have reached the work, so that stays nobody's.
-    if (said instanceof Promise) void said.then(over, () => undefined); else over(said);
+    const over = (end: 'took' | 'refused'): void => { unsure.splice(unsure.indexOf(id), 1); if (end === 'took' || moved.length > 0) taken(from, id, moved); else if (!unsure.includes(id) && !lost.has(id) && marked.delete(id)) o.refused(id); };
+    // One that throws may have reached the work, so its words count as taken.
+    const told = attempt(then);
+    if (!told.ok) { over('took'); throw told.error; }
+    const said = told.value, ended = (r: Said): void => { over(r.ok ? 'took' : 'refused'); };
+    if (said instanceof Promise) void said.then(ended, () => { over('took'); }); else ended(said);
     return said;
   };
-  return { asPerson: (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } }), traced, restsOn, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  return { asPerson: (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } }), traced, restsOn, ownContext, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is

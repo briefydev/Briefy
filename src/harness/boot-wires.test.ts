@@ -23,6 +23,8 @@ import { openedAt } from '../memory/fixture.js';
 import { forOwner } from '../memory/curator.js';
 import { keptHere } from '../memory/store-repo.js';
 import { DECLARATION } from './checks.js';
+import { err } from '../core/result.js';
+import * as jailBackend from '../workers/jail-backend.js';
 import * as configFile from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { holdSettings, settingIn } from '../core/setting.js';
@@ -550,14 +552,36 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       if (!id.ok) throw id.error;
       return id.value;
     };
-    expect([filed({ ranAsPerson: true }), filed({}), 'unknown'].map((id) => poolTraced?.(id))).toEqual([true, false, false]);
     const ref = { workerId: 'w1', taskId: '1', mode: 'implement' } as const;
     vi.stubEnv('BRIEFY_JAIL', '');
     try {
+      const shut = filed({ ranAsPerson: true });
+      holdSettings({ [b.repo]: { ownWork: 'open' } });
+      expect([shut, filed({ ranAsPerson: true }), filed({}), 'unknown'].map((id) => poolTraced?.(id))).toEqual([false, true, false, false]);
       expect([unfenced?.(ref), unfenced?.({ ...ref, open: true })]).toEqual([false, true]);
       vi.stubEnv('BRIEFY_JAIL', 'off');
       expect(unfenced?.(ref)).toBe(true);
-    } finally { vi.unstubAllEnvs(); await b.stop(); }
+    } finally { holdSettings({}); vi.unstubAllEnvs(); await b.stop(); }
+  });
+
+  it('has a line typed here kept as able to open where the setting opens this repo as it is filed, whichever adapters are there', async () => {
+    vi.stubEnv('BRIEFY_JAIL', '');
+    const quiet = quietWorker(), able = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [{ ...quiet, capability: { ...quiet.capability, mayOpen: true } }], preferred: 'unsealed:m' }), unable = await booted();
+    try {
+      for (const b of [able, unable]) vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+      let lines = 0;
+      const typed = async (b: typeof able, sender: 'typed' | 'program'): Promise<readonly unknown[]> => {
+        const ran = await b.front.run(`tidy parser ${String(lines += 1)}`, { as: 'task', sender, ...(sender === 'typed' ? { here: true } : { from: 'a program' }) });
+        return ran.ok ? ran.value.filed.map((id) => taskIn(b.store, id)?.origin?.facts?.mayOpen) : [ran.error];
+      };
+      expect(await typed(able, 'typed')).toEqual([undefined]);
+      holdSettings({ [able.repo]: { ownWork: 'open' }, [unable.repo]: { ownWork: 'open' } });
+      expect([await typed(able, 'typed'), await typed(able, 'program'), await typed(unable, 'typed')]).toEqual([[true], [undefined], [true]]);
+      // What confines a worker was found at boot: a probe that would fail now is neither made nor heeded.
+      const probed = vi.spyOn(jailBackend, 'detectJailBackend').mockReturnValue(err('no jail here'));
+      expect([await typed(able, 'typed'), probed.mock.calls.length]).toEqual([[true], 0]);
+      probed.mockRestore();
+    } finally { holdSettings({}); vi.unstubAllEnvs(); await able.stop(); await unable.stop(); }
   });
 
   it('hands the permission gate the answerer’s own dial, as asked for: full-auto in shadow and live alike', async () => {

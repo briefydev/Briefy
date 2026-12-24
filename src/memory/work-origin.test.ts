@@ -1,13 +1,13 @@
 // Where work came from is kept by the door that files it and read off the row, never off the words of its brief.
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
 import { ownWorkIn } from './store-goals.js';
 import { forRepo } from './store-repo.js';
-import { clausesBy, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
+import { clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
 
 // A fix's opening words, as anybody can type them.
 const LAND_WORDS = 'Bring your branch into this work (task #1): `git merge main`';
@@ -284,6 +284,82 @@ describe('whose work it is', () => {
     for (const each of [plain, fix, none, goal]) expect(store.heardOthers(each).ok).toBe(true);
     const facts = [plain, fix, none].map((each) => value(store.task(each))?.origin?.facts);
     expect([...facts, value(store.goal(goal))?.origin?.facts]).toEqual([{ others: true }, { tip: 'abc', others: true }, undefined, { others: true }]);
+    store.close();
+  });
+});
+
+describe('whether what a task’s workers are told is the person’s alone', () => {
+  const OPEN = { ranAsPerson: true, mayOpen: true } as const;
+  /** …of a daemon in a repo where their work may open, or may not. */
+  const open = (store: ReturnType<typeof opened>, could = true) => { const own = ownWorkIn(() => store, () => undefined); return { ...own, asPerson: (origin: Origin): Origin => filedWhere(own.asPerson(origin), () => could) }; };
+  const task = (store: ReturnType<typeof opened>, origin: Origin, goalId?: string): string => {
+    const id = value(store.addTaskFrom(origin, 'add the box', 'implement'));
+    if (goalId !== undefined) value(store.updateTask(id, { goalId }));
+    return id;
+  };
+
+  it('is settled as its root is filed, for all that follows from it, and read the same by a daemon started since', async () => {
+    const { path, store } = await newStore(), own = open(store);
+    const line = task(store, own.asPerson({ kind: 'typed', ref: 't1' })), goal = value(store.addGoalFrom(own.asPerson({ kind: 'delegated', ref: 't1' }), 'ship search'));
+    const ids = [line, task(store, { kind: 'review', ref: line }), task(store, { kind: 'answer', ref: line }), goal, task(store, { kind: 'goal', ref: goal }, goal)];
+    const closed = task(store, open(store, false).asPerson({ kind: 'typed', ref: 't2' })), fix = task(store, { kind: 'merge-fix', ref: closed });
+    expect(value(store.task(line))?.origin?.facts).toEqual(OPEN);
+    expect([...ids, closed, fix].map((id) => [own.traced(id), own.ownContext(id)])).toEqual([...ids.map(() => [true, true]), [true, false], [true, false]]);
+    store.close();
+    const again = opened(path);
+    // What could open now is not asked again.
+    for (const could of [true, false]) expect([...ids, closed, fix].map(open(again, could).ownContext)).toEqual([...ids.map(() => true), false, false]);
+    again.close();
+  });
+
+  it('is so for no other sender’s work, nor for a goal with one part that was not', () => {
+    const store = opened(), own = open(store);
+    const goal = value(store.addGoalFrom(own.asPerson({ kind: 'typed', ref: 't1' }), 'ship search')), part = task(store, { kind: 'goal', ref: goal }, goal);
+    const others = [task(store, { kind: 'phone', ref: 't2', facts: OPEN }), task(store, { kind: 'typed', ref: 't2', facts: { mayOpen: true } }), task(store, { kind: 'issue', ref: 'github:9' }), value(store.addTask('no origin', 'implement'))];
+    expect([[goal, part], others, ['unknown', '']].map((ids) => ids.map(own.ownContext))).toEqual([[true, true], [false, false, false, false], [false, false]]);
+    task(store, open(store, false).asPerson({ kind: 'typed', ref: 't3' }), goal);
+    expect([goal, part].map(own.ownContext)).toEqual([false, false]);
+    store.close();
+  });
+
+  it('holds while another’s words are on their way and after they were refused, and ends for good once some are taken', async () => {
+    const store = opened(), own = open(store), id = task(store, own.asPerson({ kind: 'typed', ref: 't1' })), fix = task(store, { kind: 'review', ref: id });
+    const held = (): readonly unknown[] => [own, open(store)].flatMap((each) => [id, fix].map(each.ownContext));
+    const refusal = Promise.withResolvers<ReturnType<typeof err<string>>>(), slow = own.heard('phone')(id, () => refusal.promise);
+    expect([own.traced(id), held()]).toEqual([false, [true, true, true, true]]);
+    refusal.resolve(err('it has ended'));
+    await slow;
+    expect([own.traced(id), held()]).toEqual([true, [true, true, true, true]]);
+    own.heard('phone')(id, () => ok('told'));
+    expect(held()).toEqual([false, false, false, false]);
+    store.close();
+  });
+
+  it('is not once words were passed on by a call that threw or was rejected, which its row keeps', async () => {
+    const store = opened(), own = open(store), ids = ['t1', 't2'].map((ref) => task(store, own.asPerson({ kind: 'typed', ref })));
+    const failed = new Error('the line dropped');
+    expect(() => own.heard('phone')(ids[0] ?? '', () => { throw failed; })).toThrow(failed);
+    await expect(own.heard('phone')(ids[1] ?? '', () => Promise.reject(failed))).rejects.toBe(failed);
+    expect(ids.map((id) => [own.ownContext(id), own.traced(id), value(store.task(id))?.origin?.facts])).toEqual(ids.map(() => [false, false, { ...OPEN, others: true }]));
+    store.close();
+  });
+
+  it('is not once words were taken that its row could not keep', () => {
+    const store = opened(), own = open(store), [id, fix] = [task(store, own.asPerson({ kind: 'typed', ref: 't1' })), task(store, { kind: 'review', ref: '1' })];
+    vi.spyOn(store, 'heardOthers').mockReturnValue(err(new Error('the disk is full')));
+    own.heard('phone')(id, () => ok('told'));
+    expect([id, fix].map((each) => [own.ownContext(each), own.traced(each)])).toEqual([[false, false], [false, false]]);
+    // The next words change nothing of it, refused or not.
+    own.heard('phone')(id, () => err('it has ended'));
+    expect([own.ownContext(id), own.traced(id)]).toEqual([false, false]);
+    store.close();
+  });
+
+  it('holds after a daemon stopped with words on their way, whose workers are sandboxed', () => {
+    const store = opened(), own = open(store), id = task(store, own.asPerson({ kind: 'typed', ref: 't1' }));
+    void own.heard('phone')(id, () => new Promise<ReturnType<typeof ok<string>>>(() => undefined));
+    const since = open(store);
+    expect([since.traced(id), since.ownContext(id)]).toEqual([false, true]);
     store.close();
   });
 });

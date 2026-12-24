@@ -20,7 +20,8 @@ import type { Booted } from './boot.js';
 import { handlersFor } from './handlers.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 
-type OriginFacts = NonNullable<Parameters<Store['addTaskFrom']>[0]['facts']>;
+type Origin = Parameters<Store['addTaskFrom']>[0];
+type OriginFacts = NonNullable<Origin['facts']>;
 
 const WAIT_MS = 30_000;
 const CASE_MS = 90_000;
@@ -145,8 +146,8 @@ const twoOpen = async () => {
   return { s, goal, ids, runs };
 };
 
-/** A task somebody else asked for, filed into the goal. */
-const joinedByIssue = (s: Stand, goal: string) => s.b.tasks.join(goal, 'fix the reported typo', 'investigate', { dependsOn: [], origin: { kind: 'issue', ref: '5' } });
+/** A task filed into the goal, somebody else's unless `origin` says otherwise. */
+const joinedBy = (s: Stand, goal: string, origin: Origin = { kind: 'issue', ref: '5' }) => s.b.tasks.join(goal, 'fix the reported typo', 'investigate', { dependsOn: [], origin });
 
 it('closes an open worker another sender’s words are for, and hands them to its session in the sandbox', async () => {
   const s = await stand({ steers: true }), id = s.file(OWN), done = s.run(id);
@@ -191,11 +192,15 @@ it('moves every open worker of a goal another sender spoke to, and says so on ea
   expect(ids.map(s.rows)).toEqual([[line], [line]]);
 }, CASE_MS);
 
-it('moves every open worker of a goal that a task somebody else asked for joins, and says so on each row', async () => {
+it.each([
+  { by: 'a task somebody else asked for joins', origin: { kind: 'issue', ref: '5' }, ownWork: 'open', why: 'is not yours alone' },
+  { by: 'the user’s own task joins while their work is set to the sandbox', origin: { kind: 'typed', ref: 't2', facts: OWN }, ownWork: 'sandbox', why: 'was filed while your own work ran in the sandbox' },
+] as const)('moves every open worker of a goal that $by, and says why on each row', async ({ origin, ownWork, why }) => {
   const { s, goal, ids, runs } = await twoOpen();
-  expect(joinedByIssue(s, goal)).toMatchObject({ ok: true });
-  const joined = s.b.store.goalTasks(goal), added = joined.ok ? joined.value.find((row) => !ids.includes(row.id))?.id : undefined;
-  const line = `#${String(added)} joined ${goal} and is not yours alone, so this goes on in the sandbox too`;
+  holdSettings({ [s.b.repo]: { ownWork } });
+  expect(joinedBy(s, goal, origin)).toMatchObject({ ok: true });
+  const rows = s.b.store.goalTasks(goal), added = rows.ok ? rows.value.find((row) => !ids.includes(row.id))?.id : undefined;
+  const line = `#${String(added)} joined ${goal} and ${why}, so this goes on in the sandbox too`;
   expect(ids.map(s.rows)).toEqual([[line], [line]]);
   for (const run of runs) expect((await run).ok).toBe(true);
   expect(s.log.sent.filter((each) => each.open)).toHaveLength(ids.length);
@@ -311,7 +316,7 @@ const unsaved = (s: Stand, part: string): readonly string[] => {
 
 it('files a task that joins a goal, and closes the goal’s open workers, though a row cannot be saved', async () => {
   const { s, goal, ids, runs } = await twoOpen(), lost = unsaved(s, ' joined ');
-  expect(joinedByIssue(s, goal)).toMatchObject({ ok: true });
+  expect(joinedBy(s, goal)).toMatchObject({ ok: true });
   expect([lost.length, ...ids.map((id) => s.rows(id).length)]).toEqual([1, 1, 1]);
   await Promise.all(runs);
   expect(s.log.sent.map((each) => each.open)).toEqual([true, true, false, false]);

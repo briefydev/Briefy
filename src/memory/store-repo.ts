@@ -7,6 +7,7 @@ import { mapOk, ok, type Result } from '../core/result.js';
 import type { Stamped } from '../core/events.js';
 import type { Memory, Store } from './store.js';
 import { saidHere } from './store-memories.js';
+import { filedWhere } from './work-origin.js';
 import type { GoalRow } from './store-goals.js';
 import type { TaskRow } from './store-tasks.js';
 import type { ShortJobRequest } from './short-jobs.js';
@@ -28,8 +29,10 @@ const own = <T extends { readonly repo: string | null }>(row: Result<T | null, E
  *
  *  **Events are read by `stamp`, the key the attachment's bus writes** (`boot.ts`: the folder, which is the repo
  *  where there is one). The bare view kept the raw `recent`, and `''` read as no filter, so a folder with no git
- *  opened on every repo's transcript (2026-09-21). One key for what the bus stamps and what the view replays (R7). */
-export const forRepo = (store: Store, repo: string, stamp: string = repo): Store => {
+ *  opened on every repo's transcript (2026-09-21). One key for what the bus stamps and what the view replays (R7).
+ *
+ *  `mayOpen`: whether the person's own work may open in this repo now, which each root filed here keeps. */
+export const forRepo = (store: Store, repo: string, stamp: string = repo, mayOpen?: () => boolean): Store => {
   // `from` passes through: a view that dropped it read "this week" as all time (found on the owner's store, 2026-09-25).
   const recent: Store['recent'] = (types, limit, _repo, from) => store.recent(types, limit, stamp, from);
   // **A memory list names its repo, or reads this one's** (row 53): this repo's facts and the global ones, so a rule
@@ -49,7 +52,7 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo): Store
   return {
     ...store,
     addTask: (brief, mode, request, replaces) => inRepo(store.addTask(brief, mode, mineOf(request), replaces)),
-    addTaskFrom: (origin, brief, mode, job = {}) => inRepo(store.addTaskFrom(origin, brief, mode, { ...job, request: mineOf(job.request) })),
+    addTaskFrom: (origin, brief, mode, job = {}) => inRepo(store.addTaskFrom(filedWhere(origin, mayOpen), brief, mode, { ...job, request: mineOf(job.request) })),
     addTasks: (jobs) => {
       const filed = store.addTasks(jobs.map((j) => ({ ...j, request: { ...j.request, repo } })));
       if (filed.ok) for (const id of filed.value) store.updateTask(id, { repo });
@@ -70,7 +73,7 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo): Store
     task: (id) => own(store.task(id), repo),
     goalTasks: (goalId) => mine(store.goalTasks(goalId), repo),
     taskCounts: () => store.taskCounts(repo),
-    addGoalFrom: (origin, line, owner) => goalInRepo(store.addGoalFrom(origin, line, owner)),
+    addGoalFrom: (origin, line, owner) => goalInRepo(store.addGoalFrom(filedWhere(origin, mayOpen), line, owner)),
     addGoal: (line, owner) => goalInRepo(store.addGoal(line, owner)),
     goals: (): Result<readonly GoalRow[], Error> => mine(store.goals(), repo),
     // One goal by its key, shown only where it is this repo's: the view `goals()` is, for one id.
