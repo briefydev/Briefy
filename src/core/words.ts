@@ -154,9 +154,11 @@ export const stoppedBy = (message: string): string | null => {
   return why === undefined ? `by you${rest.replace(/^:\s*(stopped\b)?/u, ' ').trimEnd()}`.replace(/ {2,}/gu, ' ') : `by you — ${why.trimEnd()}`;
 };
 /** **A stop you made offers no resume** (the sixth walk, 2026-11-29: `/kill 23`, then a `Resume #23?` chip under the news
- *  of it): you ended it, so neither the news (`harness/front-wake.ts`) nor the chips (`ui/offer.ts`) name a next step.
- *  `/resume N`, typed, still takes it up. */
+ *  of it): you ended it, so neither the news as drawn (`harness/front-wake.ts`) nor the chips (`ui/offer.ts`) name a next
+ *  step. The box that asked said `/resume` takes it up (`stopResumes`), and the chat is told the same. */
 export const stoppedByYou = (message: string): boolean => stoppedBy(message) !== null;
+/** How stopped work is taken up again, one spelling for the stop box, the chat's news and what a stopped task left. */
+export const stopResumes = (taskId = ''): string => `/resume${taskId === '' ? '' : ` ${taskId}`} goes on`;
 /** **What the native Codex door says when new work is refused**: current action authority, the account's included usage, or
  *  a stop you set, or its login switched off — never a fault in the work. g185 (2026-10-28) was filed to find "the root
  *  cause" of two tasks that ended on the first. */
@@ -211,6 +213,8 @@ export const UNGATED = 'ungated — no checks ran';
  *  `.briefy.json` added beside the project's ran, and none of the project's did, so "no checks ran" stood beside a green
  *  `render-short`. Those prove the new work and never vouch for it (`harness/verify.ts gatedBy`). */
 export const UNGATED_OWN = 'ungated — none of the project’s checks ran';
+/** A finish of work that no check runs on, an investigation or a review: what its verdict holds is no pass. */
+export const NOT_CHECKED = 'not checked — no checks run on work of this kind';
 /** **A finish over red checks** (step 4, #179): the verifier refused, the judge took the report anyway (`recourse.ts`),
  *  and the row, the chat and the board said only `done`. Said beside the state wherever `UNGATED` is. */
 export const acceptedOverRed = (failing: readonly string[]): string => `accepted over red checks: ${failing.join(', ')}`;

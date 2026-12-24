@@ -293,7 +293,14 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
     call,
     url: () => s.url,
     navigate: async (url) => {
+      // Chrome answers once the page is on its way in, with the one before it still up: whatever is asked next would meet
+      // that one, and a file saved from it is never said. A download, a failure or a place on the same page brings none.
+      const came = new Set<string>();
+      const stop = d.cdp.on((method, p, session) => { if (session === sessionId && method === 'Page.frameNavigated' && isRecord(p['frame'])) came.add(text(p['frame']['loaderId'])); });
       const went = await tryCatch(() => call('Page.navigate', { url }));
+      const coming = went.ok && went.value['errorText'] === undefined && went.value['isDownload'] !== true ? text(went.value['loaderId']) : '';
+      if (coming !== '') await held(() => came.has(coming), LOAD_WAIT_MS);
+      stop();
       return went.ok ? { of: 'navigate', tabId: d.tabId, url } : errorOf(went.error, 'no tab');
     },
     askMirror: asked,

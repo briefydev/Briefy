@@ -64,7 +64,7 @@ describe('a raw worker’s read of a secret', () => {
     const events = await ran(await tempDir(), [], [[{ name: 'read_file', input: { path: '.env' } }], [{ name: 'report', input: REPORTED }]]);
     // `harness/legs.ts` turns every one of these into `worker.tool`, for every adapter and with no new wire —
     // which is why the arming point moved here rather than onto a callback threaded through the pool.
-    expect(events).toContainEqual({ type: 'tool', id: '', name: 'read_file', input: { path: '.env' }, parent: null });
+    expect(events.find((e) => e.type === 'tool')).toMatchObject({ name: 'read_file', input: { path: '.env' }, parent: null });
     // And it is announced *before* the call is made, so a read that fails still taints — there is no `.env` in
     // an empty worktree, and a task that tried to read a secret is not one to give the benefit of the doubt to.
     expect(events.filter((e) => e.type === 'tool')).toHaveLength(2);

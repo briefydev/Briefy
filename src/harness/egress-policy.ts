@@ -13,14 +13,14 @@
 // **The card comes on every dial, full-auto too**: a command
 // runs with no word of it read, so the site it reaches is where a deploy or a post is met.
 import { isIP } from 'node:net';
-import { GRANT, GRANT_LASTS, SITE_CARD_MS, WORKER } from '../core/budgets.js';
+import { GRANT_LASTS, SITE_CARD_MS, WORKER } from '../core/budgets.js';
 import type { Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { LIFECYCLE } from '../core/lifecycle.js';
 import { log } from '../core/log.js';
 import { attempt } from '../core/result.js';
 import { siteOf } from '../core/site.js';
-import { EGRESS_GRANT, siteGranted, siteTarget } from '../memory/grants.js';
+import { allowSite, EGRESS_GRANT, siteGranted, siteTarget } from '../memory/grants.js';
 import type { Store } from '../memory/store.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import type { Taint } from '../tools/taint.js';
@@ -206,8 +206,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     if (over(taskId)) return WITHDRAWN;
     if (taskId !== null && answer === LAPSED) { attempt(() => d.asker.withdraw(o.key)); nobodys({ site, destination, port: o.port, taskId, check: o.check }); }
     if (any && answer === ANY) return openTo(taskId, { host, site, port: o.port, workerId, check: o.check });
-    const now = Date.now();
-    if (answer === ALWAYS) d.store.grant({ repo: d.repo, tool: EGRESS_GRANT, target: siteTarget(site, o.port), createdAt: now, expiresAt: now + GRANT.ttlMs, source: `egress:${workerId}` });
+    if (answer === ALWAYS) allowSite(d, { host: site, port: o.port, source: `egress:${workerId}` });
     return answer;
   };
   /** Let through with no card, and said: a grant of the repo's, or your `ANY` for the task. */
@@ -303,6 +302,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
       if (onList(host, ask.port)) return through({ ...reach, why: LIST_WHY });
       return passes({ ...reach, taskId: null }) ?? (onceOfAll(rows).includes(siteTarget(site, port)) && through({ ...reach, why: ONCE_WHY }));
     },
+    refused: (host) => said.get(saidKey(workOf(work).at(-1)?.workerId ?? '', siteOf(host), HTTPS)) === false,
     answers: () => {
       const grants = d.store.grants(d.repo), now = Date.now();
       const always = grants.ok ? grants.value.filter((g) => g.tool === EGRESS_GRANT && g.revokedAt === null && g.expiresAt > now).map((g) => g.target) : [];

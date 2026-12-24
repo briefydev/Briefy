@@ -835,6 +835,33 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });
   });
 
+  /** Every word of a wrapped command, its program first. */
+  const words = (jailed: Jailed): readonly string[] => [jailed.file, ...jailed.args];
+  const STEP: readonly string[] = ['nice', '-n', String(WORKER.niceness)];
+  const WRAPS = ['wrap', 'wrapWorker', 'wrapOnTty'] as const;
+
+  it.each(['seatbelt', 'bwrap', 'off'] as const)('puts what a CLI outside the jail starts in the same jail, word for word, without a second step (%s)', async (backend) => {
+    const worktree = realpathSync(await tempDir()), vendor = realpathSync(await tempDir());
+    const folder = join(vendor, 'projects'), but = join(folder, 'outputs'), open = [join(vendor, 'plans')], shut = { folder, but: [but] };
+    for (const dir of [but, ...open]) mkdirSync(dir, { recursive: true });
+    const given = spec({ backend, worktree, writable: [], vendor: [vendor], net: 'proxied', proxy: 47124, doors: [47124] });
+    // The CLI's own home read-only but for what is open is what `forCli` is for, so the plain jail is given the same.
+    const cli = jailFor(given).forCli(open, shut), plain = jailFor({ ...given, cliOutside: { open, shut } });
+    for (const by of WRAPS) expect([...STEP, ...words(cli[by]('/bin/sh', ['-c', 'ls']))], by).toEqual(words(plain[by]('/bin/sh', ['-c', 'ls'])));
+    // Its checks are the daemon's to start, so they take the step themselves.
+    expect(words(cli.forChecks().wrap('/bin/sh', ['-c', 'ls']))).toEqual(words(plain.forChecks().wrap('/bin/sh', ['-c', 'ls'])));
+  });
+
+  it.each(['seatbelt', 'bwrap', 'off'] as const)('steps a CLI inside the jail, and its checks, down once (%s)', async (backend) => {
+    const worktree = realpathSync(await tempDir());
+    // One jail whose checks are a jail of their own, and one that already is a check's.
+    for (const over of [{ net: 'none' }, { net: 'local', doors: [] }] as const) {
+      const jail = jailFor(spec({ backend, worktree, writable: [], ...over }));
+      const wrapped = [...WRAPS.map((by) => jail[by]('/bin/sh', ['-c', 'ls'])), jail.forChecks().wrap('/bin/sh', ['-c', 'ls']), jail.forCli([]).forChecks().wrap('/bin/sh', ['-c', 'ls'])].map(words);
+      for (const line of wrapped) expect([line.slice(0, STEP.length), line.filter((word) => word === 'nice').length]).toEqual([STEP, 1]);
+    }
+  });
+
   it('fails closed on a platform with no backend, and honours the explicit off switch', () => {
     expect(detectJailBackend({}, 'win32').ok).toBe(false);
     expect(detectJailBackend({ BRIEFY_JAIL: 'off' }, 'win32')).toEqual({ ok: true, value: 'off' });
