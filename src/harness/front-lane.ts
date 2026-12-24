@@ -4,6 +4,7 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus, WaitingLine } from '../core/events.js';
 import { FRONT, LATENCY } from '../core/budgets.js';
+import { oneAtATime } from '../core/one-at-a-time.js';
 import { err, ok, type Result } from '../core/result.js';
 
 /** The tasks a line's turn set going, by id, in order: each it filed, and each it resumed, for a wait to wait on. */
@@ -78,16 +79,11 @@ export const endedOr = (ended: Promise<unknown>): Promise<void> =>
   });
 
 export const createLane = (bus: EventBus, filing: Filed = (filed) => ({ filed })): Lane => {
-  /** The jobs whose turn has not come, in the order they were taken. */
-  const queue: { readonly byItself: boolean; readonly go: () => void }[] = [];
-  /** Every job not yet ended, the one running and those in the queue. */
-  const jobs = new Set<Promise<unknown>>();
+  const turns = oneAtATime();
   /** What the line answering now has set going; null between lines, and while the daemon's news has the lane. */
   let open: string[] | null = null;
   /** …and who is told of each, where its caller asked to be. */
   let heard: Caller['filed'];
-  /** Whether a job has the lane: a line taken while one does, waits. */
-  let busy = false;
   let waiting: readonly { readonly id: number; readonly line: WaitingLine }[] = [];
   let ids = 0;
   const lines = (): WaitingLine[] => waiting.map((w) => w.line);
@@ -95,24 +91,9 @@ export const createLane = (bus: EventBus, filing: Filed = (filed) => ({ filed })
     waiting = next;
     bus.emit({ type: 'front.waiting', lines: lines() });
   };
-  /** The lane to the oldest job, or while a line waits, to the oldest that is not a turn of Briefy's own. */
-  const next = (): void => {
-    const [job] = queue.splice(waiting.length === 0 ? 0 : queue.findIndex((j) => !j.byItself), 1);
-    busy = job !== undefined;
-    job?.go();
-  };
-  const take = <T>(job: () => Promise<T>, { byItself }: { readonly byItself: boolean }): Promise<T> => {
-    const ended = new Promise<void>((go) => { queue.push({ byItself, go }); }).then(job).finally(() => { jobs.delete(ended); next(); });
-    jobs.add(ended);
-    // A failure is its caller's to hear, and one nobody listens for never stops the daemon.
-    void ended.catch(() => undefined);
-    if (!busy) next();
-    return ended;
-  };
-  const run: Lane['run'] = (job) => take(job, { byItself: false });
   /** The line on the waiting list while a job is ahead of it, off it when its turn comes. */
   const waitFor = <T>(said: Said | undefined, job: () => Promise<T>): (() => Promise<T>) => {
-    if (said === undefined || !busy) return job;
+    if (said === undefined || !turns.busy()) return job;
     const id = (ids += 1);
     told([...waiting, { id, line: { input: said.input, ...(said.from === undefined ? {} : { from: said.from }), since: Date.now() } }]);
     return () => {
@@ -138,6 +119,9 @@ export const createLane = (bus: EventBus, filing: Filed = (filed) => ({ filed })
     }
   };
   const line = <T>(caller: Caller | undefined, turn: () => Promise<Result<T, string>>, said?: Said): Promise<Result<T & Filing, string>> =>
-    waiting.length >= FRONT.linesWaiting ? Promise.resolve(err(FULL)) : run(waitFor(said, named(caller, turn)));
-  return { run, byItself: (turn) => take(named(undefined, turn), { byItself: true }), line, own, waiting: lines, drained: () => endedOr(Promise.allSettled(jobs)) };
+    waiting.length >= FRONT.linesWaiting ? Promise.resolve(err(FULL)) : turns.take('line', waitFor(said, named(caller, turn)));
+  return {
+    run: (job) => turns.take('between', job), byItself: (turn) => turns.take('briefy', named(undefined, turn)),
+    line, own, waiting: lines, drained: () => endedOr(turns.ended()),
+  };
 };
