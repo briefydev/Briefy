@@ -53,6 +53,22 @@ describe('screen reducer', () => {
     s = reduce(s, { type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 3_612_000, seq: 5, at: 3_612_000, repo: '' });
     expect(s.lines.flatMap((l) => (l.kind === 'ended' ? [[l.ms, l.waited]] : []))).toEqual([[12_000, 3_600_000]]);
   });
+  it('counts a wait only on the turn’s own cards: its repo’s, and one its own call raised about another folder', () => {
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const waitedOn = (card: { readonly repo: string; readonly callId?: string }): unknown => {
+      let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'fix the bugs', seq: 1, at: 0, repo: '/kanban' });
+      s = reduce(s, { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: {}, seq: 2, at: 1000, repo: '/kanban' });
+      s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'Fixed.', seq: 3, at: 2000, repo: '/kanban' });
+      s = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'allow it?', options: ['y', 'n'], ...card, seq: 4, at: 3000 });
+      s = reduce(s, { type: 'question.answered', questionId: 'q1', answer: 'y', seq: 5, at: 20_000, repo: card.repo });
+      s = reduce(s, { type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 60_000, seq: 6, at: 60_000, repo: '/kanban' });
+      return s.lines.flatMap((l) => (l.kind === 'ended' ? [[l.ms, l.waited]] : []));
+    };
+    expect(waitedOn({ repo: '/express' })).toEqual([[60_000, undefined]]);
+    expect(waitedOn({ repo: '/express', callId: 'another repo’s call' })).toEqual([[60_000, undefined]]);
+    expect(waitedOn({ repo: '/kanban' })).toEqual([[43_000, 17_000]]);
+    expect(waitedOn({ repo: '/new-project', callId: 'c1' })).toEqual([[43_000, 17_000]]);
+  });
   it('times a turn as worked, not waited, when the only card up was left open before it began', () => {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let s = reduce(initial('x'), { type: 'question.asked', questionId: 'old', text: 'run soffice as you?', options: ['y', 'n'], seq: 1, at: 1000, repo: '' });

@@ -31,10 +31,12 @@ export const cardKept = (s: Screen, questionId: string): Screen => {
 // one that took it down, whatever path did either, and a turn's worked time leaves that out (`state.ts ended`).
 
 /** What this reads of a screen: its open cards, and the waits kept so far. */
-type Waiting = { readonly questions: readonly { readonly questionId: string; readonly taskId?: string }[]; readonly waits?: readonly Wait[] };
+type Waiting = { readonly questions: readonly ({ readonly questionId: string; readonly taskId?: string } & Raised)[]; readonly waits?: readonly Wait[] };
+/** Who raised a card: its repo, and the chat's call it asks leave for. */
+type Raised = { readonly repo?: string; readonly callId?: string };
 
 /** One of the chat's cards, up from `from` until `to` (null: still up). */
-export type Wait = { readonly id: string; readonly from: number; readonly to: number | null };
+export type Wait = Raised & { readonly id: string; readonly from: number; readonly to: number | null };
 /** How long, between `from` and `to`, at least one of the chat's cards was up: overlapping cards count once. */
 const waitedIn = (waits: readonly Wait[], from: number, to: number): number => {
   const spans = waits.map((w) => [Math.max(from, w.from), Math.min(to, w.to ?? to)] as const).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
@@ -51,21 +53,25 @@ const KEPT_WAITS = 32;
 /** The chat's cards that came or went with this event, timed by it: whatever path put a card up or took it down. */
 export const timedWaits = <S extends Waiting>(was: S, now: S, at: number): S => {
   if (was.questions === now.questions) return now;
-  const up = new Set(now.questions.filter((q) => q.taskId === undefined).map((q) => q.questionId));
+  const up = new Map(now.questions.filter((q) => q.taskId === undefined).map((q) => [q.questionId, q]));
   const kept = was.waits ?? [];
   const closed = kept.map((w) => (w.to === null && !up.has(w.id) ? { ...w, to: at } : w));
   const known = new Set(kept.map((w) => w.id));
-  const opened = [...up].filter((id) => !known.has(id)).map((id): Wait => ({ id, from: at, to: null }));
+  const opened = [...up].filter(([id]) => !known.has(id)).map(([id, q]): Wait => ({ id, from: at, to: null, ...(q.repo === undefined ? {} : { repo: q.repo }), ...(q.callId === undefined ? {} : { callId: q.callId }) }));
   const waits = [...closed, ...opened];
   const open = waits.filter((w) => w.to === null);
   return { ...now, waits: [...waits.filter((w) => w.to !== null).slice(-KEPT_WAITS), ...open] };
 };
 
-/** A turn's worked time, and the time the chat's cards waited on you within it, apart: absent where none waited. */
-export const workedOf = (waits: readonly Wait[], totalMs: number, at: number): { readonly ms: number; readonly waited?: number } => {
+/** A turn's worked time, and the time its own cards waited on you within it, apart: absent where none waited. */
+export const workedOf = (s: Pick<Screen, 'lines' | 'waits'>, e: { readonly turnId: string; readonly totalMs: number; readonly at: number; readonly repo?: string | undefined }): { readonly ms: number; readonly waited?: number } => {
+  const start = e.at - e.totalMs;
+  // Every repo's cards reach every window, and another chat's card holds nothing here. A card about another folder is
+  // still this turn's where one of its calls raised it: a project it is making.
+  const calls = new Set(s.lines.flatMap((l) => (l.kind === 'call' && l.turnId === e.turnId ? [l.callId] : [])));
+  const own = (w: Wait): boolean => w.repo === e.repo || (w.callId !== undefined && calls.has(w.callId));
   // Only cards put up during the turn: one left open from an earlier turn, or from before a restart, is not this turn
-  // waiting on you — counted, it made every later turn read "Worked for 0s · waited on you" (owner's walk, 2026-12-04).
-  const start = at - totalMs;
-  const waited = Math.min(totalMs, waitedIn(waits.filter((w) => w.from >= start), start, at));
-  return { ms: totalMs - waited, ...(waited > 0 ? { waited } : {}) };
+  // waiting on you, and counted, it leaves every later turn no worked time.
+  const waited = Math.min(e.totalMs, waitedIn((s.waits ?? []).filter((w) => w.from >= start && own(w)), start, e.at));
+  return { ms: e.totalMs - waited, ...(waited > 0 ? { waited } : {}) };
 };
