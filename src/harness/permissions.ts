@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type { EventBus } from '../core/events.js';
+import { everyEvent } from '../memory/every-event.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
@@ -243,16 +244,16 @@ const thereFor = (store: Store) => (taskId: string) => (path: string): boolean =
 /** Nobody is asked here: the dial at full-auto as asked for, in shadow as much as live. */
 const nobodyHere = (deps: Deps): boolean => nobodyAskedFor(deps.dial?.() ?? deps.profile());
 
-const CARDS_READ = 20, ANSWERS_READ = 2000;
-/** **Whether the task's last card before this Briefy started met silence**: its session goes on in a worker of a new name,
- *  and was told already. Read off the cards as they were kept, past those closed with no one's answer due: withdrawn, taken
- *  by the dial, or closed by a restart. A later card answered or left is this Briefy's own to remember. */
+/** **Whether the task's last card before this Briefy started met silence**: its session, told already, goes on in a worker
+ *  of a new name. Cards withdrawn, taken by the dial or closed by a restart say nothing of it. */
 const silentBefore = (store: Store, taskId: string, start: number): boolean => {
-  const cards = store.events(taskId, CARDS_READ, ['permission.request']), first = cards.ok ? cards.value[0] : undefined;
-  if (!cards.ok || first === undefined) return false;
-  const ids = new Set(cards.value.map((e) => (e.type === 'permission.request' ? e.requestId : ''))), said = store.recent(['question.answered'], ANSWERS_READ, undefined, { seq: first.seq });
-  const last = (said.ok ? said.value : []).findLast((e) => e.type === 'question.answered' && ids.has(e.questionId) && (e.answer === NO_CLIENT || ownAnswer(e.answer)));
-  return last?.type === 'question.answered' && last.answer === NO_CLIENT && last.seq <= start;
+  const read = store.events(taskId, Number.MAX_SAFE_INTEGER, ['permission.request']), cards = read.ok ? read.value.flatMap((e) => (e.type === 'permission.request' ? [e] : [])) : [];
+  const ids = new Set(cards.map((e) => e.requestId));
+  let told = false;
+  if (cards.length > 0) everyEvent(store, ['question.answered'], { from: { seq: cards[0]?.seq ?? 0 } }, (e) => {
+    if (e.type === 'question.answered' && ids.has(e.questionId) && (e.answer === NO_CLIENT || ownAnswer(e.answer))) told = e.answer === NO_CLIENT && e.seq <= start;
+  });
+  return told;
 };
 
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {

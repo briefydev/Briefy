@@ -289,6 +289,8 @@ describe('a card nobody answered in time', () => {
     const start = restarting(), before = start(), first = before.ask(REF);
     before.asker.denyAll();
     await nobodyAnswered(before, first);
+    // However many answers other tasks take meanwhile.
+    for (let i = 0; i < 2001; i += 1) before.bus.emit({ type: 'question.answered', questionId: `other-${String(i)}`, answer: 'yes' });
     // A card a restart closed was answered by nobody and left by nobody: the one before it still speaks.
     for (const workerId of ['w2', 'w3']) {
       const g = start();
