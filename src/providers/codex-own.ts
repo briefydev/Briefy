@@ -72,7 +72,7 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
   commandExecution: (own, item, { done, refused, jailed }) => {
     const id = text(item['id']);
     if (!done) own.seen(id, { kind: 'shell', command: commandOf(item), ...(jailed ? { jailed: true } : {}) }, { name: 'shell', input: { command: commandOf(item) } });
-    else own.said(id, text(item['aggregatedOutput']) || refused, failedOf(item) || (typeof item['exitCode'] === 'number' && item['exitCode'] !== 0));
+    else own.said(id, text(item['aggregatedOutput']) || refused, failedOf(item) || (typeof item['exitCode'] === 'number' && item['exitCode'] !== 0), item['status'] === 'declined');
   },
   // Each file of a change is a row of its own, kept as it was before the change is let through.
   fileChange: (own, item, { done, changes, cwd }) => {

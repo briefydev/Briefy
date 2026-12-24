@@ -78,12 +78,26 @@ describe('the status row through a turn', () => {
     ['npm test 2>&1 | tail -30; npm run typecheck; lsof -nP -iTCP:4310', 'Commands did not all succeed'],
     ['npm test 2>&1 | grep FAIL', 'Commands did not all succeed'],
     ['npm test && which chromium', 'Commands did not all succeed'],
+    // A substitution is part of its command, and a comment is none.
+    ['npm test -- $(ls a; ls b)', 'Could not run tests'],
+    ['# the suite; all of it\nnpm test', 'Could not run tests'],
+    ['npm test\n# then; the rest', 'Could not run tests'],
+    ['npm test # quick', 'Could not run tests'],
+    ['# the suite\nnpm test; lsof -i', 'Commands did not all succeed'],
   ])('names the command that failed only where the line’s exit code is its own: %s', (command, expected) => {
     let s = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: { command } }));
     s = reduce(s, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: 'shell', output: { error: 'Exit code 1' }, ms: 40 }));
     const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
     expect(rows.find((r) => r.startsWith('⏺'))?.split(' ▸')[0]).toBe(`⏺ ${expected}`);
     expect(rows.join('\n')).toContain('Exit code 1');
+  });
+
+  it('says a refused line of several commands as not run, its reason under it', () => {
+    let s = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: { command: 'npm test; git push' } }));
+    s = reduce(s, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: 'shell', output: { error: 'denied by user: shell', refused: true }, ms: 40 }));
+    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+    expect(rows.find((r) => r.startsWith('⏺'))?.split(' ▸')[0]).toBe('⏺ Could not run tests');
+    expect(rows.join('\n')).toContain('denied by user');
   });
 
   // The 17-job matrix, 2026-11-30: `⏺ Opened the pull request for #1` stood over a push to a folder, with no PR anywhere.

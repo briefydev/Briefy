@@ -125,7 +125,7 @@ const outTop = (l: Call, o: { readonly out: boolean; readonly now: number | null
  *  from what it was asked (`state.ts`): a push where a pull request was asked for. */
 const answeredTop = (l: Call, answer: Answer, o: { readonly width: number; readonly mark: string }): Row => {
   const failed = answer.failed === true;
-  return headingRow(c(failed ? 'fail' : 'ok', GLYPHS.tool), answer.did ?? (failed ? l.undone ?? notDoneOf(sentenceOf(l)) : pastOf(sentenceOf(l))), { ...o, right: took(answer.ms) });
+  return headingRow(c(failed ? 'fail' : 'ok', GLYPHS.tool), answer.did ?? (failed ? (answer.refused === true ? undefined : l.undone) ?? notDoneOf(sentenceOf(l)) : pastOf(sentenceOf(l))), { ...o, right: took(answer.ms) });
 };
 
 /** **A run of the front's look-ups is one line** (the design, 2026-10-22: `Read the board and g125's checks · 2 lookups
