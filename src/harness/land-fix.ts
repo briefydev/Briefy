@@ -24,7 +24,6 @@ import { idsOf, TERMINAL } from './landing.js';
 import { finishedForMerge, label, markMerged, sweptOnto, tipOf, whileMerging, workOf, type Landable, type Work } from './landed.js';
 import { ABORTED } from './merge-into.js';
 import { wayFor } from './merge-way.js';
-import { commitsSeparate } from '../memory/task-filing.js';
 import { rowSaved } from './task-row.js';
 import { fileChild } from './accounting-parent.js';
 import { saveFinal } from './kept-saved.js';
@@ -82,13 +81,13 @@ const pathsSaid = (files: readonly string[]): string => `${files.slice(0, SHOWN)
 const tipBound = (files: readonly string[], said: string): boolean => files.length > 0 || said.includes(` — ${ABORTED}: `);
 
 /** Why a landing was refused: every path it conflicts in and who settles it — or git's own words where it is no conflict. */
-export const refusedLanding = async (deps: { readonly store: Store; readonly bus: EventBus }, at: { readonly repo: string; readonly onto: string }, row: Landable, said: string): Promise<string> => {
+export const refusedLanding = async (deps: { readonly store: Store; readonly bus: EventBus }, at: { readonly repo: string; readonly onto: string }, row: Landable & { readonly separate?: boolean }, said: string): Promise<string> => {
   const { repo, onto } = at;
   const files = await conflictsIn(repo, onto, row.branch);
   const work = workOf(deps.store, row.id);
   if (work === null || !tipBound(files, said)) return said;
   // What is left naming no path is a merge git aborted: yours.
-  const yours = files.length === 0 || (await wayFor(repo, { kind: row.kind, separate: commitsSeparate(deps.store, row.id) })) === 'rebase';
+  const yours = files.length === 0 || (await wayFor(repo, row)) === 'rebase';
   const [tip, from] = await Promise.all([tipOf(repo, onto), tipOf(repo, row.branch)]);
   // Kept on a rebase too: a boot with both tips unchanged waits on it, never merging and saying it again.
   deps.bus.emit({ type: 'merge.conflicted', workId: row.id, into: onto, files: [...files], tip, from, ...(yours ? { yours: true as const } : {}) });

@@ -318,15 +318,37 @@ describe('work the chat chose starts at once', () => {
     expect(await lands('add a LICENSE', asked)).toEqual([`${apart} (as the user asked)`]);
     expect(kept).toEqual([undefined, 'separate']);
     expect(await lands('add an api and its page', { plan: pieces })).toEqual([`${apart} (Briefy’s default)`]);
-    // Nothing of an investigation lands, a line the person typed is told nothing, and a line filed before starts nothing.
+    // Nothing of an investigation lands, and a line the person typed is told nothing.
     expect(await lands('why is it slow', { ...asked, mode: 'investigate' })).toEqual([]);
     expect(await lands('add a NOTICE', { waits: false })).toEqual([]);
-    expect(await lands('add a README', asked)).toEqual([]);
     holdSettings({ [f.o.repo]: { way: 'rebase' } });
     expect(await lands('add a CHANGELOG')).toEqual(['lands as separate commits replayed onto the branch, with no merge commit (the user’s Merge method setting; a pull request merged on GitHub does not use it)']);
     expect(await lands('add a CONTRIBUTING', asked)).toEqual([`${apart} (as the user asked)`]);
     await commitFiles(f.o.repo, { [checks.DECLARATION]: JSON.stringify({ checks: [], merge: 'squash' }) }, 'land by squash');
     expect(await lands('add a SECURITY', asked)).toEqual(['lands as one squashed commit (set by `merge` in this repository’s .briefy.json) — this overrides the separate commits the user asked for']);
+    await f.stop();
+  });
+
+  it('says of a line filed before how that task lands, and that a request made only now was not applied to it', async () => {
+    const f = await repoFiling();
+    const again = async (line: string, how: Partial<Said> = {}): Promise<readonly string[]> => (await delegated(f.o, line, { ...said, ...how })).split('\n').slice(1);
+    const asked = { commits: 'separate' } as const;
+    const apart = 'lands as separate commits under a merge commit (as the user asked)';
+    await delegated(f.o, 'add a README', said);
+    await delegated(f.o, 'add a LICENSE', { ...said, ...asked });
+    expect(await again('add a README', asked)).toEqual(['#1 was filed without the separate commits asked for now', SQUASHED]);
+    expect(await again('add a README')).toEqual([SQUASHED]);
+    expect(await again('add a LICENSE', asked)).toEqual([apart]);
+    expect(await again('add a README', { ...asked, waits: false })).toEqual([]);
+    expect(f.started).toEqual(['1', '2']);
+    await f.stop();
+  });
+
+  it('says that a pull request needs merge commits allowed where separate commits were asked for and origin is GitHub', async () => {
+    const f = await repoFiling();
+    execFileSync('git', ['-C', f.o.repo, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
+    expect(await delegated(f.o, 'add a README', { ...said, commits: 'separate' })).toContain('(as the user asked; a pull request needs merge commits allowed on GitHub)');
+    expect(await delegated(f.o, 'add a LICENSE', said)).not.toContain('pull request');
     await f.stop();
   });
 

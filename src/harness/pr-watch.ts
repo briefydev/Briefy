@@ -113,9 +113,11 @@ const unsent = (said: string): Result<never, MergeRefusal> => err({ said, sent: 
 
 /** GitHub's merge commit says what the PR changed and keeps the trailers of the exact head we merge. */
 const mergePr = async (d: PrWatchDeps, pr: PrRow, target: string, permission: OwnPermission): Promise<Result<string, MergeRefusal>> => {
+  const separate = commitsSeparate(d.store, pr.workId);
+  if (!separate.ok) return unsent(separate.error);
   // A goal's task merges as its goal does, by a merge commit: the next task's branch carries this one's own commits, and a
   // squash would show them again in its PR.
-  const way = await wayFor(d.cwd, { kind: isGoalId(heldWorkId(d.store, pr.workId)) ? 'goal' : 'task', separate: commitsSeparate(d.store, pr.workId) }, { onGitHub: true });
+  const way = await wayFor(d.cwd, { kind: isGoalId(heldWorkId(d.store, pr.workId)) ? 'goal' : 'task', separate: separate.value }, { onGitHub: true });
   const args = ['pr', 'merge', String(pr.number), `--${way}`, '--match-head-commit', pr.pushed, '--repo', target];
   if (way !== 'merge') return checkedMerge(d, pr, permission, args);
   const [title, carried] = await Promise.all([

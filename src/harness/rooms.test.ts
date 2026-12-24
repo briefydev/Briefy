@@ -148,6 +148,18 @@ describe('a room', () => {
     } finally { stamped.mockRestore(); h.store.close(); }
   });
 
+  it('keeps the separate commits asked for on the work it carries on', () => {
+    const h = bootHarness('/room-repo');
+    try {
+      const from = h.store.addTask('add the helpers', 'implement');
+      if (!from.ok) throw from.error;
+      const event = { type: 'task.created', taskId: from.value, brief: 'add the helpers', compiled: null, commits: 'separate', seq: 9, at: taskIn(h.store, from.value)?.at ?? 0, repo: '' } as const;
+      h.store.appendEvent(event);
+      expect([fileRoomTask(h, 'the room', { id: from.value }).ok, fileRoomTask(h, 'another room').ok]).toEqual([true, true]);
+      expect(h.seen.flatMap((e) => (e.type === 'task.created' ? [e.commits] : []))).toEqual(['separate', undefined]);
+    } finally { h.store.close(); }
+  });
+
   // The holder lays out your skills before the CLI starts (`keeper-host.ts`), and says what it left out as the room's news.
   it('says on its row what its home was made ready without, and keeps it there once its CLI speaks', async () => {
     const standInDoor = roomFixture.standInDoor, said = 'your skill deploy comes without .env: the sandbox does not read them where they are kept';

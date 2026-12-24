@@ -157,7 +157,7 @@ describe('immutable accepted goal parts', () => {
     try {
       expect(filePlanTasks(f.o, f.id, reviewed).ok).toBe(true);
       expect(asked).toEqual(['full', 'full']);
-      expect(commitsSeparate(f.store, f.id)).toBe(true);
+      expect(commitsSeparate(f.store, f.id)).toEqual(ok(true));
     } finally { f.store.close(); }
   });
 
@@ -185,9 +185,9 @@ describe('immutable accepted goal parts', () => {
     const f = fixture();
     try {
       approve(f);
-      expect(commitsSeparate(f.store, f.id)).toBe(false);
+      expect(commitsSeparate(f.store, f.id)).toEqual(ok(false));
       expect(fileGoalAddition(f, f.id, 'Add the import docs', { mode: 'implement', dependsOn: [], commits: 'separate' }).ok).toBe(true);
-      expect(commitsSeparate(f.store, f.id)).toBe(true);
+      expect(commitsSeparate(f.store, f.id)).toEqual(ok(true));
     } finally { f.store.close(); }
   });
 

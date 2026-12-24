@@ -10,11 +10,11 @@ import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
 import { isGoalId } from '../core/goal.js';
 import { DECLARATION, declaredIdentity } from './checks.js';
-import { commitsSeparate } from '../memory/task-filing.js';
 import { settingIn } from '../core/setting.js';
 import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
 import { settleDocs } from './docs-append.js';
+import { placeOfOrigin } from './lands-on.js';
 import { checkoutAt } from './throwaway.js';
 import { worktreesPruned } from '../workers/daemon-git.js';
 
@@ -358,12 +358,11 @@ export const wayFor = async (...at: Parameters<typeof decided>): Promise<MergeWa
 
 const LANDS: Readonly<Record<MergeWay, string>> = { squash: 'as one squashed commit', merge: 'as separate commits under a merge commit', rebase: 'as separate commits replayed onto the branch, with no merge commit' };
 const DECIDED: Readonly<Record<Way['by'], string>> = { repo: `set by \`merge\` in this repository’s ${DECLARATION}`, asked: 'as the user asked', setting: 'the user’s Merge method setting; a pull request merged on GitHub does not use it', default: 'Briefy’s default' };
-/** How work will land, said as it is filed and decided as its landing decides it, an overridden request named. A task
- *  joined to a goal lands as that goal does. */
-export const landingSaid = async (o: { readonly store: Parameters<typeof commitsSeparate>[0]; readonly repo: string }, work: { readonly plan: boolean; readonly goal: string | null; readonly commits: 'separate' | undefined }): Promise<string> => {
-  const separate = work.commits === 'separate' || (work.goal !== null && commitsSeparate(o.store, work.goal));
-  const { way, by: decider } = await decided(o.repo, { kind: work.plan || work.goal !== null ? 'goal' : 'task', separate });
-  return `lands ${LANDS[way]} (${DECIDED[decider]})${separate && way === 'squash' ? ' — this overrides the separate commits the user asked for' : ''}`;
+/** How work will land, said as it is filed and decided as its landing decides it, an overridden request named. */
+export const landingSaid = async (repo: string, row: Pick<Landable, 'kind' | 'separate'>): Promise<string> => {
+  const { way, by: decider } = await decided(repo, row);
+  const forPr = decider === 'asked' && (await placeOfOrigin(repo)) === 'github' ? '; a pull request needs merge commits allowed on GitHub' : '';
+  return `lands ${LANDS[way]} (${DECIDED[decider]}${forPr})${row.separate === true && way === 'squash' ? ' — this overrides the separate commits the user asked for' : ''}`;
 };
 
 /** What landed: its paths, which way it moved the declaration, and — where yours was kept — the worker's own tip,

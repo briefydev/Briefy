@@ -75,7 +75,7 @@ const onOrigin = async (repo: string, head: string): Promise<readonly string[]> 
 };
 
 /** Where origin is, or null where there is none. */
-const placeOfOrigin = async (repo: string): Promise<ReturnType<typeof originPlace> | null> => {
+export const placeOfOrigin = async (repo: string): Promise<ReturnType<typeof originPlace> | null> => {
   const origin = await repoGit(repo, ['remote', 'get-url', '--push', 'origin']);
   return origin.ok ? originPlace(origin.value.trim()) : null;
 };

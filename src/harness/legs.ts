@@ -378,8 +378,10 @@ const contractFor = (mode: Mode, brief: { readonly cites: boolean }): string => 
 const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ readonly siblings: readonly string[]; readonly checks: readonly string[]; readonly separate: boolean }> => {
   const { repo, base, path } = p.lease.worktree;
   await lapseChanged(o.store, { repo: o.repo, cwd: repo, base });
+  const asked = commitsSeparate(o.store, p.taskId);
+  if (!asked.ok) throw new Error(asked.error);
   // Asked for and not overridden: only then is it a fact of how this work lands.
-  const separate = p.mode === 'implement' && commitsSeparate(o.store, p.taskId) && (await wayFor(o.repo, { kind: 'task', separate: true })) !== 'squash';
+  const separate = p.mode === 'implement' && asked.value && (await wayFor(o.repo, { kind: 'task', separate: true })) !== 'squash';
   return { separate, siblings: siblingsOf(o.store, p.taskId), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
 };
 /** A declared check as the worker reads it: its command, and the files it covers where the repo says. */

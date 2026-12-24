@@ -316,7 +316,17 @@ describe('separate commits asked for on the task', () => {
     expect((await mergeTask({ bus, store: r.store }, r.repo, r.id)).ok).toBe(false);
     const fix = r.store.tasks();
     const id = fix.ok ? fix.value.find((t) => t.origin?.kind === 'land')?.id ?? '' : '';
-    expect([commitsSeparate(r.store, r.id), commitsSeparate(r.store, id)]).toEqual([true, true]);
+    expect([commitsSeparate(r.store, r.id), commitsSeparate(r.store, id)]).toEqual([ok(true), ok(true)]);
+  });
+
+  it('refuses the merge where the request cannot be read, never squashing it', async () => {
+    const r = await three({ asked: true });
+    const before = tip(r.repo, 'main');
+    // Only the request's read fails: a completion's reads the whole log for the same event, and answers as it did.
+    const store = { ...r.store, events: (...at: Parameters<typeof r.store.events>) => (at[2]?.join() === 'task.created' && at[1] < Number.MAX_SAFE_INTEGER ? err(new Error('disk I/O error')) : r.store.events(...at)) };
+    const merged = await mergeTask({ bus: createBus(), store }, r.repo, r.id);
+    expect(merged.ok ? '' : merged.error).toContain('whether separate commits were asked for could not be read: disk I/O error');
+    expect(tip(r.repo, 'main')).toBe(before);
   });
 });
 
