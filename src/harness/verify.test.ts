@@ -4,7 +4,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { unjailed } from '../workers/jail.js';
+import { unjailed, type Jail } from '../workers/jail.js';
 import { ended, onHost } from '../workers/jail-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { bentCheckout, branchedRepo, commitAll, commitFiles, fixtureRepo, gitSync, headSha, NO_RULES, tempDir, tempRepo } from '../workers/fixture.js';
@@ -461,6 +461,17 @@ describe('a task’s own new checks run beside the project’s', () => {
     } finally {
       uncapped();
     }
+  });
+
+  // The door is a real one; only the jail around the command is not, so the run needs no sandbox of its own.
+  onHost('says beside a red check of the task’s own what its run was refused, in the one row that goes back', async () => {
+    const bare = unjailed(), doored: Jail = { ...bare, wrap: (file, args) => ({ file, args, through: () => ({ file, args }) }) };
+    const { dir, base, tip } = await branchOn(declarationText([render, { name: 'fetches', run: 'curl -sS https://site.example/' }, { name: 'smoke', run: 'echo went red; exit 1' }]));
+    const v = await verifyWorktree({ jail: { ...bare, forChecks: () => doored }, cwd: dir, base, checksRef: tip, mode: 'implement', report: report(['short.html']) });
+    const red = v.checks.filter((c) => !c.ok);
+    expect([v.passed, red.map((c) => c.name)]).toEqual([false, ['the task’s own checks']]);
+    expect(red[0]?.evidence).toContain('while it ran it was refused site.example\nsmoke: went red');
+    expect(verifiedRows(v).own?.map((c) => [c.name, c.refused])).toEqual([['fetches', ['site.example']], ['smoke', undefined]]);
   });
 
   // A worker's declaration never decides how long the gate holds the machine's one check queue (the read of the first

@@ -1,5 +1,6 @@
 // A goal finishes on its declared checks, never on a model's opinion (wave 7): its tasks, its branch's own checks and
 // its accepted parts decide; a red branch is one more task, once, then the goal fails with the red said.
+import { checksReachBy, reachNow } from '../workers/check-door.js';
 import { joinOptions, type JoinTask } from './goal-stack.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -351,17 +352,21 @@ describe('the goal’s final test check', () => {
   });
 });
 
-const checkingShowsWords = async ({ passed }: { readonly passed: boolean }): Promise<void> => {
-  const h = bootHarness();
-  const filed = h.store.addGoal('Keep the answer window at five seconds', OWNER);
-  if (!filed.ok) throw filed.error;
-  const goal = { path: '/goal', repo: '/repo', branch: 'goal/answer-window', base: 'base' };
+/** A goal's branch no git touches here. */
+const standInBranch = (): Parameters<typeof verifiedGoal>[2] => {
   vi.spyOn(integration, 'goalReport').mockResolvedValue(emptyReport());
   vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
   vi.spyOn(results, 'git').mockImplementation((_cwd, args) => Promise.resolve(ok(args[0] === 'log' ? '' : 'main')));
   vi.spyOn(diffBase, 'diffBase').mockResolvedValue(ok('base'));
   // The goal's own changed files, which its check now always reads for their tests: none on this stand-in branch.
   vi.spyOn(verification, 'changedIn').mockResolvedValue([]);
+  return { path: '/goal', repo: '/repo', branch: 'goal/answer-window', base: 'base' };
+};
+const checkingShowsWords = async ({ passed }: { readonly passed: boolean }): Promise<void> => {
+  const h = bootHarness();
+  const filed = h.store.addGoal('Keep the answer window at five seconds', OWNER);
+  if (!filed.ok) throw filed.error;
+  const goal = standInBranch();
   const checks = passed ? [] : [{ name: 'types', ok: false, evidence: 'types failed' }];
   vi.spyOn(verification, 'verifyWorktree').mockImplementation(() => {
     expect(h.seen.find((e) => e.type === 'goal.checking')).toMatchObject({
@@ -389,6 +394,17 @@ const checkingShowsWords = async ({ passed }: { readonly passed: boolean }): Pro
 };
 
 describe('a goal’s branch check', () => {
+  it('runs as the goal’s, so what it reaches is the goal’s to say, and names what a red one was refused in its gap', async () => {
+    const h = bootHarness(), filed = h.store.addGoal('Port it', OWNER);
+    if (!filed.ok) throw filed.error;
+    const off = checksReachBy('/repo', (work) => ({ allows: () => Promise.resolve(false), answers: () => work })), goal = standInBranch();
+    vi.spyOn(verification, 'verifyWorktree').mockImplementation(() => Promise.resolve({ passed: false, checks: [{ name: 'forge', ok: false, evidence: `red for ${reachNow()}`, refused: ['solc.example'] }] }));
+    try {
+      const v = await verifiedGoal({ ...h, jail: unjailed }, filed.value, goal, 'ported');
+      expect([v.passed, v.text]).toEqual([false, `forge ✗ (while it ran it was refused solc.example; red for ${filed.value})`]);
+    } finally { off(); }
+  });
+
   it('shows the stored goal words while checking before any planning event', async () => {
     await checkingShowsWords({ passed: true });
   });
