@@ -107,6 +107,10 @@ type ScriptOptions = { readonly note?: string; readonly session?: boolean; reado
 const anyCase = (word: string): string => `*${Array.from(word, (c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toUpperCase()}${c.toLowerCase()}]`)).join('')}*`;
 const patterns = (n: Names): readonly string[] => [...n.names, ...n.prefixes.map((p) => `${p}*`)];
 
+/** How deep in shells a command is. Without it bash takes itself for a login from another machine wherever its input is a
+ *  socket, and reads `~/.bashrc`, which the jail closes: an error line under every command. */
+const DEPTH = 'SHLVL';
+
 /** **The CLI's environment held to an allow-list**, read when the line runs: a name its settings or the CLI itself set
  *  is one Briefy never sees, so no list of names to drop could hold it. Each name `env` shows is kept where it is one of
  *  `also`'s whole names, the CLI's own, or where a worker's rules (`env.ts WORKER_NAMES`) or `also`'s prefixes keep it
@@ -121,7 +125,7 @@ const keptOnly = (also: Names): string => {
     'line=$1',
     'set --',
     `for name in $(command -p env | command -p sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do`,
-    `  case $name in ${own}${secretShaped.join('|')}) ;; ${[...patterns(kept), ...also.prefixes.map((p) => `${p}*`)].join('|')}) ${keep} ;; esac`,
+    `  case $name in ${own}${secretShaped.join('|')}) ;; ${[...patterns(kept), DEPTH, ...also.prefixes.map((p) => `${p}*`)].join('|')}) ${keep} ;; esac`,
     'done',
     '',
   ].join('\n');
