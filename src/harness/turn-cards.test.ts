@@ -32,7 +32,7 @@ describe('a call waiting on a card', () => {
     const next = cards.next();
     answered(ok('pushed'));
     await next;
-    expect(cards.since()).toEqual(['event: the user answered the card your publish call waited on. It came to: pushed']);
+    expect(cards.since()).toEqual(['event: the card your publish call waited on is closed. The call came to: pushed']);
     expect(cards.since()).toEqual([]);
     await cards.next();
   });
