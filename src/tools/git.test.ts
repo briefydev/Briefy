@@ -378,11 +378,17 @@ describe('an alias', () => {
     await said('through');
     expect(existsSync(marker)).toBe(true);
   });
+
+  it('set by one command of a batch is held to the same rules in the next', async () => {
+    const repo = await replacedSub('');
+    const said = await git.invoke({ args: ['config', 'alias.later', 'submodule update --recursive'], then: [['later', 'sub']] }, toolCtx(repo));
+    expect(said.ok && String(said.value)).toContain('$ git submodule update --recursive sub\nnot run: sub holds a git repository');
+  });
 });
 
 // The tool runs no hook, one a setting names among them, and says nothing else of the line for it.
 describe('a program a setting names for git’s own work', () => {
-  it('is not run where a line could change it, in the project or a submodule, and stages and commits as before', async () => {
+  it('is not run where a line could change it, in the project or a submodule: the answer names a hook, and the line goes through', async () => {
     const repo = await submoduled(), marker = join(await tempDir(), 'setting-ran');
     await runnable(join(repo, 'program.sh'), `#!/bin/sh\ntouch '${marker}'\n`);
     const keys = ['hook.mine.command', 'core.alternateRefsCommand'];
@@ -395,6 +401,10 @@ describe('a program a setting names for git’s own work', () => {
     await writeFile(join(repo, 'new.txt'), 'n\n');
     const said = await git.invoke({ args: ['add', 'new.txt'], then: [['commit', '-m', 'new']] }, toolCtx(repo));
     expect([gitSync(repo, ['log', '-1', '--format=%s']), existsSync(marker)], JSON.stringify(said)).toEqual(['new', false]);
+    // On the commit it is set for, and not on the add before it.
+    expect((said.ok ? String(said.value) : said.error).split('not run: hook.mine.command, set for pre-commit. ')).toHaveLength(2);
+    const updated = await git.invoke({ args: ['submodule', 'update', 'sub'] }, toolCtx(repo));
+    expect(updated.ok && String(updated.value)).toContain('not run: hook.mine.command. ');
   });
 });
 

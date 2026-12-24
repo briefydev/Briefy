@@ -53,13 +53,17 @@ const writtenOut = async (cwd: string, args: Args, aliases: Aliases): Promise<Ar
   for (;;) {
     const at = verbAt(line), verb = line[at] ?? '', alias = aliases(verb);
     if (alias === undefined || (await gitsOwn(cwd, verb))) return line;
-    if (alias.value.startsWith('!')) return [...line.slice(0, at), '-c', `${alias.key}=${alias.value}`, ...line.slice(at)];
+    const program = `${alias.key}=${alias.value}`;
+    if (alias.value.startsWith('!')) return line.slice(0, at).includes(program) ? line : [...line.slice(0, at), '-c', program, ...line.slice(at)];
     const words = wordsOf(alias.value);
     if (words === null || words.length === 0 || seen.has(verb)) return args;
     seen.add(verb);
     line = [...line.slice(0, at), ...words, ...line.slice(at + 1)];
   }
 };
+
+/** One line as git reads it now: one written out already is left as it is. */
+export const asGitRuns = async (cwd: string, args: Args): Promise<Args> => writtenOut(cwd, args, await aliasesAt(cwd));
 
 type Lines = { readonly args: Args; readonly then?: readonly Args[] | undefined };
 /** What `use` says of a call's lines, their aliases written out as they stand at `cwd`; with no folder, as they came. */

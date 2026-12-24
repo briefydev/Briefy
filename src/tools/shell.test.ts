@@ -9,6 +9,7 @@ import { RAW } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { askingPermits, createDispatcher, type Dispatcher } from '../harness/dispatch.js';
 import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
+import { submoduleAdded } from '../workers/submodule-fixture.js';
 import { branchesIn, remotePair, toolCtx, watchedCtx } from './fixture.js';
 import { createRegistry } from './registry.js';
 import { shell } from './shell.js';
@@ -334,6 +335,21 @@ describe('a publish from the chat’s own shell', () => {
       const belowSettings = join(dir, 'below', CONFIG_DIR);
       expect([onBwrap ? readdirSync(belowSettings) : existsSync(belowSettings), existsSync(join(dir, 'old'))]).toEqual([onBwrap ? [] : false, false]);
     } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); await endTurn(join(dir, 'below'), 't1'); }
+  }, 60_000);
+
+  it.skipIf(insideJail() || !sandboxBuilt() || onBwrap)('leaves a submodule’s folder where it is on macOS, filled or empty, and writes in it and beside it', async () => {
+    const dir = await repo(), folders = ['lib/full', 'lib/empty'];
+    for (const folder of folders) await submoduleAdded(dir, folder);
+    gitIn(dir, ['submodule', 'deinit', '-f', 'lib/empty']);
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    const run = (command: string): Promise<unknown> => at.gate.call('c', 'shell', { command });
+    try {
+      await run('mkdir ready && echo x > ready/moved.txt');
+      for (const folder of folders) for (const line of [`mv ${folder} gone`, `rmdir ${folder}`, `perl -e 'rename "ready", "${folder}"'`]) await run(line);
+      await run('mv lib gone');
+      expect(['gone', 'ready/moved.txt', ...folders, 'lib/full/.git'].map((p) => existsSync(join(dir, p)))).toEqual([false, true, true, true, true]);
+      expect(await run('echo in > lib/empty/in.txt && echo beside > lib/beside.txt && cat lib/empty/in.txt lib/beside.txt')).toEqual({ ok: true, value: 'in\nbeside' });
+    } finally { await endTurn(dir, 't1'); }
   }, 60_000);
 
     // Go's, Cargo's and the other tools' homes are Briefy's tool home, which the sandbox writes, as a worker's are: their

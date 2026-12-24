@@ -10,6 +10,7 @@ import { programsOf, realOf, within, writablePlaces } from '../harness/git-progr
 import { coded } from '../workers/ignored-aside.js';
 import { gitIn } from '../workers/worktree.js';
 import { gitPlaces } from './held-places.js';
+import { replacedSaid } from './hooks-passed.js';
 import { reposThere } from './repos-aside.js';
 
 const GITLINK = '160000 ';
@@ -130,7 +131,7 @@ export type Shut = { readonly args: readonly string[]; readonly note: string };
  *  repo alone, with the reason. */
 export const submoduleRun = async (repo: string, { args, rest, reads }: { readonly args: readonly string[]; readonly rest: readonly string[]; readonly reads: boolean }): Promise<Result<Shut, string>> => {
   const shut = await submodulesShut(repo, rest);
-  if (shut.ok) return ok({ args: [...shut.value, ...args], note: '' });
+  if (shut.ok) return ok({ args: [...shut.value, ...args], note: reads ? '' : replacedSaid(shut.value) });
   const folders = reads ? await submoduleFolders(repo) : shut;
   if (!folders.ok || folders.value.length === 0) return shut;
   return ok({

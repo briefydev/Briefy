@@ -949,7 +949,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   that CLI's settings set it. On that CLI the same holds for its hooks and the servers it starts: a server's own `env`
   entries reach it only where a worker keeps the name. A folder that is no
   repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,
-  pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
+  pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. A command in the sandbox
+  cannot move or replace a submodule's folder: the git tool switches branches and updates submodules. On Briefy's own chat
   shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk
   such as `open`, `osascript` or `pgrep`), runs outside the sandbox once you say yes on a card, on every dial,
   full-auto too; the card shows the whole command. Where that CLI itself asks leave for a call and says why, the card

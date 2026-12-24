@@ -1,11 +1,9 @@
 // Git on the existing dial. A line that changes the checkout runs after the project is kept for ^Z (`snapshot.ts`), as
 // the shell's lines do; the chat's own small change, a new branch, staged and committed, and pushed with a PR when the
 // model says `pr` and the push's card is answered yes.
-import { access, constants } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
 import { gitReadActs, grepPager, spells } from '../harness/shell-line.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { quoted } from '../core/shell.js';
@@ -16,8 +14,8 @@ import { gh, type Gh } from '../harness/gh.js';
 import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
 import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
-import { asGitReads, verbAt } from './git-alias.js';
-import { gitPlaces } from './held-places.js';
+import { asGitReads, asGitRuns, verbAt } from './git-alias.js';
+import { hooksPassed } from './hooks-passed.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
 import { submoduleRun, type Shut } from './submodule-held.js';
@@ -267,34 +265,24 @@ const heldLine = async (repo: string, args: readonly string[]): Promise<Result<S
 };
 /** git as this tool runs it: only a line nothing holds. */
 const ranGit = async (repo: string, args: readonly string[]): ReturnType<typeof shutGit> => {
-  const held = await heldLine(repo, args);
+  const held = elsewhere(args) ? err(ELSEWHERE_SAID) : await heldLine(repo, args);
   if (!held.ok) return err(new Error(held.error));
   const ran = await shutGit(repo, held.value.args);
   return ran.ok ? ok(`${ran.value}${held.value.note}`) : ran;
 };
-/** The hooks git would have run for a verb, by its own names for them (`git help hooks`). */
-const HOOKS_OF: ReadonlyMap<string, readonly string[]> = new Map([
-  ['commit', ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit']],
-  ['merge', ['pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-merge']],
-  ['push', ['pre-push']],
-]);
-/** **The repo's own hooks this line went past**, named on its answer: none runs here (`git-shut.ts`), and a commit that
- *  reads as if its pre-commit had passed is no proof of anything. '' where the repo has none for it. */
-const hooksPassed = async (repo: string, args: readonly string[]): Promise<string> => {
-  const names = HOOKS_OF.get(verbOf(args).verb) ?? [];
-  const places = names.length === 0 ? null : await gitPlaces(repo);
-  if (!places?.ok) return '';
-  const { hooks } = places.value;
-  const there = await Promise.all(names.map(async (name) => ((await tryCatch(() => access(join(hooks, name), constants.X_OK))).ok ? [name] : [])));
-  const found = there.flat();
-  return found.length === 0 ? '' : `\nnot run: this repo’s own ${found.join(', ')} (in ${hooks}). No hook runs in this tool: run what it checks yourself, and do not say it passed`;
+/** …and of the hooks a line that changes something went past (`hooks-passed.ts`); a submodule's line says its own. */
+const passed = async (repo: string, args: readonly string[]): Promise<string> => {
+  const { verb } = verbOf(args);
+  return verb === 'submodule' || gitPermission(args) === 'read' ? '' : hooksPassed(repo, verb);
 };
-/** The commands run in order; the first that fails ends them. What each said, and whether all went through. */
+/** The commands run in order, each with its alias as the ones before it left it; the first that fails ends them. What each
+ *  said, and whether all went through. */
 const ranInOrder = async (repo: string, commands: readonly (readonly string[])[]): Promise<{ readonly said: string; readonly ok: boolean }> => {
   const said: string[] = [];
-  for (const args of commands) {
+  for (const typed of commands) {
+    const args = await asGitRuns(repo, typed);
     const ran = await ranGit(repo, args);
-    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { again: gitPermission(args) === 'read' })) : clip(ran.error.message)}${ran.ok ? await hooksPassed(repo, args) : ''}`);
+    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { again: gitPermission(args) === 'read' })) : clip(ran.error.message)}${ran.ok ? await passed(repo, args) : ''}`);
     if (!ran.ok) return { said: [...said, 'stopped: the rest did not run'].join('\n'), ok: false };
   }
   return { said: said.join('\n'), ok: true };
@@ -329,7 +317,7 @@ const ranSaid = async (repo: string, args: readonly string[], { more, from }: { 
   const said = ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { from, again: read })) : clip(ran.error.message);
   if (read) return `${said}${held.value.note}`;
   const then = ran.ok && more !== undefined ? `\n${await more()}` : '';
-  return `${said}${ran.ok ? await hooksPassed(repo, args) : ''}${then}\n${await afterIt(repo)}`;
+  return `${said}${held.value.note}${ran.ok ? await passed(repo, args) : ''}${then}\n${await afterIt(repo)}`;
 };
 /** A push with its PR, after its card: the push, then the PR or why there is none. */
 const pushedForPr = (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> =>

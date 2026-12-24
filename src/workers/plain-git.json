@@ -63,6 +63,7 @@
   "src/providers/turn-check.ts": 1,
   "src/tools/git-alias.ts": 2,
   "src/tools/held-places.ts": 2,
+  "src/tools/hooks-passed.ts": 1,
   "src/tools/push-secrets.ts": 1,
   "src/tools/submodule-held.ts": 2,
   "src/workers/born.ts": 5,

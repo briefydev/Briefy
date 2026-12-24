@@ -72,11 +72,11 @@ const reposBelow = (folder: string, o: { readonly self: boolean }): string => `^
 const worktreePointers = (common: string): string => `^${literally(common)}/worktrees/[^/]+/((commondir|config\\.worktree)$|modules(/|$))`;
 
 /** Each submodule's `.git` in the work tree, where the superproject's `status` runs git with the config it names, and
- *  every other `.git` below the root: a repo of the person's, or a linked worktree's pointer to its store. Needed on
- *  bubblewrap alone, which binds what is there: on seatbelt, a pattern holds every `.git` below the root. */
+ *  every other `.git` below the root: a repo of the person's, or a linked worktree's pointer to its store. Those are
+ *  needed on bubblewrap alone, which binds what is there: on seatbelt a pattern holds every `.git` below the root, and a
+ *  submodule's is named for its folder, which stays where it is (`jail-guards.ts`). */
 const nestedOf = async (root: string, backend: JailBackend): Promise<Result<readonly string[], string>> => {
-  if (backend === 'seatbelt') return ok([]);
-  const [submodules, there] = await Promise.all([submoduleFolders(root), reposThere(root)]);
+  const [submodules, there] = await Promise.all([submoduleFolders(root), backend === 'seatbelt' ? [] : reposThere(root)]);
   return submodules.ok ? ok([...new Set([...submodules.value.map((folder) => join(folder, '.git')), ...there])]) : submodules;
 };
 
