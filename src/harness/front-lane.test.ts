@@ -50,11 +50,15 @@ describe('the tasks a line names (row 41)', () => {
 });
 
 describe('a waiting line and the turns Briefy starts by itself', () => {
-  it('runs a line before every turn of Briefy’s own still waiting, and those then in their order', async () => {
-    const lane = createLane(createBus());
-    const ahead = Promise.withResolvers<undefined>();
+  /** A lane, what a test holds it with, and the turns it ran, by name and in order. */
+  const busyLane = () => {
     const ran: string[] = [];
     const turn = (name: string) => () => { ran.push(name); return Promise.resolve(ok({})); };
+    return { lane: createLane(createBus()), ahead: Promise.withResolvers<undefined>(), ran, turn };
+  };
+
+  it('runs a line before every turn of Briefy’s own still waiting, and those then in their order', async () => {
+    const { lane, ahead, ran, turn } = busyLane();
     const first = lane.byItself(async () => { ran.push('running'); await ahead.promise; return ok({}); });
     const own = ['news 1', 'news 2', 'news 3'].map((name) => lane.byItself(turn(name)));
     const line = lane.line(undefined, turn('why does 4 need me?'), { input: 'why does 4 need me?' });
@@ -66,13 +70,11 @@ describe('a waiting line and the turns Briefy starts by itself', () => {
   });
 
   it('keeps a line behind what the front does between turns: a new conversation asked for first comes first', async () => {
-    const lane = createLane(createBus());
-    const ahead = Promise.withResolvers<undefined>();
-    const ran: string[] = [];
+    const { lane, ahead, ran, turn } = busyLane();
     void lane.run(() => ahead.promise);
-    void lane.byItself(() => { ran.push('news'); return Promise.resolve(ok({})); });
+    void lane.byItself(turn('news'));
     void lane.run(() => { ran.push('clear'); return Promise.resolve(); });
-    void lane.line(undefined, () => { ran.push('line'); return Promise.resolve(ok({})); }, { input: 'line' });
+    void lane.line(undefined, turn('line'), { input: 'line' });
     ahead.resolve(undefined);
     await lane.drained();
     expect(ran).toEqual(['clear', 'line', 'news']);
