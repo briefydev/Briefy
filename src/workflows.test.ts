@@ -504,7 +504,7 @@ jobs:
     for (const name of ['gates', 'tests', 'evals']) expect(jobs.get(name)).toContain('ref: "${{ inputs.ref }}"');
   });
 
-  it('test the queue in batches: one build at a time, the newest waiting kept, and the left-out ones started again after a red one', () => {
+  it('test the queue in batches: one build at a time and the newest waiting kept, asking for no more than the release grants', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
     const group = (/^ {2}group: "ci-\$\{\{ (.+) \}\}"$/mu.exec(top)?.[1] ?? '');
     const groupOf = (github: Readonly<Record<string, unknown>>): unknown => runInNewContext(group, { github: { event: { pull_request: {} }, ...github } });
@@ -516,22 +516,36 @@ jobs:
     expect(groupOf({ event_name: 'workflow_dispatch', run_attempt: 1, run_id: 7 })).toBe(7);
     // A waiting queue build gives way only to a newer one: a running one is never cut short.
     expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
-    const retry = jobs.get('retry-skipped') ?? '';
-    expect(retry).toContain('needs: [landable]');
-    const started = (event: string, result: string): unknown =>
-      runInNewContext((/^ {4}if: \$\{\{ (.+) \}\}$/mu.exec(retry)?.[1] ?? ''), { always: () => true, github: { event_name: event }, needs: { landable: { result } } });
-    expect(started('merge_group', 'failure')).toBe(true);
-    for (const result of ['success', 'cancelled', 'skipped']) expect(started('merge_group', result), result).toBe(false);
-    expect(started('pull_request', 'failure')).toBe(false);
-    // The one job of this workflow that may write, and only to start a run again.
-    expect([...jobs].filter(([, body]) => body.includes(': write')).map(([name]) => name)).toEqual(['retry-skipped']);
-    expect(retry).toContain('permissions: { contents: read, actions: write }');
-    expect(retry).not.toContain('actions/checkout');
-    // Only a first attempt whose queue branch still exists: never one started before, or of an entry rebuilt since.
-    expect(retry).toContain('--event merge_group --status cancelled');
-    expect(retry).toContain('select(.attempt == 1)');
-    expect(retry).toContain('gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --silent');
-    expect(retry).toContain('gh run rerun "$id"');
+    // The release calls this workflow and a called one cannot ask for more than it is given: no job here asks for more.
+    const given = /^ {4}permissions: (\{.+\})$/mu.exec(jobsOf(text('release.yml')).jobs.get('ci') ?? '')?.[1] ?? '';
+    expect(given).toBe('{ contents: read, actions: read }');
+    for (const [name, body] of jobs) {
+      for (const [, asked = ''] of body.matchAll(/\b(?:contents|actions|pull-requests|checks|statuses|issues|packages|id-token|deployments): (\w+)/gu)) expect(asked, name).toBe('read');
+    }
+  });
+
+  it('start a left-out queue build again from a workflow of its own, which holds the one write and runs no code of the repository', () => {
+    const { jobs, writers } = granted('queue-retry.yml', /: write/u);
+    expect(text('queue-retry.yml')).toMatch(/^on:\n {2}workflow_run:\n {4}workflows: \[ci\]\n {4}types: \[completed\]$/mu);
+    expect(writers.map(([name]) => name)).toEqual(['retry']);
+    const retry = jobs.get('retry') ?? '';
+    expect(retry).toContain("if: github.event.workflow_run.event == 'merge_group'");
+    expect(retry).toContain('permissions: { actions: write, contents: read }');
+    expect(retry).not.toContain('uses:');
+    // What the event says reaches the script as variables, never as text of the script.
+    expect(retry.split('steps:')[1] ?? '').not.toContain('${{');
+    // A failed read stops the job: it never reads as "nothing was left out".
+    expect(retry).toContain('set -euo pipefail');
+    // One read of the queue's branches, whatever the number of builds.
+    expect(retry.match(/gh api /gu)).toHaveLength(1);
+    expect(retry).toContain('git/matching-refs/heads/gh-readonly-queue/');
+    // Only a first attempt that was cancelled and whose branch the queue still holds.
+    expect(retry).toContain('select(.status == "completed" and .conclusion == "cancelled" and .attempt == 1)');
+    expect(retry).toContain('grep -qxF "$branch" <<< "$live"');
+    // After a red build every one left out, unless the queue has let that build's own entry go; else the newest, and only when no build is waiting or running.
+    expect(retry).toContain('if ! grep -qxF "$BRANCH" <<< "$live"; then');
+    expect(retry).toContain('if [ "$busy" -gt 0 ]; then');
+    expect(retry).toContain(`again=$(awk '{print $1}' <<< "$waiting")`);
   });
 
   it('preserve PR nearest tests, full-run platforms, Linux setup and concurrency', () => {

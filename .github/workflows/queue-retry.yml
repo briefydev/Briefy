@@ -1,0 +1,52 @@
+name: queue-retry
+# **The merge queue is tested in batches** (`ci.yml`, `concurrency`): queue builds run one at a time and only the newest
+# waiting one is kept, so the builds before it are cancelled and their pull requests wait on a later build's verdict.
+# This workflow starts a cancelled build again where no later build will speak for it:
+# - after a red build, every one left out, each by itself: a red build holds every pull request ahead of it and cannot
+#   say which one broke it, and the queue drops a pull request only on its own build;
+# - after any other build, the newest one left out, when no queue build is waiting or running: its pull requests would
+#   wait for nothing.
+# Only a first attempt whose queue branch still exists is started, so no build is started twice and none for an entry
+# the queue has rebuilt or landed. It runs from main's copy of this file and checks out nothing.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+permissions: {}
+jobs:
+  retry:
+    if: github.event.workflow_run.event == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { actions: write, contents: read }
+    env:
+      GH_TOKEN: "${{ github.token }}"
+      CONCLUSION: "${{ github.event.workflow_run.conclusion }}"
+      BRANCH: "${{ github.event.workflow_run.head_branch }}"
+    steps:
+      - run: |
+          set -euo pipefail
+          # A green build lands within moments, and the queue then deletes the branches of what it held.
+          if [ "$CONCLUSION" = success ]; then sleep 60; fi
+          live=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/gh-readonly-queue/" --paginate --jq '.[].ref | sub("^refs/heads/"; "")')
+          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --event merge_group --limit 200 --json databaseId,headBranch,attempt,status,conclusion,createdAt)
+          # Newest first: the build of the last entry holds all the others.
+          left=$(jq -r 'sort_by(.createdAt) | reverse | .[] | select(.status == "completed" and .conclusion == "cancelled" and .attempt == 1) | "\(.databaseId) \(.headBranch)"' <<< "$runs")
+          waiting=""
+          while read -r id branch; do
+            if [ -n "$id" ] && grep -qxF "$branch" <<< "$live"; then waiting="$waiting $id"; fi
+          done <<< "$left"
+          if [ "$CONCLUSION" = failure ]; then
+            # Its own branch is gone: the queue has rebuilt or dropped this entry, and its verdict asks for nothing.
+            if ! grep -qxF "$BRANCH" <<< "$live"; then echo "the queue no longer holds $BRANCH"; exit 0; fi
+            again="$waiting"
+          else
+            busy=$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")
+            if [ "$busy" -gt 0 ]; then echo "$busy queue build(s) waiting or running"; exit 0; fi
+            again=$(awk '{print $1}' <<< "$waiting")
+          fi
+          if [ -z "${again// /}" ]; then echo "no build was left out"; exit 0; fi
+          for id in $again; do
+            echo "starting again: run $id"
+            gh run rerun "$id" -R "$GITHUB_REPOSITORY" || echo "::warning::run $id was not started again"
+          done
