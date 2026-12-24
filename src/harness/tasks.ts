@@ -57,7 +57,7 @@ export type TaskRunner = Pick<TaskControls, 'tell' | 'pause' | 'kill' | 'first' 
   readonly resumable: (taskId: string) => Result<TaskRow, string>;
   /** Owns this run from its slot queue through its final leg, before any worker is visible. `reopens`: why a finished
    *  task's saved session cannot take a review's findings, or null (`reopen.ts`); `giveBack`: its checkout, once the review has spoken. */
-  readonly running: (taskId: string) => boolean; /** What a stop would cut (`held-work.ts`). */ readonly holding: () => readonly HeldHere[]; readonly restoreHolds: () => void; readonly reopens: (taskId: string) => string | null; readonly giveBack: (taskId: string) => Promise<void>;
+  readonly running: (taskId: string) => boolean; readonly pausing: NonNullable<TaskControls['pausing']>; /** What a stop would cut (`held-work.ts`). */ readonly holding: () => readonly HeldHere[]; readonly restoreHolds: () => void; readonly reopens: (taskId: string) => string | null; readonly giveBack: (taskId: string) => Promise<void>;
   /** Completion after ownership clears; without an id, drain all runs and any pending shutdown. */
   readonly whenIdle: (taskId?: string) => Promise<void>;
   readonly screen: (taskId: string) => Result<WorkerScreen, string>; // the worker's real terminal (M17 17.2), kept after it finishes (17.3)
@@ -506,7 +506,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
       return finishTaskStop(saved, () => stopNow(taskId, row.state, true), [() => { gate.cancel(taskId); }, () => { parking.wake(taskId, 'stopped'); }, () => { holds.cut(taskId, 'hard'); }]);
     },
     switch: switcher.switch, first: gate.first, hold: gate.hold,
-    resumable, running: (taskId) => going.has(taskId) || active.has(taskId), holding: () => workersHeld(active, { waits, checking: (taskId) => rowOf(taskId)?.state === 'verifying', reviewing: (taskId) => rowOf(taskId)?.mode === 'review' }),
+    resumable, running: (taskId) => going.has(taskId) || active.has(taskId), pausing: (taskId) => pauses.has(taskId), holding: () => workersHeld(active, { waits, checking: (taskId) => rowOf(taskId)?.state === 'verifying', reviewing: (taskId) => rowOf(taskId)?.mode === 'review' }),
     whenIdle: (taskId) => taskId === undefined ? Promise.allSettled([...going.values()]).then(() => undefined) : going.get(taskId)?.then(() => undefined, () => undefined) ?? Promise.resolve(),
     screen: (taskId) => { const lease = active.get(taskId); return lease === undefined ? screens.screen(taskId) : screenOfLease(taskId, lease); },
     // `^A a` and Esc reach the **running** worker only: a finished one's screen is kept to look at, and there
