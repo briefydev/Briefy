@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus, LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
 import { formOf } from '../ui/forms.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
-import { createAsker, NO_CLIENT, WITHDRAWN } from './ask.js';
+import { createAsker, NO_CLIENT } from './ask.js';
 import { WORKER } from '../core/budgets.js';
 import { bootFront } from './boot.js';
 import { COMMANDS } from '../core/commands.js';
@@ -474,7 +474,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(timed).toHaveBeenCalledWith(WORKER.askTimeoutMs);
     clock.abort();
     expect(turnText(await phoned)).toBe('went on');
-    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ answer: WITHDRAWN })]]);
+    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ unanswered: 'the user has not answered: nothing waits on its answer any more.' })]]);
   });
 
   it('routes a scripted day without resolving or calling the supervisor', async () => {
