@@ -4,7 +4,6 @@
 // comment can be edited or deleted. The comment tells people, and a Briefy on another machine, whose store is its own.
 import { z } from 'zod';
 import { fitted } from '../core/fit.js';
-import { git } from '../core/git-output.js';
 import { featureOn, heldConfig } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
@@ -13,6 +12,7 @@ import { paths } from '../core/paths.js';
 import { repoRoot } from '../core/repo.js';
 import { repoKey } from '../core/same-path.js';
 import type { Gh } from './gh.js';
+import { git } from './landed.js';
 import { OWN_MARK } from './pr-read.js';
 import { originPlace } from './pr-publication-remote.js';
 import { noteOnce } from '../memory/store-notices.js';
