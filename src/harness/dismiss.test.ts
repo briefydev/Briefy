@@ -12,6 +12,7 @@ import { reviewNotes } from './pr-talk.js';
 import { compileMemory } from '../memory/compile.js';
 import { rowNews } from './row-news.js';
 import { route } from '../core/router.js';
+import { err } from '../core/result.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
 
 const MINE = [
@@ -54,6 +55,29 @@ describe('/dismiss typed, where there is no review pane (S155)', () => {
     expect((await b.front.run(`/dismiss ${id} 1 counted on purpose`, { here: true })).ok).toBe(true);
     await handlersFor(b).handlers.get('task.dismiss')?.({ taskId: id, at: 2, why: 'it is named well' }, undefined, () => Promise.resolve('here'));
     expect(listMemories(b.store, { kind: 'feedback' }).map((m) => m.owner)).toEqual([undefined, undefined]);
+  });
+
+  it('counts as input to the task from whoever dismissed, in the pane or typed, and a refused one as none', async () => {
+    const { b } = await reviewed(), pane = handlersFor(b).handlers.get('task.dismiss');
+    const own = (): string => filedTask(b, 'fix the cart total', { state: 'done', reviewFindings: JSON.stringify(MINE) }, { kind: 'typed', ref: 't1', facts: { ranAsPerson: true } });
+    const [first, second] = [own(), own()], both = (): readonly boolean[] => [first, second].map((id) => b.front.traced(id));
+    await pane?.({ taskId: first, at: 1, why: 'counted on purpose' }, undefined, () => Promise.resolve('here'));
+    await b.front.run(`/dismiss ${second} 1 counted on purpose`, { here: true, sender: 'typed' });
+    await pane?.({ taskId: first, at: 9, why: 'no such finding' }, undefined, () => Promise.resolve('program'));
+    await b.front.run(`/dismiss ${second} 2`, { from: 'a program', sender: 'program' });
+    expect(both()).toEqual([true, true]);
+    await pane?.({ taskId: first, at: 2, why: 'it is named well' }, undefined, () => Promise.resolve('program'));
+    await b.front.run(`/dismiss ${second} 2 it is named well`, { from: 'a program', sender: 'program' });
+    expect([both(), [first, second].map((id) => findingsOf(b.store, id)[1]?.superseded)]).toEqual([[false, false], ['it is named well', 'it is named well']]);
+  });
+
+  it('answers with the failure when the task’s row cannot be written, and keeps no reason', () => {
+    const h = bootHarness();
+    const id = filedTask(h, 'fix the cart total', { reviewFindings: JSON.stringify(MINE) });
+    const full: Booted['store'] = { ...h.store, updateTask: () => err(new Error('the disk is full')) };
+    expect(dismissSaid({ store: full, curator: h.curator }, [id, '1', 'counted on purpose'])).toEqual(err('the disk is full'));
+    expect([findingsOf(h.store, id)[0]?.superseded, listMemories(h.store, { kind: 'feedback' })]).toEqual([undefined, []]);
+    h.store.close();
   });
 
   it('updates row and task.row review counts on dismissal while keeping confidence and the reviewed head', async () => {
