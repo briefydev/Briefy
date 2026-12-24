@@ -168,9 +168,9 @@ describe('askingPermits', () => {
     const on = (profile: 'auto-edits' | 'full-auto') => ({ ...base, turnLine: 'get me a copy of x', tasks: { ...base.tasks, profile: () => profile, shadow: () => LIVE }, ask: (text: string) => { cards.push(text); return Promise.resolve('n'); } });
     const clone = { args: ['clone', 'https://github.com/example/x.git', '/tmp/x'] };
     expect(await askingPermits(git, clone, on('full-auto'))).toBe('allow');
-    for (const line of ['fetch --prune origin', 'fetch origin pull/7/head:pr-7', 'submodule add https://github.com/example/x.git lib/x', 'submodule update --init --recursive']) expect(await askingPermits(git, { args: line.split(' ') }, on('full-auto'))).toBe('allow');
+    for (const line of ['fetch --prune origin', 'fetch origin pull/7/head:pr-7']) expect(await askingPermits(git, { args: line.split(' ') }, on('full-auto'))).toBe('allow');
     expect(refusal(await askingPermits(git, clone, on('auto-edits')))).toBe('denied by user: git');
-    const ours = ['push origin main', 'push --force origin main', '-c core.sshCommand=x fetch', 'fetch --upload-pack=x origin', 'clone -c core.sshCommand=x u d', 'clone --template=x u d', 'clone ext::x d', 'fetch origin +main:feature', 'fetch --prune origin main:work', 'submodule add ext::x d', 'submodule add --reference /x u d', 'submodule update --merge', 'submodule--helper update'];
+    const ours = ['push origin main', 'push --force origin main', '-c core.sshCommand=x fetch', 'fetch --upload-pack=x origin', 'clone -c core.sshCommand=x u d', 'clone --template=x u d', 'clone ext::x d', 'fetch origin +main:feature', 'fetch --prune origin main:work'];
     for (const line of ours) expect(refusal(await askingPermits(git, { args: line.split(' ') }, on('full-auto')))).toBe('denied by user: git');
     expect(refusal(await askingPermits(git, { args: ['fetch'], then: [['push']] }, on('full-auto')))).toBe('denied by user: git');
     // Full-auto asked for and not yet taken runs as auto-edits.

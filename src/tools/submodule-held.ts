@@ -11,7 +11,6 @@ import { coded } from '../workers/ignored-aside.js';
 import { gitIn } from '../workers/worktree.js';
 import { gitPlaces } from './held-places.js';
 import { reposThere } from './repos-aside.js';
-import { submoduleLine, submoduleReaches } from './submodule-verbs.js';
 
 const GITLINK = '160000 ';
 const POINTS = 'gitdir: ';
@@ -25,6 +24,16 @@ export const submoduleFolders = async (root: string): Promise<Result<readonly st
     return head.startsWith(GITLINK) && path !== '' ? [join(root, path)] : [];
   }));
 };
+
+/** git's options of `add` and `update` whose value is the next word (`git submodule -h`). */
+const VALUES: ReadonlySet<string> = new Set(['-b', '--branch', '--name', '--reference', '--depth', '--filter', '-j', '--jobs']);
+/** The subverb, and its words past the options and their values. */
+const submoduleLine = (rest: readonly string[]): { readonly sub: string; readonly words: readonly string[] } => {
+  const [sub = '', ...words] = rest.filter((word, at) => !word.startsWith('-') && !VALUES.has(rest[at - 1] ?? ''));
+  return { sub, words };
+};
+/** Whether the line fetches from an address, and checks out what came. */
+const submoduleReaches = (rest: readonly string[]): boolean => ['add', 'update'].includes(submoduleLine(rest).sub);
 
 /** The folder git makes for an address with none named: its last part, past `/` or a host's `:`, without `.git`. */
 const folderOf = (address: string): string => {

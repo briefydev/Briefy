@@ -945,8 +945,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   that CLI's settings set it. On that CLI the same holds for its hooks and the servers it starts: a server's own `env`
   entries reach it only where a worker keeps the name. A folder that is no
   repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,
-  pull or fetch a private repo, or add or update a submodule, the chat uses its git tool, which asks first and runs as you
-  (on full-auto, a plain clone, fetch, or submodule add or update on a line you typed does not ask). On Briefy's own chat
+  pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
   shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk
   such as `open`, `osascript` or `pgrep`), runs outside the sandbox once you say yes on a card, on every dial,
   full-auto too; the card shows the whole command. Where that CLI itself asks leave for a call and says why, the card
@@ -970,8 +969,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   command is read as one that pays: nothing on a line shows that it does, and a URL that says *pay* is no proof. A command only reads where each program it runs has no way to write a file or run another (`cat`, `grep`,
   `ls`, `diff`; not `sed`, `sort`, `find`, `rg`, `printf` or git, which can, whatever their flags). The git tool only reads
   in git's own reading forms: `log`, `diff`, `status` and the like, or a branch, tag, stash or remote listed; a file named
-  by `--output`, any other option of those, git's other own subcommands, and `help`, which starts a program, are writes. A subcommand Briefy
-  does not know, such as an alias, asks as a push does. At manual and plan every other
+  by `--output`, any other subcommand or option of those, and `help`, which starts a program, are writes. At manual and plan every other
   command is a card; on Briefy's own news, so it is on every dial below full-auto. On the other dials every other line
   is kept first, and `^Z` puts the files back. Where no copy can be kept (a project past 20,000 files or 256 MB, or
   1,024 files and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says

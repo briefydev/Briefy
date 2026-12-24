@@ -20,7 +20,6 @@ import { gitPlaces } from './held-places.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
 import { submodulesShut } from './submodule-held.js';
-import { submodulePlain, submoduleReaches, WRITES } from './submodule-verbs.js';
 
 const OUTPUT_CHARS = 12_000;
 
@@ -72,9 +71,9 @@ const verbOf = (args: readonly string[]): Line => {
   return { verb: args[at] ?? '', lead: args.slice(0, at), rest: args.slice(at + 1) };
 };
 
-/** What one git line needs of the dial. A verb in no table asks as an outward one does: what it
- *  runs is not known (`submodule-verbs.ts WRITES`). */
-const leaves = (verb: string, rest: readonly string[]): boolean => OUTWARD.has(verb) || (verb === 'remote' && OUTWARD_SUB.has(rest[0] ?? '')) || (verb === 'submodule' && submoduleReaches(rest));
+/** What one git line needs of the dial. Unknown verbs are writes: a verb this table has not read is not proven to
+ *  only look, and the price of a card on `git gc` is one card. */
+const leaves = (verb: string, rest: readonly string[]): boolean => OUTWARD.has(verb) || (verb === 'remote' && OUTWARD_SUB.has(rest[0] ?? ''));
 /** A list verb in a shape it reads in: `branch` and `tag` by every option, the rest by their subverb. */
 const listsOnly = (verb: string, rest: readonly string[]): boolean => {
   const options = LIST_OPTIONS.get(verb);
@@ -142,15 +141,13 @@ const losesNoBranch = (rest: readonly string[]): boolean => {
  *  (`--upload-pack`, clone's `-c` and `--template`), as an `ext::` address is one, and a fetch that says which
  *  branch of yours to write over (`+main:work`) can lose one. */
 const BRINGS_IN: ReadonlySet<string> = new Set(['-q', '--quiet', '--all', '--tags', '--no-tags', '--prune', '-p', '--single-branch', '--bare', '--depth', '--branch', '-b']);
-const plainFetch = (verb: string, rest: readonly string[]): boolean => rest.every((a) => (a.startsWith('-') ? BRINGS_IN.has(a) || /^--depth=\d+$/u.test(a) : !a.includes('::'))) && (verb === 'clone' || losesNoBranch(rest));
 const bringsIn = ({ verb, lead, rest }: Line): boolean =>
-  lead.length === 0 && (verb === 'submodule' ? submodulePlain(rest) : (verb === 'clone' || verb === 'fetch') && plainFetch(verb, rest));
+  lead.length === 0 && (verb === 'clone' || verb === 'fetch') && rest.every((a) => (a.startsWith('-') ? BRINGS_IN.has(a) || /^--depth=\d+$/u.test(a) : !a.includes('::'))) && (verb === 'clone' || losesNoBranch(rest));
 
 /** What a folder that is not a repo answers to everything but `init` — and where the one way through is. */
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
 const INIT_ALONE = 'nothing ran: the steps chained after `git init` were the problem. Send `git init` alone first (this tool, no arguments, no other steps): it sets the repo up through briefy’s own card, with a first commit; then send the other steps';
 
-const byTable = (verb: string): Permission => (READS.has(verb) ? 'read' : WRITES.has(verb) ? 'write' : 'outward');
 export const gitPermission = (args: readonly string[]): Permission => {
   const line = verbOf(args);
   const { verb, rest } = line;
@@ -161,7 +158,7 @@ export const gitPermission = (args: readonly string[]): Permission => {
   // A file named by `--output` is written whatever the verb: a stash's, a reflog's and a note's listings take log options.
   if (rest.some((a) => WRITES_A_FILE.test(a) || gitReadActs(verb, a))) return 'write';
   if (LISTS_UNLESS.has(verb)) return listsOnly(verb, rest) && listing(verb, rest) ? 'read' : 'write';
-  return byTable(verb);
+  return READS.has(verb) ? 'read' : 'write';
 };
 
 /** Closed administration verbs: an unfamiliar command cannot become a checkout-write escape on full-auto.
