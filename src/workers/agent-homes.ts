@@ -118,10 +118,12 @@ export const agentShared = (path: string, home: string = homedir()): boolean => 
 /** **Names a login or a key goes by** (the review of #572): past `secrets.ts riskOf`, any name with token, auth, oauth,
  *  credential, secret or apikey in it, an MCP server list (it carries their keys) and a settings file. */
 const SECRET_NAME = /token|auth|credential|secret|api[-_]?key|^\.mcp\.json$|^settings.*\.json$/iu;
+/** Whether a file is named as a login or a key is, wherever it lies. */
+export const loginNamed = (path: string): boolean => riskOf(path) === 'secret' || SECRET_NAME.test(basename(path));
 /** Folders kept closed whole: a plugin's own data, and a git store (a marketplace's clone holds its remote's login). */
 const closedDir = (root: string, rel: string): boolean => rel.split(sep).includes('.git') || (basename(root) === 'plugins' && (rel === 'data' || rel.startsWith(`data${sep}`)));
 /** Whether a file of an instruction folder stays closed: by its name, or the folder it lies in. */
-const kept = (root: string, rel: string): boolean => riskOf(rel) === 'secret' || SECRET_NAME.test(basename(rel)) || closedDir(root, dirname(rel));
+const kept = (root: string, rel: string): boolean => loginNamed(rel) || closedDir(root, dirname(rel));
 
 /** Each agent CLI's instruction folders, as written. */
 const sharedDirs = (home: string): readonly string[] => agentHomes(home).flatMap((d) => SHARED.map((s) => join(d, s)));

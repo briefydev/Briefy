@@ -11,7 +11,7 @@ import { paths } from '../core/paths.js';
 import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
 import type { HarnessAsk, OwnCall } from '../providers/types.js';
-import { agentShared } from '../workers/agent-homes.js';
+import { agentShared, loginNamed } from '../workers/agent-homes.js';
 import { keptSecret, liesIn, secretPlace } from '../workers/jail.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { heldPlaces } from './held-places.js';
@@ -161,7 +161,7 @@ export const secretRead = (cwd: string, { path: named, saved }: Extract<OwnCall,
   const path = resolve(cwd, named), given = saved !== undefined && liesIn(path, [saved]);
   if (riskOf(path) === 'secret') return HOLDS;
   if (!secretPlace(path) || given || agentShared(path)) return null;
-  return riskOf(onDiskSoFar(path)) === 'secret' ? HOLDS : BESIDE;
+  return [path, onDiskSoFar(path)].some(loginNamed) ? HOLDS : BESIDE;
 };
 
 /** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
