@@ -170,7 +170,8 @@ const open = (fix: TaskRow): boolean =>
  *  read back from its row, and there a fix you resumed after a stop is yours and goes on. */
 const overtaken = (store: Store, just = ''): readonly { readonly fix: TaskRow; readonly work: string }[] =>
   taskRows(store).filter(open).flatMap((fix) => {
-    const work = fix.origin?.ref ?? '', resumed = work !== just && taskStopRevision(fix) > 0;
+    const work = fix.origin?.ref ?? '';
+    const resumed = work !== just && taskStopRevision(fix) > 0;
     return !resumed && taskIn(store, work)?.state === 'merged' && !landing(store, fix) ? [{ fix, work }] : [];
   });
 
@@ -196,7 +197,10 @@ export const createLandFix = (d: LandFixDeps): { readonly stop: () => void } => 
   const sweep = (just = ''): Promise<void> =>
     oneAtATime(d.repo, async () => {
       const swept = await sweptOnto(d, seen);
-      if (!swept.ok) { log(`the sweep after a turn in ${d.repo} could not read a finished row, and reads it again after the next: ${swept.error.message}`); return; }
+      if (!swept.ok) {
+        log(`the sweep after a turn in ${d.repo} could not read a finished row, and reads it again after the next: ${swept.error.message}`);
+        return;
+      }
       seen = swept.value;
       for (const o of overtaken(d.store, just)) endFix(d, o);
     });
