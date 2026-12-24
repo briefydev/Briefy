@@ -43,7 +43,8 @@ describe('a look at a folder that may never answer', () => {
     await answered(2, null, 2);
     begun[1]?.resolve('new');
     await next;
-    expect([looks.last(HOME), looks.said(HOME), asked.all.length]).toEqual(['new', '', 2]);
+    // All who waited on that answer share the one look it began.
+    expect([looks.last(HOME), looks.said(HOME), asked.all.length, begun.length]).toEqual(['new', '', 2, 2]);
   });
 
   it('keeps what a newer look found where an older one ends after it', async () => {
