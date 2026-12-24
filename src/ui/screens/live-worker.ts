@@ -351,6 +351,7 @@ const plain = (w: Watched, e: Extract<Stamped, { type: 'worker.unmodeled' }>): W
 /** What a task holds to, and how often a check tripped on it: null where the event is about something else. */
 const ruled = (w: Watched, e: Stamped): Watched | null => {
   if (e.type === 'task.created') return e.compiled === null ? w : { ...w, constraints: { ...w.constraints, [e.taskId]: e.compiled.constraints.map(nameOf) } };
+  if (e.type === 'merge.red' || e.type === 'task.merged') return { ...w, verification: verificationAfter(w.verification ?? {}, e) };
   if (e.type === 'task.verified') return { ...w, verification: verificationAfter(w.verification ?? {}, e), ...(tripped(e) ? { tripped: { ...w.tripped, [e.taskId]: (w.tripped[e.taskId] ?? 0) + 1 } } : {}) };
   return null;
 };

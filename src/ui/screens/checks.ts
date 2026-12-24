@@ -7,10 +7,11 @@ import type { Look } from '../caps.js';
 import { clipWords, takeCells } from '../paint/lay.js';
 import { c, widthOf, type Cell, type Ink, type Surface } from '../paint/model.js';
 import { surfaceSheen } from '../paint/paint.js';
-import { CHECK_MARK, checkStatus, type CheckStatus, type Verification, type VerifiedCheck } from '../verification.js';
+import { CHECK_MARK, checkStatus, redMergeOf, type CheckStatus, type Verification, type VerifiedCheck } from '../verification.js';
 import type { Canvas } from './canvas.js';
 import type { Rect } from './layout.js';
 import { wrapRuns } from './wrap.js';
+import { redSaid } from '../proved.js';
 
 export type ChecksPane = {
   readonly taskId: string;
@@ -127,9 +128,10 @@ const resultOf = (verdict: NonNullable<Verification['verdict']>): string => {
 const contextOf = (v: ChecksPane): string => {
   const verdict = v.verification?.verdict;
   const unavailable = v.verification?.error === undefined ? '' : `checks unavailable · ${v.verification.error}`;
-  if (verdict === undefined || verdict === null) return unavailable || 'no verification recorded';
-  const context = `${resultOf(verdict)}${v.sha === undefined ? '' : ` · on ${v.sha}`}`;
-  return unavailable === '' ? context : `${context} · ${unavailable}`;
+  const red = redMergeOf(v.verification);
+  const merged = red === null ? '' : clean(redSaid(red));
+  const own = verdict === undefined || verdict === null ? '' : `${resultOf(verdict)}${red === null ? '' : ' on its branch'}${v.sha === undefined ? '' : ` · on ${v.sha}`}`;
+  return [merged, own, unavailable].filter((part) => part !== '').join(' · ') || 'no verification recorded';
 };
 
 const validRect = (canvas: Canvas, rect: Rect): boolean =>

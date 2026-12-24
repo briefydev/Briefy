@@ -36,11 +36,14 @@ export const provedOnCard = (proved: Proved, taskId: string): string => {
   return ON_CARD[said] ?? said;
 };
 
+/** A merge the project's checks held back, in the words every surface says it with. */
+export const redSaid = (red: { readonly into: string; readonly checks: readonly string[] }): string => `${red.checks.join(', ')} red on the merge into ${red.into}`;
+
 /** The checks each task's last merge found red on the merged tree, until it lands, runs again or is checked again. */
 export type RedOnMerge = Readonly<Record<string, { readonly into: string; readonly checks: readonly string[] }>>;
 
 export const redAfter = (was: RedOnMerge, e: Stamped): RedOnMerge => {
-  if (e.type === 'merge.red') return { ...was, [e.workId]: { into: e.into, checks: e.checks } };
+  if (e.type === 'merge.red') return { ...was, [e.taskId]: { into: e.into, checks: e.checks } };
   if ((e.type !== 'task.merged' && e.type !== 'task.verified' && e.type !== 'task.resumed') || was[e.taskId] === undefined) return was;
   return Object.fromEntries(Object.entries(was).filter(([id]) => id !== e.taskId));
 };

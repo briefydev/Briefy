@@ -127,8 +127,12 @@ const KEY_ORDER: Readonly<Partial<Record<BoardKind, readonly string[]>>> = {
   working: ['t', '␣', 'd', 'p'], failed: ['r', 't', 'd'], merge: ['m', 'd', '␣'], ready: ['m', 'd'],
   answer: ['␣', 'd'], asks: ['␣', 'd'], card: ['␣', 'd'], elsewhere: ['o'],
 };
+const chipWord = (r: BoardRow, chip: BoardRow['chips'][number]): string => {
+  if (chip.key === 'm' && r.redOnMerge === true) return 'merge again';
+  return chip.label === 'Report' ? 'report' : KEY_WORDS[chip.key] ?? chip.label.toLowerCase();
+};
 const keysOf = (r: BoardRow, w: number): readonly Line[] => {
-  const labels = new Map(r.chips.map((chip) => [chip.key, chip.label === 'Report' ? 'report' : KEY_WORDS[chip.key] ?? chip.label.toLowerCase()]));
+  const labels = new Map(r.chips.map((chip) => [chip.key, chipWord(r, chip)]));
   labels.set('␣', 'peek');
   if (r.kind === 'working' || r.kind === 'failed') labels.set('t', 'tell');
   if (r.kind === 'answer' || r.kind === 'asks' || r.kind === 'card' || r.kind === 'landing' && r.section !== 'done today') labels.set('d', 'changes');
@@ -250,7 +254,8 @@ const batchLines = (b: Board, w: number, shape: InspectorShape): readonly Line[]
   const index = boardIndex(rows);
   const ready = marked.reduce((n, key) => n + Number(rows[index.positions.get(key)?.pos ?? -1]?.kind === 'merge'), 0);
   // Only IDs that can fit the head are read; thousands of marks do not build a head thousands of cells long.
-  const head = batchHead(marked, ready, w);
+  const red = marked.reduce((n, key) => n + Number(rows[index.positions.get(key)?.pos ?? -1]?.redOnMerge === true), 0);
+  const head = batchHead(marked, ready - red, w);
   const hints = batchHints(ready, marked.length, w);
   const lines = [...(shape.air ? [[]] : []), head, [], ...hints.map((line) => [p(' '.repeat(PAD)), ...line]), ...(shape.air ? [[]] : [])];
   batches.set(marked, { rows, key, lines });

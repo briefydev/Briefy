@@ -60,6 +60,8 @@ export type Report = {
   readonly lock?: string;
   readonly doneWhen: readonly Criterion[];
   readonly checks?: readonly VerifiedCheck[];
+  /** The merge its checks held back (`verification.ts redMergeSaid`), '' where none did. */
+  readonly redMerge?: string;
   /** **What the task made**, in the record's own lines (`core/made.ts madeLines`, read by `opened-wire.ts madeFor`): each
    *  file with Briefy's measures and copy, and the person's draft and final. Absent or empty where it made none. */
   readonly made?: readonly string[];
@@ -165,7 +167,7 @@ const provedRows = (k: Criterion, room: number): readonly Row[] => {
 };
 
 /** The checks' line as the board says it, where any check was recorded (`verification.ts checksSaid`). */
-const checkLines = (checks: readonly VerifiedCheck[]): readonly string[] => (checks.length === 0 ? [] : [checksSaid(checks)]);
+const checkLines = (checks: readonly VerifiedCheck[], redMerge = ''): readonly string[] => [...(redMerge === '' ? [] : [redMerge]), ...(checks.length === 0 ? [] : [checksSaid(checks)])];
 
 /** A line that opens on its own mark — a check's, a verdict's — wrapped in the body's column. */
 const plainRows = (text: string, room: number): readonly Row[] => block(text, { room, at: 0, ink: 't2' });
@@ -249,7 +251,7 @@ export const reportScreen = (v: Report, width?: number, o: { readonly full?: boo
       // task's report showed usage and Changed alone while the board said `checks ✓ test 5 passed · ✓ 6 more in Checks`
       // and `no must-fix · 1 note`): the board's checks line, then the lists a proof run kept, then the verdict. A
       // note's own words are under Risks, with the rest of what the review found.
-      ...section('Checks', [...checkLines(v.checks ?? []), ...executionLines(v.checks ?? [])].flatMap((line) => plainRows(line, room)), room),
+      ...section('Checks', [...checkLines(v.checks ?? [], v.redMerge), ...executionLines(v.checks ?? [])].flatMap((line) => plainRows(line, room)), room),
       ...section('Kept', (v.made ?? []).flatMap((line) => plainRows(line, room)), room),
       ...section('Review', (v.review ?? '') === '' ? [] : plainRows(v.review ?? '', room), room),
       ...section('Needs you', v.needsAnswer.flatMap((q) => itemRows(q, room)), room),

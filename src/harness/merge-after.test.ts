@@ -211,6 +211,7 @@ describe('the gate on the merged tree', () => {
     const bus = createBus();
     let screen = initial('x');
     bus.subscribe((e) => { screen = reduce(screen, e); });
+    bus.subscribe((e) => { ready.store.appendEvent(e); });
     bus.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'land it' });
     const merged = await mergeTask({ store: ready.store, bus }, ready.repo, ready.id);
     expect(merged.ok ? '' : merged.error).toContain('red on the merged tree');
@@ -218,6 +219,9 @@ describe('the gate on the merged tree', () => {
     bus.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1 });
     const drawn = transcriptLines(screen, 80, [], { look: { depth: 'truecolor', theme: 'clay' }, offer: [{ key: 'm', label: 'Merge into main?', line: `/merge ${ready.id}` }] });
     expect(drawn.map((line) => line.map((span) => span.text).join('').trim())).toContain('checks ✕ guard red on the merge into main');
+    // Kept under the task, so a client that reads the task's history later learns it too.
+    const kept = ready.store.events(ready.id, 10, ['merge.red']);
+    expect(kept.ok ? kept.value : kept.error).toMatchObject([{ type: 'merge.red', taskId: ready.id, into: 'main', checks: ['guard'] }]);
   });
 
   // The review of task #330: the trial read your checkout's branch with `symbolic-ref`, so a detached HEAD — which a
