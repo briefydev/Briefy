@@ -627,6 +627,16 @@ describe('a verdict no check ran', () => {
     expect(merged).toEqual([]);
   });
 
+  it('neither merges nor publishes work whose branch changes nothing, though a review read it', async () => {
+    const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(h, 'nothing to do', { state: 'done', branch: 'briefy/task-empty', adapter: 'codex', model: 'm1' });
+    h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '', empty: true }] });
+    await reviewedClear(h, id, cwd);
+    const held = noTakeOf(h, id);
+    await vi.waitFor(() => { expect(held()).toContain('it changed nothing, so there is nothing to merge'); });
+    expect(merged).toEqual([]);
+  });
+
   // A red that was there before the work is not sent back to the worker, but it is still red: full-auto does not merge it.
   it('holds a verdict whose every red was already red on the base, said still red, as before', async () => {
     const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' });
