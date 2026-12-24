@@ -6,7 +6,10 @@ import type { BinaryControls } from './claude-protocol.js';
 const permission = z.object({
   tool_name: z.string(), input: z.record(z.string(), z.unknown()), tool_use_id: z.string(), request_id: z.string(),
   mcp_server: z.object({ name: z.string(), source: z.string() }).optional(),
+  decision_reason: z.string().optional(), decision_reason_type: z.string().optional(),
 });
+/** What the CLI says of a call it asks leave for. The SDK's own type leaves the reason's kind out. */
+export type CliAsk = Parameters<NonNullable<Options['canUseTool']>>[2] & { readonly decisionReasonType?: string };
 const hookInput = z.object({ hook_event_name: z.literal('PreToolUse'), session_id: z.string(), transcript_path: z.string(), cwd: z.string(), tool_name: z.string(), tool_input: z.unknown(), tool_use_id: z.string() }).loose();
 const afterInput = z.object({ hook_event_name: z.literal('PostToolUse'), session_id: z.string(), transcript_path: z.string(), cwd: z.string(), tool_name: z.string(), tool_input: z.unknown(), tool_response: z.unknown(), tool_use_id: z.string() }).loose();
 const elicitation = z.object({ request_id: z.string(), mcp_server_name: z.string(), message: z.string(), mode: z.enum(['form', 'url']).optional(), url: z.string().optional(), requested_schema: z.record(z.string(), z.unknown()).optional() });
@@ -44,13 +47,13 @@ export const claudeControls = (options: Pick<Options, 'canUseTool' | 'hooks' | '
   canUseTool: async (request, signal) => {
     const r = permission.parse(request);
     if (options.canUseTool === undefined) throw new Error('Installed CLI permissions require a gate.');
-    return {
-      ...await options.canUseTool(r.tool_name, r.input, {
-        signal, toolUseID: r.tool_use_id, requestId: r.request_id,
-        ...(r.mcp_server === undefined ? {} : { mcpServer: r.mcp_server }),
-      }),
-      toolUseID: r.tool_use_id,
+    const asked: CliAsk = {
+      signal, toolUseID: r.tool_use_id, requestId: r.request_id,
+      ...(r.mcp_server === undefined ? {} : { mcpServer: r.mcp_server }),
+      ...(r.decision_reason === undefined ? {} : { decisionReason: r.decision_reason }),
+      ...(r.decision_reason_type === undefined ? {} : { decisionReasonType: r.decision_reason_type }),
     };
+    return { ...await options.canUseTool(r.tool_name, r.input, asked), toolUseID: r.tool_use_id };
   },
   elicit: async (request, signal) => {
     const r = elicitation.parse(request);

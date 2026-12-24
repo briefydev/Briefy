@@ -885,7 +885,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
   shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk
   such as `open`, `osascript` or `pgrep`), runs outside the sandbox once you say yes on a card, on every dial,
-  full-auto too; the card shows the whole command. That CLI's chat runs its commands without your shell's aliases
+  full-auto too; the card shows the whole command. Where that CLI itself asks leave for a call and says why, the card
+  opens with its reason; a call its own safety check hands to you is a yes or no card on every dial, full-auto too,
+  with no "always". Its chat runs its commands without your shell's aliases
   and functions, which your shell's startup files hold.
   On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
   read-only, and the chat is told so, so it commits with its git tool and no repo a command makes below the project

@@ -16,16 +16,19 @@
 // inside the folder run without asking, an edit in @
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
+import { stripVTControlCharacters } from 'node:util';
 import { isObject } from '../core/schema.js';
+import { taken } from '../core/taken.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import type { Names } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
+import type { CliAsk } from './claude-controls.js';
 import { elicited } from './claude-elicit.js';
 import { PLAN_DONE, PLAN_TOOLS, planned, STILL_PLANNING } from './claude-plan.js';
 import { answered, QUESTION_TOOL } from './claude-question.js';
-import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './types.js';
+import { OWN_SHELLS, whereCommandsRun, type HarnessAsk, type OwnCall, type OwnDoor } from './types.js';
 
 /** **The chat holds the tools the CLI gives by default**, as the plain CLI on this machine does, a newer one's included.
  *  Its `Bash` runs each command in Briefy's sandbox (`sandboxed`); Briefy's shell is not given beside it, and Briefy's
@@ -92,25 +95,35 @@ const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<strin
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */
 const ours = (from: { readonly name: string; readonly source: string } | undefined): boolean => from?.source === 'sdk' && from.name === 'briefy';
 
-/** The card the CLI asks for, as the dial answers it. A look is allowed, and Briefy's own tools: its dispatcher asks
- *  for them itself. */
+/** The CLI's words on one line, with no terminal codes: they can carry a file's or a command's. */
+const plainWords = (words: string | undefined): string => stripVTControlCharacters(words ?? '').replace(/\s+/gu, ' ').trim();
+/** Why the CLI asks. `classifier` is its own safety check, handing the call to the person. */
+const whyAsked = ({ decisionReason, decisionReasonType }: CliAsk): HarnessAsk => {
+  const why = plainWords(decisionReason), person = decisionReasonType === 'classifier';
+  return { reason: why !== '' ? `Claude Code asks first: ${why}` : person ? 'Claude Code’s own safety check asks you first.' : '', person };
+};
+
+/** The card the CLI asks for, as the dial answers it, or the person alone where its safety check hands them the call. A
+ *  look is allowed, and Briefy's own tools: its dispatcher asks for them itself. */
 type CallOf = ReturnType<typeof callIn>;
+const looks = async (own: OwnDoor, tool: string, input: Record<string, unknown>, call: OwnCall): Promise<boolean> => LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true;
 const gate =
   (own: OwnDoor, calls: Calls, callOf: CallOf): CanUseTool =>
-  async (tool, input, { signal, mcpServer, toolUseID }) => {
+  async (tool, input, asking) => {
+    const { signal, mcpServer, toolUseID } = asking, asked = whyAsked(asking);
     if (tool === QUESTION_TOOL) return answered(own, input);
-    if (tool === PLAN_DONE) return planned(own, input);
+    if (tool === PLAN_DONE && !asked.person) return planned(own, input);
     const call = callOf(tool, input);
     if (call.kind === 'edit' && calls.planning.has(toolUseID)) return { behavior: 'deny', message: STILL_PLANNING };
-    if (ours(mcpServer) || (LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true)) return { behavior: 'allow', updatedInput: input };
-    const refused = await own.permit(call, signal, toolUseID);
+    if (!asked.person && (ours(mcpServer) || (await looks(own, tool, input, call)))) return { behavior: 'allow', updatedInput: input };
+    const refused = await own.permit(call, signal, toolUseID, asked);
     return refused === null ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: refused };
   };
 
 /** The session's calls as its own messages wrote them, and the ones its hook has shown: a call the CLI's own input
  *  checks refuse — an edit whose text is not in the file, a file not read yet — never reaches a hook (measured on
  *  2.1.294, task row 100), so its row is drawn from these when its refusal comes back. */
-type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; readonly cwd: string };
+type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; /** Why the CLI refused a call by itself, until its answer comes back. */ readonly denied: Map<string, string>; readonly cwd: string };
 
 /** **A call Briefy decides goes to `gate` whatever the CLI's settings say**: an allow list lets a call run with no
  *  question, and `gate` never hears of it; this answer sends it there. */
@@ -159,6 +172,12 @@ const refusedEarly = (own: OwnDoor, calls: Calls, id: string, callOf: CallOf): v
 /** The CLI's own refusal in the words a person reads: its `<tool_use_error>` wrapping gone. */
 const refusal = (content: unknown): unknown => (typeof content === 'string' ? content.replace(/<\/?tool_use_error>/gu, '').trim() : content);
 
+/** …with the reason the CLI gave for refusing it by itself, where those words leave it out. */
+const refusedFor = (content: unknown, why = ''): unknown => {
+  const words = refusal(content);
+  return typeof words !== 'string' || plainWords(words).includes(why) ? words : `${words}\n${why}`;
+};
+
 /** An answer of text parts alone, as the one text it is: a helper agent's report came back so, and its row said "1 item". */
 const joined = (content: unknown): unknown => {
   if (!Array.isArray(content)) return content;
@@ -203,6 +222,7 @@ const wroteIn = (m: SDKMessage, calls: Calls): void => {
  *  as well: its hook showed them, so their answers close them. One answer to a message carries its structured twin, which the row reads its fact from; a refusal keeps its words. */
 const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage): void => {
   wroteIn(m, calls);
+  if (m.type === 'system' && m.subtype === 'permission_denied') calls.denied.set(m.tool_use_id, plainWords(m.decision_reason));
   if (m.type !== 'user' || !Array.isArray(m.message.content)) return;
   const answers = m.message.content.filter((b) => isObject(b) && b.type === 'tool_result');
   const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null;
@@ -210,7 +230,7 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id, callOf);
     calls.planning.delete(block.tool_use_id);
-    own.said(block.tool_use_id, block.is_error === true ? refusal(block.content) : (fact ?? joined(block.content)), block.is_error === true);
+    own.said(block.tool_use_id, block.is_error === true ? refusedFor(block.content, taken(calls.denied, block.tool_use_id)) : (fact ?? joined(block.content)), block.is_error === true);
   }
 };
 
@@ -221,7 +241,7 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
 export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly shell?: () => Promise<Shell>; readonly done?: () => void };
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness => {
-  const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), cwd };
+  const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), denied: new Map(), cwd };
   const state: Sandboxed = { jailed: false, done: () => undefined };
   const callOf = callIn(state);
   return {

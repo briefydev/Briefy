@@ -71,11 +71,15 @@ export const whereCommandsRun = (box: Result<Pick<OwnSandbox, 'shut' | 'storeShu
   return `${commands} run in Briefy’s sandbox: they write this folder${store} and temp, and nothing else of the user’s; the user’s logins and keys are hidden from them; code hosts and package registries take reads alone, with no login, so a push, a publish or a fetch of a private repo is refused there. Fetch, pull and push with your git tool, which asks the user and runs as them. A site off Briefy’s list asks the user first.${why}`;
 };
 
+/** Why the harness itself asks leave for a call: its reason as its card says it, '' where it gave none. `person`: its own safety
+ *  check hands the call to the person, so nothing but their answer on a card is a yes. */
+export type HarnessAsk = { readonly reason: string; readonly person: boolean };
+
 /** What a harness that runs its own tools reaches Briefy through (task row 99). */
 export type OwnDoor = {
   /** null: the call may run. Else why not, in the words the model reads back: the dial's card said no, a phone's
    *  turn runs no program here, nobody typed this turn. `signal`: the call's own cancel, which takes its card down. */
-  readonly permit: (call: OwnCall, signal?: AbortSignal, /** The call's own id (task row 100): its card names it, so its row says it waits on you. */ callId?: string) => Promise<string | null>;
+  readonly permit: (call: OwnCall, signal?: AbortSignal, /** The call's own id (task row 100): its card names it, so its row says it waits on you. */ callId?: string, asked?: HarnessAsk) => Promise<string | null>;
   /** Why this call may not run from where its turn came (`tools/own.ts ownRefusal`), or null; `call` is what it reads. */
   readonly forbid: (tool: string, input: unknown, call?: OwnCall) => string | null | Promise<string | null>;
   /** Whether Briefy decides this call, a card or a copy kept first, even where the CLI's own settings allow it (`tools/weighed.ts asksFirst`). */

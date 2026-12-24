@@ -61,6 +61,19 @@ describe('a card that takes only words', () => {
   });
 });
 
+describe('a card with the CLI’s own reason over its question', () => {
+  const why = `The CLI asks first: ${Array.from({ length: 90 }, (_, i) => `reason${String(i)}`).join(' ')}`;
+  it.each([[160, 44, 'Run “git push origin main”?'], [60, 24, '9 more below']])('keeps both answers under a long one at %i columns, and drops nothing unsaid', (cols, rows, end) => {
+    const m = mount({ size: { cols, rows } });
+    m.fake.emit({ type: 'question.asked', questionId: 'q1', text: `${why}\nIt publishes. Run “git push origin main”?`, options: ['y', 'n'], kind: 'permission', seq: 1, at: 1 });
+    m.app.flush();
+    const shown = m.frame().join('\n');
+    expect(shown).toContain('The CLI asks first: reason0');
+    expect(shown).toMatch(/❯ 1\. .*\n.* 2\. /u);
+    expect(shown).toContain(end);
+  });
+});
+
 const asks = (questionId: string, text: string, options: string[]) => ({ type: 'question.asked' as const, questionId, text, options, kind: 'question' as const, seq: 1, at: 1 });
 const FIRST = asks('q1', 'Which colour?', ['red', 'blue', 'green']);
 const answeredElsewhere = { type: 'question.answered' as const, questionId: FIRST.questionId, answer: 'red', seq: 2, at: 2 };
