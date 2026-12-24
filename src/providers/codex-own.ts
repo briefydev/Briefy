@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { tellRefused } from './codex-refused.js';
+import { tellRefused, tellWaited } from './codex-refused.js';
 import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
 import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
 import { pictureAt } from './picture.js';
@@ -59,6 +59,8 @@ const refusalOf = async (own: OwnDoor, calls: readonly (readonly [OwnCall, strin
 type Item = Readonly<Record<string, unknown>>;
 /** Whether the item failed: anything but completed — declined, failed, stopped. */
 const failedOf = (item: Item): boolean => item['status'] !== 'completed';
+/** …and a command, by its exit code too. */
+const commandFailed = (item: Item): boolean => failedOf(item) || (typeof item['exitCode'] === 'number' && item['exitCode'] !== 0);
 
 /** Server tool calls from their start to their end, and those drawn: only a call that asks is, since Briefy's own
  *  tools never ask and their dispatcher draws them. */
@@ -72,7 +74,7 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
   commandExecution: (own, item, { done, refused, jailed }) => {
     const id = text(item['id']);
     if (!done) own.seen(id, { kind: 'shell', command: commandOf(item), ...(jailed ? { jailed: true } : {}) }, { name: 'shell', input: { command: commandOf(item) } });
-    else own.said(id, text(item['aggregatedOutput']) || refused, failedOf(item) || (typeof item['exitCode'] === 'number' && item['exitCode'] !== 0), item['status'] === 'declined');
+    else own.said(id, text(item['aggregatedOutput']) || refused, commandFailed(item), item['status'] === 'declined');
   },
   // Each file of a change is a row of its own, kept as it was before the change is let through.
   fileChange: (own, item, { done, changes, cwd }) => {
@@ -122,8 +124,8 @@ export const unreadItem = (n: Notice): readonly StreamEvent[] => {
 };
 
 /** The chat's thread, in its own harness: what answers its asks, and what reads its notices into the chat pane. */
-/** `answer`: `server` is told why a call was refused, where one is given. */
-export type CodexHarness = { readonly answer: (...ask: [...Parameters<Answerer>, server?: AppServer]) => ReturnType<Answerer>; readonly observe: (n: Notice) => void };
+/** `server`, where one is given, is told why a call was refused, and of a card's wait a failed command had. */
+export type CodexHarness = { readonly answer: (...ask: [...Parameters<Answerer>, server?: AppServer]) => ReturnType<Answerer>; readonly observe: (n: Notice, server?: AppServer) => void };
 
 const MCP_CONFIG = z.object({ mcp_servers: z.record(z.string(), z.object({ tools: z.record(z.string(), z.unknown()).optional() }).loose()).optional() });
 const MCP_LAYERS = z.object({ config: MCP_CONFIG, layers: z.array(z.object({ name: z.object({ type: z.string() }).loose(), config: MCP_CONFIG })) });
@@ -192,6 +194,11 @@ export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = 
     }
     return ask.reply(refused);
   };
+  /** A command that failed, held meanwhile by a card for a site: a time limit of its own reads as a site that is down. */
+  const held = (item: Item, params: Notice['params'], server: AppServer): void => {
+    const said = item['type'] === 'commandExecution' && commandFailed(item) ? own.waited?.(text(item['id'])) ?? null : null;
+    if (said !== null) void tellWaited(server, params, { item, said });
+  };
   return {
     // Any other request of a server (a form of its own) is refused by the process's own answer.
     answer: async (method, p, server) => {
@@ -206,12 +213,13 @@ export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = 
       }
       return { decision: refused === null ? 'accept' : 'decline' };
     },
-    observe: (n) => {
+    observe: (n, server) => {
       const item = n.params['item'];
       if (!isObject(item) || (n.method !== 'item/started' && n.method !== 'item/completed')) return;
       const id = text(item['id']), done = n.method === 'item/completed';
       SHOWN[text(item['type'])]?.(own, item, { done, refused: refusals.get(id) ?? '', changes, calls, cwd, jailed: jailed() });
       if (done) refusals.delete(id);
+      if (done && server !== undefined) held(item, n.params, server);
     },
   };
 };

@@ -104,7 +104,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),
     held: (tool, input) => heldInPlan(tool, input, o.context()),
     plan: (plan, file) => askPlan(plan, file, o.context()),
-    waited: cards.waited,
+    waited: cards.waited, over: cards.over, left: cards.left,
     sandbox: (also) => sessionSandbox(o.context, cards, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, onTurn(o.context()))),
     seen: (id, call, shown) => {

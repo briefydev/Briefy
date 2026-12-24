@@ -68,6 +68,16 @@ describe('the board tool (know)', () => {
     expect(await whole('99')).toBe('no task or goal 99 on this board');
   });
 
+  it('says a stop asked of a running task, until its worker has stopped', () => {
+    const c = toolCtx(), task = c.store.addTask('a task', 'implement');
+    if (!task.ok) throw task.error;
+    const said = (): string => boardText(c.store, { all: true }).split(' · ')[1] ?? '';
+    expect(c.store.updateTask(task.value, { state: 'running', stopReason: 'stopped with /kill' }).ok).toBe(true);
+    const asked = said();
+    expect(c.store.updateTask(task.value, { state: 'failed', summary: 'killed by you: stopped with /kill' }).ok).toBe(true);
+    expect([asked, said()]).toEqual(['running, asked to stop', 'stopped']);
+  });
+
   // Step 4 (#160 #162 #164): a room you closed read `failed` to the chat; a task you stopped reads `stopped`.
   it('says closed for a room you closed and stopped for a task you stopped, never failed', () => {
     const c = toolCtx();

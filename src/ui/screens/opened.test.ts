@@ -267,6 +267,15 @@ describe('the report surface', () => {
     for (const trace of ['ℹ tests 318', 'Backoff is fixed', 'had no test at all']) expect(said).not.toContain(trace);
   });
 
+  it.each([120, 80, 50])('lists what every round did under the first one’s title, whole at %i columns', (width) => {
+    const rounds = ['Added a compiler for the query language', 'Declared the test command in the project’s own checks file', 'Kept the parser’s error positions'];
+    const rows = reportScreen({ ...REPORT, summary: rounds.join('\n') }, width).rows, said = text(rows).split('\n').map((line) => line.trim());
+    const from = said.findIndex((line) => line.startsWith('What it did')), listed = said.slice(from + 1, said.indexOf('', from + 1)).join(' ');
+    expect(listed).toBe(rounds.map((line) => `• ${line}`).join(' '));
+    expect(widest(rows)).toBeLessThanOrEqual(width);
+    expect(text(reportScreen({ ...REPORT, summary: 'Added a compiler' }, width).rows)).not.toContain('What it did');
+  });
+
   it('draws a story summary as its one headline row, with no second sentence and no hash', () => {
     const story = 'Added a retry to the upload in 3f9a2c1d. I started by reading the route, then wrote a test, then the fix.';
     const v = text(reportScreen({ ...REPORT, summary: story }).rows);
