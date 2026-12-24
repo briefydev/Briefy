@@ -278,6 +278,7 @@ export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery =
     between: (listener) => { void ready.then((q) => { q.between?.(listener); }, () => undefined); },
     steer: (content, uuid) => opened?.steer?.(content, uuid) ?? false,
     unsteer: async (uuid) => (await opened?.unsteer?.(uuid)) ?? false,
+    commands: async () => (await (await ready).commands?.()) ?? [],
     close: () => closing ??= ready.then((q) => q.close()),
   };
 };

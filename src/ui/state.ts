@@ -558,7 +558,7 @@ export const reduceClient = (s: Screen, a: ClientAction): Screen =>
 /** The events after which the settings dialog reads its values again: a setting said it moved, or a rule came or went. */
 const SETTLES: ReadonlySet<string> = new Set(['settings.changed', 'memory.written', 'memory.forgotten']);
 
-export const reduce = (s: Screen, e: Stamped): Screen => timedWaits(s, reduceOne(SETTLES.has(e.type) ? { ...s, settings: s.settings + 1 } : s, e), e.at);
+export const reduce = (s: Screen, e: Stamped): Screen => timedWaits(s, reduceOne(SETTLES.has(e.type) ? { ...s, settings: s.settings + 1 } : s, e), e);
 
 const reduceOne = (was: Screen, e: Stamped): Screen => {
   const guess = fixStands(was.guess, e);
