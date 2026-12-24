@@ -23,7 +23,9 @@ export const reviewRef = (label: string): string => createHash('sha256').update(
 type Started = { readonly id: string; readonly line: string; readonly mode: Mode; readonly against: string; readonly from: string };
 type ReviewHarness = { readonly h: ReturnType<typeof recordedHarness>; readonly job: ReviewerJob & Required<Pick<ReviewerJob, 'session'>>; readonly starts: readonly Started[] };
 type AnswerPlace = 'notes' | 'summary' | 'earlier';
-const placedAnswer = (h: TestHarness, id: string, text: string, place: AnswerPlace) => {
+const placedAnswer = (h: TestHarness, id: string, text: string, place: AnswerPlace): unknown => {
+  // A whole report is the reviewer's answer as it is; anything else is the text of one.
+  if (text.startsWith('{"kind":"report"')) return JSON.parse(text);
   if (place === 'earlier') {
     const split = 12;
     for (const part of ['{"progress":"reading"}\n', text.slice(0, split), text.slice(split)]) h.bus.emit({ type: 'worker.text', taskId: id, workerId: 'reviewer', text: part });

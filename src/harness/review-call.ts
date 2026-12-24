@@ -16,8 +16,8 @@ import { lostItemWhy, reviewJson } from './review-output.js';
 import { isObject } from '../core/schema.js';
 
 /** What one call found, and who it was put to (`<sign-in>:<model>`). Each must-fix carries its check. `session`: the
- *  reviewer asked for a reviewer session to read the branch. */
-export type Called = { readonly findings: readonly Finding[]; readonly by: string; readonly session?: true };
+ *  reviewer asked for a reviewer session to read the branch, or named what it could not read (`unread`). */
+export type Called = { readonly findings: readonly Finding[]; readonly by: string; readonly session?: true; readonly unread?: string };
 
 /** What the call is given: the task's own review line (`review.ts reviewLineOf` — the ask, the owner's settled word
  *  on scope above the spec (S98), the spec, what to report), the repo's decisions (`review-state.ts decidedBlock`, '' for none — T27), the diff, and who wrote it. */
@@ -34,7 +34,7 @@ const CONFIRM = 'Before you call a finding blocker or must-fix, confirm it again
 /** Every item a finding, or the answer is not one: an item with no claim or no severity is never dropped and the rest
  *  filed as the whole review. An answer that
  *  loses an item is the caller's cue for a session, like any answer that is not findings. */
-const answerSchema = z.object({ session: z.boolean().optional(), findings: z.array(z.preprocess(placeRead, findingSchema.extend({ input: z.string().optional(), reach: z.string().optional(), check: z.unknown().optional().transform((c) => (c === undefined ? undefined : findingCheckSchema.safeParse(c).data ?? null)) }))) });
+const answerSchema = z.object({ session: z.boolean().optional(), unread: z.string().optional(), findings: z.array(z.preprocess(placeRead, findingSchema.extend({ input: z.string().optional(), reach: z.string().optional(), check: z.unknown().optional().transform((c) => (c === undefined ? undefined : findingCheckSchema.safeParse(c).data ?? null)) }))) });
 type Answered = z.infer<typeof answerSchema>['findings'][number];
 
 /** How a blocker that answered the confirmation with no failing input begins: said first, where no row clips it. */
@@ -173,7 +173,8 @@ const askOf = (i: CallInput): { readonly job: ReviewerJob | undefined; readonly 
 export const calledFrom = (said: { readonly text: string; readonly by: string }): Result<Called, string> => {
   const read = reviewJson(said.text, answerSchema);
   if (read === null) return err(notFindings(said.by, said.text));
-  return ok({ findings: asSaid(read.findings), by: said.by, ...(read.session === true ? { session: true as const } : {}) });
+  const unread = read.unread ?? '';
+  return ok({ findings: asSaid(read.findings), by: said.by, ...(read.session === true || unread !== '' ? { session: true as const } : {}), ...(unread === '' ? {} : { unread }) });
 };
 
 export const reviewInOneCall = async (i: CallInput): Promise<Result<Called, string>> => {

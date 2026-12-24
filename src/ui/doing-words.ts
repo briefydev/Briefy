@@ -237,7 +237,7 @@ const WORKER_ACTIONS: Readonly<Record<string, readonly [string, string, string]>
  *  kept them — and, for a Codex command, each part of it as the CLI read it (`command-actions.ts`), so a
  *  read-and-search pass says that and not `running pwd`. A timeline row (`live-worker.ts` Seen) is one. */
 export type WorkerCall = { readonly verb: string; readonly subject: string; readonly command?: string; readonly actions?: readonly CommandAction[] };
-type CallState = 'running' | 'done' | 'waiting' | 'failed';
+type CallState = 'running' | 'done' | 'waiting' | 'failed' | 'refused';
 
 /** One part of a call: its verb, and the thing it is done to as a person names it. */
 type Part = { readonly verb: string; readonly on: string };
@@ -274,6 +274,7 @@ export type Phrase = { readonly doing: string; readonly on: string };
 
 const phraseOf = (part: Part, state: CallState): Phrase => {
   const action = WORKER_ACTIONS[part.verb] ?? RUN;
+  if (state === 'refused') return { doing: `refused: ${action[2]}`, on: or(part.on, 'a call') };
   // A call a card holds is still the call it is — `Running npm run migrate` — its row says `held` (the design).
   const doing = state === 'failed' && UNDONE.has(part.verb) ? `could not ${action[2]}` : action[state === 'running' || state === 'waiting' ? 0 : 1];
   return { doing, on: or(part.on, 'a call') };

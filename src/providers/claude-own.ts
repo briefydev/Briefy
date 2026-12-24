@@ -17,7 +17,6 @@
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { stripVTControlCharacters } from 'node:util';
 import { isObject } from '../core/schema.js';
 import { taken } from '../core/taken.js';
 import { forbidHook } from '../workers/claude-stream.js';
@@ -30,6 +29,7 @@ import type { CliAsk } from './claude-controls.js';
 import { elicited } from './claude-elicit.js';
 import { PLAN_DONE, PLAN_TOOLS, planned, STILL_PLANNING } from './claude-plan.js';
 import { answered, QUESTION_TOOL } from './claude-question.js';
+import { plainWords, refusedFor } from './claude-refusal.js';
 import { claudeHome } from './login-homes.js';
 import { OWN_SHELLS, whereCommandsRun, type HarnessAsk, type OwnCall, type OwnDoor } from './types.js';
 
@@ -106,9 +106,6 @@ const ours = (from: { readonly name: string; readonly source: string } | undefin
 
 /** How the CLI names a tool of Briefy's. */
 const OURS = 'mcp__briefy__';
-
-/** The CLI's words on one line, with no terminal codes: they can carry a file's or a command's. */
-const plainWords = (words: string | undefined): string => stripVTControlCharacters(words ?? '').replace(/\s+/gu, ' ').trim();
 /** Why the CLI asks. `classifier` is its own safety check, handing the call to the person. */
 const whyAsked = ({ decisionReason, decisionReasonType, toolUseID }: CliAsk, planning: ReadonlySet<string>): HarnessAsk => {
   const why = plainWords(decisionReason), person = decisionReasonType === 'classifier';
@@ -172,13 +169,14 @@ const seenHook =
   };
 
 /** **An edit's answer, with the file it wrote measured** (`harness/made-here.ts`): facts the model reads beside the
- *  CLI's own words. Only a call that went through reaches this hook. */
+ *  CLI's own words. Only a call that went through is measured; one that failed says what held it, as any does. */
 const measuredHook =
   (own: OwnDoor): HookCallback =>
   async (input) => {
-    if (input.hook_event_name !== 'PostToolUse' || own.measured === undefined) return {};
-    const line = await own.measured(input.tool_use_id);
-    return line === null ? {} : { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: line } };
+    if (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure') return {};
+    const measured = input.hook_event_name === 'PostToolUse' ? await own.measured?.(input.tool_use_id) : null;
+    const lines = [measured, own.waited?.(input.tool_use_id)].filter((line) => typeof line === 'string');
+    return lines.length === 0 ? {} : { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: lines.join('\n') } };
   };
 
 /** A call the CLI refused before any hook ran, drawn as its answer comes back — with its refusal under it. */
@@ -189,15 +187,6 @@ const refusedEarly = (own: OwnDoor, calls: Calls, id: string, callOf: CallOf): v
   if (call === undefined || hooked) return;
   const shown = shownOf(call.tool, call.input, calls.cwd);
   if (shown !== null) own.seen(id, callOf(call.tool, call.input), shown);
-};
-
-/** The CLI's own refusal in the words a person reads: its `<tool_use_error>` wrapping gone. */
-const refusal = (content: unknown): unknown => (typeof content === 'string' ? content.replace(/<\/?tool_use_error>/gu, '').trim() : content);
-
-/** …with the reason the CLI gave for refusing it by itself, where those words leave it out. */
-const refusedFor = (content: unknown, why = ''): unknown => {
-  const words = refusal(content);
-  return typeof words !== 'string' || plainWords(words).includes(why) ? words : `${words}\n${why}`;
 };
 
 /** An answer of text parts alone, as the one text it is: a helper agent's report came back so, and its row said "1 item". */
@@ -276,7 +265,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       strictMcpConfig: false,
       canUseTool: gate(own, calls, callOf),
       onElicitation: elicited(own),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], PostToolUseFailure: [{ hooks: [measuredHook(own)] }] },
     },
     heard: heardFrom(own, calls, callOf),
     hosts: (tool) => !OWN_SHELLS.has(tool) && tool !== 'ask_user',

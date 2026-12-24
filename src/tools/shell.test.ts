@@ -5,6 +5,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
+import { RAW } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { askingPermits, createDispatcher, type Dispatcher } from '../harness/dispatch.js';
 import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
@@ -497,9 +498,31 @@ describe('a publish from the chat’s own shell', () => {
       await at.gate.call('s', 'shell', { command: fetch('example.invalid') });
       vi.stubEnv('BRIEFY_CODE_HOST_DOOR', '0');
       await at.gate.call('g', 'shell', { command: fetch('github.com') });
-      const card = (host: string): string => `“${fetch(host)}” reaches ${host}:443, a site off Briefy’s list. Briefy does not read what it sends there, so a yes lets it write there too: a push, a post, a publish. Allow it?`;
+      const card = (host: string): string => `A command the chat runs wants to reach ${host}:443, a site off Briefy’s list. Briefy does not read what it sends there, so a yes lets it write there too: a push, a post, a publish. Allow it?\nThe command: “${fetch(host)}”`;
       expect(at.asked).toEqual([card('example.invalid'), card('github.com')]);
     } finally { vi.unstubAllEnvs(); await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  inSandbox('asks nothing for a site and its hosts you allowed always for this repo, and still asks for another port', async () => {
+    const dir = await folder(), at = behindTheGate(dir, 'n', dialAt('full-auto')), now = Date.now();
+    at.ctx.store.grant({ repo: at.ctx.repo, tool: 'egress', target: 'example.invalid:443', createdAt: now, expiresAt: now + 60_000, source: 'egress:w-1' });
+    try {
+      await at.gate.call('s', 'shell', { command: 'curl -s https://www.example.invalid/; curl -s https://example.invalid/; curl -s http://example.invalid:8080/' });
+      expect(at.asked).toEqual([expect.stringContaining('wants to reach example.invalid:8080')]);
+    } finally { await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  // The person's time on the card is not the command's: Briefy's limit stands still, and a limit of the command's own
+  // that ran out meanwhile is told to the model, which said the site was down.
+  inSandbox('does not count a wait on a site’s card against the command, and tells the model of the wait', async () => {
+    const dir = await folder(), at = behindTheGate(dir, 'y', dialAt('full-auto')), limit = RAW.toolTimeoutMs;
+    Object.assign(at.ctx, { ask: () => new Promise((done) => { setTimeout(done, 4000, 'n'); }) });
+    Object.assign(RAW, { toolTimeoutMs: 2500 });
+    try {
+      const said = JSON.stringify(await at.gate.call('s', 'shell', { command: 'curl -sS --max-time 1 https://example.invalid/; curl -s https://example.invalid/again; echo went on' }));
+      expect(said).toContain('went on');
+      expect(said).toMatch(/Briefy asked the user about example\.invalid:443 while this ran and held the connection for \d s\..*does not mean the site is down\. The user said no to that site\./u);
+    } finally { Object.assign(RAW, { toolTimeoutMs: limit }); await endTurn(dir, 't1'); }
   }, 60_000);
 });
 

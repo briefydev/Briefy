@@ -18,7 +18,7 @@ import { ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { REVIEW_UNREAD, reviewRan } from './reviewed.js';
+import { reviewRan, unreadSaid } from './reviewed.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortReview } from './review-session.js';
 import { recordStands } from './review-state.js';
@@ -85,11 +85,8 @@ export const supersededKept = (had: readonly Finding[], found: readonly Finding[
 /** A fix whose commits a review on record must cover: one that finished, never one still at work or given up. */
 const FINISHED: ReadonlySet<string> = new Set(['done', 'merged']);
 
-/** A review row that answered: one that read the change it was given (`reviewed.ts`). The five reviews the
- *  sandbox blocked on this machine are all stored `done` with a report, so "it has a report" is not the same
- *  question as "it reviewed" — and answering the first while asking the second is how `#7 was reviewed and
- *  nothing was found` came to be said of a review that read nothing (row 4). A report that cannot be parsed
- *  is left as it was: unreadable is not a claim, and the row is all the record there is. */
+/** A review row that answered: one that read the change it was given (`reviewed.ts`), which having a report does not say. A
+ *  report that cannot be parsed is left as it was: unreadable is not a claim, and the row is all the record there is. */
 const answered = (r: TaskRow): boolean => {
   // A short job's outer report carries JSON for its caller, not the task's combined verdict.
   if (shortReview(r)) return false;
@@ -97,10 +94,8 @@ const answered = (r: TaskRow): boolean => {
   return out?.kind === 'report' ? reviewRan(out) : true;
 };
 
-/** **A review is on record even when it found nothing.** The verdict writes `review_findings` on every reviewed
- *  task, `[]` included, so the column's presence is the record and its contents are the news — which is why
- *  "was this reviewed" cannot be asked of a list's length. A task reviewed before v27 is recognised by its
- *  review row instead, the same fallback `paneOf` reads through. */
+/** **A review is on record even when it found nothing**: the verdict writes `review_findings` on every reviewed task, `[]`
+ *  included. A task reviewed before that column is recognised by its review row, the fallback `paneOf` reads through. */
 const reviewedAlready = (row: TaskRow, all: readonly TaskRow[], id: string): boolean => (row.reviewFindings ?? '') !== '' || all.some((r) => r.reviewOf === id && r.report !== null && answered(r));
 
 /** The review row still reading the task, never the fix a one-call review filed against the task itself. */
@@ -156,8 +151,9 @@ export const reviewOnRecord = (store: Store, id: string): string | null => {
   // `/review 1` said "#1 is being reviewed now, as task #2" of the fix, over a review on record (2026-09-30).
   const running = runningReview(all, id);
   if (running !== undefined) return `#${id} is being reviewed now, as task #${running.id} — its findings land on this row`;
-  if (row.review?.state === 'failed') return [
-    `#${id} is ${REVIEW_UNREAD}`,
+  const unread = unreadSaid(store, row);
+  if (unread !== null) return [
+    `#${id} is ${unread}`,
     ...foundLines(paneOf(store, id).findings),
     `/review ${id} again buys another`,
   ].join('\n');

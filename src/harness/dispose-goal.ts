@@ -6,17 +6,14 @@
 // checks, and then sat on its branch waiting for a `/merge` the owner had switched full-auto on precisely so
 // they would not have to type.
 //
-// **What it is taken on.** A goal's own gate is already the stronger of the two: `goals.ts report()` calls the
-// goal `done` only when every task it planned is done, nothing is left unintegrated, and the **integrated
-// branch** passes the repo's declared checks — three things no single task is asked for. What that gate does
-// not know is whether each task was reviewed by a model that did not write it, which is the one thing the task
-// policy exists to ask. So this asks both: the goal's own verdict, and every member task's.
+// **What it is taken on.** A goal's own gate is the stronger: `goals.ts report()` calls it `done` only when every task it
+// planned is done, nothing is left unintegrated, and the **integrated branch** passes the declared checks. It does not know
+// whether each task was reviewed by a model that did not write it. So this asks both: the goal's verdict and every task's.
 //
 // **Where the member verdicts come from.** The task policy already runs on every `task.reviewed`, including a
 // goal's tasks — it just answers "part of goal g1" and stops. `disposition.ts` now asks the same pure function a
 // second time with `goalId: null`, which is the verdict that task *would* have been taken on, and keeps it. One
 // policy, read twice, so a goal and a task can never come to disagree about what an independent review is (R7).
-//
 // A daemon that restarted between a task's review and its goal's last task has no verdict for it and **holds**,
 // naming the task: the alternative is merging a goal on the strength of a review nothing in this process saw.
 import { attempt } from '../core/result.js';
@@ -61,7 +58,8 @@ export const disposeGoal = (i: GoalInput): Verdict => {
   // that did not read it, must-fix left standing.
   const facts = saidOnce(i.tasks.flatMap((t) => (t.verdict?.notes ?? []).map((what) => ({ of: `#${t.id}`, what }))))
     .map(({ what, of }) => `${of.length === 1 ? `task ${of.join('')}` : of.length === i.tasks.length ? `each of its ${String(of.length)} tasks` : `tasks ${of.join(', ')}`}: ${what}`);
-  return heldBy(i.tasks, i.goalId) ?? takeNoted(`every task verified and reviewed · ${i.declaredChecks === 0 ? 'no checks declared' : `the goal branch passes ${DECLARATION}`}`, facts);
+  const unread = i.tasks.filter((t) => t.verdict?.unread === true).length, read = unread === 0 ? ' and reviewed' : ` · ${String(unread)} of ${String(i.tasks.length)} not reviewed`;
+  return heldBy(i.tasks, i.goalId) ?? takeNoted(`every task verified${read} · ${i.declaredChecks === 0 ? 'no checks declared' : `the goal branch passes ${DECLARATION}`}`, facts);
 };
 
 /** A take whose notes are said on its merge line and kept on the verdict. */

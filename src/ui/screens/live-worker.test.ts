@@ -49,6 +49,16 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
     expect(rowsOf(started(), [said('command_lifecycle', 3, true), said('brand_new', 4), said('system/status', 5, true)])).toEqual(['brand_new {}']);
   });
 
+  it('says a refused call was refused, never that it ran, with the whole reason under it at a narrow width', () => {
+    const why = 'Permission to use this has been denied by your settings.';
+    const call = (id: string, name: string, input: unknown, seq: number): Stamped => ({ type: 'worker.tool', taskId: TASK, workerId: WORKER, id, name, input, parent: null, seq, at: at + seq, repo: '' });
+    const back = (id: string, seq: number, refused?: true): Stamped => ({ type: 'worker.result', taskId: TASK, workerId: WORKER, id, tail: why, ok: false, lines: [why], ...(refused === undefined ? {} : { refused }), seq, at: at + seq, repo: '' });
+    const watched = watchedOf([call('a', 'Bash', { command: 'touch a' }, 3), back('a', 4, true), call('b', 'Read', { file_path: '/x/b.txt' }, 5), back('b', 6, true), call('c', 'Bash', { command: 'touch c' }, 7), back('c', 8)]);
+    const rows = streamPane({ tree: started(), watched, taskId: TASK, now: at + 10, waiting: null, still: true, to: 40 }).rows.map((row) => row.map((cell) => cell.text).join('').trim());
+    expect(rows.filter((row) => row.startsWith('⏺')).map((row) => row.replace(/ {2,}.*$/u, ''))).toEqual(['⏺ Refused: run touch ▸', '⏺ Refused: read b.txt', '⏺ Ran touch ▸']);
+    expect(rows.join(' ').replace(/\s+/gu, ' ').split(why)).toHaveLength(3);
+  });
+
   it('draws a write by the path the worker means, not the home-long worktree prefix', () => {
     const file = `${paths.worktrees}/triage-4bc874/slot-1/src/palindrome.js`;
     const rows = rowsOf(started(), [{ type: 'worker.tool', id: '', taskId: TASK, workerId: WORKER, name: 'Write', input: { file_path: file }, parent: null, seq: 3, at: at + 2, repo: '' }]);

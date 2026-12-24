@@ -60,6 +60,24 @@ const oldSshKeygen = async (): Promise<string> => {
   return dir;
 };
 
+/** `curl` for a run's PATH that brings the site's files and the published ones from two folders, and any other as curl
+ *  does; `asked` is each url of the two it was asked for. */
+const servedBy = async (o: { readonly site: string; readonly published: string }): Promise<{ readonly bin: string; readonly asked: () => readonly string[] }> => {
+  const bin = await tempDir(), log = join(bin, 'asked');
+  const script = `#!/bin/sh
+for a do [ "\${last:-}" != -o ] || out=$a; case "$a" in *://*) url=$a ;; esac; last=$a; done
+case "$url" in
+  https://briefy.sh/*) from='${o.site}' ;;
+  https://api.github.com/repos/briefydev/briefydev.github.io/contents/*) from='${o.published}' ;;
+  *) PATH=\${PATH#*:}; exec curl "$@" ;;
+esac
+echo "$url" >> '${log}'
+cp "$from/\${url##*/}" "$out" 2> /dev/null || exit 22
+`;
+  writeFileSync(join(bin, 'curl'), script, { mode: 0o755 });
+  return { bin, asked: () => readFileSync(log, 'utf8').trim().split('\n') };
+};
+
 /** What becomes of a release `signer` signed, for a tree's install script and for a binary carrying the tree's keys. */
 const believed = async (tree: string, signer: ReleaseKey): Promise<{ readonly install: string; readonly binary: string }> => {
   const release = await signedWith(signer);
@@ -175,6 +193,22 @@ describe('the one-line install (scripts/install.sh)', () => {
     const from = lines.findIndex((line) => line.startsWith(`installed ${r.link}`)) + 1;
     expect(lines.slice(from, from + said(log).length + 1)).toEqual([...said(log), `${r.bin} is not on your PATH yet: add  export PATH="${r.bin}:$PATH"  to your shell's rc file`]);
     expect(readFileSync(log, 'utf8')).toBe(kept);
+  });
+
+  // Just after a release: the site still hands out the copy before it.
+  onHost.each([
+    { where: 'is read', github: 'newer', takes: VERSION, asked: 0, doubt: false },
+    { where: 'does not answer', github: 'nothing', takes: '0.1.0', asked: 2, doubt: true },
+    { where: 'has one another key signed', github: 'unsigned', takes: '0.1.0', asked: 2, doubt: true },
+  ] as const)('takes the newest release from where it is published, and says a newer one may be out where that $where', async ({ github, takes, asked, doubt }) => {
+    const [key, other] = [await releaseKey(), await releaseKey()];
+    const made = async (version: string, signer: ReleaseKey): Promise<string> => (await releaseOf({ version, binary: await sayingVersion(version), key: signer, first: 'file:///no-release-here' })).dir;
+    const site = await made('0.1.0', key), published = github === 'nothing' ? await tempDir() : await made(VERSION, github === 'newer' ? key : other);
+    const net = await servedBy({ site, published });
+    const r = await installFrom(SCRIPT, '', { BRIEFY_RELEASE_KEY: key.pub, PATH: `${net.bin}:${process.env['PATH'] ?? ''}` });
+    expect([r.code, r.out.includes(`installed ${r.link} — briefy ${takes}\n`)]).toEqual([0, true]);
+    expect(net.asked().filter((url) => url.startsWith('https://briefy.sh/latest.json'))).toHaveLength(asked);
+    expect(r.out.includes(`https://briefy.sh names briefy ${takes}, and its answer can be ten minutes old`)).toBe(doubt);
   });
 
   onHost('says in its own words that no release is there, where latest.json cannot be fetched', async () => {

@@ -236,7 +236,7 @@ const firstVerdicts = (tail: readonly Stamped[]): readonly boolean[] => {
  *  make the first draft one a review let through. */
 const firstReviews = (tail: readonly Stamped[]): readonly boolean[] => {
   const first = new Map<string, boolean>();
-  for (const e of tail) if (e.type === 'task.reviewed' && !first.has(e.taskId)) first.set(e.taskId, blockingOf(e) > 0);
+  for (const e of tail) if (e.type === 'task.reviewed' && e.unread === undefined && !first.has(e.taskId)) first.set(e.taskId, blockingOf(e) > 0);
   return [...first.values()];
 };
 

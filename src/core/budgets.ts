@@ -310,6 +310,9 @@ export const SHELL_LINE = {
   nesting: 8, // runner heredocs and -c programs inside one another
 } as const;
 
+/** How long a new site's card holds up who asked: a worker's while the card is shown, a chat's command's time limit. */
+export const SITE_CARD_MS = 180_000;
+
 export const RAW = {
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
   toolTimeoutMs: 120_000, // one shell command that asks for no other limit

@@ -4,6 +4,7 @@
 // stage, what it cost, which branch holds it, and every goal — read straight off the store the sidebar reads.
 import { stat } from 'node:fs/promises';
 import { z } from 'zod';
+import { filesNamed } from '../core/changes.js';
 import { MENU_COMMANDS } from '../core/commands.js';
 import { fit, shownOf } from '../core/fit.js';
 import { plural, taskWord } from '../core/words.js';
@@ -115,19 +116,20 @@ export const liveText = (store: Boards): string => {
   ].join('\n');
 };
 
+/** What this task's checkout holds uncommitted now, or nothing: one that is gone holds none. */
+export const leftIn = async ({ id, worktree: at }: Pick<TaskRow, 'id' | 'worktree'>): Promise<readonly string[]> => {
+  if (at === null || at === '' || !(await stat(at).then(() => true, () => false))) return [];
+  const left = await uncommittedFiles(at);
+  if (!left.ok) return [`#${id}: whether ${at} holds uncommitted work could not be read: ${left.error.message}`];
+  return left.value.length === 0 ? [] : [`#${id} left ${plural(left.value.length, 'changed file')} uncommitted, on no branch: ${filesNamed(left.value)} — kept in ${at} — /resume ${id} goes on from there`];
+};
+
 /** **What a task that ended short left uncommitted**, read off its checkout now: its branch holds none of it, so a row
  *  that named only the branch read as nothing built. `id`: that task alone. */
 const leftText = async (store: Boards, id?: string): Promise<readonly string[]> => {
   const rows = store.tasks();
-  const kept = (rows.ok ? rows.value : []).flatMap((r) => (FAILED_STATES.has(r.state) && (id === undefined || r.id === id) && r.worktree !== null && r.worktree !== '' ? [{ id: r.id, at: r.worktree }] : []));
-  const said = await Promise.all(kept.map(async (k) => {
-    // A checkout that is gone holds nothing.
-    if (!(await stat(k.at).then(() => true, () => false))) return [];
-    const left = await uncommittedFiles(k.at);
-    if (!left.ok) return [`#${k.id}: whether ${k.at} holds uncommitted work could not be read: ${left.error.message}`];
-    return left.value.length === 0 ? [] : [`#${k.id} left ${plural(left.value.length, 'changed file')} uncommitted, on no branch: kept in ${k.at} — /resume ${k.id} goes on from there`];
-  }));
-  return said.flat();
+  const ended = (rows.ok ? rows.value : []).filter((r) => FAILED_STATES.has(r.state) && (id === undefined || r.id === id));
+  return (await Promise.all(ended.map(leftIn))).flat();
 };
 
 /** Said so an answer to "what now?" names commands that exist. */

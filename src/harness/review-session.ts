@@ -27,8 +27,9 @@ import { pausedBy } from './legs.js';
 import { fileChild } from './accounting-parent.js';
 import { dependentWhy, notesOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
+import { UNREAD_SAID } from '../workers/report.js';
 import { moveTask } from './task-row.js';
-export { reportOf, reviewerOutput, reviewerResult, reviewFindings } from './review-output.js';
+export { answerIn, reportOf, reviewerOutput, reviewerResult } from './review-output.js';
 export { independentReviewAssignments } from './worker-answer.js';
 
 /** The review checks each contract line, rather than judging the worker's headline. */
@@ -41,7 +42,7 @@ const clausesOf = (asked: ReturnType<typeof parseBriefLine>, spec: string): read
   ...(spec !== '' || asked.doneWhen.length === 0 ? [] : [`It had to satisfy: ${asked.doneWhen.join(' · ')}`]),
 ];
 /** `suite`: what the verifier said of the base's test files the change touched (`test-files.ts testsSaid`). */
-export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; /** Declared checks the work was taken with still red (`verifiedRed`). */ readonly red?: string; /** What a quick reviewer found before it asked for this session. */ readonly quick?: readonly import('../core/hunks.js').Finding[]; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
+export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; /** Declared checks the work was taken with still red (`verifiedRed`). */ readonly red?: string; /** What the reviewer before this one found. */ readonly quick?: readonly import('../core/hunks.js').Finding[]; /** What the reviewer before this one could not read. */ readonly unread?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
 
 /** What the verifier said of the base's test files the change touched, for a review that is not handed the whole verdict. */
 export const verifiedTests = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => testsSaid(newestVerdict(store, row.id)?.checks ?? []);
@@ -63,6 +64,11 @@ const earlierReview = (at: ReviewAt): readonly string[] => at.previous === undef
   `Earlier findings:\n${JSON.stringify(at.previous.findings)}`,
   'Review changes since that tip and verify each earlier finding against the current files. Keep any earlier finding that still stands. Exclude changes merely imported from the landing branch. This incremental scope never waives data loss, security holes or broken Done-when requirements on old lines; report those with evidence.',
 ];
+/** What the reviewer who handed the change on found, and what it could not read. */
+const reviewerBefore = (at: ReviewAt): readonly string[] => [
+  ...(at.quick === undefined || at.quick.length === 0 ? [] : ['The reviewer before you found these and could not settle the change. Check each one against the code, and report it if it holds:', ...at.quick.map((f) => `- ${f.severity} ${placeOf(f)} — ${f.claim}`)]),
+  ...(at.unread === undefined ? [] : [`The reviewer before you could not read ${at.unread}. Open it from the branch with the tools you have, and name in unread only what you still cannot read.`]),
+];
 /** What the verifier saw that the reviewer reads in the diff: test files of the base, and files of a declared check the task changed. */
 const verifierSaw = (at: ReviewAt): readonly string[] => [...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw test files of the base changed — ${at.suite}. Read that part of the diff and say whether the request asked for it.`]), ...(at.pins === undefined || at.pins === '' ? [] : [`The verifier saw that ${at.pins}. Read that part of the diff and say whether the request asked for it and whether the check still holds the work to what it held before.`]), ...(at.red === undefined || at.red === '' ? [] : [`The work was taken with declared checks still red: ${at.red}. Say whether the task asked for them to pass.`])];
 /** Preserve the full review's brief verbatim; short jobs attach their evidence instead of reading git. */
@@ -82,7 +88,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base' | 'origi
     ...(resolution ? ['Review only the conflict resolutions and subsequent edits this task made; main’s incoming changes and earlier branch work are already reviewed. An empty remerge diff means there are no conflict resolution changes to review.'] : []),
     diff === 'attached' ? 'Its diff follows.' : reviewRange(row, at),
     ...verifierSaw(at),
-    ...(at.quick === undefined || at.quick.length === 0 ? [] : ['A quick reviewer, shown only the diff and the files it touches, found these and asked for you to read the branch. Check each one against the code, and report it if it holds:', ...at.quick.map((f) => `- ${f.severity} ${placeOf(f)} — ${f.claim}`)]),
+    ...reviewerBefore(at),
     ...earlierReview(at),
     ...ASKS,
     FINDING_CHECK_ASK,
@@ -262,7 +268,7 @@ const briefFor = (job: ReviewerJob, prompt: string, tokens: number): string => j
   prompt,
   `${SHORT_REVIEW} Read only the supplied evidence; ${job.proof === true ? 'return test source and focused commands in the requested JSON. Briefy saves and runs those tests in an isolated writable scratch checkout and returns the source and result as evidence; do not write into the reviewed checkout or execute commands yourself' : 'return findings in one report, each must-fix with its check; do not edit files, run checks, or start another review'}. Keep the answer within ${String(tokens)} output tokens.`,
   job.answer === 'findings'
-    ? 'Return one report with the requested findings in report.findings, each blocker and must-fix with its check. Use notes for reasoning, not for the findings JSON. An explicit empty findings list is a clean verdict after reviewing the evidence; confidence may be omitted or null.'
+    ? `Return one report with the requested findings in report.findings, each blocker and must-fix with its check. Use notes for reasoning, not for the findings JSON. session and unread are fields of the report itself, never of a finding: session true where a reviewer session should read the branch; unread, ${UNREAD_SAID}. An explicit empty findings list is a clean verdict after reviewing the evidence; confidence may be omitted or null.`
     : 'Return a report with a short summary and the exact requested JSON answer encoded in notes. Use findings: [] on the outer report; the caller reads the answer in notes.',
 ].join('\n\n');
 

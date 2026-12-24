@@ -22,6 +22,7 @@ import { awaitsGoalJudgment } from './goal-check.js';
 import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortHash } from './identity.js';
+import { unreadSaid } from './reviewed.js';
 import type { Profile } from '../core/profile.js';
 
 type Unfinished = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly report: string | null };
@@ -192,7 +193,7 @@ const standingAt = async (store: Pick<Store, 'tasks' | 'task'>, id: string, tip:
 };
 
 /** Review holds after `results.ts clearCarried` verifies the clear newest fix's exact tip and ancestry. */
-export type CarriedReview = { readonly id: string; readonly label: string; readonly reads: string; readonly findings: readonly Finding[]; readonly unread: boolean };
+export type CarriedReview = { readonly id: string; readonly label: string; readonly reads: string; readonly findings: readonly Finding[]; readonly unread: boolean; readonly why?: string | null };
 
 type CarriedReads = {
   readonly head: (branch: string) => Promise<Result<string, string>>;
@@ -209,7 +210,7 @@ export const carriedReviewHolds = async (store: Store, row: { readonly id: strin
     // Rejected clearance keeps older findings standing, even where their fix commits are carried.
     const findings = await standingAt(store, carried.id, { lands: reads.lands, staleClearance: newest !== undefined });
     const unread = carriedUnread(carried, { staleClearance: newest !== undefined });
-    holds.push({ id: carried.id, label: carried.id === row.id ? row.label : `task #${carried.id} (carried by ${row.label})`, reads: unread ? `/review ${carried.id} again buys another` : `/review ${carried.id} reads them`, findings, unread });
+    holds.push({ id: carried.id, label: carried.id === row.id ? row.label : `task #${carried.id} (carried by ${row.label})`, reads: unread ? `/review ${carried.id} again buys another` : `/review ${carried.id} reads them`, findings, unread, why: unreadSaid(store, carried) });
   }
   return holds;
 };

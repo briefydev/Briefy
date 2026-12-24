@@ -86,7 +86,7 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
   // The review of a room's `/done` lands as it does for any task's — a verdict, a review that could not finish, or
   // no review at all — and a room answers each with its card, never a fix of Briefy's.
   const close = o.bus.subscribe((e) => {
-    if (e.type === 'task.reviewed') carded(e.taskId, { by: e.adapter, findings: e.findings });
+    if (e.type === 'task.reviewed') carded(e.taskId, { by: e.adapter, findings: e.findings, unread: e.unread });
     else if (e.type === 'task.unreviewed') carded(e.taskId, { none: unread(e.why, o.rowOf(e.taskId)?.brief ?? '') });
     else if (e.type === 'task.failed') carded(o.rowOf(e.taskId)?.reviewOf ?? '', { none: `the review did not finish: ${e.message}` });
   });
