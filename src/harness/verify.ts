@@ -6,6 +6,7 @@
 // report says about itself — every changed path named, every assumption restated — is a **warning**: said on the
 // verdict and to the next leg, never a failed round. Paperwork is not the work.
 import { KILL } from '../core/budgets.js';
+import { noneRed } from '../core/completion.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { numbersMasked } from './arbiter.js';
@@ -48,7 +49,7 @@ import { probeIn } from './kept-probe.js';
  *  average at its start and end, `check-lane.ts runCheck`) tell a cap kill from a slow file, a loaded machine or a hang.
  *  `execution`: cases actually started by file, files red at setup before any case, and files omitted by selection;
  *  absent on older evidence, which cannot establish execution. `refused`: the hosts its run tried to reach and was refused (`workers/check-door.ts`). `empty`: `committed`, red only because the branch holds nothing beyond its base, on a clean tree. */
-export type Check = RefusedHosts & { readonly name: string; readonly ok: boolean; readonly evidence: string; /** What its packages were, where they may not be the ones its lockfile names. */ readonly packages?: string; /** What its worker alone is told past the evidence (`workers/check-log.ts`). */ readonly log?: string; readonly empty?: true; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; /** Every case it failed by full name, read from all it printed: `evidence` is its tail (`red-alone.ts failedCasesOf`). */ readonly failedCases?: readonly string[] | null; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
+export type Check = RefusedHosts & { readonly name: string; readonly ok: boolean; readonly evidence: string; /** What its packages were, where they may not be the ones its lockfile names. */ readonly packages?: string; /** What its worker alone is told past the evidence (`workers/check-log.ts`). */ readonly log?: string; readonly empty?: true; /** Red, and only sent back for it once: what it finds next is a note (`onceOnly`). */ readonly once?: true; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; /** Every case it failed by full name, read from all it printed: `evidence` is its tail (`red-alone.ts failedCasesOf`). */ readonly failedCases?: readonly string[] | null; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
 /** `ungated`: no check ran for real, so the work is done and nothing proved it — said so on the task's row, never
  *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the owner's card to
  *  accept or run again, never a failed task (`recourse.ts`).
@@ -68,7 +69,7 @@ const warned = (name: string, fault: string | null, fine: string): Check => (fau
 
 /** **Briefy's own checks send work back once, and never end it**: a test file that lost cases, a file left uncommitted
  *  beside the commits. The worker hears the reason once; after that what they find is said on the verdict. */
-const onceOnly = (c: Check, { sentBack }: Pick<VerifyInput, 'sentBack'>): Check => (c.ok || sentBack?.(c.name) !== true ? c : warned(c.name, c.evidence, ''));
+const onceOnly = (c: Check, { sentBack }: Pick<VerifyInput, 'sentBack'>): Check => (c.ok || sentBack === undefined ? c : sentBack(c.name) ? warned(c.name, c.evidence, '') : { ...c, once: true });
 
 const EVIDENCE_CHARS = 600;
 /** What a check that never had a lane of the machine's queue says before the queue's error (`command`). */
@@ -115,7 +116,7 @@ const twice = async <T>(lane: () => Promise<Result<T, Error>>): Promise<Result<T
 export const command = async (cwd: string, name: string, jailed: Jailed, o: { readonly ms?: number; readonly whole?: true; readonly timed?: (stdout: string, run: CheckRun) => void; readonly signal?: AbortSignal } = {}): Promise<Check> => {
   const ms = o.ms ?? KILL.verifyTimeoutMs;
   const laned = await twice(() => tryCatch(() => runCheck(cwd, jailed, { ms, until: (s) => vitestStartupError(s) !== null, ...(o.signal === undefined ? {} : { signal: o.signal }) })));
-  if (!laned.ok) return { name, ok: false, evidence: `${NO_LANE}${laned.error.message}` };
+  if (!laned.ok) return { name, ok: false, notChecked: true, evidence: `${NO_LANE}${laned.error.message}` };
   o.timed?.(laned.value.stdout, laned.value); const of = { ...runFacts(laned.value), execution: executionOf(`${laned.value.stdout}\n${laned.value.stderr}`) };
   const ran = ranOf(laned.value);
   const said = `${ran.stdout}\n${ran.stderr}`;
@@ -332,12 +333,11 @@ const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name,
 const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput, 'cwd' | 'base' | 'report' | 'sentBack'> & { readonly repo: string | undefined }): Promise<Verification> => {
   // Committing is changing: a reviewer that commits its edits would otherwise pass the gate meant to stop it.
   const commits = await committedSince({ cwd, base, wants: 'no commit' });
-  const ran = reviewRan(report), unread = unreadIn(report) !== '';
-  const found = `${String(report.findings.length)} finding${report.findings.length === 1 ? '' : 's'} at confidence ${confidenceOf(report.confidence)}`;
-  const read = { name: 'read the change', ok: ran, evidence: ran ? `the reviewer stands behind its reading — ${found}` : notRead(report), ...(unread ? { warning: true as const } : {}) };
-  const kept = onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack });
+  const found = `${String(report.findings.length)} finding${report.findings.length === 1 ? '' : 's'} at confidence ${confidenceOf(report.confidence)}`, ran = reviewRan(report), name = 'read the change';
   // One that names what it could not read has answered: the review loop retries it and says it (`review.ts conclude`).
-  return { passed: (ran || unread) && kept.ok, checks: [read, kept] };
+  const read = unreadIn(report) !== '' ? warned(name, `${notRead(report)} · ${found}`, '') : { name, ok: ran, evidence: ran ? `the reviewer stands behind its reading — ${found}` : notRead(report) };
+  const checks = [read, onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack })];
+  return { passed: noneRed(checks), checks };
 };
 
 /** The gate: the checks the base declares (`checks.ts declaredChecks`, the one answer to which are declared), and the
@@ -421,7 +421,7 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = 
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
   const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), by);
   const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...deeper.map((c) => onceOnly(c, { sentBack }))];
-  await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
+  await keep(ran, checks); return { passed: noneRed([...checks, ...own]), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };
 
 /** How a report the verifier refused for the last time reads as the task's outcome, and how a reader tells that

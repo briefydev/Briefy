@@ -117,7 +117,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    no review, and the line under that turn says `not reviewed`. Below
    full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
-   board row goes there.
+   board row goes there. The chat, too, is told of the cards its own windows open,
+   and only how many wait in other repos.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).
 
@@ -340,7 +341,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   Briefy waits and sends it when GitHub answers.
 - **One loop.** The lean loop was removed. A `.briefy.json` that still says `"loop": "lean"` reads as before: the
   key is ignored, the default path runs, and `briefy doctor` says so in one line.
-- **Bigger work becomes linked tasks.** The chat lists its pieces; Briefy files them as tasks on one goal, run at once
+- **Bigger work becomes linked tasks.** The chat lists its pieces, each with a short title its board row shows (or the
+  task's number, where it has none); Briefy files them as tasks on one goal, run at once
   where they don't depend on each other, and lands them on one branch. Briefy plans nothing itself and no model judges
   the goal: it finishes on its tasks' declared checks and its branch's. Where its branch's checks are red, it files one
   task to close that gap, and if they are still red it ends with the gap said in its summary. A request of one piece
@@ -634,7 +636,10 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). It goes on
   while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after 250 steps or
-  10 minutes in all, and says which. The model
+  10 minutes in all, and says which. A goal runs on a worker, so it can wait for a worker's place: its row says what
+  holds it, as a queued task's does, and its 10 minutes start once it has one. A plan used up faster than its time slows
+  new tasks, never a goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
+  The model
   that plans each press (the planner of a browser or phone goal, or a worker clicking in its own browser) declares
   what the press does: it only reads, it changes the site (a send, a save, a booking), it removes something (a
   delete, an unfollow, a revoke), or it pays. A press is a click, a tap, a key, a swipe, a drag, a drop, a file put
@@ -1064,10 +1069,13 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   is kept, letters and pastes go to that line and the card waits for your next pause; a number, an arrow, Esc or a click
   still works on the card, and it shows no letters to press. Enter answers only after an arrow has moved to an answer.
   Your own answer is typed in the card's last row: `/` and `!` are plain letters there, and Esc stops the typing with
-  its words kept. The bar stays on that row, so Enter goes back in. A word typed on any other answer goes nowhere, and
-  Enter then answers only after an arrow, too. A card with set answers only, such as yes or no, has no such row: words
-  you paste there are kept in your line, and so are words you type. With no line begun, a word whose first letter is one
-  of a card's keys still answers it.
+  its words kept. The bar stays on that row, so Enter goes back in. A word typed on any other answer goes to your line,
+  and Enter then answers only after an arrow, too; pressed before one, it says so. A card with set answers only, such as
+  yes or no, has no such row: words and pictures you paste there go to your line as well. A letter that is one of a
+  card's keys moves the bar to its answer and sends nothing; Enter then takes it. A number or a click answers at once. If
+  you go on typing after the letter, it was the start of a word: the bar goes back and the whole word goes to your line.
+  The sign-in card works the same way: `l`, `u` or `n` lights its row, and Enter does what the row says. Keys that only
+  show something, `v` and `?`, act at once, and so do `e` and Space, which open the change or your own row.
 - **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
@@ -1077,7 +1085,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
   card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
   A card nobody answers for 10 minutes is told to the worker as unanswered, not as a no: it goes on, and may ask again.
-  If its last card met no answer, its next one stays up with no time limit, and the task waits there until you answer.
+  If its last card met no answer, its next one stays up with no time limit, after a restart of Briefy too, and the
+  task waits there until you answer.
   As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
   (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
   are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a
