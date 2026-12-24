@@ -39,7 +39,7 @@ const LOGIN_KEPT = 'the login for this site is kept by the user and typed by Bri
 export type Stop = { readonly why: string; readonly looped?: boolean };
 /** A step as it ran, by its words, with its print: what the flow is made of. */
 type FlowStep = { readonly step: PlanStep; readonly print: Print };
-type State = { /** Every page this goal has been on, by its address: where a navigate may go back to. */ been: Set<string>; /** The screen was read again for a planner that said it had not drawn: once a goal. */ reread: boolean; /** Asks answered by the planner itself on full-auto. */ alone: number; /** This plan deliberately ends to observe its next choice. */ observe: boolean; steps: readonly PlanStep[]; at: number; look: Look; /** The look the plan was written against: where a step's ref has its line. */ written: Look; ran: PlanStep[]; flow: FlowStep[]; executed: number; turns: number; replans: number; tried: string[]; rungs: Set<Rung>; seen: Set<string>; stuck: number; findings: Finding[]; asked: boolean; /** The planner asked the user for something: what was typed is not kept. */ askedFor: boolean; simulated: Set<number>; visited: Set<string>; /** The last step that failed on the screen, for a stop that comes after it. */ failed: string; /** The flow this goal ran to done before, if one is kept — the plan, with no turn paid. */ kept: Kept | null; known: boolean; /** What the site module had to say (T8) — on the line, so a row says it. */ note: string; /** What the planner said beside its last plan. */ noted: string; /** The person let this goal pay, once its plan said it would. */ paying: boolean; /** A plan of this goal, or the flow it came from, declared that it pays. */ pays: boolean };
+type State = { /** Every page this goal has been on, by its address: where a navigate may go back to. */ been: Set<string>; /** The screen was read again for a planner that said it had not drawn: once a goal. */ reread: boolean; /** Asks answered by the planner itself on full-auto. */ alone: number; /** This plan deliberately ends to observe its next choice. */ observe: boolean; steps: readonly PlanStep[]; at: number; look: Look; /** The look the plan was written against: where a step's ref has its line. */ written: Look; ran: PlanStep[]; flow: FlowStep[]; executed: number; turns: number; replans: number; tried: string[]; rungs: Set<Rung>; seen: Set<string>; stuck: number; findings: Finding[]; /** The checks the plan now running missed: another plan's are history. */ missed: Set<Finding>; asked: boolean; /** The planner asked the user for something: what was typed is not kept. */ askedFor: boolean; simulated: Set<number>; visited: Set<string>; /** The last step that failed on the screen, for a stop that comes after it. */ failed: string; /** The flow this goal ran to done before, if one is kept — the plan, with no turn paid. */ kept: Kept | null; known: boolean; /** What the site module had to say (T8) — on the line, so a row says it. */ note: string; /** What the planner said beside its last plan. */ noted: string; /** The person let this goal pay, once its plan said it would. */ paying: boolean; /** A plan of this goal, or the flow it came from, declared that it pays. */ pays: boolean };
 
 /** Where a batch ends: at a navigate or an ask, at a step still to be read before it runs (`stops`), before a picture —
  *  so it shows what the acts before it led to, a tab they opened too — and after a
@@ -87,7 +87,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const began = Date.now();
   const scope: Scope = scopeOf({ goal: ask.goal, start: ask.start, mode: ask.mode });
   const cards = goalCards(d, ask.goal);
-  const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '', noted: '', paying: false, pays: false };
+  const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], missed: new Set(), asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '', noted: '', paying: false, pays: false };
   const elapsed = (): number => Date.now() - began;
   const allowed = allowance(s);
   const stop = (why: string): Stop => ({ why: whyLine(why, s.tried, elapsed()) });
@@ -105,7 +105,10 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   };
   const relookOrStop = async (): Promise<Stop | null> => { const looked = await relook(); return looked.ok ? null : stop(looked.error); };
   /** A new program owns its observation request and must earn its own action clearances. */
-  const replaceSteps = (steps: readonly PlanStep[], observe = false): void => { s.steps = steps; s.at = 0; s.observe = observe; s.simulated.clear(); };
+  const replaceSteps = (steps: readonly PlanStep[], observe = false): void => { s.steps = steps; s.at = 0; s.observe = observe; s.simulated.clear(); s.missed.clear(); };
+  const missed = (finding: Finding): void => { s.findings.push(finding); s.missed.add(finding); };
+  /** A check that holds now answers its own earlier miss. */
+  const held = (checks: readonly string[]): void => { s.findings = [...s.findings.filter((f) => f.ok || !checks.includes(f.check)), ...checks.map((check) => ({ check, ok: true }))]; };
   /** What the planner is shown: the goal, the site's memory and workflows, the screen, and the last try. */
   const planInput = (before?: Before): PlanInput => ({ goal: ask.goal, start: ask.start, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, memory: d.memory(siteOf(hands.where())), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text, ...(before === undefined ? {} : { before }) });
   const plan = async (before?: Before): Promise<Result<null, string>> => {
@@ -213,7 +216,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
       // A planner's check for a page its plan never saw is a guess (GitHub's /repos, 2026-09-24): the validator
       // judges that page from its words instead. A kept flow's checks ran to done before, so they still count.
       if (!s.known && s.look.where !== s.written.where) d.log(`${d.words.hands}: a check written blind for ${s.look.where} missed — the validator judges it`);
-      else s.findings.push({ check: stepSaid(step), ok: false, why: error });
+      else missed({ check: stepSaid(step), ok: false, why: error });
       s.at += 1;
       return Promise.resolve(null);
     }
@@ -367,7 +370,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const done = steps.slice(0, ran.value.done).filter((x) => x !== IDLE);
     s.ran.push(...done);
     s.flow.push(...done.map((x) => keptStep(x, s.written, before)));
-    s.findings.push(...done.filter((x) => x.step === 'expect').map((x) => ({ check: stepSaid(x), ok: true })));
+    held(done.filter((x) => x.step === 'expect').map(stepSaid));
     s.executed += ran.value.done;
     s.at += done.length;
     if (RAN_OUT.test(ran.value.error) && s.at < s.steps.length) return ranOut({ error: ran.value.error, planned: steps[ran.value.done] !== IDLE });
