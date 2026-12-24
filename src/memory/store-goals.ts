@@ -56,8 +56,8 @@ export const rowsNamed = (store: Pick<TaskStore, 'task'> & Pick<GoalStore, 'goal
 };
 
 /** `ownWork` on the store as it stands. */
-export const ownWorkIn = (store: () => Pick<TaskStore, 'task' | 'goalTasks'> & Pick<GoalStore, 'goal'> & Pick<OriginStore, 'heardOthers' | 'othersComing' | 'othersRefused'>, say: (id: string, line: string) => void): ReturnType<typeof ownWork> => ownWork({
-  say, keep: (id) => store().heardOthers(id).ok, coming: (id) => store().othersComing(id).ok, refused: (id) => { store().othersRefused(id); },
+export const ownWorkIn = (store: () => Pick<TaskStore, 'task' | 'goalTasks'> & Pick<GoalStore, 'goal'> & Pick<OriginStore, 'heardOthers' | 'othersComing' | 'othersRefused' | 'terminalOf'>, say: (id: string, line: string) => void): ReturnType<typeof ownWork> => ownWork({
+  say, keep: (id) => store().heardOthers(id).ok, coming: (id) => store().othersComing(id).ok, refused: (id) => { store().othersRefused(id); }, terminal: (id) => store().terminalOf(id),
   row: (id) => (isGoalId(id) ? goalIn(store(), id) : taskIn(store(), id)),
   tasks: (goalId) => { const rows = store().goalTasks(goalId); return rows.ok ? rows.value.map((r) => r.id) : null; },
 });

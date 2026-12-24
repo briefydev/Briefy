@@ -10,14 +10,13 @@ import type { Stamped } from '../core/events.js';
 import { attachedResult, attachParams, encode, idOf, lineSplitter, request, type Request } from '../core/rpc.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { HOST } from '../core/budgets.js';
-import { whoOf, type Peer } from '../core/hello.js';
 import { begin, driftSampler, ranSince, SAMPLE_MS } from '../core/drift.js';
 import { heldBy, heldWords, NO_SCRIPT, type HeldBy } from '../core/held-by.js';
 import { log } from '../core/log.js';
 import { frameOff } from './jobs.js';
 import type { Booted } from './boot.js';
 import { handlersFor, type Handler } from './handlers.js';
-import { blindToSenders, hears, helloOn, toBlind, type Greeted } from './hello.js';
+import { askedOn, blindToSenders, hears, helloOn, toBlind, type Greeted } from './hello.js';
 import { underId, type Once } from './once.js';
 import { leaveForUpdate, safeUpdate, type SafeUpdate, type Starts, type UpdateRules } from './safe-update.js';
 import type { Repos } from './repos.js';
@@ -28,6 +27,7 @@ import { megabytes } from '../core/words.js';
 import { laterRunning } from './front-actions.js';
 import { takeShellKeys } from '../providers/keys.js';
 import { takeShellEnv } from '../workers/kept-out.js';
+import { TerminalEnvironment } from '../workers/terminal-env.js';
 
 export type Route = (method: string, params: unknown) => Handler | null;
 
@@ -49,9 +49,8 @@ const listedFolder = (repos: Repos): string | null => {
   return rows.ok ? (rows.value[0]?.repo ?? null) : null;
 };
 
-/** Where an attach lands, for a folder you removed (the owner, 2026-10-13): `briefy` started in one opens on the folder the
- *  sidebar lists first — a fresh connection only, since a move or a reconnect already stands where it was put — and in
- *  the removed folder as before where none is listed. */
+/** Where an attach lands, for a folder you removed: on the folder the sidebar lists first, where one is and the connection
+ *  is fresh. A move or a reconnect already stands where it was put, and with none listed the removed folder opens. */
 type Landing = { readonly at: string; readonly removed: boolean; readonly instead: string | null };
 const landing = (repos: Repos, where: string, o: { readonly fresh: boolean; readonly adopt: boolean }): Landing => {
   const removed = repos.archived(where) && !o.adopt;
@@ -78,8 +77,7 @@ type RouterOptions = {
   /** How an update waits (`safe-update.ts UpdateRules`). */ readonly update?: UpdateRules;
 };
 export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: Route; readonly update: SafeUpdate } => {
-  // Keyed by the attachment itself, not its path: an attachment dropped for a stale folder and booted again at
-  // the same path is a new object with a new pool, and a table keyed by path served the old one's (2026-09-15).
+  // Keyed by the attachment itself, not its path: one booted again at the same path is a new object with a new pool.
   // …and built again when its folder grows into a repo under it (`boot.ts grow`): the same attachment, a new body, whose
   // store and loops the table's readers were handed when it was built. The line still answering on the old table is
   // counted with the attachment's (`handlers.ts`), so `status.busy` stays true through the growth.
@@ -176,9 +174,7 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
       if (own !== undefined) return own;
       const wanted = repoOf(params);
       const attached = repos.of(wanted);
-      // "unknown method: board.list" was the answer to every call naming a repo this daemon has not attached —
-      // a lie about the method, for a fault in the attachment, and the one message a second client or the relay
-      // gets to debug from (found by hand, R27). The method is fine; say what is actually missing.
+      // The method is known, so the answer names what is missing: the attachment.
       if (attached === null) {
         // …unless the folder is between attachments — dropped as stale, its successor booting (T32): the call
         // waits for the successor and lands there, as the client's own re-attach would.
@@ -196,21 +192,17 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
   };
 };
 
-/** One connection: which **attachment** it is on — the folder, which is the repo where there is one — so the
- *  event stream it gets is that attachment's (A8). A second `repo.attach` on the same connection moves it: that
- *  is how one session serves every repo (17.1), and since §4b every bare folder as well. */
+/** One connection: which **attachment** it is on — the folder, which is the repo where there is one — so the event stream
+ *  it gets is that attachment's. A second `repo.attach` on the same connection moves it. */
 export type Wire = Greeted & {
   repo: string;
-  /** Asks what the daemon's own check proves of the process that connected; none made proves nothing. */
-  readonly peer?: () => Promise<Peer>;
   /** The daemon's memory of commands by id (scale step 6c): a call sent again under its `cid` runs once. */
   readonly once?: Once;
   /** The connection moved off `from` — the folder it stood in — which may now idle (`repos.ts touch`). */
   readonly moved?: (from: string) => void;
 };
 
-/** A handler's answer, or the bug it threw: the stack goes to the daemon's log, the words to the caller, which says
- *  them on the failure's card with where the stack is (task row 117, `fault.ts`). */
+/** A handler's answer, or the bug it threw: the stack goes to the daemon's log, the message to the caller (`fault.ts`). */
 const settled = <T>(method: string, outcome: Result<Result<T, string>, Error>): Result<T, string> => {
   if (outcome.ok) return outcome.value;
   log(`${BUG.daemon} on ${method}: ${outcome.error.stack ?? outcome.error.message}`);
@@ -295,25 +287,26 @@ const busy = (b: Bounds): string => `busy: ${String(b.inFlight)} calls of this c
 /** Any duplex stream will do — a daemon's socket, a test's stream. */
 export const serve = (socket: Duplex, route: Route, wire: Wire, bounds: Bounds = HOST): void => {
   const split = lineSplitter(bounds.lineChars);
-  // The connection's lifetime, handed to every call made on it (row 41): a line still waiting in the front's lane
-  // when its caller hangs up is never run. Over at `close`, which follows a hang-up of any kind — an `end`, a
-  // `destroy`, the client's process killed (each driven under bun, 2026-10-01).
+  // The connection's lifetime, handed to every call made on it: a line still waiting in the front's lane when its caller
+  // hangs up is never run. Over at `close`, which follows a hang-up of any kind.
   const gone = new AbortController();
-  // At most `HOST.inFlight` of this connection's calls run at once, in the order sent, and `HOST.waitingLines` more wait
-  // (design §4.3): a flood of slow calls — each one a git — is no longer started all at once, and past it is told `busy`.
-  // What still waits when the caller hangs up never runs, as a line in the front's lane does not: `destroyed` holds at
-  // once, where `close` comes a turn later.
+  // At most `HOST.inFlight` of this connection's calls run at once, in the order sent, `HOST.waitingLines` more wait, and
+  // past those a call is told `busy`. What still waits when the caller hangs up never runs: `destroyed` holds at once,
+  // where `close` comes a turn later.
   let running = 0;
   const waiting: string[] = [];
   socket.once('close', () => {
     gone.abort();
     waiting.length = 0;
   });
+  const asked = askedOn(wire);
   const theirs: Route = (method, params) => {
     // The hello is the connection's own, not a repo's (step 6a): it is kept on the wire later parts read.
     if (method === 'hello') return helloOn(wire);
     const handler = route(method, params);
-    return handler === null ? null : (p) => handler(p, gone.signal, async () => { const peer = await wire.peer?.(); return whoOf(wire.hello, peer ?? 'unknown'); });
+    // Kept as it arrives: a client sends it before its hello, when nobody can be told from anybody yet.
+    if (method === 'env.shell') wire.terminal = TerminalEnvironment.from(params);
+    return handler === null ? null : (p) => handler(p, gone.signal, asked.who, asked.terminal);
   };
   const conn: Conn = { socket, route: theirs, wire, bounds };
   const next = (): void => {

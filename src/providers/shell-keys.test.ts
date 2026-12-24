@@ -2,7 +2,7 @@
 // calls the shell does not send to another server.
 import { describe, expect, it } from 'vitest';
 import { KEYS } from './keys.js';
-import { SHELL_KEYS, shellKeysIn } from './shell-keys.js';
+import { SHELL_KEYS, shellEnvOf, shellKeysIn } from './shell-keys.js';
 
 describe('the keys a shell hands over', () => {
   it('are the key variables set in it, and nothing else of the shell', () => {
@@ -19,4 +19,8 @@ describe('the keys a shell hands over', () => {
   it('are the very variables the key ring reads', () => {
     expect(Object.values(SHELL_KEYS).map((k) => k.env)).toEqual(KEYS.map((k) => k.env));
   });
+});
+
+it('hands over a shell’s environment whole, a variable set to nothing too', () => {
+  expect(shellEnvOf({ PATH: '/bin', NO_PROXY: '', GONE: undefined })).toEqual({ PATH: '/bin', NO_PROXY: '' });
 });

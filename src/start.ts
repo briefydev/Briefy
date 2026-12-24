@@ -64,7 +64,7 @@ const ownerLives = async (): Promise<(() => boolean) | null> => {
  *  looked at through its pid file instead. Reached, it is handed this shell's API keys first
  *  (`providers/shell-keys.ts`), so a key exported after the daemon started is the one it uses — no restart — and this
  *  shell's environment, so a secret in it that no worker is given is followed as one (`workers/kept-out.ts
- *  takeShellEnv`). A daemon older than a call answers that it does not know it, and nothing else changes. */
+ *  takeShellEnv`) and the work asked for here is known by where it was typed (`workers/terminal-env.ts`). A daemon older than a call answers that it does not know it, and nothing else changes. */
 export const connectHere = async (): Promise<Result<Client, string>> => {
   const reached = await connect(paths.socket, CLIENT, (await ownerLives()) ?? daemonBehind(paths.pid));
   const keys = shellKeysIn(process.env);

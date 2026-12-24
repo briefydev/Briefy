@@ -1,14 +1,23 @@
-// The socket's hello, answered (scale step 6a): what the client said is kept on its connection, where later parts
-// read it — which events it hears, what it resumes from — and the daemon says the same of itself.
-import { CAN, DAEMON_CAPABILITIES, helloParams, TERMINAL_CLIENT, TOPIC, WIRE, type Hello, type HelloResult } from '../core/hello.js';
+// The socket's hello, answered: what the client said is kept on its connection, and the daemon says the same of itself.
+import { CAN, DAEMON_CAPABILITIES, helloParams, TERMINAL_CLIENT, TOPIC, whoOf, WIRE, type Hello, type HelloResult, type Peer } from '../core/hello.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { buildStamp } from './install.js';
-import type { Handler } from './taking.js';
+import type { Asked, Handler } from './taking.js';
+import type { TerminalEnvironment } from '../workers/terminal-env.js';
 
 /** A connection's hello: absent until the client says one, as for every client older than the hello. `offers` is
- *  what this daemon can do now (`scale.subscriptions`); none given, nothing past wire 1. `opened`: a window said hello. */
-export type Greeted = { hello?: Hello; readonly offers?: () => readonly string[]; readonly opened?: () => void };
+ *  what this daemon can do now (`scale.subscriptions`); none given, nothing past wire 1. `opened`: a window said hello.
+ *  `peer` asks what the daemon's own check proves of the process that connected; none made proves nothing. `terminal`: the
+ *  environment its client sent, whoever that is, read only through `askedOn`. */
+export type Greeted = { hello?: Hello; terminal?: TerminalEnvironment | undefined; readonly peer?: () => Promise<Peer>; readonly offers?: () => readonly string[]; readonly opened?: () => void };
+
+/** What a handler may ask of the connection a call came on: who is there, and the environment of the terminal there, given
+ *  only where the check says that it is one at this machine. */
+export const askedOn = (conn: Greeted): { readonly who: Asked; readonly terminal: () => Promise<TerminalEnvironment | undefined> } => {
+  const who: Asked = async () => { const peer = await conn.peer?.(); return whoOf(conn.hello, peer ?? 'unknown'); };
+  return { who, terminal: async () => ((await who()) === 'here' ? conn.terminal : undefined) };
+};
 
 /** The `hello` call of one connection. A second hello on it replaces the first: a client that learned more says so. */
 export const helloOn = (conn: Greeted): Handler => (params) => {
@@ -24,11 +33,8 @@ export const helloOn = (conn: Greeted): Handler => (params) => {
 /** What this daemon can do now: everything past wire 1 with `scale.subscriptions` on, nothing with it off. */
 export const offersOf = (o: { readonly subscriptions: boolean }): readonly string[] => (o.subscriptions ? DAEMON_CAPABILITIES : []);
 
-/** **A terminal that draws no sender** (front-door E2): one whose hello names no `senders` (built before
- *  `turn.started.from` was drawn) — it drew a script's or an agent's line as the person's own. The wire stays additive:
- *  such a terminal is never refused, and is sent the sender in the line's own words instead. Only a terminal that said
- *  so: a connection with no hello is a script's as often as a screen's, and a field never changes its meaning for it —
- *  E171's client read `briefy say › …` where it had sent the line itself (2026-10-28). */
+/** **A terminal that draws no sender**: one whose hello names no `senders`. It is never refused, and is sent the sender in
+ *  the line's own words. Only a terminal that said so: a connection with no hello is a script's as often as a screen's. */
 export const blindToSenders = (hello: Hello | undefined): boolean => hello?.client === TERMINAL_CLIENT && !hello.capabilities.includes(CAN.senders);
 
 /** A line's start as a terminal blind to senders is sent it: `briefy say › /merge 5`, as the panel says it (`clients/

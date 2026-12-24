@@ -398,6 +398,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   const removed = (id: string): void => {
     afterCommit(db, () => {
       kept.remove(id);
+      origins.release(id);
       told(id, null);
     });
   };
