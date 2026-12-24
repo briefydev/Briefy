@@ -24,6 +24,12 @@ import type { DevicePlanStep } from '../device/words.js';
 export type PlanStep = BrowserPlanStep | DevicePlanStep;
 /** The steps the hands run — every one but the daemon's own two. */
 export type RunStep = Exclude<PlanStep, { step: 'navigate' } | { step: 'ask' }>;
+export const IDLE: RunStep = { step: 'wait', signal: 'idle' };
+export const isRunnerStep = (s: PlanStep): s is RunStep => s.step !== 'navigate' && s.step !== 'ask';
+export const refOf = (s: PlanStep): string | undefined => ('ref' in s ? s.ref : undefined);
+/** A step that settles the screen: a wait, or a native box answered (T40) — the act before it ends the batch
+ *  on the backend, and the screen is read again before anything else runs. */
+export const settles = (step: RunStep): boolean => step.step === 'wait' || step.step === 'dialog';
 
 /** `learned`: a lasting fact about the site the screen or the last try proved (site memory, task row 10), '' for none. */
 export type Planned = { readonly steps: readonly PlanStep[]; readonly note: string; readonly learned: string; /** The plan ends to observe an unknown next choice, not to claim completion. */ readonly observe?: true; /** The planner declares that reaching the goal spends money. */ readonly pays?: true };

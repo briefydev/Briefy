@@ -11,6 +11,7 @@ import { withAbort } from '../core/abort.js';
 import { err, ok, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
 import type { DriveOnce } from './worker.js';
+import type { CardSaid } from './cards.js';
 import type { Profile } from '../harness/modes.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { clockSaid, goalClock, type Clock } from './clock.js';
@@ -72,8 +73,8 @@ export type DriveDeps = {
   /** A lasting fact the planner learned about an origin (site memory, task row 10): kept for its next goals there,
    *  as `memory` reads them back. Absent on a process with no memory to keep one in. */
   readonly learn?: (origin: string, fact: string) => void;
-  /** A card; true when allowed. */
-  readonly card: (req: PermissionRequest) => Promise<boolean>;
+  /** A card, and what came of it. */
+  readonly card: (req: PermissionRequest) => Promise<CardSaid>;
   /** The planner's `ask`: the user's answer, or '' when nobody answered. */
   readonly question: (what: string) => Promise<string>;
   /** Whether a login is kept for the site (T43): the planner is told so, and an `ask` for one is answered by

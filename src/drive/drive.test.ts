@@ -3,7 +3,7 @@ import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
 import { sleep } from '../core/time.js';
-import type { PermissionRequest } from '../workers/adapter.js';
+import { UNANSWERED_CALL, type PermissionRequest } from '../workers/adapter.js';
 import { createCalls } from '../browser/calls.js';
 import { openTab, type Secrets } from '../browser/execute.js';
 import type { Answer, Asked, Fact, Ref, Step } from '../browser/protocol.js';
@@ -11,6 +11,7 @@ import { BROWSER_WORDS } from '../browser/words.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
 import type { Flows, Kept } from './flows.js';
+import { GOAL_PAYS } from './simulate.js';
 import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
@@ -44,7 +45,7 @@ type RigOptions = {
   /** The fake runner: the program, the page to move, and the tab's facts to push as the browser would (T40). */
   readonly run?: (steps: readonly Step[], page: Page, push: (fact: Fact, tabId?: number) => void) => Ran;
   readonly profile?: DriveDeps['profile'];
-  readonly card?: (req: PermissionRequest) => boolean;
+  readonly card?: (req: PermissionRequest) => boolean | 'unanswered';
   readonly question?: string;
   /** What the cheap door answers the choose rung (T47): a ref, or none when unsaid. */
   readonly choose?: string;
@@ -154,7 +155,7 @@ const rig = (o: RigOptions): Rig => {
     },
     profile: o.profile ?? (() => 'full-auto'),
     memory: () => ['the site is slow'],
-    card: (req) => { cards.push(req); return Promise.resolve(o.card?.(req) ?? true); },
+    card: (req) => { cards.push(req); const said = o.card?.(req) ?? true; return Promise.resolve(said === true ? 'allowed' : said === false ? 'refused' : said); },
     question: () => Promise.resolve(o.question ?? ''),
     spent: () => spent,
     log: (l) => { logged.push(l); },
@@ -1713,6 +1714,27 @@ describe('driveGoal', () => {
     expect([plain.cards, plain.runs.length, beside.cards, beside.runs.length]).toEqual([[], 1, [], 1]);
   });
 
+  // Silence is nobody's refusal: the goal stops at each of its cards saying so, and a refusal keeps its own words.
+  it.each([
+    { what: 'a press', plan: { steps: [{ step: 'click', ref: 'e2', does: 'changes', outcome: 'milk is added' }] }, unanswered: 'click e2: milk is added', refused: 'you refused click e2: milk is added' },
+    { what: 'a write off its sites', plan: { steps: [{ step: 'navigate', url: 'https://evil.example/x' }, { step: 'type', name: 'Password', text: 'x' }] }, unanswered: 'a write on https://evil.example', refused: 'you refused a write on https://evil.example' },
+    { what: 'a goal that pays', plan: { ...CLICK_WAIT, pays: true }, unanswered: `not started: add milk to the list — ${GOAL_PAYS}`, refused: `not started: add milk to the list — ${GOAL_PAYS}` },
+    { what: 'another way', plan: CLICK_WAIT, run: () => ({ of: 'run' as const, done: 0, error: 'step 1 click: gone', facts: [] }), unanswered: 'step 1 click: gone; trying another way', refused: 'step 1 click: gone; you said not to try another way' },
+  ])('$what nobody answered says so, and one you refused says that', async ({ plan, run, unanswered, refused }) => {
+    const why = async (said: false | 'unanswered'): Promise<string> => {
+      const r = rig({ page: page(), plans: [plan], profile: () => 'manual', card: () => said, ...(run === undefined ? {} : { run }) });
+      const got = await outcomeOf(r);
+      expect([got.done, r.cards.length]).toEqual([false, 1]);
+      return got.why;
+    };
+    const [silent, no] = [await why('unanswered'), await why(false)];
+    expect(silent).toContain(unanswered);
+    expect(silent).toContain(`: ${UNANSWERED_CALL}`);
+    expect(silent).not.toMatch(/you (?:refused|said)/u);
+    expect(no).toContain(refused);
+    expect(no).not.toContain(UNANSWERED_CALL);
+  });
+
   it('a press declared to pay is the money card with no card field in sight; a kept press declared to only read runs unasked', async () => {
     const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'pays', outcome: 'the yearly plan is bought with the saved card' }] }], card: () => false });
     const held = await outcomeOf(r, ask({ goal: 'buy the yearly plan' }));
@@ -1761,6 +1783,8 @@ describe('driveGoal', () => {
     const asked = rig({ page: page(), plans, cdp: picker, profile: () => 'manual', card: () => false });
     expect((await outcomeOf(asked, ask({ goal: `apply with ${cv}`, said: 'apply for the job' }))).why).toMatch(/^you refused upload e1 cv\.pdf/u);
     expect(asked.cards[0]?.what).toContain(cv);
+    const silent = rig({ page: page(), plans, cdp: picker, profile: () => 'manual', card: () => 'unanswered' });
+    expect((await outcomeOf(silent, ask({ goal: `apply with ${cv}`, said: 'apply for the job' }))).why).toMatch(/^upload e1 cv\.pdf at .*: nobody answered the card/u);
     expect(set(asked)).toBe(false);
     // What this goal downloaded is its own to put elsewhere, with nobody asked.
     const fetched = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'upload', ref: 'e1', files: [cv] }, { step: 'wait', signal: 'idle' }] }], cdp: picker, run: (steps, _p, push) => {

@@ -62,7 +62,7 @@ export const deviceGoalsOn = (d: DeviceGoalDeps): DeviceGoals => {
       if (screen.ok) rememberScreen(device.udid, screen.value);
       return ok({ device: { ...device, screen: screen.ok ? screen.value : device.screen }, platform: iosOn(sh, device.udid, door) });
     }
-    const source = d.helper === 'never' ? { kind: 'dump' as const } : await treeSource({ sh, adb: t.adb, serial: device.udid, card: (what) => d.card({ tool: LANE, input: { serial: device.udid }, what, blastRadius: 'the emulator: one APK installed, its accessibility service switched on', reversible: true }), ...(d.fetchApk === undefined ? {} : { fetchApk: d.fetchApk }) }, refused);
+    const source = d.helper === 'never' ? { kind: 'dump' as const } : await treeSource({ sh, adb: t.adb, serial: device.udid, card: async (what) => (await d.card({ tool: LANE, input: { serial: device.udid }, what, blastRadius: 'the emulator: one APK installed, its accessibility service switched on', reversible: true })) === 'allowed', ...(d.fetchApk === undefined ? {} : { fetchApk: d.fetchApk }) }, refused);
     d.log(`device: ${device.name} — the tree comes from ${source.kind === 'helper' ? 'the accessibility helper' : 'uiautomator dump'}`);
     await clearCrashes(sh, device.udid, t.adb);
     return ok({ device, platform: androidOn(sh, device.udid, t.adb, source) });
