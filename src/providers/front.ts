@@ -8,7 +8,7 @@ import { KEYS, keyRows, type KeySpec } from './keys.js';
 import { lineOf } from './models.js';
 import { offlineCandidate } from './offline.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { unavailableCliChats } from './index.js';
+import { frontPaid, unavailableCliChats } from './index.js';
 import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_CHAT_SETUP } from './logins.js';
 export { cliInstallation, planInstallation } from './cli-bins.js';
 
@@ -99,6 +99,18 @@ const selections = new WeakMap<Selection['keep'], { readonly id: string; readonl
  *  has expired", and a first pick "default answers you now" (2026-11-28). */
 export const calledOf = (c: Pick<Candidate, 'model' | 'short'>): string => (c.model === 'default' ? (c.short.split(' · ')[0] ?? c.short) : c.model);
 
+/** The rows a typed word names: the one whose id it is, else every row shown by exactly that name — in the picker
+ *  (`short`) or in an answer (`calledOf`). More than one is for the person to choose between: they are paid for apart. */
+export const rowsCalled = <T extends Pick<Candidate, 'id' | 'model' | 'short'>>(rows: readonly T[], word: string): readonly T[] => {
+  const exact = rows.find((c) => c.id === word);
+  if (exact !== undefined) return [exact];
+  return word === '' ? [] : rows.filter((c) => c.short === word || calledOf(c) === word);
+};
+
+/** What a name several rows carry is answered with: each row's id, which names it alone, and what pays for it. */
+export const severalCalled = (word: string, rows: readonly Pick<Candidate, 'id' | 'quota'>[]): string =>
+  `${String(rows.length)} models are called ${word}: ${rows.map((c) => `${c.id} (${frontPaid(c)})`).join(', ')} · /use <id> picks one`;
+
 const appliedFront = async (o: Selection, next: Candidate, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
   const same = next.id === o.current();
   if (same && opts?.fresh !== true) return ok(`Chat model: ${calledOf(next)}`);
@@ -125,13 +137,18 @@ const selectingFront = async (o: Selection, next: Candidate, opts?: { readonly f
   return applied.ok ? applied.value : err(applied.error.message);
 };
 
-export const selectFront = (o: Selection, id: string, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
+/** A row picked by its name is answered with what pays for it: the name alone does not say. */
+const pickedSaid = (said: Result<string, string>, next: Candidate, word: string): Result<string, string> =>
+  said.ok && next.id !== word ? ok(`${said.value} · ${frontPaid(next)}`) : said;
+
+export const selectFront = (o: Selection, word: string, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
-  const next = o.available().find((c) => c.id === id);
-  if (next === undefined) return Promise.resolve(err(`No chat model named ${id}`));
+  const [next, ...others] = rowsCalled(o.available(), word);
+  if (next === undefined) return Promise.resolve(err(`No chat model named ${word}`));
+  if (others.length > 0) return Promise.resolve(err(severalCalled(word, [next, ...others])));
   let durable = false;
-  const done = selectingFront({ ...o, keep: async (chosen) => { await o.keep(chosen); durable = true; } }, next, opts);
-  selections.set(o.keep, { id, done, durable: () => durable });
+  const done = selectingFront({ ...o, keep: async (chosen) => { await o.keep(chosen); durable = true; } }, next, opts).then((said) => pickedSaid(said, next, word));
+  selections.set(o.keep, { id: next.id, done, durable: () => durable });
   return done;
 };
 
