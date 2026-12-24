@@ -260,7 +260,7 @@ export const statusText = (o: FrontOptions, front: Front, view = ''): string => 
 
 /** The chat's own open card, and the lines waiting behind the turn it holds. */
 const chatWaitsText = (o: FrontOptions, front: Front): readonly string[] => {
-  const card = o.asker.pending().find((q) => q.taskId === undefined);
+  const card = o.asker.here().find((q) => q.taskId === undefined);
   const n = front.waiting().length;
   const lines = n === 1 ? '1 line waits' : `${String(n)} lines wait`;
   if (card !== undefined) return [`Waiting on your card: ${card.text.split('\n')[0] ?? ''}${n === 0 ? '' : ` · ${lines} behind it`}`];

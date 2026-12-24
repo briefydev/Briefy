@@ -3,6 +3,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { MASKED, type EventBus } from '../core/events.js';
 import { onAbort } from '../core/abort.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
+import { isHere } from '../ui/repo-name.js';
 
 /** What a card is about, so a client can draw and answer it properly: a permission wants a decision, a bare
  *  question wants words, a plan wants an approval. */
@@ -29,8 +30,9 @@ type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; read
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
 type AskedAgain = { readonly kept?: true };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
- *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. */
-type Placed = { readonly repo?: string };
+ *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: the folder whose chat raised it,
+ *  where the card is about another — a project it is making. */
+type Placed = { readonly repo?: string; readonly raisedIn?: string };
 
 
 /** A card answered with `e` comes back as this prefix plus the edited JSON — the one edit protocol every card uses. */
@@ -45,6 +47,9 @@ export type Asker = {
    *  itself leaves it out, so its words are never taken as yours (`delivery.ts`). */
   readonly answer: (questionId: string, answer: string, by?: 'owner') => boolean;
   readonly pending: () => readonly PendingQuestion[];
+  /** The open cards that are this folder's own to speak of, as its windows open them (`card-queue.ts opensHere`): what its
+   *  chat is told. `pending` lists every repo's, for the clients that sort them. */
+  readonly here: () => readonly PendingQuestion[];
   /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. One
    *  that `stands` stays up: its worker was already told once that nobody answered. */
   readonly denyAll: () => number;
@@ -177,6 +182,7 @@ const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detai
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
   ...(extra?.kept === true ? { kept: true } : {}),
   ...(extra?.repo === undefined ? {} : { repo: extra.repo }),
+  ...(extra?.raisedIn === undefined ? {} : { raisedIn: extra.raisedIn }),
 });
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
@@ -223,6 +229,7 @@ export const createAsker = (bus: EventBus): Asker => {
     for (const id of ids) close(id, text, why);
     return ids.length;
   };
+  const pending = (): readonly PendingQuestion[] => [...waiting.values()].map((w) => w.question);
   return {
     ask: (text, options, extra) => {
       const signal = extra?.signal;
@@ -241,7 +248,8 @@ export const createAsker = (bus: EventBus): Asker => {
       });
     },
     answer,
-    pending: () => [...waiting.values()].map((w) => w.question),
+    pending,
+    here: pending,
     denyAll: () => closeAll((w) => !w.stands, NO_CLIENT),
     withdraw: (key, cause) => (key === '' ? 0 : closeAll((w) => w.stopsWith === key || w.turn === key, WITHDRAWN, cause === 'stopped' ? STOPPED : NOTHING_WAITS)),
     waitedOn: (taskId) => (taskId === '' ? [] : [...waiting.values()].filter((w) => w.stopsWith === taskId).map((w) => w.question)),
@@ -263,6 +271,7 @@ export const alsoAnswers = (own: Asker, shared: Asker, elsewhere: () => Iterable
     ask: own.ask,
     answer: (questionId, answer, by) => every().some((a) => a.answer(questionId, answer, by)),
     pending: () => every().flatMap((a) => a.pending()),
+    here: () => [...own.here(), ...shared.here()],
     denyAll: () => own.denyAll(),
     withdraw: (taskId, cause) => own.withdraw(taskId, cause),
     waitedOn: (taskId) => own.waitedOn(taskId),
@@ -277,12 +286,12 @@ export const alsoAnswers = (own: Asker, shared: Asker, elsewhere: () => Iterable
  *  `machine` is the machine's as this attachment holds it: the very `asker` of a folder that is no repo, so a reader that
  *  tells the two apart still can (`shadow.ts stop`). */
 export const repoAsker = (bus: EventBus, daemon: { readonly asker: Asker; readonly askers: Set<Answers> }, repo: string, folder: string): { readonly asker: Asker; readonly machine: Asker; readonly drop: () => void } => {
-  const placed = (a: Asker): Asker => ({ ...a, ask: (text, options, extra) => a.ask(text, options, { repo: folder, ...extra }) });
+  const placed = (a: Asker): Asker => ({ ...a, ask: (text, options, extra) => a.ask(text, options, { repo: folder, ...extra }), here: () => a.here().filter((q) => isHere(folder, q.repo) || q.raisedIn === folder) });
   if (repo === '') {
     const machine = placed(daemon.asker);
     return { asker: machine, machine, drop: () => undefined };
   }
-  const own = placed(createAsker(bus));
+  const own = createAsker(bus);
   daemon.askers.add(own);
-  return { asker: alsoAnswers(own, daemon.asker, () => daemon.askers), machine: daemon.asker, drop: () => daemon.askers.delete(own) };
+  return { asker: placed(alsoAnswers(own, daemon.asker, () => daemon.askers)), machine: daemon.asker, drop: () => daemon.askers.delete(own) };
 };

@@ -21,10 +21,10 @@ const HEAD = 'True now:';
 /** What a wake line looks like when the daemon speaks: the model reads it as news, never as an instruction. */
 export const EVENT_PREFIX = 'event: ';
 
-/** Every card up right now, one line each: what nobody is answering is a fact the front must be able to say. That none
+/** This folder's cards up right now, one line each: what nobody is answering is a fact the front must be able to say. That none
  *  is, only while a task is in play (S62: an older line of its thread said one still waited). */
 const cards = (o: Pick<FrontOptions, 'asker' | 'store'>): readonly string[] => {
-  const pending = o.asker.pending();
+  const pending = o.asker.here();
   if (pending.length === 0) return liveText(o.store) === '' ? [] : ['cards waiting on the user: none'];
   return [`cards waiting on the user: ${String(pending.length)}`, ...pending.map((q) => `  ${q.taskId === undefined ? '' : `#${q.taskId}: `}${clip(q.text.split('\n')[0] ?? '', CARD_CHARS)}`)];
 };
