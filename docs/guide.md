@@ -1061,11 +1061,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Your own answer is typed in the card's last row: `/` and `!` are plain letters there, and Esc stops the typing with
   its words kept. The bar stays on that row, so Enter goes back in. A word typed on any other answer goes to your line,
   and Enter then answers only after an arrow, too; pressed before one, it says so. A card with set answers only, such as
-  yes or no, has no such row: words and pictures you paste there go to your line as well. A key pressed in the first
-  quarter second of a card, or within half a second of the key before it, is no answer to it, so a double press answers
-  one card; so does a held key, where your keyboard starts to repeat within half a second. An Enter or a number that
-  comes this soon after an answer does nothing, and a notice says so. A letter that is one of a card's keys moves the bar to its answer at once and is sent half a second later, or
-  at once on Enter. When another letter follows first, it was the start of a word, and the whole word goes to your line.
+  yes or no, has no such row: words and pictures you paste there go to your line as well. A letter that is one of a
+  card's keys moves the bar to its answer and sends nothing; Enter then takes it. A number or a click answers at once. If
+  you go on typing after the letter, it was the start of a word: the bar goes back and the whole word goes to your line.
+  The sign-in card works the same way: `l`, `u` or `n` lights its row, and Enter does what the row says. Keys that only
+  show something, `v` and `?`, act at once, and so do `e` and Space, which open the change or your own row.
 - **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few

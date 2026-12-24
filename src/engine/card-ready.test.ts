@@ -2,7 +2,7 @@
 // you type waits until you pause; with nobody typing it is up at once and its keys work as soon as it is drawn.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asStamped } from '../core/events.js';
-import { BEGUN_MS, PAUSE_MS, SEEN_MS, TYPED_LATELY_MS } from './card-ready.js';
+import { BEGUN_MS, PAUSE_MS, TYPED_LATELY_MS } from './card-ready.js';
 import { askedFor, click, mount, type Mounted } from './drive-fixture.js';
 import { ASK_SYNC } from './terminal.js';
 
@@ -22,10 +22,10 @@ const comes = (m: Mounted, card: Parameters<Mounted['fake']['emit']>[0]): void =
 const rowOf = (m: Mounted, words: string): number => m.app.frame().findIndex((r) => r.includes(words));
 /** A press on what is drawn now, with nothing brought to rest first. */
 const press = (m: Mounted, words: string): void => { const row = rowOf(m, words); click(m, (m.app.frame()[row] ?? '').indexOf(words), row, { unflushed: true }); };
-/** A letter's answer: sent once the next key of a word would have come, with no other key pressed. */
-const lettered = (m: Mounted, letter: string): void => { m.term.feed(letter); vi.advanceTimersByTime(PAUSE_MS); };
-const alwaysTaken = (m: Mounted): void => { lettered(m, 'a'); expect(answers(m)).toEqual(['always']); };
 const entered = (m: Mounted): readonly unknown[] => { m.term.feed(ENTER); return answers(m); };
+const alwaysTaken = (m: Mounted): void => { m.term.feed('a'); expect(entered(m)).toEqual(['always']); };
+/** The card was answered from somewhere else. */
+const elsewhere = (m: Mounted, questionId: string): void => { m.fake.emit(asStamped({ type: 'question.answered', questionId, answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' })); };
 const paused = (): void => { vi.advanceTimersByTime(PAUSE_MS + FRAME); };
 const ASKS = 'Do you want to proceed?';
 const CLEAR = '\u0015';
@@ -47,7 +47,7 @@ describe('a card and the keys typed as it comes', () => {
       expect(screen(m)).toContain('#5 asks for permission');
       expect(screen(m)).toContain('1 needs you');
       m.term.feed(CLEAR);
-      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'p1', answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' }));
+      elsewhere(m, 'p1');
       vi.advanceTimersByTime(FRAME);
     }
   });
@@ -63,16 +63,15 @@ describe('a card and the keys typed as it comes', () => {
     expect(entered(m)).toEqual(['allow']);
   });
 
-  it('takes one key as soon as anyone could have seen it, where nobody was typing', () => {
+  it('takes a key as soon as it is drawn where nobody was typing', () => {
     keys(m, `first${ENTER}`);
     vi.advanceTimersByTime(TYPED_LATELY_MS);
     comes(m, PERMISSION);
     expect(screen(m)).toContain(ASKS);
-    vi.advanceTimersByTime(SEEN_MS);
     alwaysTaken(m);
   });
 
-  it.each(['add a test', 'yes, and lint it', 'now fix it', '1 more thing'])('keeps %j whole when its first letter lands as the card is drawn', (line) => {
+  it.each(['add a test', 'yes, and lint it', 'now fix it'])('keeps %j whole when its first letter lands as the card is drawn', (line) => {
     comes(m, PERMISSION);
     expect(screen(m)).toContain(ASKS);
     keys(m, line, 80);
@@ -116,47 +115,69 @@ describe('a card and the keys typed as it comes', () => {
     const LONG = 10_000;
     const up = (card: Parameters<Mounted['fake']['emit']>[0] = PERMISSION): void => { comes(m, card); vi.advanceTimersByTime(LONG); };
 
-    it.each(['add a test', 'yes, and lint it', 'now fix it', 'so what is left', 'every test', 'very slow', '?why', 'aardvark'])('is text at the start of %j, however long the card has been up', (line) => {
-      up(asStamped({ type: 'permission.request', requestId: 'p1', taskId: '5', workerId: 'w110', tool: 'Bash', what: 'ls', blastRadius: 'this worktree', reversible: true, input: { command: 'ls' } }, { seq: 30, at: 30, repo: '/r/triage' }));
+    it.each(['add a test', 'yes, and lint it', 'now fix it', 'aardvark'])('is text at the start of %j, however long the card has been up', (line) => {
+      up();
       keys(m, line, 200);
       vi.advanceTimersByTime(LONG);
       expect(answers(m)).toEqual([]);
       expect(m.app.state().aside?.draft.text).toBe(line);
-      expect(m.app.state().ui).toMatchObject({ choice: 0, detail: false, focus: 'input' });
+      expect(m.app.state().ui).toMatchObject({ choice: 0, focus: 'input' });
     });
 
-    it('answers alone, shows its row at once, and answers once however often it repeats', () => {
+    it('moves the bar at once, sends nothing however long it stands, and Enter takes it', () => {
       up();
       m.term.feed('n');
       vi.advanceTimersByTime(FRAME);
       expect(screen(m)).toMatch(/❯ ?3\. No, nothing runs/u);
-      for (let i = 0; i < 5; i += 1) { m.term.feed('n'); vi.advanceTimersByTime(FRAME); }
-      expect(answers(m)).toEqual([]);
-      vi.advanceTimersByTime(PAUSE_MS);
-      expect(answers(m)).toEqual(['deny']);
-    });
-
-    it('is sent at once by Enter, and taken back by Backspace', () => {
-      up();
-      m.term.feed('n');
-      m.term.feed('\u007f');
       vi.advanceTimersByTime(LONG);
       expect(answers(m)).toEqual([]);
-      m.term.feed('n');
       expect(entered(m)).toEqual(['deny']);
     });
 
-    it('answers no other card than the one it was pressed at', () => {
+    it('is taken back by Backspace, and Enter is the first answer’s again', () => {
       up();
-      m.term.feed('a');
-      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'p1', answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' }));
-      comes(m, permission('p2'));
-      vi.advanceTimersByTime(LONG);
-      expect(answers(m)).toEqual([]);
-      alwaysTaken(m);
+      m.term.feed('n');
+      m.term.feed('\u007f');
+      expect(m.app.state().ui.choice).toBe(0);
+      expect(entered(m)).toEqual(['allow']);
     });
 
-    it('goes to your line with a paste after it, and leaves a digit, an arrow and Enter immediate', () => {
+    it('gives way to a digit, which answers at once', () => {
+      up();
+      m.term.feed('n');
+      m.term.feed('1');
+      expect(answers(m)).toEqual(['allow']);
+    });
+
+    it('answers nothing on a key the terminal says is held down', () => {
+      up();
+      m.term.feed('\u001b[13;1:2u');
+      m.term.feed('\u001b[49;1:2u');
+      expect([answers(m), m.app.state().editor.text]).toEqual([[], '']);
+      m.term.feed('\u001b[13;1:1u');
+      expect(answers(m)).toEqual(['allow']);
+    });
+
+    it('is no pick on the next card, where the first was answered elsewhere', () => {
+      up();
+      m.term.feed('a');
+      elsewhere(m, 'p1');
+      comes(m, permission('p2'));
+      expect(m.app.state().ui.choice).toBe(0);
+      expect(entered(m)).toEqual(['allow']);
+    });
+
+    it('brings a hidden card back on its row, and hides it again when a word follows', () => {
+      up();
+      m.term.feed('\u001b[27u');
+      m.term.feed('n');
+      expect(m.app.state().ui).toMatchObject({ cardHidden: null, choice: 2 });
+      keys(m, 'ow');
+      expect([answers(m), m.app.state().editor.text]).toEqual([[], 'now']);
+      expect(m.app.state().ui.cardHidden).toBe('p1');
+    });
+
+    it('goes to your line with a paste after it', () => {
       up({ type: 'question.asked', questionId: 'q1', text: 'run it?', options: ['y', 'n'], seq: 1, at: 1 });
       m.term.feed('n');
       m.term.feed('\u001b[200~o way\u001b[201~');
@@ -167,12 +188,22 @@ describe('a card and the keys typed as it comes', () => {
     });
   });
 
-  it('is no answer on an Enter that lands as the card is drawn, and one on the next', () => {
-    comes(m, PERMISSION);
-    expect(entered(m)).toEqual([]);
-    expect(screen(m)).toContain(ASKS);
-    paused();
-    expect(entered(m)).toEqual(['allow']);
+  it.each([120, 80, 50])('lights the login card’s row a letter names, acts on Enter alone, and reads a word as your line at %i columns', (cols) => {
+    m.app.quit();
+    m = mount({ size: { cols, rows: 30 } });
+    comes(m, { type: 'login.lapsed', candidate: 'plan-a:model-a', model: 'model-a', signIn: { command: 'vendor', args: ['login'] }, alternative: { id: 'plan-b:model-b', model: 'model-b' }, seq: 1, at: 0, repo: '/r/triage' });
+    m.term.feed('u');
+    vi.advanceTimersByTime(FRAME);
+    expect(askedFor(m, 'front.select')).toEqual([]);
+    expect(screen(m)).toContain('❯ u  use model-b instead  ↵ take');
+    expect(m.app.frame().every((r) => r.length <= cols)).toBe(true);
+    keys(m, 'se it');
+    expect([m.app.state().editor.text, askedFor(m, 'front.select')]).toEqual(['use it', []]);
+    m.term.feed(CLEAR);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME);
+    m.term.feed('u');
+    m.term.feed(ENTER);
+    expect(askedFor(m, 'front.select')).toEqual([{ id: 'plan-b:model-b' }]);
   });
 
   it('takes no key before the terminal has drawn it: one read ahead of the terminal’s word is your line’s', () => {
@@ -310,10 +341,10 @@ describe('a card and the keys typed as it comes', () => {
       expect(entered(m)).toEqual(['n']);
     });
 
-    it('still answers on its own letter, and on Enter where no words came', () => {
+    it('still answers on its own letter and Enter, and on Enter alone where no words came', () => {
       up();
-      lettered(m, 'n');
-      expect(answers(m)).toEqual(['n']);
+      m.term.feed('n');
+      expect(entered(m)).toEqual(['n']);
       comes(m, { ...YES_NO, questionId: 'q2' });
       vi.advanceTimersByTime(TYPED_LATELY_MS);
       expect(entered(m)).toEqual(['n', 'y']);
@@ -441,7 +472,7 @@ describe('a card and the keys typed as it comes', () => {
       m.term.feed('\u001b');
       vi.advanceTimersByTime(FRAME);
       keys(m, 'fix the');
-      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'p1', answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' }));
+      elsewhere(m, 'p1');
       comes(m, permission('p2'));
       // Up, and not yet given the keys: a letter is the line's from its first frame.
       vi.advanceTimersByTime(PAUSE_MS + FRAME);
@@ -482,55 +513,30 @@ describe('a card and the keys typed as it comes', () => {
     expect([answers(m), m.app.state().editor.text]).toEqual([[], 'first']);
   });
 
-  describe('the next card in the queue', () => {
-    const two = (): void => {
-      m.fake.emit(asks('q1', ['red', 'blue']));
-      comes(m, asks('q2', ['keep', 'delete']));
-      paused();
-    };
+  it('gives the next card in the queue the keys at once: the last key was an answer, not a line', () => {
+    m.fake.emit(asks('q1', ['red', 'blue']));
+    comes(m, asks('q2', ['keep', 'delete']));
+    m.term.feed(ENTER);
+    vi.advanceTimersByTime(FRAME);
+    m.term.feed(ENTER);
+    expect(answers(m)).toEqual(['red', 'keep']);
+  });
 
-    it('takes no answer from the rest of the press that answered the last one, however long it is held', () => {
-      two();
-      const REPEAT = 30;
-      const FIRST_REPEAT = 375;
-      expect(entered(m)).toEqual(['red']);
-      vi.advanceTimersByTime(FIRST_REPEAT);
-      for (let held = 0; held < TYPED_LATELY_MS * 2; held += REPEAT) {
-        m.term.feed(ENTER);
-        vi.advanceTimersByTime(REPEAT);
-      }
-      expect(answers(m)).toEqual(['red']);
-      expect(screen(m)).toContain('1. keep');
-    });
+  it('answers three queued cards on a quick 1, 1, 1', () => {
+    m.fake.emit(asks('q1', ['red', 'blue']));
+    m.fake.emit(asks('q2', ['keep', 'delete']));
+    comes(m, asks('q3', ['now', 'later']));
+    keys(m, '111', FRAME);
+    expect(answers(m)).toEqual(['red', 'keep', 'now']);
+  });
 
-    it.each([['1', 'red', 'keep'], [ENTER, 'red', 'keep']])('ignores %j pressed too soon after an answer, types nothing and says why once', (key, first, second) => {
-      two();
-      for (let i = 0; i < 3; i += 1) { m.term.feed(key); vi.advanceTimersByTime(400); }
-      expect(answers(m)).toEqual([first]);
-      expect(m.app.state().editor.text).toBe('');
-      expect(screen(m)).toContain('1. keep');
-      expect(m.app.state().extra.outcomes.filter((o) => o.text.startsWith('That key came right after'))).toHaveLength(1);
-      paused();
-      m.term.feed(key);
-      expect(answers(m)).toEqual([first, second]);
-    });
-
-    it('keeps a line that starts with a number where the last card was answered elsewhere', () => {
-      two();
-      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'q1', answer: 'red' }, { seq: 40, at: 40, repo: '/r/triage' }));
-      vi.advanceTimersByTime(FRAME);
-      keys(m, '1 more thing', 80);
-      expect(answers(m)).toEqual([]);
-      expect(m.app.state().editor.text).toBe('1 more thing');
-    });
-
-    it('stays up and takes one key a pause after the last: that was an answer, not a line', () => {
-      two();
-      expect(entered(m)).toEqual(['red']);
-      vi.advanceTimersByTime(FRAME);
-      expect(screen(m)).toContain('1. keep');
-      paused();
-      expect(entered(m)).toEqual(['red', 'keep']);
-    });
+  it('leaves the next card down while you type over one that is answered elsewhere', () => {
+    m.fake.emit(asks('q1', ['red', 'blue']));
+    comes(m, asks('q2', ['keep', 'delete']));
+    keys(m, 'hold', 80);
+    elsewhere(m, 'q1');
+    vi.advanceTimersByTime(FRAME);
+    keys(m, ' 1 more', 80);
+    expect([answers(m), m.app.state().editor.text]).toEqual([[], 'hold 1 more']);
   });
 });

@@ -20,9 +20,7 @@ import type { Fault } from '../core/fault.js';
 import { senderWords } from '../core/relay.js';
 import { compiledRows } from './screens/turn.js';
 import { wrapPlain, type Line } from './markdown.js';
-import { wrapRuns } from './screens/wrap.js';
 import type { Look } from './caps.js';
-import { GLYPH } from '../core/glyphs.js';
 import { localTime } from '../core/time.js';
 import { paintRow } from './paint/paint.js';
 import { titledCells, titledText } from './work-title.js';
@@ -40,12 +38,13 @@ import { counted, GLYPHS, joined, resultRows } from './screens/parts.js';
 import { liveRows, RESULT_LEAD, runsFor, type SentLine } from './live-line.js';
 import { actionRows, callPlan, givenId, lookRuns, lookRunRows, type CallPlan } from './screens/call-rows.js';
 import { replyRows, spoken, streamingReplyRows, withCursor, type Block, type ReplyWidth } from './screens/reply.js';
+import { loginRows } from './screens/login-card.js';
 import { retryRows } from './screens/retry-row.js';
 import { receiptRow } from './screens/receipt-row.js';
 import { faultFoldId, faultRows } from './screens/fault-card.js';
 import { TALK_AT_REST } from './screens/cockpit-dock.js';
 import { linkedCells } from './links.js';
-import type { Keyed, Login, Screen } from './state.js';
+import type { CardHeld, Keyed, Screen } from './state.js';
 import { chatPictures, pictureDrawing, type PictureDrawing } from './chat-pictures.js';
 import type { Chip } from './offer.js';
 import { olderRows, quietRoom, stepRows, welcomeRows, type Welcome } from './screens/welcome.js';
@@ -73,6 +72,8 @@ export type ConversationInput = {
   /** The lines waiting for the conversation's turn (`live.ts Extra.waiting`); none where not given. */
   readonly waiting?: readonly WaitingLine[];
   readonly welcome: readonly Welcome[];
+  /** The login card's row a letter lit (`state.ts CardHeld`). */
+  readonly loginPick?: CardHeld['loginPick'];
   /** What this terminal can show; every colour below is a role resolved against it (§12). */
   readonly look: Look;
   /** Motion is on: the working glyph orbits with the clock (C5). Off, the page's still glyph is drawn. */
@@ -490,33 +491,6 @@ export const transcriptLines = (screen: ConversationInput['screen'], width: numb
   transcriptRows(screen, width, welcome, o).map((r) => paintRow(r, o.look));
 
 
-/** The login card's band reaches the full width; long explanations wrap under its four-column gutter. */
-const band = (cells: readonly Cell[], width: number, indent: number = LOGIN_GUTTER): readonly Row[] =>
-  wrapRuns(cells, Math.max(1, width - indent)).map((line) => row('warn', [p(' '.repeat(indent)), ...line, p(' '.repeat(Math.max(0, width - indent - line.reduce((n, x) => n + widthOf(x.text), 0))))]));
-
-const LOGIN_GUTTER = 4;
-
-/** What the card says: a login that lapsed, or a key of yours the vendor refused — which no sign-in mends (2026-10-14). */
-const loginWords = (l: Login): { readonly title: string; readonly why: string; readonly act: string; readonly how: string } => {
-  if (l.key !== undefined) return { title: 'API key refused', why: `your ${l.key.name} was refused — your line did not reach it`, act: 'paste a new key', how: `runs /key ${l.key.word} here, then send your line again` };
-  const how = l.signIn === null ? 'sign in with its CLI, then /use it again' : `runs \`${[l.signIn.command, ...l.signIn.args].join(' ')}\` here, then ${l.model} answers again`;
-  // Not "has expired" (outside test, 2026-12-11): it comes on a pick too, for a CLI that was never signed in.
-  return { title: 'sign in needed', why: `${l.model} is not signed in`, act: 'sign in now', how };
-};
-
-/** The login card (§4a S5, the same band as a permission): the login that lapsed, and the ways out. Signing in
- *  happens here — `l` hands the terminal to the vendor's own login and the front reopens when it returns. */
-const loginRows = (l: Login, width: number): Row[] => {
-  const w = loginWords(l);
-  return [
-    ...band([c('warn', GLYPH.card), p('  '), c('t1', w.title)], width, 1),
-    ...band([c('t2', w.why)], width),
-    ...band([c('accent', 'l'), p('  '), c('t2', w.act), p('  '), c('t3', w.how)], width),
-    ...(l.alternative === null ? [] : band([c('accent', 'u'), p('  '), c('t2', `use ${l.alternative.model} instead`)], width)),
-    ...band([c('accent', 'n'), p('  '), c('t2', 'not now')], width),
-  ];
-};
-
 const blank = (): Row => row('base', []);
 
 /** The live edge's rows: the working row while a turn runs — and **the same height of air while it does not**
@@ -548,4 +522,4 @@ const queuedRows = (i: ConversationInput): readonly Row[] => {
  *  parts that move with the clock. Rows, so the dock can lay them under the transcript's own (`cockpit-live.ts`).
  *  A running task's own line lives in the transcript, keyed, and ticks as text (C4). */
 // The follow-ups wait over the live line (the design, 2026-10-22; the reference CLI's queue sits above its spinner).
-export const tailRows = (i: ConversationInput): readonly Row[] => [...(i.screen.login ? [blank(), ...loginRows(i.screen.login, i.width)] : []), ...queuedRows(i), ...workingRows(i)];
+export const tailRows = (i: ConversationInput): readonly Row[] => [...(i.screen.login ? [blank(), ...loginRows(i.screen.login, i.width, i.loginPick?.id === i.screen.login.candidate ? i.loginPick.key : null)] : []), ...queuedRows(i), ...workingRows(i)];

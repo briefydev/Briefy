@@ -68,6 +68,7 @@ describe('the permission card', () => {
     const byKey = mount();
     raise(byKey);
     byKey.term.feed('n');
+    byKey.term.feed('\r');
     byKey.app.flush();
 
     const byClick = mount();

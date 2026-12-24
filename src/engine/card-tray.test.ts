@@ -119,19 +119,14 @@ describe('a card rising out of the composer', () => {
     });
   };
 
-  it('shows its title from the first rows it draws, and takes an answer key once it could have been seen', async () => {
-    const mounted: Mounted[] = [];
-    let titled = false;
+  it('shows its title from the first rows it draws, and an answer key works before it has risen', async () => {
+    let answered: readonly unknown[] = [];
     await rising('off', (m, f) => {
-      mounted.push(m);
-      titled ||= has(f, 'briefy asks') && !has(f, '2. blue');
-    }, () => {
-      const m = mounted.at(-1);
-      expect(titled).toBe(true);
-      expect(m?.app.state().ui.cardKeys?.drawn).toBe(true);
-      m?.term.feed('1');
-      expect(m === undefined ? [] : askedFor(m, 'question.answer')).toMatchObject([{ questionId: 'q1', answer: 'red' }]);
-    });
+      // A key is the card's once the terminal has drawn it, never in the tick that painted it.
+      if (answered.length > 0 || m.app.state().ui.cardKeys?.drawn !== true || !has(f, 'briefy asks') || has(f, '2. blue')) return;
+      m.term.feed('1');
+      answered = askedFor(m, 'question.answer');
+    }, () => { expect(answered).toMatchObject([{ questionId: 'q1', answer: 'red' }]); });
   });
 
   it('never shows an answer or a key without its title over them', async () => {
