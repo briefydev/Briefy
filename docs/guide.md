@@ -831,8 +831,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   packages, pip's, uv's, Poetry's, pnpm's and Yarn 2 and later's caches, each where you set its variable or at its own default, and
   Maven's and Gradle's), never the settings and logins kept beside them, such as `~/.cargo/config.toml` and
   `~/.cargo/credentials.toml`, nor a login among the packages themselves: a git clone's own `config` and files such as
-  `.npmrc`, `.netrc` and `credentials.toml` stay closed there. A command can see that a clone's `config` is there, its
-  size and its date, and not what it holds, which is enough for Cargo to build offline with a git dependency it has
+  `.npmrc`, `.netrc` and `credentials.toml` stay closed there. A command can see that a clone's `config` is there (on
+  macOS its size and its date too), and not what it holds, which is enough for Cargo to build offline with a git dependency it has
   already checked out. Yarn 1's cache stays closed whole; `rustup`'s toolchains; what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
   `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files

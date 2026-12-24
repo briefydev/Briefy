@@ -3,7 +3,11 @@
 // a tool keeps a login in, by the names the tools give them. Seatbelt closes them by pattern, one made later too;
 // bubblewrap binds paths alone, so they are looked for, off the daemon's loop, before a jail is drawn.
 import { execFile } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { paths } from '../core/paths.js';
+import { tryCatch } from '../core/result.js';
 import { boundedLook } from './bounded-look.js';
 import { installedCaches } from './installed-caches.js';
 import { real } from './jail-paths.js';
@@ -65,9 +69,19 @@ const named = (dir: string): Promise<readonly string[] | null> =>
     });
   });
 
+/** **What bubblewrap puts over a file it hides**: an empty file nobody may read, in Briefy's own home. Over `/dev/null` a
+ *  sandbox's mount says it may be read and then refuses to open it, and Cargo takes a clone with such a config for none;
+ *  one it may not read it goes on without. */
+export const shutFile = (): string => join(paths.home, 'shut');
+const readyShut = (): Promise<unknown> => tryCatch(async () => {
+  await mkdir(paths.home, { recursive: true });
+  await writeFile(shutFile(), '', { flag: 'wx', mode: 0 });
+});
+
 const looks = boundedLook<ReadonlyMap<string, readonly string[]>>('a folder of packages you downloaded', () => 'without those folders');
 /** **Looks for them**, for bubblewrap: the files found in each cache's folder, by the folder. */
 export const seeCacheLogins = (home: string = homedir()): Promise<void> => looks.look(home, async () => {
+  await readyShut();
   const closed = cacheLogin(home);
   const found = await Promise.all(installedCaches(home).map(async ({ dir }) => [dir, await named(real(dir))] as const));
   return new Map(found.flatMap(([dir, files]) => (files === null ? [] : [[dir, files.filter(closed)] as const])));

@@ -16,7 +16,7 @@ import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend, refusedFolders };
-import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
+import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders, shutFile } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
@@ -452,7 +452,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
   const hidden = existing([...secretsOf(s.home), ...cacheLoginsHidden(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]).filter(home.there);
   const dirs = reals([...existing([paths.home]), ...hidden.filter((p) => statSync(p).isDirectory())]);
   const files = reals(hidden.filter((p) => !statSync(p).isDirectory()));
-  const hideFiles = files.flatMap((f) => ['--ro-bind', '/dev/null', f]);
+  const over = existing([shutFile()])[0] ?? '/dev/null', hideFiles = files.flatMap((f) => ['--ro-bind', over, f]);
   // A folder of yours a room shares lies inside a hidden one (`sharedOf`), so it is bound back after every hiding and
   // every writable bind — a later mount covers an earlier one — and read-only, the bind the whole root is: the room reads
   // your notes and writes, links, makes and removes nothing there, nor can a namespace of its own unmount or remount it

@@ -11,7 +11,7 @@ import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
 import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type Jailed, type JailSpec } from './jail.js';
 import { browserInstalled } from './browser.js';
-import { seeCacheLogins } from './cache-logins.js';
+import { seeCacheLogins, shutFile } from './cache-logins.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
@@ -1312,7 +1312,7 @@ describe("the home's line", () => {
       expect(args()).toContain(`--tmpfs ${join(home, '.cargo/registry')} `);
       await seeCacheLogins(home);
       const seen = args();
-      expect(AMONG.filter((file) => !seen.includes(`--ro-bind /dev/null ${join(home, file)} `))).toEqual([]);
+      expect(AMONG.filter((file) => !seen.includes(`--ro-bind ${shutFile()} ${join(home, file)} `))).toEqual([]);
       expect([...SOURCE.filter((file) => seen.includes(join(home, file))), seen.includes(`--tmpfs ${join(home, '.cargo/registry')} `)]).toEqual([false]);
     } finally { vi.unstubAllEnvs(); }
   });
