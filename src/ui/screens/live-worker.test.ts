@@ -257,6 +257,9 @@ describe("a worker's thought, in the timeline", () => {
     // Joined halfway: the thoughts seen stay, and the note stands over the last one missed.
     const joined = watchedOf([thinks(9, 10_000), after(10, 12_000)]);
     expect(drawn(withHistory(joined, TASK, stored))).toEqual([NOTE, READ, READ, ' Thought for 2s', READ, READ]);
+    // Lost after the first thought and joined again: the one missed since has the note, the one seen keeps its row.
+    const lost = watchedOf([thinks(3, 1000), after(6, 8000)]);
+    expect(drawn(withHistory(lost, TASK, stored))).toEqual([' Thought for 7s', READ, READ, NOTE, READ, READ]);
     const line = liveStream({ tree: started(), taskId: TASK, watched: back, now: at + 20_000 }).calls[2];
     if (line === undefined) throw new Error('The note left no row');
     for (const to of [50, 80, 120]) expect(callRows({ ...line, to }).map((row) => row.cells.map((cell) => `${cell.ink}:${cell.text}`).join(''))).toEqual([`t4:✻ t4:${NOTE.trim()}`]);

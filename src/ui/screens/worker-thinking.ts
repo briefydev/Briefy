@@ -86,10 +86,12 @@ export const rethought = (had: readonly Seen[], read: readonly Seen[]): readonly
 };
 
 /** `rows` read back from `events`, with the note over the newest thing its worker did after a thought this client did not
- *  see: scrolling up from the end meets it first. `had`: the rows held before the read, whose own thoughts stay. */
+ *  see: scrolling up from the end meets it first. `had`: the rows held before the read. One it saw has its row there,
+ *  begun between what the worker kept before it and what it kept after. */
 export const unkept = (rows: readonly Seen[], events: readonly Stamped[], had: readonly Seen[] = []): readonly Seen[] => {
-  const seen = had.find((s) => s.thought !== undefined)?.at ?? Infinity;
-  const last = events.findLast((e) => (e.type === 'worker.tool' || e.type === 'worker.text') && e.thought === true && e.at < seen);
+  const kept = events.filter((e) => e.type === 'worker.tool' || e.type === 'worker.text');
+  const seen = (from: number, to: number): boolean => had.some((s) => s.thought !== undefined && s.at >= from && s.at <= to);
+  const last = kept.findLast((e, i) => e.thought === true && !seen(kept[i - 1]?.at ?? 0, e.at));
   if (last === undefined) return rows;
   const next = rows.findIndex((s) => s.at >= last.at), at = next < 0 ? rows.length : next;
   return [...rows.slice(0, at), { at: last.at, verb: THOUGHT, subject: NOT_KEPT, fact: { kind: 'none' }, ink: 't4' }, ...rows.slice(at)];
