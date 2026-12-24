@@ -125,6 +125,9 @@ const flowing = (m: Motion, to: Targets['flow']): boolean => to !== null && (m.f
 const chasing = (from: Motion['gauges'], to: Motion['gauges']): boolean =>
   from !== to && Object.entries(to).some(([id, target]) => Math.abs((from[id] ?? target) - target) > SETTLE);
 
+/** Rows the wheel asked for that no frame has moved yet. */
+export const wheelOwes = (m: Motion): boolean => Object.values(m.wheel.owed).some((rows) => rows !== 0);
+
 /** Is anything still on its way? The clock runs only while this is true. */
 export const inFlight = (m: Motion, targets: Targets): boolean =>
   m.reveal < REVEAL_FRAMES ||
@@ -134,7 +137,7 @@ export const inFlight = (m: Motion, targets: Targets): boolean =>
   glassMoving(m, targets) ||
   chasing(m.gauges, targets.gauges) ||
   chasing(m.spends, targets.spends) ||
-  Object.values(m.wheel.owed).some((rows) => rows !== 0);
+  wheelOwes(m);
 
 /** `+`'s panel or the card tray on its way open or shut. */
 const glassMoving = (m: Motion, targets: Targets): boolean => m.capsule.open !== targets.panel || m.capsule.grow < 1 || m.tray.open !== targets.tray || m.tray.grow < 1;
@@ -216,6 +219,9 @@ export const advance = (m: Motion, targets: Targets, now?: number): Motion => {
   };
   return still(m, next) ? m : next;
 };
+
+/** Two motions that draw the same frame: what the wheel owes a pane is not on screen until it is paid. */
+export const drawsAlike = (a: Motion, b: Motion): boolean => sameFields(a, { ...b, wheel: a.wheel });
 
 /** A delta streamed in: the newest grapheme starts dim. */
 export const revealed = (m: Motion): Motion => ({ ...m, reveal: 0 });

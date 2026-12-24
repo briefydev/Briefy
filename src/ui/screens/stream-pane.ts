@@ -104,25 +104,31 @@ const lit = (r: Row, i: StreamPane): readonly Cell[] => {
 /** The pane's rows are the reference CLI's transcript (the owner, 2026-09-16): every call a block with its answer
  *  under it, and **one blank row between blocks** — `joined`, the same owner of that rhythm the conversation
  *  reads (R7). `live-worker.ts rowsOf` counts the blank into what a retired block took with it. */
-const timelines = new WeakMap<Watched['calls'][string], Map<string, readonly Row[]>>();
+type Layout = { readonly task: TaskNode | null; readonly rows: readonly Row[] };
+const timelines = new WeakMap<Watched['calls'][string], Map<string, Layout>>();
 /** A few simultaneous pane widths, bounded even when a finished timeline lives through hours of resizes. */
 const LAYOUTS_KEPT = 8;
 /** Everything the rows depend on beyond the calls themselves, as one string. */
 const keyOf = (i: StreamPane, o: { readonly running: boolean }): string =>
   [String(i.to ?? RIGHT), String(o.running), String(i.waiting !== null), String(i.details === true), i.images ?? '', String(i.room), JSON.stringify(i.folds ?? {})].join(':');
 
-const timelineOf = (i: StreamPane, seen: readonly Seen[], calls: Stream['calls'], o: { readonly running: boolean }): readonly Row[] => {
-  const memo = timelines.get(seen) ?? new Map<string, readonly Row[]>();
-  timelines.set(seen, memo);
-  const key = keyOf(i, o);
-  const had = memo.get(key);
-  if (had !== undefined) return had;
+const timelineOf = (i: StreamPane, seen: readonly Seen[], calls: () => Stream['calls'], o: { readonly running: boolean }): readonly Row[] => {
   // Every block shows; each run of looking folds to its line (`turn-fold.ts`).
   const fold = { taskId: i.taskId, details: i.details === true, folds: i.folds ?? {}, running: o.running, ...(i.to === undefined ? {} : { to: i.to }) };
-  const rows = joined(foldLooks(seen, streamBlocks(calls, i.to), fold));
+  return keptLayout(seen, { key: keyOf(i, o), task: null }, () => joined(foldLooks(seen, streamBlocks(calls(), i.to), fold)));
+};
+
+/** A timeline's rows as last laid out for `key`, and — where they say the task itself, as a finished one's do — for that
+ *  same task; laid out by `build` where none are held. */
+const keptLayout = (seen: readonly Seen[], o: { readonly key: string; readonly task: TaskNode | null }, build: () => readonly Row[]): readonly Row[] => {
+  const memo = timelines.get(seen) ?? new Map<string, Layout>();
+  timelines.set(seen, memo);
+  const had = memo.get(o.key);
+  if (had?.task === o.task) return had.rows;
+  const rows = build();
   const oldest = memo.keys().next().value;
   if (memo.size >= LAYOUTS_KEPT && oldest !== undefined) memo.delete(oldest);
-  memo.set(key, rows);
+  memo.set(o.key, { task: o.task, rows });
   return rows;
 };
 
@@ -232,11 +238,16 @@ const drawnOf = (rows: readonly Row[], i: StreamPane): { readonly rows: readonly
 /** The pane's rows: its head, its timeline with the words being written, and the question it holds on — no head over
  *  a pane with nothing in it yet, which the start card stands for. */
 const rowsOf = (i: StreamPane, o: { readonly running: boolean }): readonly Row[] => {
-  const stream = liveStream({ ...i, askedOn: i.waiting !== null, details: i.details === true });
+  // Read only by a layout that is not kept: every command in the timeline is parsed for its words.
+  const calls = (): Stream['calls'] => liveStream({ ...i, askedOn: i.waiting !== null, details: i.details === true }).calls;
   const seen = reportedCalls(i);
   const task = i.tree.tasks[i.taskId];
-  if (task !== undefined && FINISHED.has(task.state) && seen.length > 0) return answeredRows(i, { seen, calls: stream.calls, task });
-  const timeline = [...timelineOf(i, seen, stream.calls, o), ...progressRows(i, seen)];
+  if (task !== undefined && FINISHED.has(task.state) && seen.length > 0) {
+    const span = spanOf(task, i.now);
+    const asks = askedOf(i, task);
+    return keptLayout(seen, { key: [keyOf(i, o), span, asks].join(':'), task }, () => answeredRows(i, { seen, calls: calls(), task, span, asks }));
+  }
+  const timeline = [...timelineOf(i, seen, calls, o), ...progressRows(i, seen)];
   const words = writingRows(i, seen);
   const work = under(words.over > 0 ? [...timeline.slice(0, timeline.length - words.over), ...words.rows] : under(timeline, words.rows), asked(i));
   return work.length === 0 ? work : under(headOf(i), work);
@@ -247,11 +258,10 @@ const FINISHED: ReadonlySet<string> = new Set(['done', 'merged', 'failed']);
 
 /** **A finished task, the reader's way** (the owner, 2026-10-22): the brief's band, the worker's answer as the done card,
  *  and its work folded to one line under it — opened by a press or `ctrl+o`, to the rows it showed while it ran. */
-const answeredRows = (i: StreamPane, o: { readonly seen: readonly Seen[]; readonly calls: Stream['calls']; readonly task: NonNullable<StreamPane['tree']['tasks'][string]> }): readonly Row[] => {
+const answeredRows = (i: StreamPane, o: { readonly seen: readonly Seen[]; readonly calls: Stream['calls']; readonly task: TaskNode; readonly span: string; readonly asks: string }): readonly Row[] => {
   const to = i.to ?? RIGHT;
   const at = answerAt(o.seen, o.calls);
-  const span = spanOf(o.task, i.now);
-  const call = answerCall(o.seen, o.calls, at, { span, word: taskWord(o.task), taskId: i.taskId, open: opened(i, `answer:${i.taskId}:decisions`) });
+  const call = answerCall(o.seen, o.calls, at, { span: o.span, word: taskWord(o.task), taskId: i.taskId, open: opened(i, `answer:${i.taskId}:decisions`) });
   // A task that failed says why under its head: the task's own line (`task.failed`).
   const why = call.done !== undefined && o.task.state === 'failed' ? { done: { ...call.done, why: o.task.summary } } : {};
   const answer = callRows({ ...call, to, ...why });
@@ -260,7 +270,7 @@ const answeredRows = (i: StreamPane, o: { readonly seen: readonly Seen[]; readon
   // Nothing done besides the answer is nothing to fold: a review's pane read `▸ 0 calls · 0m38s` over an empty fold.
   const line = seen.length === 0 ? [] : [workRow(seen, { open, files: (call.done?.report.changes.length ?? 0) === 0 })];
   const work = open ? joined(foldLooks(seen, streamBlocks(o.calls.filter((_, k) => k !== at), i.to), { taskId: i.taskId, details: i.details === true, folds: i.folds ?? {}, running: false, to })) : [];
-  const brief = briefRows(askedOf(i, o.task), { taskId: i.taskId, open: i.folds?.[`${i.taskId}:brief`] === true, to });
+  const brief = briefRows(o.asks, { taskId: i.taskId, open: i.folds?.[`${i.taskId}:brief`] === true, to });
   return under(under(brief, answer), under(line, work));
 };
 

@@ -16,7 +16,7 @@ import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend, refusedFolders };
-import { BE_BUN } from '../core/runtime.js';
+import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
@@ -247,7 +247,7 @@ export const keptSecret = (path: string, home: string = homedir()): boolean => s
 const liesIn = (path: string, dirs: readonly string[]): boolean => { const at = onDiskSoFar(path); return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`)); };
 /** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptSecret` that is a secret. The
  *  temp folder is none, wherever your TMPDIR puts it. */
-export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()] }, 'dots'))(onDiskSoFar(path));
+export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || cacheLogin(home)(onDiskSoFar(path)) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()] }, 'dots'))(onDiskSoFar(path));
 /** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */
 export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && !liesIn(path, [paths.worktrees, paths.goalFiles, ...dropsIn()]);
 
@@ -317,7 +317,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     `(deny file-write* ${subpaths([real(paths.home)])})`,
     ...(kept.length === 0 ? [] : [`(allow file-read* ${subpaths(kept)})`]),
     `(allow file-read* file-write* ${subpaths(own)})`,
-    ...shutRule(s.cliOutside?.shut), ...homeRule(line),
+    ...shutRule(s.cliOutside?.shut), ...homeRule(line), ...cacheLoginRules(s.home),
     `(deny file-read* file-write* ${subpaths(secrets)})`,
     // A folder of yours a room shares lies inside a hidden one (`sharedRules`), so it is opened after them.
     ...sharedRules(sharedOf(s, hidden, secrets, line), s.programs ?? []),
@@ -373,7 +373,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
   if (s.chat !== true) recordWritten(readOnly === null ? own : [...own.filter((o) => !inside(o, [readOnly.root])), ...readOnly.writable]);
   const owners = [real(paths.toolOwners)];
-  const shut = shutPaths(s.cliOutside?.shut), secret = (at: string): boolean => shut.shuts(at) || inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
+  const shut = shutPaths(s.cliOutside?.shut), login = cacheLogin(s.home), secret = (at: string): boolean => shut.shuts(at) || login(at) || inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
   const listed = new Set(listedBy(line));
   const reads = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
@@ -385,13 +385,13 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
+    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !login(p) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
-  const closedBelow = [...secrets.filter((d) => !inside(d, shared)), ...shut.folders, briefy];
+  const downloads = downloadFolders(s.home), closedBelow = [...secrets.filter((d) => !inside(d, shared)), ...shut.folders, briefy, ...downloads];
   const searches = (path: string): boolean => {
     const at = onDiskSoFar(path);
-    return reads(at) && !holdsClosed(line, at) && !closedBelow.some((d) => d !== at && inside(d, [at]) && !inside(d, own));
+    return reads(at) && !inside(at, downloads) && !holdsClosed(line, at) && !closedBelow.some((d) => d !== at && inside(d, [at]) && !inside(d, own));
   };
   return { reads, writes, searches };
 };
@@ -449,7 +449,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
   const roots = existing([s.worktree, ...s.writable, ...toolHomeOf(s)]).filter(notLink).map(realBeside);
   const ownPaths = [...roots, ...reals(existing(temp.own)).filter((d) => d !== TMP && !roots.some((r) => d === r || d.startsWith(`${r}${sep}`)))];
   const home = homeOnBwrap(s, ownPaths);
-  const hidden = existing([...secretsOf(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]).filter(home.there);
+  const hidden = existing([...secretsOf(s.home), ...cacheLoginsHidden(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]).filter(home.there);
   const dirs = reals([...existing([paths.home]), ...hidden.filter((p) => statSync(p).isDirectory())]);
   const files = reals(hidden.filter((p) => !statSync(p).isDirectory()));
   const hideFiles = files.flatMap((f) => ['--ro-bind', '/dev/null', f]);
