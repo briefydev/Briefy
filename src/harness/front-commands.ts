@@ -19,9 +19,8 @@ import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
 import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines } from '../memory/view.js';
-import { roleWord } from './choices.js';
-import { rowNamed, rowsCalled } from '../providers/front.js';
-import { chosenChat, roleCommand } from './role-command.js';
+import { rowsCalled } from '../providers/front.js';
+import { chosenChat, pinCommand, roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
@@ -242,9 +241,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
       const pins = Object.entries(o.tasks.pins()).map(([where, id]) => `${where} → ${id}`);
       return pins.length === 0 ? 'nothing is pinned' : pins.join('\n');
     }
-    const row = rowNamed(front.list(), rest.slice(1).join(' '), `/pin ${rest[0] ?? ''} <id>`);
-    const to = row.ok && front.list().some((c) => c.id === row.value) ? roleWord('worker', row.value) : row;
-    return to.ok ? o.tasks.pin(rest[0] ?? '', to.value) : to;
+    return pinCommand(o, front, rest);
   },
   '/resume': async (o, _front, rest) => o.tasks.resume(rest[0] ?? '', rest.slice(1).join(' ')),
   '/tell': (o, _front, rest) => o.tasks.tell(rest[0] ?? '', rest.slice(1).join(' ')),
