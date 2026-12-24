@@ -82,6 +82,9 @@ export const repoRoot = async (cwd: string): Promise<Result<string, string>> => 
  *  a failure that is neither is "could not tell", so a folder is never offered `git init` because git was slow. */
 export type FolderState = 'fresh' | 'unborn' | 'repo';
 
+/** What the first task does about a repo with no commit, on every dial: it needs one, and who is asked is the dial's. */
+export const FIRST_COMMIT_NEXT = 'your first task needs a first commit: Briefy asks before it makes one, or on full-auto makes it and says so';
+
 export const folderState = async (folder: string): Promise<Result<FolderState, string>> => {
   const isRepo = await tryCatch(() => run('git', ['-C', folder, 'rev-parse', '--git-dir']));
   if (!isRepo.ok) return saidNoRepo(isRepo.error) ? ok('fresh') : err(couldNotTell(folder, isRepo.error));

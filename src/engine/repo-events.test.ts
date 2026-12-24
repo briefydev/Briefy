@@ -67,7 +67,7 @@ describe('a folder that became a repo, heard by the client standing in it', () =
   // Piece 10 of the cards step: the line that raised the card was filed in its own call, so no send is promised or made.
   it('counts the first commit when briefy made it on the card, and promises no send', () => {
     called.length = 0;
-    expect({ said: heard(born('card')), runs: called.filter((m) => m === 'turn.run').length }).toEqual({ said: [{ text: `${at} is a git project now (first commit: 2 files, and a .gitignore)`, undo: undefined }], runs: 0 });
+    expect({ said: heard(born('card')), runs: called.filter((m) => m === 'turn.run').length }).toEqual({ said: [{ text: `${at} is a git project now — Briefy made its first commit (2 files, and a .gitignore)`, undo: undefined }], runs: 0 });
   });
 
   // T32: `git init` by hand made no commit and holds no line of yours — the sentence says only what happened.
@@ -176,7 +176,7 @@ describe('a folder grown into a repo in place, heard by the client standing in i
     const said = heard({ type: 'repo.initialised', folder: at, files: 0, ignored: false, how: 'card', kept: true, seq: 1, at: 1, repo: '/a' }, { switchRepo: (path) => { moved.push(path); return Promise.resolve(); }, afterTurn: (then) => { after.push(then); } });
     const before = [...moved];
     for (const then of after) then();
-    expect({ said: said.map((x) => x.text), before, after: moved, runs: called.filter((m) => m === 'turn.run').length }).toEqual({ said: [`${at} is a git project now (first commit: 0 files)`], before: [], after: [`add ${at}`], runs: 0 });
+    expect({ said: said.map((x) => x.text), before, after: moved, runs: called.filter((m) => m === 'turn.run').length }).toEqual({ said: [`${at} is a git project now — Briefy made its first commit (0 files)`], before: [], after: [`add ${at}`], runs: 0 });
   });
 
   // …and one found by hand says only what happened: the attach comes after the turn, so it is not said to have happened.

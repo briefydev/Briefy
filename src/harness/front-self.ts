@@ -46,7 +46,7 @@ const names = (ids: readonly string[]): string => [...new Set(ids.map(agentName)
 /** **A folder not yet a repo is made one by its first task's own card** (`offer-init.ts`). The Reel rehearsal,
  *  2026-11-29: read "/init offers to make it one" at the head of every turn, the chat told a new user to type `/init`
  *  instead of handing their Reel over, and the work waited on a command they had never heard of. */
-const FIRST_TASK = 'not a git repo yet — your first task offers to make it one';
+const FIRST_TASK = 'not a git repo yet — your first task makes it one';
 const workersSaid = (tasks: FrontOptions['tasks']): string => {
   const here = names(tasks.adapters());
   const not = here === '' ? tasks.notHere() : null;

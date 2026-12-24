@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KILL, WORKER } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
+import { headOf } from '../core/repo.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { commitFiles, fixtureRepo, gitSync, tempDir, tempRepo, until } from './fixture.js';
 import { createBrowsers } from './browsers.js';
@@ -969,6 +970,28 @@ describe('spares belong to the daemon, not to each repo', () => {
     const after = readies();
     await stand.pool.close();
     expect([first > 0, after]).toEqual([true, first]);
+  });
+
+  /** A pool on a repo with no commits. */
+  const onEmpty = async (): Promise<{ readonly empty: string; readonly stand: PoolStand }> => {
+    const empty = await tempDir();
+    execFileSync('git', ['init', '-q', empty]);
+    return { empty, stand: await poolOn({ spareModel: () => null, on: empty }) };
+  };
+
+  it('says on the task or room that needed it that Briefy made the first commit, and only on that one', async () => {
+    const { empty, stand } = await onEmpty();
+    for (const taskId of ['1', '2']) expect((await stand.pool.acquire({ adapter: 'codex', taskId, mode: 'implement', branch: `feat/t${taskId}` })).ok).toBe(true);
+    await stand.pool.close();
+    expect(stand.events.flatMap((e) => (e.type === 'task.alert' ? [[e.taskId, e.detail]] : []))).toEqual([['1', `Briefy made the first commit in ${empty}: work branches from the last one`]]);
+  });
+
+  it('boots no spare in a repo with no commits, so nothing makes its first one before a task asks', async () => {
+    const { empty, stand } = await onEmpty();
+    await stand.pool.warm();
+    const spares = stand.pool.spares('codex');
+    await stand.pool.close();
+    expect([spares, headOf(empty).born]).toEqual([0, false]);
   });
 });
 

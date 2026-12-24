@@ -4,6 +4,7 @@
 import { cleanupHeld, cleanupHold, WorkerCleanupError } from '../workers/cleanup.js'; import { asMode, type Mode } from '../core/intent.js'; import { NO_WORKER, type AssignTask, type Placement } from './assign.js';
 import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
+import { firstUngated } from '../memory/first-ungated.js';
 import type { AdapterId, SteeredLine, WorkerScreen } from '../workers/adapter.js'; import { attachControls, keptScreens, screenOfLease } from './screen.js'; import { handoff } from '../workers/handoff.js';
 import { WARM_PREFIX, WARMING, type Leased } from '../workers/pool.js'; import { untestedOn, type Untested } from '../workers/route-versions.js'; import { BY_YOU, type TaskControls } from '../tools/types.js';
 import { emptyCheckpoint, type Checkpoint, type Report } from '../workers/report.js'; import { splitSpec } from './spec.js';
@@ -198,7 +199,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? ready.checks.checks.map((c) => c.name) : [] });
     const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, mustPass: rowOf(p.taskId)?.mustPass, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
-    leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) }); const report = overRounds(p.mode, ready.report, l.refused);
+    leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v), ...firstUngated(o.store, { repo: o.repo, taskId: p.taskId }, { passed: v.passed, ...verifiedRows(v) }) }); const report = overRounds(p.mode, ready.report, l.refused);
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
     const next = await afterRefusal(o, p, { v, report }, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, next));

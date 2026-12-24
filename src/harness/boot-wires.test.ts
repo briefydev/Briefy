@@ -147,10 +147,10 @@ it('names the worker a bare folder runs its tasks on once it can, and why none s
     const said = turnText(await b.front.run('/status details')).split('\n')[0] ?? '';
     const name = workerFaces().find((f) => f.id === worker.capability.id)?.name ?? worker.capability.id;
     // The Reel rehearsal: told "/init offers to make it one", the chat sent a new user to type /init; their first task asks.
-    expect(said).toContain(`tasks run on: ${name}, but this folder is not a git repo yet — your first task offers to make it one`);
+    expect(said).toContain(`tasks run on: ${name}, but this folder is not a git repo yet — your first task makes it one`);
     expect(said).not.toContain('nothing ready here');
     // The overview says it in its few words (walk 3): what is needed, and that the first task offers it.
-    expect(turnText(await b.front.run('/status')).split('\n')[1]).toMatch(/^Chat: .+ · Tasks: not a git repo yet — your first task offers to make it one$/u);
+    expect(turnText(await b.front.run('/status')).split('\n')[1]).toMatch(/^Chat: .+ · Tasks: not a git repo yet — your first task makes it one$/u);
     // …and the role table names that worker too (walk 2: the picker's worker tab lit no row, so it listed no model).
     expect(b.tasks.roles().find((r) => r.role === 'worker')?.model.split(':')[0]).toBe(worker.capability.id);
   } finally { await b.stop(); }

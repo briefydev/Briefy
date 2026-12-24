@@ -55,7 +55,7 @@ const sandboxLine = (): string => {
   return jail.value === 'off' ? 'sandbox off (BRIEFY_JAIL=off)' : `sandbox: ${jail.value}`;
 };
 
-const NOT_YET = 'not a git repo yet — your first task offers to make it one';
+const NOT_YET = 'not a git repo yet — your first task makes it one';
 
 const checksLine = async (b: Seen | null): Promise<string> => {
   if (b === null) return NOT_YET;

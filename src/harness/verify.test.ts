@@ -18,6 +18,8 @@ import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
 import { changedIn, clean, command, DECLARE_ONE, gateOf, PROVEN, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED_OWN } from '../core/words.js';
+import { firstUngated } from '../memory/first-ungated.js';
+import { ok } from '../core/result.js';
 import * as budgets from '../core/budgets.js';
 import { formOf, pickedBy, planned, saidTimedOut, scopedCheck, statusOf, timedOutOnly } from './verify-scope.js';
 import { briefId, taskHashOf } from './identity.js';
@@ -500,6 +502,7 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
     execFileSync('git', ['-C', dir, 'rm', '-q', DECLARATION]);
     commitAll(dir, 'nothing declared');
     const v = await workOn(dir);
+    expect(firstUngated({ recent: () => ok([]) }, { repo: dir, taskId: '1' }, { passed: v.passed, ...verifiedRows(v) })).toEqual({ firstUngated: true });
     expect([v.passed, v.ungated]).toEqual([true, true]);
     expect(v.checks.find((c) => c.name === 'checks')?.evidence).toBe('ungated — no checks ran · no checks declared in .briefy.json, so Briefy runs none of this project’s tests before work lands and checks only the commit and its summary; /checks ci has your agent declare them');
   });

@@ -176,7 +176,7 @@ describe('the repo line', () => {
     const row = await repoRow(cwd);
     expect(row?.ok).toBe(true);
     expect(row?.detail).toContain('is not a git repo yet');
-    expect(row?.detail).toContain('your first task (or `/init`) offers to make it one');
+    expect(row?.detail).toContain('your first task (or `/init`) makes it one');
     // Walk 3, 2026-11-28: "no checks — nothing here to run" over a package.json with a test script. Checks are read off
     // the first commit, so before there is one they are not read yet.
     await writeFile(join(cwd, 'package.json'), '{"scripts":{"test":"node --test"}}');
@@ -197,7 +197,7 @@ describe('the repo line', () => {
   it('says a repo with no commit has none yet, and a repo with one by its path alone', async () => {
     const unborn = await tempDir();
     processes.execFileSync('git', ['-C', unborn, 'init', '-q']);
-    expect((await repoRow(unborn))?.detail).toMatch(/ · no commits yet — your first task asks to make the first commit$/u);
+    expect((await repoRow(unborn))?.detail).toMatch(/ · no commits yet — your first task needs a first commit: Briefy asks before it makes one, or on full-auto makes it and says so$/u);
     const made = await tempRepo();
     expect(await repoRow(made)).toEqual({ name: 'repo', ok: true, detail: fs.realpathSync(made) });
   });
