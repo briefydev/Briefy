@@ -133,14 +133,8 @@ const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListR
 const pickerChrome = (fronts: FrontListResult, role: Role, o: { readonly nested: boolean }): Pick<Modal, 'title' | 'description' | 'sections' | 'section' | 'keys'> => {
   const keys: readonly Key[] = [{ key: '↵', word: 'choose' }, { key: '/', word: 'search' }, { key: 'pgup/pgdn', word: 'page' }];
   if (o.nested) return { title: 'worker for new tasks', description: 'Choose a model on your plan or API key. This sets the worker for new tasks.', keys: [...keys, { key: 'esc', word: 'back' }] };
-  if (!fronts.chosen) return { title: 'welcome to briefy', description: WELCOME, keys: [...keys, keepOf(fronts)] };
+  if (!fronts.chosen) return { title: 'welcome to briefy', description: WELCOME, keys: [...keys, CLOSE] };
   return { title: `model for ${ROLE_LABEL[role]}`, sections: SHOWN_ROLES.map((r) => ROLE_LABEL[r]), section: SHOWN_ROLES.indexOf(role), keys: [...keys, { key: 'tab', word: 'role' }, CLOSE] };
-};
-
-/** Esc on the first start keeps the model already ticked (`keymap-screens.ts pickerEscape`): the legend names it. */
-const keepOf = (fronts: FrontListResult): Key => {
-  const ticked = fronts.fronts.find((x) => x.selected);
-  return ticked === undefined ? CLOSE : { key: 'esc', word: `keep ${rowName(ticked)}` };
 };
 
 /** The mode dial (⇧⇥): the four positions, with the one you are on marked. Arrows preview each choice; Enter applies it, so the

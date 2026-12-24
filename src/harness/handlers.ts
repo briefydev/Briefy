@@ -122,7 +122,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   handlers.set('front.list', async () => { const [config, usage] = await Promise.all([readConfig(paths.config), nativeUsage()]); const fronts = front.list(), known = logins(), windows = await servedWindows(fronts);
     return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: rolesIn(config, b.folder)['front'] !== undefined, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f), ...frontAllowance(f), ...(known[f.id] !== undefined ? { login: known[f.id] } : {}), ...(windows.has(f.id) ? { window: windows.get(f.id) ?? null } : {}) })), roles: b.tasks.roles().map((r, _i, rows) => ({ ...r, said: reasonOf(r, rows), front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
   handlers.set('role.set', roleSet(b, front));
-  handlers.set('front.select', taking(frontParams, 'front.select needs {id}', (p) => front.select(p.id, { fresh: p.fresh === true })));
+  handlers.set('front.select', taking(frontParams, 'front.select needs {id}', (p) => front.select(p.id, { fresh: p.fresh === true, unasked: p.unasked === true })));
   // The board beside the Briefy tab reads this repo's pull requests (2026-09-24); read-only, the watch's own rows.
   handlers.set('prs.list', () => Promise.resolve(mapErr(shownPrs(store, b.repo), (e) => e.message)));
   handlers.set('goals.list', () => Promise.resolve(mapErr(store.goals(), (e) => e.message)));

@@ -64,7 +64,7 @@ const placed = (available: readonly Candidate[]): ReadonlyMap<string, number> =>
 
 export const chooseFront = (available: readonly Candidate[], preferred: string | null = null): FrontChoice | null => {
   const chosen = available.find((c) => c.id === preferred);
-  if (chosen) return { candidate: chosen, reason: 'chosen by the user' };
+  if (chosen) return { candidate: chosen, reason: 'the chat model already set' };
   if (preferred?.startsWith('codex-native-thread:') === true) return null;
   const at = placed(available);
   const first = rankCandidates(available, at)[0];
@@ -77,7 +77,11 @@ export const startingFront = (available: readonly Candidate[], preferred: string
   // The plan-chat switch belongs to a kept chat: the installed CLI's own chat needs none.
   const kept = o.keepChat === 'keep';
   const setup = kept && available.length === 0 && o.planLogin === true ? () => o.planChat?.() === true ? 'Choose a chat model in /settings models.' : PLAN_CHAT_SETUP : undefined;
-  if (!kept) return { candidate: available.find((c) => c.id === preferred) ?? offlineCandidate(setup), reason: 'this repo’s CLI chat choice' };
+  if (!kept) {
+    const chosen = available.find((c) => c.id === preferred);
+    if (chosen !== undefined) return { candidate: chosen, reason: 'this repo’s CLI chat choice' };
+    return { candidate: offlineCandidate(setup), reason: preferred === null ? 'no chat model is chosen yet' : 'the chosen chat model is not available now' };
+  }
   return chooseFront(available, preferred) ?? (available.length === 0 ? { candidate: offlineCandidate(setup), reason: 'no model is signed in' } : null);
 };
 
@@ -99,10 +103,13 @@ const selections = new WeakMap<Selection['keep'], { readonly id: string; readonl
  *  has expired", and a first pick "default answers you now" (2026-11-28). */
 export const calledOf = (c: Pick<Candidate, 'model' | 'short'>): string => (c.model === 'default' ? (c.short.split(' · ')[0] ?? c.short) : c.model);
 
-const appliedFront = async (o: Selection, next: Candidate, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
+/** `fresh` reopens a row that already answers; `unasked` is a selection Briefy makes itself, recorded as such. */
+type SelectOptions = { readonly fresh?: boolean; readonly unasked?: boolean };
+
+const appliedFront = async (o: Selection, next: Candidate, opts?: SelectOptions): Promise<Result<string, string>> => {
   const same = next.id === o.current();
   if (same && opts?.fresh !== true) return ok(`Chat model: ${calledOf(next)}`);
-  await o.apply(next, same ? 'signed in again' : 'chosen by the user');
+  await o.apply(next, same ? 'signed in again' : opts?.unasked === true ? 'kept by Briefy, already signed in' : 'chosen by the user');
   return ok(same ? `Chat model: ${calledOf(next)} · signed in again` : `Chat model is now ${calledOf(next)}`);
 };
 
@@ -115,7 +122,7 @@ const durably = async (o: Selection, id: string): Promise<Result<void, string>> 
 };
 
 /** The existing /use and picker operation. An own-CLI choice must be durable before its provider opens. */
-const selectingFront = async (o: Selection, next: Candidate, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
+const selectingFront = async (o: Selection, next: Candidate, opts?: SelectOptions): Promise<Result<string, string>> => {
   const id = next.id;
   const kept = await durably(o, id);
   if (!kept.ok) return kept;
@@ -125,7 +132,7 @@ const selectingFront = async (o: Selection, next: Candidate, opts?: { readonly f
   return applied.ok ? applied.value : err(applied.error.message);
 };
 
-export const selectFront = (o: Selection, id: string, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
+export const selectFront = (o: Selection, id: string, opts?: SelectOptions): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
   const next = o.available().find((c) => c.id === id);
   if (next === undefined) return Promise.resolve(err(`No chat model named ${id}`));

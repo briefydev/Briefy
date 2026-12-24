@@ -3,6 +3,7 @@ import { keyContext, NO_KEYS } from '../evals/kit.js';
 import type { Profile } from '../harness/modes.js';
 import { routeKey, type Command, type KeyContext } from './keymap.js';
 import { call } from './keymap-cmd.js';
+import { PICKER_SHUT } from './keymap-screens.js';
 import type { Login } from './state.js';
 import { BOARD_PANE, BOARD_TABS, DIFF_PANE, DOCK_PANE, emptyCockpit, focusPane, openingCockpit, selectBoardTab, showIn, tabOf, type Cockpit } from './cockpit-tree.js';
 import { UI } from '../core/budgets.js';
@@ -519,14 +520,8 @@ describe("`+`'s dialog refuses a command in place (R27, the owner: `/model` was 
 describe('Esc on the picker', () => {
   const picker = (o: { readonly chosen: boolean }): ReturnType<typeof routeKey> => routeKey(keyContext({ key: { ...NO_KEYS, escape: true }, ui: { ...keyContext().ui, picking: true }, fronts: frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: o.chosen }) }));
 
-  it('on the first-run picker keeps the default, and keeping it is a choice — asked once per install', () => {
-    // Unwritten, `chosen` stayed false and the picker came back at every boot for ever (`front.ts select`): the
-    // row already ticked is picked, which is what Esc meant.
-    expect(picker({ chosen: false })).toEqual([{ type: 'pick', index: 0, role: 'front' }]);
-  });
-
-  it('on /model’s picker only closes it', () => {
-    expect(picker({ chosen: true })).toEqual([{ type: 'patch', patch: { picking: false, pick: -1, pickFor: 0 } }]);
+  it.each([false, true])('only closes it, a chat model chosen before or not (%s)', (chosen) => {
+    expect(picker({ chosen })).toEqual([{ type: 'patch', patch: PICKER_SHUT }]);
   });
 });
 

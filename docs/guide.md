@@ -98,7 +98,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    task; for several, the chat lists them as linked tasks on one goal and shows the list before anything runs. Chat runs in a coding
    CLI installed and signed in on its own login, or on your own API key: a folder with no chat
    model yet opens the picker as you enter it, by starting Briefy there or by moving to it, and a line you type
-   there is sent once you pick. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
+   there is sent once you pick. <kbd>Esc</kbd> closes the picker and chooses nothing; your first line then asks which
+   one answers, and is sent once you say. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
    and no CLI, the picker lists its models. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your

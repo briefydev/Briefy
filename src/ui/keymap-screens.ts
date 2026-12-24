@@ -142,18 +142,11 @@ const keyTaken = (list: PickerList, index: number): Command[] => {
   return [{ type: 'line', text: `/key ${offer.vendor} ${offer.state === 'off' ? 'on' : 'pick'}` }];
 };
 
-/** Esc on the picker. On the **first-run** picker — no front chosen yet — it keeps the default, and keeping it is
- *  a choice: the row already ticked is picked, so `chosen` is written and the question is asked once per install.
- *  Unwritten, it came back at every boot for ever (`harness/front.ts select` says the same of Enter on the ticked
- *  row), and every re-attach re-opened it under whatever card was up (the owner, 2026-09-16). The reference CLI
- *  never asks for a model at first run at all; asking once and taking Esc as "keep it" is the nearest honest
- *  thing. On `/model`'s picker Esc only closes it — that choice was made long ago. */
+/** Esc clears the search, goes back to the task form, or closes the picker. It never picks: with no chat model chosen,
+ *  the first line sent asks which one answers it (`providers/front.ts askWhich`). */
 export const pickerEscape = (c: KeyContext): Command[] => {
   if ((c.ui.pickQuery ?? null) !== null) return [patch({ pickQuery: null, pick: -1 })];
-  if (taskModelPicker(c.ui)) return [patch(backToTask(c.ui))];
-  const list = c.fronts;
-  const kept = list === null || list.chosen ? -1 : pickerBar(list, -1, 'front');
-  return list?.fronts[kept] !== undefined ? [{ type: 'pick', index: kept, role: 'front' }] : [patch({ picking: false, pick: -1, pickFor: 0 })];
+  return [patch(taskModelPicker(c.ui) ? backToTask(c.ui) : PICKER_SHUT)];
 };
 
 /** **A key of a screen's table, and what it does in words** (UI slice 6a, design 286): the `?` overlay lists the table's

@@ -110,7 +110,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly loginStatus: () => Promise<Readonly<Record<string, CliLogin>>>;
   /** Switch the live front; history starts over on the new path. */
   /** `fresh`: reopen even the login that already answers — after a sign-in, the old session is the lapsed one. */
-  readonly select: (id: string, o?: { readonly fresh?: boolean }) => Promise<Result<string, string>>;
+  readonly select: (id: string, o?: { readonly fresh?: boolean; readonly unasked?: boolean }) => Promise<Result<string, string>>;
   /** **A new conversation** (task row 104): `/clear`, or this folder leaving the sidebar. The turn in flight stops; the
    *  same model opens a new thread with nothing carried, and `chat.cleared` marks where the conversation now starts —
    *  what the transcript, the recap and the guess read from. Resolves once the mark is said. */

@@ -650,6 +650,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     });
     expect(a.front.candidate).toBe('none:no-model');
     expect(turnText(await a.front.run('why is the sky blue', { toolOwner: 'cli-owner' }))).toBe('same bytes\n');
+    expect(a.h.seen.flatMap((e) => (e.type === 'front.selected' ? [[e.candidate, e.reason]] : []))).toEqual([['none:no-model', 'no chat model is chosen yet'], ['codex-native-thread:cli', 'chosen by the user']]);
     expect(turnText(await a.front.run('why is the sea blue', { toolOwner: 'cli-owner' }))).toBe('same bytes\n');
     expect(bindings).toHaveLength(2);
     for (const { turn, stranger } of bindings) {
