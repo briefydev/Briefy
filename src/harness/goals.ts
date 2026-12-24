@@ -110,8 +110,8 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const listed = new Set<string>();
   // One goal, one queue: two tasks finishing at the same moment must not merge into the same branch at once.
   const chains = new Map<string, Promise<void>>();
-  // A task done on a failed goal reopens it at its turn in that queue, not when the event comes (S151/S178, #535 on
-  // g27): a report already under way writes first, and the check of what this task landed writes last.
+  // A task done on a failed goal reopens it at its turn in that queue, not when the event comes : a report already
+  // under way writes first, and the check of what this task landed writes last.
   const landedOn = new Set<string>();
   const conflicts: GoalConflicts = createGoalConflicts({ ...o, beside: (goalId) => rest.held(goalId), moving: (goalId) => rest.moving(goalId) });
 
@@ -162,16 +162,14 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     o.start(row.id, brief, asMode(row.mode), startsFrom(ready.rows, row, ready.from, ready.landed));
   };
 
-  // A task whose review is still out is not settled (play-test, 2026-09-30): g1 read `done — merge it`, and the
-  // fix that review filed came after, onto a goal that had already reported. A row the day's ceiling holds is at rest
-  // until a `/resume`, and `waitedOn` waits on it (S115).
+  // A task whose review is still out is not settled: a fix that review files would come after the goal had reported. A
+  // row the day's ceiling holds is at rest until a `/resume`, and `waitedOn` waits on it.
   const settled = (goalId: string): boolean => rowsOf(goalId).every((r) => (TERMINAL.has(stateOf(r)) || heldToday(r, stateOf)) && o.reviewing?.(r.id) !== true);
   /** Nothing of it moves by itself, and it is not settled: it waits on what is paused (`goal-rest.ts`), judged by nobody. */
   const rest = createGoalRest({ ...o, rowOf: goalRow, rowsOf, stateOf, started, conflicts, fixes: landing.openFixes });
 
-  /** **No branch check on work that has not landed** (2026-10-29, g217): a task's fix sat off the branch behind its
-   *  review, and the goal ran its branch's tests five times in an hour on old code. Work not integrated fails the goal
-   *  whatever they say (`goalCompletion`), so they run only once everything is on the branch; none without a branch. */
+  /** **No branch check on work that has not landed**: work not integrated fails the goal whatever the checks say
+   *  (`goalCompletion`), so they run only once everything is on the branch; none without a branch. */
   const branchVerdict = (g: { readonly goalId: string; readonly goal: Worktree | null; readonly rows: readonly TaskRow[]; readonly unlanded: readonly string[] }, summary: string): Promise<GoalProof['checks']> => g.goal === null || g.unlanded.length > 0 ? Promise.resolve(null) : verifiedGoal({ ...o, rows: g.rows }, g.goalId, g.goal, summary);
 
   /** Task outcomes, integration and branch checks decide; a known gap is one task, once, then a note (wave 7). */
@@ -226,8 +224,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     await landWork(goalId, false);
     // A goal awaiting you starts nothing more: its parked tasks — or its ceiling — are the reason, and launching
     // past them was the pause that stopped nothing (R20 pass 6, B5). What already finished still lands above. One
-    // awaiting only its completion judge (a goal from before wave 7) is no pause (2026-10-29: #2958 and #2989, g171's and g215's merges into their
-    // goal branch, sat queued 4 h with no reason said until a person's `/resume`): the work it has goes on.
+    // awaiting only its completion judge (a goal from before wave 7) is no pause: the work it has goes on.
     // One whose unfinished work is all paused has nothing to spend on: it waits, its ceiling unasked (`goal-rest.ts`).
     if (halted(goalId) || (await rest.restedUnasked(goalId))) return;
     if (!(await withinCeiling({ store: o.store, bus: o.bus, asker: o.asker, repo: o.repo, dial: o.profile, goal: owner }, goalId, rowsOf(goalId), { asked, listed }))) return;
@@ -347,8 +344,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const goalOf = (taskId: string): string | null => taskIn(o.store, taskId)?.goalId ?? null;
 
   /** A goal parked at its ceiling comes back only when the developer resumes one of its tasks — an explicit
-   *  `task.started` under an `awaiting` goal — and the ceiling question is asked again at the next overrun (R20
-   *  review, M2). */
+   *  `task.started` under an `awaiting` goal — and the ceiling question is asked again at the next overrun. */
   const onStarted = (taskId: string): void => {
     const goalId = goalOf(taskId);
     if (goalId === null) return;
@@ -389,9 +385,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     whenOver(taskId, () => { if (rest.resting(goalId)) advance(goalId); });
   };
 
-  /** **A task that leaves the crew is nothing to wait on** (g171, 2026-10-28): its evidence task #2348 failed, as no
-   *  allowed run could make what its judge asked, and the goal waited on it with `/merge` and `/recheck` both refused;
-   *  removing #2348 left it waiting still. The goal runs on to its report, as for a task you stopped. */
+  /** **A task that leaves the crew is nothing to wait on**: the goal runs on to its report, as for a task you stopped. */
   const onLeft = (taskId: string): void => { const goalId = goalOf(taskId);
     if (goalId !== null && leftOn(o.store, goalRow(goalId), taskId)) advance(goalId); };
   /** Nor is one whose own pull request merged while its goal waited on it. */
