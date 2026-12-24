@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { paths } from '../core/paths.js';
 import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { codeAct, dropAct, pasteAct, pointerAct, uploadAct, type Debug } from './hand-acts.js';
 import { chordOf, keysAct } from './hand-keys.js';
 import { runHand, type HandDeps } from './hand-run.js';
@@ -93,6 +93,26 @@ describe('the browser\'s own hands (2026-09-24: "it should be able to do anythin
     // The interception stays on until the pointer is let go, so a late drag is the browser's to end, and is ended.
     expect(sent.filter((s) => s.method === 'Input.setInterceptDrags').map((s) => s.params['enabled'])).toEqual([true, false]);
     expect(t.slice(-3)).toEqual(['Input.dispatchMouseEvent:mouseReleased', 'Input.dispatchDragEvent:dragCancel', 'Input.setInterceptDrags']);
+  });
+
+  it('says a drag that did not take, never as a drag that did: one begun too late, and one never begun', async () => {
+    const path = [{ x: 0, y: 0 }, { x: 50, y: 50 }];
+    const dragging = async (begins: (waited: { readonly ms: number }) => boolean): Promise<Result<string, string>> => {
+      const { debug } = recorder({ results: { 'Runtime.evaluate': { result: { value: true } } } });
+      return pointerAct(async (method, params, wait) => {
+        const said = await debug(method, params, wait);
+        return said.ok && wait !== undefined && begins(wait) ? ok({ ...said.value, event: { data: { items: [] } } }) : said;
+      }, path, { button: 'left', count: 1 });
+    };
+    // Taken up in the wait it is given: a drag, with nothing to say.
+    expect(await dragging((w) => w.ms > 0)).toEqual(ok(''));
+    // Begun only as the pointer was carried on: cancelled, so the step failed and the planner is told.
+    expect(await dragging((w) => w.ms === 0)).toEqual(err('the browser began the drag too late, so it was cancelled and nothing was dropped'));
+    // Never begun: a page that follows the pointer may have taken it, so what happened is said and the screen decides.
+    const none = await dragging(() => false);
+    expect(none.ok && none.value).toMatch(/^the browser began no drag of its own there: the pointer was carried along/u);
+    // A stroke on nothing draggable is the pointer's alone, as before.
+    expect(await pointerAct(recorder().debug, path, { button: 'left', count: 1 })).toEqual(ok(''));
   });
 
   it('gives an event a command leads to its whole wait from the command\'s answer, however slow the command', async () => {
@@ -236,7 +256,7 @@ describe('the browser\'s own hands (2026-09-24: "it should be able to do anythin
       { step: 'wheel', ref: 'e2', deltaY: 300 },
       { step: 'code', js: 'return 1' },
     ].map((s) => handStep.parse(s));
-    expect(steps.map(handSaid)).toEqual(['right e1 → 5,6', 'e4 → e9', 'e7 cv.pdf', 'focus "hi"', 'mod+z ×3', 'e2 0,300', '8 chars']);
+    expect(steps.map(handSaid)).toEqual(['right e1 → 5,6', 'e4 → e9', 'e7 cv.pdf', 'focus "hi"', 'mod+z ×3', 'e2 0,300', 'of 8 characters, run in the page']);
     expect(handStep.safeParse({ step: 'upload', ref: 'e7', files: [] }).success).toBe(false);
     const ext = readFileSync(join(import.meta.dirname, '../../extension/debug.ts'), 'utf8');
     expect(ext).toContain(`DOMAINS: readonly string[] = [${CDP_DOMAINS.map((d) => `'${d}'`).join(', ')}]`);

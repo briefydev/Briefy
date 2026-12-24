@@ -64,5 +64,5 @@ export const keptTimelines = (before: Watched, now: Watched): Watched => {
     }
     return out;
   };
-  return { ...kept, calls: pick(before.calls, now.calls), retired: pick(before.retired, now.retired), images: pick(before.images, now.images), through: pick(before.through, now.through), checked: pick(before.checked, now.checked), plans: pick(before.plans, now.plans) };
+  return { ...kept, calls: pick(before.calls, now.calls), retired: pick(before.retired, now.retired), images: pick(before.images, now.images), through: pick(before.through, now.through), checked: pick(before.checked, now.checked), checkedSeq: pick(before.checkedSeq, now.checkedSeq), plans: pick(before.plans, now.plans) };
 };

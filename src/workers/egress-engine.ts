@@ -35,7 +35,7 @@ export type ToEngine =
   | { readonly t: 'mask'; readonly id: number; readonly placeholder: string; readonly holder: Holder; readonly authority: Sealed | null }
   | { readonly t: 'forget'; readonly id: number; readonly placeholder: string }
   | { readonly t: 'revoke'; readonly id: number; readonly who: readonly string[] }
-  | { readonly t: 'answer'; readonly q: number; readonly allowed: boolean }
+  | { readonly t: 'answer'; readonly q: number; readonly allowed: boolean | null }
   | { readonly t: 'token'; readonly q: number; readonly token: string | null; readonly unsigned: string }
   | { readonly t: 'stale' };
 
@@ -69,7 +69,7 @@ export type Engine = { readonly handle: (m: ToEngine) => void };
 export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenMs: number }): Engine => {
   const proxies = new Map<number, Egress>();
   const forwarders = new Map<number, Held>();
-  const answers = new Map<number, (allowed: boolean) => void>();
+  const answers = new Map<number, (allowed: boolean | null) => void>();
   const tokens = new Map<number, (got: { readonly token: string | null; readonly unsigned: string }) => void>();
   const kept = new Map<string, { readonly token: string | null; readonly at: number }>();
   let next = 0;
@@ -82,7 +82,7 @@ export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenM
     });
   /** The policy on the thread: the list here — still told to the daemon, which records each first reach of it, and never
    *  waited on — and any other host the daemon's to say. */
-  const policyOf = (id: number) => async (at: EgressAsk): Promise<boolean> => {
+  const policyOf = (id: number) => async (at: EgressAsk): Promise<boolean | null> => {
     const said = ask(answers, (q) => ({ t: 'ask', q, id, ask: at }));
     return onList(at.host, at.port) || (await said);
   };

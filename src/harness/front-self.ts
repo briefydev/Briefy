@@ -10,6 +10,7 @@ import { eyeModelRow } from '../browser/eye-said.js';
 import type { TaskRow, UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid } from '../providers/keys.js';
+import { rowsCalled, severalCalled } from '../providers/front.js';
 import { costUsd } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
 import { modelSaid, roleRunsSaid, type RoleRow } from './roles.js';
@@ -104,11 +105,15 @@ export const modelsText = (o: FrontOptions, front: Front): string => {
   return [...roles, ...endpoints, ...eye, ...rows, ...none, '/use <id> changes Briefy’s model · /role <role> <id> chooses for one role · /model add <name> <url> [KEY_ENV] names an endpoint of yours'].join('\n');
 };
 
-const noRole = (front: Front, asked: string): string =>
-  front.list().some((c) => c.id === asked) ? `/model only shows what answers · /use ${asked} changes the chat’s model` : `“${asked}” is not a model in the list · /models lists them · /model worker, /model reviewer or /model chat shows one role`;
+/** A word that names no role, read as `/use` reads it, so what this says to type is what `/use` takes. */
+const noRole = (front: Front, asked: string): string => {
+  const rows = rowsCalled(front.list(), asked);
+  if (rows.length > 1) return severalCalled(asked, rows);
+  return rows.length === 1 ? `/model only shows what answers · /use ${asked} changes the chat’s model` : `“${asked}” is not a model in the list · /models lists them · /model worker, /model reviewer or /model chat shows one role`;
+};
 
 /** `/model` says the chat, the worker and the reviewer, one row each; `/model worker` the worker alone. */
-export const modelRowsText = (o: FrontOptions, front: Front, asked = ''): string => {
+export const modelRowsText = (o: { readonly tasks: Pick<FrontOptions['tasks'], 'roles'> }, front: Front, asked = ''): string => {
   const rows = o.tasks.roles();
   const chat = asked === '' || asked === 'chat' || asked === ROLE_LABEL.front || asked === 'front' ? [`chat: ${chatName(front)} — /use changes it`] : [];
   const roles = rows.filter((r) => r.role !== 'front' && (asked === '' ? r.role === 'worker' || r.role === 'reviewer' : r.role === asked));
@@ -260,7 +265,7 @@ export const statusText = (o: FrontOptions, front: Front, view = ''): string => 
 
 /** The chat's own open card, and the lines waiting behind the turn it holds. */
 const chatWaitsText = (o: FrontOptions, front: Front): readonly string[] => {
-  const card = o.asker.pending().find((q) => q.taskId === undefined);
+  const card = o.asker.here().find((q) => q.taskId === undefined);
   const n = front.waiting().length;
   const lines = n === 1 ? '1 line waits' : `${String(n)} lines wait`;
   if (card !== undefined) return [`Waiting on your card: ${card.text.split('\n')[0] ?? ''}${n === 0 ? '' : ` · ${lines} behind it`}`];

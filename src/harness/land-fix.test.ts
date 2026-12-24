@@ -6,14 +6,16 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { err, ok } from '../core/result.js';
+import { oneAtATime } from '../core/serialize.js';
 import { createBus } from '../core/events.js';
 import { tempDir } from '../workers/fixture.js';
-import { conflictsIn, createLandFix } from './land-fix.js';
-import { mergeTask } from './results.js';
+import { conflictsIn, createLandFix, type LandFixDeps } from './land-fix.js';
+import { reclaimSpent } from './reclaim.js';
+import { mergeTask, reportOf, revertMerge, withBranch } from './results.js';
 import { board, branchOf, filedTask, git, readyTask, type Ready } from './task-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { sweptOnto, workOf } from './landed.js';
+import { sweptOnto, whileMerging, workOf } from './landed.js';
 import { freshStore, recording } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { approvedGoalDone, existingGoalDone } from './accepted-goal-fixture.js';
@@ -40,11 +42,10 @@ const clashing = async (): Promise<Ready> => {
 };
 
 /** The fixer on a bus of its own, and every task it started with the ref it started from. */
-const fixing = (r: Ready): { readonly bus: ReturnType<typeof createBus>; readonly started: { readonly id: string; readonly from: string | undefined }[] } => {
-  const bus = createBus();
+const fixing = (r: Ready, bus = createBus(), kill: LandFixDeps['tasks']['kill'] = () => err('nothing to stop')): { readonly bus: ReturnType<typeof createBus>; readonly started: { readonly id: string; readonly from: string | undefined }[]; readonly stop: () => void } => {
   const started: { readonly id: string; readonly from: string | undefined }[] = [];
-  createLandFix({ store: r.store, bus, repo: r.repo, tasks: { start: (id, _line, _mode, o) => started.push({ id, from: o?.from }), join: () => ok('') } });
-  return { bus, started };
+  const { stop } = createLandFix({ store: r.store, bus, repo: r.repo, tasks: { start: (id, _line, _mode, o) => started.push({ id, from: o?.from }), join: () => ok(''), kill } });
+  return { bus, started, stop };
 };
 
 const tipOf = (r: Ready, ref: string): string => git(r.repo, ['rev-parse', ref]).trim();
@@ -101,6 +102,137 @@ const sweptMerged = async (r: Ready, bus: ReturnType<typeof createBus>): Promise
   const landed = await sweptOnto({ store: r.store, bus, repo: r.repo }, '');
   expect([landed.ok, board(r.store, r.id)?.state]).toEqual([true, 'merged']);
 };
+
+/** The conflict met, and its fix done as a worker does it: cut from the task's tip, your branch brought in, both kept. */
+const fixDone = async (r: Ready, bus: ReturnType<typeof createBus>): Promise<void> => {
+  await refusal(r, bus);
+  const wt = join(await tempDir(), 'fix');
+  git(r.repo, ['worktree', 'add', '-q', '-b', 'fix/bring-main-in', wt, tipOf(r, branchOf(r))]);
+  git(wt, ['merge', '-q', '-X', 'ours', '-m', 'bring main in, both kept', 'main']);
+  expect(fakeDone(r.store, '2', { branch: 'fix/bring-main-in', worktree: wt, summary: 'kept both', repo: r.repo }).ok).toBe(true);
+};
+
+/** The conflict settled by hand on the work's own branch, so the work itself merges. */
+const settledByHand = (r: Ready): void => { git(r.path, ['merge', '-q', '-X', 'ours', '-m', 'settled by hand', 'main']); };
+
+/** A turn ends, and everything it queued behind the repo's lock is over. */
+const afterTurn = async (r: Ready, bus: ReturnType<typeof createBus>): Promise<void> => {
+  bus.emit(turnDone);
+  await oneAtATime(r.repo, () => Promise.resolve());
+};
+
+/** The conflict met and its fix done, on a bus whose events are kept. */
+const withFix = async (): Promise<{ readonly r: Ready } & ReturnType<typeof recording> & Pick<ReturnType<typeof fixing>, 'started' | 'stop'>> => {
+  const r = await clashing();
+  const { bus, seen } = recording(r.store);
+  const { started, stop } = fixing(r, bus);
+  await fixDone(r, bus);
+  return { r, bus, seen, started, stop };
+};
+
+/** Where the fix stands once a turn has ended. */
+const fixAfterTurn = async (r: Ready, bus: ReturnType<typeof createBus>): Promise<string | undefined> => {
+  await afterTurn(r, bus);
+  return board(r.store, '2')?.state;
+};
+
+/** `branch` merged into yours outside Briefy, and two turns ended after it. */
+const mergedOutside = async (r: Ready, bus: ReturnType<typeof createBus>, branch: string): Promise<void> => {
+  git(r.repo, ['merge', '-q', '--no-ff', '-m', 'merged outside Briefy', branch]);
+  await afterTurn(r, bus);
+  await afterTurn(r, bus);
+};
+
+/** Your branch moves on over the same line. */
+const yoursMovesOn = (r: Ready): void => {
+  writeFileSync(join(r.repo, 'a.txt'), 'yours, once more\n');
+  git(r.repo, ['commit', '-q', '-am', 'your branch moved']);
+};
+
+const LANDED_WITHOUT = 'stopped by Briefy: its work landed without it: task #1 is merged, so nothing is left to bring in';
+
+describe('a conflict’s fix whose work landed without it', () => {
+  it('ends where it finished, its branch and report kept, and a later conflict of the same work gets a new fix', async () => {
+    const { r, bus, seen, started } = await withFix();
+    r.store.updateTask('2', { report: 'what the fix did' });
+    settledByHand(r);
+    expect(await refusal(r, bus)).toMatch(/^merged: /u);
+    await afterTurn(r, bus);
+    const why = `${LANDED_WITHOUT}; its branch fix/bring-main-in is kept`;
+    expect(board(r.store, '2')).toMatchObject({ state: 'failed', summary: why, stopReason: why });
+    expect(seen.filter((e) => e.type === 'task.failed')).toMatchObject([{ taskId: '2', message: why }]);
+    expect([tipOf(r, 'fix/bring-main-in') !== '', reportOf(r.store, '2')]).toEqual([true, ok('what the fix did')]);
+    // Its merge is no longer offered, and asking for it lands nothing.
+    expect(await mergeTask({ store: r.store, bus }, r.repo, '2')).toEqual(err('task #2 is failed; only finished work merges (its report was verified)'));
+    // The checkouts swept, as after every merge: the branch is still what the fix is read through.
+    await reclaimSpent(r.store, r.repo);
+    expect(await withBranch(r.store, '2', (row) => Promise.resolve(ok(row.branch)))).toEqual(ok('fix/bring-main-in'));
+    expect(tipOf(r, 'fix/bring-main-in')).not.toBe('');
+    expect(await revertMerge({ store: r.store, bus }, r.repo, r.id)).toMatchObject({ ok: true });
+    yoursMovesOn(r);
+    expect(await refusal(r, bus)).toContain('task #3 brings main into it');
+    expect(started.map((s) => s.id)).toEqual(['2', '3']);
+  });
+
+  it('is stopped once through the stop path where it is still at work, and names no fix for a new conflict while it stops', async () => {
+    const r = await clashing();
+    const bus = createBus();
+    const stops: (readonly [string, string | undefined])[] = [];
+    fixing(r, bus, (id, door) => { stops.push([id, door]); r.store.updateTask(id, { stopReason: door ?? '', stopRevision: 1 }); return ok('asked to stop'); });
+    await refusal(r, bus);
+    r.store.updateTask('2', { state: 'running' });
+    settledByHand(r);
+    await mergedOutside(r, bus, branchOf(r));
+    expect([board(r.store, r.id)?.state, stops]).toEqual(['merged', [['2', LANDED_WITHOUT]]]);
+    expect(fakeDone(r.store, r.id, {}).ok).toBe(true);
+    yoursMovesOn(r);
+    writeFileSync(join(r.path, 'a.txt'), 'the task, once more\n');
+    git(r.path, ['commit', '-q', '-am', 'the task goes on']);
+    expect(await refusal(r, bus)).toContain('task #3 brings main into it');
+  });
+
+  it('ends at the next start where the merge was said while nothing listened, and one you resumed after that goes on', async () => {
+    const { r, stop } = await withFix();
+    stop();
+    settledByHand(r);
+    expect(await refusal(r, createBus())).toMatch(/^merged: /u);
+    expect(board(r.store, '2')?.state).toBe('done');
+    const { bus } = fixing(r);
+    await oneAtATime(r.repo, () => Promise.resolve());
+    expect(board(r.store, '2')?.state).toBe('failed');
+    const row = board(r.store, '2');
+    r.store.updateTask('2', { state: 'queued', stopReason: '', stopRevision: (row?.stopRevision ?? 0) + 1 });
+    expect(fakeDone(r.store, '2', {}).ok).toBe(true);
+    expect(await fixAfterTurn(r, bus)).toBe('done');
+  });
+
+  it.each(['merging', 'in the merge queue', 'on an open pull request', 'on a stopped pull request'] as const)('is left alone while it is %s itself, and ends once it is not', async (how) => {
+    const { r, bus } = await withFix();
+    if (how === 'in the merge queue') r.store.updateTask('2', { landed: 'queued-commit' });
+    if (how.endsWith('pull request')) expect(r.store.keepPr('2', { repo: r.repo, number: 7, url: 'https://example.test/7', base: 'main', branch: 'fix/bring-main-in', pushed: 'head', state: how === 'on a stopped pull request' ? 'stopped' : 'open' }).ok).toBe(true);
+    settledByHand(r);
+    const landed = async (): Promise<void> => {
+      expect(await refusal(r, bus)).toMatch(/^merged: /u);
+      expect(await fixAfterTurn(r, bus)).toBe('done');
+    };
+    await (how === 'merging' ? whileMerging('2', landed) : landed());
+    if (how === 'in the merge queue') r.store.updateTask('2', { landed: '' });
+    if (how.endsWith('pull request')) expect(r.store.keepPr('2', { state: 'closed' }).ok).toBe(true);
+    expect(await fixAfterTurn(r, bus)).toBe('failed');
+  });
+
+  it('is merged, never ended, where you merged the fix by hand: its work is found in your branch with it', async () => {
+    const { r, bus, seen } = await withFix();
+    await mergedOutside(r, bus, 'fix/bring-main-in');
+    expect([board(r.store, r.id)?.state, board(r.store, '2')?.state, seen.filter((e) => e.type === 'task.failed')]).toEqual(['merged', 'merged', []]);
+  });
+
+  it('is left as it is where its work was dropped: its branch carries that work', async () => {
+    const { r, bus } = await withFix();
+    r.store.updateTask(r.id, { state: 'failed', dismissedAt: 1 });
+    expect(await fixAfterTurn(r, bus)).toBe('done');
+  });
+});
 
 describe('a merge into your branch that conflicts', () => {
   it('names every path that conflicts, from git, touching no checkout', async () => {
@@ -160,18 +292,13 @@ describe('a merge into your branch that conflicts', () => {
   });
 
   it('lands with its fix, which squashes as a task does: the work it was cut from is merged, if it has not moved since', async () => {
-    const r = await clashing();
-    const { bus } = fixing(r);
-    await refusal(r, bus);
-    // The fix's own work, as a worker does it: cut from the task's tip, your branch brought in, both kept.
-    const wt = join(await tempDir(), 'fix');
-    git(r.repo, ['worktree', 'add', '-q', '-b', 'fix/bring-main-in', wt, tipOf(r, branchOf(r))]);
-    git(wt, ['merge', '-q', '-X', 'ours', '-m', 'bring main in, both kept', 'main']);
-    expect(fakeDone(r.store, '2', { branch: 'fix/bring-main-in', worktree: wt, summary: 'kept both', repo: r.repo }).ok).toBe(true);
+    const { r, bus, seen } = await withFix();
     const landed = await mergeTask({ store: r.store, bus }, r.repo, '2');
     expect(landed.ok, landed.ok ? '' : landed.error).toBe(true);
     expect(git(r.repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(2);
     await comesTo(r, 'merged');
+    await afterTurn(r, bus);
+    expect([board(r.store, '2')?.state, seen.filter((e) => e.type === 'task.failed')]).toEqual(['merged', []]);
   });
 
   it('is yours where the repo lands work by rebase: a fix that merges your branch in cannot be rebased on it', async () => {
@@ -354,7 +481,7 @@ describe('work already in your landing branch', () => {
       const fix = store.addTaskFrom({ kind: 'land', ref: rows[0]?.id ?? '' }, 'bring main in', 'implement');
       if (!fix.ok) throw fix.error;
       store.updateTask(fix.value, { state: 'merged', base: 'work-tip', dependsOn: JSON.stringify(rows.map((row) => row.id)) });
-      const fixer = createLandFix({ store, bus, repo: 'stand-in-repo', tasks: { start: () => undefined, join: () => ok('') } });
+      const fixer = createLandFix({ store, bus, repo: 'stand-in-repo', tasks: { start: () => undefined, join: () => ok(''), kill: () => ok('') } });
       const carried = new Promise<void>((resolve) => bus.subscribe((e) => {
         if (e.type === 'goal.merged' && e.branch === 'goal/done-work') resolve();
       }));
