@@ -672,6 +672,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   A saved flow remembers whether its goal pays and asks again before it runs. One saved before that was recorded is
   planned once more.
   Reaching a URL alone is not proof of success, including when a flow worked before.
+  Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
+  screen shows: done where it is met, else the line says what is still missing.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture of the page can bring it back as a file: the visible part of the page, drawn in the
   chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's

@@ -1287,12 +1287,35 @@ describe('driveGoal', () => {
     expect(healed.done).toBe(true);
     expect(moved).toBe(true);
     expect(stale.runs.map((b) => b[0])).toEqual([{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'click', ref: 'e2', role: 'button', name: 'Add', does: 'reads' }]);
-    const still = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] }] });
+    const twice = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
+    const still = rig({ page: page(), plans: [twice], verdict: '{"pass":false,"reason":"the list has no milk"}' });
     const stuck = await outcomeOf(still);
     expect(stuck.done).toBe(false);
-    expect(stuck.why).toMatch(/^the same steps on the same screen were run already — tried re-plan in \d+ s$/u);
+    expect(stuck.why).toMatch(/^the list has no milk — the same steps on the same screen were run already — tried re-plan in \d+ s$/u);
     expect(still.runs).toHaveLength(1);
     expect(still.prompts.filter((x) => !x.startsWith('Before'))).toHaveLength(2);
+  });
+
+  it('a goal its repeated steps had met is done, on the screen’s own word, and its looping flow is not kept', async () => {
+    const press = { step: 'click', ref: 'e2', does: 'reads' }, idle = { step: 'wait', signal: 'idle' };
+    // The words show the item; the tree, which the repeat rule reads, stays as it was.
+    const r = rig({ page: page(), plans: [{ steps: [press, idle, press, idle] }], run: (steps, p) => { p.text = 'List\nmilk'; return allDone(steps); } });
+    const outcome = await outcomeOf(r);
+    expect([outcome.done, outcome.why, outcome.line.startsWith('done: add milk to the list')]).toEqual([true, '', true]);
+    expect(r.runs).toHaveLength(1);
+    expect(r.judged.at(-1)).toContain('milk');
+    noFlow(r);
+  });
+
+  it('waiting and checking twice on one screen is no repeat: the goal ends on what the checks found', async () => {
+    const steps = (last: string) => [{ step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'List' }, { step: 'wait', signal: 'quiet' }, { step: 'expect', fact: 'text', value: last }];
+    const met = rig({ page: page(), plans: [{ steps: steps('nothing yet') }] });
+    expect((await outcomeOf(met)).done).toBe(true);
+    expect([met.runs.length, met.prompts.length]).toEqual([2, 1]);
+    const missing = rig({ page: page(), plans: [{ steps: steps('milk') }], run: (ran) => (ran.some((x) => x.step === 'expect' && x.value === 'milk') ? { of: 'run', done: 1, error: 'step 2 expect: expected text milk, and it does not hold', facts: [] } : allDone(ran)), verdict: '{"pass":false,"reason":"no milk"}' });
+    const outcome = await outcomeOf(missing);
+    expect(outcome.done).toBe(false);
+    expect(outcome.why).toContain('expected text milk, and it does not hold');
   });
 
   it.each(['allowed', 'refused', 'exhausted'] as const)('a changed target needs a fresh plan before another action and keeps recovery %s', async (recovery) => {
@@ -1559,10 +1582,10 @@ describe('driveGoal', () => {
     expect(ref.logged).toContain('browser: choose e2 "Add"');
     expect(ref.runs.at(-1)).toEqual([{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }]);
     // A ref the tree does not list is none: the one re-plan, told what stopped, then the stop names the rung.
-    const off = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e9', does: 'reads' }, { step: 'wait', signal: 'idle' }] }], run: () => ({ of: 'run', done: 0, error: 'step 1 click: e9 is stale: the page no longer has it', facts: [] }), choose: 'e77' });
+    const off = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e9', does: 'reads' }, { step: 'wait', signal: 'idle' }] }], run: () => ({ of: 'run', done: 0, error: 'step 1 click: e9 is stale: the page no longer has it', facts: [] }), choose: 'e77', verdict: '{"pass":false,"reason":"the list has no milk"}' });
     const stopped = await outcomeOf(off);
     expect(stopped.done).toBe(false);
-    expect(stopped.why).toMatch(/^the same steps on the same screen were run already, after step 1 click: e9 is stale: the page no longer has it — tried choose · re-plan in \d+ s$/u);
+    expect(stopped.why).toMatch(/^the list has no milk — the same steps on the same screen were run already, after step 1 click: e9 is stale: the page no longer has it — tried choose · re-plan in \d+ s$/u);
     expect(off.prompts).toHaveLength(2);
     expect(off.judged.filter((x) => x.startsWith('A step of a plan'))).toHaveLength(1);
     expect(off.logged.some((l) => l.startsWith('browser: choose'))).toBe(false);

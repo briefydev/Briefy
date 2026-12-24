@@ -114,6 +114,14 @@ const MS_PER_S = 1000;
 /** The one line every stop says: what stopped it, what was tried, how long it took. */
 export const whyLine = (error: string, tried: readonly string[], ms: number): string => `${error} — tried ${tried.length === 0 ? 'nothing else' : tried.join(' · ')} in ${String(Math.round(ms / MS_PER_S))} s`;
 
-/** A batch as the never-repeat set keys it: the page, its fingerprint, and the acts in order — the waits and
- *  the checks around them are observations, not acts, and do not make a second run of the same acts new. */
-export const repeatKey = (url: string, fingerprint: string, steps: readonly PlanStep[]): string => `${url}|${fingerprint}|${steps.filter((x) => x.step !== 'wait' && x.step !== 'expect').map(stepSaid).join(' ; ')}`;
+/** A step that acts on the page. A wait or a check only observes it: it makes no second run of the same acts new, and
+ *  alone it repeats nothing. */
+const actsOnPage = (step: PlanStep): boolean => step.step !== 'wait' && step.step !== 'expect';
+/** A batch as the never-repeat set keys it: the page, its fingerprint, and the acts in order. */
+export const repeatKey = (url: string, fingerprint: string, steps: readonly PlanStep[]): string => `${url}|${fingerprint}|${steps.filter(actsOnPage).map(stepSaid).join(' ; ')}`;
+/** Whether these acts ran on this very screen before; they are remembered as run. */
+export const repeated = (seen: Set<string>, now: { readonly url: string; readonly fingerprint: string; readonly steps: readonly PlanStep[] }): boolean => {
+  const key = repeatKey(now.url, now.fingerprint, now.steps), again = seen.has(key);
+  if (now.steps.some(actsOnPage)) seen.add(key);
+  return again;
+};

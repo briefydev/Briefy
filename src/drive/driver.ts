@@ -15,7 +15,7 @@ import { allowance, type Allowance } from './allowance.js';
 import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
-import { failedKind, heal, repeatKey, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
+import { failedKind, heal, repeated, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
 import { filesUnasked, gated, paysOf, targetOf } from './gate.js';
 import { IDLE, isRunnerStep, planSteps, refOf, settles, shownWords, stepSaid, type Before, type PlanInput, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
@@ -35,7 +35,8 @@ const RAN_OUT = /^step \d+ wait: (?:idle|quiet) did not come within \d+ ms$/u;
 /** What the planner is told instead of a card (T43): the login is kept, and typed by the daemon. */
 const LOGIN_KEPT = 'the login for this site is kept by the user and typed by Briefy: put {"step":"type","ref":<the username field>,"secret":"username"} and {"step":"type","ref":<the password field>,"secret":"password"} in the plan, with no text, then submit; never ask for them';
 
-export type Stop = { readonly why: string };
+/** `looped`: stopped so as not to run the same acts again, which says nothing of whether the goal is met. */
+export type Stop = { readonly why: string; readonly looped?: boolean };
 /** A step as it ran, by its words, with its print: what the flow is made of. */
 type FlowStep = { readonly step: PlanStep; readonly print: Print };
 type State = { /** Every page this goal has been on, by its address: where a navigate may go back to. */ been: Set<string>; /** The screen was read again for a planner that said it had not drawn: once a goal. */ reread: boolean; /** Asks answered by the planner itself on full-auto. */ alone: number; /** This plan deliberately ends to observe its next choice. */ observe: boolean; steps: readonly PlanStep[]; at: number; look: Look; /** The look the plan was written against: where a step's ref has its line. */ written: Look; ran: PlanStep[]; flow: FlowStep[]; executed: number; turns: number; replans: number; tried: string[]; rungs: Set<Rung>; seen: Set<string>; stuck: number; findings: Finding[]; asked: boolean; /** The planner asked the user for something: what was typed is not kept. */ askedFor: boolean; simulated: Set<number>; visited: Set<string>; /** The last step that failed on the screen, for a stop that comes after it. */ failed: string; /** The flow this goal ran to done before, if one is kept — the plan, with no turn paid. */ kept: Kept | null; known: boolean; /** What the site module had to say (T8) — on the line, so a row says it. */ note: string; /** What the planner said beside its last plan. */ noted: string; /** The person let this goal pay, once its plan said it would. */ paying: boolean; /** A plan of this goal, or the flow it came from, declared that it pays. */ pays: boolean };
@@ -157,8 +158,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     if (went.ok) s.executed += 1; return went;
   };
   /** The rung, done: the step patched to its words, a navigate where the goal names, the re-plan. */
-  const climb = async (next: Healing, step: PlanStep, error: string): Promise<Stop | null> => {
-    if (next.rung === null) return stop(next.why);
+  const climb = async (next: Exclude<Healing, { rung: null }>, step: PlanStep, error: string): Promise<Stop | null> => {
     if (next.rung === 'choose') return null;
     s.rungs.add(next.rung);
     s.tried.push(next.rung);
@@ -199,6 +199,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
       if (await chosen(next)) return null;
       next = heal(obstacle());
     }
+    if (next.rung === null) return { ...stop(next.why), looped: recovery.kind === 'stuck' };
     return climb(next, step, error);
   };
   /** An obstacle: the ladder's next rung, or the stop. A failed `expect` is a finding, not an obstacle. */
@@ -360,9 +361,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     if (head !== undefined && isRunnerStep(head) && stops(s.at) && !s.simulated.has(s.at)) return lookAhead(head);
     await eyed(steps);
     const before = s.look;
-    const key = repeatKey(hands.where(), before.kept.fingerprint, steps);
-    if (s.seen.has(key)) return obstacle('the same steps on the same screen were run already', before, { kind: 'stuck' });
-    s.seen.add(key);
+    if (repeated(s.seen, { url: hands.where(), fingerprint: before.kept.fingerprint, steps })) return obstacle('the same steps on the same screen were run already', before, { kind: 'stuck' });
     const ran = await hands.run(steps, s.written);
     if (!ran.ok) return stop(ran.error);
     const done = steps.slice(0, ran.value.done).filter((x) => x !== IDLE);
