@@ -30,10 +30,14 @@ export const yoursOf = async ({ shares }: Pick<WorkerAdapter, 'shares'>): Promis
   return yours.length === 0 ? {} : { yours };
 };
 
+/** What of yours a jail opens, looked for as the daemon starts and before each worker: the CLIs you keep in a folder you
+ *  moved, and the programs in your data folder. */
+export const seeYours = async (): Promise<void> => { await Promise.all([seePrograms(), seeInstalled()]); };
+
 /** **What a spawn's jail is prepared with**, found before it: its shells (`env.ts prepareWorkerShells`), and the folders
- *  of yours its adapter's CLI reads (`yoursOf`). The CLIs you keep in a folder you moved are looked for again. */
+ *  of yours its adapter's CLI reads (`yoursOf`). What else a jail opens of yours is looked for again. */
 export const preparedFor = async (scratch: string, adapter: Pick<WorkerAdapter, 'shares'>): Promise<Prepared> => {
-  const [shells, yours] = await Promise.all([prepareWorkerShells(scratch), yoursOf(adapter), seePrograms(), seeInstalled()]);
+  const [shells, yours] = await Promise.all([prepareWorkerShells(scratch), yoursOf(adapter), seeYours()]);
   return { ...shells, ...yours };
 };
 

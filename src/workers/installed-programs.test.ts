@@ -6,7 +6,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { INSTALLED_PROGRAMS } from '../core/budgets.js';
 import { installedPrograms, lookForInstalled, unreachedSaid } from './installed-programs.js';
 import { seeInstalled } from './jail-home.js';
-import { preparedFor } from './pool-shared.js';
+import { preparedFor, seeYours } from './pool-shared.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 import { bwrapArgs, jailFor, jailRules, seatbeltProfile, type JailSpec } from './jail.js';
 import { tempDir } from './fixture.js';
@@ -14,6 +14,17 @@ import { tempDir } from './fixture.js';
 const DATA = process.platform === 'darwin' ? 'Library/Application Support' : '.local/share';
 const yours = vi.hoisted(() => ({ at: '' }));
 vi.mock('node:os', async (real) => { const os = await real<typeof import('node:os')>(); return { ...os, homedir: () => (yours.at === '' ? os.homedir() : yours.at) }; });
+
+/** A folder that does not answer until it is let go, and how often it was asked. */
+const stuck = vi.hoisted(() => ({ at: '', asked: 0, letGo: (): void => undefined }));
+vi.mock('node:fs/promises', async (real) => {
+  const fs = await real<typeof import('node:fs/promises')>();
+  const readdir = async (...args: Parameters<typeof fs.readdir>): Promise<unknown> => {
+    if (args[0] === stuck.at) { stuck.asked += 1; await new Promise<void>((resolve) => { stuck.letGo = resolve; }); }
+    return fs.readdir(...args);
+  };
+  return { ...fs, readdir };
+});
 
 const PROGRAM = '#!/bin/sh\necho it runs\n';
 const RUN_MS = 20_000;
@@ -35,7 +46,15 @@ const homeWith = async (at?: string): Promise<{ readonly home: string; readonly 
 };
 const spec = (home: string, over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt', worktree: join(home, 'wt'), writable: [], net: 'none', home, denied: [], guarded: [], vendor: [], ...over });
 
-afterEach(() => { vi.unstubAllEnvs(); yours.at = ''; });
+/** Such a home as your own, and the log's lines that hold some words. */
+const livedIn = async () => {
+  vi.stubEnv('XDG_DATA_HOME', undefined);
+  const made = await homeWith(), written = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  yours.at = made.home;
+  return { ...made, logged: (words: string) => written.mock.calls.filter(([line]) => String(line).includes(words)) };
+};
+
+afterEach(() => { vi.unstubAllEnvs(); yours.at = ''; stuck.at = ''; stuck.letGo(); stuck.asked = 0; vi.restoreAllMocks(); });
 
 describe('the programs your tools keep in your data folder', () => {
   it('are read by a worker, and nothing else there is, on both backends', async () => {
@@ -136,6 +155,33 @@ describe('the programs your tools keep in your data folder', () => {
       const args = bwrapArgs({ ...spec(home), backend: 'bwrap' }).join(' ');
       for (const bound of [join(data, 'tool', '1.0', 'run'), elsewhere]) expect(args, replaced).not.toContain(`--ro-bind ${bound}`);
     }
+  });
+
+  it('hold no worker up where the folder never answers: each starts on what was last found, and one look is left waiting', async () => {
+    const { home, data, logged } = await livedIn();
+    await seeInstalled(home);
+    put(join(data, 'tool', '2.0', 'run'), 0o755);
+    stuck.at = data;
+    const scratch = await tempDir();
+    await Promise.all([1, 2, 3].map(() => preparedFor(scratch, {})));
+    await preparedFor(scratch, {});
+    expect([stuck.asked, installedPrograms(home).found]).toEqual([1, 1]);
+    expect(unreachedSaid(home)).toContain('did not answer');
+    expect(logged('the 1 program last found in it')).toHaveLength(4);
+    // Once it answers, the look left waiting is what the next worker starts on.
+    stuck.at = '';
+    stuck.letGo();
+    await vi.waitFor(() => { expect(installedPrograms(home).found).toBe(2); });
+    expect(unreachedSaid(home)).toBe('');
+  });
+
+  it('do not hold the daemon’s start where the folder never answers', async () => {
+    const { home, data, logged } = await livedIn();
+    stuck.at = data;
+    // What `daemon.ts start` waits for before anything else.
+    await seeYours();
+    expect([stuck.asked, installedPrograms(home).found]).toEqual([1, 0]);
+    expect(logged('start without the programs in it')).toHaveLength(1);
   });
 
   it('are found as deep as the budget says, and a worker is told where the rest was not looked at', async () => {
