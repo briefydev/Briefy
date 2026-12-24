@@ -304,8 +304,7 @@ const sessionSaid = (r: Reopen, lease: Leased): string => {
  *  setting, read as the delivery hold reads it (`own-delivery.ts mayBriefy`). */
 export const UNCONFINED = 'no jail (BRIEFY_JAIL=off): this worker runs unconfined';
 const unconfined = (): boolean => { const jail = detectJailBackend(); return jail.ok && jail.value === 'off'; };
-/** And a checkout holding files git could not write as its commit has them, or lacking packages of a folder below the top
- *  (`lacked-below.ts`), says which, the same way (`unfaithful.ts`). */
+/** And files git could not write as the commit has them (`unfaithful.ts`), or folders on other packages (`lacked-below.ts`). */
 export const startSaid = (r: Reopen, lease: Leased): string => {
   const held = [unfaithfulNotice(lease.worktree.path), lackedNotice(lease.worktree.path)].filter((said) => said !== '').map((said) => ` · ${said}`);
   return `${sessionSaid(r, lease)}${unconfined() ? ` · ${UNCONFINED}` : ''}${held.join('')}`;

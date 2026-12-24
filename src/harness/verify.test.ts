@@ -155,7 +155,7 @@ describe('verifier gate', () => {
       await commitFiles(cwd, { 'a.txt': 'work' }, 'the work');
       const input = { jail: unjailed(), cwd, repo, base, mode: 'implement', report: report(['a.txt']), full: true } as const;
       const v = await verifyWorktree(input);
-      expect([v.passed, v.checks.at(-1)]).toEqual([true, { name: 'nested packages', ok: true, warning: true, evidence: 'warning: as the checks started, client has installed packages in the main checkout that are not in this one: a command run there uses what is installed above it, which can be another version' }]);
+      expect([v.passed, v.checks.at(-1)]).toEqual([true, { name: 'nested packages', ok: true, warning: true, evidence: 'warning: the checks started on other package versions than the main checkout in client (vitest 4.1.12, there 3.2.7)' }]);
       // The proof of the checks is still kept, so a merge of this tree does not run them all again.
       expect(await greenGateHeads(cwd)).toEqual([headSha(cwd)]);
       await writeFile(join(cwd, 'left.txt'), 'uncommitted');

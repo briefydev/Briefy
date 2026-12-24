@@ -37,7 +37,7 @@ let installer: Install | null = null;
 export const installsWith = (run: Install | null): void => { installer = run; failedAt.clear(); };
 
 /** Every file call here is off the daemon's loop (`daemon-loop.test.ts`): a checkout is furnished while others run. */
-export const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
+const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
 const lockIn = async (dir: string): Promise<Lock | null> => {
   const read = await Promise.all(PACKAGE_LOCKS.map(async (name) => ({ file: join(dir, name), text: await tryCatch(async () => String(await wholeWritten(join(dir, name)))) })));
   const first = read.find((r) => r.text.ok);

@@ -24,8 +24,8 @@ import { ok, type Result } from '../core/result.js';
 import { detectedJail, detectJailBackend, type Jail } from '../workers/jail.js';
 import { gitWritableOf } from '../workers/checkout-common.js';
 import { checkoutAt } from './throwaway.js';
-import { clean, command, lackedIn, lackedRow, touchedIn, type Check } from './verify.js';
-import { ownChangedAt, pinnedCheck } from '../workers/check-files.js';
+import { clean, command, touchedIn, type Check } from './verify.js';
+import { ownChangedAt, pinnedCheck } from '../workers/check-files.js'; import { lackedIn, lackedShort } from '../workers/lacked-below.js'; import { gitIn } from '../workers/worktree.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor, type GateProof } from './receipts.js';
@@ -113,8 +113,7 @@ const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readon
     const where = { cwd: dir, boundary: { backend: boundary.value, net: 'local' as const }, tidy: () => clean(dir, undefined), checks: o.checks };
     const scope = how.scope === undefined ? await mergeScope(git, { ...where, sha: o.sha }) : how.scope;
     const keep = await gateRecorder({ ...where, kind: scope === null ? 'full' : 'merge', ...(scope === null ? {} : { baseline: scope }) });
-    const run = runnerIn(dir, { ...how, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) });
-    const lacked = await lackedRow(dir, repo);
+    const run = runnerIn(dir, { ...how, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) }), lacked = await lackedShort(gitIn, { repo, dir });
     // One after another, each in the time its repo gives it (`core/series.ts`): side by side, main read red on a loaded machine.
     const ran = run.ok ? await inSeries(o.checks, async (c) => { const paths = await ownChangedAt(c, { cwd: repo, from: o.from, to: () => Promise.resolve(o.sha) }, () => touchedIn(repo, `${o.from}..${o.sha}`)); return paths?.length === 0 ? run.value(c) : pinnedWhole(git, c, { cwd: repo, ref: o.sha, from: o.from, paths, asLeft: () => run.value(c) }); }) : [{ name: 'jail', ok: false, evidence: run.error }];
     const proof = how.receipted === true ? await keep(ran) : null;

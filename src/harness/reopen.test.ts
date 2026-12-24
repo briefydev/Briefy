@@ -71,7 +71,7 @@ describe("a task's start, with the jail off", () => {
 
 describe("a task's start, in a checkout that lacks packages of a folder below the top", () => {
   it('names the folder after what the session said', async () => {
-    expect(startSaid({ anew: 'the old one ended' }, { ...lease, worktree: await nestedCheckout() })).toContain('the old one ended · client has installed packages in the main checkout that are not in this one: ');
+    expect(startSaid({ anew: 'the old one ended' }, { ...lease, worktree: await nestedCheckout() })).toContain('the old one ended · set up with other package versions than the main checkout in client (vitest 4.1.12, there 3.2.7)');
   });
 });
 

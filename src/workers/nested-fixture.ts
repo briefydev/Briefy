@@ -2,8 +2,8 @@
 import { fixtureRepo, NO_RULES, writeTree } from './fixture.js';
 import { createWorktree, type Worktree } from './worktree.js';
 
-/** A package installed in `client/`, below a project's top, as a manager leaves it. */
-export const installBelow = (repo: string): Promise<void> => writeTree(repo, { 'client/node_modules/vitest/package.json': '{}' });
+/** Two versions of a package installed as a manager leaves them: one at the project's top, one in `client/`. */
+export const installBelow = (repo: string): Promise<void> => writeTree(repo, { 'node_modules/.package-lock.json': '{}', 'node_modules/vitest/package.json': '{"version":"4.1.12"}', 'client/node_modules/vitest/package.json': '{"version":"3.2.7"}' });
 
 /** A task's checkout of a project whose `client/` has packages of its own, which the checkout was not given. */
 export const nestedCheckout = async (files: Readonly<Record<string, string>> = {}): Promise<Worktree> => {
