@@ -1,13 +1,11 @@
-// **What the front knows at this turn** (tasks 2026-09-17 row 1, **know**). The prefix is compiled once a session
-// and never changes — that is what keeps it cached — so it could never say what is running *now*, and the model
-// guessed: which model it was, what the dial said, whether #76 had reported back. This is the state, rebuilt at
-// every turn and put in front of the line the user typed: what is in play, the cards waiting on a person, what changed
-// since the conversation began, and the news since the last turn. It rides the **message**, not the prefix, so the
-// prefix bytes stay identical across turns and every provider — a stateful vendor session included — sees it.
+// What the front knows at this turn: what is in play, the cards waiting on a person, what changed since the conversation
+// began, and the news since the last turn. It rides the **message**, not the prefix, which stays the same bytes across
+// turns and so stays cached.
 import type { TabContext } from '../browser/protocol.js';
 import { FRONT } from '../core/budgets.js'; import type { Launch } from '../providers/types.js';
 import type { NewsAbout } from '../core/events.js';
-import { FRONT_ONLY } from '../core/words.js';
+import { sharedWithin } from '../core/time.js';
+import { CHECKOUT_UNREAD, FRONT_ONLY } from '../core/words.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
 import { liveText, stateSaid, type Runs } from '../tools/board.js';
 import type { FrontOptions } from './front.js';
@@ -22,8 +20,8 @@ const HEAD = 'True now:';
 /** What a wake line looks like when the daemon speaks: the model reads it as news, never as an instruction. */
 export const EVENT_PREFIX = 'event: ';
 
-/** This folder's cards up right now, one line each: what nobody is answering is a fact the front must be able to say. That none
- *  is, only while a task is in play (S62: an older line of its thread said one still waited). Other repositories' are counted. */
+/** This folder's cards up right now, one line each. That none is, only while a task is in play: the thread's older lines go
+ *  stale. Other repositories' are counted. */
 const cards = (o: Pick<FrontOptions, 'asker' | 'store'>): readonly string[] => {
   const pending = o.asker.here(), others = o.asker.pending().length - pending.length;
   const elsewhere = others === 0 ? [] : [`cards waiting on the user in other repositories: ${String(others)}`];
@@ -34,9 +32,8 @@ const cards = (o: Pick<FrontOptions, 'asker' | 'store'>): readonly string[] => {
 /** How much of a selection the state carries: a paragraph, not a page — the page itself is the browser tool's to read. */
 const SELECTION_CHARS = 400;
 
-/** "This tab" (T10), as lines of the state: the page the side panel's user is on, the words they marked, the
- *  element they pointed at as the mirror names it — so "what does this say" is answered about *this*, and a
- *  goal on it names the page without the user typing its URL. Nothing when no tab was named. */
+/** The page the side panel's user is on, the words they marked and the element they pointed at. Nothing when no tab was
+ *  named. */
 export const tabText = (c: TabContext | null | undefined): readonly string[] => {
   if (c === null || c === undefined) return [];
   return [
@@ -46,18 +43,15 @@ export const tabText = (c: TabContext | null | undefined): readonly string[] => 
   ];
 };
 
-/** The daemon's newest news, as it landed: an event turn runs off the thread (T67 row 2), so this is how the next
- *  line knows what "merge it" is about. */
+/** The daemon's newest news, as it landed: an event turn runs off the thread, so the next line learns of it here. */
 const newsText = (news: readonly string[], { store, tasks = {} }: Pick<Facts, 'store' | 'tasks'>): readonly string[] => {
   if (news.length === 0) return [];
   const rows = new Map(taskRows(store).map((r) => [r.id, r]));
   return ['news, newest last:', ...news.flatMap((n) => n.split('\n')).map((n) => `  ${n}${rowNow(n, { rows, runs: tasks })}`)];
 };
 
-/** **What each task a news line names is now** (task row 194): a news line is never corrected, so the front said
- *  "queued, not started" of a task that had run, and "failed" of one resumed and running. Every id the line names
- *  gets its row's state as the board words it, always — never matched against the line's words — and an id with
- *  no row is left as the line said it. */
+/** What each task a news line names is now: the line is never corrected, so every id it names gets its row's state as the
+ *  board words it, never matched against the line's words. An id with no row is left as the line said it. */
 const rowNow = (line: string, { rows, runs }: { readonly rows: ReadonlyMap<string, TaskRow>; readonly runs: Runs }): string => {
   const ids = [...new Set([...line.matchAll(/#(\d+)/gu)].map((m) => m[1] ?? ''))];
   const known = ids.flatMap((id) => {
@@ -68,17 +62,16 @@ const rowNow = (line: string, { rows, runs }: { readonly rows: ReadonlyMap<strin
   return ` · row now: ${ids.length === 1 ? known.map((k) => k.word).join('') : known.map((k) => `#${k.id} ${k.word}`).join(', ')}`;
 };
 
-/** What the state reads of the front, and nothing more: the rows, the cards, and the
- *  prefix with the folder it was built for. */
+/** What the state reads of the front: the rows, the cards, and the prefix with the folder it was built for. */
 type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly tasks?: Runs; readonly checkout?: string };
 
-/** **Where the checkout stands, read at this turn** (S6): the chat said "main stays at 62e74508 … origin doesn't have it
- *  yet" while both were at 1072f8d3, off a git line from earlier in its thread. Nothing where no repo was read. */
-const checkoutText = (o: Facts): readonly string[] => (o.checkout === undefined || o.checkout === '' ? [] : [`your checkout, read at this turn: ${o.checkout}`]);
+/** Where the checkout stands, read at this turn: the thread's own git lines go stale. Nothing where no repo was read. */
+const checkoutText = (o: Facts): readonly string[] => {
+  if (o.checkout === undefined || o.checkout === '') return [];
+  return [o.checkout === CHECKOUT_UNREAD ? `your checkout, ${CHECKOUT_UNREAD}` : `your checkout, read at this turn: ${o.checkout}`];
+};
 
-/** **The day and the time where the developer is** (task row 95). The vendor's own CLI tells its model the date; Briefy's
- *  chat was told neither, and planned "today" off notes dated by the day, a reply window it could not place, and a
- *  search run hours before the window opened. One line a turn, in the message: the prefix stays the same bytes. */
+/** The day and the time where the developer is: one line a turn, in the message, so the prefix stays the same bytes. */
 export const nowText = (at: Date = new Date()): string => {
   const part = new Map(new Intl.DateTimeFormat('en-US', { weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).formatToParts(at).map((p) => [p.type, p.value]));
   const of = (type: Intl.DateTimeFormatPartTypes): string => part.get(type) ?? '';
@@ -135,8 +128,11 @@ export const createNews = (threadOf: (launch?: Launch) => object): { readonly la
   };
 };
 
-export const stateNow = async (o: Facts, context?: TabContext | null, news: readonly string[] = []): Promise<string> =>
-  stateText({ ...o, checkout: await checkoutLine(o.repo ?? '') }, context, news);
+/** Lines sent while git is awaited share one read, so none adds to git's queue. */
+const checkoutIn = sharedWithin(checkoutLine, FRONT.checkout);
+/** `slow` hears that git is still awaited. A checkout not read in time is said as unread, never left out. */
+export const stateNow = async (o: Facts, context?: TabContext | null, news: readonly string[] = [], slow = (): void => undefined): Promise<string> =>
+  stateText({ ...o, checkout: (await checkoutIn(o.repo ?? '', slow)) ?? CHECKOUT_UNREAD }, context, news);
 
 /** The message the model is sent: the state, a blank line, then the line as typed. Only the model ever sees the
  *  first half — the transcript keeps the line, and the history the next turn is built on keeps the line. */

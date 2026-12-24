@@ -331,7 +331,7 @@ const heard = (s: Screen, e: News): Screen => {
     case 'turn.retry':
       return { ...s, retry: { turnId: e.turnId, attempt: e.attempt, of: e.of, inMs: e.inMs, reason: e.reason, at: e.at } };
     case 'turn.doing':
-      return { ...s, doing: { turnId: e.turnId, text: e.text } };
+      return { ...s, doing: e.text === '' ? null : { turnId: e.turnId, text: e.text } };
     case 'turn.thinking':
       // Words from before a stretch opened are not what it is about: a wait for the model is over once the model thinks.
       return { ...s, retry: null, calling: null, doing: e.ended || open(s.thinking) ? s.doing : null, thinking: thought(s.thinking, { key: e.turnId, at: e.at, tokens: e.tokens, ended: e.ended }) };
@@ -342,7 +342,7 @@ const heard = (s: Screen, e: News): Screen => {
 
 const reduceTurn = (s: Screen, e: TurnEvent): Screen => {
   if (e.type === 'turn.unmodeled') return quieted(s, e.turnId) ? s : place(s, plainForm(s.lines, e));
-  if (isNews(e)) return s.busy ? heard(s, e) : s;
+  if (isNews(e)) return s.busy || (e.type === 'turn.doing' && e.before === true) ? heard(s, e) : s;
   // Your line taken into the answer in flight: it stands where it went in, and the answer goes on under it.
   if (e.type === 'turn.steered') return push({ ...s, doing: null, lines: settledOf(s.lines, e.turnId) }, { kind: 'you', text: e.input, at: e.at });
   return { ...turnMoved({ ...s, retry: null, doing: null, calling: null, ...(e.type === 'turn.started' ? { guess: null, thinking: null } : {}) }, e), ...openedBy(s.open, e) };

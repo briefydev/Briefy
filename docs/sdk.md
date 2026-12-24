@@ -331,7 +331,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   an event's or a task's empty answer stays empty, for its caller to say; its `model` names the model the vendor said
   served the turn, or `asked` the one it was asked to run on where the vendor named none), `turn.error`, `turn.retry`, `turn.unmodeled` (output of the front's model that Briefy does not read, shown as it
   came: its `kind` and `text`), `turn.doing` (what the
-  front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored),
+  front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored; `before` marks
+  what a line waits for before its `turn.started`, in Briefy's words, and an empty `text` says that wait is over),
   `turn.thinking` (the front's model thinking, where its vendor says so: a stretch opening, its running `tokens`
   estimate, 0 where the server gives none, said about once a second, its end as `ended` — the status row's, live only, never stored), `turn.calling` (the call the front's model
   is writing, where its vendor streams one: `callId`, the tool and its `input` as far as it is whole in Briefy's words,
