@@ -317,7 +317,8 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id), e)) standReviewed(row);
   };
   const decideOnce = async (e: Reviewed): Promise<void> => {
-    const decided = taskIn(o.store, e.taskId)?.state === 'merged' ? null : await verdictFor(roundOf(e, fixesHere));
+    // Stopped work is taken by nothing: its row says why it stopped, and a review that ends after that changes nothing.
+    const row = taskIn(o.store, e.taskId), decided = row?.state === 'merged' || (row?.stopReason ?? '') !== '' ? null : await verdictFor(roundOf(e, fixesHere));
     if (decided === null || deciding.get(e.taskId)?.on !== e) return;
     if (!decided.verdict.take) notTaken(decided.row, decided.verdict, roundOf(e, fixesHere)); else await taken(e.taskId, decided.verdict.note);
   };

@@ -318,7 +318,7 @@ describe('separate commits asked for on the task', () => {
     writeFileSync(join(r.repo, 'a.txt'), 'yours\n');
     commitAll(r.repo, 'yours');
     const { bus } = recording(r.store);
-    const fixer = createLandFix({ store: r.store, bus, repo: r.repo, tasks: { start: () => undefined, join: () => ok('') } });
+    const fixer = createLandFix({ store: r.store, bus, repo: r.repo, tasks: { start: () => undefined, join: () => ok(''), kill: () => ok('') } });
     onTestFinished(() => { fixer.stop(); });
     expect((await mergeTask({ bus, store: r.store }, r.repo, r.id)).ok).toBe(false);
     const fix = r.store.tasks();
