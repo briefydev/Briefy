@@ -685,8 +685,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
   screen shows: done where it is met, else the line says what is still missing.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
-  A goal that asks for a picture of the page can bring it back as a file: the visible part of the page, drawn in the
-  chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
+  A goal that asks for a picture can bring it back as a file: the visible part of the page, or the phone's screen,
+  drawn in the chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
   agent can. A capture that fails twice stops the goal, which then is not done, and says why. The model that plans the
   goal decides whether to take a picture: a goal that ended with none names no file. A goal that took one is planned
   each time, and a flow saved before goals could take pictures is planned once more. An agent's pictures go with its

@@ -63,6 +63,8 @@ export const factSaid = (f: DeviceFact): string => {
       return 'idle';
     case 'count':
       return `count "${f.data.name}" = ${String(f.data.n)}`;
+    case 'picture':
+      return `a picture of the screen was taken → ${f.data.path}`;
     case 'crash':
       return `crash: ${f.data.text}`;
     case 'console':
