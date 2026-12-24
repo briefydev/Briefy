@@ -1,11 +1,9 @@
-// **A must-fix shown, not said** (the owner, 2026-09-26: "think out of the box … no limits"). Every review product says
-// what might be wrong, and the loudest complaint about all of them is the same: noise — findings that are not bugs, and
-// one-click suggestions that do not fix them. So Briefy's review of a PR does what none of them does: each must-fix is
-// written as a small test and run, jailed, on the PR's own code. A test that fails there shows the defect; one that
-// passes says the finding was a question, not a must-fix. A one-line suggestion is tried as well — the test runs again
-// with it applied — and a suggestion that does not make it pass says so. The tests ride along: `@briefy fix` is told
-// to add them and make them pass, so the defect a review found stays found. A task's review needs no prover: each
-// must-fix comes with its own check, which `runChecks` runs after its one fix round (`round-check.ts`).
+// **A must-fix shown, not said.** Each must-fix of a PR's review is written as a small test and run, jailed, on the
+// PR's own code. A test that fails there shows the defect; one that passes says the finding was a question, not a
+// must-fix. A one-line suggestion is tried as well — the test runs again with it applied — and a suggestion that does
+// not make it pass says so. The tests ride along: `@briefy fix` is told to add them and make them pass, so the defect
+// a review found stays found. A task's review needs no prover: each must-fix comes with its own check, which
+// `runChecks` runs after its one fix round (`round-check.ts`).
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
@@ -39,7 +37,8 @@ const strictAnswer = z.object({ tests: z.array(z.unknown().refine((t) => entry.s
  *  nothing to fail · unloaded: the test itself did not run · none: no test was written. The last two say nothing
  *  either way. */
 export type Verdict = 'proven' | 'shown' | 'unfixed' | 'passed' | 'opinion' | 'unloaded' | 'none';
-export type Proof = { readonly claim: Claim; readonly verdict: Verdict; readonly test: Test | null; readonly evidence: string };
+/** `printed`: the run's own last words, where `evidence` opens with Briefy's on why it counted for nothing. */
+export type Proof = { readonly claim: Claim; readonly verdict: Verdict; readonly test: Test | null; readonly evidence: string; readonly printed?: string };
 
 export const PROOF_HEADING = '### Briefy proof';
 const MOST = 5;
@@ -207,8 +206,9 @@ const ranAll = async (dir: string, { run, cases }: { readonly run: Run; readonly
     const got = first.get(i + 1);
     if (got === undefined) return unrun(claim, o.not.get(i + 1));
     const missing = o.positive === true ? unobserved(dir, got) : null;
-    if (missing !== null) return { claim, verdict: 'unloaded', test: got.t, evidence: `independent check execution unknown: ${missing}\n${lastWords(got.check)}` };
-    return { claim, verdict: verdictOf(got.check, again.get(claim)), test: got.t, evidence: lastWords(got.check) };
+    const printed = lastWords(got.check);
+    if (missing !== null) return { claim, verdict: 'unloaded', test: got.t, evidence: `independent check execution unknown: ${missing}\n${printed}`, printed };
+    return { claim, verdict: verdictOf(got.check, again.get(claim)), test: got.t, evidence: printed };
   });
 };
 

@@ -199,6 +199,16 @@ describe('a review’s must-fix', () => {
     if (verdict === 'unloaded') expect(result.proof?.evidence).not.toContain('ran zero test cases');
   });
 
+  it.each([
+    { what: 'what it printed', stdout: 'boom', printed: 'boom' },
+    { what: 'that it said nothing', stdout: '', printed: 'saying nothing' },
+  ])('a run that counted for nothing keeps $what apart from Briefy’s own words', async ({ stdout, printed }) => {
+    vi.spyOn(checkLane, 'runCheck').mockResolvedValue({ exit: 1, stdout, stderr: '', timedOut: false, peakBytes: 0, ranMs: 0 });
+    const { proof } = await checkHalf(await cleanRepo());
+    expect(proof?.printed).toContain(printed);
+    expect(proof?.printed).not.toContain('execution unknown');
+  });
+
   it('a check no lane could run is said as not run', async () => {
     vi.spyOn(checkLane, 'runCheck').mockRejectedValue(new Error('the daemon is gone'));
     const result = await checkHalf(await cleanRepo());
