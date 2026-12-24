@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { attempt, err, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
+import { cardRefused } from '../core/words.js';
 import { deskProgram, runShell, shellSaid, startShell, type ShellRun } from '../harness/shell.js';
 import { SEEN } from '../harness/show-file.js';
 import { measuring } from '../harness/made-here.js';
@@ -81,7 +82,7 @@ const whereOf = async (input: { readonly command: string; readonly outside?: boo
   saidAsYou(ctx, { jailed: sandbox.ok });
   if (!sandbox.ok) return { open: sandbox.error };
   const desk = deskProgram(input.command);
-  if (desk === undefined) return { sandbox: sandbox.value, asked: { clock, waited: () => cards.waited(LINE) } };
+  if (desk === undefined) return { sandbox: { ...sandbox.value, done: () => { sandbox.value.done(); cards.over(LINE); } }, asked: { clock, waited: () => cards.waited(LINE) } };
   sandbox.value.done();
   return { outside: `${OUTSIDE}: ${desk} reaches your desk, which the sandbox closes` };
 };
@@ -109,10 +110,11 @@ const noted = (answer: Result<string, string>, note: string | null, storeShut?: 
   if (note === null) return told;
   return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };
+const noOf = (answer: string): string | null => (answer === 'y' ? null : cardRefused(answer, 'shell'));
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's
  *  no. A line outside the sandbox is a card on every dial. */
 const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
-  why === null ? null : skipped(why, ctx) ?? (await ctx.ask(atPlan(ctx, askedOf(command, why)), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
+  why === null ? null : skipped(why, ctx) ?? noOf(await ctx.ask(atPlan(ctx, askedOf(command, why)), ['y', 'n']));
 
 type Pushes = Awaited<ReturnType<typeof pushAsks>>;
 /** **A push from a line run as the person is decided as git starts it**, wherever in the line it is: a script's, an
@@ -123,7 +125,8 @@ const pushesOf = (where: Where | null, command: string, why: string | null, ctx:
     const held = await pushedSecret(push);
     if (held !== null) return `not pushed: ${held}`;
     if (why === PUBLISHING || why === UNREAD_LINE) return null;
-    return await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
+    const said = await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']);
+    return said === 'y' ? null : `not pushed: ${said === 'n' ? 'the user said no' : `nobody said yes, and its card closed with “${said}”`}`;
   }));
 /** What a run lets go of once it has ended: its sandbox, and its pushes' signal. */
 const release = async (box?: Sandbox, pushes?: Pushes): Promise<void> => { box?.done(); await pushes?.close(); };

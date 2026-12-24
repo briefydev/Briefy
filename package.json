@@ -36,7 +36,7 @@
     "skills:check": "node scripts/skills-check.mjs",
     "tests:policy": "bun scripts/near.mts policy",
     "rules:size": "bun scripts/rules-size.mts",
-    "check:static": "npm run typecheck && npm run lint && npm run dup && npm run knip && npm run knip:product && npm run skills:check && npm run tests:policy && npm run rules:size",
+    "check:static": "bun scripts/each-check.mts typecheck lint dup knip knip:product skills:check tests:policy rules:size",
     "check": "npm run check:static && npm test",
     "gate": "scripts/gate.sh",
     "eval:ci": "scripts/evals.sh ci",

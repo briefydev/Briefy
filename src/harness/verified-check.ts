@@ -13,7 +13,7 @@ export const heardBy = (store: Pick<Store, 'events'>, taskId: string, retries: n
   return (check) => retries >= KILL.verifyRetries || told.has(check);
 };
 
-const marksOf = (c: Check): Pick<Check, 'notChecked' | 'tests' | 'declared'> => ({ ...(c.notChecked === true ? { notChecked: true } : {}), ...(c.tests === true ? { tests: true } : {}), ...(c.declared === true ? { declared: true } : {}) });
+const marksOf = (c: Check): Pick<Check, 'notChecked' | 'tests' | 'declared' | 'once'> => ({ ...(c.notChecked === true ? { notChecked: true } : {}), ...(c.tests === true ? { tests: true } : {}), ...(c.declared === true ? { declared: true } : {}), ...(c.once === true ? { once: true } : {}) });
 
 /** **A check as its `task.verified` keeps it** — the one writer of that event's checks (`tasks.ts verify`). The run's
  *  own facts ride along when it has them, so the store can tell a cap kill from a slow file, load or a hang. */

@@ -10,6 +10,10 @@ export const completionRef = z.object({
 });
 export type CompletionRef = z.infer<typeof completionRef>;
 
+/** **What a pass means**, for the verifier that gives one and the store that keeps it: no check is red. A note that
+ *  refuses nothing is a held check marked `warning`, never a red one beside a pass. */
+export const noneRed = (checks: readonly { readonly ok: boolean }[]): boolean => checks.every((c) => c.ok);
+
 /** Part metadata extends the task's existing request fingerprint, never a second work identity. */
 export const acceptedPartRef = z.object({ receipt: z.string().min(1), index: z.number().int().positive(), text: z.string().min(1) });
 export type AcceptedPartRef = z.infer<typeof acceptedPartRef>;

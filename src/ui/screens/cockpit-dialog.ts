@@ -72,13 +72,13 @@ const STRIP = 1;
 /** Where every dialog may stand: the whole screen under its top row, down to the dock's foot — the composer whole
  *  and the bar (`DOCK_FOOT`, or the composer as it is drawn this frame where the dock is known). A screen with no
  *  dock has no foot to keep. Every row of it is spent: at 80x24 a plan's second task was the row a gap took. */
-export type Where = { readonly held: Rect; readonly size: Size; /** The chat's columns where a side pane stands open beside it — the diff or the board, never its folded rail: what a dialog is centred on there. Absent: the whole screen. */ readonly pane?: Pick<Rect, 'x' | 'w'>; /** Where the dock stands, which a glass card stands over whole — flush with the bar's end, its foot on the dock's top (task row 115). Absent: the screen's edge and foot. */ readonly dock?: Rect; /** Where the card tray stands: on the composer, as tall as it has grown (`glass-box.ts`). Absent: no composer to grow from. */ readonly tray?: TrayRoom };
+export type Where = { readonly held: Rect; readonly size: Size; /** The chat's columns where a side pane stands open beside it — the diff or the board, never its folded rail: what a dialog is centred on there. Absent: the whole screen. */ readonly pane?: Pick<Rect, 'x' | 'w'>; /** Where the dock stands, which a glass card stands over whole — flush with the bar's end, its foot on the dock's top (task row 115). Absent: the screen's edge and foot. */ readonly dock?: Rect; /** The top line of the box under the tab strip: the pane's, or the dock's where the dock fills the work area. Absent: no box stands there. */ readonly border?: number; /** Where the card tray stands: on the composer, as tall as it has grown (`glass-box.ts`). Absent: no composer to grow from. */ readonly tray?: TrayRoom };
 
 export const whereOf = (rects: Rects, size: Size, dock: Dock | null): Where => {
   const foot = rects.dock.h <= 0 ? size.rows : dock === null ? rects.dock.y + rects.dock.h - DOCK_FOOT : composerRect(dock, rects.dock).y;
   const top = Math.min(STRIP, Math.max(0, foot - 1));
   const pane = sidePane(rects);
-  return { held: { x: 0, y: top, w: size.cols, h: Math.max(0, foot - top) }, size, ...(pane === undefined ? {} : { pane }), ...(rects.dock.h <= 0 ? {} : { dock: rects.dock }), ...(dock === null || rects.dock.h <= 0 ? {} : { tray: trayOn(dock, rects.dock, trayTop(dock, rects, top)) }) };
+  return { held: { x: 0, y: top, w: size.cols, h: Math.max(0, foot - top) }, size, border: rects.work.y, ...(pane === undefined ? {} : { pane }), ...(rects.dock.h <= 0 ? {} : { dock: rects.dock }), ...(dock === null || rects.dock.h <= 0 ? {} : { tray: trayOn(dock, rects.dock, trayTop(dock, rects, top)) }) };
 };
 
 /** How high a card may rise. Under other panes it stays inside its dock's box, which rises with it (`cardRise`), and leaves
@@ -173,12 +173,16 @@ export const modalRegion = (v: View, size: Size): { readonly total: number; read
 const GLASS_LEAST = 10;
 
 /** Where a glass card may stand (`glass-box.ts`): the room every dialog has, down to the dock's top, and the column the bar
- *  ends at — over the panes, never over the dock it opened from. */
+ *  ends at — over the panes, never over the dock it opened from, and under the top line of the box it covers while
+ *  `GLASS_LEAST` rows are left: a longer card scrolls. */
 const glassRoom = (where: Where): GlassRoom => {
   const d = where.dock;
   const above = d === undefined ? where.held.h : d.y - where.held.y;
   const h = above >= GLASS_LEAST ? Math.min(where.held.h, above) : where.held.h;
-  return { held: { ...where.held, h }, left: d?.x ?? where.held.x, right: d === undefined ? where.size.cols : d.x + d.w };
+  const y = Math.max(where.held.y, (where.border ?? -1) + 1);
+  const under = where.held.y + h - y;
+  const held = under >= GLASS_LEAST ? { ...where.held, y, h: under } : { ...where.held, h };
+  return { held, left: d?.x ?? where.held.x, right: d === undefined ? where.size.cols : d.x + d.w };
 };
 
 /** The dialog, drawn in its box. Says where, so the frame can tell whether the caret it has is under it. */

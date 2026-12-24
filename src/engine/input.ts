@@ -13,7 +13,7 @@ import type { KeyFlags } from '../ui/keymap.js';
 import { CONTROLLED, KITTY_ALT, KITTY_CTRL, KITTY_LETTERS, KITTY_META, KITTY_NAMES, KITTY_NUMBERS, KITTY_SHIFT, KITTY_SUPER, NAMED_KEYS, NAMES, SHIFTED } from './input-table.js';
 
 export type Input =
-  | { readonly kind: 'key'; readonly input: string; readonly key: KeyFlags; /** The decoder's own name for the key, where it had one (`up`, `f7`, `tab`): what an F-key or a shifted arrow is, once its character is gone. */ readonly named: string }
+  | { readonly kind: 'key'; readonly input: string; readonly key: KeyFlags; /** The decoder's own name for the key, where it had one (`up`, `f7`, `tab`): what an F-key or a shifted arrow is, once its character is gone. */ readonly named: string; /** The terminal says the key is held down: this is not the first of it. */ readonly repeat?: true }
   | { readonly kind: 'paste'; readonly text: string }
   /** An SGR mouse report, the escape stripped — the two forms the pointer already parses. */
   | { readonly kind: 'mouse'; readonly report: string }
@@ -62,10 +62,11 @@ const ASTRAL = 0xffff;
 /** `ESC ESC …`: the second escape is the meta key. */
 const DOUBLED = 2;
 /** The kitty event-type field: 1 press, 2 repeat, 3 release. */
+const KITTY_REPEAT = 2;
 const KITTY_RELEASE = 3;
 
 /** What a sequence parsed to: a name the flags read, the modifiers, and — for a character — the text. */
-type Parsed = { readonly name: string; readonly ctrl: boolean; readonly super: boolean; readonly meta: boolean; readonly shift: boolean; readonly kitty: boolean; readonly printable: boolean; readonly text: string };
+type Parsed = { readonly name: string; readonly ctrl: boolean; readonly super: boolean; readonly meta: boolean; readonly shift: boolean; readonly kitty: boolean; readonly printable: boolean; readonly text: string; readonly repeat?: boolean };
 
 const parsedOf = (o: Partial<Parsed>): Parsed => ({ name: '', ctrl: false, super: false, meta: false, shift: false, kitty: false, printable: false, text: '', ...o });
 
@@ -110,7 +111,7 @@ const kittyKey = (s: string): Parsed | null => {
   if (m[3] === String(KITTY_RELEASE)) return parsedOf({ kitty: true });
   const mods = m[2] === undefined ? 0 : Math.max(0, Number(m[2]) - 1);
   const text = m[4] === undefined ? '' : m[4].split(':').map((n) => charOf(Number(n))).join('');
-  return parsedOf({ ...kittyName(cp, text), ...kittyMods(mods), kitty: true });
+  return parsedOf({ ...kittyName(cp, text), ...kittyMods(mods), kitty: true, repeat: m[3] === String(KITTY_REPEAT) });
 };
 
 /** `CSI 1 ; mods : event letter` and `CSI n ; mods : event ~` — the legacy keys with the kitty event field. */
@@ -189,7 +190,7 @@ export const keyOf = (s: string): Extract<Input, { kind: 'key' }> => {
   const p = parse(s);
   const input = inputOf(p, s);
   const key = flagsOf(p);
-  return { kind: 'key', input, named: p.name, key: input.length === 1 && /[A-Z]/u.test(input) ? { ...key, shift: true } : key };
+  return { kind: 'key', input, named: p.name, key: input.length === 1 && /[A-Z]/u.test(input) ? { ...key, shift: true } : key, ...(p.repeat === true ? { repeat: true } : {}) };
 };
 
 const classify = (s: string): Input => {
