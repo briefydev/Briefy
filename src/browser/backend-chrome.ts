@@ -179,6 +179,8 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   let numbered = 0;
   /** The sign-ins that would go with a browser let go unasked, for the next one. */
   let carried: readonly SessionCookie[] = [];
+  /** The live browser's, as read when a tab of ours last closed: null where they could not be. */
+  let jar: readonly SessionCookie[] | null = [];
 
   const gone = (why: string): void => {
     if (live === null) return;
@@ -205,10 +207,9 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     // Every page counts, a blank one or a popup nobody asked for too: it may be the person's, or a sign-in's.
     const looked = await tryCatch(async () => (await pageTargets(l.up.cdp)).some((t) => t.targetId !== l.readers.get(REPLAYING)?.targetId) || l.saving.size > 0);
     if (!looked.ok || looked.value) return;
-    // One whose cookies cannot be read stays up, rather than lose a sign-in.
-    const cookies = await tryCatch(() => sessionCookies(l.up.cdp));
-    if (!cookies.ok || !free()) return;
-    carried = cookies.value;
+    // One whose cookies could not be read stays up, rather than lose a sign-in.
+    if (jar === null || !free()) return;
+    carried = jar;
     d.log(`browser: ${l.browser} closed — no page is open in it`);
     await letGo(l);
   };
@@ -234,9 +235,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     });
     // A tab a tab of ours opened is ours too, and a file a page saves is said (`cdp-opened.ts`).
     await watchOpened({ cdp: now.up.cdp, tabs: () => now.tabs, adopt: (targetId) => adoptSoon(now, targetId), pushed: (tabId, fact) => { calls.pushed(tabId, fact); }, saving: now.saving, saved: useEnded });
-    const refused = await restoreCookies(now.up.cdp, carried);
-    carried = [];
-    if (refused > 0) d.log(`browser: ${String(refused)} cookies of the last browser were not taken back — a site may ask to sign in again`);
+    jar = [];
     live = now;
     d.log(`browser: ${up.value.said}`);
     d.changed?.();
@@ -275,6 +274,12 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     if (tab.ok) l.tabs.set(tabId, tab.value);
     return tab;
   };
+  /** The last browser's sign-ins given to this one, before its first page is asked for. */
+  const signedInAgain = async (l: Live): Promise<void> => {
+    const refused = await restoreCookies(l.up.cdp, carried);
+    carried = [];
+    if (refused > 0) d.log(`browser: ${String(refused)} cookies of the last browser were not taken back — a site may ask to sign in again`);
+  };
   /** The caller's tab (T42): the one every `read(url)` of theirs lands in — a blank page the own Chrome
    *  has, else one made in the background: a foreground tab, like `Target.activateTarget`, brings the window to
    *  the front (measured). */
@@ -285,6 +290,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     const targetId = blank?.targetId ?? text((await l.up.cdp.call('Target.createTarget', { url: BLANK, background: true }))['targetId']);
     const tab = await adoptTarget(l, targetId);
     if (tab.ok) l.readers.set(caller, tab.value);
+    await signedInAgain(l);
     return tab;
   };
   const tabOf = (l: Live, tabId: number): CdpTab | null => l.tabs.get(tabId) ?? null;
@@ -320,6 +326,10 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   const closed = async (l: Live, o: Pick<Extract<Call, { type: 'close' }>, 'tabId' | 'caller'>): Promise<Answer> => {
     const tab = named(l, o);
     if (tab === null) return noneToClose(o, l.browser);
+    if (src.quits) {
+      const cookies = await tryCatch(() => sessionCookies(l.up.cdp));
+      jar = cookies.ok ? cookies.value : null;
+    }
     await tab.close();
     l.tabs.delete(tab.tabId);
     for (const [who, t] of l.readers) if (t === tab) l.readers.delete(who);
