@@ -207,6 +207,14 @@ describe('a tool in the words a person uses', () => {
     ['bash', 'node --test money.test.js 2>&1 | head -20', 'done', 'Ran tests · money.test.js'],
     // Changed on purpose: a program that runs or writes a file says which, from the command's own words.
     ['bash', 'node scripts/build.js', 'done', 'Ran node build.js'],
+    // A script says its name with no extension on it too, from where the program takes its script.
+    ['bash', 'bash ./build', 'running', 'Running bash build'],
+    ['bash', 'cd /w && env CI=1 /bin/sh scripts/release --dry-run v1.2', 'done', 'Ran sh release'],
+    ['bash', 'python3 tools/gen notes.md', 'done', 'Ran python3 gen'],
+    ['bash', 'bash -x ./build', 'done', 'Ran bash'],
+    ['bash', 'bash < build', 'done', 'Ran bash'],
+    ['bash', 'bash $(which x)', 'done', 'Ran bash'],
+    ['bash', 'sh $SCRIPT', 'done', 'Ran sh'],
     ['bash', 'python3 -u tools/gen.py --out=x.json 2> err.log', 'running', 'Running python3 gen.py'],
     ['bash', "cat > src/app.py <<'EOF'\nimport os.path\nprint(1) > old.txt\nEOF", 'running', 'Running cat > app.py'],
     ['bash', "python3 - <<'EOF'\nopen('notes.md')\nEOF", 'running', 'Running python3'],

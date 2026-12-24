@@ -1,9 +1,15 @@
+import { readFile, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import type { RunStep } from '../drive/plan.js';
 import { NO_EYE, workerEye, type Eye } from './eye.js';
 import { ADD, app, CANVAS, HOME, scripted, type Scripted } from './fixture.js';
 import { openApp } from './hands.js';
+import { DEVICE_WORDS } from './words.js';
+import { driveGoal, type Outcome } from '../drive/drive.js';
+import { createFlows } from '../drive/fixture.js';
+import { tempDir } from '../workers/fixture.js';
 import { workerDrive } from '../drive/worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
 
@@ -106,5 +112,52 @@ describe('the device hands', () => {
     expect(t.acts).toEqual(['launch dev.fixture', 'open dev.fixture://rows/1']);
     const down = { ...scripted().platform, launch: () => Promise.resolve(err('no such app')) };
     expect(await openApp({ device, platform: down, app: 'dev.gone', eye: () => Promise.resolve(null), log: () => undefined })).toEqual(err('device: dev.gone did not launch — no such app'));
+  });
+});
+
+describe('a picture a phone goal takes', () => {
+  const PLAN = { steps: [{ step: 'expect', fact: 'screen', value: 'Home' }, { step: 'picture' }], note: 'the home screen is open' };
+  const CHECKS_ONLY = { steps: [{ step: 'expect', fact: 'screen', value: 'Home' }] };
+  type Goal = { readonly outcome: Outcome; readonly judged: readonly string[]; readonly prompts: readonly string[]; readonly captures: () => number };
+  /** A goal on the scripted phone whose first `missed` captures fail; `again`: the same goal a second time. */
+  const goalOn = async (o: { readonly missed: number; readonly pictures: string | undefined; readonly again?: boolean }): Promise<Goal> => {
+    const judged: string[] = [], prompts: string[] = [];
+    let captures = 0;
+    const phone = scripted().platform;
+    const platform = { ...phone, screenshot: () => { captures += 1; return captures <= o.missed ? Promise.resolve(err('the screen gave no picture')) : phone.screenshot(); } };
+    const flows = createFlows();
+    const goal = (): ReturnType<typeof driveGoal> => driveGoal({
+      open: (id) => openApp({ device, platform, app: id, eye: () => Promise.resolve(null), pictures: o.pictures, log: () => undefined }),
+      words: DEVICE_WORDS, flows, replay: null, sites: null, workflows: null,
+      once: (prompt) => { prompts.push(prompt); return Promise.resolve(ok(JSON.stringify(prompts.length === 1 || o.again === true ? PLAN : CHECKS_ONLY))); },
+      cheap: (prompt) => { judged.push(prompt); return Promise.resolve(ok('{"pass": true}')); },
+      profile: () => 'full-auto', memory: () => [], card: () => Promise.resolve('allowed'), question: () => Promise.resolve(''), spent: () => 0, log: () => undefined,
+    }, { goal: 'show me the home screen', start: 'dev.fixture', kind: 'do', mode: 'browse' });
+    if (o.again === true) await goal();
+    const got = await goal();
+    if (!got.ok) throw new Error(got.error);
+    return { outcome: got.value, judged, prompts, captures: () => captures };
+  };
+
+  it('is handed over with the answer as a file in the asker’s own folder, told to the validator, and planned afresh each time', async () => {
+    const pictures = join(await tempDir(), 'asker');
+    const g = await goalOn({ missed: 0, pictures, again: true });
+    expect([g.outcome.done, g.outcome.note, g.outcome.pictures?.length, g.prompts.length]).toEqual([true, 'the home screen is open', 1, 2]);
+    const file = g.outcome.pictures?.[0] ?? '';
+    expect([dirname(file), await readFile(file, 'utf8'), (await stat(file)).mode & 0o777]).toEqual([pictures, 'png', 0o600]);
+    expect(g.judged.at(-1)).toContain(`a picture of the screen was taken → ${file}`);
+    expect(g.prompts[0]).toContain('picture {}');
+  });
+
+  it('is asked for once more when the phone gave none, then the goal stops: no other plan ends it done without one', async () => {
+    const pictures = await tempDir();
+    const late = await goalOn({ missed: 1, pictures });
+    expect([late.outcome.done, late.outcome.pictures?.length, late.captures()]).toEqual([true, 1, 2]);
+    const never = await goalOn({ missed: 2, pictures });
+    expect([never.outcome.done, never.outcome.pictures, never.captures(), never.prompts.length]).toEqual([false, undefined, 2, 1]);
+    expect(never.outcome.why).toContain('picture: the screen gave no picture');
+    const nowhere = await goalOn({ missed: 0, pictures: undefined });
+    expect([nowhere.outcome.done, nowhere.captures()]).toEqual([false, 0]);
+    expect(nowhere.outcome.why).toContain('picture: this caller has no folder for a picture');
   });
 });

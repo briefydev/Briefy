@@ -1,6 +1,6 @@
 // Your name for a worker, where the cockpit draws one (task row 66): its sidebar row, its tab and its pane title. The
 // name is the task's (`tree.ts TaskNode.name`, off the board and `task.renamed`), so every surface reads the one field.
-import type { Tree } from '../tree.js';
+import type { Tree, WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
 import { ownName } from '../work-title.js';
 import { workLabel } from '../../core/goal.js';
@@ -40,10 +40,16 @@ export const landingAside = (tree: Tree, subject: string | null): { readonly asi
   return t === undefined || t.branch === '' || t.landsOn === '' ? {} : { aside: [`${t.branch} → ${t.landsOn}`, `→ ${t.landsOn}`] };
 };
 
+type Paid = Pick<WorkerNode, 'adapter' | 'meter'>;
+/** What pays for this worker: a CLI that can run on a plan or a key says which on its meter, and that is read before the
+ *  one word its CLI has for every worker. */
+export const paidOn = (f: Pick<FrameInput, 'fronts'>, w: Paid): string =>
+  w.meter?.billing === 'api' ? 'key' : f.fronts?.workers?.find((x) => x.id === w.adapter)?.paid ?? '';
+
 /** **An agent by its name and what pays for its work** (task row 125): `◇ Gemini · own key`, `◇ Briefy · API key` — what
  *  the sidebar says under an agent that is not mid-call, as the daemon names them (`providers/index.ts workerFaces`). A
  *  daemon that names none leaves the adapter's id. */
-export const faceSaid = (f: Pick<FrameInput, 'fronts'>, adapter: string): string => {
-  const face = f.fronts?.workers?.find((x) => x.id === adapter);
-  return face === undefined ? adapter : [`${face.mark} ${face.name}`.trim(), face.paid].filter((w) => w !== '').join(' · ');
+export const faceSaid = (f: Pick<FrameInput, 'fronts'>, w: Paid): string => {
+  const face = f.fronts?.workers?.find((x) => x.id === w.adapter);
+  return face === undefined ? w.adapter : [`${face.mark} ${face.name}`.trim(), paidOn(f, w)].filter((part) => part !== '').join(' · ');
 };
