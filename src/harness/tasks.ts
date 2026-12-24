@@ -100,7 +100,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // queue's rows say while none of the three has let this task through (P14, `gate.ts`).
   const gate = createGate(o);
   // A worker that waited long enough on a person gave its process back; this is how its task comes back (P15).
-  const parking = createParking(o, (taskId) => userKills.get(taskId), (taskId) => { holds.nobody(taskId); });
+  const parking = createParking(o, (taskId) => userKills.get(taskId), (taskId) => { holds.nobody(taskId); }, gate.slotAgain);
 
   // What one rotation is — the checkpoint saved before the next worker exists, which the task holds at once (`rotation.ts`).
   const rotation = createRotation({ o, active });

@@ -1,16 +1,10 @@
-// What has to be true before a worker starts, and what a waiting row says while it is not (P14). Three
-// questions, all of them the same shape — is there room, is there money, will the vendor answer — and all three
-// used to be answered nowhere:
+// What has to be true before a worker starts, and what a waiting row says while it is not (P14): is there room, is there
+// money, will the vendor answer.
 //
-//   - **the day.** `BUDGET.perDayUsd` was written down and enforced nowhere at all: the only live ceiling was a
-//     goal's, and a typed line is a task (§25.26 row 10). It is asked before every spawn now, off the ledger.
-//   - **the vendor's window.** A 429 is a "not yet", not a "no". The task queued behind it keeps its place, its
-//     worktree and its id, where failing into the window lost all three for a wait of minutes.
-//   - **the queue's own rows.** The position was stamped once, at enqueue, and never rewritten: a row that was
-//     next still read `3 of 8` an hour later, and the rail drew that string as its reason (§25.26 row 11).
-//
-// It sits apart from `tasks.ts` because that file is at its line cap (R6) and this is a responsibility of its
-// own: the runner sequences legs, and this decides whether there is to be a first one.
+//   - **the day.** Its ceiling is asked before every spawn, off the ledger.
+//   - **the vendor's window.** A 429 is a "not yet", not a "no": the task keeps its place, its worktree and its id.
+//   - **the queue's own rows.** Each is rewritten whenever the queue moves, so none names a place it no longer has.
+import { heldSlots } from '../core/held-slots.js';
 import { blockedOf, doorLine, firstLine, heldLine, queuedLine, type Limits } from '../core/limits.js';
 import { loginCap, type Start } from '../core/pressure.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -54,7 +48,6 @@ export type DoorLook = { readonly look: () => Promise<void> | null; readonly ful
 /** A task looking at or waiting on the block: the words a kill or a `/pause` stopped it in ('' until one does), and
  *  what wakes its wait to say them. */
 type Doorway = { stopped: string; wake: () => void };
-type Holding = { readonly start: () => Start | undefined; readonly asked: Rank | undefined; readonly lane: Lane };
 
 export type GateOptions = {
   readonly store: Store;
@@ -103,6 +96,9 @@ export type Gate = {
    *  answer — which the queue's bound never refuses (`Semaphore.rejoin`); a new build start past it rejects in the
    *  bound's words (`QUEUE_FULL`). */
   readonly slotFor: (task: AssignTask, rank?: Rank, expectedStopRevision?: number, place?: { readonly kept: boolean }) => Promise<void>;
+  /** The slot a parked task gave back, taken again through the queue before its worker is; at once where it gave none.
+   *  Its row says what holds it. Rejects when the wait is cut (`Semaphore.cancel`). */
+  readonly slotAgain: (taskId: string) => Promise<void>;
   /** The task is over: its slot goes back, and every row behind it is re-read. */
   readonly freeSlot: (taskId: string) => void;
   /** The owner's override (`/first`, `task.first`): this repo's waiting task goes ahead of every rank and starts when
@@ -153,11 +149,7 @@ export const createGate = (o: GateOptions): Gate => {
   const pausing = new Map<string, string>();
   /** Where each waiting task would be placed, as its slot asks it: what its row's `slowed:` is weighed for (S213). */
   const starts = new Map<string, () => Placement | undefined>();
-  /** Tasks that hold a slot now, with the placement their take met and the rank it was asked in; a task in a vendor's shut
-   *  window gives it back, and takes one again as it took that one. */
-  const holding = new Map<string, Holding>();
-  /** Tasks that gave their slot back to wait out a vendor's window and have not taken one again: `freeSlot` skips them. */
-  const givenBack = new Set<string>();
+  const ours = heldSlots<Placement>({ slots: o.slots, group: o.repo, rank: (id, asked) => rankOf(o.store, id, asked) });
   /** Preserve a full queue's refusal; otherwise say whether the owner paused or killed this queued start. */
   const slotFailed = (e: unknown, taskId: string, revision: number): never => {
     if (e instanceof SpendHeld) throw e;
@@ -226,6 +218,9 @@ export const createGate = (o: GateOptions): Gate => {
         at.wake = () => { clearTimeout(next); reject(new Error(at.stopped)); };
       });
     }
+    starting(taskId);
+  };
+  const starting = (taskId: string): void => {
     o.store.updateTask(taskId, { lastAction: STARTING_ROW });
     o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
   };
@@ -240,7 +235,8 @@ export const createGate = (o: GateOptions): Gate => {
       const lane = o.slots.laneOf(id);
       const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed, blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }) : '');
       if (line === '') continue;
-      if (!board(o, id, { state: 'queued', fromStates: ['queued'], lastAction: line }).ok) continue;
+      // Started work waiting to go on keeps its state: only what holds it is said.
+      if (!board(o, id, ours.gave(id) !== undefined ? { lastAction: line } : { state: 'queued', fromStates: ['queued'], lastAction: line }).ok) continue;
       if (said.get(id) === line) continue;
       said.set(id, line);
       // The board alone reached only the next client to attach (R29): an open one drew a queued task with no
@@ -249,6 +245,13 @@ export const createGate = (o: GateOptions): Gate => {
     }
     o.bus.emit({ type: 'wip.changed', ...all });
   };
+  /** Out of the queue, with a slot or without. */
+  const left = (taskId: string): void => {
+    for (const kept of [waiting, starts, said, pausing]) kept.delete(taskId);
+    restamp();
+  };
+  // A parked worker's process is gone: its task holds nothing while it waits on a person.
+  o.bus.subscribe((e) => { if (e.type === 'worker.parked' && ours.giveBack(e.taskId)) restamp(); });
   const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
     const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), { plan, taskId: task.taskId });
     if (!read.ok) return allowanceUnavailable(read.error);
@@ -296,18 +299,16 @@ export const createGate = (o: GateOptions): Gate => {
     waitOutQuota: async (taskId, adapters, stopped = () => false) => {
       // A started task waiting only on its vendor gives its slot back for the wait (so another login's work runs) and
       // waits the whole window, as it holds nothing; it takes a slot again, through the same queue, when it reopens.
-      let gaveBack: Holding | undefined;
       type Held = ReturnType<typeof o.quota.backoff>;
       // A named reset, or a slot given back, is waited out whole: five steps let 10-30's queued tasks start into a
       // shut week, 5 min apart.
-      const over = (step: number, held: Held): boolean => held.ms === 0 || (step >= QUOTA_STEPS && gaveBack === undefined && (held.reset ?? null) === null);
+      const over = (step: number, held: Held): boolean => held.ms === 0 || (step >= QUOTA_STEPS && ours.gave(taskId) === undefined && (held.reset ?? null) === null);
       // Said **once**, on the first step: a row that rewrites the same sentence every minute looks busy.
       const sayOnce = (held: Held): void => {
         if (!board(o, taskId, { state: 'queued', fromStates: ['queued', 'running', 'verifying'], lastAction: held.line }).ok) return;
         // A reset the vendor named is a start promised for that hour, and is said as one (`wait.ts startsAt`).
         o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: held.line, wait: typeof held.reset === 'number' ? waitFor.reset(held.reset) : waitFor.quota(Date.now() + held.ms) });
-        gaveBack = holding.get(taskId);
-        if (gaveBack !== undefined) { holding.delete(taskId); givenBack.add(taskId); o.slots.release(o.repo, taskId); restamp(); }
+        if (ours.giveBack(taskId)) restamp();
       };
       for (let step = 0; !stopped(); step += 1) {
         const held = o.quota.backoff(adapters);
@@ -317,11 +318,21 @@ export const createGate = (o: GateOptions): Gate => {
           setTimeout(resolve, Math.min(held.ms, QUOTA_WAIT_MS));
         });
       }
-      if (gaveBack === undefined || stopped()) return;
-      // Started work taking its slot back: kept, so a full queue never strands it mid-run.
-      await o.slots.lane(gaveBack.lane).rejoin(taskId, o.repo, rankOf(o.store, taskId, gaveBack.asked), gaveBack.start);
-      givenBack.delete(taskId);
-      holding.set(taskId, gaveBack);
+      if (!stopped()) await ours.takeAgain(taskId);
+    },
+    slotAgain: async (taskId) => {
+      const had = ours.gave(taskId);
+      if (had === undefined) return;
+      starts.set(taskId, had.start);
+      const again = ours.takeAgain(taskId);
+      waiting.add(taskId);
+      restamp();
+      try {
+        await again;
+        if (said.has(taskId)) starting(taskId);
+      } finally {
+        left(taskId);
+      }
     },
     slotFor: async (task, rank, expectedStopRevision, place) => {
       const taskId = task.taskId, revision = taskStopRevision(taskIn(o.store, task.taskId), expectedStopRevision);
@@ -357,27 +368,19 @@ export const createGate = (o: GateOptions): Gate => {
         checkStop(true);
         checkGrantedSpend(task);
         // A carried `/first` is spent once it has its slot, as one typed here is.
-        holding.set(taskId, { start, asked: rank === 'first' ? undefined : rank, lane });
+        ours.took(taskId, { start, asked: rank === 'first' ? undefined : rank, lane });
         // Out of the queue, its line is over: an open client drew `next for a slot` with the slot already taken,
         // through the compile and the worker's boot (R20 review). A task killed in the queue never gets here.
-        if (said.has(taskId)) {
-          o.store.updateTask(taskId, { lastAction: STARTING_ROW });
-          o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
-        }
+        if (said.has(taskId)) starting(taskId);
       } catch (e) {
         // Out of the queue before a slot: the outcome the runner announces — the queue full by your own limit, else paused by a `/pause`, else killed.
         slotFailed(e, taskId, revision);
       } finally {
-        waiting.delete(taskId);
-        starts.delete(taskId);
-        said.delete(taskId);
-        pausing.delete(taskId);
-        restamp();
+        left(taskId);
       }
     },
     freeSlot: (taskId) => {
-      holding.delete(taskId);
-      if (!givenBack.delete(taskId)) o.slots.release(o.repo, taskId);
+      ours.free(taskId);
       restamp();
     },
     first: (taskId) => {
@@ -391,7 +394,8 @@ export const createGate = (o: GateOptions): Gate => {
     cancel: (taskId) => { const row = o.store.task(taskId); return stopDoor(taskId, stopWords(row.ok ? row.value?.stopReason : undefined, KILLED_QUEUED)) || o.slots.cancel(taskId); },
     pause: (taskId, why) => {
       if (stopDoor(taskId, pausedOutcome(why))) return ok(queuedPaused(taskId));
-      if (!waiting.has(taskId) || o.slots.positionOf(taskId) === 0) return null;
+      // Started work waiting to go on is its worker's to pause, once it is back.
+      if (!waiting.has(taskId) || ours.gave(taskId) !== undefined || o.slots.positionOf(taskId) === 0) return null;
       pausing.set(taskId, why);
       o.slots.cancel(taskId);
       return ok(queuedPaused(taskId));

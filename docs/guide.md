@@ -357,6 +357,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   machine's cores free, so a review starts beside them. Together, builds and reviews share all its cores and its memory:
   where those are short, a review takes them before any new build. When a worker's slot frees, a review's fix runs
   before new build work, unless you have put a task ahead with `/first`.
+- **A task parked on your card holds no slot.** Its row says `waiting on you · parked` and other work runs meanwhile.
+  Once you answer, it waits for a slot like any task and then goes on in the same session.
 - **Done needs a change or your checks' word, and a review needs a change.** A task whose branch changes no file has
   nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
   checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red

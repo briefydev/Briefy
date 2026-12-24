@@ -4,7 +4,7 @@
 //
 // It sits apart from `tasks.ts` because that file is at its line cap (R6), the same trade `gate.ts` made: the runner
 // sequences legs, and this is what one leg ending in a park means for the next.
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { PARKED_ROW, RESUMING_ROW, stopWords } from '../core/words.js';
 import type { Parked } from '../workers/holds.js';
 import type { Leased } from '../workers/pool.js';
@@ -51,7 +51,7 @@ const CONTINUE = 'Continue.';
 /** A checkpoint the runner asked for, marked as one: it cut the worker's turn short to ask (`legs.ts cutShort`). */
 const asked = (paused: Paused | null): Paused | null => (paused === null ? null : { ...paused, asked: true });
 
-export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) => string | undefined, nobody: (taskId: string) => void): Parking => {
+export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) => string | undefined, nobody: (taskId: string) => void, slotAgain: (taskId: string) => Promise<void>): Parking => {
   const wakes = new Map<string, () => void>();
   /** Per task, the resume whose leg is running: when that leg ends without another park, the answers it did not use
    *  go (`holds.ts`, R20 pass 8). */
@@ -80,6 +80,13 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     const byYou = stopped(taskId);
     return byYou === undefined ? null : stopWords(byYou, `killed by you: ${byYou}`);
   };
+  /** The slot its park gave back, taken again before its worker is; why the task must not go on, or null. */
+  const placed = async (taskId: string): Promise<string | null> => {
+    wakes.set(taskId, () => { o.slots.cancel(taskId); });
+    const got = await tryCatch(() => slotAgain(taskId));
+    wakes.delete(taskId);
+    return killedBy(taskId) ?? (got.ok ? null : got.error.message);
+  };
   /** A park waited out and its session opened again, with every answer it got or that nobody gave one: every caller — the
    *  runner's loop, a wait between legs, the checkpoint ask — goes on from here. */
   const resumed = async (p: Progress): Promise<Result<Next, string> | null> => {
@@ -93,12 +100,13 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     wakes.delete(p.taskId);
     const killed = killedBy(p.taskId);
     if (killed !== null) return err(killed);
-    return reopened(p, parked);
+    board(o, p.taskId, { lastAction: RESUMING_ROW });
+    o.bus.emit({ type: 'worker.resuming', taskId: p.taskId, workerId: p.lease.worker.id });
+    const held = await placed(p.taskId);
+    return held === null ? reopened(p, parked) : err(held);
   };
   /** The parked session opened again, its answers in, on the words it reads first. */
   const reopened = async (p: Progress, parked: Parked): Promise<Result<Next, string>> => {
-    board(o, p.taskId, { lastAction: RESUMING_ROW });
-    o.bus.emit({ type: 'worker.resuming', taskId: p.taskId, workerId: p.lease.worker.id });
     const back = await parked.resume();
     if (back.ok) resumes.set(p.taskId, back.value.over);
     if (back.ok && back.value.nobody) nobody(p.taskId);
@@ -113,7 +121,9 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     answers: async (p, cp) => {
       for (const left of cp.open_questions) if (left.trim() !== '' && p.prev?.open_questions.includes(left) !== true) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `left open, asked of nobody: ${left}` });
       const said = await o.pool.waitOn(p.lease, o.answerer.answer(p.taskId, cp.needs_answer.filter((q) => q.trim() !== ''), cp.open_questions));
-      const killed = killedBy(p.taskId);
+      // A park still ending gives its slot back at its end: past it, so whichever worker goes on has one.
+      if (killedBy(p.taskId) === null) await o.pool.parked(p.lease)?.answered;
+      const killed = killedBy(p.taskId) ?? await placed(p.taskId);
       return killed === null ? ok(said) : err(killed);
     },
     inPlace: async (p, cp, input) => {

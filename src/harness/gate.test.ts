@@ -661,6 +661,54 @@ describe('review places of their own', () => {
   });
 });
 
+describe('a task whose worker is parked on a card', () => {
+  /** One slot, two repositories: `parked` started in the first, and `other` asks for the slot from the second. */
+  const twoRepos = async (): Promise<{ readonly one: OneSlot; readonly parked: string; readonly beside: Gate; readonly other: string; readonly started: Promise<void> }> => {
+    const one = oneSlot();
+    const parked = filedTask(one, 'add a settings screen');
+    await one.gate.slotFor(asked(parked));
+    one.store.updateTask(parked, { state: 'running' });
+    const store = freshStore();
+    // Its id is its own, as ids are across the repositories of one daemon.
+    filedTask({ store }, 'an earlier task');
+    const other = filedTask({ store }, 'add a help screen');
+    const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+    const beside = createGate({ store, bus: recording().bus, slots: one.slots, quota: NO_QUOTA, repo: '/b', limits: () => fleet.of('/b'), holds: fleet.holds, assign: { rank: () => [] }, doors: DOORS });
+    return { one, parked, beside, other, started: beside.slotFor(asked(other)) };
+  };
+  const park = (one: OneSlot, taskId: string): void => { one.seen.bus.emit({ type: 'worker.parked', taskId, workerId: 'w1' }); };
+
+  it('gives its slot to a waiting task of another repository, and takes one again before it goes on', async () => {
+    const { one, parked, beside, other, started } = await twoRepos();
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 1 });
+    park(one, parked);
+    await started;
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 0 });
+    // Its answer is in: it waits in the queue as started work, its row saying for what.
+    const again = one.gate.slotAgain(parked);
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 1 });
+    expect(taskIn(one.store, parked)).toMatchObject({ state: 'running', lastAction: 'queued · build · next for a slot · 1 of 1 running' });
+    beside.freeSlot(other);
+    await again;
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 0 });
+    one.gate.freeSlot(parked);
+    expect(one.slots.state()).toMatchObject({ taken: 0, waiting: 0 });
+  });
+
+  it('frees nothing of another task when it ends without its slot, stopped in its park or in the queue after it', async () => {
+    const { one, parked, beside, other, started } = await twoRepos();
+    park(one, parked);
+    await started;
+    const again = one.gate.slotAgain(parked);
+    one.gate.cancel(parked);
+    await expect(again).rejects.toThrow();
+    one.gate.freeSlot(parked);
+    expect(one.slots.state()).toMatchObject({ taken: 1, waiting: 0 });
+    beside.freeSlot(other);
+    expect(one.slots.state()).toMatchObject({ taken: 0, waiting: 0 });
+  });
+});
+
 describe('a vendor window shut on started work (vendor-out, 2026-11-03)', () => {
   it('gives the slot back for the wait, names the vendor on a queued row, and takes a slot again at the reset', async () => {
     // The week ran out: the started tasks held every session while only waiting, and the rest sat `5th for a slot`.
