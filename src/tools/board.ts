@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { filesNamed } from '../core/changes.js';
 import { MENU_COMMANDS } from '../core/commands.js';
 import { fit, shownOf } from '../core/fit.js';
-import { plural, taskWord } from '../core/words.js';
+import { plural, stopResumes, taskWord } from '../core/words.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
 import { DONE_STATES, FAILED_STATES, TERMINAL } from '../harness/landing.js';
 import { newestVerdict, onBaseOf, verdictGate } from '../harness/nothing-ran.js';
@@ -121,7 +121,7 @@ export const leftIn = async ({ id, worktree: at }: Pick<TaskRow, 'id' | 'worktre
   if (at === null || at === '' || !(await stat(at).then(() => true, () => false))) return [];
   const left = await uncommittedFiles(at);
   if (!left.ok) return [`#${id}: whether ${at} holds uncommitted work could not be read: ${left.error.message}`];
-  return left.value.length === 0 ? [] : [`#${id} left ${plural(left.value.length, 'changed file')} uncommitted, on no branch: ${filesNamed(left.value)} — kept in ${at} — /resume ${id} goes on from there`];
+  return left.value.length === 0 ? [] : [`#${id} left ${plural(left.value.length, 'changed file')} uncommitted, on no branch: ${filesNamed(left.value)} — kept in ${at} — ${stopResumes(id)} from there`];
 };
 
 /** **What a task that ended short left uncommitted**, read off its checkout now: its branch holds none of it, so a row

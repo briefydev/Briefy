@@ -15,6 +15,7 @@ import { CONFIRM_NO, type AskKind, type Confirm, type RowMenuAct } from './scree
 import type { TaskNode } from './tree.js';
 import { rowTitle } from './work-title.js';
 import { workLabel } from '../core/goal.js';
+import { stopResumes } from '../core/words.js';
 
 /** What the box says: its edge, the risk, the question over the answers, and its answers. */
 type Words = Pick<Confirm, 'title' | 'risk' | 'question' | 'no' | 'yes' | 'other'>;
@@ -55,7 +56,7 @@ const stopped = (f: Facts): Words => {
   const state = f.task?.state ?? '';
   if (state === 'queued') return { title: `Cancel #${f.id}`, risk: 'leaves the queue before it starts', question: 'Cancel it?', no: 'No, keep it', yes: 'Yes, cancel it' };
   if (f.task?.room === true) return { title: `Stop #${f.id} for good`, risk: 'CLI closes for good · checkout and branch stay', question: 'Stop it for good?', no: 'No, keep it', yes: 'Yes, stop it for good' };
-  const risk = state === 'paused' ? 'closes where it stands · worktree stays' : 'stops mid-step · files stay · /resume goes on';
+  const risk = state === 'paused' ? 'closes where it stands · worktree stays' : `stops mid-step · files stay · ${stopResumes()}`;
   return { title: `Stop #${f.id}`, risk, question: 'Stop it now?', no: 'No, keep it', yes: 'Yes, stop it' };
 };
 
