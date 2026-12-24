@@ -18,6 +18,7 @@ import { createBus, type Stamped } from '../core/events.js';
 import { headOf } from '../core/repo.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { commitFiles, fixtureRepo, gitIn, gitSync, tempDir, tempRepo, until } from './fixture.js';
+import { terminalWith } from './terminal-env-fixture.js';
 import { createBrowsers } from './browsers.js';
 import { createPool, type Leased, type Pool, type PoolOptions } from './pool.js';
 import { createWarmth, type Warmth } from './warmth.js';
@@ -40,7 +41,7 @@ import { pinnedDirs } from './daemon-git.js';
 import { picturesOf } from './scratch.js';
 import { jailSpecOf, real, type JailBackend } from './jail.js';
 import { paths, socketTooLong } from '../core/paths.js';
-import { spawnEnv } from './env.js';
+import { spawnEnv, workerEnv } from './env.js';
 import * as environment from './worker-git.js';
 import * as homes from './agent-homes.js';
 import * as config from '../core/config.js';
@@ -105,7 +106,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
+type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'terminalOf' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -130,12 +131,13 @@ afterEach(async () => {
 
 const sharedOf = (o: Daemonish): Pick<PoolOptions, 'shared' | 'sessions' | 'held'> => ({ ...(o.held === undefined ? {} : { held: o.held }), ...(o.shared === undefined ? {} : { shared: o.shared }), ...(o.sessions === undefined ? {} : { sessions: o.sessions }) });
 /** What tells the pool whose work a task is, and what it does with the user's own. */
-const whoseOf = (o: Daemonish): Pick<PoolOptions, 'traced' | 'shared' | 'sessions' | 'held' | 'restsOn' | 'movers' | 'open' | 'dialledHere'> => ({
+const whoseOf = (o: Daemonish): Pick<PoolOptions, 'traced' | 'terminalOf' | 'shared' | 'sessions' | 'held' | 'restsOn' | 'movers' | 'open' | 'dialledHere'> => ({
   dialledHere: () => o.dialledHere?.() === true,
   ...sharedOf(o),
   ...(o.movers === undefined ? {} : { movers: o.movers }),
   ...(o.open === undefined ? {} : { open: o.open }),
   ...(o.traced === undefined ? {} : { traced: o.traced }),
+  ...(o.terminalOf === undefined ? {} : { terminalOf: o.terminalOf }),
   ...(o.restsOn === undefined ? {} : { restsOn: o.restsOn }),
 });
 const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | keyof ReturnType<typeof whoseOf>> => ({
@@ -841,11 +843,13 @@ describe('whose work a worker runs', () => {
   /** What an open worker starts with, on a git taken to ask at a push. */
   const OPEN: NonNullable<PoolOptions['open']> = { ...workerLaunch, unasked: () => Promise.resolve(null), others: () => Promise.resolve([]) };
   const LOOK = { tool: 'Bash', input: { command: 'ls' }, what: 'run: ls', blastRadius: 'the worktree', reversible: true };
+  /** The terminal every line was typed in. */
+  const HELD = 'only-the-terminal-holds-this', TERMINAL = terminalWith({ DEPLOY_TOKEN: HELD, JAVA_HOME: '/opt/jdk' });
   /** A repo whose user opens their own work, and a pool over it that knows task 1 as theirs. */
   const ownOn = async (o: Omit<Parameters<typeof poolOn>[0], 'spareModel' | 'on'> = {}) => {
     const repo = await tempRepo();
     holdSettings({ [repo]: { ownWork: 'open' } });
-    return { repo, ...await poolOn({ spareModel: () => MODEL, on: repo, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN, traced: (id) => id === OWN, ...o }) };
+    return { repo, ...await poolOn({ spareModel: () => MODEL, on: repo, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN, traced: (id) => id === OWN, terminalOf: () => TERMINAL, ...o }) };
   };
   const start = async (pool: Pool, taskId: string, more: Partial<Parameters<Pool['acquire']>[0]> = {}): Promise<Leased> => {
     const got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/own-${taskId}`, ...more });
@@ -1054,6 +1058,31 @@ describe('whose work a worker runs', () => {
       expect(notesIn(events)).toEqual([[OWN, expect.stringContaining('is read as a task starts')]]);
       await pool.park(next.value);
       expect(kind(await start(pool, OWN))).toEqual(['off', true]);
+    } finally { await pool.close(); }
+  });
+
+  it('starts an open worker, and the next one of its task, in the environment of the terminal, which no event and no sandboxed worker holds', async () => {
+    const { pool, spawned, events } = await ownOn();
+    try {
+      const own = await start(pool, OWN), other = await start(pool, '2'), next = await pool.rotate(own, null);
+      if (!next.ok) throw new Error(next.error);
+      const held = [own, next.value].map((l) => { const { DEPLOY_TOKEN, JAVA_HOME, PATH } = envOf(spawned, l.worker.id); return [DEPLOY_TOKEN, JAVA_HOME, PATH]; });
+      expect(held).toEqual(Array(2).fill([HELD, '/opt/jdk', process.env['PATH']]));
+      expect(JSON.stringify(envOf(spawned, other.worker.id))).not.toContain(HELD);
+      expect(notesIn(events)).toEqual([]);
+      expect(JSON.stringify([events, own.jail.wrapWorker('/bin/true', []), own.context])).not.toContain(HELD);
+    } finally { await pool.close(); }
+  });
+
+  it('opens the user’s work without the terminal’s environment where none is held, with a worker’s own, and says so once on its row', async () => {
+    const { pool, spawned, events } = await ownOn({ terminalOf: () => undefined });
+    try {
+      const own = await start(pool, OWN), next = await pool.rotate(own, null);
+      if (!next.ok) throw new Error(next.error);
+      expect([kind(own), kind(next.value)]).toEqual([['off', true], ['off', true]]);
+      expect(envOf(spawned, own.worker.id)).toMatchObject(Object.fromEntries(Object.entries(workerEnv()).filter(([name]) => ['HOME', 'USER', 'LANG'].includes(name))));
+      expect(envOf(spawned, own.worker.id)).not.toHaveProperty('JAVA_HOME');
+      expect(notesIn(events)).toEqual([[OWN, expect.stringContaining('The environment of the terminal this task was typed in is not available')]]);
     } finally { await pool.close(); }
   });
 

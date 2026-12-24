@@ -18,6 +18,7 @@ export const flagSettings = (o: Pick<SpawnOptions, 'fast' | 'textOnly'>): Settin
 export const settingsWith = (flags: Settings, hooks: Hooks): Pick<SdkOptions, 'settings'> =>
   ({ settings: Object.keys(hooks).length > 0 ? JSON.stringify({ ...flags, hooks }) : flags });
 
+export const effortFlag = (effort: SdkOptions['effort'] | null): readonly string[] => (effort === undefined || effort === null ? [] : ['--effort', effort]);
 export const pluginDirs = (dirs: readonly string[]): readonly string[] => dirs.flatMap((dir) => ['--plugin-dir', dir]);
 
 const settingsFlag = (settings: SdkOptions['settings']): readonly string[] =>
@@ -31,7 +32,7 @@ export const workerArguments = (options: SdkOptions, mcp: { readonly own: Readon
   ...reachFlags(options), '--permission-mode', options.permissionMode ?? 'default',
   '--add-dir', options.cwd ?? '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: mcp.own }), ...mcp.file.flags,
   '--json-schema', JSON.stringify(options.outputFormat?.schema), ...(options.maxTurns === undefined ? [] : ['--max-turns', String(options.maxTurns)]),
-  ...(options.model === undefined ? [] : ['--model', options.model]),
+  ...(options.model === undefined ? [] : ['--model', options.model]), ...effortFlag(options.effort),
   ...(session === null ? [] : ['--resume', session]),
   ...settingsFlag(options.settings),
   ...(options.allowedTools === undefined || options.allowedTools.length === 0 ? [] : ['--allowedTools', options.allowedTools.join(',')]), ...pluginDirs(packs),

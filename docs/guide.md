@@ -1112,12 +1112,12 @@ sandbox too:
   and a variable's name alone counts for nothing. Nor is a variable read where nothing fills it in: in single quotes, or
   escaped, on a line that only says or keeps its words (`echo '$TOKEN' > notes.md`), or in a prompt handed to an agent,
   whose own commands are each read. A secret known by where it came from is a key Briefy holds, or a
-  value no worker is given of the environment Briefy started in or of a shell you opened `briefy` from (each `briefy`
+  value no worker in the sandbox is given of the environment Briefy started in or of a shell you opened `briefy` from (each `briefy`
   hands its shell's environment to the daemon over this machine's own socket, kept in its memory only), whatever its
   format (a cloud secret key, a password). Until its variable is said to hold a secret, only a value of 16 characters or more with no space in it counts, and not a
   path on disk or part of a value workers get: a shorter value turns up in ordinary text by chance and one with a
   space is words, so following them would take ordinary files and output for secrets, and a variable that holds one
-  is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker. Which variables hold a secret and which a setting (`GOPROXY`, a
+  is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker in the sandbox. Which variables hold a secret and which a setting (`GOPROXY`, a
   terminal's bundle id) is asked of the chat model once per variable, those with a short or spaced value included, by
   the variable's name alone, never its value; the answer is kept in Briefy's store, and the daemon's log
   (`~/.briefy/daemon.log`) names the variables it called settings whose values were held until then. Once a variable with a short or spaced value is said to hold a

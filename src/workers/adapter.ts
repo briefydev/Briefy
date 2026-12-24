@@ -356,6 +356,9 @@ export type SpawnOptions = {
     /** The call whose id a request carried is over, or every call where none is given: a yes to one covers no later push. */
     readonly ended: (callId?: string) => void;
   };
+  /** The environment of the terminal an open worker's task was typed in, for each process it starts (`terminal-env.ts terminalEnv`).
+   *  Absent on a sandboxed worker, and on an open one whose terminal's is no longer held. */
+  readonly terminal?: TerminalEnvironment | undefined;
   /** This worker's private vendor home — its login seeded in, nothing shared — or null for a worker with none. */
   readonly vendorHome: string | null;
   /** The loopback port this worker's own server listens on, free when the task's first worker was spawned

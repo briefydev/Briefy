@@ -77,6 +77,7 @@ const TEST_ONLY = {
   'src/harness/gate-fixture.ts': 'the permission gate on a scripted machine, for the gate\'s tests; the product builds its gate at boot',
   'src/workers/captures.ts': 'reads the recorded room screens for room-terminal.test.ts; the product never replays one',
   'src/workers/room-fixture.ts': 'a stand-in CLI behind the real room flags, for the rooms\' tests; the product opens your own CLIs',
+  'src/workers/terminal-env-fixture.ts': 'makes the environment of a terminal for the tests of open workers; the product holds the one a client sends',
   'src/evals/shared/card-close.ts': 'E144 retired 2026-10-22; its driver is the fixture of its survivor, src/engine/card-close.test.ts',
   'src/evals/frame-fixture.ts': 'the frame a screens test or an eval draws against, in one place so they agree',
   'src/evals/board-fixture.ts': 'synthetic board rows for drive tests, with observers that count task reads and worker scans in tests; the product receives real rows from the daemon',

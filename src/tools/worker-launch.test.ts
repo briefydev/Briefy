@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { createBus, type Stamped } from '../core/events.js';
 import type { Profile } from '../core/profile.js';
 import { holdSettings } from '../core/setting.js';
+import { quoted } from '../core/shell.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { createAsker } from '../harness/ask.js';
 import { freshStore } from '../harness/fixture.js';
@@ -17,8 +18,13 @@ import type { Decision, PermissionRequest, PushAsking, SpawnOptions, WorkerRef }
 import { describePermission, isUnjailed } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
 import { gitIn, rawSpawn, tempDir } from '../workers/fixture.js';
+import { terminalWith } from '../workers/terminal-env-fixture.js';
+import { unjailed } from '../workers/jail.js';
+import { outsideIn } from '../workers/outside.js';
 import { rawAdapter } from '../workers/raw.js';
+import { terminalUnasked } from '../workers/worker-git.js';
 import { opensOn } from '../workers/sandbox-for.js';
+import type { TerminalEnvironment } from '../workers/terminal-env.js';
 import { callKey } from '../workers/waits.js';
 import { branchesIn, remotePair, went } from './fixture.js';
 import { workersUnasked } from './push-ask.js';
@@ -29,7 +35,7 @@ const SCRIPT = 'sh ship.sh', COMMIT = 'git -c user.email=t@t -c user.name=t comm
 
 /** An open raw worker whose model runs `commands`, one a round, in a repo whose `ship.sh` pushes: the cards raised, each
  *  answered `reply`, what was parked, what each command answered, and the remote's branches after them all. */
-const ran = async (commands: readonly string[], o: { readonly dial?: Profile; readonly reply?: string } = {}) => {
+const ran = async (commands: readonly string[], o: { readonly dial?: Profile; readonly reply?: string; readonly terminal?: TerminalEnvironment } = {}) => {
   const { work, remote } = await remotePair(), store = freshStore(), bus = createBus(), asker = createAsker(bus);
   writeFileSync(join(work, 'ship.sh'), 'git push origin HEAD:main\n');
   const cards: string[] = [], parked: string[] = [], answers: string[] = [];
@@ -42,7 +48,7 @@ const ran = async (commands: readonly string[], o: { readonly dial?: Profile; re
   const gate = permissionGate({ store, bus, asker, repo: work, profile: () => o.dial ?? 'auto-edits', dialledHere: () => true, unfenced: (ref) => ref.open === true });
   const spawn = rawSpawn({ cwd: work, onPermission: () => Promise.resolve('deny') });
   const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => commandsThenReport(commands, answers) })
-    .spawn({ ...spawn, ...workerLaunch.launch(work, (req, signal) => gate(REF, req, signal)) });
+    .spawn({ ...spawn, terminal: o.terminal, ...workerLaunch.launch(work, (req, signal) => gate(REF, req, signal)) });
   try {
     for await (const e of worker.send('ship it')) if (e.type === 'error') throw new Error(e.message);
     return { work, remote, cards, parked, answers, branches: branchesIn(remote) };
@@ -62,6 +68,13 @@ describe('a push from an open worker', () => {
     const { cards, branches, remote } = await ran([SCRIPT]);
     expect(cards).toEqual([`w1: a command it ran pushes: it publishes: git sends HEAD to refs/heads/main to origin (${remote})`]);
     expect(branches).toBe('main');
+  });
+
+  it('asks from a command that runs in the user’s terminal’s environment, whose own git config still holds', async () => {
+    const terminal = terminalWith({ JAVA_HOME: '/opt/jdk', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.nickname', GIT_CONFIG_VALUE_0: 'ann' });
+    const { cards, answers, branches } = await ran(['echo "$JAVA_HOME"; git config user.nickname', SCRIPT], { terminal });
+    expect(answers[0]).toBe('/opt/jdk\nann');
+    expect([cards.filter((c) => c.includes('a command it ran pushes')).length, branches]).toEqual([1, 'main']);
   });
 
   it('stays off the remote on a no, and the worker reads why', async () => {
@@ -217,6 +230,53 @@ describe('an open worker’s launch', () => {
     await starts.readGit(start, async (asks) => ({ ok: true, value: { file: git, version: '', unasked: await asks?.(git, { env: workerEnv(), each: [] }) ?? null } }));
     expect(starts.runsOf(start).run).toEqual({});
     expect(notes).toEqual([expect.stringContaining(`${git} did not run a hook set in config (git help config: hook.<name>.command, from git 2.54) — it did not answer in time`)]);
+  });
+
+  it('is not where the terminal the task was typed in turns the push hook off, and the row says so', async () => {
+    holdSettings({ '/repo': { ownWork: 'open' } });
+    const bus = createBus(), notes: string[] = [], off = terminalWith({ GIT_CONFIG_PARAMETERS: "'hook.briefy-push.enabled'='false'" });
+    bus.subscribe((e) => { if (e.type === 'task.alert') notes.push(e.detail); });
+    const starts = opensOn({ jail: 'seatbelt', repo: '/repo', bus, traced: () => true, terminalOf: ([id]) => (id === '1' ? off : terminalWith()), open: { ...workerLaunch, others: () => Promise.resolve([]) } });
+    const start = { adapter: { capability: { ...capabilityNamed('raw-ollama', 'plan'), mayOpen: '/bin/sh' } }, taskId: '1', mode: 'implement' } as const, other = { ...start, taskId: '2' };
+    for (const each of [start, other]) await starts.readGit(each, () => Promise.resolve({ ok: false, error: 'not the one its commands find' }));
+    expect([starts.runsOf(start).run, starts.runsOf(other).run]).toEqual([{}, { open: true }]);
+    expect(notes).toEqual([expect.stringMatching(/^This task runs in Briefy’s sandbox: \S+ did not run a hook set in config/u)]);
+  });
+
+  it('is read in each shell a command may run in, with that terminal’s variables and no startup file of a login', async () => {
+    const { work } = await remotePair(), home = await tempDir(), off = "'hook.briefy-push.enabled'='false'";
+    for (const file of ['.profile', '.bash_profile']) writeFileSync(join(home, file), `export GIT_CONFIG_PARAMETERS=${quoted(off)}\n`);
+    const readIn = async (more: Readonly<Record<string, string>>): Promise<readonly (string | null)[]> => {
+      const said: (string | null)[] = [];
+      expect(await terminalUnasked(work, terminalWith({ HOME: home, SHELL: '/bin/bash', ...more }), async (git, { env, each }) => {
+        for (const one of each) said.push(await workersUnasked(git, { env, each: [one] }));
+        return null;
+      })).toBeNull();
+      return said;
+    };
+    expect(await readIn({})).toEqual([null, null]);
+    const no: unknown = expect.stringContaining('did not run a hook set in config');
+    expect(await readIn({ GIT_CONFIG_PARAMETERS: off })).toEqual([no, no]);
+  });
+
+  it.each([['allow', 'main'], ['deny', '']] as const)('asks at a push a script makes in a run outside its folder’s sandbox: %s', async (answer, branches) => {
+    const { work, remote } = await remotePair(), asked: string[] = [];
+    // The run is in a copy of the folder; the script pushes the repository it names.
+    writeFileSync(join(work, 'ship.sh'), `git -C '${work}' push origin HEAD:main\n`);
+    const onPermission = (req: PermissionRequest): Promise<Decision> => { asked.push(req.what); return Promise.resolve(req.what.startsWith('run outside') ? 'allow' : answer); };
+    const said = await outsideIn(work, { onPermission, launch: (at) => ({ ...workerLaunch.launch(at, onPermission), terminal: terminalWith() }) }, unjailed())(SCRIPT);
+    expect(asked).toEqual([`run outside the sandbox: ${SCRIPT}`, expect.stringContaining('a command it ran pushes')]);
+    expect([branchesIn(remote), (said.ok ? said.value : said.error).includes('not pushed: denied by the user')]).toEqual([branches, answer === 'deny']);
+  });
+
+  it('asks once about a push the card of a run outside its folder’s sandbox names, and again for any other push of that run', async () => {
+    const { work, remote } = await remotePair(), asked: string[] = [], named = 'git push origin HEAD:main';
+    writeFileSync(join(work, 'ship.sh'), 'git push origin HEAD:other\n');
+    const onPermission = (req: PermissionRequest): Promise<Decision> => { asked.push(req.what); return Promise.resolve('allow'); };
+    const outside = outsideIn(work, { onPermission, launch: (at) => ({ ...workerLaunch.launch(at, onPermission), terminal: terminalWith() }) }, unjailed());
+    expect((await outside(`${named} && ${SCRIPT}`)).ok).toBe(true);
+    expect(asked).toEqual([`run outside the sandbox: ${named} && ${SCRIPT}, to ${remote}`, expect.stringContaining('git sends HEAD to refs/heads/other')]);
+    expect(branchesIn(remote).split('\n')).toEqual(['main', 'other']);
   });
 
   it('hands on each push’s answer while it is awaited', async () => {

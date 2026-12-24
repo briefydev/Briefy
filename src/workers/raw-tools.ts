@@ -48,7 +48,7 @@ type Touch = 'read' | 'write' | 'search';
 /** What an open worker's command runs with beside its environment (`SpawnOptions.asYou`). `clock`: its time limit, which
  *  stands still while a push of its is asked about. `over`: the environment it is laid over. */
 type OwnEnv = (clock: CommandClock, over: Readonly<Record<string, string>>) => Promise<Readonly<Record<string, string>>>;
-type ToolContext = Pick<SpawnOptions, 'cwd' | 'jail' | 'port' | 'browser' | 'egress' | 'leg'> & { readonly ownEnv?: OwnEnv | undefined };
+type ToolContext = Pick<SpawnOptions, 'cwd' | 'jail' | 'port' | 'browser' | 'egress' | 'leg'> & { readonly ownEnv?: OwnEnv | undefined; /** Named even where there is none: left out, a command would run without it unsaid. */ readonly terminal: SpawnOptions['terminal'] };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -336,5 +336,5 @@ export const callRawTool = async (o: SpawnOptions, name: string, input: unknown,
   const decision: Decision = card === null ? 'allow' : await o.onPermission(card);
   const refused = denialOf(decision);
   if (refused !== null) return err(refused);
-  return unread(await tool.handler(editedInput(decision, record), { cwd: o.cwd, jail: o.jail, port: o.port, ownEnv, ...(o.leg === undefined ? {} : { leg: o.leg }), ...(o.egress === undefined ? {} : { egress: o.egress }), ...(o.browser === undefined ? {} : { browser: o.browser }) }));
+  return unread(await tool.handler(editedInput(decision, record), { cwd: o.cwd, jail: o.jail, port: o.port, ownEnv, terminal: o.terminal, ...(o.leg === undefined ? {} : { leg: o.leg }), ...(o.egress === undefined ? {} : { egress: o.egress }), ...(o.browser === undefined ? {} : { browser: o.browser }) }));
 };

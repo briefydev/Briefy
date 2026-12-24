@@ -4,7 +4,9 @@
 // the CLI is read back rather than trusted, the way `claude-session.test.ts` reads its session.
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChildProcess } from 'node:child_process';
+import { onHost } from './jail-fixture.js';
+import { execFileSync, type ChildProcess } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { PipedProcess } from './piped-process-fixture.js';
 import type { SpawnOptions as ProcessOptions } from 'node:child_process';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -19,6 +21,8 @@ import { attachArgs, claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-co
 import { claudeKeyReady } from './claude-key.js';
 import { carrySetup, workerShares } from './worker-setup.js';
 import { blankScreen, rawSpawn, tempDir } from './fixture.js';
+import { terminalWith } from './terminal-env-fixture.js';
+import { sharedLogin } from '../providers/login-homes.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import type { BrowserAccess, BrowserInput } from './browser-tool.js';
 import { HEADLESS_TURN, RESUMED_TOTAL_USD, RESUMED_TURN, RESUMED_TURN_USD, SESSION_ID } from './transcripts/headless-turn.js';
@@ -413,6 +417,112 @@ describe('a Claude worker paid for two ways', () => {
         return Promise.resolve();
       });
       expect(opened).toHaveLength(queries);
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  it('keeps the login chosen in Briefy on both ways, and in the terminal opened on one, where the user’s terminal holds a key, a token and a provider of its own', async () => {
+    const theirs = { ANTHROPIC_API_KEY: 'terminal-key', ANTHROPIC_AUTH_TOKEN: 'terminal-token', ANTHROPIC_BASE_URL: 'http://terminal', CLAUDE_CODE_OAUTH_TOKEN: 'terminal-oauth', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/terminal' };
+    const terminal = terminalWith({ ...theirs, JAVA_HOME: '/opt/jdk', SHELL: '/bin/bash' }), ofTheirs = (env: unknown): readonly string[] => Object.entries(theirs).flatMap(([name, value]) => (isObject(env) && env[name] === value ? [name] : []));
+    await claudeKeyReady();
+    useKeyRing({ sealed: () => 'sk-ant-api03-kept-in-briefy-0123456789', off: () => false, plan: () => false });
+    const keyed = await sdkWorker({ terminal });
+    try {
+      const env = opened.at(-1)?.['env'];
+      expect(env).toMatchObject({ JAVA_HOME: '/opt/jdk' });
+      expect(isObject(env) && String(env['ANTHROPIC_API_KEY'])).toMatch(/^briefy-masked-/u);
+      expect([ofTheirs(env), isObject(env) && 'CLAUDE_SECURESTORAGE_CONFIG_DIR' in env]).toEqual([[], false]);
+      streamed.splice(0, streamed.length, ...HEADLESS_TURN);
+      await eventsOf(keyed);
+      terminals.length = 0;
+      expect(keyed.attach?.().ok).toBe(true);
+      expect(terminals[0]?.env).toMatchObject({ JAVA_HOME: '/opt/jdk', ...sharedLogin() });
+      expect(ofTheirs(terminals[0]?.env)).toEqual([]);
+    } finally { await keyed.close(); useKeyRing(null); }
+    installedClaude();
+    try {
+      await withBinary({ terminal }, async (_worker, run) => {
+        expect(run.options.env).toMatchObject({ JAVA_HOME: '/opt/jdk', CLAUDE_CODE_SHELL: '/bin/bash', ...sharedLogin() });
+        // The script its commands go through is a file: none of the terminal's variables is in it.
+        expect(await readFile(String(run.options.env?.['CLAUDE_CODE_SHELL_PREFIX']), 'utf8')).not.toContain('/opt/jdk');
+        expect(run.options.env).not.toHaveProperty('ANTHROPIC_API_KEY');
+        expect(ofTheirs(run.options.env)).toEqual([]);
+      });
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  /** What Briefy sets for a worker's commands too: its port, its temporary folder, its marks and where it asks for the browser. */
+  const FOR_COMMANDS: readonly string[] = ['BRIEFY_ANSWERS', 'BRIEFY_BORN', 'BRIEFY_FACTS', 'BRIEFY_GOAL_FILES', 'BRIEFY_OWNER', 'PORT', 'PYTHONDONTWRITEBYTECODE', 'TEMP', 'TMP', 'TMPDIR'];
+  onHost.each(['your key', 'your plan'])('gives the terminal’s own key and address to a command, and to no command what Briefy sets for the CLI alone, on %s', async (pays) => {
+    const typed = { ANTHROPIC_API_KEY: 'terminal-key', CLAUDE_CODE_SIMPLE: '1', MY_API_URL: 'http://mine', DOCKER_HOST: 'tcp://theirs' }, terminal = terminalWith(typed);
+    const seenBy = (given: unknown): readonly unknown[] => {
+      const env = z.record(z.string(), z.string().optional()).parse(given), prefix = env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
+      expect(readFileSync(prefix, 'utf8')).not.toContain('terminal-key');
+      expect([env['ANTHROPIC_API_KEY'] === 'terminal-key', env['CLAUDE_CODE_SIMPLE'], env['MY_API_URL'], env['DOCKER_HOST']]).toEqual([false, undefined, 'http://mine', 'tcp://theirs']);
+      const commandEnv = Object.fromEntries(execFileSync(prefix, ['env -0'], { env, encoding: 'utf8' }).split('\0').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+      // Of the names the CLI was started with past the terminal's, a command keeps those that are for it.
+      expect(Object.keys(env).filter((name) => env[name] !== undefined && !(name in terminal.variables()) && name in commandEnv).sort()).toEqual(FOR_COMMANDS.filter((name) => name in env));
+      return execFileSync(prefix, ['printf "%s\\n" "$ANTHROPIC_API_KEY" "${ANTHROPIC_BASE_URL-none}" "$CLAUDE_CODE_SIMPLE" "$MY_API_URL" "$DOCKER_HOST"'], { env, encoding: 'utf8' }).trim().split('\n');
+    };
+    const theirs = ['terminal-key', 'none', '1', 'http://mine', 'tcp://theirs'];
+    if (pays === 'your plan') {
+      installedClaude();
+      try { await withBinary({ terminal }, (_worker, run) => { expect(seenBy(run.options.env)).toEqual(theirs); return Promise.resolve(); }); } finally { vi.restoreAllMocks(); }
+      return;
+    }
+    await claudeKeyReady();
+    useKeyRing({ sealed: () => 'sk-ant-api03-kept-in-briefy-0123456789', off: () => false, plan: () => false });
+    const worker = await sdkWorker({ terminal });
+    try { expect(seenBy(opened.at(-1)?.['env'])).toEqual(theirs); } finally { await worker.close(); useKeyRing(null); }
+  });
+
+  onHost.each([['with a terminal held', terminalWith({ MY_API_URL: 'http://mine' })], ['with none held', undefined]] as const)('gives the placeholder and the forwarder to the CLI of a worker with no sandbox, and to none of its commands, %s', async (_held, terminal) => {
+    const paid = ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'], asYou = { start: () => Promise.reject(new Error('nothing is started')), ended: () => undefined };
+    useKeyRing({ sealed: () => 'sk-ant-api03-kept-in-briefy-0123456789', off: () => false, plan: () => false });
+    await claudeKeyReady();
+    const worker = await sdkWorker({ terminal, asYou });
+    try {
+      const env = z.record(z.string(), z.string().optional()).parse(opened.at(-1)?.['env']);
+      expect(paid.filter((name) => env[name] !== undefined)).toEqual(paid);
+      const names = execFileSync(env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', ['env -0'], { env, encoding: 'utf8' }).split('\0').map((line) => line.slice(0, line.indexOf('=')));
+      expect(paid.filter((name) => names.includes(name))).toEqual([]);
+    } finally { await worker.close(); useKeyRing(null); }
+  });
+
+  onHost.each(['a terminal held', 'none held'])('has a command find the git its CLI was started to find where a login shell’s files put another before it, with %s', async (held) => {
+    const home = await tempDir(), read = join(home, 'read'), other = join(home, 'other'), find = 'command -v git';
+    for (const dir of [read, other]) { mkdirSync(dir); writeFileSync(join(dir, 'git'), '#!/bin/sh\n', { mode: 0o755 }); }
+    writeFileSync(join(home, '.bash_profile'), `export PATH='${other}':"$PATH"\n`);
+    vi.stubEnv('PATH', `${read}:${process.env['PATH'] ?? '/usr/bin:/bin'}`);
+    const worker = await sdkWorker({ terminal: held === 'none held' ? undefined : terminalWith(), asYou: { start: () => Promise.reject(new Error('nothing is started')), ended: () => undefined } });
+    try {
+      const env: Readonly<Record<string, string | undefined>> = { ...z.record(z.string(), z.string().optional()).parse(opened.at(-1)?.['env']), HOME: home };
+      const inLogin = (line: string): string => execFileSync('/bin/bash', ['-lc', line], { env, encoding: 'utf8' }).trim();
+      expect([inLogin(find), inLogin(`'${env['CLAUDE_CODE_SHELL_PREFIX'] ?? ''}' '${find}'`)]).toEqual([join(other, 'git'), join(read, 'git')]);
+      streamed.splice(0, streamed.length, ...HEADLESS_TURN);
+      expect((await eventsOf(worker)).flatMap((e) => (e.type === 'unmodeled' && e.kind === 'setup' && e.text.includes('PATH') ? [e.text] : []))).toEqual([]);
+    } finally { await worker.close(); vi.unstubAllEnvs(); }
+  });
+
+  it('starts on the effort the terminal sets, where Briefy’s own replaces it, and says once which of its variables the CLI is started without', async () => {
+    const worker = await sdkWorker({ terminal: terminalWith({ CLAUDE_CODE_EFFORT_LEVEL: 'max', CLAUDE_CODE_SAFE_MODE: '1' }) });
+    try {
+      expect(opened.at(-1)).toMatchObject({ effort: 'max' });
+      expect(opened.at(-1)?.['env']).not.toHaveProperty('CLAUDE_CODE_EFFORT_LEVEL');
+      expect(opened.at(-1)?.['env']).not.toHaveProperty('CLAUDE_CODE_SAFE_MODE');
+      streamed.splice(0, streamed.length, ...HEADLESS_TURN);
+      const said = (await eventsOf(worker)).flatMap((e) => (e.type === 'unmodeled' && e.kind === 'setup' ? [e.text] : []));
+      // The level holds, so it is not named.
+      expect(said).toEqual([expect.stringContaining(': CLAUDE_CODE_SAFE_MODE — its commands have')]);
+    } finally { await worker.close(); }
+    const sandboxed = await sdkWorker();
+    try { expect(opened.at(-1)).not.toHaveProperty('effort'); } finally { await sandboxed.close(); }
+    installedClaude();
+    try {
+      await withBinary({ terminal: terminalWith({ CLAUDE_CODE_EFFORT_LEVEL: 'max' }) }, async (own, run) => {
+        expect(run.args[run.args.indexOf('--effort') + 1]).toBe('max');
+        for (const effort of ['low', null]) await own.tune?.({ effort });
+        expect(run.written.flatMap((m) => (isObject(m['request']) && m['request']['subtype'] === 'apply_flag_settings' ? [m['request']['settings']] : []))).toEqual([{ effortLevel: 'low' }, { effortLevel: 'max' }]);
+      });
     } finally { vi.restoreAllMocks(); }
   });
 

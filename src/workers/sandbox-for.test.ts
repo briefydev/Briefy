@@ -1,5 +1,7 @@
 // A worker starts open only where everything it takes holds: each input alone turned away from that is the sandbox.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { capabilityNamed } from '../evals/kit.js';
 import { seedStore } from '../memory/fixture.js';
 import { ownWorkIn } from '../memory/store-goals.js';
@@ -9,7 +11,10 @@ import { forRepo } from '../memory/store-repo.js';
 import { err, ok, tryCatch } from '../core/result.js';
 import type { WorkerAdapter } from './adapter.js';
 import type { WorkerGitResult } from './worker-git.js';
+import { tempDir } from './fixture.js';
+import { terminalWith } from './terminal-env-fixture.js';
 import { couldOpen, opensOn } from './sandbox-for.js';
+import type { TerminalEnvironment } from './terminal-env.js';
 
 type Pool = Parameters<typeof opensOn>[0];
 type Start = Parameters<ReturnType<typeof opensOn>['opens']>[0];
@@ -65,16 +70,17 @@ describe('whether a worker starts open', () => {
   });
 
   /** A pool whose user opens their own work, with the notes its starts leave: each its task and its words. */
-  const noted = (open: Partial<typeof LAUNCH> = {}): { readonly starts: ReturnType<typeof opensOn>; readonly notes: (readonly [string, string])[] } => {
+  const noted = (open: Partial<typeof LAUNCH> = {}, pool: Partial<Pool> = {}): { readonly starts: ReturnType<typeof opensOn>; readonly notes: (readonly [string, string])[] } => {
     holdSettings({ [REPO]: { ownWork: 'open' } });
     const bus = createBus(), notes: (readonly [string, string])[] = [];
     bus.subscribe((e) => { if (e.type === 'task.alert') notes.push([e.taskId, e.detail]); });
-    return { starts: opensOn({ ...POOL, bus, traced: () => true, open: { ...LAUNCH, ...open } }), notes };
+    return { starts: opensOn({ ...POOL, bus, traced: () => true, open: { ...LAUNCH, ...open }, ...pool }), notes };
   };
   const NO = 'this git asks at no push', SANDBOXED = 'This task runs in Briefy’s sandbox: ';
 
   it.each<{ readonly where: string; readonly git?: WorkerGitResult; readonly unasked?: () => Promise<string | null>; readonly why: string }>([
     { where: 'that git does not ask at a push', unasked: () => Promise.resolve(NO), why: NO },
+    { where: 'git’s own words hold a secret, hidden there,', unasked: () => Promise.resolve('fatal: bad config AKIAIOSFODNN7EXAMPLE'), why: 'fatal: bad config [secret hidden]' },
     { where: 'the reading fails', unasked: () => Promise.reject(new Error('no temp folder')), why: 'no temp folder' },
     { where: 'there is no git', git: { ...err('no git on the PATH'), missing: 'git' }, why: 'no git on the PATH' },
   ])('is not where $where, which the row says once', async ({ git, unasked, why }) => {
@@ -137,6 +143,36 @@ describe('whether a worker starts open', () => {
     starts.runsOf(START);
     starts.runsOf({ ...START, taskId: '2' });
     expect(notes).toEqual([['1', `${SANDBOXED}${NO}`], ['2', `${SANDBOXED}${NO}`]]);
+  });
+
+  it('reads the git on the PATH of the terminal a task was typed in, and goes by that reading for that terminal alone', async () => {
+    holdSettings({ [REPO]: { ownWork: 'open' } });
+    const bin = await tempDir(), git = join(bin, 'git'), read: (readonly [string, string | undefined])[] = [];
+    writeFileSync(git, '#!/bin/sh\n', { mode: 0o755 });
+    const terminals: Readonly<Record<string, TerminalEnvironment>> = { 1: terminalWith({ PATH: bin }), 2: terminalWith() };
+    const starts = opensOn({ ...POOL, traced: () => true, terminalOf: ([id = '']) => terminals[id], open: { ...LAUNCH, unasked: (file, { env }) => { read.push([file, env['PATH']]); return Promise.resolve(file === git ? NO : null); } } });
+    const second = { ...START, taskId: '2' };
+    await starts.readGit(START, reads());
+    await starts.readGit(second, reads());
+    expect(read).toEqual([[git, bin], [expect.not.stringContaining(bin), process.env['PATH']]]);
+    expect([START, second].map((s) => starts.opens(s))).toEqual([false, true]);
+  });
+
+  it('reads the git a command finds, by a PATH entry that is relative to the checkout too', async () => {
+    const repo = await tempDir(), bin = join(repo, 'node_modules', '.bin'), read: string[] = [];
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'git'), '#!/bin/sh\n', { mode: 0o755 });
+    holdSettings({ [repo]: { ownWork: 'open' } });
+    const starts = opensOn({ ...POOL, repo, traced: () => true, terminalOf: () => terminalWith({ PATH: `node_modules/.bin:${process.env['PATH'] ?? ''}` }), open: { ...LAUNCH, unasked: (file) => { read.push(file); return Promise.resolve(null); } } });
+    await starts.readGit(START, reads());
+    expect(read).toEqual([join(bin, 'git')]);
+  });
+
+  it('is not where the terminal’s PATH has no git, though the workers’ own has', async () => {
+    const { starts, notes } = noted({}, { terminalOf: () => terminalWith({ PATH: '/nowhere' }) });
+    await starts.readGit(START, reads());
+    expect(starts.opens(START)).toBe(false);
+    expect(notes).toEqual([['1', expect.stringContaining('no git on the PATH of the terminal')]]);
   });
 
   it.each<{ readonly but: string; readonly start?: Partial<Start>; readonly setting?: 'sandbox' }>([

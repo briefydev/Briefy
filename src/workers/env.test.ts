@@ -11,6 +11,8 @@ import * as commands from '../providers/cli-bins.js';
 import * as processes from './spawn-off.js';
 import { tempDir } from './fixture.js';
 import { TerminalEnvironment } from './terminal-env.js';
+import { terminalWith } from './terminal-env-fixture.js';
+import { BORN, OWNER } from './owner-mark.js';
 import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { createScratches, picturesOf } from './scratch.js';
@@ -367,6 +369,22 @@ describe('worker environment', () => {
     const env = spawnEnv({ port });
     expect(env['PORT']).toBe(String(port));
     expect(Object.keys(env).filter((k) => !(k in workerEnv()))).toEqual(['PORT', 'PYTHONDONTWRITEBYTECODE']);
+  });
+
+  it('starts a process of an open worker with every variable of the terminal, and only its own port, folders and marks over them', () => {
+    const typed = { PATH: '/opt/jdk/bin:/usr/bin', SHELL: '/opt/fish', SSH_AUTH_SOCK: '/tmp/agent.sock', JAVA_HOME: '/opt/jdk', GITHUB_TOKEN: 'held-token', GOPATH: '/home/ann/go', HTTPS_PROXY: 'http://proxy.example', EMPTY: '', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '9' };
+    const env = spawnEnv({ port: 4100, leg: 'leg-1', jail: { scratch: '/scratch', shells: '/scratch/shells', goalFiles: '/goal' }, egress: { HTTPS_PROXY: 'http://briefy' }, terminal: terminalWith({ ...typed, TMPDIR: '/var/ann' }) });
+    expect(Object.fromEntries(Object.entries(env).filter(([name]) => name !== BORN))).toEqual({ HOME: process.env['HOME'] ?? '/', ...typed, PORT: '4100', PYTHONDONTWRITEBYTECODE: '1', TMPDIR: '/scratch', TMP: '/scratch', TEMP: '/scratch', BRIEFY_GOAL_FILES: '/goal', [OWNER]: 'leg-1' });
+  });
+
+  it('leaves out of a terminal’s variables the repository it stood in, a Briefy’s own and an agent session’s marks', () => {
+    vi.stubEnv(OWNER, 'daemon');
+    vi.stubEnv(BORN, '1');
+    try {
+      const env = spawnEnv({ port: 1, terminal: terminalWith({ PWD: '/elsewhere', GIT_DIR: '/elsewhere/.git', GIT_INDEX_FILE: '/elsewhere/index', GIT_CONFIG_COUNT: '0', GIT_AUTHOR_NAME: 'Ann', BRIEFY_HOME: '/other', [OWNER]: 'another', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CONFIG_DIR: '/claude' }) });
+      expect(Object.keys(env).filter((name) => /^(?:PWD|GIT_|BRIEFY_|CLAUDE)/u.test(name)).sort()).toEqual([BORN, OWNER, 'CLAUDE_CONFIG_DIR', 'GIT_AUTHOR_NAME', 'GIT_CONFIG_COUNT']);
+      expect(env[OWNER]).toBe('daemon');
+    } finally { vi.unstubAllEnvs(); }
   });
 
   // Row 41 (2026-10-01), measured on a fresh repo with no .gitignore: a worker's own `python -m pytest` (Homebrew's

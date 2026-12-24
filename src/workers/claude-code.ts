@@ -7,9 +7,9 @@
 // jail (`attach`), and Esc closes it again. That path is the terminal worker of 17.2 kept whole — its hooks,
 // its facts directory, its status line — because a developer typing in it is still inside Briefy's boundary.
 import { contextForClaude, OWN_SERVER, workerMcpBridge } from './context-servers.js';
-import { flagSettings, NO_SETUP, pluginDirs, settingsWith, workerArguments, type Setup } from './claude-arguments.js';
+import { effortFlag, flagSettings, NO_SETUP, pluginDirs, settingsWith, workerArguments, type Setup } from './claude-arguments.js';
 import { textOnlyReach } from './claude-reach.js';
-import type { PermissionMode, Query, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
+import type { PermissionMode, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 import { WORKER } from '../core/budgets.js';
@@ -20,7 +20,7 @@ import { sleep } from '../core/time.js';
 import { isObject } from '../core/schema.js';
 import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, WorkerScreen } from './adapter.js';
 import { ASK_TOOL, forbidHook, refusalOf, permissionGate, sendOn, steerOn, type Session } from './claude-stream.js';
-import { spawnEnv } from './env.js';
+import { spawnEnv } from './env.js'; import { openFirst, pathCarried } from './terminal-env.js'; import { claudeApart, CLAUDE_NAMES, flagLevel, typedLevel } from './claude-terminal.js';
 import { hookSettings } from './hooks.js';
 import { plansFirst, PLAN_NAMED } from './claude-plan.js';
 import { killGroup, quoted } from '../core/shell.js';
@@ -159,7 +159,7 @@ const statusLine = (facts: string): Readonly<Record<string, unknown>> => ({ type
  *  CLI's own switch (`sharedLogin`) points it at the login your own `claude` keeps — nothing of it copied, masked or read
  *  here. `commands`: its every command in the jail (`jail-prefix.ts`), the CLI itself outside it. `login`: on your key, the
  *  placeholder and the forwarder instead, and no sign-in of yours in reach (task row 126). */
-const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin()): Record<string, string> => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, CLAUDE_CONFIG_DIR: w.home, ...login, ...factsEnv(w.facts), ...w.commands });
+const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin(), started = spawnEnv(o, CLAUDE_NAMES)): Record<string, string> => ({ ...started, ...pathCarried(o, started), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, CLAUDE_CONFIG_DIR: w.home, ...login, ...factsEnv(w.facts), ...w.commands });
 
 /** The one process the SDK starts: the CLI itself outside the jail, so it reads its own login (task row 106), every
  *  command it runs inside it through its prefix (`cliEnv`). `started` hands the process back, so a park can wait for it
@@ -178,14 +178,6 @@ const ownSpawn =
   };
 
 const NOT_NAMED = 'the vendor has not named this session yet, so there is nothing on disk to resume';
-/** The level a flag setting names, as the SDK types it, and the levels it takes mid-session (`max` too: 0.3.289). */
-type Effort = NonNullable<Parameters<Query['applyFlagSettings']>[0]['effortLevel']>;
-const LEVELS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-/** The levels only another CLI names, each as the nearest this one has. */
-const NEAREST: ReadonlyMap<string | null, Effort> = new Map([['minimal', 'low'], ['ultra', 'max']]);
-/** A level the flag takes; for a word that is no level, null: the CLI's own. */
-const flagLevel = (effort: string | null): Effort | null => LEVELS.find((l) => l === effort) ?? NEAREST.get(effort) ?? null;
-
 /** A turn in flight, so a park interrupts only what is running and waits for it to end before the process goes. */
 const turns = (): { readonly track: (turn: AsyncGenerator<WorkerEvent>) => AsyncGenerator<WorkerEvent>; readonly over: () => Promise<void> | null } => {
   let running: Promise<void> | null = null;
@@ -235,7 +227,7 @@ export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly sessio
   // The servers and plugins the headless session opened with, and no others (`worker-setup.ts projectSetup`).
   '--strict-mcp-config',
   ...(at.mcp === null ? [] : ['--mcp-config', at.mcp]), ...pluginDirs(at.plugins ?? []),
-  ...(o.model === undefined ? [] : ['--model', o.model]),
+  ...(o.model === undefined ? [] : ['--model', o.model]), ...effortFlag(typedLevel(o)),
   '--resume', at.session,
 ];
 
@@ -330,7 +322,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // Every command this worker's CLI runs, in its jail, and its file tools held to the same lines (task row 106): written
     // once, read by the session and the terminal.
     const { home, facts, jail } = seededHome(o);
-    const commands = jailedCommands(jail, o.workerId);
+    const first = openFirst(o, CLAUDE_NAMES), commands = jailedCommands(jail, o.workerId, { first }, o.terminal);
     // `briefy browser do` from the attach terminal, or a shell the worker runs, lands its ask here (T5).
     const asks = watchAsks(facts, (ask, signal) => answerAsk(o.browser, ask, signal));
     const redial = lineWritten(join(facts, DIAL_FILE));
@@ -348,7 +340,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // (`providers/index.ts sessionCandidates`). Your key keeps the SDK.
     const binary = pay.capability.quota === 'plan';
     let rewrites = false, setup = NO_SETUP;
-    const forbids = { ...o, jail }, { allowedTools } = contextForClaude(o.context ?? []), flags = flagSettings(o), notes = nestedNotes(o.cwd);
+    const forbids = { ...o, jail }, { allowedTools } = contextForClaude(o.context ?? []), flags = flagSettings(o), typed = typedLevel(o), notes = nestedNotes(o.cwd);
     const gate = plansFirst(() => profile, permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, own: home }));
     const options: SdkOptions = {
         ...claudeExecutable(),
@@ -375,7 +367,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // prompt-worthy, and `auto` is documented as answering prompts with the vendor's own classifier. So
         // anything that must see **every** call — the never-rules, and what a task has touched — belongs on the
         // hook or on the announced-call stream, never here.
-        permissionMode: sdkMode(o.profile),
+        permissionMode: sdkMode(o.profile), ...(typed === null ? {} : { effort: typed }),
         canUseTool: ruledAgain(gate, { refuse: refusalOf(forbids), rewrites: () => rewrites, allowed: allowedTools }),
         hooks: { PreToolUse: [{ hooks: [forbidHook(forbids), stillAsks(home, () => rewrites)] }], ...notes, PostToolUse: [...PLAN_NAMED, ...notes.PostToolUse ?? []] },
         spawnClaudeCodeProcess: ownSpawn(o, (started) => { child = started; }, (ending) => { cleanup = Promise.all([cleanup, tryCatch(() => ending)]).then(([, killed]) => { if (!killed.ok) cleanupError ??= killed.error; }); }),
@@ -400,7 +392,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
     const opened = (): ClaudeQuery => { const on = { ...options, ...settingsWith(flags, setup.hooks) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
     // What your setup left out heads the first turn; a setup that failed fails that turn through the session instead.
-    const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads, serversStartIn(jail, o.workerId))), told = saidFirst(() => yours.then((mine) => mine.said, () => []));
+    const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads, serversStartIn(jail, o.workerId, first))), told = saidFirst(() => yours.then((mine) => [...claudeApart(o, options.env), ...mine.said], () => []));
     // …and the servers its CLI starts itself, yours here, your plugins' and the context ones, in their file. A job answered
     // from its own text starts none, and no hook.
     const q = lazyClaudeQuery(async () => {
@@ -445,7 +437,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       // The level the next turn thinks at, on this warm session: a flag setting, which the CLI applies mid-session
       // (streaming input) and which the prompt cache survives on Opus 5.5. Null clears it back to the vendor's own.
       tune: async ({ effort }) => {
-        await tryCatch(() => q.applyFlagSettings({ effortLevel: flagLevel(effort) }));
+        await tryCatch(() => q.applyFlagSettings({ effortLevel: flagLevel(effort) ?? typed }));
       },
       // Row 50: the model of the next call on this live session, measured at 0.9 s with every turn kept. A model the
       // bundled CLI does not know is refused here in its own words, and the switch rotates instead.

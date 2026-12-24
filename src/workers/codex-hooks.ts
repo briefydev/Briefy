@@ -21,7 +21,7 @@ import type { SpawnOptions } from './adapter.js';
 import { LONGEST_S, roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
 import { walledCall } from './jail-calls.js';
 import { writeMade } from './room-home.js';
-import { guardRefusal, PATCH_TOOL, patchedFiles } from './tool-calls.js';
+import { commandOf, guardRefusal, PATCH_TOOL, patchedFiles } from './tool-calls.js';
 
 /** What a Codex room hears (the reference's A14): its turn and its calls, and Interrupt where another CLI has a
  *  failed stop — Codex has no notification and no stop failure. */
@@ -135,7 +135,8 @@ type PreToolUse = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
  *  (`event_processor_with_jsonl_output.rs`). Untold, a refused write showed nowhere: not in the pane, and not to Briefy's
  *  check of the hook (`harness/controls-check.ts`), which proved nothing on any Codex version. */
 type Refused = { readonly id: string; readonly name: string; readonly input: unknown; readonly why: string };
-type Holder = CallHolder & { readonly refused?: (call: Refused) => void };
+/** `first`: the line an open worker's commands start with (`codex-commands.ts`). */
+type Holder = CallHolder & { readonly refused?: (call: Refused) => void; readonly first?: string | undefined };
 
 /** Why one hooked call is refused, null to let it run; a patch that names no file it writes is refused. Codex's own
  *  sub-agents start where the rules and the fan-out budget let them (`subagents.ts`): what they spend is read from their
@@ -146,10 +147,18 @@ const refusalOf = (o: Holder, hook: PreToolUse): string | null => {
   return heldRefusal(o, calls, hook.tool_use_id);
 };
 
-/** One hooked call's verdict, a refusal told to its turn (`Refused`). */
+const SHELL_TOOL = 'Bash';
+/** An allowed command with the line put before it; null, nothing to say, for any other call. */
+const startedWith = (first: string | undefined, { tool_name: tool, tool_input: input }: PreToolUse): HookAnswer | null => {
+  const command = tool === SHELL_TOOL ? commandOf(tool, input) : null;
+  return first === undefined || command === null || !isObject(input) ? null : { permissionDecision: 'allow', updatedInput: { ...input, command: `${first}${command}` } };
+};
+
+/** One hooked call's verdict, a refusal told to its turn (`Refused`). It judges the command as the model wrote it: the line is
+ *  put before one that is let run. */
 const codexVerdict = (o: Holder, hook: PreToolUse): HookAnswer | null => {
   const why = refusalOf(o, hook);
-  if (why === null) return null;
+  if (why === null) return startedWith(o.first, hook);
   const patch = hook.tool_name === PATCH_TOOL;
   if (hook.tool_use_id !== undefined) o.refused?.({ id: hook.tool_use_id, name: patch ? 'file_change' : hook.tool_name, input: patch ? patchedFiles(patchText(hook.tool_input), o.cwd).map((path) => ({ path })) : hook.tool_input, why });
   return denied(why);

@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { errorSaidBy } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { onPathAsync } from '../providers/cli-bins.js';
+import { commandIn, onPathAsync } from '../providers/cli-bins.js';
 import type { CommandShell } from './adapter.js';
 import { commandPath, prepareWorkerShells, spawnEnv } from './env.js';
 import { execOff } from './spawn-off.js';
+import type { TerminalEnvironment } from './terminal-env.js';
 
 /** Existing callers keep the string error; acquisition can distinguish an absent executable from a broken Git. */
 export type WorkerGitResult = Result<{ readonly file: string; readonly version: string; /** What `asks` answered, or why it could not. */ readonly unasked?: string | null }, string> & { readonly missing?: 'git' };
@@ -70,4 +71,15 @@ export const workerGit = async (cwd: string, asks?: (git: string, shells: Worker
   });
   if (!result.ok) return err(`git unavailable to workers: ${errorSaidBy(result.error).replace(/\s+/gu, ' ').trim()}`);
   return result.value === null ? { ...err('git unavailable to workers: git is not on the daemon PATH'), missing: 'git' } : ok(result.value);
+};
+
+/** What `asks` answers of the git an open worker's commands find: on the PATH, with the variables of the terminal its task
+ *  was typed in, and in each shell they may run in, where Briefy prepares none. Its folder is not made yet: it is a
+ *  checkout of `cwd`. */
+export const terminalUnasked = async (cwd: string, terminal: TerminalEnvironment, asks: (git: string, shells: WorkerShells) => Promise<string | null>): Promise<string | null> => {
+  const asked = await tryCatch(async () => {
+    const env = spawnEnv({ port: 0, terminal }), file = await commandIn(cwd, 'git', env);
+    return file === null ? 'there is no git on the PATH of the terminal it was typed in' : asks(file, { env, each: await shellsFor({ cwd, env, prepared: false }) });
+  });
+  return asked.ok ? asked.value : asked.error.message;
 };

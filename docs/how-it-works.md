@@ -127,7 +127,7 @@ queue or has an open pull request of its own is left alone.
 
 At a task's report, whatever it was filed to do, Briefy first commits its uncommitted work under the repository's Git identity and the
 owner's attribution preferences. A file with a secret-looking name, and a file of any name that holds a secret Briefy
-knows by where it came from (a value of your environment that no worker is given, as it is, percent-encoded or
+knows by where it came from (a value of your environment that no worker in the sandbox is given, as it is, percent-encoded or
 JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting; a value with spaces only once either said its variable holds a secret, and one under 16 characters never) or a credential in its vendor's published format (`docs/guide.md` lists them), are left out unless you say otherwise: one card names
 them and why, and asks whether to commit them too. Each file is read a piece at a time, a link by its own text and
 never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs

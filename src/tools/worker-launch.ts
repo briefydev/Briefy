@@ -9,6 +9,7 @@ import { denialOf, type Decision, type PermissionRequest } from '../workers/adap
 import { describePermission, UNJAILED } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
 import type { OpenLaunch } from '../workers/sandbox-for.js';
+import { terminalEnv } from '../workers/terminal-env.js';
 import { forcedSaid, pushNamed, sendsWork, spends, type Named } from './named-push.js';
 import { pushed, startedAsking } from './own-launch.js';
 import { othersKept, pushSaid, workersUnasked, type Push } from './push-ask.js';
@@ -52,7 +53,7 @@ const ONE_AT_A_TIME = '';
 
 export const workerLaunch: OpenLaunch = {
   unasked: (git, shells) => workersUnasked(git, shells),
-  others: (folder) => othersKept({ env: workerEnv(), folder }),
+  others: (folder, terminal) => othersKept({ env: terminal === undefined ? workerEnv() : terminalEnv(terminal), folder }),
   launch: (cwd, onPermission) => {
     /** The push each command in hand was allowed to make, by the command's call: asked once, on that command's own card. It is
      *  known by its folder, its remote and address, and the names of its refs, never by the commits they hold. */
