@@ -24,6 +24,7 @@
     "src/workers/worktree-include.ts": 1
   },
   "the kernel's own tables": {
+    "src/workers/check-direct.ts": 2,
     "src/workers/cpu.ts": 1,
     "src/workers/footprint.ts": 1,
     "src/workers/owned.ts": 1,

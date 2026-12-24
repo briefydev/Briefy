@@ -1302,7 +1302,10 @@ When you open a CLI yourself, more of it is yours:
   that was refused a site is never given to another task asking the same.
 - **A red check says what it was refused.** The red goes the way of any other, back to the worker or into the goal's one
   gap task, with the hosts its run was refused named beside what failed. This reads what the proxy refused, never the
-  check's words: a tool that ignores the proxy variables reaches nothing, and fails with only its own words. Where all of
+  check's words. A tool that ignores the proxy variables reaches nothing; a red check that had one says that it had no
+  direct network here and what was tried, read from the system's own record of the run: the sandbox's refusals in the
+  system log on macOS, the counters of the run's own network on Linux. It is a fact beside the red, never the cause, and
+  is left out where that record cannot be read, as by a macOS account that may not read the system log. Where all of
   Briefy's proxy ports are taken, the run has this machine alone, and a red one says so.
 - **A check that was already red is not the task's, unless the task asked for it to pass.** When a check refuses a
   report, Briefy runs that check once more on the commit the task started from, on the failing files alone where the
