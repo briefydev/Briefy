@@ -545,7 +545,8 @@ describe('the chat’s own commands', () => {
       symlinkSync(join(home, '.credentials.json'), link);
       expect([await bash(`grep -n needle "${output}"`), await bash(`tail -n 1 "${output}"`)]).toEqual(['2:needle\n', 'last\n']);
       for (const file of [...closed, link]) {
-        expect(await bash(`cat "${file}"`), file).toContain('not run: it opens a folder where keys and logins are kept');
+        // A login's own file is closed by its name, before where it lies is read.
+        expect(await bash(`cat "${file}"`), file).toContain(file.endsWith('.credentials.json') ? 'not run: it reads a secret' : 'not run: it opens a folder where keys and logins are kept');
         expect(await line(`cat "${file}"`), file).not.toContain('held');
       }
       await line(`echo x >> "${output}"; echo x > "${join(saved, 'new')}"`);
