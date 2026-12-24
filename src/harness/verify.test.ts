@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unjailed, type Jail } from '../workers/jail.js';
 import { ended, onHost } from '../workers/jail-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { bentCheckout, branchedRepo, commitAll, commitFiles, fixtureRepo, gitSync, headSha, NO_RULES, tempDir, tempRepo } from '../workers/fixture.js';
+import { nestedCheckout } from '../workers/nested-fixture.js';
 import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
@@ -150,12 +151,7 @@ describe('verifier gate', () => {
   it('notes the packages below the top that the checkout lacks, refusing nothing and asking no repair of the next leg', async () => {
     useReceipts(freshStore());
     try {
-      const repo = await fixtureRepo({ [DECLARATION]: declarationText([{ name: 'test', run: 'true' }]), 'client/package.json': '{}', '.gitignore': 'node_modules\n' }, 'a nested project');
-      await mkdir(join(repo, 'client/node_modules/vitest'), { recursive: true });
-      await writeFile(join(repo, 'client/node_modules/vitest/package.json'), '{}');
-      const made = await createWorktree(repo, 'feat/nested', NO_RULES, { detach: true });
-      if (!made.ok) throw made.error;
-      const { path: cwd, base } = made.value;
+      const { path: cwd, repo, base } = await nestedCheckout({ [DECLARATION]: declarationText([{ name: 'test', run: 'true' }]) });
       await commitFiles(cwd, { 'a.txt': 'work' }, 'the work');
       const input = { jail: unjailed(), cwd, repo, base, mode: 'implement', report: report(['a.txt']), full: true } as const;
       const v = await verifyWorktree(input);

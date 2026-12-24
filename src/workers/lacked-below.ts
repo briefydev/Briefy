@@ -3,20 +3,19 @@
 // of a tool, a nested project — starts without them, and Node then finds whatever is installed above it: a check passes
 // on a version the user does not run, and nothing fails. So the folders are found and named: in the worker's rules, on
 // the task's start line and on its verdict. Nothing is installed, moved or written here; both trees are only read.
-import { readdir, stat } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { log } from '../core/log.js';
 import { gitSaid } from '../core/sentences.js';
 import { tryCatch } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { SPREAD, type Git, type Installed } from './deps.js';
+import { there } from './kept-install.js';
 import { listed, NAMED, rulesFor } from './unfaithful.js';
 
 const MANIFEST = 'package.json';
 /** The manifests git tracks below the top, read from the index: no walk of the user's tree. */
 const BELOW: readonly string[] = ['ls-files', '-z', '--', `:(glob)*/**/${MANIFEST}`, `:(exclude,glob)**/${SPREAD}/**`];
-
-const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
 
 /** The names an installed folder may hold packages under, a scope's (`@app/ui`) one by one; none where it is not there. */
 const namesIn = async (dir: string): Promise<readonly string[]> => {

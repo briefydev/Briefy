@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { commitAll, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import { installBelow } from '../workers/nested-fixture.js';
 import { freshStore } from './fixture.js';
 import { createBus } from '../core/events.js';
 import { checksLine, gatedRecord, ranIn, runnerIn, verdictSaid } from './merge-after.js';
@@ -93,8 +94,7 @@ describe('the gate on the merged tree', () => {
     try {
       const repo = await branched({ 'client/package.json': '{}' });
       gitIn(repo, ['checkout', '-q', '-b', 'kept', 'briefy/task-1']);
-      await mkdir(join(repo, 'client/node_modules/vitest'), { recursive: true });
-      await writeFile(join(repo, 'client/node_modules/vitest/package.json'), '{}');
+      await installBelow(repo);
       const sha = gitIn(repo, ['rev-parse', 'HEAD']);
       const ran = await ranIn(git, repo, { sha, from: gitIn(repo, ['rev-parse', 'main']), checks: [{ name: 'guard', run: 'sh guard.sh' }] });
       expect(checksLine(ran)).toBe('guard ✓ · nested packages △ (warning: as the checks started, client has installed packages in the main checkout that are not in this one: a command run there uses what is installed above it, which can be another version)');

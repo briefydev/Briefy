@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { err, ok } from '../core/result.js';
 import * as bins from '../providers/cli-bins.js';
 import { rangeOf } from '../workers/adapter.js';
-import { commitAll, NO_RULES, tempRepo } from '../workers/fixture.js';
-import { createWorktree } from '../workers/worktree.js';
+import { nestedCheckout } from '../workers/nested-fixture.js';
 import { pastVersion, testedRange } from '../workers/tested-fixture.js';
 import * as proofs from '../workers/proven-versions.js';
 import { emptyReport } from '../workers/report.js';
@@ -73,15 +71,7 @@ describe("a task's start, with the jail off", () => {
 
 describe("a task's start, in a checkout that lacks packages of a folder below the top", () => {
   it('names the folder after what the session said', async () => {
-    const repo = await tempRepo();
-    await mkdir(join(repo, 'client'));
-    await writeFile(join(repo, 'client/package.json'), '{}');
-    commitAll(repo, 'a nested project');
-    await mkdir(join(repo, 'client/node_modules/vitest'), { recursive: true });
-    await writeFile(join(repo, 'client/node_modules/vitest/package.json'), '{}');
-    const made = await createWorktree(repo, 'feat/nested', NO_RULES, { detach: true });
-    if (!made.ok) throw made.error;
-    expect(startSaid({ anew: 'the old one ended' }, { ...lease, worktree: made.value })).toContain('the old one ended · client has installed packages in the main checkout that are not in this one: ');
+    expect(startSaid({ anew: 'the old one ended' }, { ...lease, worktree: await nestedCheckout() })).toContain('the old one ended · client has installed packages in the main checkout that are not in this one: ');
   });
 });
 
