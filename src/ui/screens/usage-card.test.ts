@@ -157,6 +157,17 @@ describe('an agent in the sidebar', () => {
     const drawn = rowTexts(cockpitScreen(cockpitFrom({ ...base, fronts })));
     expect(drawn.some((l) => l.includes('◇ Agent X · Plan Y'))).toBe(true);
   });
+
+  it('is paid by a key where its meter says so, whatever its CLI’s other agents run on, there and on its card', () => {
+    const fronts = { chosen: true, fronts: [], roles: [], workers: [{ id: 'codex', name: 'Agent X', mark: '◇', paid: 'Plan Y' }] };
+    const paidBy = (billing: Meter['billing']): readonly string[] => {
+      const f = { ...opened({ ...AFTER_ANSWER, billing }), fronts };
+      const side = rowTexts(cockpitScreen(cockpitFrom(f))).join('\n');
+      return ['◇ Agent X · Plan Y', '◇ Agent X · key'].filter((name) => side.includes(name)).concat(words(cardOf(f))[0]?.includes('· key') === true ? ['card: key'] : [], words(cardOf(f))[0]?.includes('· Plan Y') === true ? ['card: Plan Y'] : []);
+    };
+    expect(paidBy('api')).toEqual(['◇ Agent X · key', 'card: key']);
+    expect(paidBy('plan')).toEqual(['◇ Agent X · Plan Y', 'card: Plan Y']);
+  });
 });
 
 /** The rows the glass's lit rim and its foot are drawn on. */

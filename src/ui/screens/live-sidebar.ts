@@ -49,7 +49,7 @@ const labelOf = (f: FrameInput, w: WorkerNode): string => {
   const verb = verbOf(f, w);
   // A room's reading is its news, not its worker's clock, which no reading moves: it said `quiet 28m` under every room.
   const quiet = WORKER_STATE[w.state] === 'working' && f.live.tree.tasks[w.taskId]?.room !== true ? quietSaid({ tree: f.live.tree, watched: f.watched, now: f.live.now, taskId: w.taskId }) : null;
-  return [verb ?? faceSaid(f, w.adapter), w.light ? 'light' : '', w.held, w.running > 0 ? `+${plural(w.running, 'sub-agent')}` : '', quiet ?? ''].filter((part) => part !== '').join(' · ');
+  return [verb ?? faceSaid(f, w), w.light ? 'light' : '', w.held, w.running > 0 ? `+${plural(w.running, 'sub-agent')}` : '', quiet ?? ''].filter((part) => part !== '').join(' · ');
 };
 
 /** A row for a task whose worker is still being made (row 59): the step it is on and how long it has been at it —
