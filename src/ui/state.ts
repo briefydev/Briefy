@@ -9,7 +9,7 @@ import { answeredHead, askedNames, decidedForm, formOf, pausedOverDenied, placed
 import { provedAfter, redAfter, type Proved, type RedOnMerge } from './proved.js';
 import { surfaceOf, undoOf, type Surface } from './surfaces.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
-import { afterDoing, callDoing, frontLook } from './doing-words.js';
+import { afterDoing, callDoing, failedDoing, frontLook } from './doing-words.js';
 import { carriedLine } from './carried.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { fixGuess, fixStands, lineAsked, taskGuess, type Guess } from './fix-guess.js';
@@ -33,7 +33,7 @@ export type Line =
    *  and the model reads it — "reading the matches" (task row 100). `callId` puts its answer under it, `turnId` says
    *  whether it can still be out, `at` starts its clock, `said` is when its words began — while the model wrote it — and
    *  `step` is what a long one says it is on now (`tool.progress`: a browser goal's steps). */
-  | { readonly kind: 'call'; readonly name: string; readonly arg: string; readonly doing?: string; readonly after?: string; readonly callId: string; readonly turnId: string; readonly at: number; readonly said?: number; readonly step?: string; /** It only looks (`doing-words.ts frontLook`): a run of these folds to one line. */ readonly look?: true }
+  | { readonly kind: 'call'; readonly name: string; readonly arg: string; readonly doing?: string; readonly after?: string; /** Its row's words once it failed, where `doing` names only a part of what ran. */ readonly undone?: string | undefined; readonly callId: string; readonly turnId: string; readonly at: number; readonly said?: number; readonly step?: string; /** It only looks (`doing-words.ts frontLook`): a run of these folds to one line. */ readonly look?: true }
   /** `failed`: the call came back with an error — the row takes the fail ink, and `fact` is the error's own
    *  words as a person reads them, never the word `error` (which is what the payload's one key printed as). */
   | { readonly kind: 'result'; readonly fact: string; readonly ms: number; readonly failed?: true; readonly callId: string; readonly at: number; /** What the call did, read off its whole answer where that differs from what it was asked (`pr-publication.ts pushedOnlyHeadline`): its row's head says this. */ readonly did?: string }
@@ -463,7 +463,7 @@ const reduceTool = (s: Screen, e: Extract<Rest, { type: 'tool.called' | 'tool.re
   if (e.name === 'ask_user' || e.record === true) return heldFrom(next, e);
   // The call's own sentence takes the status row, its words begun when the model began writing it; what the model said
   // it was doing before it is done.
-  if (e.type === 'tool.called') return push({ ...next, doing: null }, { kind: 'call', name: e.name, arg: argOf(e.input), doing: callDoing(e.name, e.input), after: afterDoing(e.name, e.input), callId: e.callId, turnId: e.turnId, at: e.at, ...(s.calling?.callId === e.callId ? { said: s.calling.since } : {}), ...(frontLook(e.name, e.input) ? { look: true as const } : {}) });
+  if (e.type === 'tool.called') return push({ ...next, doing: null }, { kind: 'call', name: e.name, arg: argOf(e.input), doing: callDoing(e.name, e.input), after: afterDoing(e.name, e.input), undone: failedDoing(e.name, e.input), callId: e.callId, turnId: e.turnId, at: e.at, ...(s.calling?.callId === e.callId ? { said: s.calling.since } : {}), ...(frontLook(e.name, e.input) ? { look: true as const } : {}) });
   // A refused or failed call is `{ error }` on the wire (`harness/dispatch.ts`), and read as any payload it
   // painted its one key: `⎿ error`. The words are what a person reads, in the fail ink (the owner, 2026-09-21).
   const failed = failureOf(e.output, e.name);

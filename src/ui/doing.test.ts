@@ -68,6 +68,24 @@ describe('the status row through a turn', () => {
     expect(rows.join('\n')).not.toMatch(/Merged/u);
   });
 
+  // A line's exit code is its last command's: tests that passed before a lookup that found nothing did not fail.
+  it.each([
+    ['npm test', 'Could not run tests'],
+    ['cd /w && npm test 2>&1', 'Could not run tests'],
+    ['npm run build; npx eslint src/a.ts', 'Commands did not all succeed'],
+    ["bash -lc 'cd /w; npm test'", 'Could not run tests'],
+    ["bash -lc 'npm test; which chromium'", 'Commands did not all succeed'],
+    ['npm test 2>&1 | tail -30; npm run typecheck; lsof -nP -iTCP:4310', 'Commands did not all succeed'],
+    ['npm test 2>&1 | grep FAIL', 'Commands did not all succeed'],
+    ['npm test && which chromium', 'Commands did not all succeed'],
+  ])('names the command that failed only where the line’s exit code is its own: %s', (command, expected) => {
+    let s = reduce(started(), ev({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: { command } }));
+    s = reduce(s, ev({ type: 'tool.result', turnId: 't1', callId: 'c1', name: 'shell', output: { error: 'Exit code 1' }, ms: 40 }));
+    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+    expect(rows.find((r) => r.startsWith('⏺'))?.split(' ▸')[0]).toBe(`⏺ ${expected}`);
+    expect(rows.join('\n')).toContain('Exit code 1');
+  });
+
   // The 17-job matrix, 2026-11-30: `⏺ Opened the pull request for #1` stood over a push to a folder, with no PR anywhere.
   it('says a pull request asked where origin is no GitHub as the push it was, and opened as opened', () => {
     const answered = (output: string): readonly string[] => {
