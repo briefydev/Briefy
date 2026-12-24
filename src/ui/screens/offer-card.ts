@@ -14,6 +14,7 @@ import type { Chip } from '../offer.js';
 import { NO_BLOCKERS } from '../forms.js';
 import { wrapPlain } from '../markdown.js';
 import { bold, c, p, row, widthOf, type Cell, type Row } from '../paint/model.js';
+import type { RedOnMerge } from '../proved.js';
 import type { Keyed } from '../state.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { plural } from '../../core/words.js';
@@ -122,19 +123,20 @@ const verdictOf = (lines: readonly Keyed[], taskId: string): string | null => {
 };
 
 /** **What a decision about a task is about** (the design of 2026-10-22: `42 files · +1029 −274 · review ✓ no blockers`):
- *  its change where the client has read it (`Peek`), counted as the diff pane counts it, then its review's verdict
- *  where one landed. Each is the event's own words (R29); what was not read is not said. */
-const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; readonly room: number }): Facts => {
+ *  its change where the client has read it (`Peek`), counted as the diff pane counts it, then the checks its
+ *  merge found red — before the review, whose tick must not read as the whole verdict — then its review's where one landed. Each is the event's own words (R29); what was not read is not said. */
+const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; readonly redOnMerge?: RedOnMerge | undefined; readonly room: number }): Facts => {
   const id = taskOfChip(question);
   if (id === null) return [];
   const peek = o.peeks(id);
   const verdict = verdictOf(o.lines, id);
   const change = peek === null ? [] : [peek.totals === undefined ? [c('t2', plural(peek.files, 'file'))] : changeCells(peek.totals, o.room), ...(peek.locks === undefined ? [] : [[c('t3', peek.locks)]])];
-  return [...change, ...(verdict === null ? [] : [[c('t3', `review ${verdict.startsWith(NO_BLOCKERS) ? GLYPH.ready : GLYPH.failed} ${verdict}`)]])];
+  const red = o.redOnMerge?.[id];
+  return [...change, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${red.checks.join(', ')} red on the merge into ${red.into}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.startsWith(NO_BLOCKERS) ? GLYPH.ready : GLYPH.failed} ${verdict}`)]])];
 };
 
 /** The offer under an answer: the decision where it asks one, else its chips; nothing where nothing is offered. */
-export const offerRows = (chips: readonly Chip[], o: { readonly width: number; readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; /** The option `→` stands on, or null until you step onto the offer (`offer.ts offerOnOf`). */ readonly on: number | null; /** The letters run now (`offer.ts offerLettersOf`); absent, once stepped on. */ readonly letters?: boolean | undefined }): readonly Row[] => {
+export const offerRows = (chips: readonly Chip[], o: { readonly width: number; readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; /** The checks each task's merge found red (`proved.ts`); absent, none. */ readonly redOnMerge?: RedOnMerge; /** The option `→` stands on, or null until you step onto the offer (`offer.ts offerOnOf`). */ readonly on: number | null; /** The letters run now (`offer.ts offerLettersOf`); absent, once stepped on. */ readonly letters?: boolean | undefined }): readonly Row[] => {
   if (chips.length === 0) return [];
   const decision = decisionOf(chips);
   const letters = o.letters ?? o.on !== null;
