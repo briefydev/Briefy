@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { err } from '../core/result.js';
 import { device } from './device.js';
-import { WORKER } from '../core/budgets.js';
-import { createBus } from '../core/events.js';
-import { createAsker, NO_CLIENT, WITHDRAWN } from '../harness/ask.js';
+import { NO_CLIENT, WITHDRAWN } from '../harness/ask.js';
 import { handsSeed, noHands } from './hands.js';
 import { browser } from './browser.js';
 import { toolCtx } from './fixture.js';
@@ -38,19 +36,6 @@ describe('browser tool', () => {
     const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
     const said = (answer: string): Promise<string> => handsSeed({ ...toolCtx(), ask: () => Promise.resolve(answer) }).card(press);
     expect(await Promise.all(['allow', 'deny', NO_CLIENT, WITHDRAWN].map(said))).toEqual(['allowed', 'refused', 'unanswered', 'unanswered']);
-  });
-
-  it('takes a goal’s card down in time on a turn a person typed, and says nobody answered', async () => {
-    const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
-    const clock = new AbortController(), timed = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal), asker = createAsker(createBus());
-    const goal = handsSeed({ ...toolCtx(), turnKind: 'chat', ask: (text, options, extra) => asker.ask(text, options, extra) });
-    const said = Promise.all([goal.card(press), goal.question('the code it sent you'), goal.choose('which phone?', ['a', 'b'])]);
-    expect(asker.pending()).toHaveLength(3);
-    expect(timed.mock.calls).toEqual([[WORKER.askTimeoutMs], [WORKER.askTimeoutMs], [WORKER.askTimeoutMs]]);
-    clock.abort();
-    expect(await said).toEqual(['unanswered', '', WITHDRAWN]);
-    expect(asker.pending()).toEqual([]);
-    timed.mockRestore();
   });
 
   it('says why a goal has no hands and the way out, and that a browser from the shell crashes', async () => {

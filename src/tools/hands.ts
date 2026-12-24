@@ -7,7 +7,6 @@ import { decided } from '../browser/learn.js';
 import { learnSeed, storeSeed } from '../browser/goals.js';
 import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
-import { WORKER } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import { err, type Result } from '../core/result.js';
 import { NO_CLIENT, WITHDRAWN } from '../harness/ask.js';
@@ -35,10 +34,6 @@ export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Pro
 /** A read plans nothing and judges nothing: a goal's plan and its check are a browse worker's (`chatHands`). */
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));
 
-/** A goal holds a worker's place and its page while a card of its is up, so the card comes down when a worker's would,
- *  on a turn a person typed too: a place held for nobody keeps every other task waiting. */
-const inTime = (): { readonly signal: AbortSignal } => ({ signal: AbortSignal.timeout(WORKER.askTimeoutMs) });
-
 export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal'> => ({
   ...storeSeed(ctx.store, ctx.repo, Date.now()),
   ...learnSeed(ctx.curator),
@@ -51,16 +46,17 @@ export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGo
   profile: ctx.tasks.profile,
   mode: 'browse',
   card: async (req) => {
-    const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY], inTime());
+    const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY]);
+    // Taken down with its turn, or by the limit of a turn nobody typed here: nobody said no.
     return said === ALLOW ? 'allowed' : said === NO_CLIENT || said === WITHDRAWN ? 'unanswered' : 'refused';
   },
-  // A card taken down with its turn (Esc, the next line) or by its clock is nobody's answer: the goal stops, it never reads the
+  // A card taken down with its turn (Esc, the next line) is nobody's answer: the goal stops, it never reads the
   // word as one.
   question: async (what) => {
-    const said = await ctx.ask(what, [SKIP], { kind: 'question', ...inTime() });
+    const said = await ctx.ask(what, [SKIP], { kind: 'question' });
     return said === SKIP || said === WITHDRAWN ? '' : said;
   },
-  choose: (what, options) => ctx.ask(what, options, { kind: 'question', ...inTime() }),
+  choose: (what, options) => ctx.ask(what, options, { kind: 'question' }),
   // A line somebody typed has somebody there: the own window is headed for them, whatever the dial (`backend.ts`).
   present: ctx.turnKind !== 'event',
   ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
