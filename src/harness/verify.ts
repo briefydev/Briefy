@@ -230,12 +230,12 @@ const clip = (text: string): string => (text.length <= NAME_CHARS ? text : `${te
  *  guesses a project's tests, the worker who ran them declares them. The ask, and the shape a check takes, is its worker's alone.
  *  Where the branch added a check of its own already, there is nothing left to ask: it is a note at once. A declaration
  *  that does not read refuses by itself, and nothing is asked beside it. */
-export const PROVEN = 'proven', UNPROVEN = `no check ${DECLARATION} declares where this lands ran on this change, so nothing Briefy runs proves it`;
+export const PROJECT_CHECK = 'project check', UNPROVEN = `no check ${DECLARATION} declares where this lands ran on this change, so nothing Briefy runs proves it`;
 export const DECLARE_ONE = `Add the check that proves it to ${DECLARATION}, to its "checks" as {"name","run"}, in a form that never changes files, or say in your report why none can.`;
 const UNPROVEN_OWN = `no check ${DECLARATION} declares where this lands ran on this change: only checks this branch added did, and they vouch for nothing until they land — read them before you merge`;
 /** What ran for real on the work: the project's declared checks, only the task's own, or nothing. */
 type ProvedBy = 'project' | 'own' | 'none';
-const unprovenBy: Readonly<Record<ProvedBy, readonly Check[]>> = { project: [], own: [warned(PROVEN, UNPROVEN_OWN, '')], none: [{ name: PROVEN, ok: false, evidence: UNPROVEN, log: DECLARE_ONE }] };
+const unprovenBy: Readonly<Record<ProvedBy, readonly Check[]>> = { project: [], own: [warned(PROJECT_CHECK, UNPROVEN_OWN, '')], none: [{ name: PROJECT_CHECK, ok: false, evidence: UNPROVEN, log: DECLARE_ONE }] };
 
 /** What the branch changed, judged: the summary check first — it is the one the caller places among the others —
  *  then what the change did to the base's test files, and code no check ran on. A diff that could not be read is one check. */

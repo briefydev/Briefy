@@ -258,7 +258,7 @@ describe('a room', () => {
     expect(await until(() => h.cards.length > 0, WAIT_MS)).toBe(true);
     const checked = h.cards[0]?.text.split('\n').find((line) => line.startsWith('checked: '));
     expect(checked).toContain('✓ committed · ');
-    expect(checked).toContain('△ proven — ');
+    expect(checked).toContain('△ project check — ');
     expect(checked).toContain('○ checks — ');
     await h.close();
   });

@@ -13,7 +13,7 @@ import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from '.
 import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { unreadSaid } from './reviewed.js';
-import { TEST_FILES_NAMES } from './test-files.js'; import { PROVEN } from './verify.js'; import { newestVerdict } from './nothing-ran.js';
+import { TEST_FILES_NAMES } from './test-files.js'; import { PROJECT_CHECK } from './verify.js'; import { newestVerdict } from './nothing-ran.js';
 import { shortened } from '../core/phrase.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
@@ -26,7 +26,7 @@ const MARKDOWN_PAIR = 2;
 
 /** The verifier's own checks (`verify.ts`), with the names an older verdict gave them: Briefy's contract with its worker, not the repo's — a reviewer reads
  *  `test ✓ · lint ✓`, never `brief ✓ · committed ✓`. */
-const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', PROVEN, ...TEST_FILES_NAMES, 'suite held', 'assertions', 'constraints']);
+const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', PROJECT_CHECK, 'proven', ...TEST_FILES_NAMES, 'suite held', 'assertions', 'constraints']);
 
 type Ran = NonNullable<ReturnType<typeof newestVerdict>>['checks'][number];
 const idle = (c: Ran): boolean => c.ungated === true || c.notChecked === true;
