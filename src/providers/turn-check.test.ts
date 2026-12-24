@@ -179,9 +179,9 @@ describe('a turn-end check on the files the turn began with', () => {
 // The project's own script writes past what a look may: the line a person sees is the project's answer, not the jail's.
 describe('a turn-end check whose script removes and rebuilds its output folder', () => {
   const REBUILD = 'rm -r dist && mkdir dist && cp src/a.js dist/a.js && grep -q good dist/a.js || { echo "bad build"; exit 1; }';
-  const lineOf = async (body: string, run: string, breaks?: (cwd: string) => Promise<void>): Promise<{ readonly due: string | null; readonly said: unknown; readonly checkouts: number }> => {
+  const lineOf = async (body: string, run: string, breaks?: (cwd: string) => Promise<void>, ignored = 'dist/\n'): Promise<{ readonly due: string | null; readonly said: unknown; readonly checkouts: number }> => {
     const cwd = await tempRepo(), bus = createBus(), events: Stamped[] = [];
-    await commitFiles(cwd, { '.gitignore': 'dist/\n', 'src/a.js': 'good\n' }, 'the project');
+    await commitFiles(cwd, { '.gitignore': ignored, 'src/a.js': 'good\n' }, 'the project');
     await mkdir(join(cwd, 'dist'));
     bus.subscribe((e) => events.push(e));
     const check = turnCheck({ bus, turnId: 't1', cwd, checks: Promise.resolve([{ name: 'test', run }]) });
@@ -198,8 +198,9 @@ describe('a turn-end check whose script removes and rebuilds its output folder',
     expect([ran.due, ran.said, ran.checkouts]).toEqual([null, expect.stringMatching(/^test: passed \(.*\n· it passed in a copy of your files/su), 1]);
   }, 60_000);
 
-  onHost('says it failed where they fail, with what each run printed', async () => {
-    const ran = await lineOf('broken\n', `mkdir -p dist; ${REBUILD}`);
+  // An ignored file the check does not need, missing from the copy, hides no real failure.
+  onHost.each([['a copy of every file it has', '.gitkeep', 'dist/\n'], ['a copy that lacks an ignored file', 'old.log', 'dist/\n*.log\n']])('says it failed where they fail, with what each run printed, in %s', async (_copy, file, ignored) => {
+    const ran = await lineOf('broken\n', `mkdir -p dist; ${REBUILD}`, async (cwd) => writeFile(join(cwd, file), ''), ignored);
     expect(ran.due).toMatch(/ignored build folders:\n.*bad build\n.*in a copy of your files, where it may write:\nbad build\n/su);
     expect(ran.said).toEqual({ error: expect.stringMatching(/^test: failed /u) as unknown });
   }, 60_000);
@@ -208,7 +209,7 @@ describe('a turn-end check whose script removes and rebuilds its output folder',
     const env = async (cwd: string): Promise<void> => { await Promise.all([mkdir(join(cwd, '.git/info'), { recursive: true }), mkdir(join(cwd, 'notes'))]); await writeFile(join(cwd, '.git/info/exclude'), '.env\nnotes/\n'); await Promise.all([writeFile(join(cwd, '.env'), 'KEY=s3cret\n'), writeFile(join(cwd, 'notes/a'), 'a\n')]); };
     const needs = `mkdir -p dist; rm -r dist && mkdir dist && { test -f .env || { echo "no .env"; exit 1; }; }`;
     const ran = await lineOf('good, changed\n', needs, env);
-    expect([ran.due, ran.said]).toEqual([null, { error: expect.stringMatching(/^test: could not be checked here, so this change is not checked .*\nit was run in a copy of your files, which has not the ignored files your folder has: \.env, notes\/\n/u) as unknown, stopped: true }]);
+    expect([ran.due, ran.said]).toEqual([null, { error: expect.stringMatching(/^test: could not be checked here, so this change is not checked .*\nit was run in a copy of your files, which does not have the ignored files in your folder: \.env, notes\/\. It did not pass in such a copy before this change either, .*\n/u) as unknown, stopped: true }]);
     expect(JSON.stringify(ran.said)).not.toContain('s3cret');
     // The same red with those files and without them is the project's own.
     const own = await lineOf('broken\n', 'grep -q good src/a.js || { echo "bad build"; exit 1; }', env);
