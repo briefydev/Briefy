@@ -1,25 +1,45 @@
 // A worker starts open only where everything it takes holds: each input alone turned away from that is the sandbox.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { capabilityNamed } from '../evals/kit.js';
 import { seedStore } from '../memory/fixture.js';
 import { ownWorkIn } from '../memory/store-goals.js';
 import { holdSettings, settingPatchSchema } from '../core/setting.js';
+import { createBus } from '../core/events.js';
 import { forRepo } from '../memory/store-repo.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, tryCatch } from '../core/result.js';
 import type { WorkerAdapter } from './adapter.js';
+import type { WorkerGitResult } from './worker-git.js';
 import { couldOpen, opensOn } from './sandbox-for.js';
 
+type Pool = Parameters<typeof opensOn>[0];
+type Start = Parameters<ReturnType<typeof opensOn>['opens']>[0];
 const REPO = '/repo';
-const POOL: Parameters<typeof opensOn>[0] = { jail: 'seatbelt', repo: REPO, traced: (id) => id === '1' };
+const GIT = { ok: true, value: { file: '/usr/bin/git', version: 'git version 2.55.0' } } as const;
+const LAUNCH: NonNullable<Pool['open']> = { unasked: () => Promise.resolve(null), others: () => Promise.resolve([]), launch: (_cwd, onPermission) => ({ onPermission }) };
+const POOL: Pool = { jail: 'seatbelt', repo: REPO, bus: createBus(), traced: (id) => id === '1', open: LAUNCH };
 const CLI = capabilityNamed('claude-code', 'plan');
-const START: Parameters<ReturnType<typeof opensOn>>[0] = { adapter: { capability: { ...CLI, mayOpen: true } }, taskId: '1', mode: 'implement' };
+const ADAPTER = { capability: { ...CLI, mayOpen: true } } as const;
+const START: Start = { adapter: ADAPTER, taskId: '1', mode: 'implement' };
+
+/** A reading of the workers' git, which puts what it is given to that git. */
+const reads = (git: WorkerGitResult = GIT): Parameters<ReturnType<typeof opensOn>['readGit']>[1] => async (asks) => {
+  if (!git.ok || asks === undefined) return git;
+  const unasked = await tryCatch(() => asks(git.value.file, { env: {}, each: [] }));
+  return { ok: true, value: { ...git.value, unasked: unasked.ok ? unasked.value : unasked.error.message } };
+};
+/** Whether a start opens once its task's git was read, as a claim reads it. */
+const opened = async (pool: Pool, start: Start): Promise<boolean> => {
+  const starts = opensOn(pool);
+  await starts.readGit(start, reads());
+  return starts.opens(start);
+};
 
 afterEach(() => { holdSettings({}); });
 
 describe('whether a worker starts open', () => {
-  it('is so for the user’s own work, on an adapter that may open, where their setting opens it', () => {
+  it('is so for the user’s own work, on an adapter that may open, where their setting opens it', async () => {
     holdSettings({ [REPO]: { ownWork: 'open' } });
-    expect(opensOn(POOL)(START)).toBe(true);
+    expect(await opened(POOL, START)).toBe(true);
   });
 
   it.each<{ readonly but: string; readonly pool?: Partial<typeof POOL>; readonly start?: Partial<typeof START>; readonly setting?: 'sandbox' | null }>([
@@ -33,39 +53,95 @@ describe('whether a worker starts open', () => {
     { but: 'it is a spare, with no task', pool: { traced: () => true }, start: { taskId: null } },
     { but: 'the setting is the sandbox', setting: 'sandbox' },
     { but: 'nothing is set', setting: null },
-  ])('is not where $but', ({ pool, start, setting }) => {
+  ])('is not where $but', async ({ pool, start, setting }) => {
     holdSettings(setting === null ? {} : { [REPO]: { ownWork: setting ?? 'open' } });
-    expect(opensOn({ ...POOL, ...pool })({ ...START, ...start })).toBe(false);
+    expect(await opened({ ...POOL, ...pool }, { ...START, ...start })).toBe(false);
   });
 
-  it('is not where nobody tells the pool whose work it is', () => {
+  it('is not where nobody tells the pool whose work it is, or what an open worker starts with', async () => {
     holdSettings({ [REPO]: { ownWork: 'open' } });
-    expect(opensOn({ jail: 'seatbelt', repo: REPO })(START)).toBe(false);
+    const { jail, repo, bus, traced, open } = POOL, untold: Pool = { jail, repo, bus, ...(open === undefined ? {} : { open }) }, launchless: Pool = { jail, repo, bus, ...(traced === undefined ? {} : { traced }) };
+    expect([await opened(untold, START), await opened(launchless, START)]).toEqual([false, false]);
   });
 
-  it('stays the sandbox for work that could not open as it was filed, whatever is set since', () => {
-    const store = seedStore([]), own = ownWorkIn(() => store, () => undefined), here = forRepo(store, REPO, REPO, () => couldOpen({ jail: ok('seatbelt'), repo: REPO, adapters: () => [START.adapter] }));
+  /** A pool whose user opens their own work, with the notes its starts leave: each its task and its words. */
+  const noted = (open: Partial<typeof LAUNCH> = {}): { readonly starts: ReturnType<typeof opensOn>; readonly notes: (readonly [string, string])[] } => {
+    holdSettings({ [REPO]: { ownWork: 'open' } });
+    const bus = createBus(), notes: (readonly [string, string])[] = [];
+    bus.subscribe((e) => { if (e.type === 'task.alert') notes.push([e.taskId, e.detail]); });
+    return { starts: opensOn({ ...POOL, bus, traced: () => true, open: { ...LAUNCH, ...open } }), notes };
+  };
+  const NO = 'this git asks at no push', SANDBOXED = 'This task runs in Briefy’s sandbox: ';
+
+  it.each<{ readonly where: string; readonly git?: WorkerGitResult; readonly unasked?: () => Promise<string | null>; readonly why: string }>([
+    { where: 'that git does not ask at a push', unasked: () => Promise.resolve(NO), why: NO },
+    { where: 'the reading fails', unasked: () => Promise.reject(new Error('no temp folder')), why: 'no temp folder' },
+    { where: 'there is no git', git: { ...err('no git on the PATH'), missing: 'git' }, why: 'no git on the PATH' },
+  ])('is not where $where, which the row says once', async ({ git, unasked, why }) => {
+    const { starts, notes } = noted(unasked === undefined ? {} : { unasked });
+    await starts.readGit(START, reads(git));
+    expect([starts.opens(START), starts.runsOf(START).run, starts.runsOf(START).run]).toEqual([false, {}, {}]);
+    expect(notes).toEqual([['1', `${SANDBOXED}${why}`]]);
+  });
+
+  it('is so where another git does not ask, which each task’s row names once', async () => {
+    const ANOTHER = 'another git asks at no push', { starts, notes } = noted({ others: () => Promise.resolve([ANOTHER]) });
+    for (const taskId of ['1', '1', '2']) {
+      await starts.readGit({ ...START, taskId }, reads());
+      expect(starts.opens({ ...START, taskId })).toBe(true);
+    }
+    await vi.waitFor(() => { expect(notes).toEqual([['1', ANOTHER], ['2', ANOTHER]]); });
+  });
+
+  it('is not where no claim read its git, and the row says so', () => {
+    const { starts, notes } = noted();
+    expect(starts.runsOf(START).run).toEqual({});
+    expect(notes).toEqual([['1', expect.stringContaining('is read as a task starts')]]);
+  });
+
+  it('says it on each task a reading keeps in the sandbox, whichever task’s claim made that reading', async () => {
+    const { starts, notes } = noted({ unasked: () => Promise.resolve(NO) });
+    await starts.readGit(START, reads());
+    starts.runsOf(START);
+    starts.runsOf({ ...START, taskId: '2' });
+    expect(notes).toEqual([['1', `${SANDBOXED}${NO}`], ['2', `${SANDBOXED}${NO}`]]);
+  });
+
+  it.each<{ readonly but: string; readonly start?: Partial<Start>; readonly setting?: 'sandbox' }>([
+    { but: 'the work is not theirs', start: { taskId: '2' } },
+    { but: 'its adapter does not say it may open', start: { adapter: { capability: CLI } } },
+    { but: 'the setting is the sandbox', setting: 'sandbox' },
+  ])('reads no git where $but', async ({ start, setting }) => {
+    holdSettings({ [REPO]: { ownWork: setting ?? 'open' } });
+    let read = 0;
+    const starts = opensOn({ ...POOL, open: { ...LAUNCH, unasked: () => { read += 1; return Promise.resolve(null); } } });
+    await starts.readGit({ ...START, ...start }, reads());
+    expect(read).toBe(0);
+  });
+
+  it('stays the sandbox for work that could not open as it was filed, whatever is set since', async () => {
+    const store = seedStore([]), own = ownWorkIn(() => store, () => undefined), here = forRepo(store, REPO, REPO, () => couldOpen({ jail: ok('seatbelt'), repo: REPO, adapters: () => [ADAPTER] }));
     const filed = (): string => { const id = here.addTaskFrom(own.asPerson({ kind: 'typed', ref: 't1' }), 'tidy the parser', 'implement'); if (!id.ok) throw id.error; return id.value; };
-    const opens = (taskId: string): boolean => opensOn({ ...POOL, traced: (id) => own.traced(id) && own.ownContext(id) })({ ...START, taskId });
+    const seen = (taskId: string): Promise<readonly boolean[]> => opened({ ...POOL, traced: (id) => own.traced(id) && own.ownContext(id) }, { ...START, taskId }).then((opens) => [own.ownContext(taskId), opens]);
     holdSettings({ [REPO]: { ownWork: 'sandbox' } });
     const before = filed();
     holdSettings({ [REPO]: { ownWork: 'open' } });
     const since = filed();
-    expect([before, since].map((id) => [own.ownContext(id), opens(id)])).toEqual([[false, false], [true, true]]);
+    expect([await seen(before), await seen(since)]).toEqual([[false, false], [true, true]]);
     // Set back, nothing opens, and what the work's workers are told stays as it was settled.
     holdSettings({ [REPO]: { ownWork: 'sandbox' } });
-    expect([before, since].map((id) => [own.ownContext(id), opens(id)])).toEqual([[false, false], [true, false]]);
+    expect([await seen(before), await seen(since)]).toEqual([[false, false], [true, false]]);
     store.close();
   });
 
   it('is possible in a repo where the machine confines, the setting opens and an adapter there may, one signed in to since included', () => {
-    const there: Pick<WorkerAdapter, 'capability'>[] = [START.adapter], here = (jail: Parameters<typeof couldOpen>[0]['jail']): readonly boolean[] => [REPO, '/other'].map((repo) => couldOpen({ jail, repo, adapters: () => there }));
+    const there: Pick<WorkerAdapter, 'capability'>[] = [ADAPTER], here = (jail: Parameters<typeof couldOpen>[0]['jail']): readonly boolean[] => [REPO, '/other'].map((repo) => couldOpen({ jail, repo, adapters: () => there }));
     expect(here(ok('bwrap'))).toEqual([false, false]);
     holdSettings({ [REPO]: { ownWork: 'open' } });
     expect([here(ok('bwrap')), here(ok('off')), here(err('no jail here'))]).toEqual([[true, false], [false, false], [false, false]]);
     there.splice(0, 1, { capability: CLI });
     expect(here(ok('bwrap'))).toEqual([false, false]);
-    there.push(START.adapter);
+    there.push(ADAPTER);
     expect(here(ok('bwrap'))).toEqual([true, false]);
   });
 

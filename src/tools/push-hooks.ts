@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { paths } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
-import { GIT_PROBE_MS } from '../workers/env.js';
+import { GIT_PROBE_MS } from '../workers/worker-git.js';
 
 const PRE_PUSH = 'pre-push';
 /** The hooks git runs by name, as its own list has them (`githooks(5)`) at 2.53, the last release that runs none set in

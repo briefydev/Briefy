@@ -15,6 +15,7 @@ import { hearKeeperOn } from '../workers/keeper-callbacks.js';
 import { PROTOCOL } from '../workers/keeper-place.js';
 import * as owned from '../workers/owned.js';
 import type { PoolOptions } from '../workers/pool.js';
+import type { opensOn } from '../workers/sandbox-for.js';
 import { moveAll, type Mover } from '../workers/sandbox-move.js';
 import { waiting } from './row-news.js';
 import { opened, roomsOn, WAIT_MS, type Held } from './rooms-fixture.js';
@@ -26,7 +27,10 @@ type Holder = { readonly started: Started[]; held: PromiseWithResolvers<undefine
 const holder = vi.hoisted((): Holder => ({ started: [], held: null, ends: null }));
 
 // Sessions open here where their task is the user's own and the setting opens it, as they will once their CLI's launch can.
-vi.mock(import('../workers/sandbox-for.js'), async (importOriginal) => ({ ...(await importOriginal()), opensOn: (pool) => (s) => ownWorkOpens('worker', pool.repo) && s.room !== undefined && s.taskId !== null && pool.traced?.(s.taskId) === true }));
+vi.mock(import('../workers/sandbox-for.js'), async (importOriginal) => { const real = await importOriginal(); return { ...real, opensOn: (pool) => {
+  const opens: ReturnType<typeof opensOn>['opens'] = (s) => ownWorkOpens('worker', pool.repo) && s.room !== undefined && s.taskId !== null && pool.traced?.(s.taskId) === true;
+  return { ...real.opensOn(pool), opens, runsOf: (s) => ({ run: opens(s) ? { open: true } : {}, egress: pool.egress, launch: () => ({}) }), readGit: (_s, read) => read() };
+} }; });
 
 vi.mock('../workers/keeper-link.js', async () => {
   const { z } = await import('zod');

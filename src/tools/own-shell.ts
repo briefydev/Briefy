@@ -11,7 +11,7 @@ import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
 import { coversPushes } from './hard-limit.js';
-import { forcedSaid, isPush, pushNamed, type Named } from './named-push.js';
+import { forcedSaid, pushNamed, spends, type Named } from './named-push.js';
 import type { Push } from './push-ask.js';
 import { askedOf, keptOnYes, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
 
@@ -70,10 +70,7 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
       }
       return false;
     },
-    pushNamed: async (push, replaced) => {
-      const is = await isPush(push, replaced), id = [...named].find(([, one]) => is(one))?.[0];
-      return id !== undefined && named.delete(id);
-    },
+    pushNamed: (push, replaced) => spends(named, push, replaced),
     permit: async (call, ctx, { callId, asked }) => {
       const { tool, input, covers, snap, why, push } = await nativeCommand(call, ctx);
       const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input, covers }, ctx, asked);

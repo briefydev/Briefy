@@ -45,7 +45,10 @@ export type RawTool = {
 type Touch = 'read' | 'write' | 'search';
 
 /** Where a tool runs and inside what — and the browser its task holds (T5). */
-type ToolContext = Pick<SpawnOptions, 'cwd' | 'jail' | 'port' | 'browser' | 'egress' | 'leg'>;
+/** What an open worker's command runs with beside its environment (`SpawnOptions.asYou`). `clock`: its time limit, which
+ *  stands still while a push of its is asked about. */
+type OwnEnv = (clock: CommandClock) => Promise<Readonly<Record<string, string>>>;
+type ToolContext = Pick<SpawnOptions, 'cwd' | 'jail' | 'port' | 'browser' | 'egress' | 'leg'> & { readonly ownEnv?: OwnEnv | undefined };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -279,7 +282,11 @@ const bashTool: RawTool = {
     inputSchema: toJsonSchema(z.object({ command: z.string(), timeout_ms: z.number().int().positive().max(RAW.toolTimeoutMostMs).optional() })),
   },
   permission: (input, cwd, jail) => describePermission('Bash', { command: str(input['command']) }, cwd, jail ?? ''),
-  handler: (input, ctx) => runCommand(ctx.cwd, str(input['command']), ctx.jail, { env: spawnEnv(ctx), shown: keptWhole(ctx), ...limitOf(input['timeout_ms']) }),
+  handler: async (input, ctx) => {
+    const clock = commandClock(), own = await tryCatch(async () => ctx.ownEnv?.(clock));
+    if (!own.ok) return err(`not run: ${own.error.message}`);
+    return runCommand(ctx.cwd, str(input['command']), ctx.jail, { env: { ...spawnEnv(ctx), ...own.value }, clock, shown: keptWhole(ctx), ...limitOf(input['timeout_ms']) });
+  },
 };
 
 /** `report` carries the schema-shaped output; the loop ends when the model calls it. */
@@ -319,7 +326,7 @@ const refusedFirst = (o: SpawnOptions, tool: RawTool, record: Record<string, unk
 /** What the model reads back never holds a secret Briefy knows by where it came from (`keys.ts secretsKnown`). */
 const unread = (r: Result<string, string>, known = secretsKnown()): Result<string, string> => (r.ok ? ok(knownSaidHidden(r.value, known)) : err(knownSaidHidden(r.error, known)));
 
-export const callRawTool = async (o: SpawnOptions, name: string, input: unknown): Promise<Result<string, string>> => {
+export const callRawTool = async (o: SpawnOptions, name: string, input: unknown, ownEnv?: OwnEnv): Promise<Result<string, string>> => {
   const tool = RAW_TOOLS.find((t) => t.spec.name === name);
   if (!tool) return err(`unknown tool: ${name}`);
   const record: Record<string, unknown> = typeof input === 'object' && input !== null ? Object.fromEntries(Object.entries(input)) : {};
@@ -329,5 +336,5 @@ export const callRawTool = async (o: SpawnOptions, name: string, input: unknown)
   const decision: Decision = card === null ? 'allow' : await o.onPermission(card);
   const refused = denialOf(decision);
   if (refused !== null) return err(refused);
-  return unread(await tool.handler(editedInput(decision, record), { cwd: o.cwd, jail: o.jail, port: o.port, ...(o.leg === undefined ? {} : { leg: o.leg }), ...(o.egress === undefined ? {} : { egress: o.egress }), ...(o.browser === undefined ? {} : { browser: o.browser }) }));
+  return unread(await tool.handler(editedInput(decision, record), { cwd: o.cwd, jail: o.jail, port: o.port, ownEnv, ...(o.leg === undefined ? {} : { leg: o.leg }), ...(o.egress === undefined ? {} : { egress: o.egress }), ...(o.browser === undefined ? {} : { browser: o.browser }) }));
 };

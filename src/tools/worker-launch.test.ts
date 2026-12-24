@@ -1,0 +1,223 @@
+// A worker with no sandbox, on the real gate and a real remote: what its commands push asks as the dial says, whatever
+// starts the push.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createBus, type Stamped } from '../core/events.js';
+import type { Profile } from '../core/profile.js';
+import { holdSettings } from '../core/setting.js';
+import { capabilityNamed } from '../evals/kit.js';
+import { createAsker } from '../harness/ask.js';
+import { freshStore } from '../harness/fixture.js';
+import { permissionGate } from '../harness/permissions.js';
+import { commandsThenReport } from '../harness/request-fixture.js';
+import type { PermissionRequest, WorkerRef } from '../workers/adapter.js';
+import { describePermission } from '../workers/describe.js';
+import { workerEnv } from '../workers/env.js';
+import { gitIn, rawSpawn, tempDir } from '../workers/fixture.js';
+import { rawAdapter } from '../workers/raw.js';
+import { opensOn } from '../workers/sandbox-for.js';
+import { callKey } from '../workers/waits.js';
+import { branchesIn, remotePair, went } from './fixture.js';
+import { workersUnasked } from './push-ask.js';
+import { workerLaunch } from './worker-launch.js';
+
+const REF: WorkerRef = { workerId: 'w1', taskId: '1', mode: 'implement', open: true };
+const SCRIPT = 'sh ship.sh', COMMIT = 'git -c user.email=t@t -c user.name=t commit -q --allow-empty -m two';
+
+/** An open raw worker whose model runs `commands`, one a round, in a repo whose `ship.sh` pushes: the cards raised, each
+ *  answered `reply`, what was parked, what each command answered, and the remote's branches after them all. */
+const ran = async (commands: readonly string[], o: { readonly dial?: Profile; readonly reply?: string } = {}) => {
+  const { work, remote } = await remotePair(), store = freshStore(), bus = createBus(), asker = createAsker(bus);
+  writeFileSync(join(work, 'ship.sh'), 'git push origin HEAD:main\n');
+  const cards: string[] = [], parked: string[] = [], answers: string[] = [];
+  bus.subscribe((e: Stamped) => {
+    if (e.type === 'supervisor.decided' && e.outcome === 'parked') parked.push(e.what);
+    if (e.type !== 'question.asked') return;
+    cards.push(e.text);
+    asker.answer(e.questionId, o.reply ?? 'allow');
+  });
+  const gate = permissionGate({ store, bus, asker, repo: work, profile: () => o.dial ?? 'auto-edits', dialledHere: () => true, unfenced: (ref) => ref.open === true });
+  const spawn = rawSpawn({ cwd: work, onPermission: () => Promise.resolve('deny') });
+  const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => commandsThenReport(commands, answers) })
+    .spawn({ ...spawn, ...workerLaunch.launch(work, (req, signal) => gate(REF, req, signal)) });
+  try {
+    for await (const e of worker.send('ship it')) if (e.type === 'error') throw new Error(e.message);
+    return { work, remote, cards, parked, answers, branches: branchesIn(remote) };
+  } finally { await worker.close(); store.close(); }
+};
+
+/** An open worker's launch on `work`, begun, with every ask kept and allowed. */
+const started = async (work: string) => {
+  const asked: PermissionRequest[] = [], { asYou, onPermission } = workerLaunch.launch(work, (req) => { asked.push(req); return Promise.resolve('allow'); });
+  const begun = await asYou?.start();
+  if (begun === undefined) throw new Error('an open worker was given no launch');
+  return { asked, begun, onPermission, ended: asYou?.ended };
+};
+
+describe('a push from an open worker', () => {
+  it('asks where a script makes it, and goes on a yes', async () => {
+    const { cards, branches, remote } = await ran([SCRIPT]);
+    expect(cards).toEqual([`w1: a command it ran pushes: it publishes: git sends HEAD to refs/heads/main to origin (${remote})`]);
+    expect(branches).toBe('main');
+  });
+
+  it('stays off the remote on a no, and the worker reads why', async () => {
+    const { cards, branches, answers } = await ran([SCRIPT], { reply: 'deny' });
+    expect([cards.length, branches]).toEqual([1, '']);
+    expect(answers[0]).toContain('not pushed: denied by the user');
+  });
+
+  it('is parked on full-auto, with nobody asked', async () => {
+    const { cards, parked, branches, answers } = await ran([SCRIPT], { dial: 'full-auto' });
+    expect([cards, parked.length, branches]).toEqual([[], 1, '']);
+    expect(answers[0]).toContain('not pushed: parked because: outward');
+  });
+
+  it('asks once where the command names it, and again for a script that makes the same push later', async () => {
+    const { cards, branches, work, remote } = await ran(['git push origin HEAD:main', COMMIT, SCRIPT]);
+    expect(cards.map((c) => c.split(':')[1])).toEqual([' run', ' a command it ran pushes']);
+    expect(branches).toBe('main');
+    expect(gitIn(remote, ['rev-parse', 'main'])).toBe(gitIn(work, ['rev-parse', 'HEAD']));
+  });
+
+  it('is not covered by an “always” given for another', async () => {
+    const { cards, work, remote } = await ran([SCRIPT, 'git push origin HEAD:other'], { reply: 'always' });
+    expect(cards).toHaveLength(2);
+    expect(gitIn(remote, ['rev-parse', 'other'])).toBe(gitIn(work, ['rev-parse', 'HEAD']));
+  });
+
+  it.each([
+    ['a script’s', SCRIPT],
+    ['one its command names', 'git push origin HEAD:main'],
+  ])('asks each time, and says the address the remote has by then, after an “always” to %s', async (_whose, push) => {
+    const { cards, work, remote } = await ran([push, COMMIT, push, 'git clone -q --bare "$(git remote get-url origin)" ../other.git', 'git remote set-url origin "$(cd ../other.git && pwd -P)"', COMMIT, push], { reply: 'always' });
+    const other = join(work, '..', 'other.git'), asked = cards.filter((c) => c.includes(push === SCRIPT ? 'a command it ran pushes' : `run: ${push}`));
+    expect(asked.map((card) => [remote, other].find((to) => card.includes(to)))).toEqual([remote, remote, other]);
+    expect(gitIn(other, ['rev-parse', 'main'])).toBe(gitIn(work, ['rev-parse', 'HEAD']));
+    expect(gitIn(remote, ['rev-parse', 'main'])).not.toBe(gitIn(work, ['rev-parse', 'HEAD']));
+  });
+
+  it('is asked about and logged without the sign-in its address carries, and goes to the address as it is', async () => {
+    const { work, remote } = await remotePair(), hosts = join(work, '..', 'hosts'), ssh = join(work, '..', 'ssh');
+    // Stands in for ssh: notes the host it is given, and runs the remote's command here.
+    writeFileSync(ssh, `#!/bin/sh\nprintf '%s\\n' "$1" >> ${JSON.stringify(hosts)}\nfor last; do :; done\nexec sh -c "$last"\n`, { mode: 0o755 });
+    gitIn(work, ['config', 'core.sshCommand', ssh]);
+    gitIn(work, ['config', 'ssh.variant', 'simple']);
+    const { asked, begun, onPermission } = await started(work), logged = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      for (const signIn of ['ann:held-1', 'ann:held-2']) {
+        const url = `ssh://${signIn}@host.example${remote}`;
+        gitIn(work, ['remote', 'set-url', 'origin', url]);
+        gitIn(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', signIn.slice(-1)]);
+        expect(await went(work, ['push', 'origin', 'HEAD:main'], begun.env)).toBe(true);
+        await onPermission(describePermission('Bash', { command: `git push ${url} HEAD:main` }, work));
+      }
+      expect(gitIn(remote, ['rev-parse', 'main'])).toBe(gitIn(work, ['rev-parse', 'HEAD']));
+      expect(readFileSync(hosts, 'utf8')).toContain('ann:held-1@host.example\nann:held-2@host.example');
+      expect([asked.length, JSON.stringify([asked, logged.mock.calls]).includes('held-')]).toEqual([4, false]);
+      // One place, whichever sign-in.
+      const [script, command, ...again] = asked.map((req) => req.input);
+      expect([script, command]).toEqual(again);
+      expect(asked[0]?.what).toContain(`ssh://ann@host.example${remote}`);
+    } finally { begun.done(); logged.mockRestore(); }
+  });
+
+  it('asks once for each of two commands at once that name their push', async () => {
+    const { work, remote } = await remotePair(), { asked, begun, onPermission } = await started(work);
+    try {
+      for (const branch of ['one', 'two']) await onPermission({ ...describePermission('Bash', { command: `git push origin HEAD:${branch}` }, work), callId: branch });
+      for (const branch of ['one', 'two']) expect(await went(work, ['push', 'origin', `HEAD:${branch}`], begun.env)).toBe(true);
+      expect([asked.length, branchesIn(remote)]).toEqual([2, 'one\ntwo']);
+    } finally { begun.done(); }
+  });
+
+  it('asks again once the command that was allowed to make it is over, though it had nothing to send', async () => {
+    const { work, remote } = await remotePair(), { asked, begun, onPermission, ended } = await started(work), push = ['push', 'origin', 'HEAD:main'];
+    try {
+      expect(await went(work, push, begun.env)).toBe(true);
+      await onPermission({ ...describePermission('Bash', { command: 'git push origin HEAD:main' }, work), callId: 'one' });
+      expect(await went(work, push, begun.env)).toBe(true);
+      expect(asked).toHaveLength(2);
+      ended?.('one');
+      gitIn(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two']);
+      await onPermission({ ...describePermission('Bash', { command: 'sh ship.sh' }, work), callId: 'two' });
+      expect(await went(work, push, begun.env)).toBe(true);
+      expect(asked.slice(2).map(({ what }) => what.split(':')[0])).toEqual(['run', 'a command it ran pushes']);
+      expect(gitIn(remote, ['rev-parse', 'main'])).toBe(gitIn(work, ['rev-parse', 'HEAD']));
+    } finally { begun.done(); }
+  });
+
+  it('is told from one that is shown alike by the address git has, which the request does not hold', async () => {
+    const { work } = await remotePair(), asked: PermissionRequest[] = [];
+    const { onPermission } = workerLaunch.launch(work, (req) => { asked.push(req); return Promise.resolve('deny'); });
+    for (const address of ['https://host.example/app.git?key=held-1', 'https://host.example/app.git?key=held-2', 'https://host.example/app.git?key=held-2']) {
+      gitIn(work, ['remote', 'set-url', 'origin', address]);
+      await onPermission(describePermission('Bash', { command: 'git push origin HEAD:main' }, work));
+    }
+    const [one, two, again] = asked.map(callKey);
+    expect([one === two, two === again, JSON.stringify(asked).includes('held-')]).toEqual([false, true, false]);
+  });
+
+  it('runs as the person edited it, to the address it had where they left that as it was shown', async () => {
+    const { work } = await remotePair(), command = 'git push https://ann:held@host.example/app.git HEAD:main';
+    const edited = (to: string) => workerLaunch.launch(work, () => Promise.resolve({ edit: { command: `git push ${to} HEAD:next` } })).onPermission(describePermission('Bash', { command }, work));
+    expect(await edited('https://host.example/app.git')).toEqual({ edit: { command: 'git push https://ann:held@host.example/app.git HEAD:next' } });
+    expect(await edited('https://host.example/other.git')).toEqual({ edit: { command: 'git push https://host.example/other.git HEAD:next' } });
+  });
+
+  it('is named on its command’s card from any folder of the checkout, and by git’s own ask from another checkout', async () => {
+    const { work, remote } = await remotePair(), other = await remotePair(), { asked, begun, onPermission } = await started(work), push = 'git push origin HEAD:main';
+    mkdirSync(join(work, 'packages'));
+    try {
+      for (const folder of ['packages', other.work]) await onPermission(describePermission('Bash', { command: `cd ${folder} && ${push}` }, work));
+      expect(asked.map(({ what }) => [remote, other.remote].filter((to) => what.includes(to)))).toEqual([[remote], []]);
+      expect(await went(other.work, ['push', 'origin', 'HEAD:main'], begun.env)).toBe(true);
+      expect(asked[2]?.what).toMatch(/^a command it ran pushes/u);
+      expect(asked[2]?.what).toContain(other.remote);
+    } finally { begun.done(); }
+  });
+
+  it('is shown without the query of its address', async () => {
+    const { work } = await remotePair(), asked: PermissionRequest[] = [];
+    gitIn(work, ['remote', 'set-url', 'origin', 'https://host.example/app.git?key=held']);
+    const { onPermission } = workerLaunch.launch(work, (req) => { asked.push(req); return Promise.resolve('deny'); });
+    for (const command of ['git push origin HEAD:main', 'git push https://host.example/app.git?key=held HEAD:main', 'curl https://host.example/list?page=2']) await onPermission(describePermission('Bash', { command }, work));
+    expect(JSON.stringify(asked)).not.toContain('held');
+    expect(asked[2]?.input).toEqual({ command: 'curl https://host.example/list?page=2' });
+  });
+
+  it('is not asked about where it has nothing to send', async () => {
+    const { cards, answers } = await ran(['git push origin HEAD:main', SCRIPT]);
+    expect(cards).toHaveLength(1);
+    expect(answers[1]).not.toContain('not pushed');
+  });
+});
+
+describe('an open worker’s launch', () => {
+  afterEach(() => { holdSettings({}); });
+
+  it('keeps its worker in the sandbox, and says why, where git does not answer', async () => {
+    const git = join(await tempDir(), 'git');
+    writeFileSync(git, '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+    holdSettings({ '/repo': { ownWork: 'open' } });
+    const bus = createBus(), notes: string[] = [];
+    bus.subscribe((e) => { if (e.type === 'task.alert') notes.push(e.detail); });
+    const starts = opensOn({ jail: 'seatbelt', repo: '/repo', bus, traced: () => true, open: { ...workerLaunch, unasked: (on, shells) => workersUnasked(on, shells, 300) } });
+    const start = { adapter: { capability: { ...capabilityNamed('raw-ollama', 'plan'), mayOpen: true } }, taskId: '1', mode: 'implement' } as const;
+    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: git, version: '', unasked: await asks?.(git, { env: workerEnv(), each: [] }) ?? null } }));
+    expect(starts.runsOf(start).run).toEqual({});
+    expect(notes).toEqual([expect.stringContaining(`${git} did not run a hook set in config (git help config: hook.<name>.command, from git 2.54) — it did not answer in time`)]);
+  });
+
+  it('hands on each push’s answer while it is awaited', async () => {
+    const { work } = await remotePair(), awaited: Promise<unknown>[] = [];
+    const { asYou } = workerLaunch.launch(work, () => Promise.resolve('allow'));
+    if (asYou === undefined) throw new Error('an open worker was given no launch');
+    const { env, done } = await asYou.start((answer) => { awaited.push(answer); });
+    try {
+      expect(await went(work, ['push', 'origin', 'HEAD:main'], env)).toBe(true);
+      expect(await Promise.all(awaited)).toEqual(['allow']);
+    } finally { done(); }
+  });
+});

@@ -4,8 +4,9 @@
 // less surely than that names none, and its push asks as git starts it.
 import { shownAddress } from '../core/git-address.js';
 import { bodiless, gitVerbAt } from '../core/shell-line.js';
-import { foldersOf, runsIn } from '../core/shell-pieces.js';
+import { commandsOf, foldersOf, runsIn } from '../core/shell-pieces.js';
 import { daemonGit } from '../workers/daemon-git.js';
+import { gitPublishes, linesIn } from './hard-limit.js';
 import type { Push } from './push-ask.js';
 
 /** No answer in this long is none: a remote that cannot be reached holds no card up. */
@@ -34,15 +35,21 @@ export const replacedBy = async ({ at, refs }: Push): Promise<readonly string[]>
  *  a tag, which no folder keeps the remote's of, as the remote says now. Null where neither is known. */
 type Forced = { readonly ref: string; readonly at: string | null };
 /** A push by its name, and what a command asked git to force there. */
-export type Named = { readonly push: string; readonly forced: readonly Forced[] };
+export type Named = { readonly push: string; /** As git has it: never shown. */ readonly to: string; readonly forced: readonly Forced[] };
 const SHORT = 7;
 /** What a command's card says of the commits it may replace: the ones the yes is for. */
 export const forcedSaid = ({ forced }: Named): string => (forced.length === 0 ? '' : `, and may replace commits on the remote at ${forced.map(({ ref, at }) => `${ref}${at === null ? '' : ` (last seen at ${at.slice(0, SHORT)})`}`).join(', ')}`);
 /** Whether this push, as git starts it, is the one named: the same, replacing no commit but those its card named, so a remote moved since asks again. */
-export const isPush = async ({ at, remote, to: url, refs }: Push, replaced: readonly string[]): Promise<(named: Named) => boolean> => {
+const isPush = async ({ at, remote, to: url, refs }: Push, replaced: readonly string[]): Promise<(named: Named) => boolean> => {
   const sent = refs.map(started), had = new Map(sent.map((r) => [r.to, r.had]));
   const push = await one(at, { remote, url }, sent.map(({ from, to }) => [from, to]));
   return (named) => named.push === push && replaced.every((ref) => named.forced.some((f) => f.ref === ref && f.at === had.get(ref)));
+};
+
+/** Whether this push is one a command in hand was given a yes for, kept by the command's call: spent by asking. */
+export const spends = async (given: Map<string, Named>, push: Push, replaced: readonly string[]): Promise<boolean> => {
+  const is = await isPush(push, replaced), id = [...given].find(([, one]) => is(one))?.[0];
+  return id !== undefined && given.delete(id);
 };
 
 /** What a line sends and where: what it names or, where it names no ref, the branch checked out and its usual place. */
@@ -75,7 +82,7 @@ const namedIn = async (command: string, cwd: string): Promise<Named | null> => {
   if (words === null || sent === null || url === null || shownAddress(url) === null) return null;
   const all = words.some((w) => FORCE.includes(w)), some = words.filter((w) => w.startsWith(`${LEASE}=`)).map((w) => w.slice(LEASE.length + 1).split(':')[0] ?? '');
   const forced = await Promise.all(sent.refs.map(async (ref) => { const to = fromTo(ref)[1]; return all || ref.startsWith('+') || some.includes(to) ? [await seenAt(cwd, sent.remote, await whole(cwd, to))] : []; }));
-  return { push: await one(cwd, { remote: shownAddress(sent.remote) ?? sent.remote, url }, sent.refs.map(fromTo)), forced: forced.flat() };
+  return { push: await one(cwd, { remote: shownAddress(sent.remote) ?? sent.remote, url }, sent.refs.map(fromTo)), to: url, forced: forced.flat() };
 };
 
 /** The one push this command names, whichever folder a `cd` in it leaves it in; null where that is not one and the same, so
@@ -84,3 +91,7 @@ export const pushNamed = async (command: string, cwd: string): Promise<Named | n
   const [first = null, ...rest] = await Promise.all(foldersOf(cwd, [bodiless(command)]).map((dir) => namedIn(command, dir)));
   return rest.every((named) => named?.push === first?.push) ? first : null;
 };
+
+/** Whether a git this command runs, in the lines inside it too, sends work elsewhere. */
+export const sendsWork = (command: string): boolean =>
+  linesIn(command).some((line) => commandsOf(line).some(({ from, to }) => runsIn(line.slice(from, to)).some((run) => run[0]?.split('/').at(-1) === 'git' && gitPublishes(run))));

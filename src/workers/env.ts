@@ -5,21 +5,16 @@ import { randomInt } from 'node:crypto';
 import { connect, createServer, type Server } from 'node:net';
 import { constants } from 'node:fs';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { basename, delimiter, join } from 'node:path';
 import { CHECKS } from '../core/limits.js';
 import { log } from '../core/log.js';
-import { saidBy } from '../core/git-output.js';
-import { ok, err, tryCatch, type Result } from '../core/result.js';
+import { tryCatch } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import type { Jail } from './jail.js';
-import { BORN, OPENED, OWNER } from './owner-mark.js';
-import { scratchEnv } from './scratch.js';
+import { BORN, OPENED, OWNER } from './owner-mark.js'; import { scratchEnv } from './scratch.js';
 import { INSTALLED_NAMES } from './installed-caches.js';
-import { execOff } from './spawn-off.js';
-import { doorRange, PRODUCTION_DOORS } from './door-range.js';
-import { doorProbes } from './door-probes.js';
+import { doorRange, PRODUCTION_DOORS } from './door-range.js'; import { doorProbes } from './door-probes.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 const KEEP: readonly string[] = ['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ', 'NODE_OPTIONS', 'NVM_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CI', 'COLUMNS', 'LINES', 'BRIEFY_OWNER', 'BRIEFY_BORN', 'BRIEFY_JAILED', 'BRIEFY_WORKER_PATH', 'BRIEFY_WORKER_SHELL', 'COPILOT_BASH_PATH', ...INSTALLED_NAMES];
 const KEEP_PREFIX: readonly string[] = ['LC_', 'NVM_', 'npm_config_'];
@@ -42,7 +37,7 @@ export const withoutSecrets = (base: NodeJS.ProcessEnv = process.env): Record<st
 /** The names a worker keeps, less any that is secret-shaped. */
 export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => Object.fromEntries(Object.entries(withoutSecrets(base)).filter(([name]) => isKept(name)));
 
-const commandPath = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_PATH'] ?? env['PATH'] ?? '/usr/bin:/bin';
+export const commandPath = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_PATH'] ?? env['PATH'] ?? '/usr/bin:/bin';
 const commandShell = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_SHELL'] ?? env['SHELL'] ?? '/bin/zsh';
 
 /** The installed command tool selects /bin/zsh even with a prepared SHELL. Its supported setting prevents
@@ -79,48 +74,6 @@ const inWorkerShells = (env: Readonly<Record<string, string>>, dir?: string): Re
   const name = basename(original) === 'bash' ? 'bash' : 'zsh';
   const shell = join(dir, name);
   return { PATH: `${dir}${delimiter}${commandPath(env)}`, SHELL: shell, BRIEFY_WORKER_PATH: commandPath(env), BRIEFY_WORKER_SHELL: original, COPILOT_BASH_PATH: join(dir, 'bash') };
-};
-
-/** Existing callers keep the string error; acquisition can distinguish an absent executable from a broken Git. */
-export type WorkerGitResult = Result<{ readonly file: string; readonly version: string }, string> & { readonly missing?: 'git' };
-
-/** How long a git asked about itself may take to answer. */
-export const GIT_PROBE_MS = 5000;
-
-/** Only an unprepared shell's spawn failure retries: installed Git failures and prepared launchers stay errors. */
-const probeGitShell = async (shell: string, file: string, o: { readonly cwd: string; readonly env: Record<string, string>; readonly prepared: boolean }): ReturnType<typeof execOff> => {
-  const run = process.platform === 'win32' ? { file, args: ['--version'] } : { file: shell, args: ['-lc', 'git --version && command -v git'] }, options = { cwd: o.cwd, env: o.env, timeout: GIT_PROBE_MS };
-  const result = await tryCatch(() => execOff(run.file, run.args, options));
-  if (result.ok) return result.value;
-  if (o.prepared || process.platform === 'win32' || shell === '/bin/sh' || !('code' in result.error) || result.error.code !== 'ENOENT') throw result.error;
-  return execOff('/bin/sh', run.args, options);
-};
-
-/** The same prepared environment as a worker, including login startup, without a model or an account.
- *  Doctor reports every failure; an absent Git alone does not veto a worker lease. */
-export const workerGit = async (cwd: string): Promise<WorkerGitResult> => {
-  const result = await tryCatch(async () => {
-    const scratch = await mkdtemp(join(tmpdir(), 'briefy-git-'));
-    try {
-      const prepared = await prepareWorkerShells(scratch), { shells } = prepared;
-      const env = spawnEnv({ port: 0, jail: { scratch, ...prepared } });
-      const file = await onPathAsync('git', { ...env, PATH: commandPath(env) });
-      if (file === null) return null;
-      const selected = shells === undefined ? [env['SHELL'] ?? '/bin/sh'] : ['bash', 'zsh'].map((name) => join(shells, name));
-      let version = '';
-      for (const shell of selected) {
-        const ran = await probeGitShell(shell, file, { cwd, env, prepared: shells !== undefined });
-        const lines = ran.stdout.trim().split('\n');
-        if (process.platform !== 'win32' && lines.at(-1) !== file) throw new Error(`worker shell ${shell} resolves git to ${String(lines.at(-1))} instead of ${file}`);
-        version = lines[0] ?? '';
-      }
-      return { file, version };
-    } finally {
-      await rm(scratch, { recursive: true, force: true });
-    }
-  });
-  if (!result.ok) return err(`git unavailable to workers: ${saidBy(result.error).replace(/\s+/gu, ' ').trim()}`);
-  return result.value === null ? { ...err('git unavailable to workers: git is not on the daemon PATH'), missing: 'git' } : ok(result.value);
 };
 
 /** What a Claude Code session marks the shells it opens with: `CLAUDECODE`, `CLAUDE_CODE_*` and the rest of `CLAUDE_*`

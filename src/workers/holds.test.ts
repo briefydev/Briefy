@@ -140,6 +140,15 @@ describe('an answer a resumed worker has not used yet', () => {
     expect([...(s.decided.at(-1)?.keys() ?? [])]).toHaveLength(2);
   });
 
+  it('is no answer to a call that is shown alike and is another', async () => {
+    const s = standing(), one = { ...CALL, exact: 'one' };
+    await s.parkedOn(one);
+    void s.call({ ...one, exact: 'other' });
+    expect(s.cards).toEqual([CALL.what, CALL.what]);
+    expect(await s.call(one)).toBe('allow');
+    expect(s.cards).toHaveLength(2);
+  });
+
   it('is dropped once the leg it was resumed for ends: the same call later is a card again (R20 pass 8)', async () => {
     const s = standing();
     const { resumed } = await s.parkedOn(CALL);

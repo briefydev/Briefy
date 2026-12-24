@@ -19,7 +19,7 @@ import { FILES as PREFIX_FILES } from '../evals/shared/prefix-files.js';
 import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';
-import * as environment from '../workers/env.js';
+import * as environment from '../workers/worker-git.js';
 import { briefOf } from '../core/goal.js';
 import { bootHarness, recordedHarness, recording } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
@@ -558,7 +558,7 @@ describe('buildBrief', () => {
     if (git !== 'available') probe.mockResolvedValue({ ok: false, error: diagnostic, ...(git === 'missing' ? { missing: 'git' as const } : {}) });
     try {
       const started = await b.runner?.run('1', 'add a route', 'implement');
-      expect(probe).toHaveBeenCalledWith(cwd);
+      expect(probe.mock.calls[0]?.[0]).toBe(cwd);
       if (git === 'broken' || git === 'different resolution') {
         expect(started).toEqual({ ok: false, error: diagnostic });
         expect(sent).toEqual([]);

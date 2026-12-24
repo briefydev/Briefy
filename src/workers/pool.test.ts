@@ -17,7 +17,7 @@ import { KILL, WORKER } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { headOf } from '../core/repo.js';
 import { createSemaphore } from '../core/semaphore.js';
-import { commitFiles, fixtureRepo, gitSync, tempDir, tempRepo, until } from './fixture.js';
+import { commitFiles, fixtureRepo, gitIn, gitSync, tempDir, tempRepo, until } from './fixture.js';
 import { createBrowsers } from './browsers.js';
 import { createPool, type Leased, type Pool, type PoolOptions } from './pool.js';
 import { createWarmth, type Warmth } from './warmth.js';
@@ -34,13 +34,14 @@ import { egressPolicy } from '../harness/egress-policy.js';
 import type { Profile } from '../harness/modes.js';
 import { seedStore } from '../memory/fixture.js';
 import { runCommand } from './raw-tools.js';
+import { workerLaunch } from '../tools/worker-launch.js';
 import { ended, hostBackend, onHost, signalPid } from './jail-fixture.js';
 import { pinnedDirs } from './daemon-git.js';
 import { picturesOf } from './scratch.js';
 import { jailSpecOf, real, type JailBackend } from './jail.js';
 import { paths, socketTooLong } from '../core/paths.js';
 import { spawnEnv } from './env.js';
-import * as environment from './env.js';
+import * as environment from './worker-git.js';
 import * as homes from './agent-homes.js';
 import * as config from '../core/config.js';
 import { seeNamed } from './named-folders.js';
@@ -72,7 +73,7 @@ const withHomeScratch = async (run: () => Promise<void>): Promise<void> => {
 
 /** A pool over one scripted adapter, recording the model every spawn was given. `on` puts a second pool over a
  *  repo the first one already used, which is the only way to write down what a daemon restart does to it. */
-type Spawned = { readonly id: string; readonly home: string | null; readonly model: string | null; readonly profile: string; readonly context: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly toolOwner: string | undefined; readonly forbid: SpawnOptions['forbid']; readonly textOnly: true | undefined; readonly asks: SpawnOptions['onPermission'] };
+type Spawned = { readonly id: string; readonly home: string | null; readonly model: string | null; readonly profile: string; readonly context: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly toolOwner: string | undefined; readonly forbid: SpawnOptions['forbid']; readonly textOnly: true | undefined; readonly asks: SpawnOptions['onPermission']; readonly asYou: SpawnOptions['asYou']; readonly allowHost: SpawnOptions['allowHost'] };
 const envOf = (spawned: readonly Spawned[], id: string): Spawned['env'] => {
   const seen = spawned.findLast((s) => s.id === id);
   if (seen === undefined) throw new Error(`no spawn for ${id}`);
@@ -104,7 +105,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
+type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -128,12 +129,17 @@ afterEach(async () => {
 });
 
 const sharedOf = (o: Daemonish): Pick<PoolOptions, 'shared' | 'sessions' | 'held'> => ({ ...(o.held === undefined ? {} : { held: o.held }), ...(o.shared === undefined ? {} : { shared: o.shared }), ...(o.sessions === undefined ? {} : { sessions: o.sessions }) });
-const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'shared' | 'sessions' | 'restsOn' | 'movers' | 'dialledHere'> => ({
+/** What tells the pool whose work a task is, and what it does with the user's own. */
+const whoseOf = (o: Daemonish): Pick<PoolOptions, 'traced' | 'shared' | 'sessions' | 'held' | 'restsOn' | 'movers' | 'open' | 'dialledHere'> => ({
   dialledHere: () => o.dialledHere?.() === true,
   ...sharedOf(o),
   ...(o.movers === undefined ? {} : { movers: o.movers }),
+  ...(o.open === undefined ? {} : { open: o.open }),
   ...(o.traced === undefined ? {} : { traced: o.traced }),
   ...(o.restsOn === undefined ? {} : { restsOn: o.restsOn }),
+});
+const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | keyof ReturnType<typeof whoseOf>> => ({
+  ...whoseOf(o),
   ...(o.onGone === undefined ? {} : { onGone: o.onGone }),
   ...(o.egress === undefined ? {} : { egress: o.egress }),
   ...(o.fence === undefined ? {} : { fence: o.fence }),
@@ -168,7 +174,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
   bus.subscribe((e) => events.push(e));
   const scripted = adapterOf((s) => {
     const lease = s.toolBridge?.register([{ name: 'browser', description: 'Task browser', inputSchema: { type: 'object' } }], () => Promise.resolve(ok('task browser')));
-    spawned.push({ id: s.workerId, home: s.vendorHome, model: s.model ?? null, profile: s.profile, context: (s.context ?? []).map((c) => c.name), env: spawnEnv(s), toolOwner: lease?.owner, forbid: s.forbid, textOnly: s.textOnly, asks: s.onPermission });
+    spawned.push({ id: s.workerId, home: s.vendorHome, model: s.model ?? null, profile: s.profile, context: (s.context ?? []).map((c) => c.name), env: spawnEnv(s), toolOwner: lease?.owner, forbid: s.forbid, textOnly: s.textOnly, asks: s.onPermission, asYou: s.asYou, allowHost: s.allowHost });
     // This pool test never runs a turn: the worker only has to exist, be identifiable and be closable.
     return async function* send(): AsyncGenerator<WorkerEvent> {
       await Promise.resolve();
@@ -832,12 +838,14 @@ describe('the warm pool', () => {
 describe('whose work a worker runs', () => {
   afterEach(() => { holdSettings({}); });
   const OWN = '1';
+  /** What an open worker starts with, on a git taken to ask at a push. */
+  const OPEN: NonNullable<PoolOptions['open']> = { ...workerLaunch, unasked: () => Promise.resolve(null), others: () => Promise.resolve([]) };
   const LOOK = { tool: 'Bash', input: { command: 'ls' }, what: 'run: ls', blastRadius: 'the worktree', reversible: true };
   /** A repo whose user opens their own work, and a pool over it that knows task 1 as theirs. */
   const ownOn = async (o: Omit<Parameters<typeof poolOn>[0], 'spareModel' | 'on'> = {}) => {
     const repo = await tempRepo();
     holdSettings({ [repo]: { ownWork: 'open' } });
-    return { repo, ...await poolOn({ spareModel: () => MODEL, on: repo, jail: 'seatbelt', mayOpen: true, traced: (id) => id === OWN, ...o }) };
+    return { repo, ...await poolOn({ spareModel: () => MODEL, on: repo, jail: 'seatbelt', mayOpen: true, open: OPEN, traced: (id) => id === OWN, ...o }) };
   };
   const start = async (pool: Pool, taskId: string, more: Partial<Parameters<Pool['acquire']>[0]> = {}): Promise<Leased> => {
     const got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/own-${taskId}`, ...more });
@@ -892,7 +900,7 @@ describe('whose work a worker runs', () => {
     execFileSync('git', ['init', '-q', empty]);
     writeFileSync(join(empty, 'notes.md'), 'mine\n');
     holdSettings({ [empty]: { ownWork: 'open' } });
-    const { pool, askedBy } = await poolOn({ spareModel: () => MODEL, on: empty, jail: 'seatbelt', mayOpen: true, traced: (id) => id === OWN, size: () => 0 });
+    const { pool, askedBy } = await poolOn({ spareModel: () => MODEL, on: empty, jail: 'seatbelt', mayOpen: true, open: OPEN, traced: (id) => id === OWN, size: () => 0 });
     try {
       await start(pool, taskId);
       expect(askedBy.map((ref) => [ref.workerId, ref.open])).toEqual([['briefy', open]]);
@@ -900,7 +908,7 @@ describe('whose work a worker runs', () => {
   });
 
   it('opens nothing where the pool is told of nobody’s work, or the user has not opened theirs', async () => {
-    const untold = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', mayOpen: true }), unset = await ownOn();
+    const untold = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', mayOpen: true, open: OPEN }), unset = await ownOn();
     try {
       holdSettings({ '': { ownWork: 'open' } });
       expect(kind(await start(untold.pool, OWN))).toEqual(['seatbelt', false]);
@@ -925,7 +933,7 @@ describe('whose work a worker runs', () => {
   });
 
   it('sandboxes a worker whose adapter does not say it may open, a review and an answer, though the work is the user’s own', async () => {
-    const held = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', traced: () => true }), { pool } = await ownOn({ traced: () => true });
+    const held = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', open: OPEN, traced: () => true }), { pool } = await ownOn({ traced: () => true });
     try {
       holdSettings({ '': { ownWork: 'open' } });
       const leases = [await start(held.pool, OWN), await start(pool, OWN, { mode: 'review' }), await start(pool, '2', { mode: 'investigate', answer: true }), await start(pool, '3', { mode: 'investigate' })];
@@ -981,9 +989,71 @@ describe('whose work a worker runs', () => {
   });
 
   it('is not open for any of it where BRIEFY_JAIL=off runs every worker unconfined', async () => {
-    const { pool } = await ownOn({ jail: 'off' });
+    const { pool, spawned } = await ownOn({ jail: 'off' });
     try {
       expect([kind(await start(pool, OWN)), kind(await start(pool, '2'))]).toEqual([['off', false], ['off', false]]);
+      expect(spawned.filter((s) => s.asYou !== undefined)).toEqual([]);
+    } finally { await pool.close(); }
+  });
+
+  it('has a push an open worker’s script makes asked of the gate as that worker’s, and gives a sandboxed one no such launch', async () => {
+    const { pool, spawned, askedBy } = await ownOn();
+    const remote = await tempDir();
+    gitIn(remote, ['init', '-q', '--bare']);
+    try {
+      const [own, other] = [await start(pool, OWN), await start(pool, '2')];
+      const of = (l: Leased): Spawned | undefined => spawned.find((s) => s.id === l.worker.id);
+      expect(of(other)?.asYou).toBeUndefined();
+      const begun = await of(own)?.asYou?.start();
+      if (begun === undefined) throw new Error('the open worker was given no launch');
+      writeFileSync(join(own.worktree.path, 'ship.sh'), `git push ${JSON.stringify(remote)} HEAD:refs/heads/main\n`);
+      const ran = await runCommand(own.worktree.path, 'sh ship.sh', own.jail, { env: { ...envOf(spawned, own.worker.id), ...begun.env } });
+      begun.done();
+      expect([ran.ok, askedBy.map((ref) => [ref.taskId, ref.open])]).toEqual([true, [[OWN, true]]]);
+      expect(gitIn(remote, ['branch', '--format=%(refname:short)'])).toBe('main');
+    } finally { await pool.close(); }
+  });
+
+  onHost('sends a sandboxed worker through the proxy, and an open one past it with no host asked about', async () => {
+    const proxy = createEgress(() => Promise.resolve(false));
+    await proxy.listening?.();
+    const { pool, spawned } = await ownOn({ egress: proxy });
+    try {
+      const leases = [await start(pool, OWN), await start(pool, '2')];
+      const given = leases.map((l) => { const s = spawned.find((each) => each.id === l.worker.id); return [l.jail.net, Object.keys(s?.env ?? {}).filter((name) => /proxy/iu.test(name)).length > 0, s?.allowHost !== undefined]; });
+      expect(given).toEqual([['https', false, false], ['proxied', true, true]]);
+    } finally { await pool.close(); proxy.close?.(); }
+  });
+
+  const notesIn = (events: readonly Stamped[]): (readonly [string, string])[] => events.flatMap((e) => (e.type === 'task.alert' ? [[e.taskId, e.detail] as const] : []));
+
+  it('keeps the user’s own work in the sandbox where git asks at no push, and says so once on its row', async () => {
+    const { pool, spawned, events } = await ownOn({ open: { ...OPEN, unasked: () => Promise.resolve('this git asks at no push') } });
+    try {
+      await pool.warm();
+      const first = await start(pool, OWN);
+      // The spare is taken as it is: no spawn of its own carries the note.
+      expect([first.worker.id, ...kind(first)]).toEqual([spawned[0]?.id, 'seatbelt', false]);
+      const next = await pool.rotate(first, null);
+      expect(next.ok && kind(next.value)).toEqual(['seatbelt', false]);
+      expect(spawned.filter((s) => s.asYou !== undefined)).toEqual([]);
+      expect(notesIn(events)).toEqual([[OWN, 'This task runs in Briefy’s sandbox: this git asks at no push']]);
+    } finally { await pool.close(); }
+  });
+
+  it('says on its row why a task begun before the user opened their work rotates into the sandbox, and opens its next claim', async () => {
+    const { repo, pool, events } = await ownOn();
+    try {
+      holdSettings({});
+      const first = await start(pool, OWN);
+      expect(notesIn(events)).toEqual([]);
+      holdSettings({ [repo]: { ownWork: 'open' } });
+      const next = await pool.rotate(first, null);
+      if (!next.ok) throw new Error(next.error);
+      expect(kind(next.value)).toEqual(['seatbelt', false]);
+      expect(notesIn(events)).toEqual([[OWN, expect.stringContaining('is read as a task starts')]]);
+      await pool.park(next.value);
+      expect(kind(await start(pool, OWN))).toEqual(['off', true]);
     } finally { await pool.close(); }
   });
 

@@ -10,7 +10,7 @@ import { browserInstalled } from '../workers/browser.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { PUBLISHING_SAID, publishingDoor, readConfig, rolesIn, type Config } from '../core/config.js';
-import { othersUnasked, pushWay } from '../tools/push-ask.js';
+import { gitsUnasked, workersUnasked } from '../tools/push-ask.js';
 import { SQLITE_NAME } from '../memory/db.js';
 import { homeUnusable, paths, socketAnswers, socketTooLong } from '../core/paths.js';
 import { err, tryCatch, type Result } from '../core/result.js';
@@ -27,7 +27,7 @@ import { loadPrices } from '../providers/prices.js';
 import { catalogPath, loadDiscovered } from './discovery.js';
 import { pricesPath } from './pricing.js';
 import { detectJailBackend, ledFolders, refusedFolders } from '../workers/jail.js';
-import { workerGit } from '../workers/env.js';
+import { workerGit } from '../workers/worker-git.js';
 import { variablesCheck } from '../workers/variables-check.js';
 import { isOurDaemon, living } from '../pid.js';
 import { declaredChecks, LOOP_REMOVED } from './checks.js';
@@ -241,8 +241,8 @@ const publishCheck = async (cwd: string): Promise<Check> => { const root = await
   return { name: 'github', ok: true, detail: w === null ? 'not chosen — full-auto asks before its first push · /github pr|merge|local' : `${w}: ${PUBLISHING_SAID[w]} · /github changes it` }; };
 /** A git failure is said once; repository checks only run after the worker's executable has worked. */
 export const repositoryChecks = async (cwd: string): Promise<readonly Check[]> => {
-  const git = await workerGit(cwd);
-  const asks = git.ok ? await pushWay(git.value.file, process.env) : null, more = asks === null ? [] : [...(asks.ok ? [] : [asks.error]), ...await othersUnasked({ env: process.env, folder: cwd, way: asks.ok ? asks.value : undefined })], unasked = more.length === 0 ? {} : { more };
+  const git = await workerGit(cwd, workersUnasked);
+  const more = git.ok ? await gitsUnasked(git.value, cwd) : [], unasked = more.length === 0 ? {} : { more };
   return git.ok ? [{ name: 'git', ok: true, detail: `${git.value.file} · ${git.value.version}`, ...unasked }, await repoCheck(cwd, git.value.file), ...await checksCheck(cwd), await publishCheck(cwd)] : [{ name: 'git', ok: false, detail: git.error }];
 };
 

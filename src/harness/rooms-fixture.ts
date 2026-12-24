@@ -17,6 +17,7 @@ import { createPool, type Leased, type PoolOptions } from '../workers/pool.js';
 import { moveAll, type Mover } from '../workers/sandbox-move.js';
 import { standInDoor } from '../workers/room-fixture.js';
 import { createWarmth } from '../workers/warmth.js';
+import { workerLaunch } from '../tools/worker-launch.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { createQuota } from './quota.js';
 import { withRooms } from './room-controls.js';
@@ -50,7 +51,7 @@ export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> 
       park: () => Promise.resolve(ok('session')), async *send() { /* No turn runs on it. */ },
     };
   } };
-  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter], bus: createBus(), jail: 'seatbelt', traced: (id) => own.has(id), restsOn: () => true, movers, ...o });
+  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter], bus: createBus(), jail: 'seatbelt', open: { ...workerLaunch, unasked: () => Promise.resolve(null), others: () => Promise.resolve([]) }, traced: (id) => own.has(id), restsOn: () => true, movers, ...o });
   const start = async (taskId: string): Promise<Leased> => {
     own.add(taskId);
     holdSettings({ '': { ownWork: 'open' } });

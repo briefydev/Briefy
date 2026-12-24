@@ -1,26 +1,14 @@
-import type { CliRelease } from '../providers/cli-news.js';
-import type { WorkerUsageLookup } from '../core/worker-usage.js';
+import type { CliRelease } from '../providers/cli-news.js'; import type { WorkerUsageLookup } from '../core/worker-usage.js';
 // Every model is a peer (R13): an adapter declares what it can do, then spawns workers that all speak this contract.
 import type { ContextServer } from './context-servers.js';
-import type { Size } from '../core/cell.js';
-import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
+import type { Size } from '../core/cell.js'; import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import type { Ground } from '../core/vt-talk.js';
-import type { EventBus, TestRun } from '../core/events.js';
-import type { Meter } from '../core/meter.js';
-import type { Cause, Fault } from '../core/fault.js';
-import type { Mode } from '../core/intent.js';
-import type { BrowserAccess } from './browser-tool.js';
-import type { Profile } from '../core/profile.js';
-import type { Result } from '../core/result.js';
+import type { EventBus, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
+import type { BrowserAccess } from './browser-tool.js'; import type { Profile } from '../core/profile.js'; import type { Result } from '../core/result.js';
 import { bareModel } from '../providers/models.js';
-import type { StreamEvent, Usage } from '../providers/types.js';
-import type { Jail, WorkerNetwork } from './jail.js';
-import type { ReportContext, WorkerOutput } from './report.js';
-import type { Render } from './render.js';
-import type { RoomState } from './room-signals.js';
-import type { ToolBridge } from '../providers/mcp-rpc.js';
-import type { Push } from '../tools/push-ask.js';
-import type { TerminalEnvironment } from './terminal-env.js';
+import type { AsYou, StreamEvent, Usage } from '../providers/types.js';
+import type { Jail, WorkerNetwork } from './jail.js'; import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js';
+import type { ToolBridge } from '../providers/mcp-rpc.js'; import type { Push } from '../tools/push-ask.js'; import type { TerminalEnvironment } from './terminal-env.js';
 
 export type AdapterId = 'claude-code' | 'claude-code-key' | 'codex' | 'codex-native' | 'raw-openai' | 'raw-anthropic' | 'raw-ollama' | RoomOnlyId | 'dry-run';
 
@@ -256,6 +244,11 @@ export type PermissionRequest = {
   /** The developer is at this worker's own terminal (task row 7): what would be a card of Briefy's is the vendor's
    *  own prompt, in the pane they are typing into, instead of a second ask beside it. Set by that terminal alone. */
   readonly present?: true;
+  /** The call it is asked for, only from an adapter that says each call's end (`SpawnOptions.asYou.ended`). Without one, its
+   *  worker is taken to have one call at a time. */
+  readonly callId?: string;
+  /** A digest of the call as it was made, where the rest holds less of it: two that are shown alike stay two. */
+  readonly exact?: string;
 };
 
 /** edit: allow, but with the input the user rewrote on the card (`e`). deny-with-words: the user typed what to do
@@ -346,6 +339,13 @@ export type SpawnOptions = {
   readonly kept?: KeptSession;
   /** The boundary every process this worker starts runs inside (M11-A): built per worktree by the pool. */
   readonly jail: Jail;
+  /** What an open worker's commands start with, so git's pre-push hook asks at a push of theirs (`sandbox-for.ts OpenLaunch`). `asking` is
+   *  handed each push's answer while it is awaited. Absent on a sandboxed worker, and where `BRIEFY_JAIL=off` confines none. */
+  readonly asYou?: {
+    readonly start: (asking?: (answer: Promise<unknown>) => void) => ReturnType<AsYou['start']>;
+    /** The call whose id a request carried is over: a yes to it covers no later push. */
+    readonly ended: (callId: string) => void;
+  };
   /** This worker's private vendor home — its login seeded in, nothing shared — or null for a worker with none. */
   readonly vendorHome: string | null;
   /** The loopback port this worker's own server listens on, free when the task's first worker was spawned

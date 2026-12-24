@@ -121,12 +121,12 @@ const gitSends = (run: readonly string[]): boolean => {
 
 /** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's
  *  text, `grep "git push"`, `npm run security`, `git checkout -b ssh` and a script that says `.env` were each a card. */
-const gitPublishes = (run: readonly string[]): boolean => run[gitVerbAt(run)] === 'push';
+export const gitPublishes = (run: readonly string[]): boolean => run[gitVerbAt(run)] === 'push' || gitSends(run);
 /** Where a later push goes. */
 const setsRemote = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return word(run[0] ?? '') === 'git' && run[at] === 'remote' && ['add', 'set-url'].includes(run[at + 1] ?? ''); };
 /** A map, since any word of a line is looked up in it: a plain object has entries of its own, such as `constructor`. */
 const PUBLISHES: ReadonlyMap<string, (run: readonly string[]) => boolean> = new Map(Object.entries<(run: readonly string[]) => boolean>({
-  git: (run) => gitPublishes(run) || gitSends(run),
+  git: gitPublishes,
   gh: ghWrites,
   docker: ([, verb]) => verb === 'push',
 }));
@@ -168,7 +168,7 @@ const limitOf = (command: string, at: At): string | undefined => {
 /** A line, and every line it runs inside it, each with its heredoc bodies. */
 const wholeLinesIn = (command: string): readonly string[] => [command, ...innerOf(command, runsIn(bodiless(command))).flatMap(wholeLinesIn)];
 /** The same without them. */
-const linesIn = (command: string): readonly string[] => wholeLinesIn(command).map(bodiless);
+export const linesIn = (command: string): readonly string[] => wholeLinesIn(command).map(bodiless);
 /** Whether a program the line runs publishes, runs as the administrator or leaves this machine, whatever its files: an
  *  "always" for one such line covers that line alone (`permissions.ts targetOf`). */
 export const runsLimited = (command: string): boolean => scan(command).unsure || linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined || cliActs(run).length > 0);

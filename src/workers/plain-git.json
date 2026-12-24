@@ -70,7 +70,6 @@
   "src/workers/cut.ts": 6,
   "src/workers/daemon-git.ts": 1,
   "src/workers/dry-run.ts": 2,
-  "src/workers/env.ts": 1,
   "src/workers/head.ts": 2,
   "src/workers/jail-home.ts": 1,
   "src/workers/lacked-below.ts": 1,
@@ -78,5 +77,6 @@
   "src/workers/set-aside.ts": 2,
   "src/workers/slots.ts": 9,
   "src/workers/store-import.ts": 1,
+  "src/workers/worker-git.ts": 1,
   "src/workers/worktree.ts": 23
 }
