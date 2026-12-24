@@ -8,10 +8,11 @@
 //
 // The branch is still cut at spawn, still named `feat/add-dark-mode`, and still what the UI, `/diff` and the
 // merge read (§5). Only the writing moved out here, to the one side of the fence that is trusted.
-import { existsSync, type Stats, unwatchFile, watchFile } from 'node:fs';
+import { type Stats, unwatchFile, watchFile } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from '../core/git-output.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { daemonGit, pinnedGitdir } from './daemon-git.js';
 import { withRulesAside } from './rules-files.js';
 import { gitDirsOf, type Worktree } from './worktree.js';
@@ -50,7 +51,7 @@ export const reverted = async (repo: string, commits: readonly string[]): Promis
     await git(repo, ['revert', '--abort']);
     return err(`the revert did not apply and was aborted: ${made.error}`);
   }
-  const revert = await git(repo, ['log', '-g', '-1', '--grep-reflog=^revert: ', '--format=%H', 'HEAD']);
+  const revert = await daemonGit(repo, ['log', '-g', '-1', '--grep-reflog=^revert: ', '--format=%H', 'HEAD']);
   return ok(revert.ok ? revert.value.trim() : '');
 };
 
@@ -64,7 +65,7 @@ const joined = async (repo: string, branch: string, made: string): Promise<Resul
 /** The branch moved up to `sha`, and the work's own checkout with it: git moves no branch a checkout stands on. What is
  *  uncommitted or ignored there is kept, or nothing moves. */
 const movedUp = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, sha: string): Promise<Result<string, Error>> => {
-  if (!existsSync(w.path)) return daemonGit(w.repo, ['branch', '-f', w.branch, sha]);
+  if (!(await tryCatch(() => access(w.path))).ok) return daemonGit(w.repo, ['branch', '-f', w.branch, sha]);
   const moved = await withRulesAside(w.path, () => daemonGit(w.path, ['merge', '--ff-only', '--no-overwrite-ignore', sha]));
   return moved.ok ? advanceBranch(w) : moved;
 };
