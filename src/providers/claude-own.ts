@@ -31,7 +31,7 @@ import { PLAN_DONE, PLAN_TOOLS, planned, STILL_PLANNING } from './claude-plan.js
 import { answered, QUESTION_TOOL } from './claude-question.js';
 import { plainWords, refusedFor } from './claude-refusal.js';
 import { claudeHome } from './login-homes.js';
-import { OWN_SHELLS, whereCommandsRun, type HarnessAsk, type OwnCall, type OwnDoor } from './types.js';
+import { OWN_SHELLS, whereCommandsRun, type HarnessAsk, type OwnCall, type OwnDoor, type OwnSandbox } from './types.js';
 
 /** **The chat holds the tools the CLI gives by default**, as the plain CLI on this machine does, a newer one's included.
  *  Its `Bash` runs each command in Briefy's sandbox (`sandboxed`); Briefy's shell is not given beside it, and Briefy's
@@ -63,7 +63,7 @@ const HARNESS = [
  *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
-type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string };
+type Sandboxed = { jailed: boolean; done: () => void; closedRepo?: OwnSandbox['closedRepo']; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string };
 /** **Where the CLI keeps the `rm` it puts first on its commands' PATH**, a guard over the system's (read from 2.1.358): in
  *  its home, which is closed to them whole, so `rm` did not run. Opened to read and run, never to write; the login and
  *  settings beside it stay closed, and so does what a link in it names. */
@@ -87,6 +87,7 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
   if (!box.ok) return { env: {}, said };
   state.jailed = true;
   state.done = box.value.done;
+  state.closedRepo = box.value.closedRepo;
   // The CLI runs on the daemon's whole environment and its settings'; its commands get a worker's, the proxy over it.
   return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, keep: CLI_OWN }), said };
 };
@@ -168,13 +169,17 @@ const seenHook =
     return Promise.resolve({});
   };
 
+/** What a failed command of the CLI's shell is told of a repository the sandbox closed to it, or null. */
+const closedTo = async (state: Sandboxed, { tool_name: tool, tool_input: input, error }: { readonly tool_name: string; readonly tool_input: unknown; readonly error: string }): Promise<string | null> =>
+  (ownCallOf(tool, isObject(input) ? input : {}).kind === 'shell' ? await state.closedRepo?.(error) : null) ?? null;
+
 /** **An edit's answer, with the file it wrote measured** (`harness/made-here.ts`): facts the model reads beside the
  *  CLI's own words. Only a call that went through is measured; one that failed says what held it, as any does. */
 const measuredHook =
-  (own: OwnDoor): HookCallback =>
+  (own: OwnDoor, state: Sandboxed): HookCallback =>
   async (input) => {
     if (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure') return {};
-    const measured = input.hook_event_name === 'PostToolUse' ? await own.measured?.(input.tool_use_id) : null;
+    const measured = input.hook_event_name === 'PostToolUse' ? await own.measured?.(input.tool_use_id) : await closedTo(state, input);
     const lines = [measured, own.waited?.(input.tool_use_id)].filter((line) => typeof line === 'string');
     return lines.length === 0 ? {} : { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: lines.join('\n') } };
   };
@@ -265,7 +270,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       strictMcpConfig: false,
       canUseTool: gate(own, calls, callOf),
       onElicitation: elicited(own),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], PostToolUseFailure: [{ hooks: [measuredHook(own)] }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own, state)] }], PostToolUseFailure: [{ hooks: [measuredHook(own, state)] }] },
     },
     heard: heardFrom(own, calls, callOf),
     hosts: (tool) => !OWN_SHELLS.has(tool) && tool !== 'ask_user',

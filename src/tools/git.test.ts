@@ -16,7 +16,7 @@ import * as snapshots from '../harness/snapshot.js';
 import { err, ok } from '../core/result.js';
 import { useKeptOut } from '../core/secrets.js';
 import type { Gh } from '../harness/gh.js';
-import { commitFiles, tempDir, tempRepo } from '../workers/fixture.js';
+import { commitFiles, gitSync, tempDir, tempRepo } from '../workers/fixture.js';
 import { submoduled } from '../workers/submodule-fixture.js';
 
 /** A folder past the temp folders, where no shell line writes: a push to one in reach of a line is refused. */
@@ -132,6 +132,40 @@ describe('the git tool runs nothing a shell line planted', () => {
     expect(await git.invoke({ args: ['status', '--ignore-submodules=none'] }, c)).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
     expect(await git.invoke({ args: ['grep', '--recurse-submodules', 'x'] }, c)).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+// The sandbox closes a submodule's store to every line, so this tool adds one, at the commit asked for.
+describe('a submodule', () => {
+  it('is added and pinned to a tag’s commit in one call, and committed', async () => {
+    const [source, repo] = [await tempRepo(), await tempRepo()];
+    await commitFiles(source, { 'v.txt': 'one\n' }, 'one');
+    gitSync(source, ['tag', 'v1']);
+    await commitFiles(source, { 'v.txt': 'two\n' }, 'two');
+    await commitFiles(repo, { 'a.txt': 'a\n' }, 'base');
+    const commit = gitSync(source, ['rev-parse', 'v1^{commit}']);
+    vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file');
+    try {
+      const said = await git.invoke({ args: ['submodule', 'add', source, 'lib/x'], then: [['update-index', '--cacheinfo', `160000,${commit},lib/x`], ['submodule', 'update', 'lib/x'], ['commit', '-m', 'add x']] }, toolCtx(repo));
+      expect([gitSync(repo, ['ls-tree', 'HEAD', 'lib/x']), readFileSync(join(repo, 'lib', 'x', 'v.txt'), 'utf8')], JSON.stringify(said)).toEqual([`160000 commit ${commit}\tlib/x`, 'one\n']);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('is never entered where its store is not this repo’s own, nor a repo inside it', async () => {
+    const marker = join(await tempDir(), 'entered'), planted = await replacedSub(`[filter "x"]\n\tsmudge = touch '${marker}'\n\tclean = touch '${marker}'\n`);
+    await writeFile(join(planted, 'sub', '.gitattributes'), '* filter=x\n');
+    const inner = await submoduled();
+    execFileSync('git', ['init', '-q', join(inner, 'sub', 'deep')]);
+    for (const [repo, held] of [[planted, 'sub'], [inner, 'sub/deep']] as const) {
+      for (const args of [['submodule', 'status'], ['submodule', 'update', '--recursive', 'sub']]) {
+        const said = await git.invoke({ args }, toolCtx(repo));
+        expect(said.ok && String(said.value), args.join(' ')).toContain(`not run: ${held} holds a git repository whose store is not in this repo’s own .git/modules`);
+      }
+    }
+    expect(existsSync(marker)).toBe(false);
+    // One as git made it is read as before.
+    const plain = await git.invoke({ args: ['submodule', 'status'] }, toolCtx(await submoduled()));
+    expect(plain.ok && String(plain.value)).toMatch(/^ ?[0-9a-f]{40} sub/u);
   });
 });
 

@@ -19,6 +19,7 @@ import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/gi
 import { gitPlaces } from './held-places.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
+import { submodulesHeld } from './submodule-held.js';
 
 const OUTPUT_CHARS = 12_000;
 
@@ -253,15 +254,18 @@ const prTail = (input: Chain): string | null => {
 const RANK: readonly Permission[] = ['read', 'ask', 'write', 'outward'];
 const chainPermission = (input: Chain): Permission =>
   commandsIn(input).map(gitPermission).reduce((was, p) => (RANK.indexOf(p) > RANK.indexOf(was) ? p : was), 'read');
-/** Why the line, where it is a push, must not go (`push-secrets.ts`); null for any other line. */
-const heldPush = (repo: string, args: readonly string[]): Promise<string | null> => {
+/** Why the line must not run, or null: a push of a secret (`push-secrets.ts`), or a submodule verb that would run git in
+ *  a repo whose settings a shell line may have written (`submodule-held.ts`). */
+const heldLine = async (repo: string, args: readonly string[]): Promise<string | null> => {
   const line = verbOf(args);
-  return line.verb === 'push' ? pushHeld(repo, line) : Promise.resolve(null);
+  if (line.verb === 'submodule') return submodulesHeld(repo, line.rest);
+  const held = line.verb === 'push' ? await pushHeld(repo, line) : null;
+  return held === null ? null : `not pushed: ${held}`;
 };
-/** git as this tool runs it: a push only once what it would publish holds no secret. */
+/** git as this tool runs it: only a line nothing holds. */
 const ranGit = async (repo: string, args: readonly string[]): ReturnType<typeof shutGit> => {
-  const held = await heldPush(repo, args);
-  return held === null ? shutGit(repo, args) : err(new Error(`not pushed: ${held}`));
+  const held = await heldLine(repo, args);
+  return held === null ? shutGit(repo, args) : err(new Error(held));
 };
 /** The hooks git would have run for a verb, by its own names for them (`git help hooks`). */
 const HOOKS_OF: ReadonlyMap<string, readonly string[]> = new Map([
@@ -311,8 +315,8 @@ const ranSaid = async (repo: string, args: readonly string[], { more, from }: { 
   // No hook runs here, git-lfs's pre-push among them: a repo's LFS files are sent first, or the push does not go. What
   // the push would publish is read for secrets before either.
   const { verb, rest } = verbOf(args);
-  const held = await heldPush(repo, args);
-  if (held !== null) return `not pushed: ${held}`;
+  const held = await heldLine(repo, args);
+  if (held !== null) return held;
   const lfs = await lfsFirst(repo, verb, rest);
   if (lfs !== null) return lfs;
   const ran = await shutGit(repo, args);

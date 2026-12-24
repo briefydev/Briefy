@@ -29,6 +29,7 @@ import { recording } from '../harness/fixture.js';
 import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
+import { REPOS_CLOSED } from '../core/submodules.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { chatPictures } from '../workers/scratch.js';
 import { workerWritesFor } from '../workers/worker-places.js';
@@ -318,6 +319,14 @@ describe('a publish from the chat’s own shell', () => {
       expect([...new Set(repos.values())].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false, false]);
       const asideOf = (command: string): boolean => ((folder) => folder !== '' && existsSync(join(folder, repos.get(command) ?? '')))(asideIn(answers.get(command) ?? ''));
       expect(['git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir -p "$TMPDIR/r" && git init -q "$TMPDIR/r/in" && mv "$TMPDIR/r/in" in'].map(asideOf)).toEqual([onBwrap, onBwrap, true]);
+      // Whatever program met a closed repository, its answer names the git tool's way to add a submodule; one that met
+      // another closed place, or failed on none, is told nothing of it.
+      const add = `git -c protocol.file.allow=always submodule add ${dir} lib/x`;
+      answers.set(add, await said(add));
+      answers.set('false', await said('false'));
+      const toldOf = (command: string): boolean => (answers.get(command) ?? '').includes(REPOS_CLOSED);
+      expect([add, 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'echo x >> .git/config', 'false'].map(toldOf)).toEqual([true, true, true, true, false, false]);
+      expect(['.git/modules', 'lib/x/.git', '.gitmodules'].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false]);
       // There too a servers file not there yet is held (`sandbox.ts cliSay`).
       if (!onBwrap) await said(`echo {} > ${FOLDER_SERVERS.toUpperCase()}`);
       if (!onBwrap) expect(existsSync(join(dir, FOLDER_SERVERS))).toBe(false);

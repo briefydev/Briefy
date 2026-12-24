@@ -3,6 +3,10 @@
 import type { Result } from './result.js';
 import { shellTyped } from './shell-word.js';
 
+/** **What a chat in the sandbox is told of a submodule**: that its commands cannot add one, and the git tool can. The
+ *  index names the commit first, so git checks out that one and no branch. */
+export const REPOS_CLOSED = 'A git repository below the project’s root, a submodule’s store among them, is closed to commands in Briefy’s sandbox. Add a submodule with your git tool: `submodule add <url> <path>`; to pin it, `update-index --cacheinfo 160000,<commit>,<path>`, then `submodule update <path>` (`git -C <path> rev-parse \'<tag>^{commit}\'` in a command reads a tag’s commit).';
+
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 /** The mode git's tree gives a submodule: a commit of another repo, not a file. */

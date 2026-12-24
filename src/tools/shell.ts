@@ -7,6 +7,7 @@
 // before any card).
 import { z } from 'zod';
 import { attempt, err, type Result } from '../core/result.js';
+import { REPOS_CLOSED } from '../core/submodules.js';
 import { sleep } from '../core/time.js';
 import { deskProgram, runShell, shellSaid, startShell, type ShellRun } from '../harness/shell.js';
 import { SEEN } from '../harness/show-file.js';
@@ -61,7 +62,7 @@ export const shell = measuring(defineTool({
     const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box?.storeShut), snap, input.command, ctx);
+    return kept(await noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box), snap, input.command, ctx);
   },
 }));
 
@@ -103,9 +104,11 @@ const noteOf = (where: Where | null): string | null => {
   const shut = boxOf(where)?.shut ?? null;
   return shut === null ? null : `Briefy’s sandbox kept this folder read-only: ${shut}. A change here runs with outside: true, on the user’s yes.`;
 };
-/** …and, on a line that failed, a git store the sandbox kept read-only (`Sandbox.storeShut`): what git wrote there failed. */
-const noted = (answer: Result<string, string>, note: string | null, storeShut?: string): Result<string, string> => {
-  const told = answer.ok || storeShut === undefined ? answer : err(`${answer.error}\nBriefy’s sandbox kept the git store read-only: ${storeShut}. Commit, stash, switch and the like with the git tool.`);
+/** …and, on a line that failed, a git store the sandbox kept read-only (`Sandbox.storeShut`): what git wrote there failed;
+ *  and a repository closed to it that its answer names (`Sandbox.closedRepo`). */
+const noted = async (answer: Result<string, string>, note: string | null, box?: Sandbox): Promise<Result<string, string>> => {
+  const store = box?.storeShut === undefined ? null : `Briefy’s sandbox kept the git store read-only: ${box.storeShut}. Commit, stash, switch and the like with the git tool.`;
+  const told = answer.ok ? answer : err([answer.error, store, await box?.closedRepo?.(answer.error)].filter((line) => typeof line === 'string').join('\n'));
   if (note === null) return told;
   return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };
@@ -137,7 +140,8 @@ const reposOf = async (box: Sandbox | undefined, command: string, ctx: ToolConte
     const a = await settle();
     if (a === null) return null;
     ctx.bus.emit({ type: 'chat.repos', turnId: ctx.turnId, command, folder: a.folder, moved: a.moved, left: a.left, said: a.said });
-    return a.said;
+    // Moved aside, where the sandbox could not refuse it: the way that keeps a submodule is the same.
+    return box?.closedRepo === undefined || a.moved === 0 ? a.said : `${a.said}\n${REPOS_CLOSED}`;
   };
 };
 /** An answer with what was said of the line's repos after it. */
