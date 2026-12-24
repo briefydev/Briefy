@@ -184,6 +184,26 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it('says what pays where a role or a pin lands on a key, and takes no key for a name another row shares', async () => {
+    const pin = vi.fn((target: string, to: string) => ok(`${target} is pinned to ${to}`));
+    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), requests: ChatRequest[] = [];
+    available(requests);
+    const { front } = chat(settings, '/a', createRegistry([]), { pin, roles: () => roleRows({
+      chosen: settings.config().roles['/a'] ?? {}, taskPin: '', repoPin: '', measured: [],
+      adapters: [{ id: 'raw-openai', models: ['key-1', 'm-2'], billed: true }], fronts: [], front: '',
+    }) });
+    const row = (id: string, short: string, quota: 'api' | 'plan'): providers.Candidate => ({ ...offlineCandidate(), id, model: short, short, quota, open: () => model(requests) });
+    vi.mocked(providers.candidates).mockReturnValue([row('openai-api:key-1', 'Key One', 'api'), row('acp:cursor:m-2', 'Both', 'plan'), row('openai-api:m-2', 'Both', 'api')]);
+    for (const role of ['worker', 'reviewer']) expect(turnText(await front.run(`/role ${role} Key One`))).toContain(`${role} is raw-openai:key-1 · paid by your API key`);
+    expect(turnText(await front.run('/pin 4 Key One'))).toContain('4 is pinned to raw-openai:key-1 · paid by your API key');
+    const saved = settings.config();
+    for (const command of ['/role worker', '/role reviewer', '/pin 4']) {
+      expect(turnText(await front.run(`${command} Both`)), command).toContain(`2 models are called Both: acp:cursor:m-2 (your plan, chat only), openai-api:m-2 (your API key) · ${command} <id> picks one`);
+    }
+    expect([settings.config(), pin.mock.calls.length]).toEqual([saved, 1]);
+    expect(requests).toHaveLength(0);
+  });
+
   it('holds a line with an API key in it before it is stored, steered or sent, and sends it only on your word', async () => {
     const { front, h, requests } = choosing(liveConfig({ ...DEFAULT_CONFIG, planChat: true, roles: { '/a': { front: 'codex-native-thread:cli' } } }, () => Promise.resolve()));
     const key = `sk-proj-${'xY_7-'.repeat(8)}`;
