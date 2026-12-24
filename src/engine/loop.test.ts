@@ -20,6 +20,25 @@ const ESC = '\u001b';
 const WHEEL_UP = 64;
 /** The SGR button code of a wheel notch down. */
 const WHEEL = 65;
+type Scrolled = { readonly spin: (reports: number) => void; readonly back: () => number; readonly frames: () => number };
+/** A client whose conversation is longer than its pane, under fake timers: wheel reports in, how far back the pane is
+ *  and how many frames were written out. */
+const scrolling = async (body: (o: Scrolled) => Promise<void>): Promise<void> => {
+  vi.useFakeTimers();
+  try {
+    const { term, app } = mount({ tail: Array.from({ length: 100 }, (_, i): Stamped => ({ type: 'turn.started', turnId: `t${String(i)}`, kind: 'chat', input: `line ${String(i)}`, seq: i + 1, at: i })) });
+    app.flush();
+    await vi.advanceTimersByTimeAsync(UI.inputPaintMs);
+    let frames = 0;
+    const off = term.onWrite(() => { frames += 1; });
+    await body({ spin: (reports) => { term.feed(sgrReport(WHEEL_UP, 40, 10).repeat(reports)); }, back: () => app.regionAt(40, 10)?.back ?? 0, frames: () => frames });
+    off();
+    app.quit();
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
 /** How far the held clock jumps after each input's budget: far past anything a paint could take. */
 const JUMP_MS = 5_000;
 
@@ -320,29 +339,29 @@ describe('the client on the engine', () => {
     app.quit();
   });
 
-  it('writes one frame for a burst of wheel reports, and pays the rest on the wheel’s own clock', async () => {
-    vi.useFakeTimers();
-    try {
-      const { term, app } = mount({ tail: Array.from({ length: 100 }, (_, i): Stamped => ({ type: 'turn.started', turnId: `t${String(i)}`, kind: 'chat', input: `line ${String(i)}`, seq: i + 1, at: i })) });
-      app.flush();
-      await vi.advanceTimersByTimeAsync(UI.inputPaintMs);
-      const up = sgrReport(WHEEL_UP, 40, 10);
-      const back = (): number => app.regionAt(40, 10)?.back ?? 0;
-      let frames = 0;
-      const off = term.onWrite(() => { frames += 1; });
-      term.feed(up.repeat(40));
+  it('writes one frame for a burst of wheel reports, and pays the rest on the wheel’s own clock', () => scrolling(async ({ spin, back, frames }) => {
+    spin(40);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(frames()).toBe(1);
+    expect(back()).toBe(UI.wheelLines);
+    await vi.advanceTimersByTimeAsync(WHEEL_MS);
+    expect(frames()).toBe(2);
+    expect(back()).toBeGreaterThan(UI.wheelLines);
+  }));
+
+  it('moves the pane in the frame of every chunk of wheel reports, one payment each, without waiting for the clock', () => scrolling(async ({ spin, back, frames }) => {
+    const CHUNKS = 5;
+    // A millisecond apart, five chunks land inside one tick of the wheel's clock: only the chunks can have moved it.
+    for (let i = 1; i <= CHUNKS; i += 1) {
+      const before = back();
+      spin(8);
       await vi.advanceTimersByTimeAsync(1);
-      expect(frames).toBe(1);
-      expect(back()).toBe(UI.wheelLines);
-      await vi.advanceTimersByTimeAsync(WHEEL_MS);
-      expect(frames).toBe(2);
-      expect(back()).toBeGreaterThan(UI.wheelLines);
-      off();
-      app.quit();
-    } finally {
-      vi.useRealTimers();
+      expect(back()).toBeGreaterThan(before);
+      expect(frames()).toBe(i);
     }
-  });
+    await vi.advanceTimersByTimeAsync(UI.inputPaintMs * CHUNKS);
+    expect(back()).toBe(UI.wheelLines + CHUNKS * 8 - 1);
+  }));
 
   it('repaints everything after a resize and after a hand-over', async () => {
     const { term, app, frame } = mount();

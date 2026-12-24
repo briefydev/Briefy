@@ -5,7 +5,7 @@
 // 300-line rule.
 import { trayFullIn } from '../ui/screens/cockpit-dialog.js';
 import { cockpitFrom } from '../ui/screens/cockpit-live.js';
-import { advance, closed, inFlight, trayRows, turned, wheelOwes } from './motion.js';
+import { advance, closed, inFlight, trayRows, turned, wheelOwes, type Wheel } from './motion.js';
 import type { Modal } from '../ui/screens/cockpit.js';
 import type { Session } from './session.js';
 import { FRAME_MS } from '../ui/coalesce.js';
@@ -37,6 +37,14 @@ export const createStepper = (s: Session): ((now: number) => void) => {
     s.set({ now, motion: s.alive && !between ? advance(motion, s.targets(), now) : motion });
     release(s, now);
   };
+};
+
+/** A chunk of input was read, and `was` is the wheel before it: what the chunk owed starts to move in the frame that
+ *  chunk draws, instead of waiting for the clock's next tick. One payment a chunk, however many reports it held, so a
+ *  terminal that lands them in uneven chunks still moves evenly; the clock pays the rest. */
+export const landed = (s: Session, was: Wheel, now: number): void => {
+  const { wheel } = s.state().motion;
+  if (wheel !== was && wheel.at === was.at) release(s, now);
 };
 
 /** More frames than any tween needs to arrive: a flush never spins. */

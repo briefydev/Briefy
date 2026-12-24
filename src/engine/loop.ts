@@ -60,7 +60,7 @@ import { chatTail, cockpitKept, repos as listRepos, sizedAt } from './attach.js'
 import type { Term } from './terminal.js';
 import { createAway } from '../ui/away.js';
 import { moved } from './motion.js';
-import { atRest, createStepper, motionPace, turnsAt } from './motion-settle.js';
+import { atRest, createStepper, landed, motionPace, turnsAt } from './motion-settle.js';
 import { takesKeys } from '../ui/breakpoint.js';
 import type { Painted } from '../ui/screens/frame.js';
 import { STEP_MS } from '../ui/paint/living.js';
@@ -346,7 +346,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     pace();
   };
   const { pace, stop: stopClock } = createPace({ tick, cadence, wakeAt: () => (props.caps.reader ? Infinity : s.wakeAt()), now: () => nowOf(s.props) });
-  const offs = [term.onInput((bytes) => { trace?.input(bytes); keys.feed(bytes); }), term.onResize((size) => { s.set({ size }); trace?.resized(size); painter.resized(); }), props.client.onEvent(batch.push)];
+  const offs = [term.onInput((bytes) => { const { wheel } = s.state().motion; trace?.input(bytes); keys.feed(bytes); landed(s, wheel, nowOf(s.props)); }), term.onResize((size) => { s.set({ size }); trace?.resized(size); painter.resized(); }), props.client.onEvent(batch.push)];
   // Replay, then live: the conversation and the milestones come back on connect.
   for (const e of props.tail) s.event(e, { replayed: true });
   s.dispatch({ type: 'local.reopen', older: props.older === true });
