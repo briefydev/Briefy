@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { compileMemory } from '../memory/compile.js';
 import { forOwner } from '../memory/curator.js';
 import { offlineFront, turnText } from './fixture.js';
-import { fakeWorkerDone } from './completion-fixture.js';
+import { fakeDone, fakeWorkerDone } from './completion-fixture.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
 import { commandNamed, COMMANDS } from '../core/commands.js';
 import { EFFORTS, FAST_WORDS, OWN_EFFORT } from './effort.js';
@@ -134,6 +134,33 @@ describe('a short status with details on request', () => {
       expect(text(await b.front.run(`/forget #${n}`))).toContain('nothing forgotten');
       expect(text(await b.front.run(`/why ${again}`)).split('\n')[0]).toBe(`${again} rule: never deploy to cloudflare`);
       expect(text(await b.front.run('/forget m'))).toContain('usage: /forget');
+    } finally { await b.stop(); }
+  });
+
+  it('answers /why for a task with its state, its reason and the merge its checks held back', async () => {
+    const b = await offlineFront();
+    try {
+      const [task, elsewhere] = [b.store.addTask('add csv', 'implement'), b.store.addTask('other work', 'implement')];
+      if (!task.ok || !elsewhere.ok) throw new Error('no rows');
+      expect([fakeDone(b.store, task.value, { summary: 'csv export added' }).ok, b.store.updateTask(elsewhere.value, { repo: '/repos/elsewhere' }).ok]).toEqual([true, true]);
+      expect(text(await b.front.run(`/why ${task.value}`))).toBe(`#${task.value} done: csv export added`);
+      b.bus.emit({ type: 'merge.red', taskId: task.value, into: 'main', checks: ['test'] });
+      expect(text(await b.front.run(`/why #${task.value}`))).toBe(`#${task.value} done: csv export added\nchecks: test red on the merge into main`);
+      // Nothing opens a screen for these, so each is a refusal. A task's or a goal's number is never searched for as words.
+      keepLine(b.curator, { text: 'answer on port 999 for g7', kind: 'rule', source: 'tool:t1' });
+      for (const query of [elsewhere.value, '999', '#999', 'g7']) expect(await b.front.run(`/why ${query}`)).toEqual({ ok: false, error: `no task ${query} here` });
+      expect(await b.front.run('/why zebra')).toMatchObject({ ok: false });
+    } finally { await b.stop(); }
+  });
+
+  // The menu offers `/why` every task, whatever its state: a finished one is the case above.
+  it.each(['queued', 'running', 'blocked', 'paused', 'merged', 'failed'] as const)('answers /why for a %s task, with and without a reason', async (state) => {
+    const b = await offlineFront();
+    try {
+      const [plain, told] = [b.store.addTask('add csv', 'implement'), b.store.addTask('add json', 'implement')];
+      if (!plain.ok || !told.ok) throw new Error('no rows');
+      expect([b.store.updateTask(plain.value, { state }).ok, b.store.updateTask(told.value, { state, summary: 'the reason' }).ok]).toEqual([true, true]);
+      expect([text(await b.front.run(`/why ${plain.value}`)), text(await b.front.run(`/why ${told.value}`))]).toEqual([`#${plain.value} ${state}`, `#${told.value} ${state}: the reason`]);
     } finally { await b.stop(); }
   });
 

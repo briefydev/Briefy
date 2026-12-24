@@ -28,7 +28,7 @@ import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf, OWN_EFFORT } fro
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
 import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
-import { mergeTask } from './results.js'; import { reportSaid } from '../tools/unreported.js';
+import { mergeTask } from './results.js'; import { reportSaid, taskWhy } from '../tools/unreported.js';
 import { dropTask } from './drop-work.js';
 import { removeRow } from './crew.js';
 import { diffOf } from './branch-diff.js';
@@ -246,12 +246,12 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/resume': async (o, _front, rest) => o.tasks.resume(rest[0] ?? '', rest.slice(1).join(' ')),
   '/tell': (o, _front, rest) => o.tasks.tell(rest[0] ?? '', rest.slice(1).join(' ')),
   '/why': (o, _front, rest) => {
-    const record = whyOf(o.store, rest.join(' '), o.repo);
-    if (record !== null) {
-      const { repo: scope, ...rest } = record;
-      o.bus.emit({ type: 'memory.why', ...rest, scope });
-    }
-    return whyText(o.store, rest.join(' '), o.repo);
+    const query = rest.join(' '), task = taskWhy(o.store, query, o.repo), record = task === null ? whyOf(o.store, query, o.repo) : null;
+    // Nothing found opens no screen, so it is a refusal, which every client says.
+    if (task !== null || record === null) return task ?? err(whyText(o.store, query, o.repo));
+    const { repo: scope, ...kept } = record;
+    o.bus.emit({ type: 'memory.why', ...kept, scope });
+    return whyText(o.store, query, o.repo);
   },
   // `write` is the same move the first task makes on its own (front.ts `contracted`): detect, write, commit.
   '/diff': async (o, _front, rest) => asDiff(await diffOf(o.store, o.cwd, rest[0] ?? '', 'shown')),

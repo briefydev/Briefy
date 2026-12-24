@@ -138,6 +138,9 @@ export const stopWords = (reason: string | undefined, yours: string): string => 
  *  tells the front (`harness/front-wake.ts reviewedLine`); the room's row leaves it to the session's own line. */
 export const OWN_SESSION = 'its own session takes them';
 
+/** A merge the project's checks held back, in the words every surface says it with. */
+export const redSaid = (red: { readonly into: string; readonly checks: readonly string[] }): string => `${red.checks.join(', ')} red on the merge into ${red.into}`;
+
 /** What a command still running when it is answered says it is (`harness/front-actions.ts takenLine`): nothing it did
  *  yet can be taken back, so no corner offers `^Z` over it (`engine/say.ts cornerSaid`). */
 export const TAKEN = 'accepted · its checks run now, and the result appears here when they finish';
