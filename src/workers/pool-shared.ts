@@ -5,6 +5,7 @@ import type { Compiled } from '../memory/compile.js';
 import type { SpawnOptions, WorkerAdapter } from './adapter.js';
 import { seePrograms } from './agent-homes.js';
 import { seeInstalled } from './jail-home.js';
+import { seeNamed } from './named-folders.js';
 import { prepareWorkerShells } from './env.js';
 import { jailSpecOf, type Jail, type JailSpec } from './jail.js';
 import type { CommitRules } from './rules-files.js';
@@ -42,7 +43,7 @@ export const seeYours = async (): Promise<void> => { await Promise.all([seeProgr
 /** **What a spawn's jail is prepared with**, found before it: its shells (`env.ts prepareWorkerShells`), and the folders
  *  of yours its adapter's CLI reads (`yoursOf`). What else a jail opens of yours is looked for again. */
 export const preparedFor = async (scratch: string, adapter: Pick<WorkerAdapter, 'shares'>): Promise<Prepared> => {
-  const [shells, yours] = await Promise.all([prepareWorkerShells(scratch), yoursOf(adapter), seeYours()]);
+  const [shells, yours] = await Promise.all([prepareWorkerShells(scratch), yoursOf(adapter), seeYours(), seeNamed()]);
   return { ...shells, ...yours };
 };
 
