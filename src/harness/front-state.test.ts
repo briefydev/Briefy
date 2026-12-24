@@ -176,6 +176,8 @@ describe('one daemon with chats in two repos', () => {
     try {
       void there.asker.ask('reach docs.example.org?', ['y', 'n']);
       expect([await told(here), await told(there)]).toEqual([[0, true], [2, false]]);
+      const counted = (b: typeof here): readonly string[] => stateText({ store: b.store, asker: b.asker }).split('\n').filter((l) => l.includes('in other repositories'));
+      expect([counted(here), counted(there)]).toEqual([['cards waiting on the user in other repositories: 1'], []]);
       // Both windows still list it: each sorts it by its repo.
       expect(here.asker.pending()).toHaveLength(1);
       // A project this chat is making has no window yet: its card is this chat's.
