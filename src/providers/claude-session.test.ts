@@ -106,6 +106,7 @@ async function* named(): AsyncGenerator<Record<string, unknown>> {
 async function* unread(): AsyncGenerator<Record<string, unknown>> {
   yield { type: 'system', subtype: 'status', status: 'requesting' };
   yield { type: 'system', subtype: 'status', status: null, permissionMode: 'plan' };
+  yield { type: 'system', subtype: 'vcs_state_changed' };
   yield { type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: 'u1', decision_reason_type: 'classifier', decision_reason: 'It deletes.', message: 'Permission for this action was denied.' };
   yield { type: 'system', subtype: 'status', status: 'resting' };
   yield { type: 'system', subtype: 'status', status: null };
@@ -407,7 +408,7 @@ describe('a request the CLI tries again', () => {
 
 // The plan's wave 6: the session that closed says so where it reads the close — its fault beside its own words.
 describe('output the chat does not model', () => {
-  it('says each message and block of it plainly, by its kind, but a request going out, which only shows the CLI is alive, and its mode', async () => {
+  it('says each message and block of it plainly, by its kind, but a request going out, which only shows the CLI is alive, its mode, and its note of the git state', async () => {
     const seen = await saidTo('UNREAD', (ev) => (ev.type === 'unmodeled' ? `${ev.kind}: ${ev.text}` : ev.type));
     expect(seen).toEqual([
       'alive',
