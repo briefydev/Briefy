@@ -217,23 +217,21 @@ export const leftPlace = (st: Parameters<typeof yourDraft>[0] & Pick<Room, 'atta
   repo: st.repo,
 });
 
-/** The cards other repos raised: they stay open across a move (17.1), whichever room comes up for `repo`. */
-export const carriedFrom = (questions: readonly Question[], repo: string): readonly Question[] => questions.filter((q) => q.repo !== undefined && q.repo !== repo);
-
 /** The cockpit a project opens on: as you left it this session, else its kept layout (T20) with nothing selected. */
 export const placeUi = (opening: Ui['cockpit'], place: Place | undefined, kept: Attachment['sizes'], tree: Tree): Pick<Ui, 'cockpit' | 'selected' | 'boardAt' | 'commandReads'> =>
   place === undefined ? { cockpit: cockpitKept(opening, kept, tree), selected: null, boardAt: null, commandReads: {} } : { cockpit: place.cockpit, selected: place.selected, boardAt: place.boardAt, commandReads: place.commandReads ?? {} };
 
 /** Whose a pending card is: the task it belongs to, and the goal a plan card is of. */
-const cardOwner = (q: StatusResult['pending'][number]): Pick<Question, 'taskId' | 'goalId'> => ({
+const cardOwner = (q: StatusResult['pending'][number]): Pick<Question, 'taskId' | 'goalId' | 'callId'> => ({
   ...(q.taskId === undefined || q.taskId === '' ? {} : { taskId: q.taskId }),
   ...(q.goalId === undefined || q.goalId === '' ? {} : { goalId: q.goalId }),
+  ...(q.callId === undefined ? {} : { callId: q.callId }),
 });
 
-/** A pending card as the room keeps it, stamped with the repo it belongs to (17.1: the stamp is what carries it across a switch and names it on the head). */
-export const questionOf = (q: StatusResult['pending'][number], repo: string): Question => ({
+/** A pending card as the room keeps it, under the repo the daemon says it is for: `status` lists every repo's cards. */
+export const questionOf = (q: StatusResult['pending'][number]): Question => ({
   questionId: q.questionId,
-  ...(repo === '' ? {} : { repo }),
+  ...(q.repo === undefined || q.repo === '' ? {} : { repo: q.repo }),
   text: q.text,
   options: q.options,
   ...(q.input === undefined ? {} : { input: q.input }),
@@ -434,5 +432,5 @@ export const daySaid = (a: Pick<Attachment, 'day'>): Pick<Extra, 'day'> => (a.da
  *  nothing for what only `status` knows. */
 export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'pending' | 'waiting' | 'day' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
   s.ok
-    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, pending: s.value.pending.map((q) => questionOf(q, attached.repo)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
+    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, pending: s.value.pending.map((q) => questionOf(q)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
     : { candidate: attached.candidate, adapters: attached.adapters, terminals: attached.terminals, relay: false, pending: [], statusLost: { error: s.error, at: now } };

@@ -130,7 +130,7 @@ export type RowHit = (
   | { readonly kind: 'picture'; readonly png: string; readonly fold?: { readonly id: string; readonly open: boolean } }
   /** A row of the board beside the Briefy tab (2026-09-24): a press lights it, a press on the lit row opens its
    *  task — `opens`, which for a pull request is the task that opened it. */
-  | { readonly kind: 'board'; readonly key: string; readonly opens: string; readonly lit: boolean; readonly loud: boolean }
+  | { readonly kind: 'board'; readonly key: string; readonly opens: string; readonly lit: boolean; readonly loud: boolean; readonly repo?: string }
   /** The selected item's in-pane details disclosure; its span is only the named action word. */
   | { readonly kind: 'board-details'; readonly key: string }
   /** Lane headings identify wheel ownership; a more line also pages its lane when clicked. */

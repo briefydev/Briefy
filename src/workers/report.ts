@@ -405,13 +405,15 @@ type ReportSave = { readonly beforeReport?: (report: Report) => Promise<Result<u
  *  leave nothing in git to judge, so a report written from their words stands without it. */
 export const answersOnly = (o: { readonly mode: Mode; readonly answer?: true | undefined }): boolean => o.mode !== 'implement' || o.answer === true;
 
-/** `answersOnly`: set for a leg whose words stand as its report with no work left in git. */
-type Normalize = { readonly tree: Tree; readonly answersOnly?: boolean } & ReportSave;
+/** `answersOnly`: set for a leg whose words stand as its report with no work left in git. `forkedAt`: where the task's
+ *  branch left the one it lands on, read as the report comes, '' where git could not say. A resume's `tree` starts at the
+ *  tip it took up, so read from there, work taken back out would be files the report never claimed. */
+type Normalize = { readonly tree: Tree; readonly answersOnly?: boolean; readonly forkedAt?: () => Promise<string> } & ReportSave;
 const normalized = async (event: Extract<WorkerEvent, { type: 'output' }>, o: Normalize): Promise<WorkerEvent> => {
   if (event.source === 'prose' && o.answersOnly !== true && !await workLeft(o.tree)) return NO_REPORT_ERROR;
   const kept = event.output.kind === 'report' ? await o.beforeReport?.(event.output) : undefined;
   if (kept !== undefined && !kept.ok) return { type: 'error', message: `reported work was not committed: ${kept.error}` };
-  return { ...event, output: await keptWithCommits(event.output, o.tree) };
+  return { ...event, output: await keptWithCommits(event.output, { path: o.tree.path, base: (await o.forkedAt?.()) ?? o.tree.base }) };
 };
 
 /** One boundary for PTY, raw and SDK workers; legacy events pass through unchanged. */

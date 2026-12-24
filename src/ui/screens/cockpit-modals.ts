@@ -20,6 +20,7 @@ import { commandDialog } from './command-dialog.js';
 import { searchedPicker } from '../picker-search.js';
 import { MENU_COMMANDS } from '../../core/commands.js';
 import { c, widthOf, type Cell } from '../paint/model.js';
+import { repoCalled } from '../repo-name.js';
 import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
 import { addressedCard, asRead, enterOff } from '../card-model.js';
@@ -192,11 +193,11 @@ const cardAt = (f: FrameInput, given: Question, room: number): Modal => {
   const q = asRead(f.ui, given);
   const { kind, mark, asks } = lookOf(q);
   const who = q.taskId === undefined ? 'briefy' : workLabel(q.taskId);
-  if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${fromElsewhere(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });
+  if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${forRepo(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });
   const asked = keptAbout(f, q, room);
   return {
     ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q, room), waiting: f.cards ?? 1, own: ownOf(f, q) }),
-    title: `${who} ${asks}${fromElsewhere(f, q)}${moreOf(f)}`,
+    title: `${who} ${asks}${forRepo(f, q)}${moreOf(f)}`,
     ...reachOf(q),
     mark,
     cells: asked.about,
@@ -242,12 +243,11 @@ const planAnswered = (f: FrameInput, m: Modal, o: Widths): Modal => {
   return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1, own: ownOf(f, q) }), mark: 'plan', tray: true };
 };
 
-/** **Which repo a card is from, only when it is not the one you are in** (the owner, 2026-09-14). A card follows
- *  you across repos, and `#62 asks` standing over another project reads as that project's #62. Never on a card
- *  from your own repo: a name there is noise on the one card that needs none. */
-const fromElsewhere = (f: FrameInput, q: Question): string => {
-  if (q.repo === undefined || q.repo === f.repoPath) return '';
-  return ` · ${f.extra.repos.find((r) => r.repo === q.repo)?.name ?? q.repo.split('/').filter((part) => part !== '').at(-1) ?? q.repo}`;
+/** **Which repo a card is for, on every card**: windows on several repos stand side by side, and a task's number does
+ *  not say whose it is. The machine's own card names none. */
+const forRepo = (f: FrameInput, q: Question): string => {
+  const name = repoCalled(q.repo, f.extra.repos);
+  return name === '' ? '' : ` · ${name}`;
 };
 
 /** **The queue, said** (2026-09-25): one card is drawn at a time, and the others wait behind it — oldest first,

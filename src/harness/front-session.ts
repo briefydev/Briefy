@@ -1,5 +1,6 @@
 // The front's session: which model answers, the one model turn on it, and what happens when that turn fails on
 // its login. Split from `front.ts` for size (R6); the front owns routing, this owns the session.
+import { randomUUID } from 'node:crypto';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
@@ -32,14 +33,12 @@ import { picturesFull } from '../providers/picture.js';
 export const managed = (registry: Registry): ManagedTool[] =>
   registry.list().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, shape: t.shape }));
 
-/** The door a session's own tools call through (managed mode): each call numbered for the trace, and none answered
+/** The door a session's own tools call through (managed mode): each call under an id no other chat's has, and none answered
  *  while a closing thread writes its account of itself (`restart`), so it can draw no card and act on nothing. */
 export const managedDoor = (dispatcher: Dispatcher, closing: () => boolean, parent: () => RequestIdentity | undefined = () => undefined): Dispatch => {
-  let calls = 0;
   return (name, input, signal) => {
     if (closing()) return Promise.resolve(err('this thread is closing: it writes its account and calls nothing'));
-    calls += 1;
-    const callId = `m${String(calls)}`;
+    const callId = `m-${randomUUID()}`;
     // The turn's request, so a task an installed CLI files counts in the request's one budget.
     const request = parent();
     if (signal === undefined) return dispatcher.call(callId, name, input, request);

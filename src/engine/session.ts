@@ -186,16 +186,17 @@ export type Session = {
 };
 
 export const createSession = (props: ClientProps, size: Size): Session => {
+  const folder = props.folder ?? props.repo;
   let st: State = {
-    attached: { repo: props.repo, folder: props.folder ?? props.repo, candidate: props.candidate, adapters: props.adapters, terminals: props.terminals ?? [] },
+    attached: { repo: props.repo, folder, candidate: props.candidate, adapters: props.adapters, terminals: props.terminals ?? [] },
     places: {},
-    screen: { ...initial(props.candidate, props.asks), relay: props.relay ?? false, browser: props.browser ?? null },
+    screen: { ...initial(props.candidate, props.asks), folder, relay: props.relay ?? false, browser: props.browser ?? null },
     tree: restoreTree(props.board),
     watched: openedWatched(props.ready),
     editor: emptyEditor(), aside: null,
     transcript: emptyTranscript(),
     ui: { ...initialUi({ profile: props.profile, fronts: props.fronts, mouse: props.caps.mouse && mouseEnabled(process.env), shadow: props.shadow, leave: props.leave }), welcome: props.welcome ?? null },
-    extra: { ...emptyExtra, fronts: props.fronts, repos: hereRepo(props.folder ?? props.repo), waiting: props.waiting ?? [], ...daySaid(props), ...(props.update === undefined ? {} : { update: props.update }) },
+    extra: { ...emptyExtra, fronts: props.fronts, repos: hereRepo(folder), waiting: props.waiting ?? [], ...daySaid(props), ...(props.update === undefined ? {} : { update: props.update }) },
     review: null, repo: [], checkoutNews: 0, paged: null, transcript_seq: 0, attached_seq: 0,
     now: nowOf(props), size, motion: SETTLED, theme: props.caps.theme, images: props.caps.images,
   };

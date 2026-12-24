@@ -4,6 +4,7 @@
 // in the chat, the terminal-first ones leave the question in the agent's own prompt.
 //
 // Each case here fails on a one-line revert of the fix it is about.
+import { basename } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { rowTexts, wideFrame, WORDS_CARD as WORDS } from '../../evals/frame-fixture.js';
 import { boardRow } from '../../evals/board-fixture.js';
@@ -229,13 +230,16 @@ describe('a card that takes only words (#62, the owner)', () => {
     expect(cardFocusKey(keyContext({ question: WORDS, focus: 'card', key: { ...NO_KEYS, return: true } }))).toEqual([{ type: 'patch', patch: { answering: 'q62', choice: 0 } }]);
   });
 
-  it('names the repo it came from when you are in another one, and never when you are in its own', () => {
+  it('names the repo it is for on every card, the one you are in included', () => {
     const f = wideFrame();
     const repos = [{ repo: '/work/f_0', name: 'f_0', attached: false, tasks: 1, counts: {}, branch: 'main', parent: '/work', git: 'repo' as const }];
     // A worker's question wears the reference's chip — `#62 asks` — where a permission's title says `is asking`.
     expect(top(on({ question: { ...WORDS, repo: '/work/f_0' }, extra: { ...f.extra, repos } }))?.title).toBe('#62 asks · f_0');
-    expect(top(on({ question: { ...WORDS, repo: f.repoPath } }))?.title).toBe('#62 asks');
-    // A card that names no repo is the attached one's, which is what every older daemon sends.
+    expect(top(on({ question: { ...WORDS, repo: f.repoPath } }))?.title).toBe(`#62 asks · ${basename(f.repoPath)}`);
+    // Two repos of one name are told apart by the folder they sit in.
+    const twins = [...repos, { ...repos[0], repo: '/play/f_0', name: 'f_0', attached: false, tasks: 0, counts: {}, branch: 'main', parent: '/play', git: 'repo' as const }];
+    expect(top(on({ question: { ...WORDS, repo: '/play/f_0' }, extra: { ...f.extra, repos: twins } }))?.title).toBe('#62 asks · f_0 (/play)');
+    // The machine's own card is for no repo.
     expect(top(on())?.title).toBe('#62 asks');
     expect(top(on())?.kind).toBe('question');
   });
@@ -299,7 +303,7 @@ describe('esc hides a card; it never decides it', () => {
 describe('a card restored after a reattach is the same card', () => {
   it('keeps what it costs, and the key that edits it', () => {
     const wire = { questionId: 'q1', text: 'w1: run: rm -rf /tmp/x · shell reaching OUTSIDE the worktree · irreversible', options: ['allow', 'deny', 'always'], kind: 'permission' as const, taskId: '58', input: { command: 'rm -rf /tmp/x' }, detail: { who: 'w1', run: 'run: rm -rf /tmp/x', reach: 'shell reaching OUTSIDE the worktree', reversible: false } };
-    const restored = questionOf(wire, '/home/dev/p-map');
+    const restored = questionOf(wire);
     expect(restored.detail).toEqual(wire.detail);
     const f = wideFrame();
     const m = cockpitFrom({ ...f, question: restored, ui: { ...f.ui, selected: '58' } }).modals?.at(-1);

@@ -9,6 +9,7 @@ import { localTime } from '../core/time.js';
 import { questionOf } from './attach.js';
 import { readyOf } from '../ui/screens/planning-goals.js';
 import { askedNames } from '../ui/forms.js';
+import { openCards } from '../ui/card-queue.js';
 import type { Session } from './session.js';
 
 /** What the room says of a read that failed, and of one that came back. */
@@ -38,11 +39,12 @@ export const statusAgain = (s: Pick<Session, 'dispatch' | 'setExtra' | 'state' |
         if (s.state().attached.repo !== repo) return;
         const read = statusResult.safeParse(r.ok ? r.value : null);
         if (!read.success) { ask(n + 1); return; }
-        const cards = read.data.pending.map((q) => questionOf(q, repo));
+        const cards = read.data.pending.map((q) => questionOf(q));
         s.setExtra((x) => ({ ...x, waiting: read.data.waiting, day: read.data.day ?? null }));
         // The goals waiting on your merge come back with it: `status` is where a room reads them (`readyGoals`).
         s.set({ watched: { ...s.state().watched, ready: readyOf(read.data.ready) }, screen: askedNames(s.state().screen, read.data.asks) });
-        if (cards.length > 0) s.dispatch({ type: 'local.restore', questions: [...s.state().screen.questions, ...cards.filter((c) => !s.state().screen.questions.some((q) => q.questionId === c.questionId))] });
+        const open = openCards(s.state().screen);
+        if (cards.length > 0) s.dispatch({ type: 'local.restore', questions: [...open, ...cards.filter((c) => !open.some((q) => q.questionId === c.questionId))] });
         s.dispatch({ type: 'local.note', text: statusBackLine(cards.length) });
       });
     }, Math.min(FIRST_MS * GROWTH ** n, MOST_MS)).unref();

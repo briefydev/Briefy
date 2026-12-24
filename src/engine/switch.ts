@@ -10,8 +10,9 @@ import { pathId } from '../core/same-path.js';
 import type { Client, There } from '../ui/client.js';
 import { goneFrom } from '../core/repo.js';
 import { plainly } from '../core/sentences.js';
-import { carriedFrom, daySaid, fetchAttachment, repos as listRepos, type Attachment } from './attach.js';
+import { daySaid, fetchAttachment, repos as listRepos, type Attachment } from './attach.js';
 import type { Session } from './session.js';
+import { carriedFrom, openCards } from '../ui/card-queue.js';
 import type { Question } from '../ui/state.js';
 import { keptTimelines } from '../ui/screens/live-extra.js';
 import { FAILED, type Tell } from '../ui/live.js';
@@ -97,15 +98,15 @@ const readKept = (s: Session, before: ReturnType<Session['state']>): void => {
   if (now.attached_seq === before.attached_seq) s.set({ screen: { ...now.screen, settings: before.screen.settings } });
 };
 
-/** The cards an attach read puts back (`carried`: another repo's, still open) — and, where its `status` did not answer,
+/** The cards an attach read puts back (`carried`: those this window heard and the read may be too old to hold) — and, where its `status` did not answer,
  *  that said and read again (`status-again.ts`). */
 export const restored = (s: Session, a: Pick<Attachment, 'pending' | 'statusLost' | 'repo'>, carried: readonly Question[] = []): void => {
-  s.dispatch({ type: 'local.restore', questions: [...a.pending, ...carried] });
+  s.dispatch({ type: 'local.restore', questions: [...a.pending, ...carried.filter((c) => !a.pending.some((q) => q.questionId === c.questionId))] });
   if (a.statusLost !== undefined) statusAgain(s, a.statusLost, a.repo);
 };
 
-/** **The daemon's answer, landed** (S17): the room rebuilt from it, its tail replayed, its own cards and `carried`
- *  (another repo's, still open) restored. Then what was heard while the reads were out and is newer than the tail —
+/** **The daemon's answer, landed** (S17): the room rebuilt from it, its tail replayed, its cards and `carried`
+ *  (still open as this window heard) restored. Then what was heard while the reads were out and is newer than the tail —
  *  the tail cannot hold it, and landing without it took back what the screen had already drawn. `asked`: the answer
  *  to a move `restore` already drew — the same attachment, so what it read is kept rather than read again. */
 export const landed = (s: Session, a: Attachment, carried: readonly Question[], o: { readonly asked?: boolean } = {}): void => {
@@ -172,13 +173,13 @@ export const createSwitch = (d: Deps) => async (target: string, move?: Move): Pr
     return;
   }
   // A read that missed stands in empty: a room on screen is kept over it, and the next refresh recovers.
-  if (!restored || a.value.missed !== true) landed(s, a.value, carriedFrom(s.state().screen.questions, a.value.repo), { asked: restored });
+  if (!restored || a.value.missed !== true) landed(s, a.value, carriedFrom(s.state().screen), { asked: restored });
   arrived(d, { target, was, move }, a.value);
 };
 
 /** A card is answered in the repo that raised it (17.1): the asker there holds the promise, so the call names it. */
 export const answerCardIn = (s: Session, call: (method: string, params?: unknown) => void) => (questionId: string, answer: string): void => {
   s.patch({ choice: 0, answering: null });
-  const from = s.state().screen.questions.find((q) => q.questionId === questionId)?.repo;
+  const from = openCards(s.state().screen).find((q) => q.questionId === questionId)?.repo;
   call('question.answer', { questionId, answer, ...(from === undefined || from === '' ? {} : { repo: from }) });
 };

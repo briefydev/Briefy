@@ -13,6 +13,7 @@ import { crewShape } from './sidebar-crew.js';
 import { spanOf } from '../paint/units.js';
 import { plural, stepOf } from '../../core/words.js';
 import { momentOf } from './live.js';
+import { sharedNames } from '../repo-name.js';
 import { clockDue, withDue } from '../paint/living.js';
 import { taskChanges } from '../tree-board.js';
 import { isUnknown } from '../../core/schema.js';
@@ -180,19 +181,9 @@ const movingMark = (f: FrameInput, state: State): Pick<Worker, 'state' | 'mark'>
 // it is true for every repo some client somewhere has open, so two terminals on two repos lit two rows in both
 // of them, and the crew below belonged to only one. `f.repoPath` is this connection's own attachment, which is
 // the thing the sidebar is actually saying.
-/** Which names more than one row carries. Two repos named `f2` were two paths shown by basename alone, with the
- *  same branch under both — the owner could not tell which row was which project (§P4). The parent is added to
- *  **each** of the rows that share a name and to no other row: a folder said where it does not have to be is
- *  noise on every row that never needed it. */
-const sharedNames = (repos: readonly { readonly name: string }[]): ReadonlySet<string> => {
-  const seen = new Set<string>();
-  const twice = new Set<string>();
-  for (const r of repos) (seen.has(r.name) ? twice : seen).add(r.name);
-  return twice;
-};
-
 export const sidebarOf = (f: FrameInput): Sidebar => {
   const shared = sharedNames(f.extra.repos);
+  const asking = new Set(f.conversation.screen.elsewhere.map((q) => q.repo));
   return {
     reposFrom: f.ui.cockpitAt.repos,
     workersFrom: f.ui.cockpitAt.workers,
@@ -203,7 +194,7 @@ export const sidebarOf = (f: FrameInput): Sidebar => {
         const here = r.repo === f.repoPath;
         // A folder whose host failed past its restarts wears the failure on its row (`repos.list` `host`), here or not.
         const failed = r.host === 'failed';
-        return { name: r.name, path: r.repo, branch: r.branch, ...(r.git === 'repo' ? {} : { git: isUnknown(r.git) ? 'unknown' as const : r.git }), ...(failed ? { host: 'failed' as const } : {}), ...(shared.has(r.name) ? { parent: r.parent } : {}), state: failed ? 'failed' : here ? stateOf(f) : 'idle', focused: here };
+        return { name: r.name, path: r.repo, branch: r.branch, ...(r.git === 'repo' ? {} : { git: isUnknown(r.git) ? 'unknown' as const : r.git }), ...(failed ? { host: 'failed' as const } : {}), ...(shared.has(r.name) ? { parent: r.parent } : {}), ...(asking.has(r.repo) ? { asks: true as const } : {}), state: failed ? 'failed' : here ? stateOf(f) : asking.has(r.repo) ? 'blocked' : 'idle', focused: here };
       }),
       // The paired Chrome, last (T3): only once the daemon has said a word about it, so a fixture with no daemon
       // draws the half exactly as it always did.

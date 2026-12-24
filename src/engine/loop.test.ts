@@ -178,7 +178,7 @@ describe('the client on the engine', () => {
 
   it('says a card\'s answer once the daemon said ok, and the refusal alone when it did not (#79, 2026-09-20)', async () => {
     const card = { questionId: 'p-9', text: 'worker-3: run: cat > /tmp/x', options: ['allow', 'deny', 'always'], kind: 'permission' as const, taskId: '79', repo: '/o/sites' };
-    const { fake, term, app, frame } = mount({ pending: [card] });
+    const { fake, term, app, frame } = mount({ repo: '/o/sites', pending: [card] });
     expect(frame()).toContain('worker-3');
     term.feed('y');
     await until(() => frame().includes('allowed once'));
@@ -188,12 +188,31 @@ describe('the client on the engine', () => {
     // The same key, refused by the daemon: the corner reads the refusal, and never the answer it did not take.
     const refusing = fakeClient(() => null);
     const client = { ...refusing.client, call: (method: string, params?: unknown) => refusing.client.call(method, params).then(() => ({ ok: false as const, error: 'no such question' })) };
-    const again = mount({ pending: [card], client });
+    const again = mount({ repo: '/o/sites', pending: [card], client });
     expect(again.frame()).toContain('worker-3');
     again.term.feed('y');
     await until(() => again.frame().includes('rejected: no such question'));
     expect(again.frame()).not.toContain('allowed once');
     again.app.quit();
+  });
+
+  it('says another repo waits where there is room for neither the sidebar nor the board', () => {
+    const { fake, term, app, frame } = mount({ repo: '/o/checker' });
+    term.resize({ cols: 56, rows: 20 });
+    fake.emit({ type: 'question.asked', questionId: 'net-1', text: 'reach unpkg.com?', options: ['once', 'no'], seq: 1, at: 1, repo: '/o/kanban' });
+    expect(frame()).toContain('all idle · kanban asks you');
+    app.quit();
+  });
+
+  it('gives a card of another repo no key of this window, and says that repo waits', () => {
+    const { fake, term, app, frame } = mount({ repo: '/o/checker' });
+    fake.emit({ type: 'question.asked', questionId: 'net-1', text: '#3 wants to reach unpkg.com', options: ['once', 'always', 'no'], taskId: '3', kind: 'question', seq: 1, at: 1, repo: '/o/kanban' });
+    expect(frame()).not.toContain('unpkg.com');
+    expect(frame()).toContain('#3 in kanban asks');
+    term.feed('1');
+    term.feed('\r');
+    expect(fake.asked.filter((a) => a.method === 'question.answer')).toEqual([]);
+    app.quit();
   });
 
   it('says a line refused by a socket that died under it — the one turn.run refusal no event carries (T36)', async () => {

@@ -3,11 +3,11 @@
 // `tsc: command not found`.
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { err } from '../core/result.js';
-import { installedIn, installInto, sharedRule, withShared, type Git, type Installed } from './deps.js';
+import { installedIn, installInto, MADE_FROM, sharedRule, withShared, type Git, type Installed } from './deps.js';
 import { rulesEditedIn, writeRulesFiles } from './rules-files.js';
 import { diskClones } from './fixture.js';
 import { ONE_RULE as compiled } from '../memory/fixture.js';
@@ -125,6 +125,22 @@ describe('the packages a new checkout is given', () => {
     const second = await dir('wt-second');
     await writeFile(join(second, LOCK), 'lock 2');
     expect([await provide({ ...c, worktree: second }), ran]).toEqual([{ linked: ['node_modules'], cloned: [] }, 1]);
+  });
+
+  // An install runs the project's own scripts: what stands in its folder afterwards is not taken on trust.
+  it.each(['the folder', 'the mark'])('are marked and kept only inside their own checkout, where %s is a link', async (linked) => {
+    const c = await cut('lock 1'), elsewhere = await dir('elsewhere'), install = installing();
+    await writeFile(join(elsewhere, 'mine'), 'mine');
+    installsWith(async (at) => {
+      if (linked === 'the folder') await symlink(elsewhere, join(at, 'node_modules'));
+      else await install.run(at).then(() => symlink(join(elsewhere, 'mine'), join(at, 'node_modules', MADE_FROM)));
+      return true;
+    });
+    await provide(c);
+    expect([await readdir(elsewhere), await readFile(join(elsewhere, 'mine'), 'utf8')]).toEqual([['mine'], 'mine']);
+    // The mark takes its own place over a link; a folder that is one is not kept.
+    if (linked === 'the folder') expect(existsSync(c.kept)).toBe(false);
+    else expect((await lstat(join(c.worktree, 'node_modules', MADE_FROM))).isFile()).toBe(true);
   });
 
   it.skipIf(!CLONES)('keep a whole install over the half copy a daemon died on, never one copied inside it', async () => {

@@ -409,23 +409,28 @@ export const riskOf = (reach: string, o: { readonly reversible: boolean }): stri
  *  one card that timed out): the pause that follows its task's unanswered refusal takes that row's place and names the run. */
 export const pausedOverDenied = <L extends Line>(lines: readonly L[], form: Pair, taskId: string): { readonly lines: readonly L[]; readonly form: Pair } | null => {
   if (!form.subject.includes(UNANSWERED_CARD)) return null;
-  const at = lines.findLastIndex((l) => l.kind === 'pair' && l.key.startsWith('denied:') && l.task === taskId && l.result.startsWith(DECIDED_ALONE));
+  const at = lines.findLastIndex((l) => l.kind === 'pair' && l.key.startsWith('denied:') && l.task === taskId && (l.result === NOBODY_ANSWERED || l.result.startsWith(DECIDED_ALONE)));
   const denied: Line | undefined = lines[at];
   if (denied?.kind !== 'pair') return null;
-  const run = denied.subject.replace(/^denied · /u, '');
+  const run = denied.subject.replace(denied.result === NOBODY_ANSWERED ? NOT_RUN : DENIED, '');
   return { lines: lines.filter((_, i) => i !== at), form: { ...form, subject: form.subject.replace(UNANSWERED_CARD, `${UNANSWERED_CARD} (${run})`) } };
 };
 const UNANSWERED_CARD = 'nobody answered its card';
 const DECIDED_ALONE = 'decided without asking you';
+const NOBODY_ANSWERED = 'nobody answered';
+const NOT_RUN = 'not run · ';
 
 /** What a refused command's row opens with, before the command. */
 export const DENIED = 'denied · ';
-const refusal = (card: Question, result: string): Line => {
+const refusal = (card: Question, result: string, opens = DENIED): Line => {
   const run = card.detail?.run.replace(/^run: /u, '') ?? card.text;
-  return { ...pair({ key: `denied:${card.questionId}`, ink: 'fail', verb: card.taskId === undefined ? 'briefy' : `#${card.taskId}`, ...(card.taskId === undefined ? {} : { task: card.taskId }), subject: `${DENIED}${run}`, result }), run };
+  return { ...pair({ key: `denied:${card.questionId}`, ink: 'fail', verb: card.taskId === undefined ? 'briefy' : `#${card.taskId}`, ...(card.taskId === undefined ? {} : { task: card.taskId }), subject: `${opens}${run}`, result }), run };
 };
 
-export const deniedForm = (card: Question): Line => refusal(card, `${DECIDED_ALONE} · /why`);
+const deniedForm = (card: Question): Line => refusal(card, `${DECIDED_ALONE} · /why`);
+/** A card still open when its decision came: refused without you, or closed with nobody having answered, which is
+ *  nobody's refusal. Null for one that ran. */
+export const decidedForm = (card: Question, decision: string): Line | null => (decision === 'unanswered' ? refusal(card, NOBODY_ANSWERED, NOT_RUN) : decision === 'deny' ? deniedForm(card) : null);
 
 /** A permission **you** refused (T19 row 5): the card leaves the conversation in the fail ink, one row saying
  *  what was not run — so a `no` is on the record where the card stood, and a worker that stops after it has a

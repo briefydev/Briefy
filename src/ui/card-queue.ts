@@ -1,6 +1,34 @@
 // The cards this client walks, closes and takes back before the daemon has said anything (drive row 10). Moved out of
 // `state.ts`, which is held to three hundred lines, unchanged.
-import type { Screen } from './state.js';
+import { isHere } from './repo-name.js';
+import type { Question, Screen } from './state.js';
+
+/** Whether a card is this window's to open: its repo's, the machine's, or one a call of its own chat raised about another
+ *  folder — a project being made has no window yet. Any call of the chat's: a git card outlives the turn that raised it. */
+const opensHere = (s: Screen, q: Question): boolean =>
+  isHere(s.folder, q.repo) || (q.callId !== undefined && s.lines.some((l) => l.kind === 'call' && l.callId === q.callId));
+
+/** Questions restored from `status` on connect, so a client that reconnects can still answer. The daemon's list
+ *  is the whole truth of what is open, so nothing is left closing: a card it still names is open again. */
+export const restoreQuestions = (s: Screen, questions: readonly Question[]): Screen => ({ ...s, questions: questions.filter((q) => opensHere(s, q)), elsewhere: questions.filter((q) => !opensHere(s, q)), closing: [] });
+
+/** A card is its id: the permission request and the question that answers it are one card, so the second one to
+ *  arrive must not double it — the request carries the fuller text, so it wins (R27 session), and the question carries
+ *  the answers the gate takes, so its options win. */
+export const withQuestion = (s: Screen, q: Question, onSeen: 'replace' | 'keep'): Screen => {
+  const list = opensHere(s, q) ? 'questions' : 'elsewhere';
+  const seen = s[list].find((x) => x.questionId === q.questionId);
+  const card = seen === undefined ? q : onSeen === 'keep' ? { ...seen, options: q.options } : { ...q, options: seen.options };
+  return { ...s, [list]: seen === undefined ? [...s[list], card] : s[list].map((x) => (x === seen ? card : x)) };
+};
+
+/** The card is settled: gone from the open list and from the closing one alike, whichever it was on. */
+export const without = (s: Screen, questionId: string): Screen => ({ ...s, questions: s.questions.filter((q) => q.questionId !== questionId), elsewhere: s.elsewhere.filter((q) => q.questionId !== questionId), closing: s.closing.filter((q) => q.questionId !== questionId) });
+
+/** Every open card this window knows of, whichever repo raised it. */
+export const openCards = <Q>(s: { readonly questions: readonly Q[]; readonly elsewhere: readonly Q[] }): readonly Q[] => [...s.questions, ...s.elsewhere];
+/** …and those a move takes along: each names its repo, so the window it lands on sorts it again. */
+export const carriedFrom = (s: Pick<Screen, 'questions' | 'elsewhere'>): readonly Question[] => openCards(s).filter((q) => q.repo !== undefined);
 
 /** `→` on a card with more waiting (2026-09-25): the head goes to the back and the next card is shown; `←`
  *  (`back`) brings the last one to the front, so the two walk the queue both ways and meet again. */
@@ -31,7 +59,8 @@ export const cardKept = (s: Screen, questionId: string): Screen => {
 // one that took it down, whatever path did either, and a turn's worked time leaves that out (`state.ts ended`).
 
 /** What this reads of a screen: its open cards, and the waits kept so far. */
-type Waiting = { readonly questions: readonly ({ readonly questionId: string; readonly taskId?: string } & Raised)[]; readonly waits?: readonly Wait[] };
+type Card = { readonly questionId: string; readonly taskId?: string } & Raised;
+type Waiting = { readonly questions: readonly Card[]; readonly elsewhere: readonly Card[]; readonly waits?: readonly Wait[] };
 /** Who raised a card: its repo, and the chat's call it asks leave for. */
 type Raised = { readonly repo?: string; readonly callId?: string };
 
@@ -52,8 +81,8 @@ const waitedIn = (waits: readonly Wait[], from: number, to: number): number => {
 const KEPT_WAITS = 32;
 /** The chat's cards that came or went with this event, timed by it: whatever path put a card up or took it down. */
 export const timedWaits = <S extends Waiting>(was: S, now: S, at: number): S => {
-  if (was.questions === now.questions) return now;
-  const up = new Map(now.questions.filter((q) => q.taskId === undefined).map((q) => [q.questionId, q]));
+  if (was.questions === now.questions && was.elsewhere === now.elsewhere) return now;
+  const up = new Map(openCards<Card>(now).filter((q) => q.taskId === undefined).map((q) => [q.questionId, q]));
   const kept = was.waits ?? [];
   const closed = kept.map((w) => (w.to === null && !up.has(w.id) ? { ...w, to: at } : w));
   const known = new Set(kept.map((w) => w.id));

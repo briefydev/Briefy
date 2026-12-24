@@ -15,6 +15,8 @@ type RowIndex = {
   readonly wordW: number;
   readonly loud: number;
   readonly landed: readonly number[];
+  /** Of `landed`, those on their goal's branch and not yet where the goal lands. */
+  readonly onGoal: number;
 };
 const indexes = new WeakMap<readonly BoardRow[], RowIndex>();
 type Day = { readonly start: number; readonly end: number };
@@ -32,12 +34,21 @@ export const boardDay = (now: number): Day => {
 /** Work that reads and lands nothing of its own: a review, and a plan its goal's merge marks merged with it (the
  *  first-time walk, 2026-11-28: "Done today" counted the goal's two plans as landed work). */
 const READS_ONLY: ReadonlySet<string> = new Set(['review', 'investigate']);
-export const landedToday = (t: TaskNode, now: number): boolean =>
-  !READS_ONLY.has(t.mode) && t.mergedAt !== undefined && t.mergedAt >= boardDay(now).start && t.mergedAt <= now;
+/** When a task's work landed: where it was going, or on its goal's branch while the goal is not merged. */
+export const landedAt = (t: TaskNode | undefined): number | undefined =>
+  t === undefined || READS_ONLY.has(t.mode) ? undefined : t.state === 'merged' ? t.mergedAt : t.state === 'done' ? t.goalLandedAt : undefined;
+/** Work that is in: merged, or on its goal's branch with nothing of its own asked of you. */
+export const hasLanded = (t: TaskNode, kind: BoardKind): boolean => t.state === 'merged' || kind === 'merge' && landedAt(t) !== undefined;
+export const landedToday = (t: TaskNode, now: number): boolean => {
+  const at = landedAt(t);
+  return at !== undefined && at >= boardDay(now).start && at <= now;
+};
 
 /** A merge omitted by the frame's rounded clock still has a deadline, even without a cached row. */
-export const nextMerge = (t: TaskNode | undefined, now: number): number =>
-  t?.state === 'merged' && !READS_ONLY.has(t.mode) && t.mergedAt !== undefined && t.mergedAt > now ? t.mergedAt : Infinity;
+export const nextMerge = (t: TaskNode | undefined, now: number): number => {
+  const at = landedAt(t);
+  return at !== undefined && at > now ? at : Infinity;
+};
 
 /** The lane's new note reads sorted merge scalars, never full rows, on a key or clock frame. */
 export const landedAfter = (rows: readonly BoardRow[], seen: number | undefined): number => {
@@ -64,7 +75,7 @@ const boardCheck = ({ watched }: Pick<FrameInput, 'watched'>, t: TaskNode): Boar
 };
 
 /** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. */
-export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'tokensSpent' | 'check'> => {
+export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent' | 'check'> => {
   if (t === undefined) return {};
   const check = boardCheck(f, t);
   return { ...factsOf(t), ...(check === undefined ? {} : { check }) };
@@ -77,7 +88,7 @@ export const boardIndex = (rows: readonly BoardRow[]): RowIndex => {
   const positions = new Map<string, { readonly pos: number; readonly offset: number }>();
   const kinds = new Map<BoardKind, number>();
   const landed: number[] = [];
-  let idW = 1, wordW = 0, loud = 0;
+  let idW = 1, wordW = 0, loud = 0, onGoal = 0;
   rows.forEach((row, pos) => {
     const group = sections[row.section];
     // A hand-built board may repeat a key: selection has always resolved its first occurrence.
@@ -87,16 +98,27 @@ export const boardIndex = (rows: readonly BoardRow[]): RowIndex => {
     idW = Math.max(idW, row.measure?.id ?? widthOf(row.id));
     wordW = Math.max(wordW, row.measure?.word ?? widthOf(row.word.text));
     loud += Number(row.loud);
-    if (row.section === 'done today' && row.mergedAt !== undefined) landed.push(row.mergedAt);
+    const at = row.goalLandedAt ?? row.mergedAt;
+    if (row.section !== 'done today' || at === undefined) return;
+    landed.push(at);
+    onGoal += Number(row.goalLandedAt !== undefined);
   });
   landed.sort((a, b) => a - b);
-  const value = { positions, sections, kinds, idW, wordW, loud, landed };
+  const value = { positions, sections, kinds, idW, wordW, loud, landed, onGoal };
   indexes.set(rows, value);
   return value;
 };
 
+/** Work on its goal's branch is said apart: it is in, and not yet where the goal lands. */
+export const landedWords = ({ sections, onGoal }: RowIndex): string => {
+  const merged = sections['done today'].length - onGoal;
+  if (onGoal === 0) return `${String(merged)} landed today`;
+  const there = `on ${onGoal === 1 ? 'its' : 'their'} goal’s branch`;
+  return merged === 0 ? `${String(onGoal)} landed today ${there}` : `${String(merged)} landed today · ${String(onGoal)} ${there}`;
+};
+
 const sameRank = (a: BoardRow, b: BoardRow): boolean =>
-  a.key === b.key && a.kind === b.kind && a.section === b.section && a.loud === b.loud && a.mergedAt === b.mergedAt;
+  a.key === b.key && a.kind === b.kind && a.section === b.section && a.loud === b.loud && a.mergedAt === b.mergedAt && a.goalLandedAt === b.goalLandedAt;
 const sameSlot = (a: BoardRow | undefined, b: BoardRow | undefined): boolean => {
   if (a === undefined || b === undefined || a.measure === undefined || b.measure === undefined) return false;
   return sameRank(a, b) && a.measure.id === b.measure.id && a.measure.word === b.measure.word;

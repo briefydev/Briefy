@@ -6,7 +6,8 @@ import { c, p, widthOf, type Cell, type RowHit } from '../paint/model.js';
 import { clockDue } from '../paint/living.js';
 import { paneRoom, windowInto, type Pane } from './cockpit-panes.js';
 import { clampBack, type Room } from './scroll.js';
-import { inspectedRow, litRow, type Board, type BoardRow } from './board-model.js';
+import { litRow, type Board, type BoardRow } from './board-model.js';
+import { inspectedIn } from './board-view.js';
 import { GAP, HEAD, MARKED_FLOOR, headHit, headLine, sectionsOf, type Section } from './board-lanes.js';
 import { boardIndex, landedAfter } from './board-index.js';
 import { boardTabs, retainedBoardPane } from './board-tabs.js';
@@ -91,7 +92,7 @@ const rowAt = (l: Listed, at: number): BoardRow | undefined => {
 };
 const hitAt = (l: Listed, at: number): RowHit | null => {
   const r = rowAt(l, at);
-  return r === undefined ? null : { kind: 'board', key: r.key, opens: r.opens, lit: r.key === l.key, loud: r.loud };
+  return r === undefined ? null : { kind: 'board', key: r.key, opens: r.opens, lit: r.key === l.key, loud: r.loud, ...(r.repo === undefined ? {} : { repo: r.repo }) };
 };
 const lineAt = (l: Listed, at: number): Line => {
   const s = sectionAt(l, at);
@@ -108,7 +109,7 @@ const lineAt = (l: Listed, at: number): Line => {
 type Detail = { readonly lines: readonly Line[]; readonly actionAt?: number; readonly key?: string };
 const detailOf = (b: Board, w: number, o: InspectorShape, g: Grid): Detail => {
   if ((b.view?.marked?.length ?? 0) > 0) return { lines: inspectorLines(undefined, w, o, b) };
-  const lit = inspectedRow(b);
+  const lit = inspectedIn(b);
   const r = lit === undefined ? undefined : resolved(lit, g, { selected: lit.key === litRow(b)?.key });
   // Even a cached head asks for its next reading. Moving cells keep their clock descriptors in these lines.
   clockDue(r?.headDue ?? Infinity);
@@ -155,7 +156,7 @@ const FURNISHED = 4;
  *  never a fixed height: blank rows under short details were rows the lanes went without (the owner, 2026-10-28:
  *  "very less column assigned to working, landing, done today"). */
 const bandOf = (b: Board, w: number, room: number, list: Listed): { readonly shape: InspectorShape | undefined; readonly shown: number; readonly rows: (s: InspectorShape) => number } => {
-  const selected = inspectedRow(b);
+  const selected = inspectedIn(b);
   const rows = (s: InspectorShape): number => inspectorRows(selected, w, s, b) + GAP + FOOT;
   const lanes = Math.min(list.total, list.sections.length * (HEAD + GAP) + MARKED_FLOOR);
   const expanded = selected !== undefined && b.view?.details === selected.key;

@@ -80,6 +80,64 @@ describe('wholeHarness', () => {
     expect(h.permitted).toHaveLength(4);
   });
 
+  describe('a call the CLI asks leave for with a reason', () => {
+    const PROFILES = ['plan', 'manual', 'auto-edits', 'full-auto'] as const;
+    /** The CLI's own request, through the real door and the real dial: the answer it gets, and each card raised for it. */
+    const asking = async (request: Record<string, unknown>, o: { readonly profile: Profile; readonly answer?: string; readonly over?: Partial<ReturnType<typeof toolCtx>> }) => {
+      const { ctx, dir } = watchedCtx('own-reason');
+      const cards: { readonly text: string; readonly options: readonly string[] }[] = [];
+      const turn = { ...ctx, ...o.over, tasks: { ...ctx.tasks, profile: () => o.profile }, ask: (text: string, options: readonly string[]) => { cards.push({ text, options }); return Promise.resolve(o.answer ?? 'n'); } };
+      const control = claudeControls(wholeHarness(createOwnDoor({ permits: askingPermits, context: () => turn }), '', dir).options).canUseTool;
+      return { cards, said: await control?.({ request_id: 'p1', tool_use_id: 'u1', ...request }, ask.signal) };
+    };
+    const CHECKED = { decision_reason_type: 'classifier', decision_reason: '\u001b[31mIt sends the repo\u001b[0m\nto a host nobody named.' };
+    const WHY = 'Claude Code asks first: It sends the repo to a host nobody named.';
+
+    it.each(PROFILES)('puts one its safety check hands over to the person at %s, yes or no, whatever the call', async (profile) => {
+      const calls: readonly (readonly [Record<string, unknown>, string])[] = [
+        [{ tool_name: 'Bash', input: { command: 'ls' } }, 'run “ls”?'],
+        [{ tool_name: 'Read', input: { file_path: 'a.ts' } }, 'read_file — path: a.ts'],
+        [{ tool_name: 'Write', input: { file_path: 'a.ts', content: 'x' } }, 'change a.ts?'],
+        [{ tool_name: 'WebFetch', input: { url: 'https://a.example' } }, 'use WebFetch — url: https://a.example?'],
+        [{ tool_name: 'ExitPlanMode', input: { plan: 'do it' } }, 'use ExitPlanMode — plan: do it?'],
+        [{ tool_name: 'mcp__docs__create', input: {}, mcp_server: { name: 'docs', source: 'user' } }, 'use mcp__docs__create — ?'],
+        [{ tool_name: 'mcp__briefy__board', input: {}, mcp_server: { name: 'briefy', source: 'sdk' } }, 'use mcp__briefy__board — ?'],
+      ];
+      for (const [request, question] of calls) {
+        const { cards, said } = await asking({ ...request, ...CHECKED }, { profile });
+        expect(cards, question).toEqual([{ text: `${WHY}\n${question}`, options: ['y', 'n'] }]);
+        expect(said, question).toMatchObject({ behavior: 'deny' });
+        expect((await asking({ ...request, ...CHECKED }, { profile, answer: 'y' })).said, question).toMatchObject({ behavior: 'allow' });
+      }
+    });
+
+    it('takes no yes for it from the typed line, and says who asks where the check gave no words', async () => {
+      const over = { turnLine: 'git push origin main' };
+      const { cards } = await asking({ tool_name: 'Bash', input: { command: 'git push origin main' }, decision_reason_type: 'classifier' }, { profile: 'full-auto', over });
+      expect(cards.map((card) => card.text)).toEqual(['Claude Code’s own safety check asks you first.\nIt publishes. Run “git push origin main”?']);
+    });
+
+    it('says any other reason on the card the dial raises, and raises none for it', async () => {
+      const request = { tool_name: 'Write', input: { file_path: 'a.ts', content: 'x' }, decision_reason_type: 'safetyCheck', decision_reason: 'a sensitive file' };
+      expect((await asking(request, { profile: 'manual' })).cards.map((card) => card.text)).toEqual(['Claude Code asks first: a sensitive file\nchange a.ts?']);
+      expect(await asking(request, { profile: 'full-auto' })).toMatchObject({ cards: [], said: { behavior: 'allow' } });
+      // Briefy's own hook sends a call to its card with no words.
+      expect((await asking({ ...request, decision_reason_type: 'hook', decision_reason: '' }, { profile: 'manual' })).cards.map((card) => card.text)).toEqual(['change a.ts?']);
+    });
+  });
+
+  it('says a call the CLI refused by itself as its row’s refusal, with the reason where its words leave it out', () => {
+    const { h, door } = heardDoor(), { heard } = wholeHarness(door, '', '/repo');
+    const refused = (id: string, content: string, reason?: string): void => {
+      heard({ type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: id, message: content, ...(reason === undefined ? {} : { decision_reason: reason }) } as unknown as Parameters<typeof heard>[0]);
+      heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: true }] } });
+    };
+    refused('u1', 'Permission denied.', '\u001b[1mIt deletes a branch.\u001b[0m');
+    refused('u2', 'Permission denied. Reason: It deletes a branch.', 'It deletes a branch.');
+    refused('u3', 'Permission denied.');
+    expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true', 'u2 "Permission denied. Reason: It deletes a branch." true', 'u3 "Permission denied." true']);
+  });
+
   it('binds the never-rules on every call before it runs, and shows each in Briefy’s words but Briefy’s own', async () => {
     const { h, door } = heardDoor();
     const [forbid, , seen] = wholeHarness(door, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks ?? [];

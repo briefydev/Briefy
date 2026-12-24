@@ -42,7 +42,7 @@ const WORDS_LINES = 2;
 
 /** **A red check's own words** on one line (task row 102): the lines that say what failed (`verify.ts failureLines`),
  *  else its last ones — never a stack trace's tail, all a verdict had kept of a node:test assertion. */
-const lastWords = (evidence: string): string => {
+export const lastWords = (evidence: string): string => {
   const red = failureLines(evidence);
   return (red.length > 0 ? red : evidence.trim().split('\n').filter((line) => line.trim() !== '').slice(-WORDS_LINES)).join(' · ').replace(/\s+/gu, ' ').split(' ').map(fromSlot).join(' ');
 };

@@ -7,12 +7,14 @@ import { createCurator } from '../memory/curator.js';
 import { seedStore } from '../memory/fixture.js';
 import { openStore } from '../memory/store.js';
 import { err } from '../core/result.js';
+import { createTaint } from '../tools/taint.js';
 import type { EgressPolicy } from '../workers/egress.js';
 import { closedLine, createAsker } from './ask.js';
 import { fakeDone } from './completion-fixture.js';
-import { ALWAYS, egressOn, egressPolicy, ONCE } from './egress-policy.js';
+import { ALWAYS, ANY, egressOn, egressPolicy, ONCE } from './egress-policy.js';
 import { filedTask } from './fixture.js';
 import { announce, pausedOutcome } from './legs.js';
+import { permissionGate } from './permissions.js';
 import { requestTaskStop } from './task-stop.js';
 
 const REPO = '/repo';
@@ -215,7 +217,10 @@ const proxied = () => {
   const asker = createAsker(bus);
   const raised: string[] = [];
   bus.subscribe((e) => { if (e.type === 'question.asked') raised.push(e.text); });
-  const { allows, release } = egressOn({ store, asker, bus, repo: REPO });
+  const taint = createTaint();
+  // The gate is what learns of a secret read, as the daemon wires the two.
+  permissionGate({ store, bus, asker, repo: REPO, profile: () => 'auto-edits', taint });
+  const { allows, release } = egressOn({ store, asker, bus, repo: REPO, taint });
   if (allows === undefined || release === undefined) throw new Error('the proxy has no policy');
   const move = (id: string, patch: Parameters<typeof store.updateTask>[1]): void => {
     const saved = store.updateTask(id, patch);
@@ -496,4 +501,95 @@ describe('a site card across workers and dials', () => {
     expect(p.cards).toHaveLength(1);
     await askedOnResume(p, taskId, 'w-2');
   }));
+});
+
+describe('a card answered “any site for this task”', () => {
+  const site = (id: string, name: string): string => `#${id} wants to reach ${name}`;
+  const REACHED = (at: string): string => `reached ${at}:443 without asking — your "any site for this task" covers it`;
+
+  /** One task running, its first site's card answered so. */
+  const anySaid = async (): Promise<ReturnType<typeof asked>> => {
+    const a = asked();
+    expect(await a.p.answered(ANY, a.reached)).toEqual([true]);
+    return a;
+  };
+  const readsASecret = (p: Proxied, id: string): void => { p.bus.emit({ type: 'worker.tool', taskId: id, workerId: 'w-1', name: 'Bash', input: { command: 'cat .env' }, parent: null, id: '' }); };
+
+  it('lets the task’s other waiting sites and its later ones through, each said on its row, and no other task’s', async () => {
+    const p = proxied();
+    const [id, other] = [p.running('w-1'), p.running('w-2')];
+    const theirs = p.reach('w-2', 'c.example.net');
+    const said: string[] = [];
+    p.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'granted') said.push(`${e.taskId} ${e.detail}`); });
+    const waiting = [p.reach('w-1', 'a.org'), p.reach('w-1', 'b.org')];
+    const card = p.asker.pending().find((q) => q.text === site(id, 'a.org'));
+    expect(p.asker.answer(card?.questionId ?? '', ANY, 'owner')).toBe(true);
+    expect(await Promise.all(waiting)).toEqual([true, true]);
+    expect(await p.reach('w-1', 'later.org')).toBe(true);
+    expect(p.up()).toEqual([site(other, 'example.net (c.example.net)')]);
+    expect(said).toEqual(['b.org', 'later.org'].map((at) => `${id} ${REACHED(at)}`));
+    expect(p.grants()).toEqual([]);
+    expect(await p.answered('no', theirs)).toEqual([false]);
+  });
+
+  it('says what it covers and risks before it is taken, on a task’s card alone, and never for an address', () => {
+    const p = proxied();
+    const id = p.running('w-1');
+    void p.reach('w-1');
+    void p.reach('w-1', '10.0.0.7');
+    void p.reach('w-9', 'other.org');
+    const offered = p.asker.pending().map((q) => q.consequences?.[ANY]);
+    expect(offered).toEqual([`every site #${id} asks for by name, until it ends or reads a secret — it could send project files to any of them`, undefined, undefined]);
+    expect(p.asker.pending().map((q) => q.options.includes(ANY))).toEqual([true, false, false]);
+  });
+
+  it('is never the dial’s to give', () => {
+    const { p, id } = asked();
+    expect(p.asker.unask()).toBe(0);
+    expect(p.up()).toEqual([asksFor(id)]);
+  });
+
+  it.each(ENDS)('is no other task’s when the task %s: the next one asks', async (_, end) => {
+    const { p, id } = await anySaid();
+    end(p, id);
+    const next = p.running('w-2');
+    void p.reach('w-2');
+    expect(p.up()).toEqual([asksFor(next)]);
+  });
+
+  // The ends a task can be taken up again from: its row runs once more, and the yes does not.
+  it.each(ENDS.slice(1, 4))('is over when the task %s: the same task at work again asks', async (_, end) => {
+    const { p, id } = await anySaid();
+    end(p, id);
+    p.move(id, { state: 'queued', stopReason: '', stopRevision: 2 });
+    p.move(id, { state: 'running', workerId: 'w-1' });
+    void p.reach('w-1');
+    void p.reach('w-1', 'later.org');
+    expect(p.up()).toEqual([asksFor(id), site(id, 'later.org')]);
+  });
+
+  it('holds through a pause', async () => {
+    const { p, id } = await anySaid();
+    p.ends(id, pausedOutcome('by you'));
+    p.move(id, { state: 'queued' });
+    p.move(id, { state: 'running', workerId: 'w-2' });
+    expect(await p.reach('w-2', 'later.org')).toBe(true);
+  });
+
+  it('covers nothing once the task has read a secret: each site asks again, with no such answer', async () => {
+    const { p, id } = await anySaid();
+    readsASecret(p, id);
+    void p.reach('w-1');
+    void p.reach('w-1', 'later.org');
+    expect(p.asker.pending().map((q) => [q.text, q.options.includes(ANY)])).toEqual([[asksFor(id), false], [site(id, 'later.org'), false]]);
+  });
+
+  it('is the one site’s yes where a secret was read while the card was up', async () => {
+    const { p, id, reached } = asked();
+    const second = p.reach('w-1', 'b.org');
+    readsASecret(p, id);
+    expect(await p.answered(ANY, reached)).toEqual([true]);
+    expect(p.up()).toEqual([site(id, 'b.org')]);
+    expect(await p.answered('no', second)).toEqual([false]);
+  });
 });

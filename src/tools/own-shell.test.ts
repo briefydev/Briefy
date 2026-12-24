@@ -65,6 +65,18 @@ describe('a command in the model’s own harness', () => {
     expect(cards).toEqual([]);
   });
 
+  it('puts a command the CLI’s own check hands to the person on a card on full-auto, a secret’s too, and keeps the project for ^Z', async () => {
+    const asked = { reason: 'The CLI asks first: it looks risky', person: true };
+    const no = at('full-auto');
+    writeFileSync(join(no.dir, '.env'), 'KEY=1\n');
+    expect(await no.door.permit(line('cat .env'), undefined, 'u1', asked)).toBe('denied by user: shell');
+    expect(no.cards).toEqual(['The CLI asks first: it looks risky\nIt reads a secret. Run “cat .env”?']);
+    const yes = at('full-auto', {}, 'y');
+    expect(await yes.door.permit(line('touch a.txt'), undefined, 'u1', asked)).toBeNull();
+    expect(yes.cards).toEqual(['The CLI asks first: it looks risky\nrun “touch a.txt”?']);
+    expect(await yes.door.measured?.('u1')).toContain('^Z puts back');
+  });
+
   it('asks for the same below full-auto, where somebody is asked', async () => {
     const { dir, door, cards } = at('auto-edits');
     writeFileSync(join(dir, '.env'), 'KEY=1\n');

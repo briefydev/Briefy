@@ -181,7 +181,7 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
     // left the rail's `repos` heading standing over nothing (the owner, 2026-09-03), so the attach counts in the
     // key. One key, not one per screen: the cockpit shows the repos all the time, so opening the repos screen
     // needs no fetch of its own — what it reads is already fresh.
-    const key = `${String(st.attached_seq)}:${st.attached.folder}:${statesKey(st.tree, undefined)}:${String(st.screen.questions.length)}`;
+    const key = `${String(st.attached_seq)}:${st.attached.folder}:${statesKey(st.tree, undefined)}:${String(st.screen.questions.length + st.screen.elsewhere.length)}`;
     if (key === reposFor) return;
     reposFor = key;
     void client.call('repos.list').then((r) => {

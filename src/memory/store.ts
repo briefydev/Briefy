@@ -18,10 +18,11 @@ import { forgetStore, type ForgetStore } from './store-forget.js';
 import { EVENTS_BY_RECEIPT, RECEIPTS_V43, receiptStore, type ReceiptStore } from './store-receipts.js';
 import { REQUESTS_V49, requestStore, type RequestStore } from './store-requests.js';
 import { SHORT_JOBS_V50, TASKS_HIGH_V70 } from './short-jobs.js';
-import { TASKS_SCHEMA, TASKS_V11, TASKS_V12, TASKS_V14, TASKS_V15, TASKS_V16, TASKS_V19, TASKS_V20, TASKS_V22, TASKS_V27, TASKS_V28, TASKS_V34, TASKS_V35, TASKS_V37, TASKS_V38, TASKS_V39, TASKS_V42, TASKS_V44, TASKS_V45, TASKS_V46, TASKS_V47, TASKS_V51, TASKS_V52, TASKS_V53, TASKS_V54, TASKS_V57, TASKS_V58, TASKS_V8, taskStore, taskTransactions, type TaskRow, type TaskStore } from './store-tasks.js';
+import { TASKS_SCHEMA, TASKS_V11, TASKS_V12, TASKS_V14, TASKS_V15, TASKS_V16, TASKS_V19, TASKS_V20, TASKS_V22, TASKS_V27, TASKS_V28, TASKS_V34, TASKS_V35, TASKS_V37, TASKS_V38, TASKS_V39, TASKS_V42, TASKS_V44, TASKS_V45, TASKS_V46, TASKS_V51, TASKS_V52, TASKS_V53, TASKS_V54, TASKS_V57, TASKS_V58, TASKS_V8, taskStore, taskTransactions, type TaskRow, type TaskStore } from './store-tasks.js';
 import { rowEventStore, type CompletionPolicy, type RowEventStore } from './store-transitions.js'; import { taskCompletionPolicy } from './task-completion.js'; import { goalCompletionPolicy } from './goal-completion.js';
 
 export type { Memory } from './store-memories.js';
+import { TASKS_V47 } from './landings.js';
 export { taskIn, type TaskPatch, type TaskRow } from './store-tasks.js';
 export { goalIn, type GoalRow } from './store-goals.js';
 export type { RepoMark } from './store-marks.js';
@@ -323,7 +324,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
     const scoped = (order: 'ASC' | 'DESC'): Readonly<Record<Scope, ReturnType<typeof recentIn>>> => ({ all: recentIn(order, 'all'), repo: recentIn(order, 'repo'), unstamped: recentIn(order, 'unstamped') });
     const selectRecent = { newest: scoped('DESC'), oldest: scoped('ASC') };
     const memories = memoryStore(db);
-    const { rekeyTasks, removeTask, ...tasks } = taskStore(db, close); const goals = goalStore(db), prs = prStore(db), receipts = receiptStore(db);
+    const { rekeyTasks, removeTask, refreshTask, ...tasks } = taskStore(db, close); const goals = goalStore(db), prs = prStore(db), receipts = receiptStore(db);
     const keep = outageKeep(db, path, { onLost, onBack: o.onBack ?? (() => undefined) });
     const ledger = usageStore(db, keep), invocations = invocationStore(db, keep);
     const requests = requestStore(db), workRequests = workRequestStore(db);
@@ -353,6 +354,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
         // Reserving a seq alone, or a live event's, is no proof that writes land again.
         const seq = keep(() => events.nextSeq(event, o), { proves: event !== undefined && o?.persist !== false && !LIVE_EVENTS.has(event.type) });
         if (!seq.ok) throw seq.error;
+        if (event?.type === 'goal.landed') refreshTask(event.taskId);
         return seq.value;
       },
       appendEvent: (event) => keep(() => { persistEvent(event); }, { proves: true }),

@@ -42,7 +42,7 @@ const MERGING = 'Merge: ';
 
 /** A landing's commit message — a `/merge`'s and a task's landing on its goal alike. **The subject says what changed, in
  *  words** (the owner, 2026-10-29: "the commits, PRs etc should look meaningfull instead of just g123"; it read
- *  `Merge goal g187: Fix the root cause of…`, three said `One task`): `summary`, the work's own commit (`workSubject`),
+ *  `Merge goal g187: Fix the root cause of…`, three said `One task`): `summary`, the work's own (`workSubject`),
  *  else the first sentence of what it was asked, as written — a goal's is its ask — shortened to the 60 columns a hook
  *  holds it to (`core/phrase.ts shortened`, `hookWidth`), the whole line leading the body when it was cut (drive
  *  2026-09-22 row 17). A goal's body is what it landed (`landedList`). Which work it was is the trace on its last line
@@ -69,26 +69,20 @@ const subjectLine = (line: string, o: { readonly merging: boolean }): { readonly
 /** git, read: its output, or no word where it failed. */
 type Read = (args: readonly string[]) => Promise<{ readonly ok: true; readonly value: string } | { readonly ok: false }>;
 
-/** **A task's landing is titled by the work, never by a leg's story** (the third walk, 2026-11-28). The title came from
- *  the worker's last report, so a task that had a correction leg landed as `add CLI test for search; review failure was
- *  the proof test's bogus call`, and a CLI you drove landed as its chat answer, `The line is added and committed ("add
- *  typecheck line to…`, over its own commit `add typecheck line to README tests section`. A report is a leg's account to
- *  you; git keeps the work. So the one rule, for `/merge` and a landing on its goal alike (the owner, 2026-11-28: a landing
- *  has the title of the commit it lands): the subject of the first of the work's own commits, oldest first — the agent's
- *  own, or the one Briefy made of its report (`salvage.ts reportSubject`) — so a correction leg after it never titles it.
+/** **A task's landing is titled by the work, never by a leg's story**: a report is a leg's account, git keeps the work.
+ *  One commit of its own is the whole work, its subject the title. Of several none speaks for the rest: a landing given
+ *  the task's `title` says it, over a list of them, as a squash keeps none; one given none says the first, oldest first.
  *  Its own: on its branch and on none of `past` (the branch it lands on, and where that lands) nor its base, so neither
- *  work it was cut from that landed by squash nor what a merge brought in titles it (the sixth walk: an "Update from main"
- *  task landed on main titled by main's own commit). Where that leaves none — a branch whose one commit since its base
- *  is the merge of an update — the first it brings past `past`; '' where it brings none, so the landing says what the task
- *  was asked (`landingMessage`). */
-const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[]): Promise<string> => {
-  const first = async (left: readonly string[]): Promise<string> => {
+ *  work it was cut from nor what a merge brought in titles it. Where that leaves none, an update's branch, the first it
+ *  brings past `past`; '' where it brings none, so the landing says what the task was asked (`landingMessage`). */
+const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[], title: string): Promise<string> => {
+  const subjects = async (left: readonly string[]): Promise<readonly string[]> => {
     const own = await read(['log', '--no-merges', '--reverse', '--format=%s', row.branch, ...left.filter((ref) => ref !== '').map((ref) => `^${ref}`), '--']);
-    return own.ok ? (own.value.split('\n').map((s) => s.trim()).find((s) => s !== '') ?? '') : '';
+    return own.ok ? own.value.split('\n').map((s) => s.trim()).filter((s) => s !== '') : [];
   };
-  const base = row.base ?? '';
-  const own = base === '' ? '' : await first([base, ...past]);
-  return own === '' ? first(past) : own;
+  const own = await subjects([row.base ?? '', ...past]);
+  if (own.length > 1 && title !== '') return [title, ...own.map((s) => `- ${s}`)].join('\n');
+  return own[0] ?? (await subjects(past))[0] ?? '';
 };
 
 /** **What a goal landed, a line a task** (the third walk: a goal's merge body listed its reviews' verdicts — "…no defect is
@@ -107,11 +101,11 @@ const landedList = async (read: Read, from: string, branch: string): Promise<str
   return [...byTask.values()].map((subject) => `- ${subject}`).join('\n');
 };
 
-/** A landing's message, its words read from git: a goal's ask over what it landed (`landedList`), a task's first own
- *  commit (`workSubject`), else its ask. `onto`: the branch it lands on; `beyond`: the branch that one lands on, where it
- *  is a goal's — its commits are no task's own work either; `merging`: a task's `--no-ff` merge onto its goal's branch. */
-export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean } = {}): Promise<string> =>
-  landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? '']), at.merging);
+/** A landing's message, its words read from git: a goal's ask over what it landed (`landedList`), a task's own work
+ *  (`workSubject`, its `title`), else its ask. `onto`: the branch it lands on; `beyond`: the branch that one lands on, where
+ *  it is a goal's — its commits are no task's own work either; `merging`: a task's `--no-ff` merge onto its goal's branch. */
+export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean; readonly title?: string } = {}): Promise<string> =>
+  landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? ''], at.title ?? ''), at.merging);
 
 /** The task a landing on a goal's branch landed: the one its trace names (`landingMessage`; `traced`, the trace's values),
  *  or, from before 2026-10-29, the one its subject named (`Land task #7 on goal/x: …`). */
@@ -149,16 +143,12 @@ const withCited = (message: string, ids: string): string => {
 
 /** One commit's message from the next in a log read for `ownMessage`: a mark no message holds. */
 const NEXT = '\u001e';
-/** **A landing the hook refuses by its bare title lands with the whole message of the commit it is titled by** (the
- *  owner's go, 2026-12-03; the final race lost five landings to a hook that asks the body for a rule ID). A landing has
- *  the title of the work's own first commit (`workSubject`) and none of its body, so a repo whose hook asks the body
- *  for something — a ticket, a sign-off, an ID — refused the landing of work it had passed commit by commit, and
- *  `citedBy` reads this repo's old IDs alone. So: that commit's message as the one who knew the repo's rule wrote it,
- *  with each trailer of the landing's that it lacks — its trace, Briefy's co-author line — and judged as it lands
- *  (`judged`). '' where no commit of the branch's has the landing's title (a goal's, a title Briefy put in words), the
- *  one that has says no more than it, or **more than one has it** (the third read, 2026-12-03): the log read here is
- *  wider than the work's own commits (`workSubject`), so of two with one title — "Keep reported task work" twice, or
- *  work the branch was cut from — the older one's body and trace would land. */
+/** **A landing the hook refuses by its bare title lands with the whole message of the commit it is titled by**: a title
+ *  carries none of that commit's body, so a repo whose hook asks the body for something, a ticket or a sign-off, refused
+ *  the landing of work it had passed commit by commit. That message as it was written, with each trailer of the landing's
+ *  that it lacks, and judged as it lands (`judged`). '' where no commit of the branch's has the landing's title (a
+ *  goal's, a title Briefy put in words), the one that has says no more than it, or **more than one has it**: the log read
+ *  here is wider than the work's own commits (`workSubject`), so the older one's body and trace would land. */
 const ownMessage = (message: string, log: string): string => {
   const [title = '', ...rest] = message.split('\n');
   const [own = '', ...others] = log.split(NEXT).map((m) => m.trim()).filter((m) => m.split('\n')[0] === title);
@@ -169,12 +159,20 @@ const ownMessage = (message: string, log: string): string => {
   return judged(lacking.length === 0 ? own : `${own}${trailed ? '\n' : '\n\n'}${lacking.join('\n')}`);
 };
 
-/** The forms that drop no line of the message, tried before any short one: with the IDs its commits cite, then as the
- *  commit it is titled by wrote it. */
+/** A landing of several commits, titled by the first it lists instead of by the task: a repo whose hook holds a subject to
+ *  a form of its own (`feat: …`) passed that one. Null for a goal's, whose list is of its tasks. */
+const byFirstListed = (message: string, log: string): Omit<Worded, 'why'> | null => {
+  const at = message.indexOf('\n- ');
+  const first = isGoalId(tracedId(message) ?? '') ? undefined : log.split(NEXT).map((m) => m.trim().split('\n')[0] ?? '').find((t) => t !== '' && message.startsWith(`\n- ${t}\n`, at));
+  return first === undefined ? null : { message: `${subjectLine(first, { merging: false }).said}\n${message.slice(at)}`, dropped: message.slice(0, at).trim().split('\n').slice(-1) };
+};
+
+/** The forms that keep every line of the message but a title, tried before any short one: with the IDs its commits cite,
+ *  titled by the first commit it lists, then as the commit it is titled by wrote it. */
 const wholeForms = async (git: Git, repo: string, o: { readonly message: string; readonly from: string; readonly branch: string }, cited: string): Promise<readonly Omit<Worded, 'why'>[]> => {
   const log = await git(repo, ['log', '--no-merges', '--reverse', '--format=%B%x1e', `${o.from}..${o.branch}`]);
-  const own = log.ok ? ownMessage(o.message, log.value) : '';
-  return [...(cited === '' ? [] : [{ message: withCited(o.message, cited), dropped: [] }]), ...(own === '' ? [] : [{ message: own, dropped: [], own: true as const }])];
+  const listed = log.ok ? byFirstListed(o.message, log.value) : null, own = log.ok ? ownMessage(listed?.message ?? o.message, log.value) : '';
+  return [...(cited === '' ? [] : [{ message: withCited(o.message, cited), dropped: [] }]), ...(listed === null ? [] : [listed]), ...(own === '' ? [] : [{ message: own, dropped: [], own: true as const }])];
 };
 
 /** The short form of a landing message the repo's commit-msg hook refused (task #214: one word its brief quoted, while

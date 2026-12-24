@@ -106,8 +106,11 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    reported it. Where the vendor names none, it says the model Briefy asked for, followed by `(asked for)`; the
    status line, the board, a task's screen and a report's usage say it the same way.
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
-   with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. Below
-   full-auto, a card asks before most risky steps.
+   with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. A
+   goal's tasks land on the goal's own branch first: **Done today** marks them `on goal` until the goal is merged. Below
+   full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
+   that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
+   board row goes there.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).
 
@@ -355,10 +358,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   Finished work with nothing a review reads —
   a lock file alone, a merge that changed no file — says `review: none · no changes to review`. Automatic reviews,
   `/review` and reviews resumed after a restart all skip it.
-- **One review, one fix round.** Every must-fix goes back to the worker once. Briefy then runs the check it came
-  with, and what is still red is a note on the work. One that came with no check Briefy can run is a note too, which says
-  nothing shows it fixed. The task's line and the merge's note name the first of them and count the rest, so you know what
-  landed unfixed without opening the review. No second review reads the fix.
+- **One review, one fix round.** Every must-fix goes back to the worker once. Briefy then runs the check it came with,
+  and what is still red is a note on the work. One that came with no check Briefy can run is a note too, which says
+  nothing shows it fixed, and so is one whose check gave no result, with what stopped it. The task's line and the
+  merge's note name the first of them and count the rest, so you know what landed unfixed without opening the review.
+  No second review reads the fix.
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
@@ -786,6 +790,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
+  A task's card also offers “any site for this task”: every site it asks for by name passes with no further card,
+  each one said in the conversation, until the task ends, reads a secret, or Briefy restarts. The task could send project files to any of them.
   On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
   sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
   whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
@@ -891,7 +897,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
   shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk
   such as `open`, `osascript` or `pgrep`), runs outside the sandbox once you say yes on a card, on every dial,
-  full-auto too; the card shows the whole command. That CLI's chat runs its commands without your shell's aliases
+  full-auto too; the card shows the whole command. Where that CLI itself asks leave for a call and says why, the card
+  opens with its reason; a call its own safety check hands to you is a yes or no card on every dial, full-auto too,
+  with no "always". Its chat runs its commands without your shell's aliases
   and functions, which your shell's startup files hold.
   On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
   read-only, and the chat is told so, so it commits with its git tool and no repo a command makes below the project
@@ -1010,6 +1018,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
   card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
+  A card nobody answers for 10 minutes is told to the worker as unanswered, not as a no: it goes on, and may ask again.
   As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
   (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
   are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a

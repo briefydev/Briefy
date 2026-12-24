@@ -26,7 +26,7 @@ const boardState = (was: State, next: State, project: string | null | undefined,
 /** Editor and animation frames cannot change the row. Keep their keystroke-to-paint path free of model reads. */
 const projectCanMove = (was: State, next: State): boolean =>
   (Object.keys(was.ui.cockpit.briefy.boardLocal ?? {}).length > 0 || (was.ui.cockpit.briefy.panes[BOARD_PANE]?.left ?? 0) > 0) && [
-    was.tree !== next.tree, was.watched !== next.watched, was.screen.questions !== next.screen.questions,
+    was.tree !== next.tree, was.watched !== next.watched, was.screen.questions !== next.screen.questions, was.screen.elsewhere !== next.screen.elsewhere,
     was.extra.prs !== next.extra.prs, was.ui.boardAt !== next.ui.boardAt,
     was.ui.cockpit.boardView !== next.ui.cockpit.boardView,
   ].some(Boolean);

@@ -78,6 +78,6 @@ export const resumeRoom = async (holder: Holder, s: Session, m: Marks): Promise<
   // The cards up are the daemon's to say, as on a whole read (`switch.ts landed`): a restarted daemon's own, never the
   // ones the last one held — those went with it.
   s.setExtra((x) => ({ ...x, day: missed.status.day ?? null }));
-  s.dispatch({ type: 'local.restore', questions: missed.status.pending.map((p) => questionOf(p, s.state().attached.repo)) });
+  s.dispatch({ type: 'local.restore', questions: missed.status.pending.map((p) => questionOf(p)) });
   return true;
 };

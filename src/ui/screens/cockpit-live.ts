@@ -41,6 +41,7 @@ import { endedOf, plannedOf } from './diff-held.js';
 import type { Start } from './start-watch.js';
 import { diffReadDue, goalRead } from '../../engine/diff-fetch.js';
 import { checksReadDue } from '../../engine/checks-fetch.js';
+import { repoCalled } from '../repo-name.js';
 
 /** How many rows each pane of the current tab has **ever** retired off its top. What a scrolled-back pane is
  *  anchored against between one frame and the next (§2, §8): the transcript has had that rule since the floor
@@ -88,12 +89,13 @@ const caretOf = (f: FrameInput, subject: string | null): Caret | null => {
 };
 
 /** The two rows the narrow shape shows instead of a sidebar: where you are and its tab, then what the crew is
- *  doing and the one hint that fits beside it. */
+ *  doing, any other repo that waits on you, and the one hint that fits beside it. */
 const headerOf = (f: FrameInput): readonly Header[] => {
   const working = workingWorkers(f.live.tree).length;
+  const asking = [...new Set(f.conversation.screen.elsewhere.map((q) => repoCalled(q.repo, f.extra.repos)))].map((name) => ` · ${name} asks you`);
   return [
     { left: f.live.repo, mid: f.ui.selected === null ? 'front' : paneTitle(f.live.tree, f.ui.selected) },
-    { left: working === 0 ? 'all idle' : `${String(working)} working`, right: 'switch' },
+    { left: `${working === 0 ? 'all idle' : `${String(working)} working`}${asking.join('')}`, right: 'switch' },
   ];
 };
 

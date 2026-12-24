@@ -11,12 +11,13 @@ import { rawRead, type TermIo } from '../engine/terminal.js';
 import { answerFor, opensWords } from '../ui/card-keys.js';
 import { walkable, type CardChoice } from '../ui/card-model.js';
 import { OPTION_DIGITS } from '../ui/keys.js';
+import { repoCalled } from '../ui/repo-name.js';
 import type { Question } from '../ui/state.js';
 
 /** Who asks: the task by its number, or briefy itself. */
 export const askerOf = (q: Question): string => (q.taskId === undefined ? 'briefy' : `#${q.taskId}`);
 
-const askedBy = (q: Question): string => `${askerOf(q)} ${q.kind === 'permission' ? 'is asking' : 'asks'}: ${q.text}`;
+const askedBy = (q: Question): string => `${askerOf(q)}${q.repo === undefined ? '' : ` in ${repoCalled(q.repo)}`} ${q.kind === 'permission' ? 'is asking' : 'asks'}: ${q.text}`;
 
 /** The words row's own sentence, and what Enter does there. */
 const wordsPrompt = (q: Question): string => `${walkable(q).find((c) => c.words === true)?.label ?? 'Type your answer'} — Enter sends it`;

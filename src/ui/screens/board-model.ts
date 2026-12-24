@@ -23,15 +23,15 @@ import { lastWorkerOf, type TaskNode, type WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
 import { goalCardOnTop, goalRows } from './board-goals.js';
 import { taskChanges } from '../tree-board.js';
-import { boardFacts, boardDay, boardIndex, keepBoardIndex, landedToday, nextMerge } from './board-index.js';
+import { boardFacts, boardDay, boardIndex, hasLanded, keepBoardIndex, landedAt, landedToday, nextMerge } from './board-index.js';
 import { boardMark } from './board-cells.js';
 import { boardAgent, boardTime, inspectorFacts, inspectorHead, inspectorInput, type InspectorInput, type InspectorTask } from './board-inspector.js';
 import type { PlanItem } from '../../core/worker-plan.js';
-import { boardView, inspectedIn } from './board-view.js';
+import { boardView } from './board-view.js';
 import { prRow } from './board-pr.js';
 import { rowTitle } from '../work-title.js';
 
-export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'tokensSpent'> & {
+export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent'> & {
   /** A6's PR interface for the details band: the same typed snapshot the one-line row reads. */
   readonly pr?: PrWire;
   /** Known check news for the selected row's tabs; absent until a check speaks. Never resolves cells. */
@@ -73,6 +73,8 @@ export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' 
   readonly chips: readonly Chip[];
   /** The task ⏎ opens on a worker tab. */
   readonly opens: string;
+  /** The repo ⏎ moves this window to, on a row that is another repo's. */
+  readonly repo?: string;
   /** It waits on you: its word is spoken in its state's colour, and the Briefy tab's chip counts it. */
   readonly loud: boolean;
 };
@@ -82,8 +84,8 @@ export type { Board, BoardSection } from './board-types.js';
 
 /** What a task's column makes of it on the board, or null for a row that is over. */
 type Kind = 'answer' | 'asks' | 'merge' | 'turn' | 'failed' | 'resume' | 'working' | 'landing' | 'starting' | 'stopping' | 'closed' | 'queued';
-/** A task's kind, a pull request, a card no task's row carries, or a goal being planned (`board-goals.ts`). */
-export type BoardKind = Kind | 'pr' | 'card' | 'planning' | 'ready';
+/** A task's kind, a pull request, or a row of `board-goals.ts`: a loose card, a goal, another repo that waits on you. */
+export type BoardKind = Kind | 'pr' | 'card' | 'planning' | 'ready' | 'elsewhere';
 
 /** Each kind: its section, the state its mark wears (the sidebar's words, so the marks agree), and whether its
  *  word is spoken in that state's colour — only the words that need you are. */
@@ -112,7 +114,7 @@ const KINDS: Readonly<Record<Kind, { readonly section: BoardSection; readonly st
 const RANK: readonly Kind[] = ['answer', 'asks', 'merge', 'turn', 'failed', 'resume', 'working', 'starting', 'stopping', 'closed', 'queued', 'landing'];
 
 /** Whether a row of this kind waits on you — what its menu knows of it (task row 80). A pull request's stop is its own. */
-export const loudKind = (kind: BoardKind): boolean => kind === 'card' || kind === 'ready' || (kind !== 'pr' && kind !== 'planning' && KINDS[kind].loud);
+export const loudKind = (kind: BoardKind): boolean => kind === 'card' || kind === 'ready' || kind === 'elsewhere' || (kind !== 'pr' && kind !== 'planning' && KINDS[kind].loud);
 
 /** A task's kind on the board. `core/board.ts` owns the column; the board only splits `inbox` — a task a pause
  *  left waiting on `/resume` is yours, one waiting on a slot is not — and leaves a stop you made off the list. */
@@ -149,7 +151,7 @@ const queuedWord = (t: TaskNode): string => {
 };
 
 const wordText = (t: TaskNode, kind: Kind, w: WorkerNode | undefined): string => {
-  if (t.state === 'merged') return 'landed';
+  if (hasLanded(t, kind)) return t.state === 'merged' ? 'landed' : 'on goal';
   if (kind === 'working') return t.stage === 'verify' ? 'testing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
   return kind === 'queued' ? queuedWord(t) : WORDS[kind];
 };
@@ -218,7 +220,7 @@ const taskRow = (input: RowInput, details: Pick<BoardRow, 'body' | 'chips'>): Bo
 };
 /** Landed work retains KINDS' completed state and uses the existing read-only landing menu. */
 const placement = (t: TaskNode, kind: Kind): Pick<BoardRow, 'section' | 'kind' | 'loud'> =>
-  t.state === 'merged' ? { section: 'done today', kind: 'landing', loud: false } : { section: KINDS[kind].section, kind, loud: KINDS[kind].loud };
+  hasLanded(t, kind) ? { section: 'done today', kind: 'landing', loud: false } : { section: KINDS[kind].section, kind, loud: KINDS[kind].loud };
 
 type Kept<T> = { readonly deps: readonly unknown[]; readonly at: number; readonly until: number; readonly value: T };
 const entries = new WeakMap<TaskNode, Kept<BoardRow> & { readonly key: InspectorTask }>();
@@ -281,7 +283,7 @@ const keptRow = (t: TaskNode, input: RowInput, deps: readonly unknown[]): BoardR
     get body() { return details.body; }, get chips() { return details.chips; }, get time() { return read().time; }, get agent() { return read().agent; },
     get numbers() { return inspectorFacts(input.inspector).numbers ?? []; }, get facts() { return inspectorFacts(input.inspector).facts ?? []; },
   };
-  entries.set(t, { key, deps, at: now, until: Math.min(measured.asked, t.state === 'merged' ? boardDay(now).end : Infinity), value });
+  entries.set(t, { key, deps, at: now, until: Math.min(measured.asked, input.placement.section === 'done today' ? boardDay(now).end : Infinity), value });
   return value;
 };
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a === b || a.size === b.size && [...a].every((id) => b.has(id));
@@ -289,8 +291,8 @@ const sameIndex = (kept: TaskIndex, deps: readonly unknown[], f: FrameInput): bo
   fresh(kept, deps, f.live.now) && sameSet(kept.waiting, f.live.waiting) && sameSet(kept.stopping, f.live.stopping);
 const listedKind = (f: FrameInput, t: TaskNode | undefined): Kind | null => {
   // An ended fix follows its work (`board-waits.ts`) — unless a card on it asks you now.
-  if (t === undefined || t.dismissed && t.state !== 'merged' || !f.live.waiting.has(t.taskId) && followsItsWork(t)) return null;
-  return t.state === 'merged' ? landedToday(t, f.live.now) ? 'merge' : null : kindOf(f, t);
+  if (t === undefined || t.dismissed && t.state !== 'merged' && landedAt(t) === undefined || !f.live.waiting.has(t.taskId) && followsItsWork(t)) return null;
+  return (t.state === 'merged' ? null : kindOf(f, t)) ?? (landedToday(t, f.live.now) ? 'merge' : null);
 };
 const rowUntil = (t: TaskNode | undefined): number => t === undefined ? Infinity : entries.get(t)?.until ?? Infinity;
 type RowPatch = { readonly pos: number; readonly row: BoardRow; readonly until: number };
@@ -304,7 +306,7 @@ const patchedRow = (f: FrameInput, kept: TaskIndex, id: string): RowPatch | unde
   if (t === undefined || kind === null || pos === undefined) return null;
   const before = kept.tasks[id];
   if (before === undefined) return null;
-  if (!samePlacement(kept.value[pos], t, kind) || before.mergedAt !== t.mergedAt || waitedSince(before, kind) !== waitedSince(t, kind)) return null;
+  if (!samePlacement(kept.value[pos], t, kind) || landedAt(before) !== landedAt(t) || waitedSince(before, kind) !== waitedSince(t, kind)) return null;
   return { pos, row: lazyRow(f, t, kind, kept.workers.get(id)), until: rowUntil(t) };
 };
 
@@ -349,7 +351,7 @@ const taskRows = (f: FrameInput): readonly BoardRow[] => {
     const t = f.live.tree.tasks[id];
     mergeDue = Math.min(mergeDue, nextMerge(t, f.live.now));
     const kind = listedKind(f, t);
-    return t === undefined || kind === null ? [] : [{ row: lazyRow(f, t, kind, workers.get(id)), rank: t.state === 'merged' ? RANK.length : RANK.indexOf(kind), since: t.state === 'merged' ? -(t.mergedAt ?? 0) : waitedSince(t, kind) }];
+    return t === undefined || kind === null ? [] : [{ row: lazyRow(f, t, kind, workers.get(id)), rank: hasLanded(t, kind) ? RANK.length : RANK.indexOf(kind), since: hasLanded(t, kind) ? -(landedAt(t) ?? 0) : waitedSince(t, kind) }];
   });
   const value = ranked.sort((a, b) => a.rank - b.rank || a.since - b.since).map((r) => r.row);
   indexes.set(tree.order, { deps, at: f.live.now, until: value.reduce((due, row) => Math.min(due, rowUntil(tree.tasks[row.key])), mergeDue), mergeDue, value, tasks: tree.tasks, waiting: f.live.waiting, stopping: f.live.stopping, workers, positions: new Map(value.map((row, pos) => [row.key, pos])) });
@@ -362,7 +364,7 @@ const boardUntil = (f: FrameInput, rows: readonly BoardRow[]): number => Math.mi
 export const boardOf = (f: FrameInput, o: { readonly focused: boolean }): Board => {
   const top = tabOf(f.ui.cockpit).panes[f.ui.cockpit.front ? BOARD_PANE : DIFF_PANE]?.back;
   const tasks = taskRows(f);
-  const deps = [tasks, f.live.tree.tasks, f.watched.checked, f.watched.verification, f.conversation.screen.questions, f.watched.goals, f.watched.ready, f.watched.owners, f.extra.prs, f.ui.marks, f.live.alive, f.look.theme, f.look.depth, goalCardOnTop(f)];
+  const deps = [tasks, f.live.tree.tasks, f.watched.checked, f.watched.verification, f.conversation.screen.questions, f.conversation.screen.elsewhere, f.extra.repos, f.watched.goals, f.watched.ready, f.watched.owners, f.extra.prs, f.ui.marks, f.live.alive, f.look.theme, f.look.depth, goalCardOnTop(f)];
   const kept = boards.get(f.live.tree.order);
   let rows = kept?.value ?? tasks;
   if (!fresh(kept, deps, f.live.now)) {
@@ -392,8 +394,6 @@ export const boardSubject = (b: Board, task: string | null | undefined, f: Frame
   const node = f.live.tree.tasks[task];
   return node === undefined ? undefined : lazyRow(f, node, kindOf(f, node) ?? 'merge', undefined);
 };
-/** With no explicit pick and nothing waiting, the foot speaks for the calm project. */
-export const inspectedRow = inspectedIn;
 
 /** How many rows need you: what the Briefy tab's chip counts while another tab has the screen. */
 export const needsYou = (b: Board): number => boardIndex(b.all ?? b.rows).loud;

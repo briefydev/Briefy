@@ -7,6 +7,7 @@
 // Killed, every value is already at its end, so the frame is the settled frame and the clock never starts.
 import { motionHeldBy, type Env } from '../ui/caps.js';
 import type { Stamped } from '../core/events.js';
+import { isHere } from '../ui/repo-name.js';
 import type { Keyed } from '../ui/state.js';
 import type { Tree } from '../ui/tree.js';
 import { workerFill } from '../ui/usage.js';
@@ -230,8 +231,10 @@ const pulsed = (m: Motion, taskId: string, ink: Flash['ink']): Motion => flashed
 
 /** What an event sets in motion (C1, C3): a streamed grapheme reveals; a state change flashes its row — the
  *  accent when work is ready to take, red when a gate refused it, green when it merged; a card or a failure
- *  pulses the worker's pane (T18 row 5). */
-export const moved = (m: Motion, e: Stamped): Motion => {
+ *  pulses the worker's pane (T18 row 5). `folder`: the repo this window is on, whose rows alone may move: another's #3
+ *  is not this one's. */
+export const moved = (m: Motion, e: Stamped, folder?: string): Motion => (isHere(folder, e.repo) ? movedBy(m, e) : m);
+const movedBy = (m: Motion, e: Stamped): Motion => {
   if (e.type === 'turn.delta') return revealed(m);
   if (e.type === 'task.done') return flashed(m, e.taskId, 'accent');
   if (e.type === 'task.verified' && !e.passed) return flashed(m, e.taskId, 'fail');
