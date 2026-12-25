@@ -71,6 +71,9 @@ const isTest = (path: string): boolean => /\.test\.tsx?$/u.test(path);
 const CHROME = /from\s+['"][^'"]*\/(?:chrome-find|browser-stand|own-stand)\.js['"]/u;
 export const browserLane = (files: readonly string[], read: (path: string) => string): readonly string[] => files.filter((f) => isTest(f) && CHROME.test(read(f)));
 
+/** The cases that prove a hook on the real CLI: they need the releases that `ci.yml cli-hooks` installs, and run there alone. */
+export const hookProofs = (files: readonly string[]): readonly string[] => files.filter((f) => f.endsWith('-hook-proof.test.ts'));
+
 /** What a relative specifier names among the known files: `./x.js` is `x.ts`, `./x.mjs` is `x.mts`, a folder its index. */
 const resolved = (from: string, spec: string, known: ReadonlySet<string>): string | null => {
   const p = normalize(join(dirname(from), spec));

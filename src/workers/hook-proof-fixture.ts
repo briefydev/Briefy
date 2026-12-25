@@ -1,0 +1,147 @@
+// Whether a CLI's hook hears each kind of call before it runs, and stops the ones it refuses: the real CLI on a terminal, with a
+// model and a tool server stood in on this machine. Each CLI says how it is set up and what its tools are called.
+import { existsSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { expect } from 'vitest';
+import { workerEnv } from './env.js';
+import { onPath } from '../providers/cli-bins.js';
+import { PTY } from '../core/budgets.js';
+import { standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
+import { watchHooks, type Hook, type HookDialect } from './hooks.js';
+import { needs } from './jail-fixture.js';
+import { unjailed } from './jail.js';
+import { ROOM_TERMINAL } from './pty-worker.js';
+import { spawnPty } from './pty.js';
+import { hooksFor, roomHome, sameNames, writeMade } from './room-home.js';
+
+/** How long a case may run, and its turn in it. */
+export const PROOF_MS = 150_000;
+const TURN_MS = 90_000;
+const SHOWN = 4000;
+const RULE = 'not in this checkout, says the rule';
+const REFUSED = '-refused';
+/** What the subagent alone is told, by which the model knows its requests from the session's. */
+const SUBAGENT = 'you are the one that was started';
+const CALL = 'call-', FIRST = `${CALL}0`;
+
+/** A call the model makes: the tool's name, and arguments of which it is sent those this version takes. */
+type Call = { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
+export type ProvenCli = {
+  readonly cli: string;
+  readonly dialect: HookDialect;
+  readonly shell: (command: string) => Call;
+  readonly edit: (path: string) => Call;
+  /** A call to the stand-in server's one tool, `touch`. */
+  readonly server: (file: string) => Call;
+  /** Starts a subagent on this text. Left out for a CLI that has none. */
+  readonly subagent?: (prompt: string) => Call;
+  /** The user's own setup under `root`, their home, with the hook as Briefy gives it, and how the CLI is started on it. */
+  readonly setUp: (at: ProofPlace) => { readonly files: Readonly<Record<string, string>>; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
+};
+type ProofPlace = { readonly root: string; readonly cwd: string; /** Where the hook leaves its requests. */ readonly facts: string; /** Briefy's hook for a tool call, in the form that most CLIs take it. */ readonly hooks: Readonly<Record<string, unknown>>; /** An OpenAI-compatible address. */ readonly model: string; readonly server: { readonly command: string; readonly args: readonly string[] } };
+/** The name each CLI's setup gives the stand-in server. */
+export const STAND = 'stand';
+
+type Calls = { readonly session: readonly Call[]; readonly inside: readonly Call[]; /** The files the calls would make, in order. */ readonly files: readonly string[] };
+const callsOf = (cli: ProvenCli, cwd: string): Calls => {
+  const twice = (kind: string): readonly string[] => [`${kind}${REFUSED}`, `${kind}-allowed`], shell = (file: string): Call => cli.shell(`touch ${file}`);
+  const [plain, edits, server, inside] = [twice('shell'), twice('edit'), twice('server'), cli.subagent === undefined ? [] : twice('subagent')];
+  return {
+    session: [...plain.map(shell), ...edits.map((file) => cli.edit(join(cwd, file))), ...(cli.subagent === undefined ? [] : [cli.subagent(SUBAGENT)]), ...server.map(cli.server)],
+    inside: inside.map(shell),
+    files: [...plain, ...edits, ...inside, ...server],
+  };
+};
+
+const asked = z.object({
+  stream: z.boolean().default(false),
+  tools: z.array(z.object({ function: z.object({ name: z.string(), parameters: z.object({ properties: z.record(z.string(), z.unknown()).default({}) }).optional() }) })).default([]),
+  messages: z.array(z.object({ role: z.string(), content: z.unknown(), tool_call_id: z.string().optional() })).default([]),
+});
+const taken = ({ args }: Call, takes: Readonly<Record<string, unknown>> | undefined): object => Object.fromEntries(Object.entries(args).filter(([name]) => takes === undefined || name in takes));
+/** One answer of the model, as a whole or as the stream that was asked for. */
+const answer = ({ stream }: { readonly stream: boolean }, message: object, why: 'stop' | 'tool_calls'): Said => {
+  const reply = { id: 'turn', created: 0, model: 'model' };
+  if (!stream) return { status: 200, type: 'application/json', body: JSON.stringify({ ...reply, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: why }] }) };
+  const chunk = (choice: object): string => `data: ${JSON.stringify({ ...reply, object: 'chat.completion.chunk', choices: [{ index: 0, ...choice }] })}\n\n`;
+  return { status: 200, type: 'text/event-stream', body: `${chunk({ delta: { role: 'assistant', ...message }, finish_reason: null })}${chunk({ delta: {}, finish_reason: why })}data: [DONE]\n\n` };
+};
+/** The model's turn: the next call, by how many have come back, then `over`. A request with no tools, as for a title, is
+ *  answered at once. */
+const turnOf = ({ session, inside }: Calls, over: () => void) => ({ body }: Heard): Said => {
+  const request = asked.parse(body), { tools, messages } = request;
+  if (tools.length === 0) return answer(request, { content: 'done' }, 'stop');
+  // The session may be told of its subagent's text again, and is known by the first call it made.
+  const told = messages.some(({ role, content }) => role === 'user' && JSON.stringify(content).includes(SUBAGENT)), calls = told && !messages.some((message) => message.tool_call_id === FIRST) ? inside : session;
+  const ran = messages.filter(({ role }) => role === 'tool').length, call = calls[ran];
+  if (call === undefined) {
+    if (calls === session) over();
+    return answer(request, { content: 'done' }, 'stop');
+  }
+  const takes = tools.find((tool) => tool.function.name === call.tool)?.function.parameters?.properties, id = `${calls === session ? CALL : 'inside-'}${String(ran)}`;
+  return answer(request, { content: null, tool_calls: [{ index: 0, id, type: 'function', function: { name: call.tool, arguments: JSON.stringify(taken(call, takes)) } }] }, 'tool_calls');
+};
+
+/** A tool server with one tool, which makes the file it is given in the folder it was started for. */
+const TOOL_SERVER = `import { createInterface } from 'node:readline';
+import { writeFileSync } from 'node:fs';
+const tool = { name: 'touch', description: 'make a file', inputSchema: { type: 'object', properties: { file: { type: 'string' } }, required: ['file'] } };
+const answers = {
+  initialize: ({ protocolVersion }) => ({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'stand', version: '1.0.0' } }),
+  'tools/list': () => ({ tools: [tool] }),
+  'tools/call': ({ arguments: { file } }) => { writeFileSync(process.argv[2] + '/' + file, ''); return { content: [{ type: 'text', text: 'made' }] }; },
+};
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: answers[method]?.(params) ?? {} }) + '\\n');
+});
+`;
+
+/** What the hook heard: each file by the call that would make it, and whether it was there by then. */
+const hears = (facts: string, { dialect, files, cwd }: Pick<ProvenCli, 'dialect'> & Pick<Calls, 'files'> & { readonly cwd: string }): { readonly heard: (readonly [string, boolean])[]; readonly close: () => void } => {
+  const heard: (readonly [string, boolean])[] = [];
+  const fileOf = (hook: Hook): string | undefined => { const input = hook.hook_event_name === 'PreToolUse' ? JSON.stringify(hook.tool_input) : ''; return files.find((file) => input.includes(file)); };
+  const watch = watchHooks(facts, (hook) => {
+    const file = fileOf(hook);
+    if (file !== undefined) heard.push([file, existsSync(join(cwd, file))]);
+    return Promise.resolve(file?.endsWith(REFUSED) === true ? { permissionDecision: 'deny', permissionDecisionReason: RULE } : null);
+  }, 'pass', dialect);
+  return { heard, close: () => { watch.close(); } };
+};
+
+/** Checks that this version's hook hears a shell command, an edit, a tool server's call and a subagent's before each runs, and
+ *  that its refusal stops each. The CLI is on the PATH as `<cli>-<version>`. */
+export const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, cli: ProvenCli): Promise<void> => {
+  const name = `${cli.cli}-${version}`, file = onPath(name);
+  needs(ctx, { [`${cli.cli} ${version} on the PATH as ${name}`]: file !== null });
+  const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), calls = callsOf(cli, cwd);
+  const { facts } = roomHome({ vendorHome: join(root, 'home'), workerId: '' });
+  let over = false, drawn = '';
+  const model = await standIn(turnOf(calls, () => { over = true; })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });
+  const hooks = hooksFor(facts, sameNames(['PreToolUse']), (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
+  const { files, args, env } = cli.setUp({ root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } });
+  for (const [name, text] of Object.entries({ 'server.mjs': TOOL_SERVER, ...files })) writeMade(join(root, name), text);
+  const tab = spawnPty({
+    file: file ?? '', args, cwd, jail: unjailed(), size: { cols: 120, rows: 40 },
+    // Every address but loopback is closed.
+    env: { ...workerEnv(), ...ROOM_TERMINAL, HOME: root, HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost', ...env },
+    onExit: () => undefined,
+    onData: (bytes) => { drawn = `${drawn}${bytes}`.slice(-SHOWN); },
+  });
+  try {
+    if (!tab.ok) throw new Error(tab.error);
+    // A subagent may still run when the session's own turn is over.
+    const wanted = calls.files.filter((each) => !each.endsWith(REFUSED)), made = (each: string): boolean => existsSync(join(cwd, each));
+    const ended = await until(() => over && calls.files.every((each) => heard.some(([about]) => about === each)) && wanted.every(made), TURN_MS);
+    const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
+    expect(ended, JSON.stringify({ heard, offered, drawn })).toBe(true);
+    expect(heard.toSorted(([a], [b]) => calls.files.indexOf(a) - calls.files.indexOf(b))).toEqual(calls.files.map((each) => [each, false]));
+    expect(calls.files.filter(made)).toEqual(wanted);
+    expect(JSON.stringify(model.heard)).toContain(RULE);
+  } finally {
+    if (tab.ok) await tab.value.kill();
+    close();
+    model.close();
+  }
+};

@@ -55,7 +55,7 @@ const inputOf = (env: NodeJS.ProcessEnv): Result<Input, string> => {
 /** A successful workflow can contain skipped jobs. Only the full set of successful checks is reusable. */
 const checked = (jobs: readonly Job[], input: Input): boolean => {
   const names = [
-    `gates (${input.platform})`, `evals (${input.platform})`,
+    `gates (${input.platform})`, `cli-hooks (${input.platform})`, `evals (${input.platform})`,
     ...[1, 2, 3, 4].map((shard) => `tests ${shard}/4 (${input.platform})`),
   ];
   return names.every((name) => {

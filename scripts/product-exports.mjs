@@ -25,6 +25,7 @@ const say = (line) => process.stdout.write(`${line}\n`);
  *  what silences findings, so a line left behind after a delete or a rename would quietly swallow every finding
  *  in whatever module is written at that path next. */
 const TEST_ONLY = {
+  'src/workers/hook-proof-fixture.ts': 'runs a real CLI with a model and a tool server stood in, for the case that proves its hook hears each call; the product runs CLIs on their own models',
   'src/harness/accepted-goal-fixture.ts': 'approves test goals through the real plan door and settles their accepted parts with fake completion evidence; production approves on the owner\'s plan card',
   'src/harness/retry-fixture.ts': 'constructs isolated harness tasks and temporary ownership scopes for retry and clock regressions; production uses supervised live task ownership',
   'src/harness/chat-fixture.ts': 'boots one chat on one model with no login and no worker, for the chat tests; the product opens chats from your own login',
