@@ -7,7 +7,7 @@ import { goalWasDropped, type EventBus } from '../core/events.js';
 import { plural, taskWord } from '../core/words.js';
 import { filesNamed } from '../core/changes.js'; import { heldFiles } from '../workers/worktree.js';
 import { ownAnswer, type Asker } from './ask.js';
-import { WORK_OVER, taskRows, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
+import { WORK_OVER, taskRows, goalRows, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
 import { git, reclaim, type Reclaimed } from './results.js';
 import { setAsideSpent } from './set-aside.js'; import { heldNames } from '../workers/branch-names.js';
 import { createLandFix, type LandFixDeps } from './land-fix.js';
@@ -166,8 +166,7 @@ const swept = async (store: Store, repo: string, now: number, { running = NOT_RU
   }
   // …and every branch nothing can advance again leaves your list, its tip kept (`set-aside.ts setAsideSpent`): read
   // again now, after the checkouts above were given back. A name no branch is left under is free again (`heldNames`).
-  const after = store.goals();
-  await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, change: t.change, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...(after.ok ? after.value : []).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
+  await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, change: t.change, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...goalRows(store).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
   await heldNames(repo, store);
   return so;
 };
@@ -205,8 +204,7 @@ export const landings = (d: LandFixDeps & { readonly asker: Asker; readonly runn
   const fix = createLandFix(d);
   // …and a goal's files (`scratch.ts GOAL_FILES`): made when its plan is approved — and now, for a goal under way — and
   // given back once the goal merged or was dropped.
-  const under = d.store.goals();
-  for (const g of under.ok ? under.value : []) if (!WORK_OVER.has(g.state)) void makeGoalFiles(g.id).catch(() => undefined);
+  for (const g of goalRows(d.store)) if (!WORK_OVER.has(g.state)) void makeGoalFiles(g.id).catch(() => undefined);
   const files = d.bus.subscribe((e) => {
     if (e.type === 'goal.approved') void makeGoalFiles(e.goalId).catch(() => undefined);
     if (e.type === 'goal.merged' || goalWasDropped(e)) void dropGoalFiles(e.goalId).catch(() => undefined);

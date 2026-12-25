@@ -92,8 +92,7 @@ export const queuedAgain = (o: TaskMoves & { readonly bus: EventBus }, taskId: s
  *  again and `relaunch` hands it to its goal, which starts it once they have landed, from the goal branch. Null for
  *  any other task: no goal, one its goal does not start (`goalStarts`), not paused, or with a branch to resume on. */
 export const backToGoal = (o: { readonly store: Pick<Store, 'goal' | 'tasks' | 'task' | 'writeRowEvent'>; readonly bus: EventBus }, taskId: string, relaunch: (goalId: string) => void): string | null => {
-  const rows = o.store.tasks();
-  const row = rows.ok ? rows.value.find((r) => r.id === taskId) : undefined;
+  const row = taskIn(o.store, taskId);
   if (row === undefined || !neverRan(row) || !goalStarts(row)) return null;
   // One of a dropped goal stays where it stands, and says why (`goalShut`).
   const shut = shutFor(o.store, row.goalId);

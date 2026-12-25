@@ -6,9 +6,9 @@
 // A goal's **tokens** are not asked here, or anywhere: they are not money (2026-12-15).
 import { BUDGET } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import { goalIn, type Store, type TaskRow } from '../memory/store.js';
 import { UNASKED, type Asker } from './ask.js';
-import { goalCeiling, moneyFloor, PARK_MS, type Floor } from './floors.js';
+import { goalCeiling, moneyFloor, PARK_MS, usd, type Floor } from './floors.js';
 import type { OwnerPause } from './goal-pause.js';
 import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
@@ -25,10 +25,6 @@ export type Dialled = {
   /** The dial as asked for: full-auto asks nobody about a ceiling, in shadow as much as live (the owner, 2026-09-14). */
   readonly dial: () => Profile;
 };
-
-const USD_DECIMALS = 2;
-
-const usd = (n: number): string => `$${n.toFixed(USD_DECIMALS)}`;
 
 /** The **money floor** this goal has reached, or null. A goal spending under a ceiling `/budget` raised goes through and
  *  is **listed**, because an allowance spent invisibly is an allowance nobody can review. */
@@ -49,11 +45,9 @@ const spending = (deps: Dialled, goalId: string, rows: readonly TaskRow[], liste
 };
 
 const park = (deps: Dialled, goalId: string, reason: string): void => {
-  const goals = deps.store.goals();
-  const row = goals.ok ? goals.value.find((g) => g.id === goalId) : undefined;
   rowSaved(deps.bus, goalId, deps.store.writeRowEvent(
     { kind: 'goal', id: goalId, patch: { state: 'awaiting', fromStates: ['planning', 'awaiting', 'running'], summary: `parked: ${reason}` } },
-    { type: 'goal.dropped', goalId, state: 'awaiting', reason, repo: row?.repo ?? deps.repo, at: Date.now() }, deps.bus.inject,
+    { type: 'goal.dropped', goalId, state: 'awaiting', reason, repo: goalIn(deps.store, goalId)?.repo ?? deps.repo, at: Date.now() }, deps.bus.inject,
   ));
 };
 
@@ -68,10 +62,7 @@ const unattended = (deps: Dialled, goalId: string, o: Reached): boolean => {
 };
 
 /** The work a card asks about, by its own words (`workNamed`); its id only where the store has none. */
-const workSaid = (store: Store, goalId: string): string => {
-  const row = store.goal(goalId);
-  return workNamed(goalId, row.ok && row.value !== null ? row.value.line : '');
-};
+const workSaid = (store: Store, goalId: string): string => workNamed(goalId, goalIn(store, goalId)?.line ?? '');
 
 /** **The card, where somebody is asked.** The dial reaching full-auto never takes it: full-auto parks at a floor, a
  *  park is a refusal, and the owner at the dial can still say `y` to the card they can see. */

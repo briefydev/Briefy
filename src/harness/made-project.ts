@@ -8,7 +8,7 @@ import { cancellationSignal, withoutCancellation } from '../core/abort.js';
 import { hashOf } from '../core/prefix.js';
 import { FILES_FOLDER, finderWords, projectFor } from '../core/project-place.js';
 import { refusedPlace, startsProject } from '../core/refuse-init.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
 import { repoKey } from '../core/same-path.js';
 import { plainly } from '../core/sentences.js';
 import type { Store } from '../memory/store.js';
@@ -43,51 +43,46 @@ export const callOf = (by: Asked): Asked => ({ ...(by.callId === undefined ? {} 
 /** An outcome known now: no card went up, and it is already settled. */
 export const settledNow = (r: Result<string, string>): Result<Raised, string> => (r.ok ? ok({ asked: false, settled: Promise.resolve(r) }) : r);
 
-/** **A line you took back with `^Z`** (`line.undone`): nothing more is filed under it, as its undo spends the whole line. */
-export const lineUndone = (store: Pick<Store, 'recent'>, line: string): boolean => {
-  const undone = store.recent(['line.undone'], BIRTHS_READ);
-  return undone.ok && undone.value.some((e) => e.type === 'line.undone' && e.line === line);
+/** The folders Briefy set up and the lines taken back, as the log has them, oldest first. */
+const birthsOf = (store: Pick<Store, 'recent'>) => valuesOf(store.recent(['repo.initialised'], BIRTHS_READ)).filter((e) => e.type === 'repo.initialised');
+const linesUndone = (store: Pick<Store, 'recent'>) => valuesOf(store.recent(['line.undone'], BIRTHS_READ)).filter((e) => e.type === 'line.undone');
+/** The newest of these folders that is still there. */
+const newestThere = async (births: ReturnType<typeof birthsOf>): Promise<string | null> => {
+  for (const { folder } of births.toReversed()) if ((await tryCatch(() => stat(folder))).ok) return folder;
+  return null;
 };
+
+/** **A line you took back with `^Z`** (`line.undone`): nothing more is filed under it, as its undo spends the whole line. */
+export const lineUndone = (store: Pick<Store, 'recent'>, line: string): boolean =>
+  linesUndone(store).some((e) => e.line === line);
 
 /** **The project a line made already, by the line's key** (cards2-4): every call of one line files in one project, the
  *  calls of a later round too, long after the first one's answer. Never one taken back — the line undone (`line.undone`),
  *  or its folder gone, given back after a stop (`delegated.ts filedThere`): the call makes a project anew. */
 export const lineMade = async (store: Pick<Store, 'recent'>, line: string): Promise<string | null> => {
   if (lineUndone(store, line)) return null;
-  const births = store.recent(['repo.initialised'], BIRTHS_READ);
-  const made = births.ok ? births.value.flatMap((e) => (e.type === 'repo.initialised' && e.made?.key === line ? [e.folder] : [])).reverse() : [];
-  for (const folder of made) if ((await tryCatch(() => stat(folder))).ok) return folder;
-  return null;
+  return newestThere(birthsOf(store).filter((e) => e.made?.key === line));
 };
 
 /** **Whether Briefy made this repo** (the owner, 2026-11-30): a project of its own, or a folder whose safety net it set up
  *  — a birth Briefy ran itself in its history. Any other repo is the person's: what they drop is read where it is. */
-export const briefyMade = (store: Pick<Store, 'recent'>, repo: string): boolean => {
-  const births = store.recent(['repo.initialised'], BIRTHS_READ);
-  return births.ok && births.value.some((e) => e.type === 'repo.initialised' && e.how === 'card' && e.folder === repo);
-};
+export const briefyMade = (store: Pick<Store, 'recent'>, repo: string): boolean =>
+  birthsOf(store).some((e) => e.how === 'card' && e.folder === repo);
 
 /** The names `madeNamed` knows. */
-export const madeNames = (store: Pick<Store, 'recent'>): readonly string[] => {
-  const births = store.recent(['repo.initialised'], BIRTHS_READ);
-  return [...new Set(births.ok ? births.value.flatMap((e) => (e.type === 'repo.initialised' && e.made !== undefined ? [basename(e.folder)] : [])) : [])];
-};
+export const madeNames = (store: Pick<Store, 'recent'>): readonly string[] =>
+  [...new Set(birthsOf(store).filter((e) => e.made !== undefined).map((e) => basename(e.folder)))];
 
 /** **A project Briefy made, by its name** (the delegate's `project`, piece 5 of the cards step): the newest one of that
  *  name whose folder is still there, any case. Null for a name Briefy never gave a project. */
 export const madeNamed = async (store: Pick<Store, 'recent'>, name: string): Promise<string | null> => {
-  const births = store.recent(['repo.initialised'], BIRTHS_READ);
   const wanted = name.trim().toLowerCase();
-  const named = births.ok ? births.value.flatMap((e) => (e.type === 'repo.initialised' && e.made !== undefined && basename(e.folder).toLowerCase() === wanted ? [e.folder] : [])).reverse() : [];
-  for (const folder of named) if ((await tryCatch(() => stat(folder))).ok) return folder;
-  return null;
+  return newestThere(birthsOf(store).filter((e) => e.made !== undefined && basename(e.folder).toLowerCase() === wanted));
 };
 
 /** **A folder whose safety net a line undo took back** (cards2-10): its next birth asks, as the person said no to one. */
-export const netUndone = (store: Pick<Store, 'recent'>, folder: string): boolean => {
-  const undone = store.recent(['line.undone'], BIRTHS_READ);
-  return undone.ok && undone.value.some((e) => e.type === 'line.undone' && e.folder === folder);
-};
+export const netUndone = (store: Pick<Store, 'recent'>, folder: string): boolean =>
+  linesUndone(store).some((e) => e.folder === folder);
 
 /** The project the words ask for: the folder they were typed in, where it goes and what it is called, its files' places. */
 type Wanted = { readonly cwd: string; readonly root: string; readonly name: string; readonly named: Named; readonly placed: readonly Placed[]; readonly by: Asked };

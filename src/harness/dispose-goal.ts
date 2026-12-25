@@ -101,9 +101,6 @@ const tasksOf = (store: Store, goalId: string, verdict: GoalDeps['taskVerdict'])
     return { id: r.id, verdict: said, unread: said === undefined && !reviewFinished(store, r.id) };
   }));
 
-/** This goal's row, or nothing — the one read both the decision and the rejection handler make. */
-const goalRow = (store: Store, goalId: string): GoalRow | undefined => goalIn(store, goalId);
-
 /** A goal's hold, said in both places a hold has to be said (R29). Not the task's `lastAction`, which goals do
  *  not have: a goal's own summary **is** what it is worth, and "why it did not land" is part of that — so the
  *  line is appended to the report the goal just wrote rather than replacing it. The event carries the goal's id
@@ -161,7 +158,7 @@ const ENDED: ReadonlySet<string> = new Set(['done', 'failed']);
 
 export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** Judged again: a merge your unsaved changes held (`disposition.ts merge`). */ readonly again: (goalId: string) => void } => {
   const decide = async (e: { readonly goalId: string; readonly failed: number }): Promise<void> => {
-    const row = goalRow(o.store, e.goalId);
+    const row = goalIn(o.store, e.goalId);
     if (row === undefined) return;
     const out = e.failed === 0 ? apart(o.store, e.goalId) : null;
     if (out !== null) {
@@ -186,14 +183,14 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
     }
     const merged = await o.merge(e.goalId, { dial: dialStill(o.profile, e.goalId), ...(verdict.note === undefined ? {} : { note: verdict.note }) });
     // Read again: the landing takes a wait for the repo off the row once it is over.
-    if (!merged.ok) holdGoal(o, goalRow(o.store, e.goalId) ?? row, merged.error);
+    if (!merged.ok) holdGoal(o, goalIn(o.store, e.goalId) ?? row, merged.error);
   };
   /** The last of a finished goal's task PRs merging is the goal merging — one that failed on its own branch too:
    *  proof run 17's goal branch failed its checks on a merge it resolved, while every one of its five PRs merged into
    *  main, and the board said the goal had failed. */
   const taskMerged = (taskId: string): void => {
     const goalId = taskIn(o.store, taskId)?.goalId ?? null;
-    const row = goalId === null ? undefined : goalRow(o.store, goalId);
+    const row = goalId === null ? undefined : goalIn(o.store, goalId);
     if (row === undefined || !ENDED.has(row.state)) return;
     const out = apart(o.store, row.id);
     if (out?.merged === true) settleApart(o, row, out);
@@ -202,7 +199,7 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
     void decide(e).catch((error: unknown) => {
       if (e.failed !== 0) return;
       attempt(() => {
-        const row = goalRow(o.store, e.goalId);
+        const row = goalIn(o.store, e.goalId);
         if (row !== undefined) heldGoal(o, row, error instanceof Error ? error.message : String(error));
       });
     });

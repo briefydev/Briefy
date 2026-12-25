@@ -55,7 +55,6 @@ const resumes = (row: Standing | undefined): boolean => row?.state === 'failed' 
 /** Off a row, the dial and whether its goal is `shut` to work: only finished work lands, on full-auto by Briefy but for a room's, and no resume takes up a closed room or a removed row. */
 export const standsOf = (row: Standing | undefined, { takes, shut }: { readonly takes: boolean; readonly shut?: boolean }): ReturnType<Stands> =>
   ({ goal: row?.goalId ?? null, landing: row !== undefined && row.state !== 'done' ? 'none' : takes && (row?.room ?? '') === '' ? 'briefy' : 'yours', resumes: shut !== true && resumes(row) });
-/** A line's first row, whole. */
 const firstLine = (text: string): string => text.split('\n')[0] ?? '';
 const head = (text: string): string => clip(firstLine(text), SUMMARY_CHARS);
 /** Words of several lines on one: the front's own line of the news holds them whole (`FRONT_ONLY`). */

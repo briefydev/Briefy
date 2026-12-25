@@ -23,7 +23,7 @@ import { inForce } from './shadow.js';
 import { declaredChecks } from './checks.js';
 import { WAITS_FOR_START } from '../core/words.js';
 import { alreadyFiled, fileTask } from './identity.js';
-import { taskIn } from '../memory/store.js';
+import { taskRows, taskIn, goalIn } from '../memory/store.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { landingSaid, wayFor } from './merge-way.js';
 import { compileMemory } from '../memory/compile.js';
@@ -79,10 +79,7 @@ type Fork = { readonly start: { readonly from?: string } };
 
 type Filed = { readonly id: string; readonly input: string; readonly line: string };
 
-const rowState = (o: Filing, id: string): string | undefined => {
-  const rows = o.store.tasks();
-  return rows.ok ? rows.value.find((r) => r.id === id)?.state : undefined;
-};
+const rowState = (o: Filing, id: string): string | undefined => taskRows(o.store).find((r) => r.id === id)?.state;
 
 /** **Money is yours**: work the chat chose, whose first worker bills a key per call, starts only from your answer below
  *  full-auto; everything else starts at once, its ack naming `/kill`. A stop withdraws the card, and a task stopped or
@@ -325,10 +322,7 @@ const namedIn = (named: readonly string[], line: { readonly input: string; reado
 const cards = <T>(t: { readonly carded?: true }, work: () => T): T => (t.carded === true ? withoutCancellation(work) : work());
 
 /** Where a filing lands: its goal's branch, else HEAD. */
-const landsAt = (o: Filing, on: string | null, head: string): string => {
-  const goal = on === null ? null : o.store.goal(on);
-  return (goal?.ok === true ? goal.value?.branch : null) ?? head;
-};
+const landsAt = (o: Filing, on: string | null, head: string): string => (on === null ? null : goalIn(o.store, on)?.branch) ?? head;
 /** What refuses a check name the project does not declare where the work lands, or ''. */
 const unknownChecks = async (o: Filing, said: Said, at: string): Promise<string> => {
   const asked = [said.checks, ...(said.plan?.tasks ?? []).map((t) => t.checks)].flatMap((names) => names ?? []);

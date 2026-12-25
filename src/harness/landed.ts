@@ -12,7 +12,7 @@ import { isGoalId } from '../core/goal.js';
 import { attempt, err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { settingIn } from '../core/setting.js';
 import { latestCompletion } from '../memory/task-completion.js';
-import { taskIn, taskRows, type GoalRow, type Origin, type Store, type TaskRow } from '../memory/store.js';
+import { goalRows, taskIn, taskRows, type GoalRow, type Origin, type Store, type TaskRow } from '../memory/store.js';
 import { branchHolds, inHistory } from '../workers/branch-history.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { goalTasksMerged } from './goal-tasks.js';
@@ -197,10 +197,8 @@ const workRead = (store: Store, id: string): Result<Work | null, Error> => {
     const row = store.task(id);
     return row.ok ? ok(row.value === null ? null : asWork(row.value)) : row;
   }
-  const goals = store.goals();
-  if (!goals.ok) return goals;
-  const g = goals.value.find((r) => r.id === id);
-  return ok(g === undefined ? null : goalWork(g));
+  const goal = store.goal(id);
+  return goal.ok ? ok(goal.value === null ? null : goalWork(goal.value)) : goal;
 };
 
 /** What `/merge` and `/drop` take for a task: its goal where it is part of one, which merges as one. */
@@ -214,9 +212,8 @@ export const workOf = (store: Store, id: string): Work | null => {
 /** Finished work that could land, no merge of Briefy's on it: tasks of no goal, and goals. Built from the rows read here,
  *  once — never a lookup per row, which read the whole table again for each of them. */
 const finished = (store: Store): readonly Work[] => {
-  const goals = store.goals();
   const tasks = taskRows(store).filter((r) => finishedForMerge(r) && r.goalId === null && r.mode !== 'review').map((r) => asWork(r));
-  const whole = (goals.ok ? goals.value : []).filter(finishedForMerge).map(goalWork);
+  const whole = goalRows(store).filter(finishedForMerge).map(goalWork);
   return [...tasks, ...whole].flatMap((w) => (w === null || merging.has(w.id) ? [] : [w]));
 };
 

@@ -16,8 +16,8 @@ import { daemonGit } from '../workers/daemon-git.js';
 import { isInstalledName } from '../workers/deps.js';
 import { goneWhole, sweptWhole } from '../workers/gone-whole.js';
 import type { Said } from '../workers/ignored-aside.js';
-import { tryCatch, type Result } from '../core/result.js';
-import { taskRows, type Store } from '../memory/store.js';
+import { tryCatch, valuesOf, type Result } from '../core/result.js';
+import { goalRows, taskRows, type Store } from '../memory/store.js';
 import { titleOf, type Titles } from '../ui/work-title.js';
 
 /** The one directory briefy keeps for a repo, what is checked out in it, and what that costs on disk. */
@@ -32,7 +32,7 @@ export type Held = { readonly label: string; readonly path: string; readonly bra
  *  committed — and a checkout whose repo cannot be read (renamed, moved, in the Trash, refused a look) cannot say
  *  it does not. Getting that space back is the owner's to decide, on the card `/repo remove` raises. */
 export const heldCheckouts = (store: Pick<Store, 'tasks' | 'goals'>): readonly Held[] => {
-  const goals = store.goals();
+  const goals = goalRows(store);
   const tasks = taskRows(store);
   // Kept rows load long fields on access: resolve only the titles needed, without copying every brief and report.
   const titles: Titles = {
@@ -44,10 +44,9 @@ export const heldCheckouts = (store: Pick<Store, 'tasks' | 'goals'>): readonly H
       get mode() { return t.mode; },
       get origin() { return t.origin; },
     }])),
-    goals: Object.fromEntries((goals.ok ? goals.value : []).map((g) => [g.id, g.line])),
+    goals: Object.fromEntries(goals.map((g) => [g.id, g.line])),
   };
-  const rows = [...tasks, ...(goals.ok ? goals.value : [])];
-  return rows.flatMap((r) => (r.worktree === null || r.worktree === '' ? [] : [{ label: titleOf(r.id, titles) || 'planned work', path: r.worktree, branch: r.branch ?? '' }]));
+  return [...tasks, ...goals].flatMap((r) => (r.worktree === null || r.worktree === '' ? [] : [{ label: titleOf(r.id, titles) || 'planned work', path: r.worktree, branch: r.branch ?? '' }]));
 };
 
 /** The rows holding `dir` itself or a checkout under it — never a sibling whose name starts with its own. */
@@ -57,10 +56,7 @@ export const heldUnder = (held: readonly Held[], dir: string): readonly Held[] =
 const GIT = '.git';
 
 /** A directory's entries, typed; a directory that cannot be read has none. */
-const entriesOf = async (dir: string): Promise<readonly Dirent[]> => {
-  const entries = await tryCatch(() => readdir(dir, { withFileTypes: true }));
-  return entries.ok ? entries.value : [];
-};
+const entriesOf = async (dir: string): Promise<readonly Dirent[]> => valuesOf(await tryCatch(() => readdir(dir, { withFileTypes: true })));
 
 /** Every file under a directory, added up. Depth-first and unbounded on purpose: this runs once, when a card is
  *  about to promise a number, and a number that stopped counting at a budget would be a lie on that card.

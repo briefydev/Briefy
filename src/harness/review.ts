@@ -135,8 +135,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // Only the full session may fall back to the owner's reviewer without a writer exclusion. Persist that
     // choice in its existing start event too, so recovery and /resume do not reintroduce the refusal.
     const independent = reviewerUnavailable(wrote, o.reviewerFor(wrote)) === null;
-    const listed = o.store.tasks();
-    const price = reviewPriced(listed.ok ? listed.value : []);
+    const price = reviewPriced(taskRows(o.store));
     warnings.before(row);
     const filed = file(reviewLineOf(row, 'git', { ...at(row), quick: before.findings, ...(before.unread === undefined ? {} : { unread: before.unread }) }), 'review', row, { ...(independent ? reviewAt(row, row.branch) : { from: row.branch }), price });
     if (!filed.ok) sayNoReview(row.id, '', filed.error);

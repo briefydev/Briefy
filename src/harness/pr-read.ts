@@ -142,7 +142,6 @@ export const viewOf = (json: unknown): Result<PrView, string> => {
   });
 };
 
-/** One PR, read. */
 export const readPr = async (gh: Gh, repo: string, number: number): Promise<Result<PrView, string>> => {
   if (repo.trim() === '' || !Number.isSafeInteger(number) || number <= 0) return err('reading a PR needs a repo and a positive PR number');
   const answered = await gh(repo, ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', `n=${String(number)}`, '-f', `query=${QUERY}`]);

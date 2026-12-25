@@ -38,7 +38,6 @@ export const sizeBetween = async (repo: string, from: string, to: string): Promi
   return `+${String(added)} −${String(removed)} in ${String(files.value.length)} file${files.value.length === 1 ? '' : 's'}`;
 };
 
-/** What a turn changed. */
 const sizeOf = (room: Room, t: Turn): Promise<string> => (t.after === null ? Promise.resolve('not ended') : sizeBetween(room.repo, t.before, t.after));
 
 /** A prompt as its row says it: the CLI's own note — a background task of its own that ended — is said as that. */

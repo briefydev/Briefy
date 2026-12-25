@@ -7,7 +7,7 @@ import { PROFILES } from './modes.js';
 import { dialSaid } from './shadow.js';
 import { humanTokens } from './front-format.js';
 import { eyeModelRow } from '../browser/eye-said.js';
-import type { TaskRow, UsageRow } from '../memory/store.js';
+import { goalRows, type TaskRow, type UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid } from '../providers/keys.js';
 import { rowsCalled, severalCalled } from '../providers/front.js';
@@ -138,8 +138,7 @@ const runningLine = (o: FrontOptions): string => {
   const head = live.find((r) => r.state === 'running') ?? live[0];
   // A goal in play is running work (row 10): "nothing is running · 2 finished" was said while `g3` was `running`
   // and holding the machine awake, because only the task rows were counted.
-  const goals = o.store.goals();
-  const running = (goals.ok ? goals.value : []).filter((g) => !lifecycleState('goal', g.state) || g.state === 'running' || g.state === 'awaiting' || g.state === 'planning');
+  const running = goalRows(o.store).filter((g) => !lifecycleState('goal', g.state) || g.state === 'running' || g.state === 'awaiting' || g.state === 'planning');
   const goalsSaid = running.length === 0 ? '' : ` · ${running.map((g) => `goal ${g.id} ${lifecycleState('goal', g.state) ? g.state : `unknown (${g.state})`}`).join(' · ')}`;
   // It ended "· /board lists them" long after pass 4 cut `/board` (2026-10-01). Nothing is named in its place: the
   // board is the sidebar, and a phone, a script or a direct message has none — the model, asked, reads the board.
@@ -276,8 +275,7 @@ const chatWaitsText = (o: FrontOptions, front: Front): readonly string[] => {
  *  stood done and ready to land): a task of its own that has something to merge; a goal's tasks land with their goal. */
 const readyText = (o: FrontOptions): readonly string[] => {
   const ready = tasksOf(o).rows.filter((r) => r.state === 'done' && r.goalId === null && r.dismissedAt === 0 && r.mode !== 'plan' && !noMergeToOffer(r)).map((r) => `#${r.id}`);
-  const goals = o.store.goals();
-  const done = (goals.ok ? goals.value : []).filter((g) => g.state === 'done').map((g) => g.id);
+  const done = goalRows(o.store).filter((g) => g.state === 'done').map((g) => g.id);
   const all = [...ready, ...done];
   const first = all[0];
   return first === undefined ? [] : [`Ready to merge: ${all.join(', ')} · /merge ${first.replace(/^#/u, '')}`];

@@ -27,6 +27,7 @@ import type { DeclaredCheck } from './checks.js';
 import { codeOf } from './preview.js';
 import { declaresMeasures, factsOf, measurable, measuresFit, missesOf, SHEET, sheetOf, type Probe } from './kept-facts.js';
 import type { Check } from './verify.js';
+import { within } from '../core/files.js';
 
 const KB = 1024;
 const GB = KB * KB * KB;
@@ -42,8 +43,6 @@ const PARTS = 'parts';
 const CHUNK_BYTES = KB * KB;
 /** A stored file and its parts are the owner's alone. */
 const OWNER_ONLY = 0o600;
-
-const within = (root: string, path: string): boolean => path === root || path.startsWith(`${root}${sep}`);
 
 /** A path as the declaration wrote it, or why it cannot name a file of the checkout. */
 const named = (path: string): Result<string, string> => {
@@ -67,7 +66,7 @@ const refusal = async (o: { readonly cwd: string; readonly file: string; readonl
   if (at.nlink !== 1) return `${o.path} has a second name elsewhere; only a file that is the checkout’s alone is kept`;
   if (at.size > o.maxBytes) return `${o.path} is ${fileSize(at.size)}, past the ${fileSize(o.maxBytes)} a kept file may be`;
   const there = await tryCatch(async () => { const [root, real] = [await realpath(o.cwd), await realpath(o.file)]; return { root, real, is: await stat(real) }; });
-  return there.ok && within(there.value.root, there.value.real) && there.value.is.dev === at.dev && there.value.is.ino === at.ino ? null : `${o.path} does not lie in the checkout itself; only a file of the checkout is kept`;
+  return there.ok && within(there.value.real, there.value.root) && there.value.is.dev === at.dev && there.value.is.ino === at.ino ? null : `${o.path} does not lie in the checkout itself; only a file of the checkout is kept`;
 };
 
 /** Why the file could not be opened, in the words a check's line says. */

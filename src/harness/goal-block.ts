@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { objectIn } from '../core/json.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { ownAnswer } from './ask.js';
 import { CONFLICT } from './conflict.js';
@@ -101,8 +101,7 @@ const VERDICTS_READ = 200;
 /** The red checks of the task's last verdict in their own words (`checksLine`), or '': a goal's news names what refused it. */
 const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string): string => {
   const repo = goal.repo ?? '';
-  const seen = store.recent(['task.verified'], VERDICTS_READ, repo === '' ? undefined : repo);
-  const last = (seen.ok ? seen.value : []).filter((e) => e.type === 'task.verified' && e.taskId === taskId).at(-1);
+  const last = valuesOf(store.recent(['task.verified'], VERDICTS_READ, repo === '' ? undefined : repo)).filter((e) => e.type === 'task.verified' && e.taskId === taskId).at(-1);
   const red = last?.type === 'task.verified' ? last.checks.filter((c) => !c.ok && c.warning !== true).map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence })) : [];
   return checksLine(red);
 };

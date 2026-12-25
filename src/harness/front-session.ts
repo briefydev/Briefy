@@ -10,7 +10,7 @@ import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { TurnKind } from '../core/events.js';
-import { err, tryCatch, type Result } from '../core/result.js';
+import { err, tryCatch, valuesOf, type Result } from '../core/result.js';
 import { folderKey } from '../core/same-path.js';
 import { factsOf } from '../providers/catalog.js';
 import { ownWorkOpens } from '../core/setting.js';
@@ -185,8 +185,7 @@ const restart = async (s: Session, { held = 0, window }: TurnResult, parent: Req
  *  the first turn to open with. Nothing a card masked is read: a secret is never a turn row (`ask.ts`). */
 export const resumed = (s: Session): number => {
   // From where the conversation starts: a `/clear` before this boot is a clear after it too.
-  const read = s.o.store.recent(TURN_ROWS, RECAP_ROWS, undefined, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)));
-  const turns = answeredIn(read.ok ? read.value : []);
+  const turns = answeredIn(valuesOf(s.o.store.recent(TURN_ROWS, RECAP_ROWS, undefined, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)))));
   return starting(s, { ...carriedInWords('in a new session', turns), recent: s.provider.sits === undefined ? [] : turns }).carried;
 };
 
