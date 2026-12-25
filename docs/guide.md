@@ -673,7 +673,8 @@ An instruction or reference kept for particular planned work reaches only its pl
 even when their wording differs. Instructions kept without that scope still follow topic recall.
 Briefy hands a task no past lessons: put what every task should know in the repo's AGENTS.md.
 `/memory` lists what Briefy keeps, `/why` says where a rule came from, `/forget` drops one. With a task's number,
-`/why 12` says why that task stands where it does: its state, the reason, and a merge its checks held back. A note the
+`/why 12` says why that task stands where it does: its state, the reason, and a merge its checks held back. Typed alone,
+`/why` asks which of the two you mean; on a task's own tab it answers for that task. A note the
 chat's model wrote down shows as `(chat)`: it lasts as long as your own, but it never takes the place of a line you
 typed or said yes to, and it is never the acceptance a task's work is judged by, as a correction you said yes to is.
 
