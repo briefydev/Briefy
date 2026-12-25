@@ -5,7 +5,7 @@ import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { FOR_AN_UPDATE, liftSaid } from '../core/words.js';
 import { columnOf } from '../core/board.js';
 import { answerJob } from './worker-answer.js';
-import { attempt, err, ok, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
+import { attempt, err, ok, orThrow, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
 import { BY_YOU, type StartTask } from '../tools/types.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
 import { REVIEW_HEAD, reviewedSpec, splitSpec } from './spec.js';
@@ -210,16 +210,14 @@ export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean 
  *  or judgement is asked again at boot. A saved job no worker took (`untaken`) keeps its row and queue place, and the caller
  *  asking again (`asked`) waits on it; a quick review the owner paused waits for its `/resume`. */
 export const endLeftShortJobs = (store: Pick<Store, 'task' | 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>, asked: readonly string[] = []): void => {
-  const read = store.tasks();
-  if (!read.ok) throw read.error;
-  const jobs = read.value.filter((r) => !ownsWork(store, 'task', r.id) && (shortReview(r) || answerJob(r)));
+  const read = orThrow(store.tasks());
+  const jobs = read.filter((r) => !ownsWork(store, 'task', r.id) && (shortReview(r) || answerJob(r)));
   const interrupted = (r: TaskRow): boolean => r.state !== 'paused' || pausedBy(r.summary) !== BY_YOU;
   // A quick review no worker took, of a task whose review nobody asks again (`review-left.ts`), would be paid for and unread.
   const early = (r: TaskRow): boolean => untaken(r) && quickReview(r) && !asked.includes(r.targetId ?? '');
   const left = jobs.filter((r) => interrupted(r) && r.state !== 'dropped' && (!untaken(r) || early(r)) && !['done', 'failed'].includes(columnOf(r.state, { waiting: false, review: true })));
   for (const r of left) {
-    const written = moveTask({ store, bus }, { id: r.id, expectedState: r.state }, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: LEFT_BEHIND }, { type: 'task.failed', message: LEFT_BEHIND });
-    if (!written.ok) throw written.error;
+    orThrow(moveTask({ store, bus }, { id: r.id, expectedState: r.state }, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: LEFT_BEHIND }, { type: 'task.failed', message: LEFT_BEHIND }));
   }
 };
 

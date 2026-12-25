@@ -15,7 +15,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { paths, writeOwnerOnly } from '../core/paths.js';
-import { attempt, err, tryCatch } from '../core/result.js';
+import { attempt, err, orThrow, tryCatch } from '../core/result.js';
 import { FOR_AN_UPDATE, resumeLift } from '../core/words.js';
 import type { Store } from '../memory/store.js';
 import { z } from 'zod';
@@ -76,9 +76,8 @@ export const recheckOf = async (taskId: string, home: string = paths.home, reque
 
 /** A recovered report is useful only while its saved request still matches the durable task. */
 export const recheckTask = async (store: Store, id: string, home?: string): Promise<SavedReport | undefined> => {
-  const request = taskRequest(store, id);
-  if (!request.ok) throw request.error;
-  return recheckOf(id, home, request.value);
+  const request = orThrow(taskRequest(store, id));
+  return recheckOf(id, home, request);
 };
 
 /** The runner's side (`tasks.ts`): the store and bus it writes through; the report each task's checks are on while they

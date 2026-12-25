@@ -1,6 +1,6 @@
 // A retained bound-work cohort, not all conversation turns or an inferred semantic success rate.
 import type { Stamped } from '../core/events.js';
-import { attempt, type Result } from '../core/result.js';
+import { attempt, orThrow, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { diagnosticKind, diagnosticParent, diagnosticSource, diagnosticWork, DIAGNOSTIC_SOURCES } from './request-diagnostics.js';
@@ -10,14 +10,12 @@ const PAGE = 1000, PAGES = 20, PERCENT = 100;
 const keyOf = (request: RequestIdentity): string => JSON.stringify([request.repo, request.ref, request.at]);
 type Cohort = { readonly roots: ReadonlySet<string>; readonly work: ReadonlyMap<string, { readonly at: number; readonly root: string }>; readonly tasks: ReadonlyMap<string, { readonly row: TaskRow; readonly root: string }>; readonly excluded: number };
 const cohortOf = (store: Store, repo: string): Cohort => {
-  const tasks = store.tasks();
-  if (!tasks.ok) throw tasks.error;
-  const goals = store.goals();
-  if (!goals.ok) throw goals.error;
+  const tasks = orThrow(store.tasks());
+  const goals = orThrow(store.goals());
   const roots = new Set<string>(), bound = new Map<string, { readonly row: TaskRow; readonly root: string }>();
   const retained = new Map<string, { readonly at: number; readonly root: string }>();
   let excluded = 0;
-  const work = [...tasks.value.map((row) => ({ kind: 'task' as const, row })), ...goals.value.map((row) => ({ kind: 'goal' as const, row }))];
+  const work = [...tasks.map((row) => ({ kind: 'task' as const, row })), ...goals.map((row) => ({ kind: 'goal' as const, row }))];
   for (const item of work.filter((entry) => (entry.row.repo ?? '') === repo)) {
     const parent = diagnosticParent(store, { kind: item.kind, id: item.row.id, at: item.row.at });
     if (parent === null) { excluded += 1; continue; }
@@ -32,11 +30,10 @@ const historyOf = (store: Store): readonly Stamped[] => {
   const out: Stamped[] = [];
   let seq = 0;
   for (let page = 0; page < PAGES; page += 1) {
-    const read = store.recent([...DIAGNOSTIC_SOURCES, 'request.diagnostic'], PAGE, undefined, { seq, order: 'oldest' });
-    if (!read.ok) throw read.error;
-    out.push(...read.value);
-    if (read.value.length < PAGE) return out;
-    const last = read.value.at(-1);
+    const read = orThrow(store.recent([...DIAGNOSTIC_SOURCES, 'request.diagnostic'], PAGE, undefined, { seq, order: 'oldest' }));
+    out.push(...read);
+    if (read.length < PAGE) return out;
+    const last = read.at(-1);
     if (last === undefined) throw new Error('diagnostic history has no continuation');
     seq = last.seq + 1;
   }
@@ -75,9 +72,8 @@ const annotationsOf = (history: readonly Stamped[], sources: readonly ObservedSo
 const correctionGaps = (store: Store, cohort: Cohort, sources: readonly ObservedSource[]): number => {
   let gaps = 0;
   for (const [id] of cohort.tasks) {
-    const read = store.taskRetries(id);
-    if (!read.ok) throw read.error;
-    const state = read.value.state;
+    const read = orThrow(store.taskRetries(id));
+    const state = read.state;
     const minimum = state.retries + state.startup + Number(state.disputed) + Number(state.rewritten) + Number(state.reportRetried);
     const recorded = sources.filter((source) => source.event.type === 'task.correction' && source.event.taskId === id).length;
     if (!state.known || minimum > recorded) gaps += 1;

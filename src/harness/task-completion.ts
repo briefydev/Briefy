@@ -2,7 +2,7 @@
 import type { WorkerEvent } from '../workers/adapter.js';
 import type { CompletionRef } from '../core/completion.js';
 import { createBus, type Stamped } from '../core/events.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, type Result } from '../core/result.js';
 import { guardLifecycle } from '../core/lifecycle.js';
 import type { Store, TaskRow, TaskPatch } from '../memory/store.js';
 import { taskAcceptedPart, completionRequest, requiredTask, keepCompletion, taskCompletionPolicy } from '../memory/task-completion.js';
@@ -129,9 +129,8 @@ export const beforeCompletion = async (store: Store, id: string, cwd: string, ex
 
 const unchanged = (before: Revision, now: Revision): boolean => before.head === now.head && before.tree === now.tree;
 const sameRequest = (store: Store, at: At): boolean => {
-  const row = store.task(at.row.id);
-  if (!row.ok) throw row.error;
-  return row.value !== null && completionRequest(store, row.value) === at.request && row.value.workerId === at.row.workerId;
+  const row = orThrow(store.task(at.row.id));
+  return row !== null && completionRequest(store, row) === at.request && row.workerId === at.row.workerId;
 };
 const dispositionOf = (v: Verification): CompletionRef['disposition'] => !v.passed ? 'accepted' : v.ungated === true ? 'ungated' : 'passing';
 /** The primary worker's report stays whole. A browser or judge supplies evidence, never a replacement claim. */
@@ -168,17 +167,14 @@ const learnedDone = (o: Announcer, event: Extract<Stamped, { readonly type: 'tas
 /** Both the durable done event and the board move commit together, before clients can react. */
 export const announceDone = (o: Announcer, taskId: string, report: Report, workerId: string): Result<void, Error> => {
   const saved = attempt(() => {
-    const row = o.store.task(taskId);
-    if (!row.ok) throw row.error;
-    if (row.value === null) throw new Error(`no task #${taskId}`);
-    const before = row.value;
+    const before = orThrow(o.store.task(taskId));
+    if (before === null) throw new Error(`no task #${taskId}`);
     const patch: TaskPatch = { ...o.session, state: 'done', fromStates: ['queued', 'running', 'verifying'], summary: report.summary, report: JSON.stringify(report), lastAction: '' };
     const rows = o.store.tasks(); if (!rows.ok) throw rows.error;
     const firstDone = rows.value.every((r) => r.id === taskId || r.repo !== o.repo || !DONE_STATES.has(r.state));
     const event = { type: 'task.done', taskId, summary: report.summary, confidence: report.confidence, workerId, kept: { facts: 0, decisions: 0 }, branch: before.branch ?? '', changed: report.changes.length, firstDone, reviewOf: before.reviewOf, ...leftToYou(report), ...(o.completion === undefined ? {} : { completion: o.completion }), repo: before.repo ?? o.repo, at: Date.now() } as const;
     guardLifecycle('task', before.state, patch.state, patch.fromStates);
-    const allowed = taskCompletionPolicy(o.store)({ kind: 'task', id: taskId, before, patch, event });
-    if (!allowed.ok) throw allowed.error;
+    orThrow(taskCompletionPolicy(o.store)({ kind: 'task', id: taskId, before, patch, event }));
     const written = moveTask(o, { id: taskId, expectedState: before.state, publish: (committed) => {
       // The publisher runs only after the outermost commit, even when completion is nested.
       if (committed.type === 'task.done') learnedDone(o, committed, report);
@@ -202,8 +198,7 @@ const reversalOf = (store: Store, id: string, repo: string) => {
 const reversalPatch = (row: TaskRow): TaskPatch => ({ state: 'done', fromStates: ['merged'], summary: `merge undone: ${row.summary}`, landed: '' });
 export const checkTaskReversal = (store: Store, id: string, repo: string): Result<void, Error> => attempt(() => {
   const { row, event } = reversalOf(store, id, repo);
-  const checked = store.checkRowEvent({ kind: 'task', id, expectedState: 'merged', patch: reversalPatch(row) }, event);
-  if (!checked.ok) throw checked.error;
+  orThrow(store.checkRowEvent({ kind: 'task', id, expectedState: 'merged', patch: reversalPatch(row) }, event));
 });
 export const restoreTaskCompletion = (o: Pick<Announcer, 'store' | 'bus'>, id: string, repo: string): Result<void, Error> => {
   const found = attempt(() => reversalOf(o.store, id, repo));

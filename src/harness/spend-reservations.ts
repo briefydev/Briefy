@@ -1,7 +1,7 @@
 // Financial settlement requires a closed, fenced producer and its exact durable invocation evidence, or, for a route
 // whose own process books its usage (`proof: 'ledger'`), the rows its leg booked under its dispatch (v66). A ledger claim
 // with none closes as unknown and stays counted: a lost worker or a missing usage report is not a refund (the plan).
-import { attempt, ok, type Result } from '../core/result.js';
+import { attempt, ok, orThrow, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
 import type { SpendIdentity, SpendReservation, Store, UsageRow } from '../memory/store.js';
 import type { InvocationRecord, ReservedCall } from '../memory/invocation-usage.js';
@@ -22,17 +22,14 @@ type Ask = SpendIdentity & { readonly proof?: 'ledger' };
 export const askOf = (identity: SpendIdentity, dispatch: SpendDispatch): Ask => ({ ...identity, ...(dispatch.proof === undefined ? {} : { proof: dispatch.proof }) });
 const matches = (row: SpendIdentity, claim: SpendIdentity): boolean => row.taskId === claim.taskId && row.workerId === claim.workerId && row.dispatchId === claim.dispatchId && row.requestHash === claim.requestHash;
 const sourceUsage = (store: Store, claim: SpendReservation) => {
-  const found = store.invocationsForDispatch(claim.dispatchId);
-  if (!found.ok) throw found.error;
-  if (found.value.some((row) => row.taskId !== claim.taskId || row.workerId !== claim.workerId || row.requestHash !== claim.requestHash)) throw new Error('reservation invocation identity changed');
-  return found.value;
+  const found = orThrow(store.invocationsForDispatch(claim.dispatchId));
+  if (found.some((row) => row.taskId !== claim.taskId || row.workerId !== claim.workerId || row.requestHash !== claim.requestHash)) throw new Error('reservation invocation identity changed');
+  return found;
 };
 const complete = (row: InvocationRecord): row is InvocationRecord & { readonly usage: Usage } => row.coverage === 'single-observed-fetch' && row.usageState === 'complete' && row.usage !== null && row.terminal && row.ledgerId !== null && row.consumerOutcome !== null && row.issue === '';
 /** A ledger claim's rows: what its leg booked under its dispatch, each once. An unreadable ledger is the error. */
 const booked = (store: Store, claim: SpendReservation): readonly UsageRow[] => {
-  const rows = store.dispatchUsage(claim.dispatchId);
-  if (!rows.ok) throw rows.error;
-  return rows.value;
+  return orThrow(store.dispatchUsage(claim.dispatchId));
 };
 const weighed = (usages: readonly Usage[]): number => usages.reduce((total, usage) => total + spentOf(usage, cachedInputRatio(null)).weighted, 0);
 /** What a claim may still spend that the ledger does not hold yet: its slice less the usage proven under it, never below
@@ -61,9 +58,8 @@ const tokensHeld = (call: ReservedCall): number => stillHeld(call, mostTokens(ca
  *  tokens, as its request holds them, never a guess at its dollars. Like a lost leg's claim and a ledger row, it leaves
  *  the day a day after it began. A plan's call bills no key and is in no day's line. */
 export const callsToday = (store: Store, now: number): number => {
-  const calls = store.lostCalls(dayStart(now));
-  if (!calls.ok) throw calls.error;
-  return calls.value.filter(billedAKey).reduce((total, call) => total + tokensHeld(call), 0);
+  const calls = orThrow(store.lostCalls(dayStart(now)));
+  return calls.filter(billedAKey).reduce((total, call) => total + tokensHeld(call), 0);
 };
 /** One leg's slice of its day, above the p90 leg measured (`estimate.ts budgetCap`): a leg may spend past it, its rows
  *  count, but one leg never holds a whole day while its siblings wait. A day's lift leaves room for it, so its calls fit. */
@@ -76,9 +72,8 @@ const claimedOn = (store: Store, claims: Claims, now: number): number =>
 /** The day's line on a key for work asking `ask`, its lift sized for `want` (`spend.ts keyLine`), and what it has left. */
 const LEG = { ask: 1, want: LEG_SLICE };
 const roomFor = (store: Store, claims: Claims, at: Day, need: { readonly ask: number; readonly want: number }): { readonly line: KeyLine; readonly left: number } => {
-  const rows = store.usage({ since: dayStart(at.now) });
-  if (!rows.ok) throw rows.error;
-  const day = { spent: rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, 0), claimed: claimedOn(store, claims, at.now) };
+  const rows = orThrow(store.usage({ since: dayStart(at.now) }));
+  const day = { spent: rows.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, 0), claimed: claimedOn(store, claims, at.now) };
   return { line: keyLine(day, need.ask, at.dayUsd, need.want), left: dayTokens(at.dayUsd) - day.spent - day.claimed };
 };
 /** The same line read outside a claim, for the spawn gate (`spend.ts dayHeld`), as the claim of the task `taskId` would read it. */
@@ -141,8 +136,7 @@ const closeLedger = (store: Store, claim: SpendReservation, how?: 'unknown'): 's
 
 /** Close a claim as unknown: what it may have spent stays counted in its day, and its task may go on. */
 const closeUnknown = (store: Store, claim: SpendReservation): true => {
-  const closed = store.closeSpend(claim, 'unknown');
-  if (!closed.ok) throw closed.error;
+  orThrow(store.closeSpend(claim, 'unknown'));
   return true;
 };
 
@@ -152,9 +146,7 @@ const closeUnknown = (store: Store, claim: SpendReservation): true => {
 const closeRaw = (store: Store, claim: SpendReservation, o: { readonly gone: boolean }): boolean => {
   const calls = claim.producer === null ? [] : sourceUsage(store, claim);
   if ((claim.producer === null || claim.producer === 'raw-openai-invocation') && claim.endedAt !== null && calls.every(complete)) {
-    const closed = store.settleSpend(claim);
-    if (!closed.ok) throw closed.error;
-    return closed.value === 1;
+    return orThrow(store.settleSpend(claim)) === 1;
   }
   return (o.gone || (claim.endedAt !== null && calls.every((row) => row.consumerOutcome !== null))) && closeUnknown(store, claim);
 };
@@ -168,9 +160,8 @@ const fenced = (store: Store, claim: SpendReservation): SpendReservation => { co
  *  no longer open. `gone`: the process that could prove it has stopped, so a call still open never will; `ended`: its leg. */
 export const settleReservation = (store: Store, identity: SpendIdentity, o: { readonly gone?: boolean; readonly ended?: boolean } = {}): boolean => {
   const settled = store.transaction(() => attempt(() => {
-    const open = store.spendReservations();
-    if (!open.ok) throw open.error;
-    const claim = open.value.find((row) => matches(row, identity)), gone = o.gone === true;
+    const open = orThrow(store.spendReservations());
+    const claim = open.find((row) => matches(row, identity)), gone = o.gone === true;
     if (claim === undefined) return false;
     if (claim.proof === 'ledger') { closeLedger(store, claim, gone ? 'unknown' : undefined); return true; }
     return closeRaw(store, o.ended === true || (gone && claim.producer === null) ? fenced(store, claim) : claim, { gone });
