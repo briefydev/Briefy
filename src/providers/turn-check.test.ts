@@ -244,6 +244,12 @@ describe('a turn-end check whose own files the checkout changed', () => {
     await writeFile(join(cwd, 'types.txt'), 'ok\n');
     const held = await CHECKING.run(cwd, typecheck, {});
     expect([held?.ok, held?.note]).toEqual([true, "warning: this task changed typecheck's own files (scripts/tsc.sh), so after it passed as the task left them it ran whole with them as the base has them"]);
+    // In a project that has not started it runs as the turn wrote it, and the pass says so.
+    const empty = await tempRepo();
+    await mkdir(join(empty, 'scripts'));
+    await writeFile(join(empty, 'scripts/new.sh'), 'exit 0\n');
+    const first = await CHECKING.run(empty, { name: 'new', run: 'sh scripts/new.sh' }, {});
+    expect([first?.ok, first?.note]).toEqual([true, 'warning: the base does not have what this check runs, which this task wrote in scripts/new.sh, so nobody approved it before: it fails on the base and passes as this task made it']);
   }, 60_000);
 
   onHost('is red with an ignored file missing only where HEAD’s own check passes without it', async () => {

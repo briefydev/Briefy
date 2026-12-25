@@ -250,7 +250,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   own files, its verifier runs that check as the task left it, then whole
   with those files as the base has them, in a throwaway checkout of the task's work, so the work is held to the check
   you approved, not to the one it rewrote, and a check whose command runs the program the task changed, such as
-  `bun src/cli.ts --version`, still runs the task's program: a red in either run is red, and a pass is a note. The merge gate runs it the same
+  `bun src/cli.ts --version`, still runs the task's program: a red in either run is red, and a pass is a note. In a
+  project that has not started, whose base holds only dotfiles, dot folders and texts such as `README.md`, the first task
+  writes what the check runs, such as the `package.json` of `npm run build` or the `Makefile` of `make test`. For a
+  command that names nothing the base has and joins its parts with `&&` alone, where the
+  check fails on that base as it is, the own files the base does not have stay as the task wrote them. That run decides, and a pass is a note that names the files nobody approved before. The merge gate runs it the same
   way on the merged tree, with the files as the branch it lands on has them, and the chat's check at the end of a
   turn runs it with them as your last commit has them, a new file among them left out, an ignored one the turn wrote
   too, without touching your checkout. The change is named on the

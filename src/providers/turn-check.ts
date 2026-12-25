@@ -126,15 +126,11 @@ const pinnedRed = async (cwd: string, c: DeclaredCheck, ran: Ran | null, o: Pinn
  *  the checkout stands, then in a throwaway of its files with those laid back as HEAD has them; the owner's checkout is
  *  never written. A pass says it ran so; a red is the check's own, said the same way. */
 const pinnedLook = async (cwd: string, c: DeclaredCheck, o: Pinned): Promise<Ran | null> => {
-  const last: { ran: Ran | null } = { ran: null };
-  const rowOf = (ran: Ran | null): { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly said: boolean } => {
-    last.ran = ran;
-    return { name: c.name, ok: ran?.ok === true, evidence: ran?.output ?? '', said: ran !== null };
-  };
-  const row = await pinnedCheck({ name: c.name, cwd, ref: 'HEAD', from: 'HEAD', paths: o.paths, cut: async (head) => laidAt(cwd, head, await o.tree()), asLeft: async () => rowOf(await o.left()) }, async (dir) => rowOf(await pinnedRed(cwd, c, await lookIn(cwd, dir, c.run, o.signal), { ...o, dir })));
-  if ('unrun' in row) return { ok: false, output: '', unrun: row.evidence };
-  if (!row.said) return null;
-  return row.ok ? { ok: true, output: row.evidence, note: row.evidence.split('\n', 1).join('') } : { ...last.ran, ok: false, output: row.evidence };
+  const rowOf = (ran: Ran | null): { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly ran: Ran | null; readonly unrun?: true; readonly timedOut?: true } => ({ name: c.name, ok: ran?.ok === true, evidence: ran?.output ?? '', ran, ...(ran === null || ran.unrun !== undefined ? { unrun: true as const } : {}), ...(ran?.stopped === true ? { timedOut: true as const } : {}) });
+  const row = await pinnedCheck({ check: c, cwd, ref: 'HEAD', from: 'HEAD', paths: o.paths, cut: async (head) => laidAt(cwd, head, await o.tree()), asLeft: async () => rowOf(await o.left()) }, async (dir) => rowOf(await pinnedRed(cwd, c, await lookIn(cwd, dir, c.run, o.signal), { ...o, dir })));
+  if (!('ran' in row)) return { ok: false, output: '', unrun: row.evidence };
+  if (row.ran === null) return null;
+  return row.ok ? { ok: true, output: row.evidence, note: row.evidence.split('\n', 1).join('') } : { ...row.ran, ok: false, output: row.evidence };
 };
 
 /** The last of a long output, from a line's start: what a failing run's reason carries. */

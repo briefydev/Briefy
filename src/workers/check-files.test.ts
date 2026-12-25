@@ -159,7 +159,7 @@ describe('a check’s own files', () => {
     expect(await loads()).toEqual({ paths: ['apps/web/kit/index.ts', 'lib/a.ts'] });
     // One config file read of four: what was not found for it is said, never taken for not loaded.
     expect(await loads(1)).toEqual({ paths: [], cut: 1 });
-    const row = await pinnedCheck({ name: 'types', cwd, ref: 'HEAD', from: 'HEAD', paths: [], loaded: () => loads(1), cut: cutBeside(cwd), asLeft: () => Promise.resolve<Row>({ name: 'types', ok: true, evidence: 'fine' }) }, () => Promise.resolve<Row>({ name: 'types', ok: false, evidence: 'not run' }));
+    const row = await pinnedCheck({ check: { name: 'types', run: 'true' }, cwd, ref: 'HEAD', from: 'HEAD', paths: [], loaded: () => loads(1), cut: cutBeside(cwd), asLeft: () => Promise.resolve<Row>({ name: 'types', ok: true, evidence: 'fine' }) }, () => Promise.resolve<Row>({ name: 'types', ok: false, evidence: 'not run' }));
     expect(row).toEqual({ name: 'types', ok: true, evidence: 'fine\n· not all this check’s program loads was read: it stops at 1 modules and 1 config files' });
   });
 
@@ -280,7 +280,7 @@ describe('a check’s own files', () => {
     gitSync(cwd, ['rm', '-q', 'scripts/old.sh']);
     await commitFiles(cwd, { 'scripts/tsc.sh': 'work\n', 'scripts/new.sh': 'new\n' }, 'the work');
     const seen: string[] = [];
-    const row = await pinnedCheck({ name: 'lint', cwd, ref: 'HEAD', from: base, paths: ['scripts/new.sh', 'scripts/old.sh', 'scripts/tsc.sh'], cut: cutBeside(cwd), asLeft: () => Promise.resolve({ name: 'lint', ok: true, evidence: 'clean as left' }) }, async (dir) => {
+    const row = await pinnedCheck({ check: { name: 'lint', run: 'true' }, cwd, ref: 'HEAD', from: base, paths: ['scripts/new.sh', 'scripts/old.sh', 'scripts/tsc.sh'], cut: cutBeside(cwd), asLeft: () => Promise.resolve({ name: 'lint', ok: true, evidence: 'clean as left' }) }, async (dir) => {
       seen.push(dir, String(existsSync(join(dir, 'scripts/new.sh'))), await readFile(join(dir, 'scripts/old.sh'), 'utf8'), await readFile(join(dir, 'scripts/tsc.sh'), 'utf8'), await readFile(join(cwd, 'scripts/tsc.sh'), 'utf8'));
       return { name: 'lint', ok: true, evidence: 'clean' };
     });
@@ -293,9 +293,9 @@ describe('a check’s own files', () => {
     await commitFiles(cwd, { 'scripts/tsc.sh': 'tsc\n' }, 'the project');
     let runs = 0;
     const run = (): Promise<{ readonly name: string; readonly ok: boolean; readonly evidence: string }> => { runs += 1; return Promise.resolve({ name: 'lint', ok: true, evidence: 'clean' }); };
-    const unknown = await pinnedCheck({ name: 'lint', cwd, ref: 'HEAD', from: 'HEAD', paths: null, cut: cutBeside(cwd), asLeft: run }, run);
+    const unknown = await pinnedCheck({ check: { name: 'lint', run: 'true' }, cwd, ref: 'HEAD', from: 'HEAD', paths: null, cut: cutBeside(cwd), asLeft: run }, run);
     expect(runs).toBe(0);
-    const uncut = await pinnedCheck({ name: 'lint', cwd, ref: 'HEAD', from: 'HEAD', paths: ['scripts/tsc.sh'], cut: () => Promise.resolve(err('no room for a checkout')), asLeft: run }, () => Promise.reject(new Error('ran with no throwaway')));
+    const uncut = await pinnedCheck({ check: { name: 'lint', run: 'true' }, cwd, ref: 'HEAD', from: 'HEAD', paths: ['scripts/tsc.sh'], cut: () => Promise.resolve(err('no room for a checkout')), asLeft: run }, () => Promise.reject(new Error('ran with no throwaway')));
     expect([unknown, uncut].map((r) => [r.ok, 'notChecked' in r, r.evidence])).toEqual([
       [false, true, 'not run: its own files, which this task changed, could not be laid as the base has them — git did not say what the task changed'],
       [false, true, 'not run: its own files, which this task changed, could not be laid as the base has them — no room for a checkout'],
@@ -304,13 +304,41 @@ describe('a check’s own files', () => {
     expect(runs).toBe(1);
   });
 
+  /** Whether a check passes only with the task's `made`, over a base of `project`, and in which of its runs it had them. */
+  const madeFirst = async (run: string, project: Readonly<Record<string, string>>, o: { readonly made?: readonly string[]; readonly onBase?: object } = {}): Promise<readonly boolean[]> => {
+    const cwd = await tempRepo(), made = o.made ?? ['new.sh'], had: boolean[] = [];
+    await commitFiles(cwd, project, 'the project');
+    const base = headSha(cwd);
+    await commitFiles(cwd, Object.fromEntries(made.map((path) => [path, 'the task’s\n'])), 'the work');
+    const row = await pinnedCheck({ check: { name: 'test', run }, cwd, ref: 'HEAD', from: base, paths: made, cut: cutBeside(cwd), asLeft: () => Promise.resolve<Row>({ name: 'test', ok: true, evidence: '' }) }, (dir) => {
+      had.push(made.every((path) => existsSync(join(dir, path))));
+      return Promise.resolve<Row>({ name: 'test', ok: had.at(-1) === true, evidence: '', ...(had.length === 1 ? {} : o.onBase) });
+    });
+    return [row.ok, ...had];
+  };
+  it('stay as the first work of a project made them, where the base’s own run was red too', async () => {
+    const before = { 'README.md': 'a\n', LICENSE: 'a\n', '.github/a.yml': 'a\n' };
+    expect(await madeFirst('sh new.sh', before)).toEqual([true, false, false, true]);
+    expect(await madeFirst('npm ci && npm test', before, { made: ['package.json'] })).toEqual([true, false, false, true]);
+    expect(await madeFirst('sh new.sh', before, { onBase: { timedOut: true } })).toEqual([false, false, false]);
+  });
+  it('are laid as the base has them in a project that has started, and where a check may work without what the task wrote', async () => {
+    const manifest = { made: ['package.json'] };
+    for (const [run, project, o] of [
+      ['bun test', { 'src/a.test.ts': 'a\n' }, manifest], ['pnpm -r test', { 'packages/a/package.json': '{}' }, manifest], ['cd "app" && npm test', { 'app/package.json': '{}' }, manifest],
+      ['node --env-file-if-exists=new.env --test', { 'a.test.mjs': 'a\n' }, { made: ['new.env'] }], ['make -Csub test', { 'sub/Makefile': 'a\n' }, { made: ['Makefile'] }],
+      ['pnpm dlx prettier --check .', { 'README.md': 'a\n' }, manifest], ['sh new.sh; vale .', { 'README.md': 'a\n' }, {}], ['sh new.sh || vale .', { 'README.md': 'a\n' }, {}],
+      ['python3 -u ".ci/check.py" new.sh', { '.ci/check.py': 'a\n' }, {}],
+    ] as const) expect([run, ...await madeFirst(run, project, o)]).toEqual([run, false, false]);
+  });
+
   // Run only as the base had them, a program the task broke passed where the check's command runs it as its own file.
   it('run first as the task left them, and are red there without a pinned run', async () => {
     const cwd = await tempRepo();
     await commitFiles(cwd, { 'src/cli.ts': 'ok\n' }, 'the project');
     let pinned = 0;
     const left: Row = { name: 'boot', ok: false, evidence: 'exited 1' };
-    const row = await pinnedCheck({ name: 'boot', cwd, ref: 'HEAD', from: 'HEAD', paths: ['src/cli.ts'], cut: cutBeside(cwd), asLeft: () => Promise.resolve(left) }, () => { pinned += 1; return Promise.resolve({ name: 'boot', ok: true, evidence: 'booted' }); });
+    const row = await pinnedCheck({ check: { name: 'boot', run: 'true' }, cwd, ref: 'HEAD', from: 'HEAD', paths: ['src/cli.ts'], cut: cutBeside(cwd), asLeft: () => Promise.resolve(left) }, () => { pinned += 1; return Promise.resolve({ name: 'boot', ok: true, evidence: 'booted' }); });
     expect([row.ok, row.evidence, 'pinned' in row, pinned]).toEqual([false, "this task changed boot's own files (src/cli.ts), and as it left them the check failed\nexited 1", false, 0]);
   });
 });

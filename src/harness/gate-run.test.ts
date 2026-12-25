@@ -189,6 +189,38 @@ describe('a declared check runs with its own files as the base has them', () => 
     expect([v.passed, row?.ok, row?.warning, row?.pinned, pinnedNote(v.checks)]).toEqual([true, true, undefined, undefined, '']);
   });
 
+  describe('where the task adds what the command runs', () => {
+    const ran = async (check: { readonly run: string; readonly own?: readonly string[] }, project: Readonly<Record<string, string>>, work: Readonly<Record<string, string>>): Promise<readonly unknown[]> => {
+      const cwd = await tempRepo();
+      await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [{ name: 'build', ...check }] }), ...project }, 'the project');
+      const base = headSha(cwd);
+      await commitFiles(cwd, work, 'the work');
+      const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: Object.keys(work).map((path) => ({ path, kind: 'added', note: '' })) }) });
+      const row = v.checks.find((c) => c.name === 'build');
+      return [row?.ok, row?.pinned, row?.ok === true ? pinnedNote(verifiedRows(v).checks) : ''];
+    };
+    const manifest = (build: string): string => JSON.stringify({ name: 'fixture', scripts: { build } }), npm = { run: 'npm run build' };
+    const note = (files: string): string => `build: warning: the base does not have what this check runs, which this task wrote in ${files}, so nobody approved it before: it fails on the base and passes as this task made it`;
+    // A project's first task writes what its check runs: laid as the base has it, no work could pass.
+    it('holds the first work of a project to the check it wrote', async () => {
+      expect(await ran(npm, {}, { 'package.json': manifest('node build.mjs'), 'build.mjs': '' })).toEqual([true, ['package.json'], note('package.json')]);
+      expect(await ran({ run: 'bun run build' }, {}, { 'package.json': manifest('test -f tsconfig.json'), 'tsconfig.json': '{}' })).toEqual([true, ['package.json', 'tsconfig.json'], note('package.json, tsconfig.json')]);
+      expect(await ran({ run: 'make test' }, {}, { Makefile: 'test:\n\ttrue\n' })).toEqual([true, ['Makefile'], note('Makefile')]);
+    }, BUDGET_MS);
+
+    it('holds later work to what the base has of the check', async () => {
+      // A dotfile from before the first work stays as the base has it.
+      expect(await ran(npm, { '.npmrc': 'script-shell=/usr/bin/false\n' }, { 'package.json': manifest('exit 0'), '.npmrc': 'script-shell=/usr/bin/true\n' })).toEqual([false, ['.npmrc'], '']);
+      // Green only by the config npm finds by itself, beside a manifest the base has.
+      expect(await ran(npm, { 'package.json': manifest('exit 1') }, { '.npmrc': 'script-shell=/usr/bin/true\n' })).toEqual([false, ['.npmrc'], '']);
+      // A script new to a manifest the base has, and a makefile make reads before the base's.
+      expect(await ran(npm, { 'package.json': JSON.stringify({ name: 'fixture' }) }, { 'package.json': manifest('exit 0') })).toEqual([false, ['package.json'], '']);
+      expect(await ran({ run: 'make test' }, { Makefile: 'test:\n\tfalse\n' }, { GNUmakefile: 'test:\n\ttrue\n' })).toEqual([false, ['GNUmakefile'], '']);
+      // The base passes this one without the new file, so the work must too.
+      expect(await ran({ run: 'sh scripts/new.sh || test ! -f bad.txt' }, {}, { 'scripts/new.sh': 'exit 0\n', 'bad.txt': '' })).toEqual([false, ['scripts/new.sh'], '']);
+    }, BUDGET_MS);
+  });
+
   it('leaves such a check to the verifier on the watch, and runs one whose own files the work left alone as before', async () => {
     const t = await worked({ 'scripts/tsc.sh': 'exit 0\n' });
     expect((await gateChecks({ cwd: t.cwd, base: t.base, jail: unjailed(), signal: new AbortController().signal })).ran).toEqual([]);

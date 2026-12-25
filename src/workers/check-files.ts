@@ -8,7 +8,8 @@
 // A check whose own files a task changed runs as the task left them and again with them as
 // the landing branch has them, in a throwaway checkout, and is red where either is: a worker cannot pass it by
 // rewriting the check or weakening a spec, nor slip a broken program past a check whose command runs it. The change
-// itself is named on the verdict, on the merge line and to the reviewer.
+// itself is named on the verdict, on the merge line and to the reviewer. In a project that has not started on the landing
+// branch, the check is the first task's to write (`pinnedOrFirst`).
 // What those files import (`check-loads.ts`) may be the check's or the program it tests, and only the project can say
 // which, in `own`. So a changed one never holds the work: the task's gate runs the check once more with it as the base
 // has it, and says so where that is red. The config a test or lint runner finds by itself (`check-configs.ts`) is treated
@@ -340,6 +341,35 @@ const named = (paths: readonly string[]): string => `${paths.slice(0, NAMED).joi
 /** A checkout made for one run and removed after (`harness/throwaway.ts checkoutAt`). */
 export type Throwaway = { readonly dir: string; readonly drop: () => Promise<void> };
 
+/** Whether a package manager at `at` runs one package script and nothing more: `npm run build`, `npm test`. */
+const runsScript = (words: readonly string[], at: number): boolean => {
+  const runner = RUNNERS.get(words[at] ?? ''), [verb = '', name, ...more] = words.slice(at + 1).filter((word) => !isFlag(word));
+  return runner !== undefined && more.length === 0 && (name === undefined ? words[at] !== 'bun' && (runner.aliases.get(verb) ?? verb) === 'test' : verb === 'run' || verb === 'run-script');
+};
+/** The files a check's command may run, where every part of it must pass: its programs, the manifest a package script is in,
+ *  and the makefiles make looks for. None where a part may fail, since the rest may be a check that works without it. */
+const programsOf = (line: string): readonly string[] =>
+  /[;|&\n]/u.test(line.replaceAll('&&', '')) ? [] : commandsOf(line).flatMap((words) => startsOf(words).flatMap((at) => (words[at] === 'make' ? MAKEFILES : [...fileRun(words, at, ''), ...(runsScript(words, at) ? [MANIFEST] : [])])));
+
+/** What a project holds before its first work: dotfiles, dot folders, and at the top the texts about it. */
+const BEFORE_WORK = /^(?:\.|[^/]+\.md$|(?:licen[cs]e|copying)(?:\.[^/]*)?$)/iu;
+/** The paths of a commit that holds nothing more than that, in lower case; null for a project that has started: any other
+ *  file, a link or a submodule, or a commit git could not list. */
+const unstarted = async (cwd: string, ref: string): Promise<readonly string[] | null> => {
+  const out = await daemonGit(cwd, ['ls-tree', '-r', '-z', '--full-tree', ref], { raw: true, maxBuffer: LISTING_BYTES });
+  const rows = out.ok ? out.value.split('\0').filter((row) => row !== '').map((row) => ({ file: row.startsWith('100'), path: row.slice(row.indexOf('\t') + 1) })) : [];
+  return out.ok && rows.every(({ file, path }) => file && BEFORE_WORK.test(path)) ? rows.map(({ path }) => path.toLowerCase()) : null;
+};
+
+/** **Those of `paths` that are the first of a check**: where the project has not started at `from` (`unstarted`), the task
+ *  wrote what the check's command runs, and the command names nothing `from` has, there was no check at work to hold the
+ *  task to. All the own files `from` lacks then; none otherwise. */
+const firstMade = async (o: Pick<Pinning, 'check' | 'cwd' | 'from'>, paths: readonly string[]): Promise<readonly string[]> => {
+  const line = o.check.run.toLowerCase(), held = programsOf(o.check.run).some((path) => paths.includes(path)) ? await unstarted(o.cwd, o.from) : null;
+  if (held === null || held.some((path) => line.includes(path.slice(0, path.includes('/') ? path.indexOf('/') : undefined)))) return [];
+  return paths.filter((path) => !held.includes(path.toLowerCase()));
+};
+
 /** NUL-separated names git lists in `dir`, a file's name never read as a pathspec pattern. */
 const listed = async (dir: string, args: readonly string[], paths: readonly string[]): Promise<Result<ReadonlySet<string>, Error>> => {
   const out = await daemonGit(dir, ['--literal-pathspecs', ...args, '--', ...paths], { raw: true });
@@ -351,6 +381,8 @@ const listed = async (dir: string, args: readonly string[], paths: readonly stri
  *  or what it was forked from), so it is removed. One neither holds, such as an ignored file a worker left in its own
  *  checkout, is already absent. */
 const layFrom = async (dir: string, o: { readonly from: string; readonly paths: readonly string[] }): Promise<Result<unknown, Error>> => {
+  // Asked about no path, git answers about every one.
+  if (o.paths.length === 0) return ok('');
   const [fresh, cut, kept] = await Promise.all([listed(dir, ['ls-files', '-z', '--others', '--exclude-standard'], o.paths), listed(dir, ['ls-files', '-z'], o.paths), listed(dir, ['ls-tree', '-r', '-z', '--name-only', o.from], o.paths)]);
   if (!fresh.ok || !cut.ok || !kept.ok) return !fresh.ok ? fresh : !cut.ok ? cut : kept;
   const known = o.paths.filter((path) => !fresh.value.has(path) && (cut.value.has(path) || kept.value.has(path)));
@@ -359,15 +391,21 @@ const layFrom = async (dir: string, o: { readonly from: string; readonly paths: 
   return daemonGit(dir, ['--literal-pathspecs', 'restore', `--source=${o.from}`, '--worktree', '--', ...known]);
 };
 
-/** **`run` in a throwaway checkout, `cut`, with `paths` as the commit `from` has them**: laid there through git — a
- *  path `from` lacks is gone for the run — then run, then dropped. No checkout anyone works in is written, so however
- *  the run ends, the daemon dying in it too, none is left changed. Git's own words where it could not cut or lay the
- *  files, and then nothing ran. */
-const pinnedRun = async <T>(cut: () => Promise<Result<Throwaway, string>>, o: { readonly from: string; readonly paths: readonly string[] }, run: (dir: string) => Promise<T>): Promise<Result<T, string>> => {
+/** Every file in the throwaway `dir` as `from` has it, but what Briefy put there. */
+const layWhole = async (dir: string, from: string): Promise<Result<unknown, Error>> => {
+  const laid = await daemonGit(dir, ['restore', `--source=${from}`, '--staged', '--worktree', '--', '.']);
+  return laid.ok ? daemonGit(dir, ['clean', '-f', '-d', '-q', ...(await ownPaths(dir)).map((name) => `--exclude=/${name}`)]) : laid;
+};
+
+/** **`run` in a throwaway checkout, `cut`, with `paths` as the commit `from` has them**, or every file where
+ *  `paths` is null: laid there through git — a path `from` lacks is gone for the run — then run, then dropped. No
+ *  checkout anyone works in is written, so however the run ends, the daemon dying in it too, none is left changed. Git's
+ *  own words where it could not cut or lay the files, and then nothing ran. */
+const pinnedRun = async <T>(cut: () => Promise<Result<Throwaway, string>>, o: { readonly from: string; readonly paths: readonly string[] | null }, run: (dir: string) => Promise<T>): Promise<Result<T, string>> => {
   const out = await cut();
   if (!out.ok) return out;
   try {
-    const laid = await layFrom(out.value.dir, o);
+    const { paths } = o, laid = paths === null ? await layWhole(out.value.dir, o.from) : await layFrom(out.value.dir, { ...o, paths });
     return laid.ok ? ok(await run(out.value.dir)) : err(laid.error.message);
   } finally {
     await out.value.drop();
@@ -391,6 +429,14 @@ const pinnedRow = <C extends Row>(ran: C, paths: readonly string[]): Pinned<C> =
  *  program the task changed, such as `bun src/cli.ts --version`, which only this run reads as the task wrote it. */
 const leftRed = <C extends Row>(ran: C, paths: readonly string[]): C => ({ ...ran, evidence: `this task changed ${ran.name}'s own files (${named(paths)}), and as it left them the check failed\n${ran.evidence}` });
 
+/** How a row says its command runs a file the base does not have yet, first on its evidence: `pinnedNote` finds it there. */
+const FIRST = 'warning: the base does not have what this check runs';
+/** A row that passed with the own files the base does not have, `first`, as the task made them: no person approved them. */
+const firstRow = <C extends Row>(ran: C, first: readonly string[], paths: readonly string[]): Pinned<C> => {
+  const rest = paths.filter((path) => !first.includes(path)), but = rest.length === 0 ? '' : `, with its other own files (${named(rest)}) as the base has them`;
+  return { ...ran, pinned: paths, warning: true, evidence: `${FIRST}, which this task wrote in ${named(first)}, so nobody approved it before: it fails on the base and passes as this task made it${but}\n${ran.evidence}` };
+};
+
 /** How a row says its program loads a module the task changed, first on its evidence: `pinnedNote` finds it there. */
 const LOADED = 'warning: this task changed what this check’s program loads';
 /** A row that passed, once the check ran again with what its program loads as the base has it: as it was where that
@@ -403,9 +449,9 @@ const loadedRow = <C extends Row>(row: C, paths: readonly string[], again: Resul
 
 /** What a check with its own files pinned is run on: the work, `ref` as `cwd` reads it; its own files the work changed;
  *  the others its program loads; and the throwaway its pinned runs are made in. */
-type Pinning = { readonly name: string; readonly cwd: string; readonly ref: string; readonly from: string; readonly paths: readonly string[] | null; readonly loaded?: () => Promise<Loaded>; readonly cut: (sha: string) => Promise<Result<Throwaway, string>> };
-const laidIn = async <T>(o: Pinning, paths: readonly string[], run: (dir: string) => Promise<T>): Promise<Result<T, string>> => {
-  const at = await daemonGit(o.cwd, ['rev-parse', '--verify', '--end-of-options', `${o.ref}^{commit}`]);
+type Pinning = { readonly check: Made & { readonly name: string }; readonly cwd: string; readonly ref: string; readonly from: string; readonly paths: readonly string[] | null; readonly loaded?: () => Promise<Loaded>; readonly cut: (sha: string) => Promise<Result<Throwaway, string>> };
+const laidIn = async <T>(o: Pinning, paths: readonly string[] | null, run: (dir: string) => Promise<T>): Promise<Result<T, string>> => {
+  const at = await daemonGit(o.cwd, ['rev-parse', '--verify', '--end-of-options', `${paths === null ? o.from : o.ref}^{commit}`]);
   return at.ok ? pinnedRun(() => o.cut(at.value), { from: o.from, paths }, run) : err(at.error.message);
 };
 /** `row` once what its program loads was looked behind (`loadedRow`): one that is red already, or that covered nothing
@@ -417,23 +463,40 @@ const loadedToo = async <C extends Row>(o: Pinning, row: C, run: (dir: string) =
   return cut === undefined ? said : { ...said, evidence: `${said.evidence}\n· not all this check’s program loads was read: it stops at ${String(cut)} modules and ${String(cut)} config files` };
 };
 
+/** What a run that shows nothing of the check carries: it could not start, or was stopped at its limit. */
+const SHOWS_NOTHING = ['unrun', 'notChecked', 'timedOut'], isRed = (ran: Result<Row, string>): boolean => ran.ok && !ran.value.ok && !SHOWS_NOTHING.some((mark) => mark in ran.value);
+
+/** **A check run with its own files, `paths`, as the base has them, and once more where it could not pass so.** Where the
+ *  project's first work wrote the check (`firstMade`), and it is red on the untouched base too, that run says nothing of the
+ *  work. The own files the base has are then laid as it has them, those it lacks stay as the task made them, and this
+ *  run decides. */
+const pinnedOrFirst = async <C extends Row>(o: Pinning, paths: readonly string[], run: (dir: string) => Promise<C>): Promise<Pinned<C> | Unlaid | C> => {
+  const own = await laidIn(o, paths, run), first = isRed(own) ? await firstMade(o, paths) : [];
+  if (!own.ok) return unlaid(o.check.name, own.error);
+  if (first.length === 0 || !isRed(await laidIn(o, null, run))) return loadedToo(o, pinnedRow(own.value, paths), run);
+  const rest = paths.filter((path) => !first.includes(path)), again = await laidIn(o, rest, run);
+  if (!again.ok) return unlaid(o.check.name, again.error);
+  if (!again.value.ok) return rest.length === 0 ? again.value : pinnedRow(again.value, rest);
+  return firstRow(await loadedToo({ ...o, paths: rest }, again.value, run), first, paths);
+};
+
 /** **A check whose own files a task changed, `paths`**: run first as the task left them, `asLeft`, and where that passed,
  *  again with those files as `from` has them, in the throwaway checkout `cut` makes of `ref` as `cwd` reads it. Red
- *  where either run is, so it never vouches for less than either did alone. Where both passed, once more with what its
- *  program loads, `loaded`, laid the same way beside them, which only adds words (`loadedRow`). Its row, or why it could
- *  not be run so — null where git did not say what the task changed. */
+ *  where either run is, so it never vouches for less than either did alone, but for the check a project's first work wrote
+ *  (`pinnedOrFirst`). Where both passed, once more with what its program loads, `loaded`, laid the same way beside them,
+ *  which only adds words (`loadedRow`). Its row, or why it could not be run so — null where git did not say what the
+ *  task changed. */
 export const pinnedCheck = async <C extends Row>(o: Pinning & { readonly asLeft: () => Promise<C> }, run: (dir: string) => Promise<C>): Promise<Pinned<C> | Unlaid | C> => {
-  if (o.paths === null) return unlaid(o.name, 'git did not say what the task changed');
+  if (o.paths === null) return unlaid(o.check.name, 'git did not say what the task changed');
   const left = await o.asLeft();
   if (o.paths.length === 0) return loadedToo(o, left, run);
   if (!left.ok) return leftRed(left, o.paths);
-  const own = await laidIn(o, o.paths, run);
-  return own.ok ? loadedToo(o, pinnedRow(own.value, o.paths), run) : unlaid(o.name, own.error);
+  return pinnedOrFirst(o, o.paths, run);
 };
 
 /** What a verdict's rows say of check files the task changed, as the merge line's note and the reviewer read it: '' for none. */
 export const pinnedNote = (checks: readonly { readonly name: string; readonly pinned?: readonly string[] | undefined; readonly evidence?: string }[]): string => {
-  const said = checks.flatMap((c) => (c.pinned === undefined || c.pinned.length === 0 ? [] : [`${c.name}: ${named(c.pinned)}`]));
-  const loads = checks.flatMap(({ name, evidence = '' }) => (evidence.startsWith(LOADED) ? [`${name}: ${evidence.split('\n', 1).join('')}`] : []));
+  const said = checks.flatMap((c) => (c.pinned === undefined || c.pinned.length === 0 || c.evidence?.startsWith(FIRST) === true ? [] : [`${c.name}: ${named(c.pinned)}`]));
+  const loads = checks.flatMap(({ name, evidence = '' }) => evidence.split('\n').filter((line, i) => (i === 0 || (i === 1 && evidence.startsWith(FIRST))) && (line.startsWith(FIRST) || line.startsWith(LOADED))).map((line) => `${name}: ${line}`));
   return [...(said.length === 0 ? [] : [`this task changed files its declared checks run, and they ran as it left them and as the base has them — ${said.join(' · ')}`]), ...loads].join(' · ');
 };

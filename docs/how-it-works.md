@@ -393,7 +393,10 @@ passed on the same committed tree before is not run again, and still says what t
   track, ignored ones too, so a `.env` a worker left there is an own file the task changed. Git is asked only where
   the globs reach, so files ignored elsewhere, however many, are never listed. What Briefy put in the checkout is not
   the task's: its own files, the installs it links, and a copy `.worktreeinclude` made that still holds your file's
-  bytes, read never through a link. The modules those files import are read as the base
+  bytes, read never through a link. Where the base holds only dotfiles, dot folders and the texts about a
+  project, the task wrote what the command runs (its program, the `package.json` of a package script, or a makefile), and
+  the check is red on the untouched base too, the own files the base lacks stay as the task made them, those it has are
+  laid as it has them, and that run decides. The modules those files import are read as the base
   has them. A file a check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say
   which modules make the check, and lists them under `own`. Where the task changed one `own` does not list, its gate
   runs the check once more with that module as the base has it, and a red there is a note to you and the reviewer,
