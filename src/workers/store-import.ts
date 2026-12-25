@@ -9,6 +9,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { detectJailBackend, jailForCheckout, real, realBeside, type JailBackend } from './jail.js';
+import { withoutSecrets } from './env.js';
 import { execOff } from './spawn-off.js';
 import type { Pin } from './git-pins.js';
 
@@ -66,6 +67,10 @@ export class ImportFailed extends Error {
   }
 }
 
+/** The daemon's environment without its secret-shaped names, but with the settings it gives git whole, since git stops
+ *  where their count names one that is gone. */
+const gitsEnv = (): NodeJS.ProcessEnv => ({ ...withoutSecrets(), ...Object.fromEntries(Object.entries(process.env).filter(([name]) => /^GIT_CONFIG_KEY_\d+$/u.test(name))) });
+
 const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<Result<void, Error>> => {
   const own = join(pin.gitdir, 'objects');
   const stamp = await stampOf(own);
@@ -78,7 +83,7 @@ const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<
   const listing = reader.wrap('/bin/sh', ['-c', OWN_OBJECTS, 'sh', own]);
   let lacked: readonly string[] | null = null;
   const run = await tryCatch(async () => {
-    const held = namesIn((await execOff(listing.file, listing.args, { cwd: at, env: { ...process.env, ...view }, timeout: IMPORT_MS, maxBuffer: LISTING_BYTES })).stdout);
+    const held = namesIn((await execOff(listing.file, listing.args, { cwd: at, env: { ...gitsEnv(), ...view }, timeout: IMPORT_MS, maxBuffer: LISTING_BYTES })).stdout);
     if (held === '') return;
     const known = (await execOff('git', ['--git-dir', pin.common, 'cat-file', '--batch-check=%(objectname)'], { input: held, timeout: IMPORT_MS, maxBuffer: LISTING_BYTES })).stdout;
     const missing = known.split('\n').filter((line) => line.endsWith(' missing')).map((line) => line.slice(0, -' missing'.length));
@@ -87,7 +92,7 @@ const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<
     const pack = reader.wrap('git', [...closed, 'pack-objects', '--local', '-q', '--stdout']);
     const packed = ['env', ...Object.entries(view).map(([name, value]) => `${name}=${value}`), pack.file, ...pack.args].map(quoted).join(' ');
     // A pack cut short, or none, is refused by index-pack, so the line fails wherever either side does.
-    await execOff('/bin/sh', ['-c', `${packed} | git --git-dir=${quoted(pin.common)} index-pack --stdin`], { cwd: at, input: `${missing.join('\n')}\n`, timeout: IMPORT_MS });
+    await execOff('/bin/sh', ['-c', `${packed} | git --git-dir=${quoted(pin.common)} index-pack --stdin`], { cwd: at, env: gitsEnv(), input: `${missing.join('\n')}\n`, timeout: IMPORT_MS });
   });
   if (!run.ok) return err(new ImportFailed(`the checkout's git objects could not be taken into the shared store: ${run.error.message}`, lacked));
   taken.set(pin.gitdir, stamp);

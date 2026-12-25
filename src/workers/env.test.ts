@@ -4,7 +4,7 @@ import { connect, createServer, Server } from 'node:net';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { moveHome, spawnDaemon } from '../core/runtime.js';
-import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, workerEnv, workerGit } from './env.js';
+import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, withoutSecrets, workerEnv, workerGit } from './env.js';
 import { doorRange } from './door-range.js';
 import * as commands from '../providers/cli-bins.js';
 import * as processes from './spawn-off.js';
@@ -173,6 +173,10 @@ describe('worker Git probe', () => {
 });
 
 describe('worker environment', () => {
+  it('leaves a program of Briefy’s own everything but the secret-shaped names', () => {
+    expect(withoutSecrets({ PATH: '/bin', EDITOR: 'vi', OPENAI_API_KEY: 'k', GH_TOKEN: 't', GIT_CONFIG_KEY_0: 'core.abbrev' })).toEqual({ PATH: '/bin', EDITOR: 'vi' });
+  });
+
   it('keeps the daemon command path and shell through a worker scrub without losing the jail mark', async () => {
     const env = workerEnv({
       PATH: '/worker/shells:/opt/homebrew/bin:/usr/bin:/bin',
