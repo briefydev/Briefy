@@ -2,19 +2,20 @@
 // environment the chat's own CLI session runs in (`claude-binary.ts ON_THE_PLAN`), the binary unchanged, no token passed,
 // stored or read here, never `--bare` (it skips the login). No tools, one turn, nothing kept.
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { ON_THE_PLAN } from './claude-binary.js';
 import { onPathAsync } from './cli-bins.js';
+import { emptyTemp } from '../workers/own-temp.js';
 
 /** What one print call ran: its exit code, what it printed, and how long it took. */
 type Printed = { readonly code: number | null; readonly out: string; readonly err: string };
-/** **The one spawn**: the binary as installed, in the chat's environment, in a folder of no project, the prompt on its
+/** **The one spawn**: the binary as installed, in the chat's environment, in an empty folder, the prompt on its
  *  stdin; killed at `ms`. A seam, so a test runs no CLI. */
-const printOnce = (bin: string, args: readonly string[], prompt: string, ms: number): Promise<Printed> =>
-  new Promise((done) => {
-    const child = spawn(bin, [...args], { cwd: tmpdir(), env: { ...process.env, ...ON_THE_PLAN }, stdio: ['pipe', 'pipe', 'pipe'], signal: AbortSignal.timeout(ms), killSignal: 'SIGKILL' });
+const printOnce = async (bin: string, args: readonly string[], prompt: string, ms: number): Promise<Printed> => {
+  const cwd = await emptyTemp();
+  return new Promise((done) => {
+    const child = spawn(bin, [...args], { cwd, env: { ...process.env, ...ON_THE_PLAN }, stdio: ['pipe', 'pipe', 'pipe'], signal: AbortSignal.timeout(ms), killSignal: 'SIGKILL' });
     let [out, said] = ['', ''];
     child.stdout.on('data', (b: Buffer) => { out += String(b); });
     child.stderr.on('data', (b: Buffer) => { said += String(b); });
@@ -23,6 +24,7 @@ const printOnce = (bin: string, args: readonly string[], prompt: string, ms: num
     child.stdin.on('error', () => undefined);
     child.stdin.end(prompt);
   });
+};
 
 /** How much of the CLI's own words a failed run keeps. */
 const SAID_CHARS = 200;

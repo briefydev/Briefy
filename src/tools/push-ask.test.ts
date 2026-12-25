@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { paths } from '../core/paths.js';
 import { err } from '../core/result.js';
@@ -18,6 +18,7 @@ import { branchesIn, remotePair, saidIn, went } from './fixture.js';
 import { firstWay, gitsUnasked, othersKept, othersUnasked, pushAsks, pushSaid, pushWay, workersWay, type Push } from './push-ask.js';
 import { gitIn, tempDir } from '../workers/fixture.js';
 import { needs, onHost } from '../workers/jail-fixture.js';
+import { turnsFolder } from '../workers/jail-turn.js';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 /** A home of this file's own: a hooks folder is shared by every process of one home, those of other test files too. */
@@ -82,7 +83,7 @@ describe.each<Way>(['config', 'folder'])('a push asked at git’s own signal, fr
     for (const [TMPDIR, under] of folders) {
       const pushes = await pushAsks(() => Promise.resolve(null), { env: { ...workerEnv(), TMPDIR }, folder: temp, way, under });
       try {
-        expect([under, dirname(dirname(pushes.dir)), existsSync(pushes.dir)]).toEqual([under, tmpdir(), true]);
+        expect([under, dirname(dirname(pushes.dir)), existsSync(pushes.dir)]).toEqual([under, join(tmpdir(), basename(turnsFolder())), true]);
       } finally { await pushes.close(); }
     }
   });

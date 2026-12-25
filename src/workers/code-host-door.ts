@@ -9,7 +9,7 @@
 // rides through: a token the worker found authenticates nothing here, a read included. The worker
 // trusts that authority through the bundle its environment names (`codeHostTrust`): the Mozilla roots Node carries,
 // and this one. `BRIEFY_CODE_HOST_DOOR=0` turns the door off: the hosts are tunnelled as before.
-import { readdir, rm } from 'node:fs/promises';
+import { readdir, rename, rm } from 'node:fs/promises';
 import { request as plain } from 'node:http';
 import { request as secure } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,7 @@ import { tlsDoor, type Carry, type Entry } from './login-mask-tls.js';
 import { javaTold, javaTrust, javaTrusts } from './java-trust.js';
 import type { Upstream } from './login-mask.js';
 import { roomAuthority, type Authority, type Sealed } from './room-authority.js';
+import { ownTemp } from './own-temp.js';
 import { trustBundles } from './scratch.js';
 import { writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
@@ -73,6 +74,15 @@ export const sweepBundles = async (dir: string = tmpdir(), running: (pid: number
   await Promise.all(gone.map((name) => rm(join(dir, name), { force: true })));
   return gone.length;
 };
+/** `data` at `file`, made in Briefy's own folder and moved to the name: what stands there, a link or a folder too, is replaced
+ *  and never written through. */
+const placed = async (file: string, data: string | Uint8Array): Promise<void> => {
+  const dir = await ownTemp('trust'), made = join(dir, 'made');
+  try {
+    await writeWhole(made, data);
+    if (!(await tryCatch(() => rename(made, file))).ok) { await rm(file, { recursive: true, force: true }); await rename(made, file); }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+};
 let written: Promise<void> | null = null;
 /** The bundle written, once, off the daemon's loop: what a proxy waits on before it says it listens. Those a stopped
  *  daemon left go first; this one goes as the daemon stops (`dropCodeHostBundle`). */
@@ -82,7 +92,7 @@ export const codeHostReady = (): Promise<void> => {
   written ??= (async () => {
     await sweepBundles();
     const trusted = [...rootCertificates, authority.pem], { pem, java } = trustBundles();
-    await Promise.all([writeWhole(pem, trusted.join('\n')), writeWhole(java, javaTrust(trusted))]);
+    await Promise.all([placed(pem, trusted.join('\n')), placed(java, javaTrust(trusted))]);
   })();
   return written;
 };

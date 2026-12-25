@@ -1,10 +1,11 @@
 // What a first commit would take, counted by git itself and without writing anything into the folder.
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countFiles, inspect } from './inspect.js';
 import { repoInside } from '../workers/fixture.js';
+import { turnsFolder } from '../workers/jail-turn.js';
 import { useKeptOut } from '../core/secrets.js';
 import { INIT } from '../core/budgets.js';
 
@@ -88,7 +89,7 @@ describe('what the card is told before the first commit', () => {
   // Its own git went nowhere: four were left in the owner's temp dir by 2026-10-07, one per offer (task row 83).
   it('takes its own probe away with it', async () => {
     const root = fixture();
-    const probes = (): readonly string[] => readdirSync(tmpdir()).filter((name) => /^briefy-inspect-[^-]+$/u.test(name));
+    const probes = (): readonly string[] => [tmpdir(), turnsFolder()].flatMap((dir) => (existsSync(dir) ? readdirSync(dir) : [])).filter((name) => name.startsWith('briefy-inspect-') || name.startsWith(`${String(process.pid)}-inspect-`));
     const before = probes();
     expect((await inspect(root)).probed).toBe(true);
     expect(probes()).toEqual(before);

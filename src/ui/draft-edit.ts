@@ -3,11 +3,11 @@
 // draft goes to a file of its own, the terminal is handed to the editor the way the plan's is (`plan-open.ts`,
 // `handover.ts`), and what you saved is the draft when it comes back — trailing newline off, since Enter is
 // what sends it. Nothing saved, or the editor could not run: the draft stays what it was.
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { editorFor, type Handed } from './handover.js';
 import { FAILED, type Tell } from './live.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 export type DraftEdit = { readonly io: Handed; readonly env: Readonly<Record<string, string | undefined>>; readonly say: Tell };
 
@@ -16,7 +16,8 @@ const NAME = 'draft.md';
 
 /** The draft after your editor: the text saved, or null when nothing changed or the editor could not run. */
 export const editDraft = async (d: DraftEdit, draft: string): Promise<string | null> => {
-  const dir = await mkdtemp(join(tmpdir(), 'briefy-'));
+  // An editor in a window of its own may still have it open once this process has ended.
+  const dir = await ownTemp('draft', { outlives: true });
   const file = join(dir, NAME);
   try {
     await writeFile(file, draft, 'utf8');

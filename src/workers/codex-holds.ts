@@ -1,7 +1,6 @@
 // Whether Briefy can ask about the calls of a Codex session with no sandbox: only its own hook hears of them, so a Codex that
 // does not run that hook, or does not say in it where a command runs, has its sessions in the sandbox.
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { newer } from '../core/update-check.js';
@@ -11,6 +10,7 @@ import { listed } from './codex-hooks-list.js';
 import { CODEX_READS, theirHooks } from './codex-own.js';
 import { NeedsSandbox, UNASKED, type OwnStart } from './own-start.js';
 import { roomHome } from './room-home.js';
+import { ownTemp } from './own-temp.js';
 
 /** Codex's first version whose hook names the folder a command runs in; before it, the session's own. */
 const NAMES_FOLDER_FROM = '0.166.0';
@@ -42,7 +42,7 @@ export const hooksHeard = async ({ home, cwd, file, own, env }: Omit<Listing, 't
 
 /** The same in a home with nothing else in it. */
 const runsAlone = async (file: string): Promise<boolean | null> => {
-  const home = await mkdtemp(join(tmpdir(), 'briefy-codex-hooks-')), runs = await tryCatch(async () => {
+  const home = await ownTemp('codex-hooks'), runs = await tryCatch(async () => {
     const trust = writeRoomHooks(home, join(home, 'facts'), { asks: { reads: CODEX_READS } });
     return runsOurs({ home, cwd: home, file, trust, ours: Object.keys(trust) });
   });

@@ -15,8 +15,7 @@
 // jailed worker writes none of these refs (`gitWritableOf` opens no `refs/briefy`): only the daemon keeps them.
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, rename as move, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, mkdir, rename as move, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -24,6 +23,7 @@ import { daemonGit } from '../workers/daemon-git.js';
 import type { Worktree } from '../workers/worktree.js';
 import { git } from './results.js';
 import { indexOf, inCheckout as inRoom, treeNow } from './work-now.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 /** One turn: what you asked, when, and the checkout before it, after it — and when that was — what its CLI said at its
  *  end ('' where it said nothing a hook carries), and when `/undo` took it back. */
@@ -87,7 +87,7 @@ const keptIndex = async (room: Room): Promise<string> => {
 
 /** A throwaway index for the length of `work` — for a tree that is not the checkout's (`againBase`). */
 const withIndex = async <T>(work: (index: string) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
-  const dir = await mkdtemp(join(tmpdir(), 'briefy-turn-'));
+  const dir = await ownTemp('index');
   try {
     return await work(join(dir, 'index'));
   } finally {

@@ -39,7 +39,7 @@ describe('the boot line', () => {
     const { client } = fakeClient(() => null);
     // Bypass the real home/tty preflight; all daemon and file reads use stand-ins.
     vi.spyOn(homes, 'homeUnusable').mockReturnValue('stand-in home');
-    vi.spyOn(reload, 'readClientReload').mockReturnValue(undefined);
+    vi.spyOn(reload, 'readClientReload').mockResolvedValue(undefined);
     vi.spyOn(daemon, 'connectOrStart').mockResolvedValue(ok(client));
     vi.spyOn(updates, 'freshen').mockResolvedValue({ client, restarted: false, note: null });
     vi.spyOn(install, 'otherCopy').mockReturnValue(null);

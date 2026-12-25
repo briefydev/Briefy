@@ -5,8 +5,7 @@
 //   · each finding on a line the diff shows is a line comment, with a ```suggestion block GitHub applies in one click;
 //     one on a line the diff does not show is listed in the summary, never dropped;
 //   · the review says how to hand the fixing to Briefy (`@briefy fix`).
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
@@ -32,6 +31,7 @@ import { createCurator } from '../memory/curator.js';
 import { blockingIn } from './severity.js';
 import { reviewerAsk, reviewerOutput, reviewerResult, type ReviewerJob } from './review-session.js';
 import { namedJob } from './review-name.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 /** An open PR, as the review reads it. */
 export type Foreign = { readonly number: number; readonly title: string; readonly body: string; readonly author: string; readonly head: string; readonly branch?: string; readonly base?: string; readonly fork?: boolean; readonly bot?: boolean };
@@ -203,7 +203,7 @@ export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; reado
   const onLine = (f: Finding): boolean => files.some((x) => x.path === f.path && x.lines.has(f.line));
   const inline = found.filter(onLine);
   const payload = { commit_id: pr.head, event: 'COMMENT', body: bodyOf(parts, { by: parts[0]?.by ?? '', inline: inline.length, outside: found.filter((f) => !onLine(f)), unread: unreadIn(listing) }), comments: inline.map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: commentOf(f) })) };
-  const dir = await mkdtemp(join(tmpdir(), 'briefy-review-'));
+  const dir = await ownTemp('review');
   try {
     const file = join(dir, 'review.json');
     await writeFile(file, postedJson(payload));

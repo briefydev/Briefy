@@ -1,13 +1,13 @@
 // Codex's native catalog can advertise input items that Sign in with ChatGPT does not accept.
 // Keep the chosen model and effort; use top-level reasoning.effort instead of configuration_update.
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { isObject, recordOf } from '../core/schema.js';
 import { BORN } from './owner-mark.js';
+import { ownTemp } from './own-temp.js';
 
 const run = promisify(execFile);
 export const roomCatalogFile = (home: string): string => join(home, 'briefy-models.json');
@@ -29,7 +29,7 @@ export const roomCatalog = (text: string): string | null => {
  * Carry the checked JSON to the resident holder, not a daemon-local cache or a temporary filename. */
 export const readRoomCatalog = async (file: string): Promise<Result<string, string>> => {
   const read = await tryCatch(async () => {
-    const home = await mkdtemp(join(tmpdir(), 'briefy-codex-models-'));
+    const home = await ownTemp('codex-models');
     try {
       const { stdout } = await run(file, ['debug', 'models'], {
         cwd: home, env: { HOME: home, CODEX_HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin', [BORN]: '1' },

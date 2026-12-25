@@ -4,7 +4,6 @@
 // the workers' hook channel (`workers/hooks.ts`).
 import { access, constants, lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
@@ -19,6 +18,7 @@ import { quoted } from '../core/shell.js';
 import { configEnv } from '../harness/git-shut.js';
 import { workerEnv } from '../workers/env.js';
 import { answersOf, commandFor, watchHooks, type Answerer, type HookDialect } from '../workers/hooks.js';
+import { ownTemp } from '../workers/own-temp.js';
 import { CONFIG_HOOKS_FROM, GIT_PROBE_MS, type Way, type WorkerShells } from '../workers/worker-git.js';
 import { folderPairs, hooksFolder, triedIn } from './push-hooks.js';
 
@@ -98,10 +98,10 @@ const underTemp = async (env: NodeJS.ProcessEnv, under: string): Promise<string 
   const is = await lstat(at);
   return is.isDirectory() && is.uid === process.getuid?.() && (is.mode & OTHERS_WRITE) === 0 ? at : null;
 };
-/** A new folder for one run's requests: in `under`, where the run's own sandbox writes that, else in Briefy's temp folder. */
+/** A new folder for one run's requests: in `under`, where the run's own sandbox writes that, else Briefy's own (`own-temp.ts`). */
 const requestsIn = async (env: NodeJS.ProcessEnv, under: string | undefined): Promise<string> => {
   const made = under === undefined ? null : await tryCatch(async () => { const at = await underTemp(env, under); return at === null ? null : mkdtemp(join(at, PUSHES)); });
-  return made?.ok === true && made.value !== null ? made.value : mkdtemp(join(tmpdir(), PUSHES));
+  return made?.ok === true && made.value !== null ? made.value : ownTemp('push');
 };
 
 /** Null to let a push go, else why not. `signal`: git stopped waiting for the answer. */
@@ -167,7 +167,7 @@ type Probe = { readonly git: string; readonly env: NodeJS.ProcessEnv; readonly w
 /** The first of `ways` in which `git` asks: the push hook, set as `pushAsks` sets it, is run in an empty repository. The
  *  files of git's config are left out: the environment's pairs come after them. */
 const triedWays = async ({ git, env, ways, late, started }: Probe): Promise<Way | null> => {
-  const at = await mkdtemp(join(tmpdir(), 'briefy-hooks-')), mark = join(at, 'ran'), dir = join(at, 'asks'), command = `f() { : > ${quoted(mark)}; false; }; f`;
+  const at = await ownTemp('hooks'), mark = join(at, 'ran'), dir = join(at, 'asks'), command = `f() { : > ${quoted(mark)}; false; }; f`;
   const base = { ...Object.fromEntries(Object.entries(env).filter(([name]) => !ELSEWHERE.has(name))), ...NOBODY, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ALLOW_PROTOCOL: 'file' };
   const runs = (pairs: Pairs): Try['run'] => async (...args) => (await started(git, ['-C', at, ...args], { env: { ...base, ...after(env, pairs) }, signal: late })).stdout.trim().split('\n').at(-1) ?? '';
   try {

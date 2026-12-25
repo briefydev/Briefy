@@ -5,9 +5,8 @@
 // written into the folder: "not now" leaves it bit-identical, so the proposed ignore lines go into the *probe's*
 // `info/exclude` — not `-c core.excludesFile`, which *replaces* the developer's own global excludes.
 import { execFile } from 'node:child_process';
-import { mkdtemp, opendir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { opendir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { INIT } from '../core/budgets.js';
@@ -17,6 +16,7 @@ import { secretsKnown } from '../providers/keys.js';
 import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { walkFiles } from '../core/walk.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 const run = promisify(execFile);
 
@@ -148,7 +148,7 @@ export const inspect = async (folder: string): Promise<Inspection> => {
   const found = await manifestsIn(folder);
   // A folder's own `.gitignore` stays as it is and git honours it; where it misses a secret, `risky` says so.
   const ignore = existsSync(join(folder, '.gitignore')) ? '' : ignoreFor(found);
-  const made = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-inspect-')));
+  const made = await tryCatch(() => ownTemp('inspect'));
   if (!made.ok) return blindOf(ignore, await failureOf(folder, made.error));
   // The probe's own git goes with its answer (task row 83): it was left behind, one folder per offer to make a repo.
   try {

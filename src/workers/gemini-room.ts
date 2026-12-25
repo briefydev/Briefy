@@ -20,9 +20,8 @@
 //   `GOOGLE_GEMINI_BASE_URL`. Gemini sends its key in `x-goog-api-key`, the header the forwarder swaps it in (0.62.0,
 //   proven 2026-10-01: its model calls went to the base URL, the key in that header and nowhere else).
 import { randomBytes } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { tryCatch } from '../core/result.js';
 import { PTY } from '../core/budgets.js';
 import { isObject } from '../core/schema.js';
@@ -40,6 +39,7 @@ import type { Titles } from './room-signals.js';
 import type { Refusal } from './room-refusal.js';
 import { asRoom, type EventMap, hooksFor, reasonOf, roomHome, roomWord, textField, writeInstructionsTo, writeMade } from './room-home.js';
 import { execOff } from './spawn-off.js';
+import { ownTemp } from './own-temp.js';
 
 const CLI = 'gemini';
 
@@ -199,7 +199,7 @@ const prepared: NonNullable<RoomDoor['prepare']> = async (room) => {
 /** Whether this Gemini loads Briefy's extension on the user's settings, tried in a home of its own: only its hook hears of the
  *  calls of a session with no sandbox. */
 const unheld = async ({ file, version }: Pick<RoomCli, 'file' | 'version'>): Promise<string | null> => {
-  const home = await mkdtemp(join(tmpdir(), 'briefy-gemini-'));
+  const home = await ownTemp('gemini');
   try {
     const why = await unloaded({ home, cwd: home, file, jail: unjailed(), reads: () => true }, LINK_S);
     return why === null ? null : notLoaded(` ${version}`, why);

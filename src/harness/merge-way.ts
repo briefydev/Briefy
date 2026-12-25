@@ -2,8 +2,7 @@
 // A **goal** keeps `--no-ff`, so it stays one node in the history with its tasks' commits under it.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { hookWidth, shortened } from '../core/phrase.js';
 import { withRulesAside } from '../workers/rules-files.js';
@@ -19,6 +18,7 @@ import { placeOfOrigin } from './lands-on.js';
 import type { Separate } from '../memory/task-filing.js';
 import { checkoutAt } from './throwaway.js';
 import { worktreesPruned } from '../workers/daemon-git.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 /** Enough of a row to land it: which branch, the checkout to replay in where it still has one, and what to call it
  *  in a sentence the developer reads. */
@@ -199,7 +199,7 @@ const shortForms = (message: string, commits: string, keep: readonly string[]): 
  *  refuses — and an error where it could not be asked at all, which says nothing of the message. Run as git runs it for
  *  a commit (`git hook run`, `core.hooksPath` and all), on a copy of the message: never around it. */
 export const hookRefusal = async (git: Git, repo: string, message: string): Promise<Result<string, string>> => {
-  const dir = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-landing-')));
+  const dir = await tryCatch(() => ownTemp('landing'));
   if (!dir.ok) return err(`the commit-msg hook could not be asked: ${dir.error.message}`);
   try {
     const file = join(dir.value, 'COMMIT_EDITMSG');
