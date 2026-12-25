@@ -82,11 +82,11 @@ type Heredoc = Scanned['heredocs'][number];
  *  runs, and each command's bodies by where it starts. Each worked out once per line, never once per command. */
 type Reading = { readonly line: string; readonly read: string; readonly nested: number; readonly run: ReadonlySet<string>; readonly bodies: ReadonlyMap<number, readonly Heredoc[]> };
 
-/** Each command's bodies — those whose opener stands in it — in one pass over both, which are in the line's order. */
+/** Each command's bodies — those whose opener stands in it — in one pass over both, in the line's order. */
 const bodiesByCommand = (heredocs: readonly Heredoc[], commands: readonly Command[]): ReadonlyMap<number, readonly Heredoc[]> => {
   const by = new Map<number, Heredoc[]>();
   let k = 0;
-  for (const h of heredocs) {
+  for (const h of [...heredocs].sort((a, b) => a.at - b.at)) {
     while (k < commands.length && (commands[k]?.to ?? 0) <= h.at) k += 1;
     const command = commands[k];
     if (command === undefined || h.at < command.from) continue;

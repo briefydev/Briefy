@@ -166,13 +166,14 @@ describe('the one reading of which commands ask first', () => {
     const ordinary = [
       'grep -rn "git push" src', 'echo "then run git push"', 'git commit -m "git push asks first"', 'git commit -am "stop reading .env"', 'git log --grep="npm publish"', 'rg "npm publish|sudo" docs',
       "cat > notes.md <<'E'\nRun git push, then npm publish. Never sudo. Keep .env out.\nE", "python3 - <<'E'\nt='cat .env'\nopen('a.md','w').write(t)\nE", "python3 - <<'E'\np='.env'\nE", "node -e \"console.log('git push')\"", "cat >> a.md <<'E'\necho $GITHUB_TOKEN\nE",
+      "python3 - <<'E' 3<<'F'\np='.env'\nE\nRun git push, don't ask.\nF",
       'sed -i "" "s/ssh/mosh/" a.md', 'git diff | grep security', 'ls docs/security', 'git add security scutil', 'npm run security', 'cd ssh && ls', 'git checkout -b ssh', 'python3 -c "print(1)" # sudo', 'npx vitest run src/push.test.ts', 'gh pr view 3', 'gh pr checks 70', 'gh api repos/x/y', 'curl -s https://example.com/a.json', 'curl -s localhost:3000/pay', 'npm run checkout', 'curl -d amount=4 https://pay.example.com/v1/charge', 'git stash push -m x',
       'psql $DATABASE_URL -c "select 1"', 'npm run dev', 'docker compose up -d', 'kill 123', 'open index.html',
       // Words every object has, which no table of programs may answer for.
       'grep -rn constructor src', 'grep -rn toString src', 'rg -n __proto__ src lib', 'rg valueOf src | grep hasOwnProperty', 'toString a.md', 'git constructor',
     ];
     expect(await unasked(ordinary)).toEqual(ordinary);
-    const theirs = ["bash <<'E'\ngit push\nE", "sh <<E\ncat .env\nE", 'x=1 git push', 'cd a && git push', 'bash -c "git push"', 'echo "$(cat .env)"', 'cat <<E\n$(cat .env)\nE', 'npm publish', 'sudo ls', "cat .env <<'E'\nE", "ssh host <<'E'\nls\nE", 'echo hi | sudo tee /etc/x', 'env A=1 sudo ls', 'xargs git push', 'time git push', "eval 'git push'", 'git push --no-verify', 'security find-generic-password -s x -w', 'timeout 5 ssh h ls', 'source .env'];
+    const theirs = ["cat <<'E' 3<<'F'\na\nE\nit's b\nF\ngit push", "bash <<'E' 3<<'F'\nls\nE\ngit push\nF", "cat <<'E' 3<<F\na\nE\n$(cat .env)\nF", "cat <<'E' \"$(cat <<'F'\nf\nF\ngit push)\"\ne\nE", "bash <<'E'\ngit push\nE", "sh <<E\ncat .env\nE", 'x=1 git push', 'cd a && git push', 'bash -c "git push"', 'echo "$(cat .env)"', 'cat <<E\n$(cat .env)\nE', 'npm publish', 'sudo ls', "cat .env <<'E'\nE", "ssh host <<'E'\nls\nE", 'echo hi | sudo tee /etc/x', 'env A=1 sudo ls', 'xargs git push', 'time git push', "eval 'git push'", 'git push --no-verify', 'security find-generic-password -s x -w', 'timeout 5 ssh h ls', 'source .env'];
     expect(await unasked(theirs)).toEqual([]);
   });
 

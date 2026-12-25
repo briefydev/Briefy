@@ -10,9 +10,10 @@
 // a `<<` inside it from opening, which is itself a way of reading more. A body is blanked only when it is certain: a
 // whole opener, outside arithmetic, and a line below that is exactly its tag.
 
-/** A here-document: its `<<` at `at`, the opener's end at `rest`, its body from the newline that ends the command's
- *  line at `body` (the delimiter line starting at `close`) to `end`, the end of that line. */
-type Heredoc = { readonly at: number; readonly rest: number; readonly body: number; readonly close: number; readonly end: number; readonly quote: string };
+/** A here-document: its `<<` at `at`, the opener's end at `rest`, the newline that ends the command's line at `line`, its
+ *  body from the newline at `body` — that one, or the end of the body before it — to `end`, the end of its delimiter
+ *  line, which starts at `close`. */
+type Heredoc = { readonly at: number; readonly rest: number; readonly line: number; readonly body: number; readonly close: number; readonly end: number; readonly quote: string };
 
 export type Scanned = {
   /** The line with the inside of every quoted span, every escaped character, every comment and every heredoc body
@@ -23,6 +24,7 @@ export type Scanned = {
   readonly depth: ReadonlyMap<number, number>;
   /** Each comment as `[start, end)`: where a quote or an opener does not open. Read as code all the same. */
   readonly comments: readonly (readonly [number, number])[];
+  /** In the order their bodies stand in, which is not always their openers'. */
   readonly heredocs: readonly Heredoc[];
   /** **Whether the scan could not read the line whole**: a quote or a backtick never closed, an opener with no
    *  delimiter line, a group still open at the end. A shell refuses most of these, but a reading that guesses past
@@ -99,7 +101,7 @@ const linesOf = (text: string): Lines => {
 };
 
 /** How many leading entries are at most `limit`, by bisection — `valueAt` never falls as the index rises. */
-const leadingAtMost = (length: number, valueAt: (i: number) => number, limit: number): number => {
+export const leadingAtMost = (length: number, valueAt: (i: number) => number, limit: number): number => {
   let [lo, hi] = [0, length];
   while (lo < hi) {
     const mid = Math.trunc((lo + hi) / TWO);
@@ -112,8 +114,11 @@ const leadingAtMost = (length: number, valueAt: (i: number) => number, limit: nu
 /** The first of `ends` past `after`. */
 const firstPast = (ends: readonly number[], after: number): number | undefined => ends[leadingAtMost(ends.length, (i) => ends[i] ?? 0, after)];
 
-/** An opener seen, its body not yet begun: the body starts at the first newline the shell ends the command's line at. */
-type Opener = { readonly at: number; readonly rest: number; readonly tag: string; readonly dashed: boolean; readonly quote: string };
+/** An opener seen, its body not yet begun: the body starts at the first newline the shell ends the command's line at,
+ *  after the bodies of the openers before it. `shut`: the substitution it stands in closed before that newline. */
+type Opener = { readonly at: number; readonly rest: number; readonly tag: string; readonly dashed: boolean; readonly quote: string; readonly shut: boolean };
+/** The most openers read on one line: a line with more is left unsure. */
+const MOST_OPENERS = 16;
 
 type Walk = {
   readonly text: string;
@@ -137,7 +142,9 @@ type Walk = {
   /** For each group open, whether it is part of a word; and where the last closer that ends no word stands. */
   readonly words: boolean[];
   joined: number;
-  opener: Opener | null;
+  /** The openers waiting for their bodies: the line's own, then those of each substitution open in it, which the shell
+   *  reads as a line of its own. */
+  readonly openers: Opener[][];
   unsure: boolean;
 };
 
@@ -151,10 +158,13 @@ const blank = (w: Walk, from: number, to: number): number => {
  *  it (the review of `c0f4999`). `<<<` is a string. */
 const openerAt = (w: Walk, i: number): void => {
   const { text } = w;
-  if (w.opener !== null || w.arith > 0 || text[i + 1] !== '<' || text[i + TWO] === '<' || text[i - 1] === '<') return;
+  if (w.arith > 0 || text[i + 1] !== '<' || text[i + TWO] === '<' || text[i - 1] === '<') return;
   const dashed = text[i + TWO] === '-';
   const word = delimiterAt(text, pastBlanks(text, i + TWO + (dashed ? 1 : 0)));
-  if (word !== null) w.opener = { at: i, rest: word.end, tag: word.tag, dashed, quote: word.quoted ? "'" : '' };
+  if (word === null) return;
+  const waiting = w.openers.at(-1);
+  if (waiting === undefined || waiting.length >= MOST_OPENERS) w.unsure = true;
+  else waiting.push({ at: i, rest: word.end, tag: word.tag, dashed, quote: word.quoted ? "'" : '', shut: false });
 };
 
 const pastBlanks = (text: string, from: number): number => {
@@ -190,22 +200,29 @@ const delimiterAt = (text: string, from: number): { readonly tag: string; readon
   return tag === '' ? null : { tag, quoted, end: j };
 };
 
-/** The newline at `i` ends the line an opener stands on: its body runs to the first line that holds only its tag. With
- *  no such line there is no body, and every line under it is read. */
-const bodyAt = (w: Walk, i: number): number => {
-  const o = w.opener;
-  w.opener = null;
-  if (o === null) return i + 1;
+/** Where the first line past `after` that holds only the opener's tag ends. */
+const endOf = (w: Walk, { tag, dashed }: Opener, after: number): number | undefined => {
   w.lines ??= linesOf(w.text);
-  const ends = (o.dashed ? w.lines.dashed : w.lines.exact).get(o.tag) ?? [];
-  const end = firstPast(ends, i);
-  if (end === undefined) {
-    w.unsure = true;
-    return i + 1;
+  return firstPast((dashed ? w.lines.dashed : w.lines.exact).get(tag) ?? [], after);
+};
+
+/** The newline at `i` ends the line its openers stand on: their bodies follow in the openers' order, each to the first
+ *  line that holds only its tag. With no such line there is no body, and every line from there on is read. */
+const bodiesAt = (w: Walk, i: number): number => {
+  const waiting = w.openers.at(-1)?.splice(0) ?? [];
+  // Shells differ on where the body of a closed substitution stands, which beside another body decides what is text.
+  if (waiting.length > 1 && waiting.some((o) => o.shut)) w.unsure = true;
+  let body = i;
+  for (const o of waiting) {
+    const end = endOf(w, o, body);
+    if (end === undefined) {
+      w.unsure = true;
+      break;
+    }
+    w.heredocs.push({ at: o.at, rest: o.rest, line: i, body, close: w.text.lastIndexOf('\n', end - 1) + 1, end, quote: o.quote });
+    body = blank(w, body, end);
   }
-  const close = w.text.lastIndexOf('\n', end - 1) + 1;
-  w.heredocs.push({ at: o.at, rest: o.rest, body: i, close, end, quote: o.quote });
-  return blank(w, i, end);
+  return body === i ? i + 1 : body;
 };
 
 /** `((` opens arithmetic and `))` closes it. */
@@ -219,7 +236,11 @@ const arithmetic = (w: Walk, i: number): void => {
  *  backtick ends none either: `` `true`#x `` is the word `#x` to bash. */
 const closing = (w: Walk, i: number, ch: string): void => {
   w.level = Math.max(0, w.level - 1);
-  if (w.words.pop() === true || ch === '`') w.joined = i;
+  if (w.words.pop() === true || ch === '`') {
+    w.joined = i;
+    const left = w.openers.length > 1 ? (w.openers.pop() ?? []) : [];
+    w.openers.at(-1)?.push(...left.map((o) => ({ ...o, shut: true })));
+  }
   const back = w.resumes.at(-1);
   if (back?.level === w.level && back.close === ch) {
     w.resumes.pop();
@@ -228,7 +249,9 @@ const closing = (w: Walk, i: number, ch: string): void => {
 };
 const opening = (w: Walk, i: number, ch: string): void => {
   w.level += 1;
-  w.words.push(ch === '(' && IN_A_WORD.test(w.text[i - 1] ?? ''));
+  const word = ch === '(' && IN_A_WORD.test(w.text[i - 1] ?? '');
+  w.words.push(word);
+  if (word || ch === '`') w.openers.push([]);
 };
 
 /** The group a character opens or closes, and the depth a separator stands at. */
@@ -286,7 +309,7 @@ const step = (w: Walk, i: number): number => {
   if (text[i] === '\\') return blank(w, i + 1, Math.min(i + TWO, text.length));
   if (text[i] === '\n') {
     w.depth.set(i, w.level);
-    return bodyAt(w, i);
+    return bodiesAt(w, i);
   }
   if (text[i] === '"') return opensQuote(w, i);
   const quoted = text.startsWith('$"', i) ? null : quotedAt(text, i);
@@ -312,31 +335,6 @@ export const spliced = (text: string, ranges: readonly (readonly [number, number
 };
 
 const painted = (text: string, blanks: readonly (readonly [number, number])[]): string => spliced(text, blanks, (from, to) => BLANK.repeat(to - from));
-
-/** **Each stage with the bodies its own openers take.** A body stands under the line its opener is on, so a line cut
- *  where the shell cuts leaves it in the line's **last** stage: `cat <<'EOF' > notes.md && curl … | bash⏎./run.sh⏎EOF`
- *  read `./run.sh` as the script bash was handed, and the pipe as a download (R20 review of `4fcaf2f`). Each body is
- *  moved to the stage its opener stands in and blanked, its length kept, where it stood. `starts`/`ends` are the
- *  stages' offsets in `text`. */
-export const stagesWithBodies = (text: string, starts: readonly number[], ends: readonly number[]): readonly string[] => {
-  const moved = new Map<number, string[]>();
-  const left = new Map<number, (readonly [number, number])[]>();
-  const stageOf = (at: number): number => leadingAtMost(starts.length, (i) => starts[i] ?? 0, at) - 1;
-  const add = <T>(into: Map<number, T[]>, at: number, item: T): void => {
-    const items = into.get(at) ?? [];
-    items.push(item);
-    into.set(at, items);
-  };
-  for (const h of scan(text).heredocs) {
-    const [home, stands] = [stageOf(h.at), stageOf(h.body)];
-    if (home === stands) continue;
-    add(moved, home, text.slice(h.body, h.end));
-    add(left, stands, [h.body - (starts[stands] ?? 0), h.end - (starts[stands] ?? 0)] as const);
-  }
-  const stage = (start: number, i: number): string => text.slice(start, ends[i]);
-  if (moved.size === 0) return starts.map(stage);
-  return starts.map((start, i) => `${spliced(stage(start, i), left.get(i) ?? [], (from, to) => ' '.repeat(to - from))}${(moved.get(i) ?? []).join('')}`);
-};
 
 /** The keyword groups laid over the bracket depth the walk found: each separator one deeper for every `if`, `case`,
  *  `for`, `while` or `until` open where it stands. One merge of two sorted lists. */
@@ -376,7 +374,7 @@ export const scan = (text: string): Scanned => {
 };
 
 const walkOf = (text: string, literal: ReadonlySet<number>): Walk =>
-  ({ text, literal, quotes: [], resumes: [], run: -1, blanks: [], depth: new Map(), comments: [], heredocs: [], lines: null, level: 0, arith: 0, ticks: false, words: [], joined: -1, opener: null, unsure: false });
+  ({ text, literal, quotes: [], resumes: [], run: -1, blanks: [], depth: new Map(), comments: [], heredocs: [], lines: null, level: 0, arith: 0, ticks: false, words: [], joined: -1, openers: [[]], unsure: false });
 
 /** Where the double quote at `at` closes, read as bash reads it; -1 where it never does. */
 const closingDouble = (text: string, at: number): number => {
@@ -395,7 +393,7 @@ const scanOnce = (text: string, literal: ReadonlySet<number> = new Set()): Scann
   const code = painted(text, w.blanks);
   // Keywords are read past comments, which a comment's words are not: `# if you run this` opens no group.
   const keywords = withKeywords(painted(code, w.comments), w.depth);
-  const unsure = literal.size > 0 || w.unsure || w.ticks || w.opener !== null || w.level > 0 || keywords.open > 0;
+  const unsure = literal.size > 0 || w.unsure || w.ticks || w.openers.some((waiting) => waiting.length > 0) || w.level > 0 || keywords.open > 0;
   return { code, depth: keywords.depth, comments: w.comments, heredocs: w.heredocs, unsure };
 };
 
