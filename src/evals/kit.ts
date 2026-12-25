@@ -18,7 +18,7 @@ import { egressFor, throughEgress } from '../workers/pool-room.js';
 import type { Quota } from '../harness/quota.js';
 import type { TaskRow } from '../memory/store.js';
 import { denialOf, NO_CONTROLS, type Capability, type PermissionRequest, type SpawnOptions, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
-import { allPass, bootScripted, mustBoot, NO_AUTH, reportEvent, reportWith, scriptedWorker, SCRIPTED, SCRIPTED_MACHINE, bootScriptedMany } from './scripted.js';
+import { allPass, mustBoot, NO_AUTH, reportEvent, reportWith, scriptedWorker, SCRIPTED, SCRIPTED_MACHINE, bootScriptedMany } from './scripted.js';
 import { fakeDone } from '../harness/completion-fixture.js';
 
 export { allPass, askedOf, bootPlanned, bootScripted, bootScriptedMany, checkpointEvent, mustBoot, NO_AUTH, readIn, reportEvent, reportWith, runOne } from './scripted.js';
@@ -256,9 +256,10 @@ const SETTLED_MS = 300;
 /** **One task, filed and run to its end on a scripted boot**, with every event the bus carried of it. E141 and
  *  E143 each wrote these five lines around their own drive, and jscpd is a gate (R7): the shape is one shape —
  *  a boot that records, a task filed and started, and a wait for the daemon to settle once the row has stopped.
- *  A gate that reads a task which is *meant* to still be running hands its own `done`. */
+ *  A gate that reads a task which is *meant* to still be running hands its own `done`.
+ *  Below full-auto: there Briefy lands the work by itself, and a row that went on to `merged` never settles this wait. */
 export const ranOne = async (adapter: WorkerAdapter, repo: string, line: string, o: { readonly id?: string; readonly done?: (b: Booted, id: string) => boolean } = {}): Promise<Observed & { readonly id: string }> => {
-  const { b, seen } = observed(await bootScripted(adapter, repo));
+  const { b, seen } = observed(await bootScriptedMany([adapter], repo, { dial: 'auto-edits' }));
   const id = o.id ?? '1';
   b.store.ensureTask(id, line, 'implement');
   b.tasks.start(id, line, 'implement');
