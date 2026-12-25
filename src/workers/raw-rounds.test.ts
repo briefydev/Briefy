@@ -2,9 +2,9 @@
 // rounds and told it "This is your last round here". Each request is still held to its task's money room before it is
 // sent. A round that calls nothing and hands nothing back is told once to carry on; a second in a row ends the leg, its
 // words in prose taken as the report, so its work is kept and checked.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RAW } from '../core/budgets.js';
-import { HAS_THE_MODEL, LOADS_FIRST, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { HAS_THE_MODEL, LOADS_FIRST, saidUntilFirst, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { CAPPED } from '../providers/models.js';
 import { standInProvider } from '../harness/request-fixture.js';
 import type { ChatRequest, Provider, StreamEvent, ToolCall } from '../providers/types.js';
@@ -229,10 +229,10 @@ it('gives the model back when a leg waiting for it is closed, so the next leg st
 });
 
 describe('a model server that says nothing while it loads', () => {
-  beforeEach(() => { vi.useFakeTimers(); return () => { vi.useRealTimers(); }; });
-
   /** A leg on a server whose model says its first word once `answer` is called, and every event it said so far. */
   const loading = async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
     const word = Promise.withResolvers<undefined>();
     let requests = 0;
     const worker = await workerOn({ ...standInProvider(async function* (_request, signal): AsyncGenerator<StreamEvent> {
@@ -266,6 +266,16 @@ describe('a model server that says nothing while it loads', () => {
     l.answer();
     await l.over;
     expect([l.said(), l.events.at(-1)?.type]).toEqual([[], 'output']);
+  });
+
+  it('closes the request’s stream where the leg is left before its answer ends', async () => {
+    let closed = 0;
+    const stream = saidUntilFirst((async function* (): AsyncGenerator<StreamEvent> {
+      await Promise.resolve();
+      try { yield { type: 'delta', text: 'a' }; yield { type: 'delta', text: 'b' }; } finally { closed += 1; }
+    })(), Promise.resolve(null));
+    for await (const e of stream) { expect(e).toEqual({ type: 'delta', text: 'a' }); break; }
+    expect(closed).toBe(1);
   });
 
   it('ends at once on an interrupt, in its own words and not as a network that dropped', async () => {

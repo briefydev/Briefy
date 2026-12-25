@@ -36,7 +36,7 @@ const news = (reason: string): StreamEvent => ({ type: 'retry', attempt: null, o
  *  then each minute, so a server that hangs is seen for what it is. A word that comes after that is said to have come. */
 export async function* saidUntilFirst(events: AsyncIterable<StreamEvent>, words: Promise<string | null>): AsyncGenerator<StreamEvent> {
   const from = events[Symbol.asyncIterator](), first = from.next(), since = Date.now();
-  let timer: ReturnType<typeof setTimeout> | undefined, waited = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined, waited = 0, begun = false;
   const heardBy = (at: number): Promise<boolean> => Promise.race([first.then(() => true), new Promise<false>((resolve) => { timer = setTimeout(() => { resolve(false); }, since + at - Date.now()); })]);
   try {
     for (let at: number = RAW.wordWaitFirstMs; !(await heardBy(at)); at = at < RAW.wordWaitEveryMs ? RAW.wordWaitEveryMs : at + RAW.wordWaitEveryMs) {
@@ -44,9 +44,16 @@ export async function* saidUntilFirst(events: AsyncIterable<StreamEvent>, words:
       yield news(`${(await words) ?? NO_WORD_YET} · ${timeSaid(at)} so far`);
     }
     let got = await first;
+    begun = true;
     if (waited > 0 && got.done !== true && got.value.type !== 'error') yield news(`its first word came after ${timeSaid(waited)}`);
     for (; got.done !== true; got = await from.next()) yield got.value;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    // Left before its first word, the stream closes once that word is in: nobody waits for it here.
+    const closed = Promise.resolve(from.return?.());
+    if (begun) await closed;
+    else closed.catch(() => undefined);
+  }
 }
 
 /** A conversation's turn on a model: `busy` where another conversation held or awaited it when asked, and `taken`, the
