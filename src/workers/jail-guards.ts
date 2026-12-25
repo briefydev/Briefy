@@ -14,7 +14,9 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
-import { existing, foldersAbove, notLink, real, realBeside, selfMounts } from './jail-paths.js';
+import { existing, foldersAbove, notLink, real, realBeside, selfMounts, under } from './jail-paths.js';
+import { NPM_CONTENT, PNPM_STORE } from './scratch.js';
+import { installedCaches } from './installed-caches.js';
 import type { JailSpec } from './jail.js';
 import { shutMounts } from './jail-shut.js';
 import { sbString } from './jail-net.js';
@@ -71,6 +73,20 @@ const foldersOver = (guards: readonly string[], roots: readonly string[]): reado
 export const heldRule = (guards: readonly string[], roots: readonly string[]): readonly string[] => {
   const over = foldersOver(guards, roots);
   return over.length === 0 ? [] : [`(deny file-write-unlink ${over.map((d) => `(literal ${sbString(d)})`).join(' ')})`];
+};
+
+/** **The package caches in what this jail writes**: npm's and pnpm's, those your tools keep, and the ones it is handed
+ *  (`JailSpec.caches`), each as the disk has it and, where you keep one elsewhere by a link, that link too. */
+const cachesIn = (s: JailSpec, roots: readonly string[]): readonly string[] => {
+  const caches = existing([...under(s.home, [NPM_CONTENT, PNPM_STORE]), ...installedCaches(s.home).map((c) => c.dir), ...(s.caches ?? [])]);
+  return [...new Set(caches.flatMap((d) => [real(d), realBeside(d)]))].filter((d) => roots.some((r) => d === r || inside(d, r)));
+};
+
+/** **Each stays the folder it is** on seatbelt, as its mount does on bubblewrap, so the next jail opens the caches this one
+ *  did, and no folder over it is moved. Only that is refused: a tool that asks whether it may write its cache is told yes. */
+export const cachesHeld = (s: JailSpec, roots: readonly string[]): readonly string[] => {
+  const held = cachesIn(s, roots);
+  return held.length === 0 ? [] : [...heldRule(held, roots), `(deny file-write-unlink file-write-create ${held.map((d) => `(literal ${sbString(d)})`).join(' ')})`];
 };
 
 /** Moving an ancestor must not carry a protected checkout or git store out from under its path rule. */
@@ -154,6 +170,15 @@ export const readyBlanks = (s: JailSpec): void => {
   }
 };
 
+/** The caches inside a root of `own` and the folders over them, up to that root: a bind of such a folder would cover the
+ *  mount a cache had. Never the home, one that holds it, or one in it that only such a root reaches: those are the home's
+ *  to open (`jail-home.ts homeOnBwrap`), which binds what the jail writes there again. */
+const cachesOver = (s: JailSpec, own: readonly string[]): readonly string[] => {
+  const caches = cachesIn(s, own).filter(notLink), home = real(s.home);
+  const holdsHome = (d: string): boolean => d === home || inside(home, d);
+  return [...foldersOver(caches, own), ...caches].filter((d) => !holdsHome(d) && own.some((o) => inside(d, o) && !(holdsHome(o) && inside(d, home))));
+};
+
 /** Every folder a guarded path there or a blank to hold lies in, up to the root of `own` it is under, pinned on bubblewrap
  *  — each a mount of itself, parents first, bound right after the writable roots so a hiding inside them still covers
  *  what it hides. In the same order, a guarded folder that holds a writable root, read-only, then that root over it: a
@@ -161,7 +186,7 @@ export const readyBlanks = (s: JailSpec): void => {
 export const guardPinMounts = (s: JailSpec, own: readonly string[]): readonly string[] => {
   // A read-only checkout's are bound with it (`readOnlyMounts`): bound again here, they would open it.
   // A root in no other is a mount already; one inside another was covered by it.
-  const over = s.readOnly === undefined ? foldersOver(s.guarded.map(realBeside), own).filter((d) => own.some((o) => inside(d, o))) : [];
+  const over = s.readOnly === undefined ? [...foldersOver(s.guarded.map(realBeside), own).filter((d) => own.some((o) => inside(d, o))), ...cachesOver(s, own)] : [];
   const pins = [...guardFolders(s), ...over, ...blanksToHold(s).flatMap((b) => plainWayTo(s, b) ?? []).map(real)];
   const stores = guardsThere(s).filter((g) => openedIn(s, g).length > 0);
   const opened = existing(s.writable).filter(notLink).map(realBeside).filter((w) => stores.some((g) => inside(w, g)));
