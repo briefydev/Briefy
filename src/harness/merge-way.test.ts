@@ -92,6 +92,69 @@ describe('a rebase landing replays in the task’s checkout', () => {
   });
 });
 
+describe('a rebase landing and the give-back of the task’s checkout', () => {
+  /** Enough reads of the checkout for a give-back that waits for nothing to have come to `recycle`. */
+  const READS = 20;
+  /** A finished task you moved on from, its landing and its give-back, and the order they worked in its checkout in. */
+  const both = async () => {
+    const r = await readyTask({ before: landsByRebase() }), branch = board(r.store, r.id)?.branch ?? '', order: string[] = [];
+    commitMore(r.repo);
+    const reads = async (): Promise<void> => { for (let i = 0; i < READS; i += 1) await checkoutGit(r.path, ['status', '--porcelain']); };
+    return {
+      r, branch, order, reads,
+      back: (held: Promise<undefined> = Promise.resolve(undefined)) => reclaim(r.store, r.repo, { id: r.id, kind: 'task', worktree: r.path, branch }, { recycle: async () => { order.push('give-back'); await held; return false; } }),
+      land: (during: () => Promise<void>, forwarding: () => Promise<void> = () => Promise.resolve()) => landWork({ repo: async (cwd, args) => {
+        if (args.includes('--ff-only')) { await forwarding(); order.push('fast-forward'); }
+        return inRepo(cwd, args);
+      }, checkout: async (cwd, args) => {
+        const ran = await checkoutGit(cwd, args);
+        if (args[0] === 'rebase' && cwd === r.path) { await during(); order.push('replay'); }
+        return ran;
+      } }, r.repo, { branch, worktree: r.path, kind: 'task', label: '#1' }, { message: 'Add a file' }),
+    };
+  };
+  /** The work is in your branch and on its own, and its checkout is gone. */
+  const landed = ({ r, branch }: Awaited<ReturnType<typeof both>>): void => {
+    expect([existsSync(join(r.repo, 'WORK.md')), git(r.repo, ['rev-parse', branch]), existsSync(r.path)]).toEqual([true, git(r.repo, ['rev-parse', 'HEAD']), false]);
+  };
+
+  it('gives the checkout back only once the replay in it is over', async () => {
+    const b = await both(), given: ReturnType<typeof reclaim>[] = [];
+    const out = await b.land(async () => { given.push(b.back()); await b.reads(); });
+    expect(out.ok ? '' : out.error).toBe('');
+    expect(await Promise.all(given)).toEqual(['gone']);
+    expect(b.order.filter((step) => step !== 'fast-forward')).toEqual(['replay', 'give-back']);
+    landed(b);
+  });
+
+  it('replays in a throwaway where the give-back came first', async () => {
+    const b = await both(), held = Promise.withResolvers<undefined>(), given = b.back(held.promise);
+    const landing = b.land(() => Promise.resolve());
+    await b.reads();
+    held.resolve(undefined);
+    const [out, back] = await Promise.all([landing, given]);
+    expect([out.ok ? '' : out.error, back, b.order]).toEqual(['', 'gone', ['give-back', 'fast-forward']]);
+    landed(b);
+  });
+
+  it('gives the checkout back while your branch is still moving up to the replay', async () => {
+    const b = await both(), given: Awaited<ReturnType<typeof reclaim>>[] = [];
+    const out = await b.land(() => Promise.resolve(), async () => { given.push(await b.back()); });
+    expect([out.ok ? '' : out.error, given, b.order]).toEqual(['', ['gone'], ['replay', 'give-back', 'fast-forward']]);
+    landed(b);
+  });
+
+  it('lands the replay alone where a commit reaches the task’s branch after it', async () => {
+    const b = await both();
+    const out = await b.land(() => Promise.resolve(), () => {
+      git(b.r.repo, ['update-ref', `refs/heads/${b.branch}`, git(b.r.repo, ['commit-tree', `${b.branch}^{tree}`, '-p', b.branch, '-m', 'later']).trim()]);
+      return Promise.resolve();
+    });
+    expect(out.ok ? '' : out.error).toBe('');
+    expect(git(b.r.repo, ['rev-parse', 'HEAD'])).toBe(git(b.r.repo, ['rev-parse', `${b.branch}^`]));
+  });
+});
+
 /** A repo that lands by rebase and keeps its own AGENTS.md, a task's checkout of it with Briefy's block in it, the task's
  *  edit there and its branch moved to it, then yours on your branch — and the landing, with the daemon's own git in the
  *  checkout as the results loop hands it. */

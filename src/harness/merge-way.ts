@@ -10,6 +10,7 @@ import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
 import { isGoalId } from '../core/goal.js';
 import { DECLARATION, declaredIdentity } from './checks.js';
+import { oneAtATime } from '../core/serialize.js';
 import { settingIn } from '../core/setting.js';
 import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
@@ -267,10 +268,20 @@ export const droppedLine = (l: Pick<Worded, 'dropped' | 'why' | 'own'>): string 
  *  `git rebase` checks the branch out where it runs, and doing that in their tree would move them off their own
  *  branch to land somebody else's work. **One given back is replayed in a throwaway** cut from its branch (task row
  *  83): a task gives its checkout back the moment it ends (`reclaim.ts`), and the branch is all a replay
- *  reads. Cut by Briefy that moment, with every hook off, it is a tree no worker has written. */
+ *  reads. Cut by Briefy that moment, with every hook off, it is a tree no worker has written. The replay and the
+ *  give-back take turns at the checkout (`results.ts reclaim`): neither works in it under the other.
+ *  The fast-forward runs after that turn, so a slow `post-merge` hook of yours holds no give-back, and goes to the commit
+ *  the replay made, so work that reaches the task's branch in between is seen as moved (`merge-wait.ts tipMoved`). */
 const replay = async (git: Gits, repo: string, o: { readonly row: Landable; readonly keep: boolean }): Promise<Result<string, string>> => {
+  const tip = await replayed(git, repo, o);
+  return tip.ok ? git.repo(repo, ['merge', '--ff-only', tip.value.trim()]) : tip;
+};
+
+/** The task's branch replayed onto yours, as the commit it then ends on. */
+const replayed = async (git: Gits, repo: string, o: { readonly row: Landable; readonly keep: boolean }): Promise<Result<string, string>> => {
   const where = o.row.worktree ?? '';
-  if (where !== '' && existsSync(where)) return replayIn(git, repo, where, o);
+  const own = where === '' ? null : await oneAtATime(where, async () => (existsSync(where) ? replayIn(git, repo, where, o) : null));
+  if (own !== null) return own;
   await worktreesPruned(git.repo, repo); // A checkout gone from disk still holds its branch for git (`already checked out`).
   const cut = await checkoutAt(git.repo, repo, o.row.branch, { packages: false });
   if (!cut.ok) return err(`this repo asks for a rebase merge and ${o.row.label}'s checkout was given back; one could not be cut from ${o.row.branch} to replay in: ${cut.error}`);
@@ -287,17 +298,17 @@ const replayIn = async (git: Gits, repo: string, where: string, o: { readonly ro
   if (!onto.ok) return onto;
   // Briefy's block in a rules file the repo tracks is set aside for the replay and put back after it (`withRulesAside`,
   // row 53): git refused to replay onto a commit that changed that file.
-  const replayed = await withRulesAside(where, async () => {
+  const moved = await withRulesAside(where, async () => {
     const r = await git.checkout(where, ['rebase', onto.value.trim(), o.row.branch]);
     if (!r.ok) await git.checkout(where, ['rebase', '--abort']);
     return r;
   });
-  if (!replayed.ok) return err(replayed.error);
+  if (!moved.ok) return err(moved.error);
   // A replay has no commit of its own to put your declaration back into, so it is one more on the branch, made in
   // the task's checkout like the replay (no hook of that tree runs), before your branch moves up to it.
   const put = o.keep ? await putBack(git.checkout, where, onto.value.trim()) : ok('');
   const kept = put.ok && o.keep ? await git.checkout(where, ['commit', '-q', '-m', `Keep ${DECLARATION} as the branch it lands on has it`]) : put;
-  return kept.ok ? git.repo(repo, ['merge', '--ff-only', o.row.branch]) : kept;
+  return kept.ok ? git.repo(repo, ['rev-parse', '--verify', o.row.branch]) : kept;
 };
 
 /** The merge — or, stopped only on docs both sides added lines to, the same merge with both kept (`docs-append.ts`).
