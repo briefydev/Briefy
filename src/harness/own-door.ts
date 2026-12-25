@@ -51,11 +51,13 @@ export const keepNow = (path: string): Copy | undefined => {
   return copied.ok ? { path, id, kept } : undefined;
 };
 
+/** Whether the turn is a line the person typed at this machine, while that line stands. */
+const onTypedLine = (ctx: ToolContext): boolean => personTyped(ctx) && (ctx.turnLine ?? '') !== '';
 /** Whose turn a call is on. The line is spent as its turn ends: a turn the CLI starts itself after it is nobody's, but in
  *  the person's own session, which takes no turn of anyone else's. */
 const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] => {
   const remote = ctx.turnDoor === 'remote';
-  return { remote, theirs: (ctx.asYou === true && !remote) || (personTyped(ctx) && (ctx.turnLine ?? '') !== '') };
+  return { remote, theirs: (ctx.asYou === true && !remote) || onTypedLine(ctx) };
 };
 
 export const createOwnDoor = (o: { readonly permits: Permits; readonly context: () => ToolContext; readonly turn?: () => string }): OwnDoor => {
@@ -89,7 +91,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   const unasked = (call: OwnCall, ctx: ToolContext): string | null => (call.kind === 'edit' && ctx.tasks.profile() === 'plan' ? PLANNED : call.kind === 'read' ? skippedRead(call, ctx) : null);
   const commands = ownCommands(dialled);
   return {
-    asYou: ownLaunch({ context: o.context, commands, turn: o.turn }),
+    typed: () => onTypedLine(o.context()), asYou: ownLaunch({ context: o.context, commands, turn: o.turn }),
     apart: (mine, launch) => createOwnDoor({ ...o, context: () => sessionTurn(o.context(), { mine: mine(), launch }) }),
     measured: async (id) => {
       const kept = commands.kept(id);

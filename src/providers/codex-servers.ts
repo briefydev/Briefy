@@ -60,8 +60,8 @@ const helperIn = (layers: ConfigLayers['layers'], server: string): string | null
 
 type Found = { readonly name: string; readonly above: ReturnType<typeof setAbove>; readonly helper: string | null; /** The folder's own: off, since the folder is opened untrusted. */ readonly folders: boolean };
 /** Why a server the thread would have is off, or null. */
-const offFor = ({ above, helper }: Found, on: ServersOn): string | null => {
-  if (on === 'asking') return above.unasked ? `${above.file} lets its tools run without an ask` : null;
+const offFor = ({ above, helper }: Found, on: ServersOn, unasked: string | null): string | null => {
+  if (on === 'asking') return unasked ?? (above.unasked ? `${above.file} lets its tools run without an ask` : null);
   if (on === 'off') return null;
   if (above.placed) return `${above.file} sets where it runs, outside this worker’s sandbox`;
   return helper === null ? null : `${helper} gives it a program for its request headers, which Codex runs outside this worker’s sandbox only`;
@@ -71,13 +71,14 @@ const saidOf = ({ name, above }: Found, on: ServersOn, why: string | null): read
   return typeof on === 'object' && above.unasked ? [`your never-rules are not applied to the calls of the tool server “${name}”: ${above.file} lets its tools run without an ask`] : [];
 };
 
-/** The servers of a thread, off where a setting above it would take them out of Briefy's hold. */
-export const serversFor = (read: ConfigLayers, on: ServersOn): ThreadServers => {
+/** The servers of a thread, off where a setting above it would take them out of Briefy's hold. `unasked`: why the asks of
+ *  those beside Codex do not come to Briefy, or null. */
+export const serversFor = (read: ConfigLayers, on: ServersOn, unasked: string | null = null): ThreadServers => {
   const project = read.layers.filter((l) => l.name.type === 'project').map((l) => l.config), folder = new Set(names(project));
   const configs = [read.config, ...read.layers.map((l) => l.config)], others = read.layers.filter((l) => l.name.type !== 'project').map((l) => l.config);
   const each = names(configs).map((name) => {
     const found: Found = { name, above: setAbove(read, name), helper: helperIn(read.layers, name), folders: folder.has(name) };
-    const why = found.folders ? null : offFor(found, on), runs = on !== 'off' && why === null && !found.folders;
+    const why = found.folders ? null : offFor(found, on, unasked), runs = on !== 'off' && why === null && !found.folders;
     // Codex refuses a thread that names a server no loaded file launches, off or not.
     const launch = found.folders && Object.keys(launchOf(others, name)).length === 0 ? launchOf(project, name) : {};
     const config = !runs ? { ...launch, ...offBy(found.above) } : on === 'asking' ? asking(configs, name) : insideOf(configs, name, on.inside);
@@ -114,17 +115,22 @@ export const entriesHidden = ({ config, layers }: ConfigLayers): ((said: string)
   return (said) => credentialsHidden(addresses.reduce((text, address) => text.replaceAll(address, new URL(address).origin), said), values);
 };
 
+/** What a thread's config is given for the settings its process loads, and what a reader is told of it. */
+export type ThreadUnder = { readonly config: Table; readonly said: readonly string[] };
+
 /** **The person's MCP servers, as a chat thread runs them**, read off every layer of the config its process loads:
  *  `asked`, in its own harness, each call asks whatever that config approves, and is put to the same card as every
- *  other call; else they are off. */
-export const personServers = async (server: AppServer, cwd: string, o: { readonly asked: boolean }): Promise<Result<Table, string>> => {
+ *  other call; else they are off. `unasked`: why such an ask would not come to Briefy. */
+export const personServers = async (server: AppServer, cwd: string, o: { readonly asked: boolean; readonly unasked: string | null }): Promise<Result<ThreadUnder, string>> => {
   const read = await configLayers(server, cwd);
-  return read.ok ? ok(serversFor(read.value, o.asked ? 'asking' : 'off').servers) : err(`cannot inspect MCP configuration: ${read.error}`);
+  if (!read.ok) return err(`cannot inspect MCP configuration: ${read.error}`);
+  const { servers, said, kept } = serversFor(read.value, o.asked ? 'asking' : 'off', o.unasked);
+  return ok({ config: { mcp_servers: servers }, said: [...said, ...kept] });
 };
 
 /** A thread whose one hold on this computer is Briefy's tools: whatever else its settings give it is off, and what stays
  *  is said. */
-export const toolsAlone = async (server: AppServer, cwd: string): Promise<Result<{ readonly config: Table; readonly said: readonly string[] }, string>> => {
+export const toolsAlone = async (server: AppServer, cwd: string): Promise<Result<ThreadUnder, string>> => {
   const read = await imposedOn(server, cwd);
   if (!read.ok) return err(`cannot inspect its settings: ${read.error}`);
   const { config, said } = await nativeUnder(server, cwd, read.value), { servers, kept } = serversFor(read.value, 'off');

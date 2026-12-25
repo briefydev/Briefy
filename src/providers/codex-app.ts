@@ -219,7 +219,7 @@ const started = async (bin: string, config: Readonly<Record<string, unknown>>, o
   const late = new Promise<Result<never, string>>((resolve) => {
     timer = setTimeout(() => { resolve(err(`codex app-server did not answer in ${String(START_S)} s`)); }, START_S * MS_PER_S);
   });
-  const hello = await Promise.race([server.call('initialize', { clientInfo: { name: AGENT_NAME, title: AGENT_NAME, version: built.version ?? 'source' }, capabilities: ownLogin ? { experimentalApi: true } : null }), late]);
+  const hello = await Promise.race([server.call('initialize', { clientInfo: { name: AGENT_NAME, title: AGENT_NAME, version: built.version ?? 'source' }, capabilities: { experimentalApi: true } }), late]);
   clearTimeout(timer);
   if (!hello.ok) {
     child.kill();

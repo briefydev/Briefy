@@ -73,7 +73,7 @@ const whereSet = ({ above, requiredIn }: Imposed, path: readonly string[]): stri
 const has = (allowed: readonly unknown[] | null | undefined, wanted: string): boolean => allowed?.includes(wanted) ?? true;
 
 /** Why the asks of a thread would not all come to Briefy, or null where they do. */
-const asksElsewhere = (o: Imposed): string | null => {
+export const asksElsewhere = (o: Imposed): string | null => {
   const { required } = o;
   if (required === null) return 'Briefy could not read what an administrator requires of Codex on this computer';
   if (!has(required.allowedApprovalPolicies, 'untrusted')) return `${whereSet(o, ['approval_policy'])} sets when Codex asks, and it does not ask about every call`;

@@ -97,7 +97,7 @@ describe('the codex CLI as one warm process', () => {
       expect(login).toHaveBeenCalledExactlyOnceWith('your chat');
       expect(spawn.mock.calls[1]?.[1]).toEqual(['app-server', '-c', 'model_provider="stand-in"']);
       expect(spawn.mock.calls[1]?.[2]?.env?.['BRIEFY_TEST_LOGIN']).toBe('stand-in');
-      expect(hellos[1]).toMatchObject({ capabilities: null });
+      expect(hellos[1]).toMatchObject({ capabilities: { experimentalApi: true } });
       releaseServer(firstOwner);
       expect(stopped).not.toHaveBeenCalled();
       releaseServer(secondOwner);

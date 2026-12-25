@@ -996,6 +996,11 @@ that starts and then fails its calls is not. A server whose request headers come
 the settings place outside that sandbox, is off for the task, by name, and so is an app whose calls would not come to Briefy. A tool server those settings let nobody move or turn off runs beside your own work only: a task from another sender goes
 to the installed Codex, or says what to do where there is none.
 
+A chat on Codex asks Briefy about every call. Where an administrator's settings decide when Codex asks, what you type at this
+machine runs on Codex's own tools as the computer sets them, and git asks you at a push; `^Z` does
+not cover the edits Codex makes with those tools. A line from a
+phone, a script or another agent, and a turn the chat takes by itself, get Briefy's tools alone.
+
 When you open a CLI yourself, more of it is yours:
 
 | Opened by you | Plan mode | Slash commands and skills | MCP servers | Images | Session resume | Hooks | Sub-agents |

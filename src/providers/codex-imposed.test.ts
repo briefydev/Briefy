@@ -7,7 +7,7 @@ import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { scriptedNativeServer, underSettings } from '../workers/native-fixture.js';
 import type { AppServer } from './codex-app.js';
-import { commandsUnasked, imposedOn, nativeUnder, type Imposed } from './codex-imposed.js';
+import { asksElsewhere, commandsUnasked, imposedOn, nativeUnder, type Imposed } from './codex-imposed.js';
 import { entriesHidden, serversFor, toolsAlone } from './codex-servers.js';
 
 const MANAGED = '/etc/codex/managed_config.toml';
@@ -122,6 +122,13 @@ describe('the tool servers of a thread', () => {
     expect(servers).toEqual({ theirs: off });
     expect(said).toEqual([expect.stringMatching(/“theirs”.*managed_config\.toml/u)]);
     expect(kept).toEqual([]);
+  });
+
+  it('turns every server beside Codex off where the thread’s asks do not come to Briefy', async () => {
+    const read = await under({ layers: [managed({ approval_policy: 'never' }), FLAGS, user({ mcp_servers: { mine: TOOL } })], requirements: { allowedApprovalPolicies: ['never'] } });
+    const { servers, said } = serversFor(read, 'asking', asksElsewhere(read));
+    expect(servers).toEqual({ mine: OFF });
+    expect(said).toEqual([expect.stringContaining(MANAGED)]);
   });
 
   it('names a server that a file of the computer keeps on, and in its place, with its own list of tools', async () => {

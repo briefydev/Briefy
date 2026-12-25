@@ -20,12 +20,13 @@ import { codexBinary } from './cli-bins.js';
 import { capabilityOf } from './models.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
 import type { Jailing } from './codex-jail.js';
-import { hostingFor, jailingOf, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
+import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { relayed, watchAgents } from './codex-agents.js';
 import { installedArchive, installedResume, installedTurns, type Held } from './codex-installed.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
-import { personServers, toolsAlone } from './codex-servers.js';
+import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
+import { toolsAlone } from './codex-servers.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { codexDynamicAnswer, codexDynamicSettings } from './codex-dynamic.js';
 import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type Image, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
@@ -44,7 +45,7 @@ export type CodexOptions = CliTurnOptions & {
   readonly sealed?: boolean;
   /** The door its own tools reach Briefy through (task row 99, `codex-own.ts`): given, the thread keeps its own shell,
    *  edits and web search, writes in its folder, and asks of every call. Never on a sealed thread. */
-  readonly own?: OwnDoor;
+  readonly own?: OwnDoor | undefined;
   /** An own-login connection, with no sharing/key fallback. `mcp` uses briefy mcp with this turn's owner;
    *  omitted, the explicit native profile keeps its dynamic tools and admission checks. */
   readonly native?: { readonly connect: () => Promise<Result<AppServer, string>>; readonly before: () => Promise<Result<void, string>>; readonly mcp?: true; /** Told what this computer's Codex settings change of the thread, as it opens. */ readonly said?: (rows: readonly string[]) => void };
@@ -97,7 +98,7 @@ const launchOf = async (opts: CodexOptions, shared?: AppServer): Promise<Result<
 const launched = (bin: string, made: Result<Sealed, string>, o: { readonly sealed: boolean }): Result<Launch, string> => (made.ok ? ok({ bin, ...made.value, features: {} }) : err(`${made.error}${o.sealed ? ', so no sealed thread is opened — `/role supervisor <model>` picks another' : ', so the chat is not opened on it'}`));
 
 /** A thread on its process: the model it answers on, and its usage so far, which prices each turn on it. */
-type Thread = Held & { readonly model: string | null; /** The level it was opened at, as Codex said it: your own, where nothing here names one. */ readonly level: string | null; before: Breakdown | null; readonly settings: Readonly<Record<string, unknown>>; readonly native: boolean; readonly bridge: string; /** Stops its own harness answering for it (task row 99). */ unasked?: () => void; /** What each sub-agent its turns started came to (`codex-agents.ts`). */ readonly agents: Map<string, Breakdown> };
+type Thread = Held & { readonly model: string | null; /** The level it was opened at, as Codex said it: your own, where nothing here names one. */ readonly level: string | null; before: Breakdown | null; readonly settings: Readonly<Record<string, unknown>>; readonly native: boolean; readonly bridge: string; readonly way: Way; /** What Codex said of it as it opened. */ readonly answer: Settings; /** Stops its own harness answering for it (task row 99). */ unasked?: () => void; /** What each sub-agent its turns started came to (`codex-agents.ts`). */ readonly agents: Map<string, Breakdown> };
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -137,7 +138,7 @@ const steered = async ({ current: on }: Active, input: readonly unknown[]): Prom
 
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
-async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null }): AsyncGenerator<StreamEvent> {
+async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly told: () => readonly string[] }): AsyncGenerator<StreamEvent> {
   const { signal } = o;
   const inbox = channel<Notice>();
   const agents = watchAgents({ server: t.server, model: t.model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
@@ -149,6 +150,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
   let input: Awaited<ReturnType<typeof inputOf>> = { items: [], done: () => Promise.resolve() };
   let stop = (): void => undefined;
   try {
+    yield* o.told().map((said) => ({ type: 'unmodeled', kind: 'setup', text: said }) as const);
     input = await inputOf(lastUserContent(req.messages), lastUserImages(req.messages));
     // No reasoning summary: asked for, none came in 40 chat turns and the first word came ~0.4 s later (2026-10-07).
     const started = await t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...turnEffort(req, t) });
@@ -185,18 +187,20 @@ const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined
  *  launch fields or rename resumed tools.
  *  The bridge's launch — the verb, its owner file, its home — is every bridge's (`core/runtime.ts turnBridge`): left
  *  to inherit a home, this one went to the daemon in `~/.briefy` (2026-11-15, eight of eight bench chat turns failed). */
-const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string }, server: AppServer): Promise<Readonly<Record<string, unknown>>> => {
-  const own = opts.own !== undefined, servers = await personServers(server, opts.cwd, { asked: own }); if (!servers.ok) throw new Error(servers.error);
-  if (Object.hasOwn(servers.value, bridge.name)) throw new Error('owned MCP bridge name is already configured');
+const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string }, on: On): Promise<Readonly<Record<string, unknown>>> => {
+  const own = opts.own !== undefined, under = await underWay(opts.cwd, on, { asked: own }); if (!under.ok) throw new Error(under.error);
+  const servers = mcpServersOf(under.value);
+  if (Object.hasOwn(servers, bridge.name)) throw new Error('owned MCP bridge name is already configured');
   const launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
   const h = own ? HARNESSED : BRIDGED;
-  return { cwd: opts.cwd, sandbox: h.sandbox, approvalPolicy: h.approvalPolicy, allowProviderModelFallback: false, ...(own ? {} : { environments: [] }),
+  return { cwd: opts.cwd, sandbox: h.sandbox, approvalPolicy: h.approvalPolicy, approvalsReviewer: 'user', allowProviderModelFallback: false, ...(own ? {} : { environments: [] }),
     developerInstructions: [req.prefix, toolsSaid(toolsOf(opts), bridge.name), ...h.said].join('\n\n'),
-    config: { ...LISTS_OURS, features: offFor(LISTS_OURS.features, { own }), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd),
-      mcp_servers: { ...servers.value, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
+    config: { ...LISTS_OURS, features: offFor(LISTS_OURS.features, { own }), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd), ...shellOf(on.way), ...under.value,
+      mcp_servers: { ...servers, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
     } };
 };
 
+const shellOf = ({ shell }: Way): Settings => (shell === null ? {} : { shell_environment_policy: shell });
 /** What its own harness changes of a thread (task row 99, `codex-own.ts`): it asks of every call and runs what is allowed
  *  as it would in its own terminal, searches the web, and is told so. Else it only looks, or reaches Briefy's tools alone. */
 const HARNESSED = { sandbox: 'danger-full-access', approvalPolicy: 'untrusted', webSearch: 'live', said: [HARNESS_SAID] } as const;
@@ -220,9 +224,9 @@ const nativeSettings = async (opts: CodexOptions, tools: readonly ManagedTool[],
 
 /** What the thread is opened with: its instructions are the first request's prefix, as they were its first message, and
  *  what it is `said` of where its commands run. */
-const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, launch, server, said }: Opened & { readonly said: readonly string[] }): Promise<Result<Settings, string>> => {
+const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, launch, server, said, way, heard }: Opened & On & { readonly said: readonly string[] }): Promise<Result<Settings, string>> => {
   if (dynamicNative(opts)) return nativeSettings(opts, hosting?.tools ?? [], { req, launch, server });
-  const servers = await personServers(server, opts.cwd, { asked: harnessed(opts) }); if (!servers.ok) return servers;
+  const under = await underWay(opts.cwd, { server, way, heard }, { asked: harnessed(opts) }); if (!under.ok) return under;
   const mcp = await servedOf(hosting);
   // The token comes through the helper, never the config: the config is the CLI's command line (`mcp-http.ts`).
   const config = mcp === null ? launch.config : { features: launch.features, mcp_servers: { briefy: { url: mcp.url, http_headers_helper: mcp.headersHelper, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } } };
@@ -231,22 +235,31 @@ const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, la
     cwd: opts.cwd,
     sandbox: h.sandbox,
     approvalPolicy: h.approvalPolicy,
+    approvalsReviewer: 'user', ...(way.alone ? { environments: [] } : {}),
     developerInstructions: [req.prefix, ...(hosting === null ? [] : [toolsSaid(hosting.tools)]), ...h.said, ...said].join('\n\n'),
     // The repo's AGENTS.md is the prefix's to carry (`prefix-segments.ts` notes, task row 95), on every path alike:
     // codex read it a second time from `cwd` (measured 2026-10-08: its codeword answered; with 0, "NONE").
-    config: { ...(harnessed(opts) ? {} : { model_reasoning_effort: modelEffort(opts) }), web_search: h.webSearch, project_doc_max_bytes: 0, ...config, mcp_servers: { ...servers.value, ...mcpServersOf(config) } },
+    config: { ...(harnessed(opts) ? {} : { model_reasoning_effort: modelEffort(opts) }), web_search: h.webSearch, project_doc_max_bytes: 0, ...shellOf(way), ...under.value, ...config, mcp_servers: { ...mcpServersOf(under.value), ...mcpServersOf(config) } },
   });
 };
 
 type Settings = Readonly<Record<string, unknown>>;
 const START_ONLY = new Set(['dynamicTools', 'environments', 'allowProviderModelFallback']);
 const nativeResumeSettings = (base: Settings): Settings => Object.fromEntries(Object.entries(base).filter(([name]) => !START_ONLY.has(name)));
+/** An installed chat's thread, or one archived to be opened on other settings, taken up again; null where it is neither,
+ *  or an archived one could not be. */
+const unarchived = async (server: AppServer, opts: CodexOptions, o: { readonly base: Settings; readonly gone: Thread }): Promise<Result<Settings, string> | null> => {
+  if (!installedMcp(opts) && o.gone.archived !== true) return null;
+  const r = await installedResume(server, nativeResumeSettings(o.base), o.gone);
+  return r.ok || installedMcp(opts) ? r : null;
+};
 /** A thread taken up again on a new process where the old one went (`kept`), else a new thread. An aside's is never
  *  taken up: it was never kept on disk, and its one call is over. */
 const begun = async (server: AppServer, opts: CodexOptions, o: { readonly base: Settings; readonly gone: Thread | null }): Promise<{ readonly r: Result<Settings, string>; readonly kept: boolean }> => {
   if (o.gone !== null && opts.sealed !== true) {
-    if (installedMcp(opts)) return { r: await installedResume(server, nativeResumeSettings(o.base), o.gone), kept: true };
-    const resumed = await server.call('thread/resume', { threadId: o.gone.id, ...(opts.native === undefined ? o.base : nativeResumeSettings(o.base)) });
+    const again = await unarchived(server, opts, { base: o.base, gone: o.gone });
+    if (again !== null) return { r: again, kept: true };
+    const resumed = await server.call('thread/resume', { threadId: o.gone.id, ...nativeResumeSettings(o.base) });
     if (resumed.ok) return { r: resumed, kept: true };
     if (opts.native !== undefined) return { r: resumed, kept: true };
   }
@@ -257,9 +270,9 @@ const begun = async (server: AppServer, opts: CodexOptions, o: { readonly base: 
 const openedAt = (answer: Settings, o: { readonly kept: boolean; readonly was: Thread | null }): string | null => (o.kept ? o.was?.level : null) ?? named(answer['reasoningEffort']);
 
 /** The thread an answer names, with its known usage baseline; installed turns retain it across archive/resume. */
-const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly was: Thread | null }): Result<Thread, string> => {
+const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly way: Way; readonly was: Thread | null }): Result<Thread, string> => {
   const id = isObject(answer['thread']) ? text(answer['thread']['id']) : '';
-  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? o.gone?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, agents: new Map(o.kept ? o.gone?.agents : undefined) });
+  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? o.gone?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, way: o.way, answer, agents: new Map(o.kept ? o.gone?.agents : undefined) });
 };
 
 const answererFor = (opts: CodexOptions, hosting: Hosting | null, harness: CodexHarness | null, server: AppServer): Answerer | null =>
@@ -268,53 +281,67 @@ const answererFor = (opts: CodexOptions, hosting: Hosting | null, harness: Codex
 type Given = { readonly base: Settings; readonly bridge: string };
 /** What an installed chat's thread opens on for `req`: your servers and settings as they are now, and its bridge under a
  *  random name reserved for it, kept as long as the thread. */
-const installedBase = async (opts: CodexOptions, req: ChatRequest, o: { readonly file: string; readonly kept: Thread | null; readonly server: AppServer }): Promise<Given> => {
+const installedBase = async (opts: CodexOptions, req: ChatRequest, o: { readonly file: string; readonly kept: Thread | null } & On): Promise<Given> => {
   const bridge = o.kept?.bridge ?? `briefy_${randomUUID().replaceAll('-', '')}`;
-  return { bridge, base: await installedSettings(opts, req, { name: bridge, file: o.file }, o.server) };
+  return { bridge, base: await installedSettings(opts, req, { name: bridge, file: o.file }, o) };
 };
 /** `jailing`: the sandbox the process starts in, where the thread runs in one (`codex-jail.ts`). */
-type Opening = { readonly req: ChatRequest; readonly gone: Thread | null; readonly harness: CodexHarness | null; readonly connection?: AppServer; /** What an installed chat's thread opens on (`installedBase`). */ readonly given: Given | null; readonly jailing: Jailing };
+type Opening = { readonly req: ChatRequest; readonly gone: Thread | null; readonly harness: CodexHarness | null; readonly connection?: AppServer; /** What an installed chat's thread opens on (`installedBase`). */ readonly given: Given | null; readonly jailing: Jailing } & Omit<On, 'server'>;
 const baseFor = async (opts: CodexOptions, hosting: Hosting | null, launch: Launch, o: Opening & { readonly connection: AppServer; readonly said: readonly string[] }): Promise<Result<Settings, string>> =>
-  o.given !== null ? ok(o.given.base) : o.gone === null ? settingsOf(opts, hosting, { req: o.req, launch, server: o.connection, said: o.said }) : ok(o.gone.settings);
+  o.given !== null ? ok(o.given.base) : o.gone?.way === o.way ? ok(o.gone.settings) : settingsOf(opts, hosting, { ...o, launch, server: o.connection, said: o.way.alone ? [] : o.said });
 /** The thread, on this binary's warm process (in its sandbox, where it has one) — a sealed one on its own (`codex-sealed.ts`): its asks answered by its own harness, where it runs in one. */
 const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Opening): Promise<Result<Thread, string>> => {
   const launch = await launchOf(opts, o.connection); if (!launch.ok) return launch;
   const started = await o.jailing.start(launch.value, o.connection); if (!started.ok) return started; const { server, said } = started.value;
   const settings = await baseFor(opts, hosting, launch.value, { ...o, connection: server, said }); if (!settings.ok) return settings;
   const base = settings.value, { r, kept } = await begun(server, opts, { base, gone: o.gone });
-  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', gone: installedMcp(opts) ? o.gone : null, was: o.gone }) : r;
+  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', way: o.way, gone: installedMcp(opts) ? o.gone : null, was: o.gone }) : r;
   const answerer = answererFor(opts, hosting, o.harness, server);
   if (thread.ok && answerer !== null) thread.value.unasked = server.asks(thread.value.id, answerer);
   return thread;
 };
 
+type Wanted = { readonly given: Given | null; readonly way: Way };
 /** The open thread, where it still serves: on the live process, and — an installed chat's — opened on what it would be
  *  opened on now. */
-const currentThread = (kept: Thread | null, connection: AppServer | null, given: Given | null): Thread | null =>
-  kept?.server.alive() === true && kept.archived !== true && (connection === null || kept.server === connection) && (given === null || isDeepStrictEqual(given.base, kept.settings)) ? kept : null;
+const currentThread = (kept: Thread | null, connection: AppServer | null, { given, way }: Wanted): Thread | null =>
+  kept?.server.alive() === true && kept.way === way && kept.archived !== true && (connection === null || kept.server === connection) && (given === null || isDeepStrictEqual(given.base, kept.settings)) ? kept : null;
 /** Unloads a thread that is to be opened again on other settings: loaded, it keeps the ones it has. */
-const unloadedFor = async (kept: Thread | null, given: Given | null): Promise<Result<unknown, string>> =>
-  given === null || kept === null || kept.archived === true || !kept.server.alive() ? ok(undefined) : installedArchive(kept.server, kept);
+const unloadedFor = async (kept: Thread | null, { given, way }: Wanted): Promise<Result<unknown, string>> =>
+  kept === null || (given === null && kept.way === way) || kept.archived === true || !kept.server.alive() ? ok(undefined) : installedArchive(kept.server, kept);
 
 /** The door the thread's own harness reaches Briefy through, where it runs in one: never sealed, nor on a native profile. */
 const ownOf = (opts: CodexOptions): OwnDoor | null => (opts.sealed === true || dynamicNative(opts) ? null : opts.own ?? null);
 
 export const codexThreadProvider = (opts: CodexOptions): Provider => {
-  const own = ownOf(opts);
-  const tools = own === null ? opts.tools ?? [] : toolsOf(opts);
-  const hosting = hostingFor(opts, tools);
-  const jailing = jailingOf(opts, hosting);
-  const harness = own === null ? null : codexHarness(own, opts.cwd, jailing.inside);
+  const own = ownOf(opts), bare: CodexOptions = { ...opts, own: undefined };
+  const host = chatHost(opts, own === null ? opts.tools ?? [] : toolsOf(opts)), { hosting } = host;
+  const harness = own === null ? null : codexHarness(own, opts.cwd, host.inside);
+  const policy = chatPolicy(own, { cwd: opts.cwd, inside: host.inside });
+  const running = (thread: Thread, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => (own === null ? [] : policy.told(thread.way)) });
   let open: Promise<Result<Thread, string>> | null = null;
   const active: Active = { current: null };
   let last: Thread | null = null;
   const mcp = installedMcp(opts);
-  const opened = async (req: ChatRequest, kept: Thread | null, { connection, ownerFile }: { readonly connection: AppServer | null; readonly ownerFile: string | undefined }): Promise<Result<Thread, string>> => {
-    const given = ownerFile === undefined || connection === null ? null : await installedBase(opts, req, { file: ownerFile, kept, server: connection });
-    const current = currentThread(kept, connection, given);
+  type At = { readonly connection: AppServer | null; readonly ownerFile: string | undefined };
+  const openedOn = async (req: ChatRequest, kept: Thread | null, { connection, ownerFile, way }: At & { readonly way: Way }): Promise<Result<Thread, string>> => {
+    const on = way.alone ? { opts: bare, hosting: host.bare(), harness: null } : { opts, hosting, harness };
+    const given = ownerFile === undefined || connection === null ? null : await installedBase(on.opts, req, { file: ownerFile, kept, server: connection, way, heard: policy.heard });
+    const current = currentThread(kept, connection, { given, way });
     if (current !== null) return ok(current);
-    const unloaded = await unloadedFor(kept, given);
-    return unloaded.ok ? openThread(opts, hosting, { req, gone: kept, harness, given, ...(connection === null ? {} : { connection }), jailing }) : unloaded;
+    const unloaded = await unloadedFor(kept, { given, way });
+    if (!unloaded.ok) return unloaded;
+    kept?.unasked?.();
+    return openThread(on.opts, on.hosting, { req, gone: kept, harness: on.harness, given, ...(connection === null ? {} : { connection }), jailing: host.jailing(), way, heard: policy.heard });
+  };
+  const opened = async (req: ChatRequest, kept: Thread | null, at: At): Promise<Result<Thread, string>> => {
+    const thread = await openedOn(req, kept, { ...at, way: await policy.way() });
+    if (!thread.ok || policy.known() || !(await policy.changed(thread.value.server, thread.value.answer))) return thread;
+    // Opened again before its first turn, on what this computer's settings leave it.
+    const left = await installedArchive(thread.value.server, thread.value);
+    if (!left.ok) return left;
+    await host.widened();
+    return opened(req, thread.value, at);
   };
   const threadFor = async (req: ChatRequest, ownerFile?: string): Promise<Result<Thread, string>> => {
     const previous = open;
@@ -339,7 +366,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
   const native = opts.native;
   const turns = native === undefined || !mcp ? null : installedTurns<Thread>({
     cwd: opts.cwd, owner: () => opts.toolOwner?.(), connect: native.connect, open: threadFor, held: () => last,
-    run: (thread, req, signal) => turnOn(thread, req, { signal, active, harness }),
+    run: (thread, req, signal) => turnOn(thread, req, running(thread, signal)),
   });
   return {
     id: opts.native === undefined ? 'codex-thread' : 'codex-native-thread',
@@ -360,10 +387,11 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
       if (admitted?.ok === false) { yield { type: 'error', message: admitted.error, ...withCause(causeIn(admitted)) }; return; }
       const thread = await threadFor(req);
       if (!thread.ok) { yield { type: 'error', message: `codex-thread: ${thread.error}` }; return; }
-      yield* turnOn(thread.value, req, { ...(signal === undefined ? {} : { signal }), active, harness });
+      yield* turnOn(thread.value, req, running(thread.value, signal));
     },
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
-    steer: (said) => steered(active, [{ type: 'text', text: said, text_elements: [] }]),
+    // On Codex's own tools with no ask, one waits for a turn of its own: that turn reads who sent it.
+    steer: async (said) => active.current?.t.way.joins !== false && steered(active, [{ type: 'text', text: said, text_elements: [] }]),
     show: (images) => steered(active, images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` }))),
     // The process and the thread are warm before the first line (task row 81): their boot is paid while nobody waits.
     // The thread opens on the provider's own prefix, which is the front's.
@@ -372,11 +400,11 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
       void threadFor({ model: '', prefix: opts.prefix, messages: [], tools: [], maxOutputTokens: 0, effort: 'none' });
     },
     close: async () => {
-      if (turns !== null) { await turns.close(); return; }
+      if (turns !== null) { await turns.close(); await policy.close(); return; }
       const thread = open === null ? null : await open;
       if (thread?.ok === true) { thread.value.unasked?.(); void thread.value.server.call('thread/unsubscribe', { threadId: thread.value.id }); }
-      if (hosting !== null && hosting.served !== null) await (await hosting.served).close();
-      await jailing.close();
+      await host.close();
+      await policy.close();
     },
   };
 };
