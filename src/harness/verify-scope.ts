@@ -3,7 +3,7 @@
 // A check killed at its cap proved nothing either way: it timed out, it did not fail (`recourse.ts`).
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { attempt } from '../core/result.js';
+import { attempt, valueOr } from '../core/result.js';
 import { changedTestArgs } from '../test-near.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { covered, fitOf, scopedRun, scopedWith, takesTests, testsOf, widerRun, type DeclaredCheck, type Form } from './checks.js';
@@ -111,8 +111,7 @@ type Selection = { readonly picked: readonly string[]; readonly left: number; re
 const selectedJson = (text: string): unknown => {
   const line = text.split('\n').findLast((l) => l.startsWith('[') || l.startsWith('{'));
   if (line === undefined) return null;
-  const parsed = attempt((): unknown => JSON.parse(line));
-  return parsed.ok ? parsed.value : null;
+  return valueOr(attempt((): unknown => JSON.parse(line)), null);
 };
 const candidate = (value: unknown): { readonly picked: readonly unknown[]; readonly left: unknown; readonly leftOut?: unknown } | null => {
   if (Array.isArray(value)) return { picked: value, left: 0 };

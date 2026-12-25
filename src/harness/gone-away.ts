@@ -11,7 +11,7 @@ import { basename, join } from 'node:path';
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { asideFolder, underHome } from '../core/repo.js';
-import { attempt, tryCatch } from '../core/result.js';
+import { attempt, tryCatch, valueOr, valuesOf } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { goalRows, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { GoalRow } from '../memory/store-goals.js';
@@ -65,8 +65,7 @@ const keptLine = (k: Kept, home: string): string => {
 const SAID = 'folders-away';
 const saidBefore = async (file: string): Promise<readonly string[]> => {
   const read = await tryCatch(() => readFile(file, 'utf8'));
-  const parsed = attempt(() => z.array(z.string()).parse(JSON.parse(read.ok ? read.value : '[]')));
-  return parsed.ok ? parsed.value : [];
+  return valuesOf(attempt(() => z.array(z.string()).parse(JSON.parse(valueOr(read, '[]')))));
 };
 
 /** What the boot's sweep did, in the log; and each folder that is away, or looks deleted with work of its

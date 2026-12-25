@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { hashOf } from '../core/prefix.js';
 import { paths } from '../core/paths.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, type Result } from '../core/result.js';
 import { taskRows, type IssueRef, type Origin, type Store, type TaskRow } from '../memory/store.js';
 import { compileMemory } from '../memory/compile.js';
 import { branchOf, type BranchInput } from '../core/branch.js';
@@ -181,7 +181,6 @@ const goalLine = (store: Pick<Store, 'goal'>, goalId: string | null): string | u
 export const stampIdentity = (store: Store, taskId: string, made: Made, had: string): string => {
   if (had !== '') return had;
   const hash = taskHashOf(made);
-  const saved = store.updateTask(taskId, { taskHash: hash });
-  if (!saved.ok) throw saved.error;
+  orThrow(store.updateTask(taskId, { taskHash: hash }));
   return hash;
 };

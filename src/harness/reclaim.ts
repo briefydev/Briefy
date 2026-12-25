@@ -15,7 +15,7 @@ import { lineOf } from './landing.js';
 import { SHORT_COLS } from './merge-way.js';
 import type { Pool } from '../workers/pool.js';
 import { dropGoalFiles, makeGoalFiles } from '../workers/scratch.js';
-import { attempt } from '../core/result.js';
+import { attempt, orThrow } from '../core/result.js';
 import { feedbackKept, feedbackOwed, SESSION_HOLD_MS } from './kept-session.js';
 
 const DAY_MS = 86_400_000;
@@ -224,9 +224,8 @@ const idsIn = (prefix: string, id: string): readonly string[] => id.startsWith(p
 /** The ids a card under `prefix` settled without deleting, or still shows: none is asked about again. A gone folder's
  *  card remembers its `keep` the same way (`gone-left.ts`). */
 export const settledIds = (store: Pick<Store, 'recent'>, asker: Pick<Asker, 'pending'>, prefix: string): readonly string[] => {
-  const history = store.recent(['question.answered'], Number.MAX_SAFE_INTEGER);
-  if (!history.ok) throw history.error;
-  return [...history.value.flatMap((e) => e.type === 'question.answered' && ownAnswer(e.answer) && e.answer !== 'delete' ? idsIn(prefix, e.questionId) : []), ...asker.pending().flatMap((q) => idsIn(prefix, q.questionId))];
+  const history = orThrow(store.recent(['question.answered'], Number.MAX_SAFE_INTEGER));
+  return [...history.flatMap((e) => e.type === 'question.answered' && ownAnswer(e.answer) && e.answer !== 'delete' ? idsIn(prefix, e.questionId) : []), ...asker.pending().flatMap((q) => idsIn(prefix, q.questionId))];
 };
 /** Whether a keep/delete card's answer is your `delete`. `keep`, and a card closed with nobody's word, delete nothing;
  *  a word the card never offered is refused aloud. */
@@ -247,9 +246,7 @@ const checkoutLabel = (row: TaskRow | GoalRow): string => {
 
 /** Read again when showing and when deleting: a card may outlive a /resume or a checkout replaced meanwhile. */
 const currentCheckout = (store: Store, kept: KeptCheckout): { readonly id: string; readonly kind: 'task' | 'goal'; readonly worktree: string; readonly branch: string; readonly line: string; /** How it ended, in the word its row shows everywhere (`words.ts taskWord`). */ readonly word: string } | null => {
-  const rows = kept.kind === 'task' ? store.tasks() : store.goals();
-  if (!rows.ok) throw rows.error;
-  const row = rows.value.find((r) => r.id === kept.id);
+  const row = orThrow<readonly (TaskRow | GoalRow)[]>(kept.kind === 'task' ? store.tasks() : store.goals()).find((r) => r.id === kept.id);
   if (row?.worktree !== kept.path) return null;
   if (!stillFinished(row)) return null;
   const branch = row.branch ?? '';
@@ -260,9 +257,8 @@ const currentCheckout = (store: Store, kept: KeptCheckout): { readonly id: strin
 const checkoutLine = async (store: Store, kept: KeptCheckout): Promise<string> => {
   const row = currentCheckout(store, kept);
   if (row === null) return '';
-  const held = await heldFiles(kept.path);
-  if (!held.ok) throw held.error;
-  return `${kept.kind} ${kept.kind === 'task' ? '#' : ''}${kept.id} (${row.word}): ${row.line} — ${plural(held.value.length, 'file')} uncommitted: ${filesNamed(held.value, NAMED_PATHS)} (${kept.path})`;
+  const held = orThrow(await heldFiles(kept.path));
+  return `${kept.kind} ${kept.kind === 'task' ? '#' : ''}${kept.id} (${row.word}): ${row.line} — ${plural(held.length, 'file')} uncommitted: ${filesNamed(held, NAMED_PATHS)} (${kept.path})`;
 };
 
 export const reclaimOnMerge = (store: Store, bus: EventBus, repo: string, { asker, running }: { readonly asker?: Asker; readonly running?: Running } = {}): { readonly stop: () => void } => {

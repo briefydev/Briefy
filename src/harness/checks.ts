@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { asLimitPatch, type LimitPatch } from '../core/limits.js';
 import { KILL } from '../core/budgets.js';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import type { ProposalInput } from '../memory/kinds.js';
 import { DECLARATION, declarationOf, EMPTY_DECLARED, FILES, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, NONE_DECLARED, REUSE_HOURS_MAX, TESTS, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
 import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
@@ -404,9 +404,7 @@ export const commitOnly = async (cwd: string, paths: readonly string[], message:
   const git = async (args: readonly string[], of: readonly string[] = []): Promise<string> => {
     const input = of.join('\0');
     if (o.worker !== true && !(await workerTree(cwd))) return (await execOff('git', ['-C', cwd, ...args], { input })).stdout;
-    const r = await daemonGit(cwd, args, { input });
-    if (!r.ok) throw r.error;
-    return r.value;
+    return orThrow(await daemonGit(cwd, args, { input }));
   };
   const committed = await tryCatch(async () => {
     if (present.length > 0) await git(['--literal-pathspecs', 'add', '-A', ...(o.force === true ? ['-f'] : []), ...ON_STDIN], present);

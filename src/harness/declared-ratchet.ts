@@ -11,7 +11,7 @@
 // merges the work, because full-auto never blocks on this, but the landing puts the developer's own file back
 // (`putBack`, in `merge-way.ts`) and the worker's version becomes a card (`declared-offer.ts`).
 import { DEFAULT_LIMITS, WRITABLE } from '../core/limits.js';
-import type { Result } from '../core/result.js';
+import { valueOr, type Result } from '../core/result.js';
 import { DECLARATION, declarationOf, type Declaration } from './checks.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
@@ -92,10 +92,7 @@ export const ratchetOf = (was: Side, now: Side): Ratchet => {
   return { tighter: moves.flatMap((m) => m.tighter), looser: moves.flatMap((m) => m.looser) };
 };
 
-const textAt = async (git: Git, repo: string, ref: string): Promise<string | null> => {
-  const shown = await git(repo, ['show', `${ref}:${DECLARATION}`]);
-  return shown.ok ? shown.value : null;
-};
+const textAt = async (git: Git, repo: string, ref: string): Promise<string | null> => valueOr(await git(repo, ['show', `${ref}:${DECLARATION}`]), null);
 
 const sideOf = (text: string | null): Side => (text === null ? { checks: [] } : (declarationOf(text) ?? 'malformed'));
 

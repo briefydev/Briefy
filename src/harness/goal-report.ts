@@ -1,7 +1,7 @@
 // Save the goal's checked revision and how it finished before publishing its persisted outcome.
 import type { EventBus } from '../core/events.js';
 import { parsePlan } from '../core/goal.js';
-import { attempt, mapErr, type Result } from '../core/result.js';
+import { attempt, mapErr, orThrow, type Result } from '../core/result.js';
 import { goalRows, taskIn, taskRows, type Store, type GoalRow, type TaskRow } from '../memory/store.js';
 import { findingsOf, foundLines } from './findings.js';
 import { goalDelivery, goalRequest, keepGoalCompletion, type GoalProof } from '../memory/goal-completion.js';
@@ -92,26 +92,22 @@ const statusOf = (store: GoalReader, row: GoalRow, pending: readonly GoalCard[])
   if (row.state === 'failed' || row.state === 'dropped') return base;
   const complete = DONE_STATES.has(row.state);
   if (!complete && pending.length === 0) return base;
-  const crew = store.goalTasks(id);
-  if (!crew.ok) throw crew.error;
-  if (!complete) return { ...base, card: goalCard(id, crew.value, pending) };
-  const answer = browserAnswer(row, crew.value);
+  const crew = orThrow(store.goalTasks(id));
+  if (!complete) return { ...base, card: goalCard(id, crew, pending) };
+  const answer = browserAnswer(row, crew);
   return answer === null ? base : { ...base, text: answer, branch: '', browserReport: true };
 };
 
 /** Return the saved result and only a card belonging to this goal or one of its children. */
 export const goalStatus = (store: GoalReader, repo: string, id: string, pending: readonly GoalCard[]): Result<GoalStatus | null, string> => mapErr(attempt(() => {
-  const loaded = store.goal(id);
-  if (!loaded.ok) throw loaded.error;
-  const row = loaded.value;
+  const row = orThrow(store.goal(id));
   return row === null || !goalInRepo(store, row, repo) ? null : statusOf(store, row, pending);
 }), (error) => error.message);
 
 type At = { readonly row: GoalRow; readonly request: string; readonly revision: Pick<CompletionRef, 'head' | 'tree'> | null };
 export const beforeGoalReport = async (store: Store, row: GoalRow | null, goal: Worktree | null): Promise<At> => {
   if (row === null) throw new Error('goal disappeared before judgment');
-  const parent = accountingParent(store, row.repo ?? '', { goalId: row.id, goalAt: row.at });
-  if (!parent.ok) throw parent.error;
+  orThrow(accountingParent(store, row.repo ?? '', { goalId: row.id, goalAt: row.at }));
   const request = goalRequest(store, row);
   const revision = goal === null ? null : await completionRevision(goal.path);
   if (revision !== null && !revision.ok) throw new Error(revision.error);
@@ -140,18 +136,16 @@ export const saveGoalReport = async (o: {
   if (!o.current()) return;
   await sameRevision(o.goal, o.at);
   if (!o.current()) return;
-  const row = o.store.goal(o.at.row.id);
-  if (!row.ok) throw row.error;
-  if (row.value === null || goalRequest(o.store, row.value) !== o.at.request) throw new Error('goal request or crew changed during judgment');
-  const completion = keepGoalCompletion(o.store, row.value, { ...o.proof, request: o.at.request, revision: o.at.revision, delivery: goalDelivery(o.store, row.value) });
-  if (!completion.ok) throw completion.error;
+  const row = orThrow(o.store.goal(o.at.row.id));
+  if (row === null || goalRequest(o.store, row) !== o.at.request) throw new Error('goal request or crew changed during judgment');
+  const completion = orThrow(keepGoalCompletion(o.store, row, { ...o.proof, request: o.at.request, revision: o.at.revision, delivery: goalDelivery(o.store, row) }));
   const { state, summary, report, done, failed, notes } = o.proof;
   const saved = o.store.writeRowEvent(
-    { kind: 'goal', id: row.value.id, expectedState: 'running', patch: { state, fromStates: ['running'], summary, report } },
-    { type: 'goal.done', goalId: row.value.id, state, summary, done, failed, notes, completion: completion.value, open: openNotes(o.store, row.value.id), repo: row.value.repo ?? '', at: Date.now() },
+    { kind: 'goal', id: row.id, expectedState: 'running', patch: { state, fromStates: ['running'], summary, report } },
+    { type: 'goal.done', goalId: row.id, state, summary, done, failed, notes, completion, open: openNotes(o.store, row.id), repo: row.repo ?? '', at: Date.now() },
     o.bus.inject,
   );
-  if (!rowSaved(o.bus, row.value.id, saved)) throw saved.error;
+  if (!rowSaved(o.bus, row.id, saved)) throw saved.error;
 };
 
 /** **Where the goal's branch left the branch it lands on** — the repo's own branch, the one `/merge` lands it on — so

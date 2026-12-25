@@ -16,7 +16,7 @@
 // policy, read twice, so a goal and a task can never come to disagree about what an independent review is (R7).
 // A daemon that restarted between a task's review and its goal's last task has no verdict for it and **holds**,
 // naming the task: the alternative is merging a goal on the strength of a review nothing in this process saw.
-import { attempt } from '../core/result.js';
+import { attempt, valueOr } from '../core/result.js';
 import { saidOnce } from '../core/words.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { NOT_TAKEN } from '../memory/goal-completion.js';
@@ -120,10 +120,7 @@ const holdGoal = (o: Pick<GoalDeps, 'store' | 'bus'>, row: { readonly id: string
  *  A merge resolved into the goal branch is the goal's plumbing, never a piece of it, and has no PR of its own: counted,
  *  it kept proof run 17's goal from ever being merged after all five of its PRs were (2026-09-26). */
 export const apart = (store: Store, goalId: string): { readonly merged: boolean; readonly numbers: readonly number[] } | null => {
-  const prs = ownTasks(store, goalId).filter((r) => !isFrom(r, 'merge-fix')).map((r) => {
-    const pr = store.prOf(r.id);
-    return pr.ok ? pr.value : null;
-  });
+  const prs = ownTasks(store, goalId).filter((r) => !isFrom(r, 'merge-fix')).map((r) => valueOr(store.prOf(r.id), null));
   if (prs.length === 0 || prs.some((pr) => pr === null)) return null;
   return { merged: prs.every((pr) => pr?.state === 'merged'), numbers: prs.map((pr) => pr?.number ?? 0) };
 };

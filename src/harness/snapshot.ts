@@ -14,7 +14,7 @@ import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { repoRoot } from '../core/repo.js';
 import { paths, writeOwnerOnly } from '../core/paths.js';
-import { err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
+import { err, ok, tryCatch, valueOr, valuesOf, type Result } from '../core/result.js';
 import { realOf } from './git-programs.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { MAX_BYTES, MAX_ENTRIES } from './goal-external-files.js';
@@ -51,10 +51,7 @@ const kindOfMark = (mark: string): 'file' | 'dir' | 'link' | null => {
   const kind = mark.split(':')[0];
   return kind === 'file' || kind === 'dir' || kind === 'link' ? kind : null;
 };
-const lstatOr = async (path: string): Promise<Stats | null> => {
-  const s = await tryCatch(() => lstat(path));
-  return s.ok ? s.value : null;
-};
+const lstatOr = async (path: string): Promise<Stats | null> => valueOr(await tryCatch(() => lstat(path)), null);
 
 /** Every entry under `dir` (a path in `root`) but the git store and `skip`, with its mark — at most `cap`: null past
  *  it, or where a folder cannot be read. Links are entries, never walked into. */
