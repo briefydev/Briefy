@@ -1162,9 +1162,11 @@ sandbox too:
     limit follow the folder's dial, for this work as for any other.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
     conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
-    told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of
-    work that began with you. The first time after this change your session has no conversation of its own yet, and
-    starts from a short recap of the chat as it was.
+    told in short what the other was asked, by whom, and what it answered. It is told the news of your own work in
+    full, and of other work each task's or goal's number, its state and the `/report` command that shows the rest; the
+    chat pane shows you every line of news whole. A turn it takes by itself is told only of work that began with you.
+    The first time after this change your session has no conversation of its own yet, and starts from a short recap of
+    the chat as it was.
   - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI does not take the dial's mode (the
     row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.

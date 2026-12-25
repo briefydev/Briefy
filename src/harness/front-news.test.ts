@@ -413,7 +413,7 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     return { b, ids, turns, fails, over, typed, asks, carded, issue, stop: async () => { await b.stop(); [seated, takes, ends, calls, meanwhile] = [null, () => true, () => null, () => null, null]; answers.length = 0; } };
   };
 
-  it('runs as the person where all it follows is theirs, told of nothing else, which their next line is', async () => {
+  it('runs as the person where all it follows is theirs, told of nothing else, which their next line is in brief', async () => {
     const { b, ids: [id = ''], turns, fails, over, issue, stop } = await given([['add split', true]]), other = issue();
     const fix = b.store.addTaskFrom({ kind: 'merge-fix', ref: other }, 'WORDS AFTER AN ISSUE', 'implement'), after = fix.ok ? fix.value : '';
     b.store.updateTask(after, { state: 'running' });
@@ -423,7 +423,7 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     expect(await over(id)).toEqual(['yours', 'yours']);
     expect(['the work you handed out has ended', `why ${id} failed`, 'ISSUE', `why ${other} failed`, `#${after}`].map((words) => turns[1]?.sent.includes(words))).toEqual([true, true, false, false, false]);
     await b.front.run('what landed?', { here: true });
-    expect([turns[2]?.launch, turns[2]?.sent.includes(`why ${other} failed`), turns[2]?.sent.includes('WORDS AFTER AN ISSUE')]).toEqual(['yours', true, true]);
+    expect([turns[2]?.launch, turns[2]?.sent.includes(`why ${other} failed`), turns[2]?.sent.includes(`task #${other} is failed · /report ${other} has the details`), turns[2]?.sent.includes('WORDS AFTER AN ISSUE')]).toEqual(['yours', false, true, true]);
     await stop();
   });
 
