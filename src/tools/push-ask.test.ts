@@ -15,7 +15,11 @@ import { branchesIn, remotePair, saidIn, went } from './fixture.js';
 import { firstWay, gitsUnasked, othersKept, othersUnasked, pushAsks, pushSaid, pushWay, workersWay, type Push } from './push-ask.js';
 import { gitIn, tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+
+/** A home of this file's own: a hooks folder is shared by every process of one home, those of other test files too. */
+const HOME = join(paths.home, 'push-ask-test'), AT_HOME = { ...process.env, BRIEFY_HOME: HOME };
+Object.assign(paths, { pushHooks: join(HOME, 'push-hooks') });
 
 /** What a push says once nobody can answer it. */
 const GONE = 'not pushed: the Briefy run that started this has ended, so nobody can be asked. Push again from the chat or from your own terminal.';
@@ -148,7 +152,7 @@ describe.each<Way>(['config', 'folder'])('a push asked at git’s own signal, fr
       const { env } = await pushAsks(() => Promise.resolve(null), { folder: ${JSON.stringify(work)}, way: ${JSON.stringify(way)}, asked: { pid: process.pid, seenS: 1 } });
       console.log(JSON.stringify(env));
       setInterval(() => {}, 1000);`);
-    const briefy = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] }), ended = once(briefy, 'exit');
+    const briefy = spawn(process.execPath, [script], { env: AT_HOME, stdio: ['ignore', 'pipe', 'inherit'] }), ended = once(briefy, 'exit');
     try {
       const env = z.record(z.string(), z.string()).parse(JSON.parse(String((await once(briefy.stdout, 'data'))[0])));
       briefy.kill('SIGKILL');
@@ -270,6 +274,39 @@ describe('a hooks folder that asks', () => {
     expect(() => { writeFileSync(join(second.hooks, 'pre-push.old'), ''); }).toThrow('EACCES');
     await second.close();
     expect(statSync(second.hooks).mode & 0o200).toBe(0o200);
+  });
+
+  /** Another process of Briefy's with a run in `folder`: `over` ends that run, and `kill` the process with the run still open. */
+  const another = async (folder: string): Promise<{ readonly hooks: string; readonly over: () => Promise<void>; readonly kill: () => Promise<void> }> => {
+    const script = join(await tempDir(), 'briefy.ts');
+    writeFileSync(script, `const { pushAsks } = await import(${JSON.stringify(join(import.meta.dirname, 'push-ask.ts'))});
+      const { pairs, close } = await pushAsks(() => Promise.resolve(null), { folder: ${JSON.stringify(folder)}, way: 'folder' });
+      console.log(new Map(pairs).get('core.hooksPath'));
+      process.stdin.on('end', async () => { await close(); process.exit(0); }).resume();`);
+    const briefy = spawn(process.execPath, [script], { env: AT_HOME, stdio: ['pipe', 'pipe', 'inherit'] }), ended = once(briefy, 'exit');
+    onTestFinished(() => { briefy.kill('SIGKILL'); });
+    const hooks = String((await once(briefy.stdout, 'data'))[0]).trim();
+    return { hooks, over: async () => { briefy.stdin.end(); await ended; }, kill: async () => { briefy.kill('SIGKILL'); await ended; } };
+  };
+  const writable = (dir: string): boolean => (statSync(dir).mode & 0o200) !== 0;
+
+  it('stays read-only while one of two processes has a run from it, whichever ends first', async () => {
+    const { work } = await remotePair(), here = await fromFolder(work), there = await another(work);
+    expect([there.hooks, writable(here.hooks)]).toEqual([here.hooks, false]);
+    await there.over();
+    expect(writable(here.hooks)).toBe(false);
+    const next = await another(work);
+    await here.close();
+    expect(writable(here.hooks)).toBe(false);
+    await next.over();
+    expect(writable(here.hooks)).toBe(true);
+  });
+
+  it('keeps no folder read-only for a process that was killed, and leaves its files for what that process started', async () => {
+    const { work } = await remotePair(), here = await fromFolder(work), there = await another(work);
+    await there.kill();
+    await here.close();
+    expect([writable(here.hooks), existsSync(join(here.hooks, 'pre-push'))]).toEqual([true, true]);
   });
 
   it('stops the push of a Git LFS repository in Git LFS’s own words where it is not installed', async () => {
