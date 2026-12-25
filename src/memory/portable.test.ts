@@ -3,9 +3,9 @@ import { createBus } from '../core/events.js';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCurator } from '../memory/curator.js';
-import { openStore, type Store } from '../memory/store.js';
-import { listMemories } from '../memory/view.js';
+import { createCurator } from './curator.js';
+import { openStore, type Store } from './store.js';
+import { listMemories } from './view.js';
 import { exportMemories, importMemories } from './portable.js';
 
 const fresh = async (): Promise<Store> => {
