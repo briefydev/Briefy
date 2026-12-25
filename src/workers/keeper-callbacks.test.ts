@@ -32,7 +32,7 @@ const session = (o: Partial<Pick<RoomSpawn, 'permit' | 'push' | 'told'>> = {}): 
   const leaves = new AbortController(), told: RoomNews[] = [], permitted: unknown[] = [];
   const room: RoomSpawn = {
     session: 's', resume: false, cli: { file: '', version: '', note: '' }, token: null, told: (news) => { told.push(news); return news.kind === 'asked' ? Promise.resolve('it lands on main') : undefined; },
-    permit: (_req, _signal, how) => { permitted.push(how); return Promise.resolve('allow'); }, push: () => Promise.resolve(null), open: { environment: undefined, leaves: leaves.signal }, ...o,
+    permit: (_req, _signal, how) => { permitted.push(how); return Promise.resolve('allow'); }, push: () => Promise.resolve(null), open: { environment: undefined }, leaves: leaves.signal, ...o,
   };
   const { unregister } = registerKeeper({ ...rawSpawn({ cwd: '/repo', onPermission: () => Promise.resolve('deny') }), workerId: ID, bus: createBus(), forbid: () => null, allowHost: () => Promise.resolve(true) }, room, () => Promise.resolve(true));
   return { leaves, told, permitted, unregister, ask: (method) => hearKeeperOn(PROTOCOL)(method, { workerId: ID, ...ROWS[method].value }) };

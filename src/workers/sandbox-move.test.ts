@@ -1,16 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
+import { KILL } from '../core/budgets.js';
+import { err, ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { MOVED_CALL } from '../core/words.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { openPool } from '../harness/rooms-fixture.js';
 import type { Origin } from '../memory/work-origin.js';
 import type { Decision, SpawnOptions } from './adapter.js';
-import type { Leased } from './pool.js';
+import type { Leased, PoolOptions } from './pool.js';
 import { NO_RULES, until } from './fixture.js';
 import { unjailed } from './jail.js';
+import * as owned from './owned.js';
 import { hasLeft, joinedBy, moveAll, moverOf, sessionsOn, startOf, unlessLeft, type Mover } from './sandbox-move.js';
 
 afterEach(() => { holdSettings({}); });
@@ -36,17 +39,18 @@ it('changes nothing of a sandboxed start', () => {
   expect([start.run, start.leaves, start.ask(channels) === channels, start.gate(channels) === channels, start.forbid(forbid) === forbid, start.jail(() => jail) === jail]).toEqual([{}, {}, true, true, true, true]);
 });
 
-/** A session asked for open, and the pool's own move over it. */
-const session = (): { readonly start: ReturnType<typeof startOf>; readonly lease: Leased; readonly mover: Mover; readonly did: string[] } => {
+type Mine = Pick<Parameters<typeof moverOf>[0], 'sessions' | 'restsOn'> & { readonly open: boolean };
+/** A session, asked for open unless it is said not to be, and the pool's own move over it. */
+const session = ({ open, sessions, restsOn }: Mine = { open: true, sessions: undefined, restsOn: () => true }): { readonly start: ReturnType<typeof startOf>; readonly lease: Leased; readonly mover: Mover; readonly did: string[] } => {
   const did: string[] = [], bus = createBus();
-  const start = startOf({ open: true, backend: 'seatbelt', session: sessionsOn({ terminalOf: undefined, asks: () => true, mover: () => mover })({ spawn: { told: ({ kind }) => { did.push(kind); return undefined; } } }, '1') });
+  const start = startOf({ open, backend: 'seatbelt', session: sessionsOn({ terminalOf: undefined, asks: () => true, mover: () => mover })({ spawn: { told: ({ kind }) => { did.push(kind); return undefined; } } }, '1') });
   const lease: Leased = {
     ...start.leaves, worktree: { path: '/r', repo: '/r', branch: 'feat/x', base: '' }, taskId: '1', adapter: 'claude-code', mode: 'implement', model: null, warm: false, port: 0,
     jail: start.jail((backend) => ({ ...unjailed(), backend, forChecks: () => ({ ...unjailed(), backend, wrap: () => ({ file: backend, args: [] }) }) })),
     worker: { id: 'room-1', capability: capabilityNamed('claude-code', 'plan'), interrupt: () => Promise.resolve(), close: () => Promise.resolve(), async *send() { /* never sent to */ } },
   };
   bus.subscribe((e) => { if (e.type === 'task.alert') did.push(e.detail); });
-  const mover = moverOf({ repo: '/r', active: new Set([lease]), ending: new Set(), traced: () => false, shared: () => true, sessions: undefined, ends: () => Promise.resolve(), restsOn: () => true, parked: () => false, close: () => { did.push('closed'); }, closed: () => Promise.resolve(), bus });
+  const mover = moverOf({ repo: '/r', active: new Set([lease]), ending: new Set(), traced: () => false, shared: () => true, sessions, ends: () => Promise.resolve(), restsOn, parked: () => false, close: () => { did.push('closed'); }, closed: () => Promise.resolve(), bus });
   return { start, lease, mover, did };
 };
 
@@ -82,6 +86,50 @@ it('leaves alone a session its holder kept in the sandbox', () => {
   const { start, lease, mover, did } = session();
   start.session.open?.runs?.(false);
   expect([mover.open(), hasLeft(lease), did]).toEqual([[], false, []]);
+});
+
+/** The record of the sessions asked for with no sandbox, as `read` answers it. */
+const recorded = (read: ReturnType<NonNullable<PoolOptions['sessions']>['sessionsOpened']>): NonNullable<PoolOptions['sessions']> => ({ sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => read });
+
+it.each([
+  ['its own task, which had an open session', ok(new Set(['1'])), '1', true], ['work its task rests on', ok(new Set(['1'])), 'g1', true], ['its own task, where the record cannot be read', err(new Error('the disk is full')), '1', true],
+  ['its own task, which had none', ok(new Set<string>()), '1', false], ['work its task does not rest on', ok(new Set(['1'])), '2', false],
+] as const)('starts a sandboxed session again for input to %s, and never without input', (_what, read, on, again) => {
+  const { lease, mover, did } = session({ open: false, sessions: recorded(read), restsOn: (_id, other) => ['1', 'g1'].includes(other) }), moves = moveAll(new Set([mover]));
+  expect([moves.open(on, () => 'moved'), hasLeft(lease), did]).toEqual([[], false, []]);
+  expect([moves.input(on, (id, how) => `${id} ${how}`), hasLeft(lease), did]).toEqual(again ? [['1'], true, ['move', '1 again']] : [[], false, []]);
+  // Once is enough: a program that left takes no more input.
+  expect(moves.input(on, () => 'moved')).toEqual([]);
+});
+
+it('starts a worker of a task that had an open session again for input from another sender, once what that left running is stopped', async () => {
+  const table = vi.spyOn(owned, 'sessionTable').mockResolvedValue(err('ps is gone')), movers = new Set<Mover>(), held: string[] = [];
+  let sent = false;
+  const p = await openPool({ movers, traced: () => false, shared: () => sent, restsOn: (id, on) => id === on, held: (id) => { held.push(id); }, sessions: recorded(ok(new Set(['1']))) });
+  try {
+    const [lease, other] = [await p.start('1'), await p.start('2')];
+    expect([lease.open, moveAll(movers).open('1', () => 'moved'), moveAll(movers).input('1', () => 'moved')]).toEqual([undefined, [], ['1']]);
+    expect([hasLeft(lease), hasLeft(other), table.mock.calls.length]).toEqual([true, false, 0]);
+    sent = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    const next = p.pool.rotate(lease, null);
+    expect(await until(() => held.length === 1, 10_000)).toBe(true);
+    expect([p.spawned.length, table.mock.calls.length, p.closed]).toEqual([2, 1, [lease.worker.id]]);
+    table.mockResolvedValue(ok([]));
+    vi.advanceTimersByTime(KILL.leftoverRetryMs);
+    expect([(await next).ok, p.spawned.length]).toEqual([true, 3]);
+  } finally { vi.useRealTimers(); table.mockRestore(); await p.pool.close(); }
+});
+
+it('starts nothing, and looks for nothing, for a task given up while the worker before still ends', async () => {
+  const table = vi.spyOn(owned, 'sessionTable').mockResolvedValue(err('ps is gone')), held: string[] = [], opened = new Set<string>();
+  const p = await openPool({ traced: () => false, shared: () => true, restsOn: (id, on) => id === on, held: (id) => { held.push(id); }, sessions: recorded(ok(opened)) });
+  try {
+    const lease = await p.start('1'), next = p.pool.rotate(lease, null);
+    opened.add('1');
+    p.pool.left.letBe('1');
+    expect([(await next).ok, held, p.spawned.length, table.mock.calls.length]).toEqual([false, [], 1, 0]);
+  } finally { table.mockRestore(); await p.pool.close(); }
 });
 
 it('stops waiting on work of a worker that leaves', async () => {
