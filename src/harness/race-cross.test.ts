@@ -133,6 +133,17 @@ describe('crossRuns', () => {
     expect(calls.filter((c) => c.endsWith(OLD))).toEqual([`base ${OLD}`]);
   });
 
+  it('counts no red of a run in the sandbox where its author’s run had none, and counts it where both ran alike', async () => {
+    const { repo, runner, done } = await threeAttempts(), boxed = 'its lockfile is not the repo’s';
+    const ranIn = (how: Readonly<Record<string, Pick<Check, 'open' | 'boxed'>>>) => crossRuns(repo, done, { runner: (dir) => {
+      const run = runner(dir), at = sh(dir, 'log', '-1', '--format=%s');
+      return run.ok ? ok(async (c) => ({ ...await run.value(c), ...how[at] })) : run;
+    } });
+    const mixed = verdict(await ranIn({ right: { open: true }, wrong: { boxed } }), '2', '1');
+    expect([mixed?.failed, mixed?.unrun]).toEqual([[], [{ name: `${RIGHT} > adult > eighteen is adult`, why: `one of the two runs was in Briefy’s sandbox and the other was not: ${boxed}` }]]);
+    for (const alike of [{ open: true }, { boxed }] as const) expect(verdict(await ranIn({ right: alike, wrong: alike }), '2', '1')?.failed).toEqual([`${RIGHT} > adult > eighteen is adult`]);
+  });
+
   it('writes a rival’s test only inside the checkout: where a link of the attempt stands on its path it does not run, and says why', async () => {
     const { repo, runner, done } = await threeAttempts(), elsewhere = await tempDir(), kept = join(elsewhere, 'kept');
     writeFileSync(kept, 'as it was');
