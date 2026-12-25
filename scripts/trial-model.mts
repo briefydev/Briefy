@@ -33,6 +33,19 @@ const scriptOf = (project: string, n: string, brief: string): readonly Call[] =>
     report(`Add the ${project} project`, brief, files),
   ];
 };
+/** The full review's one finding, on a line of the change, with the check Briefy runs after the fix round; and that fix. */
+const ANSWER = 'app/src/main/jni/answer.c', PROOF = 'proof/answer.sh', FULL = 'Review the change task #', FIX = 'Fix what the review of task #';
+const finding = { path: ANSWER, line: 6, severity: 'must-fix', claim: 'the answer is a bare number: name it ANSWER and return that name', check: { file: PROOF, content: `echo "briefy-test-ran ${PROOF}"\ngrep -q "return ANSWER;" ${ANSWER}\n`, run: `sh ${PROOF}` } };
+const found = (brief: string): Call => { const none = report('The change needs one fix', brief, []); return { ...none, input: { ...none.input, findings: [finding] } }; };
+const fixOf = (brief: string): readonly Call[] => {
+  const said = report('Name the answer', brief, [ANSWER]);
+  return [
+    { name: 'write_file', input: { path: ANSWER, content: fileOf('android', ANSWER).replace('#include <jni.h>\n', '#include <jni.h>\n\n#define ANSWER 42\n').replace('return 42;', 'return ANSWER;') } },
+    run('git diff --stat && sh wrapper/gradlew -p "$PWD" assembleDebug'),
+    { ...said, input: { ...said.input, changes: [{ path: ANSWER, kind: 'modified', note: 'the answer has a name' }] } },
+  ];
+};
+let fullReviews = 0;
 const events = (all: readonly object[]): string => all.map((e) => `event: ${String((e as { type: string }).type)}\ndata: ${JSON.stringify(e)}\n\n`).join('');
 let made = 0;
 const usage = { input_tokens: 1000, output_tokens: 50, total_tokens: 1050, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } };
@@ -52,10 +65,13 @@ const turn = (text: string): { readonly said: string; readonly afterMs: number }
   const asked = JSON.parse(text) as { input?: unknown; tools?: readonly { name?: string }[] };
   const items = Array.isArray(asked.input) ? asked.input as readonly { type?: string; output?: unknown }[] : [];
   const works = asked.tools?.some((t) => t.name === 'report') === true, since = items.findLastIndex((i) => (i as { role?: string }).role === 'user'), results = items.slice(since + 1).filter((i) => i.type === 'function_call_output');
-  const named = /trial-([a-z]+)(?:-(\d+))?/u.exec(text), project = named?.[1] ?? '', n = named?.[2] ?? '', beside = (text.match(/\(review, [^)]*\): You are reviewing a change/gu) ?? []).length, reviews = (text.match(/You are reviewing a change/gu) ?? []).length > (process.env['BESIDE'] === 'on' ? 0 : beside), brief = /This brief is (\S+)\. Put/u.exec(text)?.[1] ?? '';
-  const script = !works ? [] : reviews ? [report('The change does what the task asks', brief, [])] : LINES[project] !== undefined || n !== '' ? scriptOf(project, n, brief) : [], call = script[Math.min(results.length, script.length - 1)] ?? null;
+  const named = /trial-([a-z]+)(?:-(\d+))?/u.exec(text), project = named?.[1] ?? '', n = named?.[2] ?? '', beside = (text.match(/\(review, [^)]*\): (?:You are reviewing a change|Review the change task #)/gu) ?? []).length, reviews = (text.match(/You are reviewing a change|Review the change task #/gu) ?? []).length > (process.env['BESIDE'] === 'on' ? 0 : beside), brief = [...text.matchAll(/This brief is (\S+)\. Put/gu)].at(-1)?.[1] ?? '';
+  const asks = JSON.stringify(items[since] ?? ''), fixes = asks.includes(FIX), full = reviews && !fixes && asks.includes(FULL), builds = /trial-[a-z]+(?:-\d+)?: (?:build the project|write (?:a )?note)/u.test(asks);
+  if (full && results.length === 0) fullReviews += 1;
+  if (works && results.length === 0) appendFileSync(log, `BRIEF ${fixes ? 'fix round' : full ? `full review ${String(fullReviews)}` : reviews ? 'quick review' : builds ? 'build' : 'UNKNOWN'}: ${asks.slice(0, fixes || full ? 1800 : 260)}\n`);
+  const script = !works ? [] : fixes ? fixOf(brief) : full ? [fullReviews === 1 ? found(brief) : report('The change does what the task asks', brief, [])] : !reviews && !builds ? [] : reviews ? [report('The change does what the task asks', brief, [])] : LINES[project] !== undefined || n !== '' ? scriptOf(project, n, brief) : [], call = script[Math.min(results.length, script.length - 1)] ?? null;
   const last = results.at(-1)?.output;
-  appendFileSync(log, `${new Date().toISOString()} ${beside === 0 ? '' : `[${String(beside)} reviews named beside it] `}${reviews ? 'review' : works ? 'worker' : 'other'} ${project}${n === '' ? '' : `-${n}`} step ${String(results.length)} -> ${call === null ? 'text' : `${call.name} ${String(call.input['path'] ?? call.input['command'] ?? '')}`} | last: ${String(typeof last === 'string' ? last : JSON.stringify(last)).slice(-300).replaceAll('\n', ' ⏎ ')}\n`);
+  appendFileSync(log, `${new Date().toISOString()} ${beside === 0 ? '' : `[${String(beside)} reviews named beside it] `}${fixes ? 'fix' : reviews ? 'review' : works ? 'worker' : 'other'} ${project}${n === '' ? '' : `-${n}`} step ${String(results.length)} -> ${call === null ? 'text' : `${call.name} ${String(call.input['path'] ?? call.input['command'] ?? '')}`} | last: ${String(typeof last === 'string' ? last : JSON.stringify(last)).slice(-300).replaceAll('\n', ' ⏎ ')}\n`);
   if (beside > 0) appendFileSync(log, `    ${reviews ? 'taken for a review' : 'read as a worker'}, with this in its brief: ${/task #\d+ \(review, [^)]*\): You are reviewing a change[^.]{0,40}/u.exec(text)?.[0] ?? ''}\n`);
   if (!works) appendFileSync(log, `    tools ${(asked.tools ?? []).map((t) => t.name).join(',')} | ends ${text.slice(-400).replaceAll('\n', ' ')}\n`);
   return { said: answered(call, variablesIn(text) ?? 'ok'), afterMs: works && reviews ? Number(process.env['REVIEW_S'] ?? '0') * 1000 : 0 };

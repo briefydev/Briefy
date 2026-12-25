@@ -63,7 +63,7 @@ const follow = async (o: { readonly repo: string; readonly from: number; readonl
   for (const end = Date.now() + o.minutes * 60_000; Date.now() < end; await sleep(1000)) {
     for (const e of told(last)) {
       last = e.id;
-      if (/^(?:task\.(?:alert|created|started|verified|correction|done|failed|merged|reviewed)|question|profile|shadow|worker\.tool)/u.test(e.type)) say(`${e.type} ${JSON.stringify(e.body).slice(0, 360)}`);
+      if (/^(?:task\.(?:alert|created|started|verified|correction|done|failed|merged|reviewed|review-accepted)|question|profile|shadow|worker\.tool)/u.test(e.type)) say(`${e.type} ${JSON.stringify(e.body).slice(0, e.type.startsWith('task.review') ? 1500 : 360)}`);
       if (e.type === 'task.verified') for (const c of e.body['checks'] as readonly { name: string; ok: boolean; evidence: string }[]) { if (!c.ok) say(`red ${c.name}: ${c.evidence}`); else if (c.evidence.startsWith(FIRST)) { noted += 1; say(`note ${c.name}: ${c.evidence.split('\n', 1).join('')}`); } }
       if (e.type === 'question.asked') { cards += 1; await sleep(1500); if (cards === 1) show(o.repo, 'the first card'); if (o.answers) drive(o.repo, 'keys', nameOf(o.repo), 'Enter'); }
       if (o.done(e)) return { last, cards };
@@ -82,7 +82,16 @@ const one = async (): Promise<void> => {
   const first = await follow({ repo, from: 0, minutes: 25, answers: false, done: ended });
   show(repo, 'the first task ended');
   hold(first.cards === 0, `${String(first.cards)} cards on the first task`);
-  hold(git(repo, 'log', '--format=%s', 'main').split('\n').filter((s) => s === title).length === 1, 'the work is not on main once');
+  if (third === 'found') {
+    const all = told(0).filter((e) => e.body['taskId'] === '1'), of = (type: string): readonly Told[] => all.filter((e) => e.type === type), verdicts = of('task.reviewed'), briefs = readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('BRIEF '));
+    for (const r of rows('select id, state, last_action, review_findings from tasks')) say(`row ${JSON.stringify(r).slice(0, 1600)}`);
+    console.log(briefs.join('\n'));
+    hold(git(repo, 'log', '--first-parent', '--format=%h', 'main').trim().split('\n').length === 2 && of('task.merged').length === 1, 'the work is not on main once');
+    hold(git(repo, 'show', 'main:app/src/main/jni/answer.c').includes('return ANSWER;'), 'the fix is not on main');
+    hold(verdicts.length === 1 && verdicts[0]?.body['blockers'] === 1 && verdicts[0].body['inSession'] === true, `the verdicts: ${JSON.stringify(verdicts.map((e) => e.body)).slice(0, 600)}`);
+    hold(briefs.filter((l) => l.startsWith('BRIEF fix round')).length === 1, 'the finding did not go back once');
+    hold(of('task.review-accepted').length === 1, 'the round’s end was not said once');
+  } else hold(git(repo, 'log', '--format=%s', 'main').split('\n').filter((s) => s === title).length === 1, 'the work is not on main once');
   if (what === 'electron') hold((noted > 0) === (third === 'unset'), `the note on the check's row came ${String(noted)} times`);
   if (what === 'rust') hold(git(repo, 'ls-files').includes('Cargo.lock'), 'Cargo.lock is not in the commit');
   hold(git(repo, 'status', '--porcelain') === '', `the checkout is not clean: ${git(repo, 'status', '--porcelain')}`);
@@ -193,6 +202,7 @@ finally {
   const left = ours();
   hold(left.length === 0, `still running after the stop: ${left.join(' | ')}`);
   model.kill();
+  hold(!readFileSync(log, 'utf8').includes('BRIEF UNKNOWN'), 'the stand-in was given a brief it does not know');
   const lines = readFileSync(log, 'utf8').trim().split('\n');
   console.log(`\n===== the model's log, ${String(lines.length)} lines\n${lines.slice(-60).join('\n')}`);
 }
