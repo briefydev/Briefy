@@ -113,9 +113,10 @@ describe('its sign-in', () => {
   it('in the sandbox is said on the row where that Kilo reads no key, and not without the sandbox', async () => {
     const said = async (version: string, own?: typeof OWN): Promise<unknown> => { const home = await tempDir(); return doorOf('kilo').prepare?.({ home, cwd: home, file: '/kilo', version, jail: unjailed(), reads: () => true, own }); };
     const account: unknown = expect.stringMatching(/signs in with a Kilo account and does not use a key given to Briefy; a tab without the sandbox uses that account/u);
+    const rows = process.platform === 'darwin' ? [account, expect.stringMatching(/cannot reach its account folder, so the models of Kilo’s own service are not there/u)] : [account];
     vi.stubEnv('HOME', await tempDir());
     try {
-      expect([await said('7.8.42'), await said('7.8.43'), await said('7.8.43', OWN)]).toEqual([[], [account], []]);
+      expect([await said('7.8.42'), await said('7.8.43'), await said('7.8.43', OWN)]).toEqual([[], rows, []]);
     } finally { vi.unstubAllEnvs(); }
   });
 });

@@ -59,12 +59,18 @@ const KILO_READS: SessionReads = {
 const KEYLESS_FROM = '7.8.43';
 /** Whether this Kilo runs its own models on a key. */
 const readsKey = (version: string): boolean => newer(KEYLESS_FROM, version);
+/** What a tab's row says of the account such a Kilo signs in with. In the sandbox on macOS it cannot reach its account
+ *  folder, and then it lists none of its own service's models. */
+const ACCOUNT = [
+  'this Kilo signs in with a Kilo account and does not use a key given to Briefy; a tab without the sandbox uses that account',
+  ...(process.platform === 'darwin' ? ['in the sandbox on a Mac, this Kilo cannot reach its account folder, so the models of Kilo’s own service are not there; a tab without the sandbox has them'] : []),
+];
 const KILO: OwnFork = {
   setup: { name: CLI, called: 'Kilo', files: ['config.json', 'kilo.json', 'kilo.jsonc', 'opencode.json', 'opencode.jsonc'], whole: null, login: CLI, homes: ['.kilocode', '.kilo'], fills: true, oneFolderFrom: null },
   // Kilo joins a daemon of the user's where one runs, which has no plugin of Briefy's.
   key: KEY, content: 'KILO_CONFIG_CONTENT', pure: 'KILO_PURE', sets: { KILO_DISABLE_AUTOUPDATE: 'true', KILO_NO_DAEMON: '1' }, reads: KILO_READS,
   hooksClosed: 'of which Briefy does not know what it reads',
-  sandboxed: (version) => (readsKey(version) ? [] : ['this Kilo signs in with a Kilo account and does not use a key given to Briefy; a tab without the sandbox uses that account']),
+  sandboxed: (version) => (readsKey(version) ? [] : ACCOUNT),
   paid: () => `Kilo runs here on your own sign-ins; one older than ${KEYLESS_FROM} runs its own models on the key you gave Briefy`,
 };
 /** The room's home readied — its config, its plugin, your instructions then the repo's then Briefy's browser — and what

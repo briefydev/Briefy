@@ -1070,7 +1070,8 @@ sandbox too:
   sandbox where `KILO_PURE` or `KILO_CONFIG_CONTENT` is set in your terminal. It runs on your own sign-ins. A Kilo older than
   7.8.43 runs Kilo's own models on the key you gave Briefy. In the sandbox, a Kilo tab uses the key you gave Briefy up to
   Kilo 7.8.40. From 7.8.43 on, Kilo signs in with an account and reads no key; a tab without the sandbox uses that account.
-  Briefy asks for no key for such a Kilo, and a tab of it in the sandbox opens and says so on its row.
+  Briefy asks for no key for such a Kilo, and a tab of it in the sandbox opens and says so on its row. In the sandbox on a Mac,
+  such a Kilo cannot reach its account folder, so the models of Kilo's own service are not there; a tab without the sandbox has them.
   The tab runs in a process of its own and does not join a Kilo daemon you started. What Kilo starts by itself, in a skill or in a second `kilo`, is decided by Kilo's own permission mode.
   A push of theirs on which git runs its pre-push hook is asked about by Briefy. Where Kilo's temp folder can be written by others and Kilo's own sandbox is on, a push is
   refused; push from your terminal. A wake-up or
