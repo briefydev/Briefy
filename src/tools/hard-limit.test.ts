@@ -1,10 +1,11 @@
 // Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, reads a secret, deletes past the
 // project or changes the machine. Anything else is ordinary work, and runs.
-import { realpathSync, symlinkSync } from 'node:fs';
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
+import { quoted } from '../core/shell.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import * as folders from '../workers/named-folders.js';
 import { toolCtx } from './fixture.js';
@@ -21,6 +22,9 @@ const unasked = async (lines: readonly string[]): Promise<readonly string[]> => 
   const said = await Promise.all(lines.map((line) => hardLimit(line, ctx, null)));
   return lines.filter((_line, i) => said[i] === null);
 };
+
+/** A command that applies a patch deleting `name`. */
+const patch = (name: string): string => `apply_patch <<'EOF'\n*** Begin Patch\n  *** Delete File: ${name}\n*** End Patch\nEOF`;
 
 describe('the one reading of which commands ask first', () => {
   afterEach(async () => { vi.unstubAllEnvs(); await learnKeptOut({}); });
@@ -54,6 +58,27 @@ describe('the one reading of which commands ask first', () => {
       expect((await said(writes)).map((why, i) => [writes[i], why])).toEqual(writes.map((line) => [line, 'it publishes']));
       expect((await said(looks)).map((why, i) => [looks[i], why])).toEqual(looks.map((line) => [line, null]));
     }
+  });
+
+  it('reads a secret’s name from every folder a line works in', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base')), beside = await fixtureRepo({ '.env': 'API_KEY=x\n', 'my notes/.env': 'API_KEY=x\n', 'a.md': 'x\n' }, 'base');
+    const said = await Promise.all([`cd ${beside} && cat .env`, `cd ${beside}; cd 'my notes' && cat .env`, `sh -c 'cd ${beside} && cat .env'`, `cd ${beside} && cat a.md`, 'cat .env', 'cd .. && cat .env'].map((line) => hardLimit(line, ctx, null)));
+    expect(said).toEqual(['it reads a secret', 'it reads a secret', 'it reads a secret', null, null, null]);
+    const inside = toolCtx(await fixtureRepo({ 'sub/.env': 'API_KEY=x\n' }, 'base'));
+    expect(await hardLimit(`(cd ${beside}); cd sub && cat .env`, inside, null)).toBe('it reads a secret');
+    expect(await hardLimit('cd sub && cat .env', inside, null)).toBe('it reads a secret');
+  });
+
+  it('asks nothing for the many folders a line works in, and reads each of them', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n', 'p9/.env': 'API_KEY=x\n', 'p0/p1/p2/p3/p4/p5/p6/.env': 'API_KEY=x\n' }, 'base'));
+    const each = (count: number, line: (dir: string) => string): string => Array.from({ length: count }, (_, i) => line(`p${String(i)}`)).join('; ');
+    for (const line of [each(6, (dir) => `(cd ${dir} && npm test)`), each(40, (dir) => `(cd ${dir} && npm test)`), each(6, (dir) => `cd ${dir}`)]) expect(await hardLimit(line, ctx, null)).toBeNull();
+    for (const line of [each(10, (dir) => `(cd ${dir}; cat .env)`), each(10, (dir) => `cd ${dir}; cat .env; cd ..`), `${each(7, (dir) => `cd ${dir}`)}; cat .env`]) expect(await hardLimit(line, ctx, null)).toBe('it reads a secret');
+  });
+
+  it('keeps a folder entered in brackets to the brackets', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a/b/.env': 'API_KEY=x\n', 'a/c.md': 'x\n' }, 'base'));
+    expect(await Promise.all(['(cd a); cd b && cat .env', '(cd a; cd b && cat .env)', '{ cd a/b && cat .env; }'].map((line) => hardLimit(line, ctx, null)))).toEqual([null, 'it reads a secret', 'it reads a secret']);
   });
 
   it('asks before a push or a publish behind a quote in a substitution, a group, a loop, a wrapper or a flag', async () => {
@@ -208,7 +233,6 @@ describe('the one reading of which commands ask first', () => {
   it('asks where a patch deletes files of yours, each in the folder its command runs in', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'one' }, 'base');
     symlinkSync('/etc', join(dir, 'apply_patch_tests'));
-    const patch = (name: string): string => `apply_patch <<'EOF'\n*** Begin Patch\n  *** Delete File: ${name}\n*** End Patch\nEOF`;
     const said = async (line: string): Promise<string | null> => lineLimit(line, toolCtx(dir), { temp: null, since: Date.now() });
     expect(await said(`cd apply_patch_tests && ${patch('hosts')}`)).toMatch(/project: \S+\/apply_patch_tests\/hosts \(on disk/u);
     expect(await said(`echo "running apply_patch" && cd /etc && ${patch('hosts')}`)).toMatch(/project: \/etc\/hosts/u);
@@ -218,6 +242,18 @@ describe('the one reading of which commands ask first', () => {
 
   it('reads a home opened as the project as no project: nothing in it is kept for ^Z', async () => {
     expect(await takesYours(dirname(homedir()), `rm -rf ${basename(homedir())}`, { temp: null, since: Date.now() })).toEqual({ names: ['~'], unsure: false });
+  });
+
+  it('takes a quoted folder by its very name, whatever characters it has, for a deletion and a patch', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one' }, 'base'), folders = ['[slug]', '$id', '{a}', 'it\'s one'];
+    const taken = await Promise.all(folders.map(async (folder) => {
+      const at = join(dir, '.git', folder);
+      mkdirSync(at);
+      writeFileSync(join(at, 'page.tsx'), 'x');
+      return Promise.all(['rm page.tsx', patch('page.tsx')].map(async (line) => (await takesYours(dir, `cd ${quoted(at)} && ${line}`, { temp: null, since: Date.now() + 1000 }))?.names));
+    }));
+    expect((await takesYours(dir, `cd "${join(dir, '.git', '[slug]')}" && rm page.tsx`, { temp: null, since: Date.now() + 1000 }))?.names).toEqual([expect.stringContaining(join('[slug]', 'page.tsx'))]);
+    expect(taken).toEqual(folders.map((folder) => { const named: unknown = [expect.stringContaining(join(basename(dir), '.git', folder, 'page.tsx'))]; return [named, named]; }));
   });
 
   // The person says yes to a deletion: the card says of what, however long the command around it.

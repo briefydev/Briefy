@@ -23,7 +23,7 @@ import type { Answerer, AppServer, Notice } from './codex-app.js';
 import { tryCatch } from '../core/result.js';
 import { tellRefused, tellWaited } from './codex-refused.js';
 import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
-import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
+import { commandOf, deltaOf, fromItsFolder, list, pathsOf, readsOf } from './command-actions.js';
 import { pictureAt } from './picture.js';
 import { shownPath, type FileDoing, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
 import { CODEX_SPEAKER, plainly, typeIn } from '../workers/plainly.js';
@@ -37,13 +37,14 @@ export const HARNESS_SAID = 'You run inside Codex and use its tools.';
 
 const MS_PER_SECOND = 1000;
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+type Item = Readonly<Record<string, unknown>>;
 
+/** A command as the card and its row show it, and as the dial reads it. */
+const shellCall = (p: Item, o: { readonly cwd: string; readonly jailed: boolean }): Extract<OwnCall, { readonly kind: 'shell' }> => ({ kind: 'shell', command: fromItsFolder(p, o.cwd, commandOf(p)), ...(o.jailed ? { jailed: true } : {}) });
 /** The calls a command is decided as: each read the CLI found in it where that is all it does, else the command —
  *  `jailed` where the process runs in Briefy's sandbox (`codex-jail.ts`), whose door refuses a publish at the request. */
-const callsOf = (p: Readonly<Record<string, unknown>>, o: { readonly jailed: boolean }): readonly OwnCall[] => {
-  const actions = actionsOf(p);
-  return onlyReads(actions) ? actions.map((a): OwnCall => ({ kind: 'read', path: pathOfAction(a) || '.' })) : [{ kind: 'shell', command: commandOf(p), ...(o.jailed ? { jailed: true } : {}) }];
-};
+const callsOf = async (p: Item, o: { readonly cwd: string; readonly jailed: boolean }): Promise<readonly OwnCall[]> =>
+  (await readsOf(p, o.cwd))?.map((path): OwnCall => ({ kind: 'read', path })) ?? [shellCall(p, o)];
 
 /** Each call put to the dial, in order, each by the id its row is drawn under (task row 100: its card names it); the
  *  first no is the answer, in its own words. */
@@ -55,7 +56,6 @@ const refusalOf = async (own: OwnDoor, calls: readonly (readonly [OwnCall, strin
   return null;
 };
 
-type Item = Readonly<Record<string, unknown>>;
 /** Whether the item failed: anything but completed — declined, failed, stopped. */
 const failedOf = (item: Item): boolean => item['status'] !== 'completed';
 /** …and a command, by its exit code too. */
@@ -85,9 +85,9 @@ const outcomeOf = (item: Item): unknown => (isObject(item['error']) ? item['erro
 
 /** What each kind of item the CLI runs puts in the chat pane, at its start and at its end. */
 const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly OwnCall[]>; readonly calls: ServerCalls; readonly cwd: string; readonly jailed: boolean }) => void>> = {
-  commandExecution: (own, item, { done, refused, jailed }) => {
-    const id = text(item['id']);
-    if (!done) own.seen(id, { kind: 'shell', command: commandOf(item), ...(jailed ? { jailed: true } : {}) }, { name: 'shell', input: { command: commandOf(item) } });
+  commandExecution: (own, item, { done, refused, cwd, jailed }) => {
+    const id = text(item['id']), call = shellCall(item, { cwd, jailed });
+    if (!done) own.seen(id, call, { name: 'shell', input: { command: call.command } });
     else own.said(id, text(item['aggregatedOutput']) || refused, commandFailed(item), item['status'] === 'declined');
   },
   // Each file of a change is a row of its own, kept as it was before the change is let through.
@@ -152,7 +152,7 @@ export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = 
     const item = text(p['itemId']);
     if (method === 'item/commandExecution/requestApproval') {
       if (p['kind'] !== undefined && p['kind'] !== 'command') return own.permit({ kind: 'other', name: 'stdin', input: { command: commandOf(p) } }, undefined, item);
-      return refusalOf(own, callsOf(p, { jailed: jailed() }).map((call) => [call, item] as const));
+      return refusalOf(own, (await callsOf(p, { cwd, jailed: jailed() })).map((call) => [call, item] as const));
     }
     const edits = changes.get(item) ?? [];
     if (edits.length === 0) return 'Briefy could not read which file this changes';

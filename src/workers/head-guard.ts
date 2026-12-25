@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import type { Forbid } from './adapter.js';
 import { ENV_ASSIGN, gitVerbAt, inlineProgramOf, oneSpaced, stagesOf, unwrapped } from '../core/shell-line.js';
+import { commandsOf, literal } from '../core/shell-pieces.js';
 import { askedAfter, commandOf } from './tool-calls.js';
 
 export const HEAD_REFUSAL =
@@ -38,6 +39,12 @@ const dirOf = (dir: string, word: string): string | null => {
   if (UNSETTLED.test(word)) return null;
   if (word === '~' || word.startsWith('~/')) return join(homedir(), word.slice(1));
   return isAbsolute(word) ? resolve(word) : resolve(dir, word);
+};
+
+/** Where a stage that is a `cd` goes from `dir`, its quotes read. */
+const cdFrom = (dir: string, stage: string): string | null => {
+  const words = commandsOf(stage)[0]?.words ?? [], to = words[words.findIndex((w) => w.said === 'cd') + 1];
+  return to !== undefined && literal(stage, to) ? resolve(dir, to.said) : dirOf(dir, to?.said ?? '~');
 };
 
 /** Git's own `-C <dir>` options, applied in order; `null` once one cannot be read. */
@@ -75,7 +82,7 @@ const lineMoves = (root: string, command: string, from: string): boolean => {
     const words = programWords(stage);
     const inline = inlineProgramOf(stage);
     if (dir !== null && inline !== null && lineMoves(root, inline, dir)) return true;
-    if (words[0] === 'cd' && dir !== null) dir = dirOf(dir, words[1] ?? '~');
+    if (words[0] === 'cd' && dir !== null) dir = cdFrom(dir, stage);
     else if (dir !== null && stageMoves(root, dir, words)) return true;
   }
   return false;
