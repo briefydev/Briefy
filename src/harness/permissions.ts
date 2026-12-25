@@ -10,10 +10,11 @@ import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, ownAnswer, UNASKED, WITHDRAWN, type Asker } from './ask.js';
-import { browserChangesTheWorld, commandOf, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
+import { browserChangesTheWorld, commandOf, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
 import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS } from './floors.js';
-import { nobodyAskedFor } from './never.js';
+import { dialSettles, nobodyAskedFor } from './never.js';
+import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { AT_ONCE, lineLimit, runsLimited } from '../tools/hard-limit.js';
 import { createTaint, type Taint } from '../tools/taint.js';
 import { secretHeld } from '../workers/kept-out.js';
@@ -28,10 +29,10 @@ type Deps = {
   readonly profile: () => Profile;
   readonly repo: string;
   readonly now?: () => number;
-  /** **The dial as asked for** — `profile` is the dial in force. At full-auto nobody is asked, in shadow as much as
-   *  live (the owner, 2026-09-14): the one reading `answers.ts` is handed. Absent reads as `profile`, which is what the
-   *  two are wherever the owner has not asked for full-auto. */
+  /** **The dial as asked for** — `profile` is the dial in force. At full-auto nobody is asked, in shadow as much as live. Absent
+   *  reads as `profile`. */
   readonly dial?: () => Profile;
+  /** Whether the user last set it at this machine (`never.ts dialSettles`). */ readonly dialledHere?: () => boolean;
   /** Whether this worker runs with no sandbox: a command and a file tool of its are read as a run outside it is. */
   readonly unfenced?: (ref: WorkerRef) => boolean;
   /** What each task has read that is a secret, where another reader shares it (`egress-policy.ts`); fed here. */
@@ -41,14 +42,14 @@ type Deps = {
 const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
 /** Asked each time, with no "always" offered and no grant honoured, whatever a row says: a press that changes a site,
  *  since an "always" for one would let the next press there through, a one-click buy among them; and a run outside the
- *  sandbox, since what a script or build tool loads in turn is the worker's to rewrite, so no target pins a later run. */
+ *  sandbox, since what a script or build tool loads in turn is the worker's to rewrite, so no target pins a later run. So is
+ *  whatever a worker that runs open asks: a grant may come from a sandboxed worker's card, or from another client. */
 const ONCE: readonly string[] = ['allow', 'deny'];
-const askedEachTime = (req: PermissionRequest): boolean => browserChangesTheWorld(req) || isUnjailed(req);
-const optionsFor = (req: PermissionRequest): readonly string[] => (askedEachTime(req) ? ONCE : OPTIONS);
+const askedEachTime = (ref: { readonly open?: true | undefined }, req: PermissionRequest): boolean => ref.open === true || browserChangesTheWorld(req) || isUnjailed(req);
+const optionsFor = (ref: { readonly open?: true | undefined }, req: PermissionRequest): readonly string[] => (askedEachTime(ref, req) ? ONCE : OPTIONS);
 
-/** What a grant covers: for a shell tool the programs it runs, so an "always" actually holds for the next near-identical
- *  command (R27) — and the exact command where nothing fences it, or where it publishes or leaves this machine; the blast radius for
- *  anything else. */
+/** What a grant covers: for a shell tool the programs it runs, or the exact command where nothing fences it, or where it
+ *  publishes or leaves this machine; the blast radius for anything else. */
 const targetOf = (deps: Deps, ref: WorkerRef, req: PermissionRequest): string => {
   if (!isShell(req)) return req.blastRadius;
   const command = commandOf(req);
@@ -61,14 +62,11 @@ const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.
  *  the repo it was given in, and a machine-wide row is still listed and revoked from every repo's `/grants`. */
 const grantRepo = (deps: Deps, req: PermissionRequest): string => (sessionReachOf(req) === null ? deps.repo : EVERY_REPO);
 
-/** Nobody refused this: the card timed out, or the last client went. Saying "denied by the user" for either is
- *  the same lie as saying it for a rule — and so is naming a consequence that does not follow: the call was not
- *  run, the leg carries on (R20 review, 2026-09-03). The words are the worker side's. */
+/** Nobody refused this: the card timed out, or the last client went. The call was not run, and the leg carries on. */
 const PARKED = UNANSWERED_CALL;
 /** Nobody refused this either: the task was stopped while its card was up, and the card came down with it. */
 const STOPPED = 'the task was stopped before anyone answered the card, so this was not run';
-/** …nor this: the worker stopped waiting on the call and its card came down (`downWhenAbandoned`), on a task that goes on.
- *  Both arrive as `WITHDRAWN`, and this one read the stop's words (row 41). */
+/** …nor this: the worker stopped waiting on the call and its card came down (`downWhenAbandoned`), on a task that goes on. */
 const ABANDONED = 'the worker stopped waiting on this call before anyone answered the card, so this was not run';
 
 const toDecision = (answer: string): Decision => {
@@ -109,8 +107,7 @@ const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' | 'unanswered'
 
 /** **What the dial may take of this gate's cards**, where one is up as the dial reaches full-auto: the one full-auto
  *  allows outright — inside the worktree, not outward, not a fetch that is run (`modes.ts rulingUnder`). Anything else
- *  it might park, and a park is a refusal: with the owner at the dial, the card they can see stays theirs to answer. A
- *  path past the worktree is the plainest case: a card on every dial. */
+ *  it might park, and a park is a refusal: the card the user can see stays theirs to answer. */
 const dialTakes = (deps: Deps, ref: WorkerRef, req: PermissionRequest): { readonly dialTakes?: true } => (!unfenced(deps, ref, req) && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
 
 /** The card the dial took, listed: allowed, as full-auto allows this call, and when. */
@@ -127,11 +124,11 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *
  *  On full-auto only a run outside the sandbox raises one. One already up when the dial gets there comes down where full-auto would have
  *  allowed the call (`dialTakes`), and is allowed and listed. */
-const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes> & { readonly here?: true }; readonly target: string; readonly signal: AbortSignal | undefined; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
-  const options = optionsFor(req), stands = o.silent.has(o.workerId);
-  deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
+const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly open: true | undefined; readonly taskId: string; readonly why: { readonly why?: string }; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes> & { readonly here?: true }; readonly target: string; readonly signal: AbortSignal | undefined; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
+  const options = optionsFor(o, req), stands = o.silent.has(o.workerId);
+  deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, ...o.why, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
-  const answered = deps.asker.ask(`${o.workerId}: ${req.what}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, stands, ...o.takes });
+  const answered = deps.asker.ask(`${o.workerId}: ${[req.what, ...Object.values(o.why)].join(' · ')}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...o.why }, stopsWithTask: true, stands, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
   const parked = new Promise<string>((resolve) => {
     setTimeout(() => {
@@ -221,7 +218,7 @@ const allowUnasked = (deps: Deps, at: At): Decision => {
 /** The last stop before a card: an "always" the developer gave on some earlier day, scoped to one repo and one exact target
  *  (M14.0), and said where it covered the call. None covers what is asked each time (`ONCE`), whatever a row says. */
 const byGrant = (deps: Deps, seen: Seen, at: At): boolean => {
-  if (askedEachTime(at.req)) return false;
+  if (askedEachTime(at.ref, at.req)) return false;
   const target = targetOf(deps, at.ref, at.req);
   const held = deps.store.matchGrant({ repo: deps.repo, tool: at.req.tool, target, now: at.now });
   if (!held.ok || held.value === null) return false;
@@ -275,23 +272,23 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
   return async (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal): Promise<Decision> => {
     if (ref.taskId !== null) taint.read(ref.taskId, req, there(ref.taskId));
     const now = deps.now?.() ?? Date.now();
-    const card = (): Promise<Decision> => {
+    const card = (why?: string): Promise<Decision> => {
       // The developer is at the worker's own terminal (task row 7): the vendor asks them there, in the pane they are
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
       if (ref.taskId !== null && silentBefore(deps.store, ref.taskId, start)) silent.add(ref.workerId);
-      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: { ...dialTakes(deps, ref, req), ...(ref.open === true ? { here: true as const } : {}) }, target: targetOf(deps, ref, req), signal, silent }, req);
+      return askTheUser(deps, { workerId: ref.workerId, open: ref.open, why: why === undefined ? {} : { why }, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: { ...dialTakes(deps, ref, req), ...(ref.open === true ? { here: true as const } : {}) }, target: targetOf(deps, ref, req), signal, silent }, req);
     };
     // At full-auto nobody is asked: what would raise a card parks or is allowed and listed instead.
-    const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card, signal };
+    const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps) && dialSettles(deps, ref), card, signal };
     return byMode(deps, { granted, taint }, at);
   };
 };
 
 /** One request as the gate holds it: who asked, for which task (`id`, `''` for none), what, when,
  *  who if anyone is asked here, and the card that asks them. */
-type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: boolean; readonly card: () => Promise<Decision>; readonly signal: AbortSignal | undefined };
+type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: boolean; readonly card: (why?: string) => Promise<Decision>; readonly signal: AbortSignal | undefined };
 
 /** **The one line a whole session's approval leaves**. The dial grants the reach it is named for, so nobody is asked —
  *  and a blanket nobody was asked for is the one thing that must still be said. Once per session, where the room
@@ -307,12 +304,17 @@ const saySession = (deps: Deps, granted: Set<string>, at: At, by: Profile): void
 /** What the gate keeps across requests: the grants said, and each task's taint. */
 type Seen = { readonly granted: Set<string>; readonly taint: Taint };
 
+/** Whether only a dial the user did not set here lets this through: a call that manual, which asks most, allows too needs none. */
+const byDialAlone = (deps: Deps, { ref, req }: At, { verdict }: Ruling): boolean =>
+  !dialSettles(deps, ref) && (verdict === 'allow' || (nobodyHere(deps) && !isUnjailed(req))) && rulingUnder('manual', ref.mode, req).verdict !== 'allow';
+
 /** The mode and the dial, then an "always", then full-auto's own answer, then the
  *  card. **In shadow the dial asked for is what answers** (R20 review): the position in force asks, full-auto would not. */
 const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   const profile = at.nobody ? 'full-auto' : deps.profile();
   const ruling = rulingUnder(profile, at.ref.mode, at.req);
   if (ruling.verdict === 'deny') return { refused: ruling.why };
+  if (byDialAlone(deps, at, ruling)) return at.card(NOT_DIALLED_HERE);
   if (ruling.verdict === 'allow' && (!unfenced(deps, at.ref, at.req) || await heldOf(deps, at, seen.taint) === null)) {
     saySession(deps, seen.granted, at, profile);
     return 'allow';

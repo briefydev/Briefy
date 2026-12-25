@@ -260,7 +260,7 @@ const moreOf = (f: FrameInput): string => {
  *  The shadow is pinned rather than scrolled (E77 `card-risk`): under the command at every scroll. */
 const aboutOf = (q: Question, room: number, o: { readonly whole: boolean }): { readonly about: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[] } => {
   const shadow = q.shadow === undefined ? [] : about(q.shadow, { room, ink: 'overlay1' }), change = changeOf(q.input, room, o);
-  if (q.detail !== undefined) return { about: [...about(q.detail.run, { room }), ...change], under: shadow };
+  if (q.detail !== undefined) return { about: [...about(q.detail.run, { room }), ...change], under: [...(q.detail.why === undefined ? [] : about(q.detail.why, { room, ink: 'overlay1' })), ...shadow] };
   return { about: [...(oneSentence(q.text, room) ? [] : about(q.text, { room })), ...change], under: shadow };
 };
 

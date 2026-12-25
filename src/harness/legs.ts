@@ -11,12 +11,12 @@ import type { CompletionRef } from '../core/completion.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
-import { board, moveTask, rowSaved } from './task-row.js'; import { waiting } from './row-news.js';
+import { board, moveTask, rowSaved } from './task-row.js'; import { sayLeftOut, waiting } from './row-news.js';
 export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { wayFor } from './merge-way.js';
 import type { Semaphore } from '../core/semaphore.js';
-import type { Curator } from '../memory/curator.js';
+import type { Curator } from '../memory/curator.js'; import { toldFor } from '../memory/store-repo.js';
 import { taskIn, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import { vendorClosed } from '../providers/retry.js';
@@ -67,7 +67,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly login?: (pick: Placement, role: Role) => Promise<LoginRow>;
   readonly loginEvents?: EventBus;
   /** The live config: the owner's model-fallback answer (`capacity.ts`) and each folder's plan-move answer (`plan-move.ts`). */
-  readonly config?: () => Partial<Pick<Config, 'modelFallback' | 'planMoves'>>;
+  readonly config?: () => Partial<Pick<Config, 'modelFallback' | 'planMoves' | 'context'>>;
   /** Where those answers are kept; absent — a test — they hold for this runner only. */
   readonly save?: (patch: ConfigPatch) => Promise<void>;
   /** The daemon's WIP semaphore, shared by every repo it serves (§13). */
@@ -87,6 +87,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly quota: Quota;
   /** The repo these tasks belong to: no brief and no answer may carry another repo's memory (A7, A8). */
   readonly repo: string;
+  /** Whether what this work's workers are told is the user's own words alone (`work-origin.ts ownContext`). */ readonly ownContext?: (id: string) => boolean; /** Whether it is known to be the user's own alone. */ readonly traced?: (id: string) => boolean;
   /** This repo's limits as they stand (P14): what the fan-out line promises and what a day may cost. Read at every use, so a number the owner changes holds from the next spawn. */
   readonly limits: () => Limits;
   /** One task line → a spec of six parts, once, before the first leg (M17 E1). Absent in an eval and on a
@@ -97,11 +98,11 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly judge?: Arbiter;
   /** Whether nobody is asked here — the dial at full-auto (`never.ts nobodyAskedFor`) — so
    *  the judge's `ask` is not on offer and no card goes up that nobody would answer. Absent reads as somebody is. */
-  readonly nobodyAsked?: () => boolean;
-  /** Whether a worker's commands run with no card, held by its sandbox alone: every dial but manual. */ readonly commandsUnasked?: () => boolean;
+  readonly nobodyAsked?: (by?: { readonly open?: boolean | undefined }) => boolean;
+  /** Whether a worker's commands run with no card, held by its sandbox alone: on every dial but manual, of one that has a sandbox. */ readonly commandsUnasked?: (by: { readonly open?: boolean | undefined }) => boolean;
   /** A run task's checks in the paired Chrome at its report (T5, `browse-run.ts`), on the task's port and brief.
    *  Absent — an eval, a test — and a run task verifies as it always did. */
-  readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;
+  readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly open?: true | undefined; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;
   /** **The effort chosen for this repo**, read as every leg starts; null where none is, and the leg's CLI keeps the
    *  level its own settings give it. Absent — an eval, a test — reads the same. */
   readonly effort?: () => Effort | null;
@@ -206,8 +207,7 @@ const PAUSED = new RegExp(`^paused (.+?); (?:${PAUSE_ENDS.map((end) => end.repla
 export const pausedOutcome = (why: string): string => `paused ${why}; ${PAUSE_END}`;
 export const pausedBy = (error: string): string | null => PAUSED.exec(error)?.[1] ?? null;
 
-/** What `/pause` says of a task that was queued (S197): it was refused as "not running", so a queued task could not be
- *  kept from starting at all. Said by the gate for one waiting on a slot, and by `pauseIdle` for one with no run. */
+/** What `/pause` says of a queued task: by the gate for one waiting on a slot, and by `pauseIdle` for one with no run. */
 export const queuedPaused = (taskId: string): string => `task #${taskId} was queued; it is paused and starts only when you /resume ${taskId}`;
 
 /** A queued task with no run under way, paused where it stands: the row says so, and only a `/resume` starts it. Null
@@ -250,9 +250,8 @@ export const announce = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'curator' 
   return announceDone(o, taskId, outcome.value, workerId);
 };
 
-/** Everything a worker says but its words, which `speech` says (`worker-speech.ts`). */
-/** **What streams between a worker's calls, said live** (the owner, 2026-10-23: "everything should look alive"): its thought
- *  and the vendor's estimate of it, the call its model is writing, a running call's latest output — never kept. */
+/** **What streams between a worker's calls, said live** and never kept: its thought and the vendor's estimate of it, the call
+ *  its model is writing, a running call's latest output. Its words are `speech`'s (`worker-speech.ts`). */
 type Streamed = Extract<WorkerEvent, { type: 'thinking' | 'calling' | 'progress' | 'modelTime' }>;
 const isStreamed = (ev: WorkerEvent): ev is Streamed => ev.type === 'thinking' || ev.type === 'calling' || ev.type === 'progress' || ev.type === 'modelTime';
 const streamedOn = (bus: LegEnv['bus'], who: { readonly taskId: string; readonly workerId: string }, ev: Streamed): void => {
@@ -382,7 +381,7 @@ const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ re
   await lapseChanged(o.store, { repo: o.repo, cwd: repo, base });
   // Asked for and not overridden: only then is it a fact of how this work lands.
   const separate = p.mode === 'implement' && commitsSeparate(o.store, p.taskId).separate && (await wayFor(o.repo, { kind: 'task', separate: true })) !== 'squash';
-  return { separate, siblings: siblingsOf(o.store, p.taskId), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
+  return { separate, siblings: siblingsOf(o.store, p.taskId, p.lease.open === true || o.ownContext?.(p.taskId) === true ? (id) => o.traced?.(id) === true : undefined), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
 };
 /** A declared check as the worker reads it: its command, and the files it covers where the repo says. */
 const checkSaid = (c: DeclaredCheck): string => `- ${c.name}: \`${c.run}\`${c.covers === undefined ? '' : ` · covers ${c.covers.join(', ')}`}`;
@@ -392,8 +391,8 @@ const checkSaid = (c: DeclaredCheck): string => `- ${c.name}: \`${c.run}\`${c.co
  *  `queued`: the tells this leg hands over in `## from the user` instead, read once the brief is built — a tell said
  *  while it was being built is queued too — so a tell to the run reaches its worker once, never in a brief as well. */
 export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => readonly string[] = () => []): Promise<string> => {
-  const context = await generatedContext(o, p);
-  const brief = buildBrief(o.store, { ...context, line: p.line, handoff: p.handoffText, mode: p.mode, repo: o.repo, taskId: p.taskId, queued: queued(), host: hostOf(p.lease), rulesLoaded: p.lease.worker.capability.rulesLoaded === true });
+  const context = await generatedContext(o, p); sayLeftOut(o, p.taskId);
+  const brief = buildBrief(toldFor(o, p.taskId, p.lease), { ...context, line: p.line, handoff: p.handoffText, mode: p.mode, repo: o.repo, taskId: p.taskId, queued: queued(), host: hostOf(p.lease), rulesLoaded: p.lease.worker.capability.rulesLoaded === true });
   // A rule that did not fit the cap never reaches the worker, and until this said so it was indistinguishable
   // from one the worker read and obeyed — the oldest dropping first, silently (A3). This is the moment it is
   // true: the brief is being handed over. The names travel with the event, not just the count (R29).

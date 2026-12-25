@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { attempt, err, type Result } from '../core/result.js';
 import { schemaChange, type Db } from './db.js';
 import type { RequestIdentity } from './invocation-usage.js';
+import type { TerminalEnvironment } from '../workers/terminal-env.js';
 
 /** Every door work is filed through. A line somebody sent is named by where it was sent from. */
 const ORIGIN_KINDS = [
@@ -23,15 +24,21 @@ export type OriginKind = (typeof ORIGIN_KINDS)[number];
 
 /** The door, and the id of what caused the filing there: the line's turn, the goal, the issue, the pull request, the task
  *  it answers — '' where the door has none. */
-export type Origin = { readonly kind: OriginKind; readonly ref: string; readonly facts?: OriginFacts };
+export type Origin = {
+  readonly kind: OriginKind; readonly ref: string; readonly facts?: OriginFacts;
+  /** The environment of the terminal its line was typed in (`OwnWork.asPersonIn`): never written with the row, only held for it in
+   *  memory (`OriginStore.terminalOf`), so an origin read back has none. */
+  readonly terminal?: TerminalEnvironment;
+};
 
 /** What the door knew as it filed the row and its readers ask again: the tip of the branch a land fix brings in, the
  *  paths a merge conflicted in, how many attempts a race has and which worker runs this one. `title`: the few words a
  *  goal's plan calls it by. `carries`: the task whose rest this one is, on rows an earlier version filed. `ranAsPerson`:
- *  the turn it was filed on ran as the person, which only the door that ran it says (`AsPerson`). `others`: somebody but
+ *  the turn it was filed on ran as the person, which only the door that ran it says (`AsPerson`). `mayOpen`: the
+ *  person's own work could open in the repo that filed it (`workers/sandbox-for.ts`), settled then and never since. `others`: somebody but
  *  the person at this machine said something to it since, which nothing takes back. `coming`: such words are on their way,
  *  and may have been taken. */
-const factsSchema = z.object({ title: z.string(), carries: z.string(), ranAsPerson: z.boolean(), others: z.boolean(), coming: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string() }).partial();
+const factsSchema = z.object({ title: z.string(), carries: z.string(), ranAsPerson: z.boolean(), mayOpen: z.boolean(), others: z.boolean(), coming: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string() }).partial();
 type OriginFacts = Readonly<z.infer<typeof factsSchema>>;
 
 /** Who files a goal: the door and its turn, and the request it spends. */
@@ -75,32 +82,52 @@ const TURN_KINDS: ReadonlySet<OriginKind> = new Set(['typed', 'delegated', 'race
 /** Whether a row began on a turn of theirs, by its own word. */
 const begun = ({ kind, facts }: Origin): boolean => TURN_KINDS.has(kind) && facts?.ranAsPerson === true;
 
+/** An origin as the repo that files its row keeps it: only there is it known whether the person's own work may open, and the
+ *  turn may have run in another folder. */
+export const filedWhere = (origin: Origin, mayOpen: (() => boolean) | undefined): Origin =>
+  (mayOpen === undefined || !begun(origin) ? origin : { ...origin, facts: { ...origin.facts, mayOpen: mayOpen() ? true : undefined } });
+/** Whether a row of the person's own was filed where their work may not open. */
+export const filedForSandbox = (origin: Origin | undefined): boolean => origin !== undefined && begun(origin) && origin.facts?.mayOpen !== true;
+
 /** An origin as a turn that runs as the person files a row with it, which says so (`OriginFacts.ranAsPerson`). */
 export type AsPerson = (origin: Origin) => Origin;
 
-type OwnWork = {
+export type OwnWork = {
   /** For the door that sees a turn run as the person: only this files work as theirs. */
   readonly asPerson: AsPerson;
+  /** …and with what it files, the environment the turn's line was typed in, where the daemon holds one. */
+  readonly asPersonIn: (terminal: TerminalEnvironment | undefined) => AsPerson;
   /** Whether a task or a goal leads back to a turn that ran as the person, door by door. */
   readonly traced: (id: string) => boolean;
   /** Whether `traced` of a task reads this other work: where it does not, nothing said to that work bears on the task. */
   readonly restsOn: (id: string, on: string) => boolean;
+  /** **Whether what its workers are told is the person's alone** (`OriginFacts.mayOpen`): every root it leads back to was filed
+   *  as theirs and able to open, and nobody else's words are known to be taken since. The same for all its workers, a
+   *  sandboxed one included, and so where a row that could say otherwise cannot be read. Words on their way change
+   *  nothing yet, nor do those a daemon stopped on, which its row says are coming and not whether they came: its workers
+   *  are sandboxed then (`traced`), and told no more than before. */
+  readonly ownContext: (id: string) => boolean;
   /** **Words for a task or a goal from anybody but the person here**: once they were taken, and not where they were refused, it
    *  is no longer theirs alone, which is kept with it and said once. */
   readonly heard: (from: Speaker) => Heard;
   /** Why a task or a goal, or the goal it is part of, stopped being theirs alone; undefined where nothing said to it did that. */
   readonly why: (id: string) => string | undefined;
+  /** The one environment all of this work was asked for in, each read at the row its chain begins with. Undefined where any
+   *  of it is not theirs, was asked for with other variables, or was filed before this daemon started. */
+  readonly terminalOf: (ids: readonly string[]) => TerminalEnvironment | undefined;
 };
 /** **Whose work it is, read to its root.** Work of any other root — an issue, a pull request's comment, a schedule, a line of
  *  another's — is not the person's, and neither is work whose origin is not known, work another sender said something to
- *  (`others`), or any part of a goal that holds such work. `tasks`: a goal's, null where they cannot be read. `keep`:
+ *  (`others`), or any part of a goal that holds such work. `row`, `tasks`: null where they cannot be read. `keep`:
  *  whether that somebody else spoke to it is kept with the row. `coming`, `refused`: such words are on their way to it, and it took none of
  *  them, kept too, so a daemon that stops in between leaves it nobody's. `say`: hears it once, as the person reads it. `moves`:
  *  puts running work that is no longer theirs in the sandbox, answering what it moved of the work the words were for; each row is told by it (`workers/sandbox-move.ts`). */
-export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: ((on: string, why: (taskId: string) => string) => readonly string[]) | undefined }): OwnWork => {
+export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: ((on: string, why: (taskId: string) => string) => readonly string[]) | undefined; /** What `OriginStore.terminalOf` holds for a row. */ readonly terminal: (id: string) => TerminalEnvironment | undefined }): OwnWork => {
   const whys = new Map<string, string>();
-  /** Work words are on their way to, or that could not be kept as another's: nobody's until it is known. */
+  /** Work words are on their way to: nobody's until it is known. */
   const unsure: string[] = [];
+  /** Work that took another's words which could not be kept with its row. */
+  const lost = new Set<string>();
   /** Work marked `coming` here, where `unsure` says how it stands: any other mark is another daemon's or another front's. */
   const marked = new Set<string>();
   /** The goal it is or is part of, and that goal's tasks. */
@@ -110,16 +137,23 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
   };
   /** Whether another sender's words reached it, or may have. */
   const spokenTo = (id: string, facts: OriginFacts | undefined): boolean => facts?.others === true || (facts?.coming === true && !marked.has(id));
-  const root = (id: string, seen: ReadonlySet<string>): boolean => {
-    const origin = id === '' || seen.has(id) || unsure.includes(id) ? undefined : o.row(id)?.origin;
-    if (origin === undefined || spokenTo(id, origin.facts)) return false;
-    return FOR_WORK.has(origin.kind) ? root(origin.ref, new Set([...seen, id])) : begun(origin);
+  /** Whether every root a row leads back to is one of `is.root`, with no row on the way that `is.not`. */
+  const leadsTo = (is: { /** What a row that cannot be read answers. */ readonly unread: boolean; readonly root: (origin: Origin) => boolean; readonly not: (id: string, facts: OriginFacts | undefined) => boolean }): ((id: string) => boolean) => {
+    const root = (id: string, seen: ReadonlySet<string>): boolean => {
+      const row = id === '' || seen.has(id) ? undefined : o.row(id), origin = row?.origin;
+      if (row === null) return is.unread;
+      if (origin === undefined || is.not(id, origin.facts)) return false;
+      return FOR_WORK.has(origin.kind) ? root(origin.ref, new Set([...seen, id])) : is.root(origin);
+    };
+    // A chain that has a root ends there, so the work each row was filed for is followed no further than it.
+    const all = (id: string): boolean => {
+      const origin = o.row(id)?.origin;
+      return root(id, new Set()) && (beside(id)?.every((each) => root(each, new Set())) ?? is.unread) && (origin === undefined || !FOR_WORK.has(origin.kind) || all(origin.ref));
+    };
+    return all;
   };
-  // A chain that has a root ends there, so the work each row was filed for is followed no further than it.
-  const traced = (id: string): boolean => {
-    const origin = o.row(id)?.origin;
-    return root(id, new Set()) && beside(id)?.every((each) => root(each, new Set())) === true && (origin === undefined || !FOR_WORK.has(origin.kind) || traced(origin.ref));
-  };
+  const traced = leadsTo({ unread: false, root: begun, not: (id, facts) => lost.has(id) || unsure.includes(id) || spokenTo(id, facts) });
+  const ownContext = leadsTo({ unread: true, root: (origin) => begun(origin) && origin.facts?.mayOpen === true, not: (id, facts) => lost.has(id) || facts?.others === true });
   /** A piece of work, then what each was filed for, as far back as the rows say. */
   const chain = (id: string, seen: readonly string[] = []): readonly string[] => {
     if (id === '' || seen.includes(id)) return seen;
@@ -134,9 +168,13 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
     const goal = goalOf(id);
     return taskId === id ? `words came from ${sender(from)}, so it goes on in the sandbox${goal === '' ? '' : `, and so does the rest of ${goal}`}` : `words for ${workLabel(id)} came from ${sender(from)}, so this goes on in the sandbox too`;
   };
+  const terminalOf = (ids: readonly string[]): TerminalEnvironment | undefined => {
+    const [first, ...rest] = ids.map((id) => (traced(id) ? o.terminal(chain(id).at(-1) ?? id) : undefined));
+    return first !== undefined && rest.every((each) => each?.sameAs(first) === true) ? first : undefined;
+  };
   const taken = (from: Speaker, id: string, moved: readonly string[]): void => {
     const theirs = traced(id), goal = goalOf(id), why = `took words from ${sender(from)}`;
-    if (!o.keep(id)) unsure.push(id);
+    if (!o.keep(id)) lost.add(id);
     if (!theirs) return;
     whys.set(id, `${workLabel(id)} ${why}`);
     if (!moved.includes(id)) o.say(id, `${why}, so what comes of it${goal === '' ? '' : ` and of ${goal}`} runs in the sandbox`);
@@ -144,7 +182,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
   const heard = (from: Speaker): Heard => (named, then) => {
     const id = named.replace(/^#/u, '');
     // By its id alone: a front hears words for work of a repo whose rows it cannot read.
-    if (!unsure.includes(id)) {
+    if (!unsure.includes(id) && !lost.has(id)) {
       if (!o.coming(id)) return err(`the words for ${workLabel(id)} could not be recorded as another sender’s; they were not passed on`);
       marked.add(id);
     }
@@ -152,13 +190,17 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
     // Before the words are passed on, so no worker open on this work, or on work beside it, is there to read them.
     // Once a worker moved, words the work then refused count as taken: the move is what refuses an answer to its prompt.
     const moved = o.moves?.(id, movedBy(from, id)) ?? [];
-    const over = (said: Said): void => { unsure.splice(unsure.indexOf(id), 1); if (said.ok || moved.length > 0) taken(from, id, moved); else if (!unsure.includes(id) && marked.delete(id)) o.refused(id); };
-    const said = then();
-    // One that throws may have reached the work, so that stays nobody's.
-    if (said instanceof Promise) void said.then(over, () => undefined); else over(said);
+    const over = (end: 'took' | 'refused'): void => { unsure.splice(unsure.indexOf(id), 1); if (end === 'took' || moved.length > 0) taken(from, id, moved); else if (!unsure.includes(id) && !lost.has(id) && marked.delete(id)) o.refused(id); };
+    // One that throws may have reached the work, so its words count as taken.
+    const told = attempt(then);
+    if (!told.ok) { over('took'); throw told.error; }
+    const said = told.value, ended = (r: Said): void => { over(r.ok ? 'took' : 'refused'); };
+    if (said instanceof Promise) void said.then(ended, () => { over('took'); }); else ended(said);
     return said;
   };
-  return { asPerson: (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } }), traced, restsOn, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  const asPerson: AsPerson = (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } });
+  const asPersonIn: OwnWork['asPersonIn'] = (terminal) => (origin) => ({ ...asPerson(origin), ...(terminal === undefined ? {} : { terminal }) });
+  return { asPerson, asPersonIn, traced, restsOn, ownContext, heard, terminalOf, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is
@@ -252,6 +294,8 @@ export type OriginWriter = {
   /** Kept in the transaction that files the row, read off the row's own creation stamp; a row filed with none keeps none. */
   readonly keep: (work: Work, id: string, origin: Origin | undefined) => void;
   readonly forget: (work: Work, id: string) => void;
+  /** The row is gone: what memory alone held for it goes too. */
+  readonly release: (id: string) => void;
   readonly others: (id: string) => void;
   readonly coming: (id: string) => void;
   readonly refused: (id: string) => void;
@@ -259,8 +303,16 @@ export type OriginWriter = {
   readonly from: (ref: string) => readonly string[];
 };
 
+/** The terminal environment each row was filed with, by its id, for every reader of one open store. */
+const terminals = new WeakMap<Db, Map<string, TerminalEnvironment>>();
+const terminalsIn = (db: Db): Map<string, TerminalEnvironment> => {
+  const held = terminals.get(db) ?? new Map<string, TerminalEnvironment>();
+  terminals.set(db, held);
+  return held;
+};
+
 export const originWriter = (db: Db): OriginWriter => {
-  const has = kept(db);
+  const has = kept(db), held = terminalsIn(db);
   // A store only read may hold a table from before its facts: nothing is written there.
   const st = has && hasFacts(db) ? {
     task: db.prepare("INSERT INTO work_origins (work, id, at, kind, ref, facts) SELECT 'task', id, at, ?, ?, ? FROM tasks WHERE id = ? ON CONFLICT (work, id) DO UPDATE SET at = excluded.at, kind = excluded.kind, ref = excluded.ref, facts = excluded.facts"),
@@ -268,20 +320,25 @@ export const originWriter = (db: Db): OriginWriter => {
     forget: db.prepare('DELETE FROM work_origins WHERE work = ? AND id = ?'),
     others: db.prepare("UPDATE work_origins SET facts = json_remove(json_set(CASE facts WHEN '' THEN '{}' ELSE facts END, '$.others', json('true')), '$.coming') WHERE id = ?"),
     // A row marked already waits on words of another front's or of a daemon that stopped, which may have been taken: it is settled as if they were.
-    coming: db.prepare("UPDATE work_origins SET facts = json_set(CASE facts WHEN '' THEN '{}' ELSE facts END, iif(facts <> '' AND json_extract(facts, '$.coming'), '$.others', '$.coming'), json('true')) WHERE id = ?"),
+    coming: db.prepare("UPDATE work_origins SET facts = json_set(CASE facts WHEN '' THEN '{}' ELSE facts END, iif(facts <> '' AND json_extract(facts, '$.coming'), '$.others', '$.coming'), json('true')) WHERE id = ? RETURNING json_extract(facts, '$.others') AS others"),
     refused: db.prepare("UPDATE work_origins SET facts = COALESCE(NULLIF(json_remove(facts, '$.coming'), '{}'), '') WHERE id = ? AND facts <> ''"),
   } : null;
   const byRef = has ? db.prepare(`SELECT work, id FROM work_origins WHERE ref = ? AND kind IN (${LINE_KINDS.map((k) => `'${k}'`).join(', ')}) ORDER BY at`) : null;
   return {
     keep: (work, id, origin) => {
+      // Cleared first: an id whose filing was rolled back is given to the next row.
+      held.delete(id);
       if (origin === undefined) return;
       if (st === null) throw new Error('this store is open for reading: nothing is filed in it');
       if (Number(st[work].run(origin.kind, origin.ref, origin.facts === undefined ? '' : JSON.stringify(origin.facts), id).changes) !== 1) throw new Error(`the origin of ${work} ${id} was not kept`);
+      if (origin.terminal !== undefined) held.set(id, origin.terminal);
     },
     forget: (work, id) => { st?.forget.run(work, id); },
+    release: (id) => { held.delete(id); },
     // A row with no origin kept is nobody's already.
-    others: (id) => { st?.others.run(id); },
-    coming: (id) => { st?.coming.run(id); },
+    // Work another sender spoke to is never the person's alone again, so nothing asks for its terminal any more.
+    others: (id) => { st?.others.run(id); held.delete(id); },
+    coming: (id) => { if (Boolean(st?.coming.get(id)?.['others'])) held.delete(id); },
     refused: (id) => { st?.refused.run(id); },
     from: (ref) => {
       const rows = ref === '' || byRef === null ? [] : byRef.all(ref);
@@ -300,8 +357,10 @@ export type OriginStore = {
   readonly othersComing: (id: string) => Result<void, Error>;
   /** …and it took none of them. */
   readonly othersRefused: (id: string) => Result<void, Error>;
+  /** The terminal environment the row itself was filed with, held in memory since; whose work it is now is `ownWork`'s to say. */
+  readonly terminalOf: (id: string) => TerminalEnvironment | undefined;
 };
 export const originStore = (db: Db): OriginStore => {
   const origins = originWriter(db);
-  return { workFrom: (ref) => attempt(() => origins.from(ref)), heardOthers: (id) => attempt(() => { origins.others(id); }), othersComing: (id) => attempt(() => { origins.coming(id); }), othersRefused: (id) => attempt(() => { origins.refused(id); }) };
+  return { workFrom: (ref) => attempt(() => origins.from(ref)), heardOthers: (id) => attempt(() => { origins.others(id); }), othersComing: (id) => attempt(() => { origins.coming(id); }), othersRefused: (id) => attempt(() => { origins.refused(id); }), terminalOf: (id) => terminalsIn(db).get(id) };
 };

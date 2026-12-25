@@ -18,7 +18,7 @@ import { removeRow } from './crew.js';
 import { restoreLine } from './repo-leave.js';
 import { chatBack, sinceStart } from './chat-start.js';
 import { renewUndo } from './renew.js';
-import { asKind, listMemories } from '../memory/view.js';
+import { asKind, listMemories } from '../memory/view.js'; import { toldIn } from '../memory/store-repo.js';
 import { ONE_FACT } from '../memory/kinds.js';
 import { readConfig, rolesIn } from '../core/config.js';
 import { MEMORY, WORKER } from '../core/budgets.js';
@@ -80,6 +80,8 @@ const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged',
 const named = (p: z.infer<typeof turnParams>): boolean => p.door === 'remote' || p.via !== undefined;
 /** A line as its client sent it, and who that is. */
 const lineSaid = (p: z.infer<typeof turnParams>, who: Who | undefined): Parameters<Booted['front']['run']>[1] => ({ ...lineFrom(p, who), sender: lineSender(p, who), ...(p.ref === undefined ? {} : { ref: p.ref }), ...(p.kind === undefined ? {} : { as: p.kind }), ...(p.context === undefined ? {} : { context: p.context }), ...(p.door === undefined ? {} : { door: p.door }), ...(p.toolOwner === undefined ? {} : { toolOwner: p.toolOwner }) });
+/** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is. */
+const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, answer: string, { own }: { readonly own: boolean }): boolean => card?.options.includes(answer) === true && !(card.toWorker === true && own);
 /** Each attachment's lines in flight, whichever of its tables took them. */
 const lines = new WeakMap<Booted, { n: number }>();
 
@@ -96,17 +98,17 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   const heardFrom = async (who: Asked | undefined): Promise<Heard> => { const by = await who?.(); return by === 'here' ? asItIs : front.heard(by ?? 'phone'); };
   const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]]);
   handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayUp(), effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
-  // **A second line waits its turn** (row 41): the front's lane answers them one at a time, in the order they
-  // came. Refused only past `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`) — an action never
-  // waits, so a burst of them is never refused — in the words a client says itself (`saidOnTheBus`).
-  handlers.set('turn.run', async (params, signal, asked) => {
+  // **A second line waits its turn**: the front's lane answers them one at a time, in the order they came. Refused only past
+  // `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`); an action never waits, so none is refused. A client says that refusal itself (`saidOnTheBus`).
+  handlers.set('turn.run', async (params, signal, asked, typedIn) => {
     const p = turnParams.safeParse(params); if (!p.success) return err('turn.run needs {input}');
     // The repo the line was kept under is the one it came in on: a folder can grow into a repo while the line answers.
     const repo = b.repo; turns.n += 1;
     try {
       // A phone's pictures become the mentions a dropped one is (`sent-pictures.ts`), before the line waits its turn. No pictures, no wait: the line keeps its place.
       const line = p.data.images === undefined ? ok(p.data.input) : await withSentPictures(paths.home, p.data.input, p.data.images); if (!line.ok) return line;
-      const r = await front.run(line.value, { ...lineSaid(p.data, named(p.data) ? undefined : await asked?.()), ...(signal === undefined ? {} : { signal }) });
+      const who = named(p.data) ? undefined : await asked?.(), terminal = who === 'here' ? await typedIn?.() : undefined;
+      const r = await front.run(line.value, { ...lineSaid(p.data, who), terminal, ...(signal === undefined ? {} : { signal }) });
       return r.ok ? withRequestGoal(store, repo, p.data.ref, frontRequestValue(r.value)) : r;
     } finally { turns.n -= 1; }
   });
@@ -162,10 +164,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     return Promise.resolve(ok(listMemories(store, { repo: b.repo, ...(kind === null ? {} : { kind }) })));
   });
   handlers.set('memory.forget', taking(forgetParams, 'memory.forget needs {id}', (p) => b.curator.forget(p.id)));
-  // The two reads behind the `/memory` and `/checks` surfaces (pass 4 §2). Read-only, and **additional**: the
-  // commands themselves are untouched and still answer with text, because the relay and any client with no
-  // screens have nothing else (R25). Without these the two modals cannot be drawn at all — a grant lives only in
-  // SQLite, and the detector is never reached once a declaration exists.
+  // The two reads behind the `/memory` and `/checks` screens. The commands answer with text, for a client with no screens.
   handlers.set('grants.list', () => {
     const rows = store.grants(b.repo);
     return Promise.resolve(rows.ok ? ok(rows.value.map((g) => ({ id: g.id, tool: g.tool, target: g.target, state: grantState(g, Date.now()), used: g.used }))) : err(rows.error.message));
@@ -217,7 +216,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('task.hunks', paneHandler({ store, bus: b.bus, inRepo }));
   handlers.set('task.reject', taking(hunkParams, 'task.reject needs {taskId, file, lines}', async (p, who) => (await heardFrom(who))(p.taskId, () => inRepo((root) => rejectHunk({ store, bus: b.bus }, root, p.taskId, { file: p.file, lines: p.lines })))));
   // `x` in the review pane: the finding on the hunk you are on, and the reason you typed; `/dismiss` calls the same.
-  handlers.set('task.dismiss', taking(dismissParams, 'task.dismiss needs {taskId, at, why}', (p) => ok(dismissFinding({ store, curator: b.curator }, p.taskId, p.at, p.why))));
+  handlers.set('task.dismiss', taking(dismissParams, 'task.dismiss needs {taskId, at, why}', async (p, who) => ok(dismissFinding({ store, curator: b.curator, heard: await heardFrom(who) }, p.taskId, p.at, p.why))));
   handlers.set('memory.restore', taking(restoreParams, `memory.restore needs {text, kind}, and text under ${String(MEMORY.textMax)} bytes — ${ONE_FACT}`, async (p, who) => {
     // Only where the person puts it back themselves is it theirs again, and only their word says what recorded it.
     const here = await who?.() === 'here';
@@ -225,16 +224,13 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   }));
   handlers.set('task.resume', taking(taskParams, 'task.resume needs {taskId}', (p) => b.tasks.resume(p.taskId, undefined, undefined, true)));
   handlers.set('task.events', taking(taskEventsParams, 'task.events needs {taskId}', (p) => mapErr(store.events(p.taskId, TASK_EVENT_LIMIT, p.types, p.before), (e) => e.message)));
-  // "only under <worktrees>" was a test on a string nobody had resolved: `resolve` normalises `..`, it does not
-  // follow a link, so a symlink planted at `<worktrees>/escape` passed the guard and all three rules files
-  // landed on whatever it pointed at — while the reply named the in-worktrees paths, so nothing on
-  // screen said where the writes had gone (driven 2026-09-05, bugs.md). The kernel resolves it now, and the
-  // resolved directory is the one written into: what was checked is what is written to (R17).
+  // The kernel resolves the directory, and the resolved one is written into: what was checked is what is written to. What
+  // it is told is what the work it is for is told.
   handlers.set('rules.write', taking(rulesParams, 'rules.write needs {dir, project}', async (p) => {
     const dir = await realDirIn(paths.worktrees, p.dir);
     if (dir === '') return err(`rules.write only writes under ${paths.worktrees}`);
     // `writeRulesFiles` opens O_NOFOLLOW: a rules file that is a symlink is refused with ELOOP, said in words.
-    return mapErr(await writeRulesFiles(compileMemory(store, b.repo), dir, p.project.replace(/[\r\n]+/gu, ' ')), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
+    return mapErr(await writeRulesFiles(compileMemory(toldIn({ store, repo: b.repo, ownContext: b.front.ownContext }, dir), b.repo), dir, p.project.replace(/[\r\n]+/gu, ' ')), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
   }));
   // `^Z` (`undo-door.ts`), and the one inverse that is a door of its own: a line you sent, taken back whole.
   handlers.set('undo', undoHandler(b, handlers));
@@ -282,8 +278,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     const by = await who?.(), card = asker.pending().find((q) => q.questionId === p.questionId), no = notAnswered(by, card);
     if (no !== null) return err(no);
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    // One of the card's own answers, picked, is nobody's words.
-    const heard = about === undefined || card?.options.includes(p.answer) === true ? asItIs : await heardFrom(who);
+    const heard = about === undefined || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? asItIs : await heardFrom(who);
     return heard(about ?? '', () => (asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId)))));
   }));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`

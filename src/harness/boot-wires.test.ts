@@ -4,7 +4,7 @@
 // directly.
 import { describe, expect, it, vi } from 'vitest';
 import { mustBoot, NO_AUTH, switchFullAutoOn } from '../evals/scripted.js';
-import { quietWorker } from '../evals/kit.js';
+import { openableWorker, quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
@@ -12,6 +12,7 @@ import type { Result } from '../core/result.js';
 import { attachRepo, bootShared } from './boot.js';
 import { handlersFor } from './handlers.js';
 import type { FrontOptions } from './front.js';
+import type { TaskRunnerOptions } from './legs.js';
 import * as bootedDeps from './booted.js';
 import * as goalConstructors from './goals.js';
 import type { Profile } from './modes.js';
@@ -23,6 +24,8 @@ import { openedAt } from '../memory/fixture.js';
 import { forOwner } from '../memory/curator.js';
 import { keptHere } from '../memory/store-repo.js';
 import { DECLARATION } from './checks.js';
+import { err } from '../core/result.js';
+import * as jailBackend from '../workers/jail-backend.js';
 import * as configFile from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { holdSettings, settingIn } from '../core/setting.js';
@@ -49,6 +52,9 @@ vi.mock('./front.js', async (importOriginal) => {
 let executorEnded: PoolOptions['onExecutorExit'];
 let workerRules: PoolOptions['rules'] | undefined;
 let poolTraced: PoolOptions['traced'];
+let dialledHere: (() => boolean) | undefined;
+let poolContext: PoolOptions['context'];
+let commandsUnasked: TaskRunnerOptions['commandsUnasked'];
 let unfenced: Parameters<typeof gates.permissionGate>[0]['unfenced'];
 
 vi.mock('./disposition.js', async (importOriginal) => {
@@ -88,6 +94,7 @@ vi.mock('./permissions.js', async (importOriginal) => {
       handed.gate = deps.profile;
       handed.gateDial = deps.dial ?? null;
       unfenced = deps.unfenced;
+      dialledHere = deps.dialledHere;
       return actual.permissionGate(deps);
     },
   };
@@ -113,9 +120,18 @@ vi.mock('../workers/pool.js', async (importOriginal) => {
       executorEnded = o.onExecutorExit;
       workerRules = o.rules;
       poolTraced = o.traced;
+      poolContext = o.context;
       return actual.createPool(o);
     },
   };
+});
+
+vi.mock('./tasks.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./tasks.js')>();
+  return { ...actual, createTaskRunner: (o: Parameters<typeof actual.createTaskRunner>[0]) => {
+    commandsUnasked = o.commandsUnasked;
+    return actual.createTaskRunner(o);
+  } };
 });
 
 /** The offline model — it answers every call, and spawns nothing — as the one chat a boot can pick. */
@@ -124,7 +140,22 @@ vi.mock('../providers/index.js', async (importOriginal) => {
   return { ...actual, candidates: (): ReturnType<typeof actual.candidates> => [{ ...offlineCandidate(), id: 'unsealed:m', model: 'm', sealed: null }] };
 });
 
-const booted = async (): ReturnType<typeof mustBoot> => mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: 'unsealed:m' });
+const booted = async (adapter = openableWorker()): ReturnType<typeof mustBoot> => mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [adapter], preferred: 'unsealed:m' });
+/** The tasks a line files, typed at this terminal or sent by a program. */
+const filedOn = async (b: Awaited<ReturnType<typeof mustBoot>>, line: string, sender: 'typed' | 'program'): Promise<readonly string[]> => {
+  const ran = await b.front.run(line, { as: 'task', sender, ...(sender === 'typed' ? { here: true } : { from: 'a program' }) });
+  return ran.ok ? ran.value.filed : [ran.error];
+};
+/** A boot of a repo whose setting opens the user's own work, for as long as `then` runs on it. */
+const whereOpen = async (then: (b: Awaited<ReturnType<typeof mustBoot>>) => unknown): Promise<void> => {
+  vi.stubEnv('BRIEFY_JAIL', '');
+  const b = await booted();
+  try {
+    holdSettings({ [b.repo]: { ownWork: 'open' } });
+    await then(b);
+  } finally { await b.stop(); holdSettings({}); vi.unstubAllEnvs(); }
+};
+
 const TEAM_RULE = 'never push to main';
 const teamFile = (ask: readonly string[]): Record<string, string> => ({ [DECLARATION]: JSON.stringify({ checks: [], ask }) });
 /** The rules open work is told and every rule, each with its reason, at a boot on that store; `then` runs on it first. */
@@ -182,9 +213,9 @@ it('holds the dial as set at this machine until another client moves it, back to
     expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['full-auto', false]);
     // A line typed at this terminal sets it; one sent there by a program only moves it.
     await b.front.run('/mode manual', { sender: 'typed', here: true });
-    expect(b.tasks.dialledHere()).toBe(true);
+    expect([b.tasks.dialledHere(), dialledHere?.()]).toEqual([true, true]);
     await b.front.run('/mode auto-edits', { sender: 'program', from: 'a program' });
-    expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['auto-edits', false]);
+    expect([b.tasks.profile(), b.tasks.dialledHere(), dialledHere?.()]).toEqual(['auto-edits', false, false]);
     // Moved away and back while the connection is checked: the position stands, and it is not the one set here.
     const checked = Promise.withResolvers<'here'>(), setting = handlersFor(b).handlers.get('profile.set')?.({ profile: 'manual' }, undefined, () => checked.promise);
     await set('plan', 'program');
@@ -360,7 +391,7 @@ describe('goal feedback controls', () => {
     try {
       b.store.insertMemory({ kind: 'feedback', text: 'keep the active owner correction', source: 'turn:owner' });
       b.store.insertMemory({ kind: 'feedback', text: 'an old review receipt', source: 'dismiss:57' });
-      const feedback = workerRules?.().feedback;
+      const feedback = workerRules?.(null).feedback;
       expect(feedback).toContain('- keep the active owner correction');
       expect(feedback).toContain('- an old review receipt');
     } finally { await b.stop(); }
@@ -540,6 +571,22 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     await b.stop();
   });
 
+  it('has the commands of a worker with a sandbox run unasked on every dial but manual, and of one with none on no dial', async () => {
+    const b = await booted(), unasked = (): readonly unknown[] => [commandsUnasked?.({}), commandsUnasked?.({ open: true })];
+    expect(unasked()).toEqual([true, false]);
+    b.tasks.setProfile('manual');
+    expect(unasked()).toEqual([false, false]);
+    await b.stop();
+  });
+
+  it('has the pool write a worker of the user’s own work the rules they or the repo’s files say, and any other every one', async () => {
+    await whereOpen((b) => {
+      for (const [text, own] of [['deploy on fridays', { owner: true }], ['deploy by hand', {}]] as const) b.store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: b.repo, ...own });
+      const ids = [{ ranAsPerson: true } as const, {}].map((facts) => b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement')).map((id) => (id.ok ? id.value : ''));
+      expect([...ids, null].map((id) => ['deploy on fridays', 'deploy by hand'].map((text) => workerRules?.(id).rules.includes(text)))).toEqual([[true, false], [true, true], [true, true]]);
+    });
+  });
+
   // R20 pass 6, third review (blocker), and then the owner, 2026-09-14: the gate and the answerer must read one thing to
   // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
   // dial as asked for now, so full-auto asks nobody in shadow either.
@@ -550,14 +597,44 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       if (!id.ok) throw id.error;
       return id.value;
     };
-    expect([filed({ ranAsPerson: true }), filed({}), 'unknown'].map((id) => poolTraced?.(id))).toEqual([true, false, false]);
     const ref = { workerId: 'w1', taskId: '1', mode: 'implement' } as const;
     vi.stubEnv('BRIEFY_JAIL', '');
     try {
+      const shut = filed({ ranAsPerson: true });
+      holdSettings({ [b.repo]: { ownWork: 'open' } });
+      expect([shut, filed({ ranAsPerson: true }), filed({}), 'unknown'].map((id) => poolTraced?.(id))).toEqual([false, true, false, false]);
       expect([unfenced?.(ref), unfenced?.({ ...ref, open: true })]).toEqual([false, true]);
       vi.stubEnv('BRIEFY_JAIL', 'off');
       expect(unfenced?.(ref)).toBe(true);
-    } finally { vi.unstubAllEnvs(); await b.stop(); }
+    } finally { holdSettings({}); vi.unstubAllEnvs(); await b.stop(); }
+  });
+
+  it('gives the user’s own work the context servers they added at this terminal alone, and a spare or other work every one', async () => {
+    await whereOpen(async (b) => {
+      vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+      for (const [name, how] of [['mine', { here: true }], ['other', { sender: 'program', from: 'a program' }]] as const) expect((await b.front.run(`/context add ${name} index-server`, how)).ok).toBe(true);
+      const ids = [...(await filedOn(b, 'tidy the parser', 'typed')), ...(await filedOn(b, 'tidy the lexer', 'program')), null];
+      expect(ids.map((id) => poolContext?.(id).map((s) => s.name))).toEqual([['mine'], ['mine', 'other'], ['mine', 'other']]);
+    });
+  });
+
+  it('has a line typed here kept as able to open where the setting opens this repo and an adapter there may open as it is filed', async () => {
+    vi.stubEnv('BRIEFY_JAIL', '');
+    const able = await booted(), unable = await booted(quietWorker());
+    try {
+      for (const b of [able, unable]) vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+      let lines = 0;
+      const typed = async (b: typeof able, sender: 'typed' | 'program'): Promise<readonly unknown[]> => {
+        return (await filedOn(b, `tidy parser ${String(lines += 1)}`, sender)).map((id) => taskIn(b.store, id)?.origin?.facts?.mayOpen);
+      };
+      expect(await typed(able, 'typed')).toEqual([undefined]);
+      holdSettings({ [able.repo]: { ownWork: 'open' }, [unable.repo]: { ownWork: 'open' } });
+      expect([await typed(able, 'typed'), await typed(able, 'program'), await typed(unable, 'typed')]).toEqual([[true], [undefined], [undefined]]);
+      // What confines a worker was found at boot: a probe that would fail now is neither made nor heeded.
+      const probed = vi.spyOn(jailBackend, 'detectJailBackend').mockReturnValue(err('no jail here'));
+      expect([await typed(able, 'typed'), probed.mock.calls.length]).toEqual([[true], 0]);
+      probed.mockRestore();
+    } finally { holdSettings({}); vi.unstubAllEnvs(); await able.stop(); await unable.stop(); }
   });
 
   it('hands the permission gate the answerer’s own dial, as asked for: full-auto in shadow and live alike', async () => {

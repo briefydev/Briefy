@@ -192,8 +192,8 @@ export const dialledIn = (o: {
     said();
   };
   const keep = async (by: { readonly here: boolean }): Promise<void> => {
-    await o.keep(by);
-    set(o.profile());
+    // Said whether or not it could be saved: where the dial was set has changed for the workers running now.
+    await o.keep(by).finally(() => { set(o.profile()); });
   };
   const confirm = (by = { here: false }): Promise<Result<string, string>> => takeSwitch({ state: o.state(), repo: o.repo, read: () => agreementIn(o.store, o.repo), keep: () => keep(by) });
   return { status, set, confirm };

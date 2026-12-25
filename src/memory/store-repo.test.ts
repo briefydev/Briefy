@@ -8,7 +8,7 @@ import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openStore, type Store, type TaskPatch, type TaskRow } from './store.js';
 import { createCurator, forOwner } from './curator.js';
-import { forRepo, keptHere, onlyWork } from './store-repo.js';
+import { forRepo, keptHere, toldFor, onlyWork } from './store-repo.js';
 import { saidHere } from './store-memories.js';
 import { taskStore } from './store-tasks.js';
 import { SCOPES } from './store-events.js';
@@ -662,6 +662,30 @@ describe('the store showing what open work in a repo is told', () => {
     // What the person says themselves is told whole.
     forOwner(curator, store).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', tags: ['release'], theirs: true });
     expect(keptHere(store, A).memoryById(2)).toMatchObject({ ok: true, value: { source: 'turn:t1', tags: ['release'] } });
+  });
+
+  it('holds the flows such work left, by their own steps, and none that another goal kept or kept again', () => {
+    const store = freshStore(), own = keptHere(store, A), at = ['browser', 'https://app.example', 'add milk'] as const;
+    const flow = { hands: 'browser', origin: 'https://app.example', goalKey: 'add milk', goal: 'add milk', start: '', steps: '[]', fingerprint: '[]', requests: '[]' };
+    const ids = (from: Store): readonly unknown[] => [[from.flowOf(...at)].flatMap((f) => (f.ok && f.value !== null ? [String(f.value.id)] : [])), listed(from.flowsOf('browser', 'https://app.example'), (f) => String(f.id)), listed(from.flowsOfGoal('browser', 'add milk'), (f) => String(f.id))];
+    store.keepFlow(flow, 1);
+    store.setFlowModule(1, 'app.example.ts');
+    // The chat's own session reads every flow, as before.
+    expect([own, keptHere(store), store].map(ids)).toEqual([[[], [], []], [['1'], ['1'], ['1']], [['1'], ['1'], ['1']]]);
+    own.keepFlow(flow, 2);
+    expect([own, store].map(ids)).toEqual([[['2'], ['2'], ['2']], [['2'], ['2'], ['2']]]);
+    expect([own, store].map((from) => { const row = from.flowOf(...at); return row.ok && row.value?.module; })).toEqual([null, 'app.example.ts']);
+    own.flowRan(2, 3);
+    expect(ids(own)).toEqual([['2'], ['2'], ['2']]);
+    store.keepFlow(flow, 4);
+    expect([own, store].map(ids)).toEqual([[[], [], []], [['3'], ['3'], ['3']]]);
+  });
+
+  it('is what work is told whose words are the person’s alone, and what an open worker is told whatever its work became', () => {
+    const store = freshStore();
+    for (const [text, owner] of [['ANOTHER’S', false], ['theirs', true]] as const) store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: A, ...(owner ? { owner } : {}) });
+    const told = (...[id, lease]: [id: string, lease?: { readonly open?: true }]): readonly string[] => [...listed(toldFor({ store, repo: A, ownContext: (each) => each === 'own' }, id, lease).byKind('rule', A), (m) => m.text)].sort();
+    expect([told('own'), told('other'), told('other', {}), told('other', { open: true })]).toEqual([['theirs'], ['theirs', 'ANOTHER’S'], ['theirs', 'ANOTHER’S'], ['theirs']].map((each) => [...each].sort()));
   });
 
   it('spells a line as the repo’s files or the person spell it, where another sender kept it in other letters', () => {

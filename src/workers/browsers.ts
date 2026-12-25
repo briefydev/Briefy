@@ -45,11 +45,11 @@ export type BrowsersOptions = {
   /** The disk, as a seam: a test says a browser is installed without one. */
   readonly installed?: () => Promise<boolean>;
   readonly open?: typeof openBrowserSession;
-  /** What a goal on the paired Chrome runs with (T5); absent — a test's pool — and `goals()` is null. */
-  readonly seed?: GoalSeed;
+  /** What a task's goal on the paired Chrome runs with (T5); absent — a test's pool — and `goals()` is null. */
+  readonly seed?: (taskId: string, by: Pick<Channels, 'open'>) => GoalSeed;
 };
 
-type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
+type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'> & { /** The worker runs with no sandbox, so its goals read the dial as it does. */ readonly open?: true | undefined };
 const cardSaid = (refusal: string | null): CardSaid => (refusal === null ? 'allowed' : refusal === UNANSWERED_CALL ? 'unanswered' : 'refused');
 /** The one place the two answers a goal needs are made from a worker's channels: a card allowed is one the gate
  *  did not refuse; a question answered with nothing is no answer. */
@@ -125,7 +125,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     const task = heldTask(taskId);
     // The task is the caller (T42): its own tab, its own lane, beside the other tasks' and the front's.
     if (task === null || o.seed === undefined || !HOLDS.has(task.mode)) return null;
-    const seed = o.seed;
+    const seed = o.seed(taskId, channels);
     const drive = driveSeed(driveFor(taskId), signal);
     return { ...seed, ...drive, memory: (origin) => seed.memory(origin, taskId), ...answersOn(channels, drive.signal), mode: task.mode, caller: callerOf(taskId) };
   };

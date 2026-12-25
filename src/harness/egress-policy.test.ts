@@ -228,14 +228,14 @@ const proxied = (store = seedStore([]), repo = REPO) => {
   const taint = createTaint({ store, there: thereFor(store) });
   // The gate is what learns of a secret read, as the daemon wires the two.
   permissionGate({ store, bus, asker, repo, profile: () => 'auto-edits', taint });
-  const { allows, release, close } = egressOn({ store, asker, bus, repo, taint });
-  if (allows === undefined || release === undefined || close === undefined) throw new Error('the proxy has no policy');
+  const { allows, release, starts, close } = egressOn({ store, asker, bus, repo, taint });
+  if (allows === undefined || release === undefined || starts === undefined || close === undefined) throw new Error('the proxy has no policy');
   const move = (id: string, patch: Parameters<typeof store.updateTask>[1]): void => {
     const saved = store.updateTask(id, patch);
     if (!saved.ok) throw saved.error;
   };
   return {
-    store, bus, asker, raised, release, move, taint, close,
+    store, bus, asker, raised, release, starts, move, taint, close,
     reach: (workerId: string, host = 'docs.example.com') => allows({ host, workerId }),
     running: (workerId: string): string => filedTask({ store }, `read the docs on ${workerId}`, { state: 'running', workerId }),
     /** The runner's own word on a run's end: a failure, or a pause. */
@@ -632,6 +632,43 @@ describe('a chat’s card up when a worker’s is answered', () => {
     await p.answered(ALWAYS, worker);
     expect(sites(p)).toEqual([`${REPO} example.com:443`]);
   });
+});
+
+describe('a site a worker with no sandbox asks for', () => {
+  it('goes through with no card, whatever was answered in the sandbox, and leaves no answer and no grant', async () => {
+    const p = proxied();
+    p.running('w-1');
+    expect(await p.answered('no', p.reach('w-1'))).toEqual([false]);
+    p.starts('w-1', { open: true });
+    expect([await p.reach('w-1'), await p.reach('w-1', 'other.example'), p.asker.pending(), p.raised.length]).toEqual([true, true, [], 1]);
+    expect(p.store.grants(REPO)).toEqual({ ok: true, value: [] });
+  });
+
+  it('is asked about once its task moved to the sandbox, its worker’s and its checks’ alike', async () => {
+    const p = proxied(), id = p.running('w-1');
+    p.starts('w-1', { open: true });
+    expect(await p.reach('w-1')).toBe(true);
+    // The checks are sandboxed as soon as the worker leaves, before the next one starts.
+    expect(await p.answered('no', link.checks(id).allows({ host: 'cdn.example' }))).toEqual([false]);
+    p.starts('w-1', {});
+    const asked = p.reach('w-1');
+    expect(p.asker.pending().map((q) => [q.here, q.options.includes(ALWAYS)])).toEqual([[undefined, true]]);
+    expect(await p.answered(ONCE, asked)).toEqual([true]);
+  });
+});
+
+it('says a site again on the row once its worker’s sandbox changed, and asks for one it reaches after it was let go', async () => {
+  const p = proxied(), said: string[] = [];
+  p.running('w-1');
+  p.bus.subscribe((e) => { if (e.type === 'task.alert') said.push(e.detail); });
+  const reached = (): Promise<boolean | null> => p.reach('w-1', 'registry.npmjs.org');
+  for (const open of [undefined, true, true] as const) {
+    p.starts('w-1', { open });
+    expect(await reached()).toBe(true);
+  }
+  expect(said).toEqual(['reached npmjs.org:443 without asking — on Briefy\'s list of hosts', 'reached npmjs.org:443 without asking — its worker has no sandbox']);
+  p.release('w-1');
+  expect(await p.answered('no', p.reach('w-1'))).toEqual([false]);
 });
 
 describe('a card answered “any site for this task”', () => {

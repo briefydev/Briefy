@@ -190,6 +190,15 @@ describe('keep', () => {
     const quiet = await keptOn(err('exit 143'), { cwd: unasked.cwd, taskId: '7', died: true, byYou: new Map(), asker: nobody.asker, nobodyAsked: () => true });
     expect([nobody.cards, headSha(unasked.cwd), quiet]).toEqual([[], unasked.base, err('exit 143 — left uncommitted in its worktree as secrets: .env (named as secrets are)')]);
   });
+  it('asks at this machine alone before committing a secret-named file of a worker with no sandbox, where the dial that asks nobody was not set there', async () => {
+    const asked = async (lease: { readonly open?: true }): Promise<readonly unknown[]> => {
+      const bus = createBus(), asker = createAsker(bus), { cwd } = await leftWith({ '.env': 'PORT=1\n' }), here: unknown[] = [];
+      bus.subscribe((e) => { if (e.type === 'question.asked') { here.push(asker.pending()[0]?.here); asker.answer(e.questionId, 'leave out', 'owner'); } });
+      await keptOn(err('exit 143'), { cwd, taskId: '7', lease, died: true, byYou: new Map(), asker, nobodyAsked: (by) => by?.open !== true });
+      return here;
+    };
+    expect([await asked({ open: true }), await asked({})]).toEqual([[true], []]);
+  });
   // `git rm --cached .env` shows the file as deleted while it stays on disk: only a file gone from the worktree is a
   // removal kept unasked.
   it('keeps a secret-named file’s removal unasked only where it is gone from the worktree', async () => {

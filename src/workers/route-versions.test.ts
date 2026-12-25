@@ -131,6 +131,11 @@ describe('which codex a Codex exec task runs on, by whether anyone can be asked'
     expect(start).toEqual({ said: ` · ran codex 0.160.0 (${m.bundled}) rather than ${PAST} (${m.yours}): nobody is asked here, and this route's controls were tested on ${rangeOf(CODEX)}` });
   });
 
+  it('keeps the selected one for a worker with no sandbox, where nobody is asked of any other', async () => {
+    const m = await machine('open', { bundled: '0.160.0', yours: PAST }), nobodyAsked = (by?: { readonly open?: boolean | undefined }): boolean => by?.open !== true;
+    expect([{ open: true }, {}].map((run) => binsOf(codexAdapterFor(null), { nobodyAsked, ...run }).bin)).toEqual([m.yours, m.bundled]);
+  });
+
   it.each([
     { yours: '0.166.0', nobody: true, said: '' },
     { yours: '0.166.0', nobody: false, said: '' },

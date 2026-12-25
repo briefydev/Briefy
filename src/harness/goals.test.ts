@@ -408,7 +408,7 @@ describe('a goal task stopped by a conflict', () => {
       expect(s.h.seen.filter((event) => event.type === 'question.asked')).toHaveLength(1);
       // The task's run waits on the card, so stopping the task takes it down.
       const [card] = s.h.asker.waitedOn('1');
-      expect(card?.options).toEqual(choices);
+      expect(card).toMatchObject({ options: choices, toWorker: true });
       // Another owner decision arrived while the conflict card was up.
       s.h.store.updateGoal('g1', { owner: 'Keep the arithmetic helper small.' });
       const other = s.h.store.addGoal('A separate arithmetic goal', 'Use multiplication.');

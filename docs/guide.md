@@ -1133,7 +1133,8 @@ sandbox too:
     A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
   - **Your session reads only what you had Briefy remember.** A rule or fact kept from a phone, a script, a program or
     a worker, or learned by a browser or app goal, is not read there; the sandbox's session and the workers read it as
-    before, and a browser or app goal you start is planned with what earlier goals learned. `/memory` names those lines.
+    before. A browser or app goal of your own work filed where it may run without Briefy's sandbox is planned without
+    the facts earlier goals learned; any other goal is planned with them. `/memory` names those lines.
     When you ask the chat to undo the forgetting of one, or to take back a line or a command that was not
     yours, the card quotes it and your session is told only that it was not, and what goes back. To
     have one read, say it yourself in a terminal on this machine. What you keep with
@@ -1141,9 +1142,21 @@ sandbox too:
     the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is
     kept of it does not count. Your session reads what was kept before this version as yours, and `/import` lists those
     lines on a card of their own, each with what recorded it, so that one answer at a terminal on this machine records
-    them as yours. Lines learned from a pull request or a review are not listed there.
+    them as yours. Lines learned from a pull request or a review are not listed there. Your own work filed where it may
+    run without Briefy's sandbox is told only the lines that are yours or that the repo's own files state; the first
+    task of it says on its row how many lines it was not told, how many of those `/import` can make yours, and which
+    tasks of others run beside it. The same holds for the servers of `/context`: that work uses the ones you added at a
+    terminal on this machine, and `/import` lists the others beside those lines.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
-    and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's sandbox.
+    and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's
+    sandbox. A question of such a worker may be answered from anywhere: an answer that did not come from you at this
+    machine moves the task to the sandbox, where the worker reads it. The chat that filed the task may answer the
+    question first. Where that turn of the chat is not your own session's, its answer moves the task the same way.
+    What such a worker asks on its own is settled by the dial only where you last set it at a terminal on this machine,
+    with `/mode`, on the dial or on a plan's card: once another client moves it, or where nobody has set it yet, the
+    worker asks you and the card says why. An `always` you gave another worker does not answer for it. The sites it
+    reaches are not asked about, as in a terminal; its start line says so. Plans, merges, pull requests and the spending
+    limit follow the folder's dial, for this work as for any other.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
     conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
     told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of
