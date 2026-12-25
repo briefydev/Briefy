@@ -48,6 +48,8 @@ it('ends those of a session whose task is no longer the user’s own, and all as
 });
 
 const WAIT_MS = 15_000;
+/** Whether nothing of this process's group runs: the `sleep` a script ran may be a moment behind its shell. */
+const groupOver = (leader: number): boolean => { try { signalGroup(leader, 0); return false; } catch { return true; } };
 
 // A system may withhold a shell's environment, so only the program that started it says whose it is.
 onHost('keeps it for a shell script that outlives the program that started it, until the script ends', async () => {
@@ -62,7 +64,7 @@ onHost('keeps it for a shell script that outlives the program that started it, u
     for (let i = 0; i < 2; i += 1) await left.look();
     expect([gone(shell), ended, left.any()]).toEqual([false, [], true]);
     signalGroup(shell, 'SIGKILL');
-    expect(await until(() => gone(shell), WAIT_MS)).toBe(true);
+    expect(await until(() => groupOver(shell), WAIT_MS)).toBe(true);
     await left.look();
     expect([ended, left.any()]).toEqual([['room-1'], false]);
   } finally { program.kill('SIGKILL'); if (!gone(shell)) signalGroup(shell, 'SIGKILL'); }
