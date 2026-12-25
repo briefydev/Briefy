@@ -149,10 +149,10 @@ export const runnerIn = (dir: string, o: { readonly whole?: true; readonly recei
 };
 
 /** A check run as the work left it, then whole with its own files as `from` has them, in a throwaway of `ref` (`pinnedCheck`). */
-export const pinnedWhole = (git: Git, c: DeclaredCheck, o: Omit<Parameters<typeof pinnedCheck>[0], 'name' | 'cut'> & { readonly own?: string | null | undefined }): Promise<Check> => {
+export const pinnedWhole = (git: Git, c: DeclaredCheck, o: Omit<Parameters<typeof pinnedCheck>[0], 'check' | 'cut'> & { readonly own?: string | null | undefined }): Promise<Check> => {
   const cuts = new Map<string, Packages>();
   const cut = async (sha: string): ReturnType<typeof checkoutAt> => { const out = await checkoutAt(git, o.cwd, sha, { own: o.own, shared: true }); if (out.ok) cuts.set(out.value.dir, out.value.has); return out; };
-  return pinnedCheck<Check>({ ...o, name: c.name, cut }, async (dir) => { const run = runnerIn(dir, { whole: true }); return run.ok ? onPackages(await run.value(c), cuts.get(dir) ?? { said: '', without: false }) : { name: c.name, ok: false, evidence: run.error }; });
+  return pinnedCheck<Check>({ ...o, check: c, cut }, async (dir) => { const run = runnerIn(dir, { whole: true }); return run.ok ? onPackages(await run.value(c), cuts.get(dir) ?? { said: '', without: false }) : { name: c.name, ok: false, evidence: run.error }; });
 };
 
 /** A merge runs no `wider` pass: a source with no test beside it runs the check whole. A reused request selects nothing. */
