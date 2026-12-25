@@ -31,7 +31,8 @@ import { daemonGit } from '../workers/daemon-git.js';
 import { pinOf } from '../workers/git-pins.js';
 import type { Said } from '../workers/ignored-aside.js';
 import { paths } from '../core/paths.js';
-import { createAsker } from './ask.js';
+import { createAsker, type Asker } from './ask.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import * as results from './results.js';
 import { KILLED_BY_YOU } from '../core/words.js';
 import * as rulesFiles from '../workers/rules-files.js';
@@ -1106,6 +1107,14 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     const gone = await droppedHolding(() => 'delete');
     expect(gone.dropped.ok ? gone.dropped.value : gone.dropped.error).toContain('checkout removed');
     expect([gone.cards.length, existsSync(gone.path), (board(gone.store, gone.id)?.dismissedAt ?? 0) > 0]).toEqual([1, false, true]);
+  });
+
+  it('keeps them where the phone that said delete was cut off since', async () => {
+    const r = await readyTask();
+    writeFileSync(join(r.path, UNCOMMITTED), 'not committed\n');
+    const asker = { ask: (_text: string, _options: readonly string[], extra?: Parameters<Asker['ask']>[2]) => { extra?.answeredOff?.(() => CUT_OFF); return Promise.resolve('delete'); } };
+    expect(await dropTask({ store: r.store, bus: createBus(), asker }, r.id)).toEqual(err(CUT_OFF));
+    expect([existsSync(join(r.path, UNCOMMITTED)), board(r.store, r.id)?.dismissedAt]).toEqual([true, 0]);
   });
 
   it('keeps a checkout whose files changed while the card was up: the word was for the files it named', async () => {

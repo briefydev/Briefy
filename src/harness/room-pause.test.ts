@@ -3,6 +3,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, vi } from 'vitest';
+import { CUT_OFF, type Off } from '../core/cut-off.js';
 import { err, type Result } from '../core/result.js';
 import { commitAll, looked, until } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -120,13 +121,25 @@ onHost('makes no switch asked for before a pause, says so, and makes one asked f
   expect(opens).toEqual([CLI, CLI]);
 }));
 
-onHost('goes back to the CLI and the session it was on where the pause comes as the CLI of a switch is about to start', () => asked(async (s) => {
+onHost.each([
+  ['the CLI of a switch is about to start', (s: Session, rest: () => void): Off | undefined => {
+    s.h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.includes('starting ')) rest(); });
+    return undefined;
+  }],
+  ['the switch is refused', (_s: Session, rest: () => void): Off | undefined => () => { rest(); return CUT_OFF; }],
+] as const)('goes back to the CLI and the session it was on where the pause comes as %s', (_what, begin) => asked(async (s) => {
   const { h, id } = s, session = h.row(id).room, rested: Promise<unknown>[] = [];
-  const stop = h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.includes('starting ') && rested.length === 0) rested.push(h.rooms.rest(id)); });
-  expect((await h.rooms.carry(id, { adapter: 'raw-ollama' })).ok).toBe(false);
-  stop();
+  const off = begin(s, () => { if (rested.length === 0) rested.push(h.rooms.rest(id)); });
+  expect((await h.rooms.carry(id, { adapter: 'raw-ollama', off })).ok).toBe(false);
   await Promise.all(rested);
   expect([rested.length, s.opens, s.line(), h.row(id).room]).toEqual([1, [CLI], CLOSED, session]);
+  await opensOnce(s, session);
+}));
+
+onHost('keeps the CLI and the session it was on where a switch is refused as its CLI is about to start', () => asked(async (s) => {
+  const { h, id } = s, session = h.row(id).room;
+  expect(await h.rooms.carry(id, { adapter: 'raw-ollama', off: () => CUT_OFF })).toEqual(err(CUT_OFF));
+  expect([s.opens, h.row(id).room, s.line()]).toEqual([[CLI], session, `closed · failed to resume: ${CUT_OFF} — ^A a tries again`]);
   await opensOnce(s, session);
 }));
 

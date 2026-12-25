@@ -9,7 +9,7 @@ import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
 import { ownWorkIn } from './store-goals.js';
 import { forRepo } from './store-repo.js';
-import { asPersonFor, clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
+import { asPersonFor, byPhone, clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
 
 // A fix's opening words, as anybody can type them.
 const LAND_WORDS = 'Bring your branch into this work (task #1): `git merge main`';
@@ -189,6 +189,11 @@ describe('whose work it is', () => {
     return { ...own, said };
   };
   const at = (rows: Parameters<typeof ownIn>[0]) => ownIn(rows).traced;
+
+  it('leads back to a phone from its own line, from what its turn filed and from work on either, and from nothing else', () => {
+    const own = ownIn({ 1: { kind: 'phone', ref: 'l1' }, 2: byPhone({ kind: 'delegated', ref: 'l2' }), 3: { kind: 'merge-fix', ref: '1' }, 4: { kind: 'delegated', ref: 'l3' }, 5: { kind: 'typed', ref: 'l4' } });
+    expect(['1', '2', '3', '4', '5', '6'].filter(own.fromPhone)).toEqual(['1', '2', '3']);
+  });
 
   it('is the person’s for a race they started, and nobody else’s race', () => {
     const traced = at({ 1: { kind: 'race', ref: 'r1', facts: THEIRS }, 2: { kind: 'race', ref: 'r2', facts: { attempts: 2 } }, 3: { kind: 'race', ref: 'r3' }, 4: { kind: 'merge-fix', ref: '1' } });

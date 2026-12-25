@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { RepoSummary } from './repo-rows.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import { phoneAttaches } from './phone-attach.js';
 import type { Route } from './serve.js';
 
@@ -30,6 +31,13 @@ describe('a phone reaches every project its Mac lists', () => {
     expect(woke).toEqual([]);
     expect(await route('board.list', { repo: '/b' })?.({ repo: '/b' })).toEqual(ok('board.list in /b'));
     expect(woke).toEqual(['/b']);
+  });
+
+  it('runs no call of a phone cut off while its project was attached', async () => {
+    const { route } = fixture([row('/b', { attached: false })]), phone = new AbortController();
+    const asked = route('board.list', { repo: '/b' })?.({ repo: '/b' }, phone.signal);
+    phone.abort();
+    expect(await asked).toEqual(err(CUT_OFF));
   });
 
   it('never attaches a path the Mac does not list', async () => {

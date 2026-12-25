@@ -2,12 +2,12 @@
 // store, once, and out of `config.json` only after the store gives each back. The values here are stand-ins.
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { seedStore } from '../memory/fixture.js';
 import { tempDir } from '../workers/fixture.js';
 import { DEFAULT_CONFIG } from './config.js';
 import { err, ok } from './result.js';
-import { BROWSER_TOKEN, relayTokens, sealedConfig, sealOldTokens, type Doors } from './sealed-tokens.js';
+import { BROWSER_TOKEN, relayTokens, renewPhone, sealedConfig, sealOldTokens, type Doors, type PhoneDoors } from './sealed-tokens.js';
 
 const OLD = { daemonToken: 'old-daemon', phoneToken: 'old-phone', sealKey: 'old-seal' } as const;
 const RELAY = { url: 'https://relay.example.com', id: 'mac', pushTickets: ['t'], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 };
@@ -25,9 +25,34 @@ const configWith = async (text: string): Promise<string> => {
 const olderConfig = (): Promise<string> => configWith(JSON.stringify({ version: VERSION, relay: { ...RELAY, ...OLD }, browser: { ...BROWSER, token: 'old-browser' } }));
 
 /** A store of the test's own, sealing as the daemon's does. */
-const sealed = (): Doors => seedStore([]);
+const sealed = (): PhoneDoors => seedStore([]);
 /** A store that holds nothing and keeps nothing, for `why`. */
-const refusing = (why: string): Doors => ({ doorOf: () => null, hasDoor: () => false, keepDoor: () => err(new Error(why)) });
+const refusing = (why: string): PhoneDoors => ({ doorOf: () => null, hasDoor: () => false, keepDoor: () => err(new Error(why)), cutLater: () => ok(undefined) });
+
+describe('a phone cut off', () => {
+  it('has its two keys replaced and its push tickets gone; the daemon’s own key and the relay stay', async () => {
+    const path = await configWith(JSON.stringify({ version: VERSION, relay: { ...RELAY, activityTickets: ['a'] } })), doors = sealed(), before = relayTokens(doors);
+    expect(await renewPhone(path, doors)).toEqual(ok(''));
+    const after = relayTokens(doors);
+    if (!before.ok || !after.ok) throw new Error('no keys');
+    expect([after.value.daemonToken === before.value.daemonToken, after.value.phoneToken === before.value.phoneToken, after.value.sealKey === before.value.sealKey]).toEqual([true, false, false]);
+    expect((await sealedConfig(path, doors)).relay).toEqual({ ...RELAY, pushTickets: [] });
+  });
+
+  it('keeps its tickets where the store keeps no new key, and the failure is said', async () => {
+    const path = await configWith(JSON.stringify({ version: VERSION, relay: RELAY })), said = await renewPhone(path, refusing('disk full'));
+    expect(said.ok ? '' : said.error).toContain('disk full');
+    expect((await sealedConfig(path, sealed())).relay.pushTickets).toEqual(['t']);
+  });
+
+  it('is cut off by one new key, its tickets gone and its waiting commands ended, and what was not replaced is said', async () => {
+    const path = await configWith(JSON.stringify({ version: VERSION, relay: RELAY })), doors = sealed(), cutLater = vi.fn(() => ok(undefined));
+    const once: PhoneDoors['keepDoor'] = (name, token, at) => (name.includes('seal') ? err(new Error('disk full')) : doors.keepDoor(name, token, at));
+    const said = await renewPhone(path, { ...doors, keepDoor: once, cutLater });
+    expect(said.ok && said.value).toContain('disk full');
+    expect([(await sealedConfig(path, doors)).relay.pushTickets, cutLater.mock.calls.length]).toEqual([[], 1]);
+  });
+});
 
 describe('a relay and a browser an older build kept in clear', () => {
   it('is moved into the store and taken out of the file, the rest of the config as it was', async () => {

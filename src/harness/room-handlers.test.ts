@@ -2,6 +2,7 @@
 // CLI waits on, one without is told why, a key typed in the form is kept first — and your name for a task from its box.
 import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/events.js';
+import { CUT_OFF, type Off } from '../core/cut-off.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { SwitchTo } from '../core/rpc.js';
 import { RELAY_METHODS } from '../core/relay.js';
@@ -87,6 +88,18 @@ describe('the environment an agent is opened in', () => {
     }
     expect(opened.map((origin) => origin?.terminal)).toEqual([environment, undefined, undefined]);
     expect(opened.map((origin) => origin?.facts?.ranAsPerson)).toEqual([true, undefined, undefined]);
+  });
+});
+
+describe('an agent a phone opens or moves to another CLI', () => {
+  it.each([['task.room', { cli: 'codex' }], ['task.switch', { taskId: '3', adapter: 'codex' }]] as const)('is left as it was once the phone is cut off, and one of the user’s own is not: %s', async (method, params) => {
+    const why: (string | null | undefined)[] = [], phone = new AbortController();
+    const heard = (off: Off | undefined): Promise<Result<string, string>> => { phone.abort(); why.push(off?.()); return Promise.resolve(ok('9')); };
+    const tasks: TaskControls = { ...noTasks, room: (_cli, _pick, _asPerson, off) => heard(off), switch: (_id, _to, off) => heard(off) };
+    const call = new Map(roomHandlers({ tasks, store: freshStore(), bus: createBus() }, heardFrom)).get(method);
+    await call?.(params, phone.signal);
+    await call?.(params, phone.signal, () => Promise.resolve('window'));
+    expect(why).toEqual([CUT_OFF, null]);
   });
 });
 

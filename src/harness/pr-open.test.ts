@@ -3,6 +3,7 @@ import { recordExistingGoalParts } from './accepted-goal-fixture.js';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { useKeptOut } from '../core/secrets.js';
 import { createBus } from '../core/events.js';
+import { CUT_OFF, whyCut } from '../core/cut-off.js';
 import { err, ok } from '../core/result.js';
 import { answering, bareOrigin, branchOf, commitMore, git, readyTask, type Ready } from './task-fixture.js';
 import { PR_DROPPED, prTask, rearmWaitingPrs, sayPr } from './pr-open.js';
@@ -10,6 +11,7 @@ import { PR_WAITS } from './pr-offline.js';
 import { tempDir, until } from '../workers/fixture.js';
 import { freshStore } from './fixture.js';
 import { openDb } from '../memory/db.js';
+import { taskIn } from '../memory/store.js';
 import type { Gh } from './gh.js';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -356,6 +358,76 @@ describe('/pr', () => {
       expect(calls.filter((c) => c[1] === 'create')).toEqual([]);
       expect(r.store.prOf(r.id)).toEqual(ok(null));
     }
+  });
+
+  /** What origin has of the task's branch: a line once it was pushed. */
+  const pushedTo = (r: Ready): string => git(r.repo, ['ls-remote', 'origin', `refs/heads/${branchOf(r)}`]).trim();
+
+  it('publishes nothing for a phone cut off while its PR waited for the network, says so on the row, and opens the user’s own', async () => {
+    const [theirs, own] = [await withOrigin(), await withOrigin()], phone = new AbortController();
+    let down = true;
+    const net = { probe: (): Promise<boolean> => Promise.resolve(!down), everyMs: 5 };
+    const asked = async (r: Ready, signal?: AbortSignal): Promise<readonly string[][]> => {
+      const { gh: answers, calls } = fakeGh(), viewed: string[] = [];
+      // The first `repo view` finds origin on GitHub; the network goes at the second, before the branch is pushed.
+      const gh: Gh = (cwd, args) => {
+        if (args[0] === 'repo') viewed.push(args.join(' '));
+        return down && viewed.length > 1 ? Promise.resolve(err('error connecting to api.github.com')) : answers(cwd, args);
+      };
+      expect(await prTask({ store: r.store, bus: createBus(), gh, net, off: whyCut(signal) }, r.repo, r.id)).toEqual(ok(PR_WAITS));
+      return calls;
+    };
+    const [theirCalls, ownCalls] = [await asked(theirs, phone.signal), await asked(own)];
+    phone.abort();
+    const row = (): string | undefined => {
+      const read = theirs.store.task(theirs.id);
+      return read.ok ? read.value?.lastAction : undefined;
+    };
+    expect(await until(() => row() === `the PR did not open — ${CUT_OFF}`, WAIT_MS)).toBe(true);
+    down = false;
+    await openedOnce(own, ownCalls);
+    expect([pushedTo(theirs), theirCalls.filter((c) => c[1] === 'create'), pushedTo(own) === '']).toEqual(['', [], false]);
+  });
+
+  /** `/pr` of a phone that is cut off as GitHub is asked what `at` names: its answer, and what was sent. */
+  const cutAsAsked = async (at: (args: readonly string[]) => boolean) => {
+    const r = await withOrigin(), phone = new AbortController(), { gh: answers, calls } = fakeGh();
+    const gh: Gh = (cwd, args) => {
+      if (at(args)) phone.abort();
+      return answers(cwd, args);
+    };
+    const said = await prTask({ store: r.store, bus: createBus(), gh, off: whyCut(phone.signal) }, r.repo, r.id);
+    return { said, calls, branch: branchOf(r), pushed: pushedTo(r), row: taskIn(r.store, r.id)?.lastAction };
+  };
+
+  it('pushes nothing for a phone cut off after its turn came, while GitHub was asked', async () => {
+    const { said, calls, pushed } = await cutAsAsked(() => true);
+    expect(said).toEqual(err(CUT_OFF));
+    expect([calls.length > 0, pushed]).toEqual([true, '']);
+  });
+
+  it('opens no pull request for a phone cut off after its branch was pushed, and says that it was, on the row too', async () => {
+    const { said, calls, branch, pushed, row } = await cutAsAsked((args) => args[1] === 'list'), words = `${branch} is pushed, without a pull request: ${CUT_OFF}`;
+    expect([said, row]).toEqual([err(words), words]);
+    expect([calls.filter((c) => c[1] === 'create'), pushed === '']).toEqual([[], false]);
+  });
+
+  it.each([
+    ['the branch has', (r: Ready): string => `its text was not updated: ${CUT_OFF} · ${branchOf(r)} is pushed`],
+    ['the work has', (_r: Ready, sha: string): string => `pushed ${sha.slice(0, 8)} to PR #7, but its text was not updated: ${CUT_OFF}`],
+  ] as const)('keeps the text of an open pull request %s for a phone cut off after the push, and says that it was pushed, on the row too', async (whose, words) => {
+    const r = await withOrigin(), { gh, calls } = fakeGh(whose === 'the branch has' ? JSON.stringify([{ number: 7, url: URL, baseRefName: 'main' }]) : '[]');
+    const d = { store: r.store, bus: createBus(), gh };
+    if (whose === 'the work has') {
+      expect((await prTask(d, r.repo, r.id)).ok).toBe(true);
+      commitMore(r.path);
+      reverified(r, 'Added the file, and one more.');
+    }
+    const sha = git(r.repo, ['rev-parse', branchOf(r)]).trim();
+    const said = await prTask({ ...d, off: () => (pushedTo(r).startsWith(sha) ? CUT_OFF : null) }, r.repo, r.id);
+    expect(said.ok ? said.value : said.error).toContain(words(r, sha));
+    expect(taskIn(r.store, r.id)?.lastAction).toContain(words(r, sha));
+    expect([pushedTo(r).startsWith(sha), calls.filter((c) => c[1] === 'edit')]).toEqual([true, []]);
   });
 
   /** A task whose PR waited for the network when the daemon stopped: its row saying so. */

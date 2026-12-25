@@ -2,6 +2,7 @@
 // registry holds heterogeneous tools without a single cast.
 import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
+import type { Off } from '../core/cut-off.js';
 import type { AsPerson, PlanFrom } from '../memory/work-origin.js';
 import type { Mode } from '../core/intent.js';
 import type { Plan } from '../core/goal.js';
@@ -77,7 +78,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly recheck: (goalId: string) => Result<string, string>;
   /** Row 50: the task on another model — the same session where its adapter can, else at its next checkpoint — and
    *  at the effort chosen with it. A room is handed over to a new room on the other CLI. */
-  readonly switch: (taskId: string, to: SwitchTo) => Promise<Result<string, string>>;
+  readonly switch: (taskId: string, to: SwitchTo, off?: Off) => Promise<Result<string, string>>;
   /** What `s` offers a task: each adapter it can move to, with its models and their efforts (row 50). */
   readonly switchOffers: (taskId: string) => readonly RoomCliOffer[];
   /** The same as the switch form shows them (task row 113): an agent's CLIs each with where it stands on a login, as `+`'s
@@ -127,7 +128,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly hold: (taskId: string, why: string) => boolean;
   /** **A room** (rooms P1b, task row 4): your own agent CLI, named as you type it at your shell, on its real terminal in a
    *  worktree of its own — the task id it opened on, or why none did. `asPerson`: given where the person opens it. */
-  readonly room: (cli: string, pick?: RoomPick, asPerson?: AsPerson) => Promise<Result<string, string>>;
+  readonly room: (cli: string, pick?: RoomPick, asPerson?: AsPerson, off?: Off) => Promise<Result<string, string>>;
   /** The CLIs a room opens on here, and what each can be started on — the `+` form's choices (2026-10-01). Absent where
    *  a runner has no rooms. */
   readonly roomClis?: () => Promise<readonly RoomCliOffer[]>;
@@ -148,7 +149,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** An update's deadline (scale step 4): the task left where it stands, its row paused for the next daemon to take up. */
   readonly leaveForUpdate?: (taskId: string) => Promise<void>;
   /** `/done` on a room: its work checked and read by another model, then the ready card; '' is the one room open. */
-  readonly done: (taskId: string) => Promise<Result<string, string>>;
+  readonly done: (taskId: string, off?: Off) => Promise<Result<string, string>>;
   /** `/room login <cli>`: a long-lived login for that CLI's rooms, asked on a card that echoes dots and kept sealed. */
   readonly roomLogin: (cli: string) => Promise<Result<string, string>>;
   /** What a room of this CLI says as it opens where it will ask you to sign in; empty where a login is there. */

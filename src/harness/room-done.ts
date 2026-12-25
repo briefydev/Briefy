@@ -11,7 +11,7 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js'; import { claimAt } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { commitsSeparate } from '../memory/task-filing.js';
-import type { AsPerson, Origin } from '../memory/work-origin.js';
+import type { AsPerson, Origin } from '../memory/work-origin.js'; import type { Asked, Off } from '../core/cut-off.js';
 import { reachingAs } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { advanceBranch } from '../workers/head.js';
@@ -70,8 +70,8 @@ const git = async (cwd: string, args: readonly string[]): Promise<Result<string,
 
 /** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. `of`: the work it
  *  carries on, whose separate commits stay asked for. `asPerson`: the person opened it. */
-export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction' | 'events' | 'task' | 'goalTasks'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string, of?: Pick<TaskRow, 'id'>, opened?: { readonly asPerson?: AsPerson | undefined }): Result<string, string> => {
-  const origin: Origin = { kind: 'room', ref: '' };
+export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction' | 'events' | 'task' | 'goalTasks'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string, of?: Pick<TaskRow, 'id'>, opened?: { readonly asPerson?: AsPerson | undefined; readonly off?: Off | undefined }): Result<string, string> => {
+  const off = opened?.off?.() ?? null, origin: Origin = { kind: 'room', ref: '' }; if (off !== null) return err(off);
   const filed = d.store.transaction(() => {
     const added = d.store.addTaskFrom(opened?.asPerson?.(origin) ?? origin, brief, 'implement');
     if (!added.ok) return added;
@@ -230,26 +230,26 @@ export const roomDone = async (d: DoneDeps, l: Leased, row: TaskRow, o: { readon
 };
 
 /** The card, and what its answer does: the work taken into your branch — the room closes with it — out as a pull
- *  request, or left where it is, the room yours again. `close` lets the room go once its work has landed. */
-export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked: Checked; readonly read: Read }, close: () => Promise<void>): Promise<void> => {
-  const { checked: c, read: r } = v;
+ *  request, or left where it is, the room yours again. `v.off`: of who asked for `/done`; cut off, nothing is taken without the card. `close` lets the room go once its work has landed. */
+export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked: Checked; readonly read: Read } & Readonly<Asked>, close: () => Promise<void>): Promise<void> => {
+  const { checked: c, read: r } = v, by: Asked = {};
   const blocking = 'none' in r ? 0 : blockingIn(r.findings).length;
   const lines = c.changed.reduce((n, f) => n + f.added + f.removed, 0);
   /** The round is recorded as its work lands; the offer it may earn waits on its own card, never holding the room. */
   const closed = (round: { readonly clean: boolean; readonly auto: boolean }): void => {
     void roundClosed(d, { taskId: row.id, lines, ...round });
   };
-  const take = async (by: 'itself' | 'card'): Promise<void> => {
-    const merged = await mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id, { auto: by === 'itself' });
+  const take = async (how: 'itself' | 'card'): Promise<void> => {
+    const merged = await mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id, { auto: how === 'itself', off: how === 'itself' ? v.off : by.off });
     d.say(row.id, merged.ok ? merged.value : merged.error);
     // **A take that did not land is news** (task row 102): it went to this row alone, under a card that had said "taken
     // into your branch" — the chat, the board and the owner all heard the work had landed. Said as every hold is.
     if (!merged.ok) d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'no-take', detail: `not taken — ${merged.error}` });
-    closed({ clean: merged.ok && blocking === 0, auto: by === 'itself' });
+    closed({ clean: merged.ok && blocking === 0, auto: how === 'itself' });
     if (merged.ok) await close();
   };
   // Earned (`room-study.ts`): a small clean change is taken with nobody asked, and says so on its row.
-  if (takesItself(d, blocking, lines)) {
+  if (takesItself({ ...d, off: v.off }, blocking, lines)) {
     d.say(row.id, `clean and small (${String(lines)} lines) — taking it by itself, as you granted`);
     await take('itself');
     return;
@@ -258,14 +258,14 @@ export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked
   d.say(row.id, `ready — ${blocking === 0 ? 'nothing blocks' : `${String(blocking)} blocking`} · /merge ${row.id} lands it on ${landsWord(row.landsOn)}${origin ? `, /pr ${row.id} opens a PR` : ''}`);
   // What an answer makes true, said once it is taken — so never a merge or a push before it ran (task row 102): the card
   // said "taken into your branch" while the merge it started conflicted and was undone. Their ends are said after them.
-  const answer = await d.asker.ask(readyText(row, c, r), [TAKE, ...(origin ? [PUBLISH] : []), BACK], { taskId: row.id, outcomes: { [TAKE]: `taking it into ${landsWord(row.landsOn)} — said here once it lands`, [PUBLISH]: 'pushing it and opening a pull request — said here once it is up', [BACK]: 'the agent is yours again' } });
+  const answer = await d.asker.ask(readyText(row, c, r), [TAKE, ...(origin ? [PUBLISH] : []), BACK], { taskId: row.id, answeredOff: (off) => { by.off = off; }, outcomes: { [TAKE]: `taking it into ${landsWord(row.landsOn)} — said here once it lands`, [PUBLISH]: 'pushing it and opening a pull request — said here once it is up', [BACK]: 'the agent is yours again' } });
   if (answer === TAKE) {
     await take('card');
     return;
   }
   closed({ clean: false, auto: false });
   if (answer === PUBLISH) {
-    const opened = await prTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id);
+    const opened = await prTask({ store: d.store, bus: d.bus, asker: d.asker, off: by.off }, d.repo, row.id);
     d.say(row.id, opened.ok ? opened.value : opened.error);
     if (!opened.ok) d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'no-take', detail: `not published — ${opened.error}` });
   }

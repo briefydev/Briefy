@@ -23,7 +23,7 @@ import { knowing, rememberCi, rowNow, stillReady, type Knowing, type PrKnownDeps
 import { fileFix } from './pr-fix.js';
 import { sayPr, sayPrState as savePrState } from './pr-open.js';
 import { readFailures, readPr, type PrView } from './pr-read.js';
-import { err, mapErr, toError, valuesOf, type Result } from '../core/result.js';
+import { err, mapErr, toError, valuesOf, type Result } from '../core/result.js'; import { CUT_OFF, type Asked } from '../core/cut-off.js';
 import { publicationEvidence } from './pr-publication-evidence.js';
 import { dispatchMerge, reconcileMerge, type Merged, type MergeRefusal, type MergeStop } from './pr-merge.js';
 import { recordMergedPr } from './pr-merge-landed.js';
@@ -163,9 +163,9 @@ const greenTogether = async (d: Watching, pr: PrRow, view: PrView): Promise<bool
 /** Never called green on nothing: a head no GitHub check ran on says so. */
 const standing = (view: PrView): string => (ranOn(view) > 0 ? 'is green on the commit Briefy pushed' : 'has no GitHub check');
 
-const mergeApproved = async (d: PrWatchDeps, pr: PrRow, o: { readonly automatic: boolean; readonly view: PrView }): Promise<boolean> => {
+const mergeApproved = async (d: PrWatchDeps, pr: PrRow, o: { readonly automatic: boolean; readonly view: PrView; readonly by: Asked }): Promise<boolean> => {
   if (o.automatic && (d.publishing === undefined || ((await d.publishing.now()) === 'merge' && ranOn(o.view) > 0))) return true;
-  const answer = o.automatic ? 'yours' : await d.asker.ask(`${n(pr)} ${standing(o.view)} — merge it on GitHub?`, ['merge', 'not now'], { taskId: pr.workId, kind: 'question' });
+  const answer = o.automatic ? 'yours' : await d.asker.ask(`${n(pr)} ${standing(o.view)} — merge it on GitHub?`, ['merge', 'not now'], { taskId: pr.workId, kind: 'question', answeredOff: (off) => { o.by.off = off; } });
   if (answer === 'merge') return true;
   sayPr(d, pr.workId, `${n(pr)} ${standing(o.view)} — merge it when you like · ${pr.url}`);
   return false;
@@ -192,19 +192,19 @@ const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => 
   if (!stands.ok) { sayPr(d, pr.workId, `${n(pr)}: ${stands.error.message}`); return false; }
   const waits = d.unchecked.get(pr.workId);
   if (waits?.at === refusedMark(view) && Date.now() < waits.until) return false;
-  const automatic = d.auto();
+  const automatic = d.auto(), who: Asked = {};
   // With the merge queue on, its branch moves only through the queue: a PR into it is never merged on GitHub, nor asked.
   if (await viaQueue(git, d.cwd, pr.base)) {
     return sayPrState(d, pr, { state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] }, `${n(pr)} ${standing(view)} — not merged: the merge queue is on, so ${pr.base} moves only through it · ${pr.url}`);
   }
-  if (!(await mergeApproved(d, pr, { automatic, view }))) return true;
+  if (!(await mergeApproved(d, pr, { automatic, view, by: who }))) return true;
   const by: Pick<OwnDeps, 'unattended'> = automatic ? { unattended: true } : {};
   const allowed = mayBriefy(by, 'merge');
   if (!allowed.ok) {
     sayPr(d, pr.workId, `${n(pr)} ${standing(view)} — not merged: ${allowed.error} · ${pr.url}`);
     return true;
   }
-  const permission: OwnPermission = { current: () => (d.auto() === automatic ? mayBriefy(by, 'merge') : err('delivery authorization changed: the automation dial moved')) };
+  const permission: OwnPermission = { current: () => (who.off?.() === CUT_OFF ? err(CUT_OFF) : d.auto() === automatic ? mayBriefy(by, 'merge') : err('delivery authorization changed: the automation dial moved')) };
   if (!(await greenTogether(d, pr, view))) return false;
   return sendMerge(d, pr, permission);
 };

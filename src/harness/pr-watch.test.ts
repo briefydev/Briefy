@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus, type EventBus } from '../core/events.js';
 import { createAsker } from './ask.js';
+import { whyCut, type Off } from '../core/cut-off.js';
 import { err, ok, type Result } from '../core/result.js';
 import { createCurator } from '../memory/curator.js';
 import { answering, bareOrigin, commitMore, git, prLines, readyTask, type Ready } from './task-fixture.js';
@@ -1815,7 +1816,7 @@ const unanswered = async (s: Stood) => {
     : s.deps.gh(cwd, args);
   const deps: PrWatchDeps = { ...s.deps, asker, gh };
   const up = (): readonly string[] => asker.pending().map((card) => card.text);
-  const answer = (word: string): void => { asker.answer(asker.pending()[0]?.questionId ?? '', word, 'owner'); };
+  const answer = (word: string, off?: Off): void => { asker.answer(asker.pending()[0]?.questionId ?? '', word, 'owner', off); };
   const watch = createPrWatch(deps);
   await watch.tick();
   await watch.tick();
@@ -1863,6 +1864,18 @@ describe('a PR card nobody answers', () => {
       await watchTicks(c.watch, 2);
       expect([c.up().length, c.s.started.length, mergeCommands(c.s).length]).toEqual([0, Number(kind === 'fix'), Number(kind === 'merge')]);
     } finally { await closeWatch(c.watch, c.s); }
+  });
+
+  it('sends no merge for a phone cut off while its answer waited for the gate', async () => {
+    const c = await carded('merge'), phone = new AbortController(), { entered, release, gate } = pausedMergeGate();
+    try {
+      c.answer('merge', whyCut(phone.signal));
+      await entered.promise;
+      phone.abort();
+      release.resolve([]);
+      await c.watch.stop();
+      expect([prState(c.s), mergeCommands(c.s)]).toEqual(['open', []]);
+    } finally { release.resolve([]); gate.mockRestore(); await closeWatch(c.watch, c.s); }
   });
 
   it('files no repair on an answer that comes after its PR stopped', async () => {

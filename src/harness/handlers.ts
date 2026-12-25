@@ -1,8 +1,8 @@
 // What a client may ask of one repo (R25): every task, goal, memory and rules call, bound to one attachment. The
 // daemon owns the socket and the routing; this file owns the answers.
 import { nativePickerNotice } from '../providers/logins.js';
-import { whyOf } from './why.js';
-import { relayUp } from './relay-reach.js';
+import { whyOf } from './why.js'; import { callCut, type Off } from '../core/cut-off.js';
+import { relayReach } from './relay-reach.js';
 import { DECLARATION, declaredChecks, declaredPolicy } from './checks.js';
 import { grantState } from '../memory/grants.js';
 import { basename, join } from 'node:path';
@@ -100,7 +100,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // Whose words these are: the person's own at a terminal the daemon checked, else somebody else's.
   const heardFrom = async (who: Asked | undefined): Promise<Heard> => { const by = await who?.(); return by === 'here' ? asItIs : front.heard(by ?? 'phone'); };
   const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]]);
-  handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayUp(), effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
+  handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayReach().up, phone: relayReach().phone, effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
   // **A second line waits its turn**: the front's lane answers them one at a time, in the order they came. Refused only past
   // `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`); an action never waits, so none is refused. A client says that refusal itself (`saidOnTheBus`).
   handlers.set('turn.run', async (params, signal, asked, typedIn) => {
@@ -196,7 +196,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     if (await who?.() === 'here' && b.tasks.dialMoves() === moves) b.tasks.setProfile(p.profile, { here: true });
     return ok(p.profile);
   }));
-  const byTask = (name: string, fn: (taskId: string) => Promise<Result<unknown, string>> | Result<unknown, string>): void => { handlers.set(name, taking(taskParams, `${name} needs {taskId}`, (p) => fn(p.taskId))); };
+  const byTask = (name: string, fn: (taskId: string, off: Off) => Promise<Result<unknown, string>> | Result<unknown, string>): void => { handlers.set(name, taking(taskParams, `${name} needs {taskId}`, (p, who, _terminal, signal) => fn(p.taskId, callCut(who, signal)))); };
   byTask('task.diff', (id) => inRepo((root) => diffOf(store, root, id, 'shown')));
   // A worker's pane for a client that was not there when it ran, and, a page at a time, what it scrolled back past.
   // Its tape read on the jobs thread first (scale step 1): the page is then read here from what the thread decoded.
@@ -204,17 +204,17 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     await warmTape(store, p.taskId);
     return mapErr(store.events(p.taskId, WORKER.timelineEvents, TIMELINE_EVENTS, p.before), (e) => e.message);
   }));
-  byTask('task.merge', (id) => inRepo((root) => mergeTask({ store, bus: b.bus, asker, reviewing: b.tasks.reviewing }, root, id)));
-  byTask('task.pr', (id) => inRepo((root) => prTask({ store, asker, bus: b.bus }, root, id)));
+  byTask('task.merge', (id, off) => inRepo((root) => mergeTask({ store, bus: b.bus, asker, reviewing: b.tasks.reviewing }, root, id, { off })));
+  byTask('task.pr', (id, off) => inRepo((root) => prTask({ store, asker, bus: b.bus, off }, root, id)));
   byTask('task.report', (id) => reportSaid(store, id));
   // What the board row does not carry, as data and never through `task.hunks`, which runs a diff first: what the review
   // found, where the row's `report` is the worker's own, and what each worker of the task cost, where its `costUsd` is
   // the whole task's.
   for (const [name, read] of [['task.findings', findingsOf], ['task.cost', taskCost]] as const) byTask(name, (id) => ok(read(store, id)));
-  byTask('task.drop', (id) => dropTask({ store, bus: b.bus, tasks: b.tasks, asker: b.asker }, id));
+  byTask('task.drop', (id, off) => dropTask({ store, bus: b.bus, tasks: b.tasks, asker: b.asker, off }, id));
   // `remove from the crew` in the row menu, `^A X` on the row: an agent's room is closed for good first.
   byTask('task.remove', (id) => removeRow({ store, bus: b.bus, ...(b.tasks.roomClose === undefined ? {} : { close: b.tasks.roomClose }) }, id));
-  byTask('task.revert', (id) => inRepo((root) => revertMerge({ store, bus: b.bus }, root, id)));
+  byTask('task.revert', (id, off) => inRepo((root) => revertMerge({ store, bus: b.bus, off }, root, id)));
   // The change one piece at a time, and taking one back: what the review pane steps through (`diff-pane.ts`).
   handlers.set('task.hunks', paneHandler({ store, bus: b.bus, inRepo }));
   handlers.set('task.reject', taking(hunkParams, 'task.reject needs {taskId, file, lines}', async (p, who) => (await heardFrom(who))(p.taskId, () => inRepo((root) => rejectHunk({ store, bus: b.bus }, root, p.taskId, { file: p.file, lines: p.lines })))));
@@ -277,10 +277,10 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     return waiting === undefined ? err('no plan is waiting for you') : ok(planPath(waiting.id, waiting.line));
   }));
   handlers.set('rules.export', () => inRepo(async (root) => mapErr(await exportManagedSection(compileMemory(store, b.repo), root, basename(root)), (e) => e.message)));
-  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who) => {
+  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who, _terminal, signal) => {
     const by = await who?.(), heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open();
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
+    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner', callCut(who, signal)) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
     // Any answer that is input is heard for the work first, which takes down the prompt of an agent that moves: the text then goes to the one after it.
     return about === undefined || by === 'child' || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? close() : heard(about, () => (card?.kind === 'permission' && open() === undefined ? mapOk(b.tasks.tell(about, p.answer), () => `#${about} is starting again in the sandbox with your text`) : close()));
   }));

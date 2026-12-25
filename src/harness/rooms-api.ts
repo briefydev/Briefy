@@ -18,17 +18,17 @@ import type { AsPerson } from '../memory/work-origin.js';
 import type { EventBus } from '../core/events.js';
 import type { Meter } from '../core/meter.js';
 import type { HeldHere } from './held-work.js';
-import { board } from './task-row.js';
+import { board } from './task-row.js'; import type { Off } from '../core/cut-off.js';
 
 /** How a room opens: `/again`'s — the commit its branch starts at, where that turn began, and the prompt its CLI starts
  *  on — or the `+` form's pick (2026-10-01): the prompt, and the model and effort it runs at, each absent for the CLI's
  *  own default. */
-export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string; /** The person opens it: its row says so (`room-done.ts fileRoomTask`). */ readonly asPerson?: AsPerson | undefined };
+export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string; /** The person opens it: its row says so (`room-done.ts fileRoomTask`). */ readonly asPerson?: AsPerson | undefined; /** Why it does not open, asked once its sign-in and its checks are over. */ readonly off?: Off | undefined };
 
 /** A switch, in place (task row 113): the CLI the room goes on in — absent, its own — the model and effort it starts on,
  *  each absent for the CLI's own, the words it starts with — your line — what another CLI is handed (task row 122), and
  *  what its row says while it opens. */
-export type Carry = { readonly adapter?: AdapterId; readonly model?: string; readonly effort?: string; readonly first?: string; readonly handed?: Handed; readonly line?: string; /** The pauses the room had as the switch was asked for (`Ledgered`): one since then gives it up. */ readonly rests?: number | undefined };
+export type Carry = { readonly adapter?: AdapterId; readonly model?: string; readonly effort?: string; readonly first?: string; readonly handed?: Handed; readonly line?: string; /** The pauses the room had as the switch was asked for (`Ledgered`): one since then gives it up. */ readonly rests?: number | undefined; /** Why its CLI is not opened, asked just before it is. */ readonly off?: Off | undefined };
 
 /** What a switch to another CLI hands it (task row 122), each way a CLI takes it: the chat itself, with where the work
  *  stands (`word`) in the room's word (`RoomDoor` `chat`); the whole hand-over unseen in the room's word (`unseen`); or
@@ -219,7 +219,7 @@ export type Rooms = {
   readonly shut: () => void;
   /** `/done`: the room's work checked and read by another model, then the ready card (`room-done.ts`). No id is the
    *  one room open. */
-  readonly done: (taskId: string) => Promise<Result<string, string>>;
+  readonly done: (taskId: string, off?: Off) => Promise<Result<string, string>>;
   /** `/room race <cli> <cli> <prompt>`: two rooms on one prompt, the evidence picks the winner (`room-race.ts`). */
   readonly race: (clis: readonly AdapterId[], prompt: string, asPerson?: AsPerson) => Promise<Result<string, string>>;
   /** `/room login <cli>`: a long-lived login for that CLI's rooms, kept sealed. */

@@ -8,7 +8,7 @@ import { pictured } from './front-images.js';
 import { drawPictures } from '../providers/tool-pictures.js';
 import { stateNow, withState } from './front-state.js';
 import { turnFolder } from './turn-scratch.js';
-export type ModelInput = { readonly tab?: TabContext | null | undefined; readonly lead?: () => string; readonly parent?: RequestIdentity };
+export type ModelInput = { readonly tab?: TabContext | null | undefined; readonly lead?: () => string; readonly parent?: RequestIdentity; /** Stops the turn (`core/cut-off.ts cutBy`). */ readonly cut?: AbortSignal | undefined };
 export const frontInput = async (o: { readonly options: Pick<FrontOptions, 'cwd' | 'bus'> & Parameters<typeof stateNow>[0]; readonly news: readonly string[] }, turn: Turn, context: ModelInput): Promise<Turn> => {
   // The turn's own scratch folder (`turn-scratch.ts`): made at its first shell line, and its TMPDIR.
   turnFolder(o.options.cwd, turn.turnId);

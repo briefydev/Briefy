@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitSync, headSha, workedCheckout } from '../workers/fixture.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import { ok, type Result } from '../core/result.js';
 import { RULES_FILES } from '../workers/rules-files.js';
 import { batonOf, chatOf, handOver } from './room-handover.js';
@@ -138,6 +139,14 @@ describe('an agent switched to another model or CLI (task rows 50, 113)', () => 
     expect(await handOver(pasted.rooms, '3', { adapter: 'raw-openai' })).toEqual(ok('#3 now on raw-openai · its first words are in its prompt: Enter sends them'));
     const chat = carrying({ id: '3', ledger: turnLedger(w), state: 'idle', room: w, adapter: 'codex' }, 'chat');
     expect(await handOver(chat.rooms, '3', { adapter: 'raw-openai' })).toEqual(ok('#3 now on raw-openai · same chat'));
+  });
+
+  it('hands on what may still refuse the switch', async () => {
+    const { w } = await workedCheckout();
+    const { rooms, carried } = carrying({ id: '3', ledger: turnLedger(w), state: 'idle', room: w, adapter: 'codex' });
+    const off = (): string => CUT_OFF;
+    await handOver(rooms, '3', { adapter: 'raw-openai' }, off);
+    expect(carried.map((to) => to.off)).toEqual([off]);
   });
 
   it('refuses a room at work, and the same CLI with nothing chosen — carrying nothing', async () => {

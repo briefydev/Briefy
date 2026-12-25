@@ -12,18 +12,19 @@ import type { Booted } from './booted.js';
 import type { RoomWay } from './room-login.js';
 import { renameSaid } from './rename.js';
 import { landOn } from './lands-on.js';
-import { asPersonFor, type Heard } from '../memory/work-origin.js';
-import { taking, type Asked, type Handler } from './taking.js';
+import { asPersonFor, byPhone, type Heard } from '../memory/work-origin.js';
+import { callCut } from '../core/cut-off.js'; import { taking, type Asked, type Handler } from './taking.js';
 
 /** A CLI's login waited on, as a client that can run it is answered: the way, the CLI's id and its name. */
 const waitsOf = (way: RoomWay, cli: string): RoomWay & { readonly id: string; readonly name: string } => ({ ...way, id: roomAdapterOf(cli) ?? cli, name: cliFace(roomAdapterOf(cli) ?? cli).name });
 
 /** A room opened as asked, or the login it waits on. */
-const opens = (b: Pick<Booted, 'tasks'>) => async (p: RoomPick & { readonly cli: string }, who?: Asked, terminal?: Parameters<Handler>[3]): Promise<Result<unknown, string>> => {
+const opens = (b: Pick<Booted, 'tasks'>) => async (p: RoomPick & { readonly cli: string }, who?: Asked, terminal?: Parameters<Handler>[3], signal?: AbortSignal): Promise<Result<unknown, string>> => {
   const gated = p.hands === true ? ((await b.tasks.roomGate?.(p.cli, p.key)) ?? ok(null)) : ok(null);
   if (!gated.ok) return gated;
   if (gated.value !== null) return ok(waitsOf(gated.value, p.cli));
-  const opened = await b.tasks.room(p.cli, p, asPersonFor(await who?.(), await terminal?.()));
+  // A call with nobody to ask who it is came by the relay.
+  const opened = await b.tasks.room(p.cli, p, who === undefined ? byPhone : asPersonFor(await who(), await terminal?.()), callCut(who, signal));
   return opened.ok ? ok({ taskId: opened.value, signIn: await b.tasks.roomSignIn(p.cli), mark: cliFace(roomAdapterOf(p.cli) ?? p.cli).mark }) : opened;
 };
 
@@ -40,10 +41,10 @@ export const roomHandlers = (b: Pick<Booted, 'tasks' | 'store' | 'bus'> & Partia
   ['task.offers', taking(taskParams, 'task.offers needs {taskId}', async (p) => ok(await b.tasks.switchWays(p.taskId)))],
   // A switch (row 50), gated as an opening is (row 113): a key typed in the form is kept first; a client that can run a
   // sign-in is answered the login the CLI waits on, signs in, and asks again; any other is told why, and nothing moves.
-  ['task.switch', taking(switchAsk, 'task.switch needs {taskId, adapter}', async ({ taskId, hands, key, ...to }, who) => {
+  ['task.switch', taking(switchAsk, 'task.switch needs {taskId, adapter}', async ({ taskId, hands, key, ...to }, who, _terminal, signal) => {
     const gated = hands === true || key !== undefined ? await b.tasks.switchGate(taskId, to.adapter, key) : ok(null);
     if (!gated.ok) return gated;
-    return hands === true && gated.value !== null ? ok(waitsOf(gated.value, to.adapter)) : (await heardFrom(who))(taskId, () => b.tasks.switch(taskId, to));
+    return hands === true && gated.value !== null ? ok(waitsOf(gated.value, to.adapter)) : (await heardFrom(who))(taskId, () => b.tasks.switch(taskId, to, callCut(who, signal)));
   })],
   // An agent's conversation as its CLI keeps it (2026-12-02, `room-session.ts`): what a phone draws live in place of its
   // terminal. Read only, after the entries the phone already has; none where its CLI keeps no session file here.

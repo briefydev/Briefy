@@ -192,6 +192,7 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(press({ at: rowAt('look', 'motion'), key: { rightArrow: true }, s: still })).toEqual([]);
     const shownOf = (tab: string, id: string, s: SettingsInput): string => ((r) => (r !== undefined && r.kind !== 'choice' ? r.shown(s).text : ''))(row(tab, id));
     expect(shownOf('connections', 'phone', answered({ relay: true, off: ['phone'] }))).toBe('○ off');
+    expect([false, true].map((phone) => shownOf('connections', 'phone', { ...answered({ relay: true }), relay: true, phone }))).toEqual(['● answering', '● a phone is connected']);
     expect(shownOf('connections', 'linear', answered({ linear: { connected: true, team: '' } }))).toBe('● connected · no team');
     expect(shownOf('about', 'sandbox', { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, about: { ...SETTINGS_DEMO.view.about, jail: 'off' } } })).toBe('○ off · BRIEFY_JAIL=off was set when Briefy started');
     const door = row('connections', 'door');

@@ -39,8 +39,9 @@ export type Origin = {
  *  person's own work could open in the repo that filed it (`workers/sandbox-for.ts`), settled then and never since. `others`: somebody but
  *  the person at this machine said something to it since, which nothing takes back. `coming`: such words are on their way,
  *  and may have been taken, by the daemon it names (`LIFE`); `true` on a row marked before the mark named one. `opened`: a session of it
- *  was asked for with no sandbox, until what that left running was stopped. */
-const factsSchema = z.object({ title: z.string(), carries: z.string(), ranAsPerson: z.boolean(), mayOpen: z.boolean(), others: z.boolean(), coming: z.union([z.string(), z.literal(true)]), opened: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string() }).partial();
+ *  was asked for with no sandbox, until what that left running was stopped. `phone`: a phone's turn or call filed it, where the
+ *  door does not say so. */
+const factsSchema = z.object({ title: z.string(), carries: z.string(), ranAsPerson: z.boolean(), phone: z.boolean(), mayOpen: z.boolean(), others: z.boolean(), coming: z.union([z.string(), z.literal(true)]), opened: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string() }).partial();
 type OriginFacts = Readonly<z.infer<typeof factsSchema>>;
 
 /** Who files a goal: the door and its turn, and the request it spends. */
@@ -99,7 +100,12 @@ const asPersonIn = (terminal: TerminalEnvironment | undefined): AsPerson => (ter
  *  only the person at this machine gets one. */
 export const asPersonFor = (who: Who | undefined, terminal?: TerminalEnvironment): AsPerson | undefined => (who === 'here' ? asPersonIn(terminal) : undefined);
 
+/** An origin as a phone's turn or call files a row with it. */
+export const byPhone: AsPerson = (origin) => ({ ...origin, facts: { ...origin.facts, phone: true } });
+
 export type OwnWork = {
+  /** Whether a task or a goal leads back to a line or a call of a phone's. */
+  readonly fromPhone: (id: string) => boolean;
   /** For the door that sees a turn run as the person: only this files work as theirs. */
   readonly asPerson: AsPerson;
   /** …and with what it files, the environment the turn's line was typed in, where the daemon holds one. */
@@ -184,6 +190,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
   /** All the work whose rows `traced` of a piece of work reads. */
   const rests = (id: string): readonly string[] => chain(id).flatMap((each) => [each, ...(beside(each) ?? [])]).flatMap((one) => chain(one));
   const restsOn = (id: string, on: string): boolean => o.row(id) !== undefined && rests(id).includes(on);
+  const fromPhone = (id: string): boolean => chain(id).some((each) => { const origin = o.row(each)?.origin; return origin?.kind === 'phone' || origin?.facts?.phone === true; });
   const goalOf = (id: string): string => (isGoalId(id) ? '' : o.row(id)?.goalId ?? '');
   const sender = (from: Speaker): string => SPOKE[from] ?? 'somebody but you';
   /** What a task whose worker is moved is told: the one spoken to, and one beside it. */
@@ -226,7 +233,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
     if (said instanceof Promise) void said.then(ended, () => { over('took'); }); else ended(said);
     return said;
   };
-  return { asPerson: ranAsPerson, asPersonIn, traced, shared: (id) => !alone(id), restsOn, ownContext, heard, terminalOf, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  return { asPerson: ranAsPerson, asPersonIn, fromPhone, traced, shared: (id) => !alone(id), restsOn, ownContext, heard, terminalOf, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is

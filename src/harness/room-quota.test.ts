@@ -2,6 +2,7 @@
 // to hand the room to another CLI that can take it — its room opens here, it is signed in, the quota has nothing
 // against it — on your word, through the hand-over `/switch` makes.
 import { describe, expect, it, vi } from 'vitest';
+import { CUT_OFF, unlessCut, whyCut } from '../core/cut-off.js';
 import { createBus } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
 import { openStore } from '../memory/store.js';
@@ -45,7 +46,7 @@ const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly A
     clis: () => [o.from, ...o.clis].map((id) => ({ id, models: [], ...(o.paid?.[id] === undefined ? {} : { paid: o.paid[id] }) })),
     ledger: () => ok({ id: '3', ledger: turnLedger(w), state: 'idle', room: w, adapter: o.from }),
     said: () => null,
-    carry: (id, to) => did(`carry ${id} to ${to.adapter ?? ''}: ${to.first?.split('\n')[0] ?? ''} | ${to.handed?.typed.split('\n')[0] ?? ''}`, 'said' as const),
+    carry: (id, to) => unlessCut(to.off, () => did(`carry ${id} to ${to.adapter ?? ''}: ${to.first?.split('\n')[0] ?? ''} | ${to.handed?.typed.split('\n')[0] ?? ''}`, 'said' as const)),
   };
   const heard = roomRefusals({ bus, asker, store: store.value, quota, doorOf: (cli) => doorSigned({ signed: o.signedIn.includes(cli) }), rooms: () => rooms, say: (taskId, line) => said.push(`${taskId}: ${line}`) });
   return { heard, quota, bus, cards, calls, said, asker };
@@ -89,6 +90,20 @@ describe('a room whose CLI is out of quota', () => {
       expect(alone.said).toEqual([`3: Codex is out of quota: ${WORDS} — no other CLI signed in here has quota left to take it; + opens an agent on one of your API keys`]);
     });
     expect(alone.cards).toEqual([]);
+  });
+
+  it('is not switched for a phone that answered its card and was cut off before the switch', async () => {
+    const phone = new AbortController(), r = await refusing({ from: 'codex', clis: ['raw-ollama'], answer: '', signedIn: ['raw-ollama'] });
+    r.bus.subscribe((e) => {
+      if (e.type !== 'question.asked') return;
+      r.asker.answer(e.questionId, e.options[0] ?? '', undefined, whyCut(phone.signal));
+      phone.abort();
+    });
+    r.heard('3', 'codex', { kind: 'refused', words: WORDS });
+    await vi.waitFor(() => {
+      expect(r.said).toEqual([`3: ${CUT_OFF}`]);
+    });
+    expect(r.calls).toEqual([]);
   });
 
   it('takes its card down once its CLI is asked again, and hears its next answered turn as its quota back', async () => {

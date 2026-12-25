@@ -4,7 +4,7 @@
 // roomWord`); any other is told the whole hand-over there; a room with no word of its own types it as its first words. Your
 // line, where you gave one, is its first words. The same CLI on another model or effort takes its own session up again.
 import { fitted } from '../core/fit.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js'; import type { Off } from '../core/cut-off.js';
 import { cliFace } from '../providers/index.js';
 import { shortOf } from '../providers/models.js';
 import { ownPaths } from '../workers/worktree.js';
@@ -165,7 +165,7 @@ const carriedWords = (l: Ledgered, to: SwitchOn, how: Carried): string => {
 };
 
 /** `s`, `/switch` or a quota card on an agent: the same agent goes on in the CLI, model and effort chosen — or why not. */
-export const handOver = async (rooms: Pick<Rooms, 'ledger' | 'said' | 'carry'>, taskId: string, to: SwitchOn): Promise<Result<string, string>> => {
+export const handOver = async (rooms: Pick<Rooms, 'ledger' | 'said' | 'carry'>, taskId: string, to: SwitchOn, off?: Off): Promise<Result<string, string>> => {
   const l = rooms.ledger(taskId);
   if (!l.ok) return l;
   const refused = refusedSwitch(l.value, to);
@@ -173,6 +173,6 @@ export const handOver = async (rooms: Pick<Rooms, 'ledger' | 'said' | 'carry'>, 
   const note = to.note?.trim() ?? '';
   // The same CLI keeps its session, so your line is all it is told; another is handed the chat too.
   const handed = to.adapter === l.value.adapter ? undefined : await handedFor(rooms, l.value, note);
-  const carried = await rooms.carry(l.value.id, carryOf(l.value, to, note === '' ? undefined : note, handed));
+  const carried = await rooms.carry(l.value.id, { ...carryOf(l.value, to, note === '' ? undefined : note, handed), off });
   return carried.ok ? ok(carriedWords(l.value, to, carried.value)) : carried;
 };

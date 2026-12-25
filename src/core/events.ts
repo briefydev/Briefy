@@ -494,8 +494,8 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('worker.ended'), taskId: z.string(), workerId: z.string() }),
   /** Sub-agents this worker has running right now, each one a unit of the fleet's ceiling (P15). */
   z.object({ type: z.literal('worker.subagents'), taskId: z.string(), workerId: z.string(), running: z.number() }),
-  /** The daemon's dial to its relay came up or went down (M14; the floor's strip says `phone ✓`, 17.3). */
-  z.object({ type: z.literal('relay.changed'), up: z.boolean() }),
+  /** The daemon's dial to its relay came up or went down (M14), or a phone came to watch through it or left. */
+  z.object({ type: z.literal('relay.changed'), up: z.boolean(), phone: z.boolean().optional() }),
   /** A worker's real terminal moved (M17 17.2): a tick, never the bytes — the picture is asked for with
    *  `task.screen`; this says when to ask again. Not persisted, not replayed, not relayed. */
   z.object({ type: z.literal('worker.screen'), workerId: z.string(), seq: z.number() }),

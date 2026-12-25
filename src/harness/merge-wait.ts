@@ -24,14 +24,14 @@ import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortHash } from './identity.js';
 import { unreadSaid } from './reviewed.js';
-import type { Profile } from '../core/profile.js';
+import type { Profile } from '../core/profile.js'; import type { Off } from '../core/cut-off.js';
 
 type Unfinished = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly report: string | null };
 type MergeRow = Unfinished & { readonly summary: string; readonly goalId?: string | null };
 type Requested = { readonly auto?: boolean; /** A take's notes, said on its merge line (`disposition.ts`). */ readonly note?: string };
 /** How a merge was asked for: `auto` by the disposition, unattended — with `dial`, its dial asked again before the branch
  *  moves (`dialStill`). */
-export type MergeBy = Requested & { readonly dial?: () => string | null };
+export type MergeBy = Requested & { readonly dial?: () => string | null; /** Why it is not begun, asked as its turn on the repo comes. */ readonly off?: Off | undefined };
 /** The disposition's merge (`pr-auto.ts`): publish or merge one row, the dial it was taken on read again by `by.dial`. */
 export type AutoMerge = (id: string, by?: Pick<MergeBy, 'dial' | 'note'>) => Promise<Result<string, string>>;
 

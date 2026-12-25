@@ -12,7 +12,8 @@ import { sameKey } from '../core/same-path.js';
 import { TAKEN } from '../core/words.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
-import type { LaterOutcome } from '../memory/store-later.js';
+import { CUT_OFF, type Off } from '../core/cut-off.js';
+import { sentByPhone, type LaterOutcome } from '../memory/store-later.js';
 import { log } from '../core/log.js';
 import { endedOr, GONE, ownInto, type Caller, type Filed, type Filing, type Own } from './front-lane.js';
 import { workNamed } from './review-name.js';
@@ -138,9 +139,10 @@ export const createActions = (bus: EventBus, filing: Filed = (filed) => ({ filed
     const before = keys.map((k) => tails.get(k) ?? Promise.resolve());
     const job = Promise.all(before).then(async (): Promise<Result<T & Filing, string>> => {
       if (caller?.aborted === true) {
+        const why = caller.off?.() ?? GONE;
         // Its answer goes to a closed socket, so the chat is where a person can see it.
-        bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${input.trim().split(/\s+/u).join(' ')}: ${GONE}` });
-        return err(GONE);
+        bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${input.trim().split(/\s+/u).join(' ')}: ${why}` });
+        return err(why);
       }
       const filed: string[] = [];
       const r = await turn(ownInto(bus, filed, caller?.filed));
@@ -168,16 +170,16 @@ export const laterRunning = (repo?: string): readonly string[] => [...taking.val
 
 /** What a front's commands taken for later need: where they are kept, how one runs, and how its end is said. */
 export type Later = {
-  readonly store: Pick<Store, 'keepLater' | 'finishLater' | 'endLater' | 'laterIn' | 'task' | 'goal' | 'recent' | 'tasks' | 'goals'>;
+  readonly store: Pick<Store, 'keepLater' | 'laterCut' | 'finishLater' | 'endLater' | 'laterIn' | 'task' | 'goal' | 'recent' | 'tasks' | 'goals'>;
   readonly repo: string;
-  readonly run: (input: string, door: Door, own: Own) => Promise<Result<string, string>>;
+  /** `off`: why it is not begun, asked again as each wait of its own ends. */ readonly run: (input: string, door: Door, own: Own, off: Off) => Promise<Result<string, string>>;
   readonly ending: (input: string) => Ending;
 };
 
 export type Taken = {
   /** A command taken now and said later (`later`): kept until it ends, and run in its place among the actions on what it
    *  holds, with no caller to leave — `answer` is handed what the line answers now. */
-  readonly take: <T>(input: string, door: Door, answer: (now: () => Promise<Result<string, string>>) => Promise<Result<T, string>>) => Promise<Result<T & Filing, string>>;
+  readonly take: <T>(input: string, door: Door, answer: (now: () => Promise<Result<string, string>>) => Promise<Result<T, string>>, /** Names who sent it (`store-later.ts laterId`). */ id?: string) => Promise<Result<T & Filing, string>>;
   /** What a daemon before this one took and never saw end, taken up again — each once — and how it ended said as news. */
   readonly again: () => void;
 };
@@ -222,7 +224,8 @@ export const createLater = (actions: Pick<Actions, 'line'>, l: Later): Taken => 
   };
   const run = (id: string, input: string, door: Door, state: Delivery): Promise<Result<string, string>> => {
     taking.set(id, { repo: l.repo, input });
-    return actions.line(holds('command', input), undefined, async (own) => ok({ said: await l.run(input, door, own) }))
+    const off = (): string | null => (checked(l.store.laterCut(id)) ? CUT_OFF : null);
+    return actions.line(holds('command', input), undefined, async (own) => ok({ said: off() === null ? await l.run(input, door, own, off) : err(CUT_OFF) }))
       .then((r) => (r.ok ? r.value.said : r), (e: unknown) => err(e instanceof Error ? e.message : String(e)))
       .then((r) => {
         state.news = l.ending(input).news(r) ?? '';
@@ -240,16 +243,15 @@ export const createLater = (actions: Pick<Actions, 'line'>, l: Later): Taken => 
         const id = namedIn(k.input);
         state.news = `${workNamed(id, '', l.store)} landed before the daemon restarted`;
       } else {
-        await run(k.id, k.input, 'here', state);
+        await run(k.id, k.input, sentByPhone(k.id) ? 'remote' : 'here', state);
       }
       await publish(k.id, k.input, state);
     });
   };
   return {
-    take: async (input, door, answer) => {
+    take: async (input, door, answer, id = randomUUID()) => {
       // A merge of nothing is said at once (outside test, 2026-12-11): queued behind another, `/merge 999` read "taken", exit 0.
       const { id: named, row } = rowNamed(l.store, input); if (row.ok && row.value === null) return err(isGoalId(named) ? `no goal ${named}` : `no task #${named}`);
-      const id = randomUUID();
       const kept = l.store.keepLater(id, l.repo, input);
       if (!kept.ok) return err(`${input.trim()} was not taken: could not save it for restart — ${kept.error.message}`);
       const state: Delivery & { deferred: boolean } = { deferred: false, news: null };

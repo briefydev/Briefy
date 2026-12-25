@@ -764,6 +764,12 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
+  Settings → Phone says when a phone is connected. If you lose your phone, run `briefy pair --new` in a terminal on the
+  Mac: every phone paired before is cut off, the turn a phone is running stops, and a merge, a pull request or an undo
+  it asked for that still waits is not run. The tasks and goals a phone started that are still open are paused and listed,
+  for you to resume or stop, in projects that are not open too. The command says first whether the phone is cut
+  off, and names a project whose work it could not pause. It shows a new link; the phone you keep scans it again.
+  Settings changed from a phone before that stay as they are, so look through them.
 - **Reviews of pull requests.** With `/review prs on`, Briefy watches the newest 30 open pull requests and reviews each
   one it did not open, once per push. A draft waits until it is ready, and a bot's is reviewed only when you ask. Where
   more than 30 are open, the chat says so once, with the count; `/review pr <n>` reviews any open one, an older one or a
@@ -841,6 +847,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `briefy` | open Briefy in this repo (starts the daemon if needed) |
 | `briefy doctor` | what is ready, what is missing, and how to fix it |
 | `briefy pair` | pair your phone |
+| `briefy pair --new` | cut off every phone paired before, pause the work they started, and show a new link |
 | `briefy --host <machine>` | the cockpit on another machine's daemon |
 | `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent; at a terminal, `say` prints what Briefy is doing until the reply |
 | `briefy login chatgpt` | Sign in with ChatGPT for Codex |

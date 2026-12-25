@@ -30,6 +30,8 @@ type Holder = {
 };
 type Start = { readonly row: TaskRow; readonly asked: AskedRun<Reopening>; /** Whether a pause gave it up. */ readonly gone: () => boolean };
 type Relaunch = Start & { readonly cli: RoomCli; readonly to: Target | undefined };
+/** `refused`: why a switch's program was not started at all (`Carry.off`). */
+type Begun<T> = Result<T, string> & { readonly refused?: string };
 type RoomStarts = {
   readonly reopen: (taskId: string, r?: Reopening) => Promise<Result<Carried, string>>;
   readonly told: (taskId: string, h: Held, words: string) => Promise<void>;
@@ -46,6 +48,9 @@ export const roomStarts = ({ o, held, rowOf, tokenOf, say, closed, heard, leased
     closed(taskId, h, `failed to resume: ${why} — ${asked?.sent === true ? `${textRow('lost')} — ` : ''}${RETURN} tries again`);
     return err(why);
   };
+
+  /** Whether a start counts no more: a pause gave it up, or the session was closed for good. */
+  const isOver = (taskId: string, h: Held, gone: () => boolean): boolean => gone() || held.get(taskId) !== h;
 
   /** What became of text that went with a start. */
   const noted = (h: Held, asked: Reopening, fate: TextFate): void => { if (asked.sent === true) h.lost = h.lost === 'unread' ? 'unread' : fate; };
@@ -95,43 +100,48 @@ export const roomStarts = ({ o, held, rowOf, tokenOf, say, closed, heard, leased
     restarting(taskId, h, asked.now());
     const resumed = await tryCatch(() => started(taskId, h, { row, asked, gone }));
     h.under = false;
-    if (resumed.ok && (resumed.value.ok || !gone())) return resumed.value;
-    return undone(taskId, h, { row, asked, gone }, { was, before, thrown: resumed.ok ? undefined : resumed.error });
+    const refused = resumed.ok ? resumed.value.refused : undefined;
+    if (resumed.ok && refused === undefined && (resumed.value.ok || !gone())) return resumed.value;
+    return undone(taskId, h, { row, asked, gone }, { was, before, refused, thrown: resumed.ok ? undefined : resumed.error });
   };
 
-  /** A start that threw, or that a pause gave up: the session as it was before it, and its row saying why. */
-  const undone = async (taskId: string, h: Held, { row, asked, gone }: Start, { was, before, thrown }: { readonly was: Swapping; readonly before: Leased | null; readonly thrown: Error | undefined }): Promise<Result<never, string>> => {
+  /** A start that threw, that was refused, or that a pause gave up: the session as it was before it, and its row saying why. */
+  const undone = async (taskId: string, h: Held, { row, asked, gone }: Start, { was, before, refused, thrown }: { readonly was: Swapping; readonly before: Leased | null; readonly refused: string | undefined; readonly thrown: Error | undefined }): Promise<Result<never, string>> => {
     if (held.get(taskId) !== h) return closedMeanwhile(taskId);
     const fate = h.lease === before ? 'lost' : 'unread';
     if (thrown !== undefined && !gone()) return failed(taskId, h, cleanupHold(thrown), fate === 'lost' ? asked.now() : undefined);
     if (thrown instanceof WorkerCleanupError) return notStopped(taskId, h, asked.now(), { fate, why: thrown.message });
     const back = await tryCatch(() => carriedBack(o, { taskId, session: row.room }, h, was));
     if (!back.ok) return failed(taskId, h, `the switch could not be undone: ${back.error.message}`);
-    return givenUp(taskId, h, asked.now(), fate);
+    return refused === undefined || isOver(taskId, h, gone) ? givenUp(taskId, h, asked.now(), fate) : failed(taskId, h, refused, asked.now());
   };
 
   /** Its CLI checked again first, as at every open: a switch's was as it was asked for. */
-  const started = async (taskId: string, h: Held, s: Start): Promise<Result<Carried, string>> => {
+  const started = async (taskId: string, h: Held, s: Start): Promise<Begun<Carried>> => {
     const { to } = s.asked.now(), checked = to === undefined ? await h.door.ready() : ok(to.cli);
     if (held.get(taskId) !== h) return closedMeanwhile(taskId);
     if (s.gone()) return GIVEN_UP;
     return checked.ok ? relaunch(taskId, h, { ...s, to, cli: checked.value }) : failed(taskId, h, checked.error, s.asked.now());
   };
 
-  const claimed = (taskId: string, h: Held, { row, asked, gone, cli, to }: Relaunch, program: Pick<RoomSpawn, 'session' | 'resume' | 'told'>): Promise<Result<Leased, string>> => {
+  /** The program started, unless the switch is refused by then; a start that failed is said here. */
+  const claimed = async (taskId: string, h: Held, { row, asked, gone, cli, to }: Relaunch, program: Pick<RoomSpawn, 'session' | 'resume' | 'told'>): Promise<Begun<Leased>> => {
+    const refused = to?.off?.() ?? null;
+    if (refused !== null) return { ...err(refused), refused };
     // Taken here: words that come after wait for the start after this one.
     const { first } = asked.takes(), permit = roomPermit(o, taskId, () => h.lease?.worker.id ?? `#${taskId}`);
     const spawn = { ...program, cli, permit, token: tokenOf(h.adapter), ...saying(first), ...retuneOf(to) };
-    return o.pool.acquire({ adapter: h.adapter, taskId, mode: 'implement', branch: row.branch ?? '', brief: row.brief, fresh: false, ...tunedTo(to), room: { door: h.door, wanted: () => !gone(), spawn } });
+    const got = await o.pool.acquire({ adapter: h.adapter, taskId, mode: 'implement', branch: row.branch ?? '', brief: row.brief, fresh: false, ...tunedTo(to), room: { door: h.door, wanted: () => !gone(), spawn } });
+    return got.ok || gone() ? got : failed(taskId, h, got.error, asked.now());
   };
 
   /** At the size its pane had, never a terminal's default. The end of the program before is heard while the session is still
    *  `closing`: the pty says it before its kill resolves (`workers/pty.ts kill`), so it is no death. */
-  const relaunch = async (taskId: string, h: Held, s: Relaunch): Promise<Result<Carried, string>> => {
+  const relaunch = async (taskId: string, h: Held, s: Relaunch): Promise<Begun<Carried>> => {
     const { row, asked, gone, to } = s, size = h.lease?.worker.screen?.size, spawn = (h.spawns += 1);
     // What the last program had left, or its home lacked, is not the next one's.
     Object.assign(h, { meter: undefined, setup: undefined, moves: false, under: true });
-    const over = (): boolean => gone() || held.get(taskId) !== h;
+    const over = (): boolean => isOver(taskId, h, gone);
     const ready = async (): Promise<{ readonly session: string; readonly resume: boolean }> => {
       const session = await carriedTo(o, { taskId, session: row.room }, h, to);
       return { session, resume: session === row.room && (await sessionWritten(h.ledger, row, o.repo)) };
@@ -143,7 +153,7 @@ export const roomStarts = ({ o, held, rowOf, tokenOf, say, closed, heard, leased
       return aside;
     }
     const got = await claimed(taskId, h, s, { ...aside.value, told: heard(taskId, spawn) });
-    if (!got.ok) return gone() ? got : failed(taskId, h, got.error, asked.now());
+    if (!got.ok) return got;
     if (!(await leased(taskId, h, got.value, over))) return closedMeanwhile(taskId);
     if (size !== undefined) got.value.worker.screen?.resize(size);
     const { first } = asked.now(), carried = await carriedOn(o, got.value, { row, to, first });

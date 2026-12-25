@@ -7,16 +7,13 @@ import { readFile } from 'node:fs/promises';
 import { homeUnusable, paths, socketAnswers } from './core/paths.js';
 import { err, ok, type Result } from './core/result.js';
 import { markStopped } from './core/stop-mark.js';
-import { heldResult, reposResult, type HeldTask } from './core/rpc.js';
+import { heldResult, reposResult, UNKNOWN_METHOD, type HeldTask } from './core/rpc.js';
 import { sleep } from './core/time.js';
 import { isOurDaemon } from './pid.js';
 import { HELD_FOR_CARD } from './harness/safe-update.js';
 import { stopKeeper } from './workers/keeper-identity.js';
 import { connect, type Client } from './ui/client.js';
 import { busyNote } from './stop-note.js';
-
-/** How a daemon too old to know a method answers it (`harness/serve.ts`). */
-const UNKNOWN_METHOD = 'unknown method';
 
 const POLL_MS = 150;
 const POLLS = 40;
