@@ -3,7 +3,7 @@
 //   bun scripts/trial.mts <binary> night <minutes> <seconds>   small tasks in two projects, one filed every <seconds>
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileOf } from './trial-files.mjs';
 import { openDb } from '../src/memory/db.js';
