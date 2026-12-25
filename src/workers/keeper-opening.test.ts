@@ -84,7 +84,7 @@ describe('an open that meets a close', () => {
 });
 
 describe('a proxy Briefy cannot use', () => {
-  onHost.each(['socks5h://p.test:1080', 'http://'])('named as %s is said on the row before a program whose traffic would pass it by starts', async (ALL_PROXY) => {
+  onHost.each(['socks4://p.test:1080', 'http://'])('named as %s is said on the row before a program whose traffic would pass it by starts', async (ALL_PROXY) => {
     const h = await holderOf({ masks: true });
     try {
       expect(await h.ask(inTerminal({ ALL_PROXY }), 'a-key')).toEqual({ open: true, row: [PASSES_PROXY] });

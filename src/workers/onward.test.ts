@@ -1,16 +1,17 @@
 // What Briefy sends on for an open session goes the way the user's own terminal would send it: through their proxy, and
 // trusting their certificate authorities.
-import { symlinkSync, writeFileSync } from 'node:fs';
-import { createServer as rawServer } from 'node:net';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { connect, createServer as rawServer } from 'node:net';
 import { createServer as secureServer } from 'node:https';
-import { request } from 'node:http';
-import { join } from 'node:path';
+import { createServer as plainServer, request } from 'node:http';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createEgress, EGRESS_RULES, type EgressAsk } from './egress.js';
 import { tempDir, until } from './fixture.js';
 import { onHost } from './jail-fixture.js';
-import { callThrough, connectVia, maskedRoom, portOf, proxyStandIn, tunnelVia } from './mask-fixture.js';
-import { authoritiesOf, besideProxy, dialSecure, onwardOf, sendOnward } from './onward.js';
+import { callThrough, connectVia, joined, maskedRoom, portOf, proxyStandIn, tunnelVia } from './mask-fixture.js';
+import { tryCatch } from '../core/result.js';
+import { authoritiesOf, besideProxy, dial, dialSecure, onwardOf, sendOnward, type Address } from './onward.js';
 import { LOGIN_PASSES_PROXY, PASSES_PROXY, startOf } from './keeper-start.js';
 import { TerminalEnvironment } from './terminal-env.js';
 import { roomAuthority } from './room-authority.js';
@@ -18,6 +19,56 @@ import { roomAuthority } from './room-authority.js';
 const WAIT_MS = 2000;
 const HTTPS = 443;
 const proxied = (env: Readonly<Record<string, string>>, host: string, port = HTTPS, plain?: 'http'): string | null => onwardOf(env).proxyFor({ host, port }, plain)?.host ?? null;
+
+const socksLength = (got: Buffer): number => 5 + (got[3] === 3 ? 1 + (got[4] ?? 0) : got[3] === 4 ? 16 : 4) + 1;
+/** A user's own SOCKS5 proxy, reaching each address `to` names at a stand-in's port on loopback: what it was
+ *  asked for, with `ip` before what was sent as an address. It wants `login` where that is given. */
+const socksStandIn = async (to: Readonly<Record<string, number>>, login?: string): Promise<{ readonly port: number; readonly asked: string[] }> => {
+  const asked: string[] = [];
+  const server = rawServer((client) => {
+    let got = Buffer.alloc(0), step: 'hello' | 'login' | 'connect' = 'hello';
+    client.on('error', () => undefined);
+    const taken = (length: number): Buffer | null => {
+      if (got.length < length) return null;
+      const bytes = got.subarray(0, length);
+      got = got.subarray(length);
+      return bytes;
+    };
+    const steps = {
+      hello: () => {
+        const said = taken(2 + (got[1] ?? 0));
+        if (said === null) return;
+        const method = login === undefined ? 0 : said.subarray(2).includes(2) ? 2 : 255;
+        step = method === 2 ? 'login' : 'connect';
+        client.write(Buffer.from([5, method]));
+      },
+      login: () => {
+        const user = got[1] ?? 0, said = taken(3 + user + (got[2 + user] ?? 0));
+        if (said === null) return;
+        const right = `${said.subarray(2, 2 + user).toString()}:${said.subarray(3 + user).toString()}` === login;
+        step = 'connect';
+        client.write(Buffer.from([1, right ? 0 : 1]));
+      },
+      connect: () => {
+        const said = got.length < 5 ? null : taken(socksLength(got));
+        if (said === null) return;
+        client.off('data', read);
+        const address = said.subarray(4, -2), host = said[3] === 3 ? address.subarray(1).toString() : `ip ${said[3] === 4 ? address.toString('hex') : address.join('.')}`;
+        const at = `${host}:${String(said.readUInt16BE(said.length - 2))}`, port = to[at];
+        asked.push(at);
+        if (port === undefined) { client.end(Buffer.from([5, 4, 0, 1, 0, 0, 0, 0, 0, 0])); return; }
+        const upstream = connect(port, '127.0.0.1', () => {
+          // Its own address as a name, whose length the answer gives.
+          client.write(Buffer.from([5, 0, 0, 3, 2, 104, 105, 0, 80]));
+          joined(upstream, client);
+        });
+      },
+    };
+    const read = (bytes: Buffer): void => { got = Buffer.concat([got, bytes]); steps[step](); };
+    client.on('data', read);
+  });
+  return { port: await portOf(server), asked };
+};
 
 /** A plain request through the proxy at `port`, as `who`: its status and body. */
 const plainVia = (port: number, who: string): Promise<string> => new Promise((resolve) => {
@@ -42,10 +93,11 @@ describe('the proxy an environment names', () => {
     expect(proxied({ HTTPS_PROXY: 'http://p.test:1', NO_PROXY: list }, host) === null).toBe(direct);
   });
 
-  it.each(['socks5h://p.test:1080', 'http://'])('is not used where it is %s, which is said', (HTTPS_PROXY) => {
-    const way = onwardOf({ HTTPS_PROXY });
-    expect([way.unused, way.proxyFor({ host: 'a.test', port: HTTPS })]).toEqual([true, null]);
-    expect(onwardOf({ HTTPS_PROXY: 'http://p.test:1', ALL_PROXY: HTTPS_PROXY, HTTP_PROXY: 'p.test:1' }).unused).toBe(false);
+  it('is an HTTP or a SOCKS5 proxy: any other kind, or an address that cannot be read, is not used, which is said', () => {
+    const read = (HTTPS_PROXY: string): unknown => { const way = onwardOf({ HTTPS_PROXY }); return [way.unused, way.proxyFor({ host: 'a.test', port: HTTPS })?.protocol]; };
+    expect(['socks5://p.test:1080', 'socks5h://p.test', 'https://p.test'].map(read)).toEqual([[false, 'socks5:'], [false, 'socks5h:'], [false, 'https:']]);
+    expect(['socks4://p.test:1080', 'socks4a://p.test:1080', 'socks://p.test:1080', 'http://'].map(read)).toEqual([[true, undefined], [true, undefined], [true, undefined], [true, undefined]]);
+    expect(onwardOf({ HTTPS_PROXY: 'http://p.test:1', ALL_PROXY: 'socks4://p.test:1080', HTTP_PROXY: 'p.test:1' }).unused).toBe(false);
   });
 
   it('is kept from Briefy’s own forwarders on loopback, beside what the user keeps from it', () => {
@@ -79,6 +131,35 @@ describe('an open session’s own proxy', () => {
     } finally { egress.close?.(); }
   });
 
+  onHost('carries on through a SOCKS5 proxy: a name left to it or found here, an address of either kind, and what it refuses', async () => {
+    const hello = await portOf(rawServer((socket) => { socket.on('error', () => undefined).on('data', () => { socket.write('hello'); }); }));
+    const user = await socksStandIn({ 'git.test:22': hello, 'ip 192.0.2.7:22': hello, 'ip 20010db8000000000000000000000001:22': hello }, 'me:p w');
+    const on = async (proxy: string, to: Address): Promise<string> => {
+      const made = await tryCatch(() => dial(onwardOf({ ALL_PROXY: proxy }), to));
+      if (!made.ok) return made.error.message;
+      const said = new Promise<string>((resolve) => { made.value.once('data', (bytes: Buffer) => { resolve(bytes.toString()); }); });
+      made.value.write('?');
+      try { return await said; } finally { made.value.destroy(); }
+    };
+    const at = `127.0.0.1:${String(user.port)}`, mine = `socks5h://me:p%20w@${at}`;
+    expect(await on(mine, { host: 'git.test', port: 22 })).toBe('hello');
+    expect(await on(mine.replace('socks5h', 'socks5'), { host: '192.0.2.7', port: 22 })).toBe('hello');
+    expect(await on(mine, { host: '2001:db8::1', port: 22 })).toBe('hello');
+    expect(user.asked).toEqual(['git.test:22', 'ip 192.0.2.7:22', 'ip 20010db8000000000000000000000001:22']);
+    expect(await on(mine, { host: 'else.test', port: 22 })).toBe('your proxy answered SOCKS error 4');
+    expect(await on(`socks5h://me:wrong@${at}`, { host: 'git.test', port: 22 })).toBe('your proxy refused its login');
+    expect(await on(`socks5h://${at}`, { host: 'git.test', port: 22 })).toBe('your proxy wants a login its address does not give');
+    // `socks5` finds the address here, so a name that has none never reaches the proxy.
+    expect(await on(mine.replace('socks5h', 'socks5'), { host: 'nowhere.invalid', port: 22 })).toContain('nowhere.invalid');
+    expect(user.asked).toHaveLength(4);
+  });
+
+  onHost('carries a plain request on in a SOCKS5 proxy’s tunnel, as its server reads it', async () => {
+    const seen: string[] = [], site = await portOf(plainServer((req, res) => { seen.push(req.url ?? ''); res.end('by the site'); })), user = await socksStandIn({ 'site.test:8080': site });
+    const { egress, user: who } = await openProxy({ HTTP_PROXY: `socks5h://127.0.0.1:${String(user.port)}` });
+    try { expect([await plainVia(egress.port(), who), seen, user.asked]).toEqual(['200 by the site', ['/a?b=1'], ['site.test:8080']]); } finally { egress.close?.(); }
+  });
+
   onHost('sends a plain request to the user’s proxy by its whole address, and not the session’s own proxy login', async () => {
     const user = await proxyStandIn({}), { egress, user: who } = await openProxy({ HTTP_PROXY: `127.0.0.1:${String(user.port)}` });
     try {
@@ -86,10 +167,10 @@ describe('an open session’s own proxy', () => {
     } finally { egress.close?.(); }
   });
 
-  onHost('answers a plain request with the reason where the user’s proxy cannot be reached, as it does a tunnel', async () => {
+  onHost.each(['', 'socks5h://'])('answers a plain request with the reason where the user’s proxy at %s127.0.0.1 cannot be reached, as it does a tunnel', async (kind) => {
     const gone = rawServer(), port = await portOf(gone);
     await new Promise((resolve) => { gone.close(resolve); });
-    const { egress, user: who } = await openProxy({ ALL_PROXY: `127.0.0.1:${String(port)}` });
+    const { egress, user: who } = await openProxy({ ALL_PROXY: `${kind}127.0.0.1:${String(port)}` });
     try {
       expect(await plainVia(egress.port(), who)).toMatch(/^502 .+/u);
       expect(await connectVia(egress.port(), 'site.test:443', who)).toBe('HTTP/1.1 502 Bad Gateway');
@@ -123,10 +204,22 @@ describe('a login call Briefy sends on for an open session', () => {
     } finally { stop(); m.forget(); }
   });
 
-  onHost('is not sent through a SOCKS proxy, which the session’s row says, and only where a login is sent on for it', async () => {
-    const environment = TerminalEnvironment.from({ ALL_PROXY: 'socks5://127.0.0.1:1080' }), start = await startOf({ workerId: 'w-socks', cwd: '/', open: { environment } }, environment);
+  onHost('goes through the user’s SOCKS5 proxy, and one session’s proxy carries no other’s', async () => {
+    const api = await vendor(), at = `vendor.test:${String(api.port)}`, one = await socksStandIn({ [at]: api.port }), other = await socksStandIn({ [at]: api.port }, 'me:p w');
+    const opened = await Promise.all([['w-socks-1', `socks5h://127.0.0.1:${String(one.port)}`], ['w-socks-2', `socks5h://me:p%20w@127.0.0.1:${String(other.port)}`]].map(async ([who = '', ALL_PROXY = '']) => {
+      const m = await maskedRoom({ upstream: { host: 'vendor.test', port: api.port, secure: true } }, `token-of-${who}`, { who, source: 'a test' });
+      return { m, stop: sendOnward(who, onwardOf({ ALL_PROXY }, await authoritiesOf({ SSL_CERT_FILE: api.file }, '/'))) };
+    }));
+    try {
+      for (const { m } of opened) expect(await callThrough(m, m.placeholder, '/v1/messages')).toEqual({ status: 200, body: 'answered' });
+      expect([api.seen, one.asked, other.asked]).toEqual([['Bearer token-of-w-socks-1', 'Bearer token-of-w-socks-2'], [at], [at]]);
+    } finally { for (const { m, stop } of opened) { stop(); m.forget(); } }
+  });
+
+  onHost('is not sent through a SOCKS4 proxy, which the session’s row says, and only where a login is sent on for it', async () => {
+    const environment = TerminalEnvironment.from({ ALL_PROXY: 'socks4://127.0.0.1:1080' }), start = await startOf({ workerId: 'w-socks4', cwd: '/', open: { environment } }, environment);
     expect([start.notes({ through: false }), start.notes({ through: true })]).toEqual([[], [PASSES_PROXY]]);
-    const m = await maskedRoom({ upstream: { host: 'vendor.test', port: HTTPS, secure: true } }, 'the-real-token', { who: 'w-socks', source: 'a test' });
+    const m = await maskedRoom({ upstream: { host: 'vendor.test', port: HTTPS, secure: true } }, 'the-real-token', { who: 'w-socks4', source: 'a test' });
     try { expect([start.notes({ through: false }), start.notes({ through: true })]).toEqual([[LOGIN_PASSES_PROXY], [PASSES_PROXY]]); } finally { start.end(); m.forget(); }
   });
 
@@ -139,5 +232,10 @@ describe('a login call Briefy sends on for an open session', () => {
     const link = `${api.file}.link`;
     symlinkSync(api.file, link);
     expect(await authoritiesOf({ SSL_CERT_FILE: link }, '/')).toEqual(await authoritiesOf({ SSL_CERT_FILE: api.file }, '/'));
+    // A folder of them too, whatever else lies in it, and beside one that is not there.
+    mkdirSync(join(dirname(api.file), 'folder'));
+    const fromFolder = await dialSecure(onwardOf({ HTTPS_PROXY }, await authoritiesOf({ SSL_CERT_DIR: `/no/such/folder:${dirname(api.file)}` }, '/')), to, 'http/1.1');
+    expect(fromFolder.authorized).toBe(true);
+    fromFolder.destroy();
   });
 });
