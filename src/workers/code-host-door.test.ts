@@ -124,7 +124,7 @@ describe('the code-host door, end to end', () => {
   it('stands before every registry a worker could publish to, and leaves PyPI’s reads tunnelled', () => {
     const door = codeHostDoor(roomAuthority(['github.com'], 'test'));
     const doored = (name: string): boolean => door(name) !== null;
-    expect(['upload.pypi.org', 'test.pypi.org', 'crates.io', 'index.crates.io', 'rubygems.org', 'registry.npmjs.org', 'plugins.gradle.org'].filter(doored)).toHaveLength(7);
+    expect(['upload.pypi.org', 'test.pypi.org', 'crates.io', 'index.crates.io', 'rubygems.org', 'registry.npmjs.org', 'plugins.gradle.org', 'plugins-artifacts.gradle.org'].filter(doored)).toHaveLength(8);
     expect(['pypi.org', 'files.pythonhosted.org'].filter(doored)).toEqual([]);
   });
 });

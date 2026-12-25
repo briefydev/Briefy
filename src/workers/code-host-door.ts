@@ -27,7 +27,7 @@ import { pidThere } from '../pid.js';
 
 /** The hosts a worker may read and never write, with every subdomain: where a planted token could publish. PyPI by
  *  the hosts it takes uploads on, so its reads stay tunnelled. */
-const CODE_HOSTS: readonly string[] = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.org', 'npmjs.com', 'yarnpkg.com', 'upload.pypi.org', 'test.pypi.org', 'crates.io', 'rubygems.org', 'plugins.gradle.org'];
+const CODE_HOSTS: readonly string[] = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.org', 'npmjs.com', 'yarnpkg.com', 'upload.pypi.org', 'test.pypi.org', 'crates.io', 'rubygems.org', 'plugins.gradle.org', 'plugins-artifacts.gradle.org'];
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 const FORBIDDEN = 403;
 /** The headers a login rides in, dropped from every call the door carries. */
