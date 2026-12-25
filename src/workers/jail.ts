@@ -14,7 +14,7 @@ import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
-import { blankMounts, cachesHeld, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
+import { blankMounts, cachesHeld, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules, staysRule } from './jail-guards.js';
 export { real, realBeside, detectJailBackend, ledFolders, refusedFolders };
 import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders, shutFile } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
@@ -296,6 +296,7 @@ const pinnedIn = (s: JailSpec): readonly string[] => [...reals(s.pinned ?? []), 
 export const seatbeltProfile = (s: JailSpec): string => {
   const { hidden, secrets, own, kept, scratch, line } = linesOf(s);
   const sockets = s.scratch === undefined ? [] : [s.scratch].filter(notLink).map(realBeside);
+  const pinned = s.pinned ?? [], shut = pinnedIn({ ...s, pinned: pinned.filter((d) => d !== s.scratch) });
   return [
     '(version 1)',
     '(deny default)',
@@ -335,7 +336,8 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...(s.unwritten ?? []).map((pattern) => `(deny file-write* (regex ${sbString(pattern)}))`),
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
-    ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
+    // The jail's own temp folder only stays where it is: Ruby and others take no TMPDIR they are told they cannot write.
+    ...(shut.length === 0 ? [] : [`(deny file-write* ${shut.map((d) => `(literal ${sbString(d)})`).join(' ')})`]), ...staysRule(reals(pinned.filter((d) => d === s.scratch))),
     ...heldRule([...neverWritten(s), turnsFolder()], [...own, ...scratch]), ...cachesHeld(s, [...own, ...scratch]),
     ...sbNet(s.net, s.doors, s.verifies),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
