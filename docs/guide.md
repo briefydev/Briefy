@@ -656,6 +656,13 @@ Integrated plan chat applies to a chat kept with `/settings chat keep` and is of
 The model picker keeps named native Codex models available when installed CLI chat is selected.
 The installed Codex chat connection and Briefy's native Codex worker login are separate: choose a
 named native model for workers or reviewers. The picker preserves each role's saved model.
+Both kinds of Codex worker may run your own work without Briefy's sandbox. The worker on the Codex you installed then uses
+your own Codex settings: its approval policy, its sandbox and its command rules. A native Codex worker does not use them:
+Briefy's permissions decide its commands, edits and tool-server calls, no sandbox of Codex's is behind a
+yes, and it starts no sub-agents. The first row of the task says so.
+Neither can type into a command that is already running: Briefy starts it with Codex's
+terminals off, so that Briefy's check reads each command whole. A command that waits for an answer gets none;
+the model has to run it with its answers given.
 If a separate Briefy instance detects Codex but has native login off, the picker explains the setup step;
 it does not enable a login or copy another instance's settings automatically.
 
@@ -927,6 +934,15 @@ sandbox too:
   refuses its writes outside the worktree, temp folders, package caches and the agent's own home and git files. Some
   agents' own process runs outside it ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which). A
   command reads and writes the terminal it runs on, and none of your others.
+- **What asks from a native Codex worker with no sandbox.** Every command, edit and call of a tool server comes to Briefy
+  before it runs, and the dial decides it. Briefy asks at a push or a publish, a read of a secret, its own home, an
+  erased disk, a deletion outside the project, an administrator's command, another machine, this machine's settings, a
+  changed git remote, a dropped stash and a line it could not read whole. On full-auto it declines all of these but the
+  last: a line it could not read whole is a card that stays until you answer it. While the task is parked on it, it holds
+  no slot and other tasks go on; your answer takes its session up again.
+- **What asks from a worker on the Codex you installed, with no sandbox.** Briefy asks at a push or a publish, a read of a
+  secret, its own home, an erased disk and a deletion outside the project. Codex asks at the rest as your settings for it
+  say.
 - **A push from a worker with no sandbox.** Where a task's worker runs outside the sandbox, a git push asks where git runs
   its pre-push hook from that worker: Briefy reads what it sends for secrets, then it is a card. On
   full-auto it is held, or a card where the agent's own permission mode decides its calls. One

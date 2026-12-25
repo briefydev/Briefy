@@ -28,11 +28,12 @@ const HOME_INSTRUCTIONS = 'AGENTS.md';
 export const untrustedLine = (cwd: string): string =>
   `projects={${Object.entries(untrusted(cwd)).map(([dir, t]) => `${JSON.stringify(dir)} = {trust_level = ${JSON.stringify(t.trust_level)}}`).join(', ')}}`;
 
-/** The checkout's instructions carried into the worker's home: null once written, else why its turn cannot start. */
-export const carryInstructions = (home: string | null, cwd: string): string | null => {
+/** The checkout's instructions carried into the worker's home, with Briefy's `notes` after them: null once written, else why
+ *  its turn cannot start. */
+export const carryInstructions = (home: string | null, cwd: string, notes: readonly string[] = [OUTSIDE_NOTE]): string | null => {
   if (home === null) return 'Briefy cannot hand this Codex worker its instructions: it has no private home.';
   const wrote = attempt(() => {
-    writeMade(join(home, HOME_INSTRUCTIONS), [...carriedRules(cwd, INSTRUCTIONS), OUTSIDE_NOTE].join('\n\n'));
+    writeMade(join(home, HOME_INSTRUCTIONS), [...carriedRules(cwd, INSTRUCTIONS), ...notes].join('\n\n'));
   });
   return wrote.ok ? null : `Briefy cannot hand this Codex worker its instructions: ${wrote.error.message}`;
 };

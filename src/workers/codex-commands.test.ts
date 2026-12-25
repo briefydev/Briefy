@@ -3,7 +3,7 @@ import type { ThreadEvent } from '@openai/codex-sdk';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { WorkerEvent } from './adapter.js';
-import { workerEvents } from './codex.js';
+import { workerEvents } from './codex-events.js';
 import { codexCommands, type CodexCommands } from './codex-commands.js';
 import { launchWith, terminalWith } from './terminal-env-fixture.js';
 

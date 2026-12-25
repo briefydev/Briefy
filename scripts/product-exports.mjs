@@ -27,6 +27,7 @@ const say = (line) => process.stdout.write(`${line}\n`);
 const TEST_ONLY = {
   'src/workers/hook-proof-fixture.ts': 'runs a real CLI with a model and a tool server stood in, for the case that proves its hook hears each call; the product runs CLIs on their own models',
   'src/workers/pi-proof-fixture.ts': 'sets up the real Pi on a stand-in model, for the cases that prove its hook hears each call; the product opens the user\'s Pi on their own models',
+  'src/workers/own-starts-fixture.ts': 'starts tasks of one repository at once as a pool does, for the cases of what such a start ends on; the product starts them through its pool',
   'src/harness/accepted-goal-fixture.ts': 'approves test goals through the real plan door and settles their accepted parts with fake completion evidence; production approves on the owner\'s plan card',
   'src/harness/cut-off-fixture.ts': 'cuts a phone off while a push reads its commits for secrets, for the tests of each push that asks again after that; the product cuts a phone off on the user\'s command',
   'src/harness/retry-fixture.ts': 'constructs isolated harness tasks and temporary ownership scopes for retry and clock regressions; production uses supervised live task ownership',
@@ -83,6 +84,8 @@ const TEST_ONLY = {
   'src/harness/gate-fixture.ts': 'the permission gate on a scripted machine, for the gate\'s tests; the product builds its gate at boot',
   'src/workers/captures.ts': 'reads the recorded room screens for room-terminal.test.ts; the product never replays one',
   'src/workers/room-fixture.ts': 'a stand-in CLI behind the real room flags, for the rooms\' tests; the product opens your own CLIs',
+  'src/workers/native-runtime-fixture.ts': 'stands in for the pinned Codex runtime under a native worker, one call a turn; the product starts the runtime itself',
+  'src/workers/codex-server-fixture.ts': 'stands in for the app-server of an open Codex worker, one call a turn; the product starts the CLI itself',
   'src/workers/terminal-env-fixture.ts': 'makes the environment of a terminal for the tests of open workers; the product holds the one a client sends',
   'src/evals/shared/card-close.ts': 'E144 retired 2026-10-22; its driver is the fixture of its survivor, src/engine/card-close.test.ts',
   'src/evals/frame-fixture.ts': 'the frame a screens test or an eval draws against, in one place so they agree',

@@ -108,7 +108,7 @@ export const taskReaderOf = (tasks: ReadonlyMap<string, { readonly taskId: strin
 export const memoryOf = (room: RoomClaim | undefined, checkout: string): string | null => (room?.door.memory === undefined ? null : room.door.memory(checkout, room.spawn.cli));
 
 /** Whether a session's program runs with no sandbox, as its holder said. */
-export const openNow = (worker: Worker | null): Pick<WorkerRef, 'open'> => (worker?.open?.() === true ? { open: true } : {});
+export const refNow = (worker: Worker | null): Pick<WorkerRef, 'open' | 'parks'> => ({ ...(worker?.open?.() === true ? { open: true } : {}), ...(worker?.park === undefined ? {} : { parks: true }) });
 
 /** What a room's program starts with: its first words too, but where they are not to be said any more. */
 const spawnNow = ({ spawn: { first, ...bare }, unsaid }: RoomClaim): RoomClaim['spawn'] => ({ ...bare, ...(first === undefined || unsaid?.() === true ? {} : { first }) });

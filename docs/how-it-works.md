@@ -811,7 +811,8 @@ request estimates keep a saved source turn, so late results deduct the saved boo
 
 Each route also declares how much of it Briefy's jail holds while the daemon has one; `briefy doctor` names it.
 With `BRIEFY_JAIL=off` nothing is confined or held to the proxy, whatever this table says: the Codex worker falls
-back to Codex's own sandbox, and the native Codex session does not start.
+back to Codex's own sandbox, and the native Codex session does not start. A worker that runs your own work without
+Briefy's sandbox is not confined or held to the proxy either.
 
 | Route | Confinement | Egress |
 | --- | --- | --- |
@@ -942,7 +943,7 @@ CLIs.
 
 - **Plan mode**: on the other vendor's CLI the plan setting of Briefy's dial becomes the CLI's own plan mode when
   the worker starts, and the worker cannot leave it while the dial is there. On any other setting the worker may plan first
-  on its own: it raises no card, its calls are still asked about as before, and its report names the plan's file. Neither Codex route has a plan mode to set. A key or local
+  on its own: it raises no card, its calls are still asked about as before, and its report names the plan's file. Neither Codex route has a plan mode to set; a Codex worker without Briefy's sandbox reads only while the dial says plan. A key or local
   model worker has no CLI mode, and Briefy's permission gate reads each of its tool calls instead.
 - **Slash commands and skills**: a worker receives Briefy's brief as plain text, so nothing you type is read as the
   CLI's command. The worker on the CLI that reads `SKILL.md` skills loads your skills, commands and agents, and each
@@ -1004,6 +1005,24 @@ that does not hold them, or holds few. A server that does not start there is nam
 that starts and then fails its calls is not. A server whose request headers come from a program (`http_headers_helper`), or that
 the settings place outside that sandbox, is off for the task, by name, and so is an app whose calls would not come to Briefy. A tool server those settings let nobody move or turn off runs beside your own work only: a task from another sender goes
 to the installed Codex, or says what to do where there is none.
+
+A native Codex worker may run your own work without Briefy's sandbox. The sandbox and approval settings of your own Codex
+are not used there: it asks Briefy before every command, edit and call of a tool server, the dial decides each one, and no
+sandbox of Codex's is behind a yes. Its sub-agents are off, as in the sandbox. Where an administrator's settings keep a
+command from asking, or git from asking at a push, the task runs in Briefy's sandbox and its row says which.
+
+The Codex worker may run your own work without Briefy's sandbox too. It then runs on your own Codex settings, and on Codex's
+defaults where you set none: its approval policy and its own sandbox decide each call. What Codex asks goes to Briefy's
+permission dial, and to you on a card with its reason where the dial asks. A yes may stand for the worker's session where
+Codex offers that; one that stands longer you give in your own Codex, whose command rules the worker reads as it starts.
+There is no card for the whole session. Before whatever Briefy asks about itself its card comes first, and your yes there
+answers Codex's own question about the same call, once: the card says so. Where Codex then asks for a host, for more access
+or a second time, you are asked again. A command that a rule of the computer's lets a person alone allow (Codex 0.177.1) is
+yours to answer each time. The dial's plan setting lets a turn change nothing, and `manual` has each call ask. The first row
+of the task names the sandbox mode Codex runs in, and a tool server of yours that did not start is named as above. Where an
+administrator's settings keep Briefy's own check or git's ask from the worker's commands, or the Codex picked is older than
+0.166.0, the row says which and the task runs in Briefy's sandbox, and so does later work in that repository until Briefy
+restarts. What a turn left running, its sub-agents included, ends with the turn.
 
 A chat on Codex asks Briefy about every call. Where an administrator's settings decide when Codex asks, what you type at this
 machine runs on Codex's own tools as the computer sets them, and git asks you at a push; `^Z` does

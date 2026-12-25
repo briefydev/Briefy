@@ -6,6 +6,7 @@ import { text } from 'node:stream/consumers';
 import { join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { PTY } from '../core/budgets.js';
+import { tryCatch } from '../core/result.js';
 import { agentReads } from './agent-homes.js';
 import { listenLocal } from './env.js';
 import { rawSpawn, tempDir } from './fixture.js';
@@ -28,6 +29,7 @@ import { answersFor } from './vendor-home.js';
  *  `gemini-<version>`, from this line. */
 const GEMINIS = ['0.61.0', '0.74.1'] as const;
 const RUN_MS = 90_000;
+const LAST_CHARS = 4000;
 const RULE = 'not in this checkout, says the rule';
 const TOOL = 'list_directory';
 
@@ -46,6 +48,14 @@ const standIn = async (call: Readonly<Record<string, unknown>> = { name: TOOL, a
   })());
   const port = await listenLocal(server);
   return { port, asked, close: () => { server.closeAllConnections(); server.close(); } };
+};
+
+/** Runs Gemini to its end. One that fails says how it ended, and the last it wrote. */
+const ranToEnd = async (file: string, args: readonly string[], o: Parameters<typeof execOff>[2]): ReturnType<typeof execOff> => {
+  const ran = await tryCatch(() => execOff(file, args, o));
+  if (ran.ok) return ran.value;
+  const said = Object.assign({ code: null, signal: null, killed: false, stdout: '', stderr: '' }, ran.error), last = (text: string): string => text.slice(-LAST_CHARS);
+  throw new Error(`Gemini failed: code ${String(said.code)}, signal ${String(said.signal)}, killed ${String(said.killed)}\nthe last of its stdout:\n${last(said.stdout)}\nthe last of its stderr:\n${last(said.stderr)}`, { cause: ran.error });
 };
 
 const placed = async (): Promise<{ readonly root: string; readonly home: string; readonly cwd: string }> => {
@@ -69,7 +79,7 @@ describe('Briefy’s extension in a Gemini tab', () => {
       const jail = jailFor({ backend: hostBackend(), worktree: cwd, home: root, writable: [home], net: 'proxied', proxy: model.port, doors: [model.port], denied: [], guarded: [], vendor: [], shared: await agentReads(root), ...answersFor(home) });
       expect(await linked({ home, cwd, file, reads: () => true, jail })).toEqual([]);
       const env = { PATH: process.env['PATH'], HOME: root, ...geminiHome({ home, facts, cwd, token: null, masked: { url: `http://127.0.0.1:${String(model.port)}`, placeholder: `AIza${'x'.repeat(35)}`, forget: () => undefined } }) };
-      const run = (args: readonly string[], over: Readonly<Record<string, string>> = {}): ReturnType<typeof execOff> => { const at = jail.wrap(file, args); return execOff(at.file, at.args, { cwd, env: { ...env, ...over }, timeout: RUN_MS }); };
+      const run = (args: readonly string[], over: Readonly<Record<string, string>> = {}): ReturnType<typeof execOff> => { const at = jail.wrap(file, args); return ranToEnd(at.file, at.args, { cwd, env: { ...env, ...over }, timeout: RUN_MS }); };
       const { stdout, stderr } = await run(['extensions', 'list']);
       expect(`${stdout}${stderr}`).toMatch(/briefy-room[\s\S]*Enabled \(Workspace\): true/u);
       // With no terminal Gemini runs only in a trusted folder; an extension's hooks run in every folder.
@@ -98,7 +108,7 @@ describe('Briefy’s extension in a Gemini tab', () => {
       const env = { PATH: process.env['PATH'], HOME: root, ...geminiHome({ home, facts, cwd, token: null, own, masked: { url: `http://127.0.0.1:${String(model.port)}`, placeholder: `AIza${'x'.repeat(35)}`, forget: () => undefined } }) };
       const at = join(home, '.gemini', 'briefy-room', 'hooks', 'hooks.json');
       writeFileSync(at, JSON.stringify(JSON.parse(readFileSync(at, 'utf8')), (key, value: unknown) => (key === 'command' && typeof value === 'string' ? clock.on(value) : value)));
-      await execOff(file, ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env, timeout: RUN_MS });
+      await ranToEnd(file, ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env, timeout: RUN_MS });
       expect([cards, existsSync(join(cwd, 'ran'))]).toEqual([1, false]);
       expect(model.asked.join('\n')).toContain('did not answer in time');
     } finally { watch.close(); model.close(); }

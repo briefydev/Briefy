@@ -11,7 +11,7 @@ import { headingOf } from '../core/sentences.js';
 import { nativeQuotaNotice } from '../providers/native-limits.js';
 import type { StreamEvent } from '../providers/types.js';
 import type { WorkerEvent } from './adapter.js';
-import { callOf, calling, workerEvents, type Call, type Relayed } from './codex.js';
+import { callOf, calling, workerEvents, type Call, type Relayed } from './codex-events.js';
 import { CODEX_SPEAKER, plainly, typeIn } from './plainly.js';
 import type { ReportContext } from './report.js';
 import { nativeDiagnostics } from './native-diagnostics.js';

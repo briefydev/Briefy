@@ -2,8 +2,9 @@
 import type { AsYou, OwnCall } from '../providers/types.js';
 import type { PermissionRequest } from './adapter.js';
 
-/** The shell a CLI hands each command to, with `-c`: `sh`, or the bash or zsh its environment's `SHELL` names. */
-export type CommandShell = '/bin/sh' | '$SHELL';
+/** The shell a CLI hands each command to, with `-c`: `sh`, the bash or zsh its environment's `SHELL` names, or the one the
+ *  user's account signs in with, whatever `SHELL` says. */
+export type CommandShell = '/bin/sh' | '$SHELL' | 'account';
 
 /** What the run a push belongs to hears of it. `waits`: its answer is awaited, and `refuse` ends that wait as a no, with why,
  *  and takes its card down. `refused`: it was not let go. `apart`: the run is no command of the worker's, so its pushes spend no yes
@@ -21,6 +22,8 @@ export type LaunchAsYou = {
   readonly first: (...asked: readonly [...Parameters<AsYou['first']>, made?: string | undefined]) => Promise<boolean>;
   /** What that CLI asks, as the gate is to read it: the person's to answer on every dial, or a read of a secret. */
   readonly asked: (call: OwnCall, req: PermissionRequest) => Promise<PermissionRequest>;
+  /** Its git asks from Briefy's hooks folder, which its CLI's own sandbox must let it read (`worker-git.ts pastSandbox`). */
+  readonly hooksFolder?: true;
   /** The call whose id a request carried is over, or every call where none is given: a yes to one covers no later push. */
   readonly ended: (callId?: string) => void;
 };

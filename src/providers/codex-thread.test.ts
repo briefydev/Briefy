@@ -118,6 +118,7 @@ const server: AppServer = {
   alive: () => alive,
   // Where an approval is answered (task row 99): kept, so a test can put one to the thread that asked.
   asks: (threadId, on) => {
+    if (threadId === null) throw new Error('a chat answers for its own thread');
     answerers.set(threadId, on);
     return () => answerers.delete(threadId);
   },

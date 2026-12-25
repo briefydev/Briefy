@@ -5,13 +5,14 @@ import { err, ok, toError, tryCatch, type Result } from '../core/result.js';
 import { withAbort } from '../core/abort.js';
 import { nativeSession, type NativeSession } from '../providers/native-session.js';
 import { NO_TOKENS, type Breakdown } from '../providers/codex-heard.js';
+import { nativeSandbox, nativeUnasked } from './native-open.js';
 import { NOT_FOR_SENDER, openNativeLease, retireNativeLease, type NativeLease } from './native-lease.js';
 import { nativeTurn, type NativeTurn } from './native-turn.js';
 import { nativeMeter, type NativeMeter } from './native-meter.js';
 import { nativeAdmission, nativeProblem, nativeUsage } from '../providers/native-control.js';
 import { movedAside } from '../providers/native-profile.js';
 import { nativeWeeklyQuota } from '../providers/native-limits.js';
-import { codexAdapterFor, codexApproval } from './codex.js';
+import { codexApproval, codexCapability } from './codex.js';
 import { codexSetup, codexShares } from './codex-skills.js';
 import { denialOf, type RouteControls, type SendOptions, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
 import { answerAsk, FACTS_DIR, watchAsks } from './browser-asks.js';
@@ -26,7 +27,9 @@ import type { NativeAssignmentRecorder } from '../core/native-assignment.js';
 import type { NativeUsageSink } from '../core/native-usage.js';
 
 const NOT_OPENED = 'Codex has not opened a session yet.';
-const reportProblem = ({ message: error, cause }: { readonly message: string; readonly cause?: Cause }, options?: SendOptions): void => { if (![NATIVE_REFUSED.authority, NOT_FOR_SENDER].some((held) => error.startsWith(held)) && cause?.kind !== 'capacity' && (error !== NO_REPORT || options?.noReport !== 'defer')) nativeProblem(error); };
+/** Its asks are the one sight Briefy has of its calls, so every call asks, and no sandbox of Codex's is behind a yes. */
+const OWN_SETTINGS = 'the sandbox and approval settings of your own Codex are not used on this route: Briefy’s permissions decide each call, and this worker starts no sub-agents';
+const reportProblem = ({ message: error, cause }: { readonly message: string; readonly cause?: Cause }, options?: SendOptions): void => { if (![NATIVE_REFUSED.authority, NOT_FOR_SENDER].some((held) => error.startsWith(held)) && cause?.kind !== 'capacity' && cause?.kind !== 'sandbox' && (error !== NO_REPORT || options?.noReport !== 'defer')) nativeProblem(error); };
 const turnError = (cause: unknown, signal: AbortSignal): WorkerEvent => ({ type: 'error', message: signal.aborted ? 'interrupted' : toError(cause).message });
 const capacityRetry = (reason: string, prior: { readonly interrupted: boolean } | null): { readonly reason: string; interrupted: boolean } => ({ reason, interrupted: prior?.interrupted ?? false });
 
@@ -54,14 +57,14 @@ async function* withQuota(events: AsyncIterable<WorkerEvent>, reported: () => bo
 
 export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapter => {
   // Its own declaration, never the exec route's by inheritance: `interrupt` cancels the remote turn; each act asks the
-  // never-rules (`native-asks.ts`), the one card is the session's (`codexApproval`); the turn's usage event follows its end —
+  // never-rules (`native-asks.ts`), the one card is the session's (`codexApproval`), or each act's where the worker has no jail; the turn's usage event follows its end —
   // usage notices are booked as they arrive, and when the vendor sends them inside a turn is not established here.
-  // Its tools run in the jailed executor, which refuses to start without a jail (`native-executor.ts`); the shared
+  // Its tools run in the jailed executor, which starts without a jail for an open worker alone (`native-executor.ts`); the shared
   // server that holds the login and talks to the model runs outside it (`codex-app.ts warmServer`).
   const controls: RouteControls = { stop: 'turn', steer: 'none', permissions: 'at-spawn', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' };
-  const capability = { ...codexAdapterFor(defaultModel).capability, id: 'codex-native' as const, controls, bin: () => null, get models() { const found = discovered('codex-native-thread'); return mergeModels(newestOf(CODEX_MODELS, found), found); } };
+  const capability = { ...codexCapability(defaultModel, { mayOpen: 'account' }), id: 'codex-native' as const, controls, bin: () => null, get models() { const found = discovered('codex-native-thread'); return mergeModels(newestOf(CODEX_MODELS, found), found); } };
   // Your own Codex skills, read where they live, as the exec route's are.
-  return { capability, shares: codexShares, setup: codexSetup, spawn: (o) => {
+  return { capability, unasked: nativeUnasked, ownSandbox: nativeSandbox, shares: codexShares, setup: codexSetup, spawn: (o) => {
     let lease: NativeLease | null = null;
     const resume = o.resume ?? (o.kept?.cwd === o.cwd ? o.kept.session : undefined);
     let sessionId = resume ?? null;
@@ -86,7 +89,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
     let closing: Promise<void> | null = null;
     let starting: Promise<Result<NativeLease, string>> | null = null;
     let consent: Promise<string | null> | null = null;
-    const told = saidFirst(() => Promise.resolve([...movedAside(), ...(lease?.said ?? [])]));
+    const told = saidFirst(() => Promise.resolve([...(o.asYou === undefined ? [] : [OWN_SETTINGS]), ...movedAside(), ...(lease?.said ?? [])]));
     let startup = 'worker created; permission not yet requested';
     let facts: ReturnType<typeof watchAsks> | null = null;
     const starts = serverStarts();
@@ -103,7 +106,8 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
     const authorized = async (signal: AbortSignal) => {
       const current = authority();
       if (!current.ok) return current;
-      const refused = await (consent ??= o.onPermission(codexApproval(o), signal).then(denialOf));
+      // With no jail each act asks for itself: a yes to the session would be one nobody can weigh.
+      const refused = await (consent ??= o.asYou === undefined ? o.onPermission(codexApproval(o), signal).then(denialOf) : Promise.resolve(null));
       if (signal.aborted) return err('interrupted');
       return refused === null ? nativeAdmission() : err(refused);
     };

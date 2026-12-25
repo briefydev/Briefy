@@ -1,5 +1,6 @@
 // Whether a worker starts open, with no sandbox: decided here alone, at each start (`pool.ts spawn`).
 import type { EventBus } from '../core/events.js';
+import { causeIn } from '../core/fault.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
@@ -36,7 +37,7 @@ const mayOpen = ({ capability }: Pick<WorkerAdapter, 'capability'>): boolean => 
 export const couldOpen = ({ jail, repo, adapters }: { readonly jail: ReturnType<typeof detectJailBackend>; readonly repo: string; readonly adapters: () => readonly Pick<WorkerAdapter, 'capability'>[] }): boolean =>
   jail.ok && jail.value !== 'off' && isOpen(repo) && adapters().some(mayOpen);
 
-type Start = Asked & { /** Undefined for a name no adapter has. */ readonly adapter: Pick<WorkerAdapter, 'capability' | 'ownSandbox'> | undefined; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: { readonly door: Pick<RoomDoor, 'resident' | 'own' | 'boxes'>; readonly spawn?: { readonly cli: Pick<RoomCli, 'boxed'> } } | undefined };
+type Start = Asked & { /** Why the start before this one ended, which this one is in the sandbox for. */ readonly sandboxedFor?: string | undefined; /** Undefined for a name no adapter has. */ readonly adapter: Pick<WorkerAdapter, 'capability' | 'ownSandbox' | 'unasked'> | undefined; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: { readonly door: Pick<RoomDoor, 'resident' | 'own' | 'boxes'>; readonly spawn?: { readonly cli: Pick<RoomCli, 'boxed'> } } | undefined };
 /** A pool's starts. `jail`: what this machine confines a worker with. One that confines nothing (`BRIEFY_JAIL=off`) opens
  *  no worker: it runs work from every sender alike. `traced`: whether a task leads back to a line the user typed at this
  *  machine, and was able to open as it was filed (`memory/work-origin.ts`). `terminalOf`: the environment of the terminal it was typed in, while that is held.
@@ -44,6 +45,15 @@ type Start = Asked & { /** Undefined for a name no adapter has. */ readonly adap
  *  of them was sandboxed, those of the tasks `but` left out. `liveAs`: how the task's session runs now, asked of the program that holds it, or null where none does.
  *  `sharedRun`: what the checks of whole pieces of work run with. `onPermission`: the gate a push of theirs is put to. `open`: absent, no worker opens. */
 type Pool = Machine & { readonly bus: EventBus; readonly egress?: Egress; readonly traced?: (taskId: string) => boolean; readonly terminalOf?: (taskIds: readonly string[]) => TerminalEnvironment | undefined; readonly started?: (taskId: string, as: RanAs) => void; readonly ranSandboxed?: (taskId: string, but?: ReadonlySet<string>) => boolean; readonly liveAs?: (taskId: string) => Promise<Result<RanAs | null, string>>; readonly sharedRun?: (works: readonly string[]) => SharedRun; readonly onPermission?: (ref: WorkerRef, ...asked: Parameters<SpawnOptions['onPermission']>) => ReturnType<SpawnOptions['onPermission']>; readonly open?: OpenLaunch };
+
+/** A start, and once more where it ended because its worker could not open: that one is in the sandbox, on the same CLI,
+ *  and is given why. */
+export const startedIn = async <T extends { readonly outcome: Result<unknown, string>; readonly touched: boolean }>(start: (sandboxedFor?: string) => Promise<T>): Promise<T> => {
+  const first = await start();
+  if (first.touched || first.outcome.ok) return first;
+  const cause = causeIn(first.outcome);
+  return cause?.kind === 'sandbox' ? start(cause.why ?? first.outcome.error) : first;
+};
 
 /** What one launch of a worker is started with; empty for one in the sandbox. */
 export type Launched = Partial<ReturnType<OpenLaunch['launch']>> & Pick<SpawnOptions, 'terminal'>;
@@ -76,6 +86,9 @@ const UNREAD = 'whether git asks at a push is read as a task starts, and this on
 
 /** …and of its CLI's own sandbox, as the row says it. */
 const UNREAD_BOX = 'whose settings are read as a task starts, and this one had started';
+
+/** …and of the other settings of its CLI. */
+const UNREAD_SETTINGS = 'the settings of its CLI are read as a task starts, and this one had started';
 
 /** Said where nothing else keeps a start in the sandbox: what an earlier one left in the checkout is read as configuration. */
 const STAYS = 'work on this task, or work it builds on, ran in the sandbox, so it stays there; a new task starts with no sandbox';
@@ -128,7 +141,23 @@ export const opensOn = (pool: Pool): {
   /** By CLI: how its own sandbox may be on, as last read. */
   const boxes = new Map<string, string | undefined>();
   const boxOf = ({ capability: { id }, ownSandbox }: NonNullable<Start['adapter']>): string | undefined => (ownSandbox === undefined || boxes.has(id) ? boxes.get(id) : UNREAD_BOX);
-  const readBox = async ({ adapter, room }: Start, way: Result<Way, string>): Promise<void> => { if (room === undefined && way.ok && way.value === 'folder' && adapter?.ownSandbox !== undefined) boxes.set(adapter.capability.id, await adapter.ownSandbox()); };
+  /** By task, for the start it last claimed alone: what the one before ended on, or what its CLI's settings, read for it,
+   *  keep it in the sandbox for; null where that is nothing. */
+  const claimed = new Map<string, string | null>();
+  /** Why the settings of its CLI, read now, keep a start in the sandbox, or null. */
+  const keptBySettings = async ({ capability: { id }, ownSandbox, unasked }: NonNullable<Start['adapter']>, way: Way): Promise<string | null> => {
+    if (way === 'folder' && ownSandbox !== undefined) boxes.set(id, await ownSandbox(pool.repo));
+    return await unasked?.read?.(pool.repo) ?? null;
+  };
+  /** Those settings are read where nothing else keeps the start in the sandbox. A session's holder reads them itself. */
+  const claim = async ({ adapter, room, taskId, sandboxedFor }: Start, way: Result<Way, string>): Promise<void> => {
+    if (room !== undefined || adapter === undefined || taskId === null) return;
+    const why = sandboxedFor ?? (way.ok ? await keptBySettings(adapter, way.value) : undefined);
+    if (why === undefined) claimed.delete(taskId); else claimed.set(taskId, why);
+  };
+  /** What the settings of its CLI keep an open worker in the sandbox for, by what was read for this start, or null. */
+  const settingsKeep = (read: string | null | undefined, { unasked }: NonNullable<Start['adapter']>): string | null =>
+    unasked?.why(pool.repo) ?? (read === undefined && unasked?.read !== undefined ? UNREAD_SETTINGS : null);
   const terminalOf = ({ taskId }: Start): TerminalEnvironment | undefined => (taskId === null ? undefined : pool.terminalOf?.([taskId]));
   /** A reading kept, and what it says: git's own words can hold a variable of the terminal's. */
   const keep = (under: object, shell: CommandShell, said: Result<Way, string>): Result<Way, string> => {
@@ -189,12 +218,20 @@ export const opensOn = (pool: Pool): {
     const read = readFor(s, shell);
     return read.ok && s.taskId !== null && pool.ranSandboxed?.(s.taskId) === true ? err(STAYS) : read;
   };
+  /** The same for a worker, where its CLI's own sandbox and settings allow it too. */
+  const workerWay = (s: Start, shell: CommandShell, adapter: NonNullable<Start['adapter']>): Result<Way, string> => {
+    const read = s.taskId === null ? undefined : claimed.get(s.taskId);
+    // Before git's answer: a start kept here counts as sandboxed at once, and git's answer would then be that alone.
+    if (typeof read === 'string') return err(read);
+    const way = pastSandbox(wayIn(s, shell), boxOf(adapter)), why = way.ok ? settingsKeep(read, adapter) : null;
+    return why === null ? way : err(why);
+  };
   /** The same of an open start, or why it is none. */
   const wayFor = (s: Start, adapter: NonNullable<Start['adapter']>): Result<Way, string> => {
     const shell = shellOf(s);
     if (shell === undefined) return err(`Briefy cannot run ${adapter.capability.id} outside it yet`);
     // A session's holder reads that of its CLI itself, the project's settings included.
-    const way = s.room === undefined ? pastSandbox(wayIn(s, shell), boxOf(adapter)) : wayIn(s, shell);
+    const way = s.room === undefined ? workerWay(s, shell, adapter) : wayIn(s, shell);
     // A program that runs goes on as it is.
     return !way.ok && joins(s) ? ok('config') : way;
   };
@@ -255,7 +292,7 @@ export const opensOn = (pool: Pool): {
       // Its checks run in `CHECK_SHELL`, whichever shell its commands run in: git must ask in both, in one way.
       const asks = askedIn(open, [shell, CHECK_SHELL]);
       const [git, found] = await (terminal === undefined ? readAgain(() => read(asks)).then((own) => [own, readIn(own)] as const) : Promise.all([read(), terminalWay(pool.repo, terminal, asks)]));
-      await readBox(s, found);
+      await claim(s, found);
       const way = keep(under, shell, found);
       if (way.ok && s.taskId !== null) void tellOthers(s.taskId, () => open.others(pool.repo, way.value, terminal));
       return git;

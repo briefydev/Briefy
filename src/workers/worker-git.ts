@@ -1,6 +1,6 @@
 // The git a worker's commands resolve, read in the shells Briefy prepares for it.
 import { access, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { basename, join } from 'node:path';
 import { errorSaidBy } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -41,17 +41,17 @@ const ranInShell = async (shell: string, line: string, { cwd, env, prepared, log
 type WorkerShell = { readonly shell: CommandShell; /** Runs a line, with `more` in its environment, as that shell runs a worker's command. */ readonly run: (line: string, more?: Readonly<Record<string, string>>) => ReturnType<typeof execOff> };
 /** A worker's environment, and each shell a CLI may hand its commands to; none on Windows, where git is started directly. */
 export type WorkerShells = { readonly env: Readonly<Record<string, string>>; readonly each: readonly WorkerShell[] };
-/** The shell `SHELL` names where it is a bash or a zsh, else each of those on the PATH, one of which a CLI then takes. */
-const namedShell = async (env: InShell['env']): Promise<readonly string[]> => {
-  const own = env['SHELL'] ?? '';
-  if (['bash', 'zsh'].includes(basename(own)) && (await tryCatch(() => access(own))).ok) return [own];
+/** `own` where it is a shell a CLI takes, else each bash and zsh on the PATH, one of which it then takes. */
+const takenShell = async (own: string, takes: readonly string[], env: InShell['env']): Promise<readonly string[]> => {
+  if (takes.includes(basename(own)) && (await tryCatch(() => access(own))).ok) return [own];
   return (await Promise.all(['bash', 'zsh'].map((name) => onPathAsync(name, { ...env, PATH: commandPath(env) })))).filter((file) => file !== null);
 };
 /** Each shell a CLI may hand its commands to, started as `o` has it. */
 export const shellsFor = async (o: InShell): Promise<readonly WorkerShell[]> => {
   if (process.platform === 'win32') return [];
   const inOne = (shell: CommandShell) => (file: string): WorkerShell => ({ shell, run: (line, more) => ranInShell(file, line, { ...o, env: { ...o.env, ...more } }) });
-  return [inOne('/bin/sh')('/bin/sh'), ...(await namedShell(o.env)).map(inOne('$SHELL'))];
+  const [named, account] = await Promise.all([takenShell(o.env['SHELL'] ?? '', ['bash', 'zsh'], o.env), takenShell(userInfo().shell ?? '', ['bash', 'zsh', 'sh'], o.env)]);
+  return [inOne('/bin/sh')('/bin/sh'), ...named.map(inOne('$SHELL')), ...account.map(inOne('account'))];
 };
 /** The version of the git each shell resolves at login, which must be `file`. */
 const versionIn = async (file: string, o: InShell, dir?: string): Promise<string> => {

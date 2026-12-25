@@ -192,6 +192,7 @@ const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: {
   ].join('; ');
 };
 
+/** How long a CLI waits on a worker's hook, in seconds: on a card where the event takes an answer. */
 const timeoutFor = (event: HookEvent): number => (ANSWERED.has(event) ? Math.ceil(WORKER.askTimeoutMs / MS_PER_S) + PTY.hookSlackS : PTY.hookPlainS);
 
 export const commandFor = (dir: string, event: HookEvent, answerer?: Answerer): string => (ANSWERED.has(event) ? waiting(dir, event, POLL_S, { timeoutS: timeoutFor(event), ...(answerer === undefined ? {} : { answerer }) }) : writing(dir, event));

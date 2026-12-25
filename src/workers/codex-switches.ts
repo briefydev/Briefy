@@ -31,10 +31,10 @@ const profiled = ({ permissions, default_permissions: named }: Table): boolean =
   permissions !== undefined || (typeof named === 'string' && !named.startsWith(':'));
 
 /** How Codex's own sandbox may keep git from that folder, as a row says it (`worker-git.ts pastSandbox`), or undefined.
- *  `folders`: the project's `.codex` folders that count for this Codex. */
-export const codexSandbox = async (folders: readonly string[], system = SYSTEM): Promise<string | undefined> => {
+ *  `folders`: the project's `.codex` folders that count for this Codex; `home`: its own, the user's where none is given. */
+export const codexSandbox = async (folders: readonly string[], { home = codexHome(), system = SYSTEM }: { readonly home?: string; readonly system?: string } = {}): Promise<string | undefined> => {
   const configs = await Promise.all([
-    ...[join(codexHome(), CONFIG), ...ADMINISTERED.map((name) => join(system, name))].map(async (file) => ({ file, config: await configIn(file) })),
+    ...[join(home, CONFIG), ...ADMINISTERED.map((name) => join(system, name))].map(async (file) => ({ file, config: await configIn(file) })),
     ...folders.map((folder) => join(folder, CONFIG)).map(async (file) => ({ file, config: await projectConfigIn(file) })),
   ]);
   const set = configs.find(({ config }) => config !== null && profiled(config));

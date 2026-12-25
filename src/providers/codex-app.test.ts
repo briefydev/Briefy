@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { connectCodex, GONE, releaseServer, warmServer, type AppServer, type Notice } from './codex-app.js';
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { unjailed } from '../workers/jail.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { tmpdir } from 'node:os';
 import { PassThrough } from 'node:stream';
@@ -60,6 +61,17 @@ const up = async (): Promise<{ readonly bin: string; readonly app: AppServer; re
 };
 
 describe('the codex CLI as one warm process', () => {
+  onHost('starts a process of its own in the environment it is given, its login counted for the one it is started for', async () => {
+    const login = vi.spyOn(plan, 'codexOnToken').mockReturnValue({ config: {}, env: { BRIEFY_TEST_LOGIN: 'stand-in' }, forget: vi.fn() });
+    const spawn = vi.spyOn(childProcess, 'spawn'), bin = standIn(), owner = {}, env = { PATH: process.env['PATH'] ?? '', MARK: 'mine' };
+    try {
+      const [own, shared] = [await warmServer(bin, {}, { owner, confined: { key: 'w1', who: 'w1', jail: unjailed(), env, program: bin } }), await warmServer(bin)];
+      expect([own.ok, shared.ok, own === shared]).toEqual([true, true, false]);
+      expect(login.mock.calls).toEqual([['w1'], ['your chat']]);
+      expect(spawn.mock.calls[0]?.[2]?.env).toEqual({ ...env, BRIEFY_TEST_LOGIN: 'stand-in' });
+    } finally { releaseServer(owner); login.mockRestore(); spawn.mockRestore(); }
+  });
+
   it('shares the own-login connection without handling credentials, and keeps the legacy forwarder separate', async () => {
     const children: EventEmitter[] = [];
     const hellos: unknown[] = [];

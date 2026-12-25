@@ -22,7 +22,7 @@ const waysOf = (each: WorkerShells['each'], env: Readonly<Record<string, string>
 
 export const sessionsHeld: SessionsHeld = {
   way: async (variables, { cwd, shell }) => {
-    const each = (await shellsFor({ cwd, env: variables, prepared: false })).filter((one) => shell === undefined || one.shell === shell);
+    const each = (await shellsFor({ cwd, env: variables, prepared: false })).filter((one) => (shell === undefined ? one.shell !== 'account' : one.shell === shell));
     if (each.length === 0) return pushWay((await everyOnPath('git', variables))[0] ?? 'git', variables);
     const asked = (among?: readonly Way[]): ReturnType<typeof waysOf> => waysOf(each, variables, among), ways = await asked();
     // One way for every shell: where they differ, the one every git has is asked of them all.

@@ -38,6 +38,12 @@ describe.each([['raw-ollama', 'ollama'], ['raw-openai', OPENAI], ['raw-anthropic
     expect([cards, parked.length, branches]).toEqual([[], 2, '']);
   });
 
+  it('has a command that cannot be read whole declined on full-auto, with how to send it again, and goes on', async () => {
+    const { cards, parked, answers } = await openRun(['echo "$(echo ")"', 'echo built'], { adapter, dial: 'full-auto' });
+    expect([cards, parked.length]).toEqual([[], 1]);
+    expect(answers).toEqual([expect.stringContaining('put its text into a file or split the command, and run it again'), 'built']);
+  });
+
   it.each([
     ['plan', 'cat .env'], ['manual', 'cat .env'], ['auto-edits', 'cat .env'], ['full-auto', 'cat .env'],
     ['plan', read('.env')], ['manual', read('.env')], ['auto-edits', read('.env')], ['full-auto', read('.env')],

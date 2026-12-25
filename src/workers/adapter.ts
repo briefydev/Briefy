@@ -317,7 +317,7 @@ export type SpawnOptions = {
   readonly textOnly?: true;
   /** Register on the existing MCP door; the pool binds and revokes this worker's task lease. */
   readonly toolBridge?: Pick<ToolBridge, 'register'>;
-  readonly cwd: string;
+  readonly cwd: string; /** The repository its checkout is of. */ readonly repo?: string;
   readonly mode: Mode;
   readonly bus: EventBus;
   /** `signal`: the vendor stopped waiting on this call — its turn was interrupted under the card, and its client
@@ -412,7 +412,7 @@ export type KeptSession = { readonly home: string; readonly cwd: string; readonl
 
 /** `open`: this worker runs with no sandbox, as the user's own work does by their setting (`sandbox-for.ts`).
  *  `cliDecides`: its CLI may decide its own asks (`Capability.cliDecides`); each request says whether it does. */
-export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true; readonly cliDecides?: true; /** An open one's: its git asks at a push from Briefy's hooks folder (`tools/push-hooks.ts`), where nothing can install a hook. */ readonly hooksFolder?: true };
+export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true; readonly cliDecides?: true; /** An open one's: its git asks at a push from Briefy's hooks folder (`tools/push-hooks.ts`), where nothing can install a hook. */ readonly hooksFolder?: true; /** It can give its process back while a card of its waits (`Worker.park`). */ readonly parks?: true };
 
 /** The status an API answers with when it takes no more requests for now, and the window a route it shut is named by. */
 const TOO_MANY_REQUESTS = 429;
@@ -736,9 +736,9 @@ export type WorkerAdapter = {
    *  skills where they live (`worker-setup.ts workerShares`), your Codex skills (`codex-skills.ts codexShares`). Absent
    *  for every other adapter. With no `home` named, each finds yours where your CLI does, moved or not. */
   readonly shares?: (home?: string) => Promise<readonly string[]>;
-  /** How its CLI's own sandbox may be on in a worker with none of Briefy's, as the row says it (`worker-git.ts pastSandbox`).
-   *  Absent where its CLI has none there. */
-  readonly ownSandbox?: () => Promise<string | undefined>;
+  /** How its CLI's own sandbox may be on in a worker of `repo` with none of Briefy's, as the row says it (`worker-git.ts
+   *  pastSandbox`). Absent where its CLI has none there. */
+  readonly ownSandbox?: (repo: string) => Promise<string | undefined>; /** Why its CLI's settings keep a command of an open worker from asking: `read` for one start, `why` for every start in `repo`. */ readonly unasked?: { readonly read?: (repo: string) => Promise<string | null>; readonly why: (repo: string) => string | null };
   /** A stamp of the setup of yours its workers' homes are laid out from, for `cwd`: a warm spare whose stamp is not
    *  today's is respawned on its claim (`setup-stamp.ts`). Absent where a home is laid out from none. */
   readonly setup?: (cwd: string, home?: string) => Promise<string>;

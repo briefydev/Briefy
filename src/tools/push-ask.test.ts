@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { paths } from '../core/paths.js';
 import { err } from '../core/result.js';
 import type { CommandShell } from '../workers/open-launch.js';
+import { userInfo } from 'node:os';
 import { onPathAsync } from '../providers/cli-bins.js';
 import { workerEnv } from '../workers/env.js';
 import { answersOf } from '../workers/hooks.js';
@@ -490,9 +491,15 @@ describe('whether a git runs the push signal', () => {
       expect(await shellNamed('bash', workersWay, `PATH=${bin}:$PATH`)).toEqual(FOLDER);
     });
 
+    it('reads the shell the account signs in with, whatever the environment names', async () => {
+      const named = await whyIn('bash', async (_git, { each }) => err((await Promise.all(each.filter(({ shell }) => shell === 'account').map(async ({ run }) => (await run('echo "$0"')).stdout.trim()))).join())), signsIn = userInfo().shell ?? '';
+      expect(named).not.toContain('welcome');
+      if (/\/(?:bash|zsh|sh)$/u.test(signsIn)) expect(named).toBe(signsIn);
+    });
+
     it('reads a bash or a zsh of the PATH where the environment names another shell', async () => {
       expect(await shellNamed('fish', inOnly('$SHELL'))).toEqual(CONFIG);
-      const kinds = await whyIn('fish', async (_git, { each }) => err((await Promise.all(each.slice(1).map(async ({ run }) => (await run('echo "$0"')).stdout.trim().split('/').at(-1)))).join()));
+      const kinds = await whyIn('fish', async (_git, { each }) => err((await Promise.all(each.filter(({ shell }) => shell === '$SHELL').map(async ({ run }) => (await run('echo "$0"')).stdout.trim().split('/').at(-1)))).join()));
       expect(['bash', 'zsh', 'bash,zsh']).toContain(kinds);
     });
   });
