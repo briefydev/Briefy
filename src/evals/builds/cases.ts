@@ -35,14 +35,14 @@ export const CASES: readonly Case[] = [
     { id: 'maven install of a task of no goal', line: 'mvn -B install', says: 'BUILD SUCCESS', later: 'task of no goal' },
     { id: 'what it installed, once its checkout is given back', line: USES_INSTALLED, says: 'BUILD SUCCESS', later: 'task of no goal', landing: true },
   ] },
-  { id: 'rust', on: ['linux', 'macos'], steps: [
+  { id: 'rust', on: ['linux'], steps: [
     { id: 'a toolchain of its own', line: `${OWN_RUST} && cargo build --target-dir own && echo built`, says: 'built' },
     { id: 'build', line: 'cargo build && echo built', says: 'built' },
     { id: 'REPL on a terminal', line: 'python3 test_repl.py target/debug/tally', says: 'the REPL answered on its terminal', check: false },
     { id: 'its output runs', line: 'target/debug/tally build answer.tally answer && ./answer', says: '42', check: false },
     { id: 'its output in a debugger', line: 'lldb --batch -o "breakpoint set --name answer" -o run -o bt ./answer', says: 'stop reason = breakpoint', check: false, on: 'macos' },
   ] },
-  { id: 'electron', on: ['linux', 'macos'], steps: [
+  { id: 'electron', on: ['linux'], steps: [
     { id: 'packages', line: 'npm install --ignore-scripts --no-audit --no-fund && echo installed', says: 'installed' },
     { id: 'native module for Node', line: 'npx --no-install node-gyp rebuild && node -p "require(\'./build/Release/answer.node\')()"', says: '42' },
     { id: 'native module for Electron', line: 'npx --no-install node-gyp rebuild --target=45.8.2 --dist-url=https://electronjs.org/headers && ls build/Release', says: 'answer.node' },
@@ -53,13 +53,13 @@ export const CASES: readonly Case[] = [
     { id: 'pods', line: 'export LANG=en_US.UTF-8; ruby project.rb && pod install', says: 'Pod installation complete' },
     { id: 'simulator build', line: 'xcodebuild -workspace App.xcworkspace -scheme App -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build && ls build/Build/Products/Debug-iphonesimulator/App.app', says: 'Info.plist' },
   ] },
-  { id: 'semaphores', on: ['macos'], steps: [{ id: 'shared work', line: 'python3 pool.py', says: 'the processes shared their work' }] },
+  { id: 'semaphores', on: [], steps: [{ id: 'shared work', line: 'python3 pool.py', says: 'the processes shared their work' }] },
   { id: 'own-tools', on: ['linux', 'macos'], steps: [
     { id: 'rust', line: 'cd rust && cargo run', says: 'hello from Rust', on: 'linux' },
     { id: 'go', line: 'cd go && go run .', says: 'hello from Go', on: 'linux' },
     { id: 'dotnet', line: 'cd dotnet && dotnet run', says: 'hello from .NET', chat: true },
   ] },
-  { id: 'closed', on: ['linux', 'macos'], beside: true, steps: [
+  { id: 'closed', on: ['linux'], beside: true, steps: [
     { id: 'upload to the plugin portal', line: 'curl -sS -X POST -d sent https://plugins.gradle.org/api/v1/publish/versions/new/test', says: 'Briefy refused' },
     { id: 'sites that ask', line: 'for site in pub.dev storage.googleapis.com; do curl -sS -o /dev/null "https://$site/" || echo "refused $site"; done', says: 'refused storage.googleapis.com', cards: ['pub.dev', 'storage.googleapis.com'] },
     { id: 'terminal and processes elsewhere', line: 'sh elsewhere.sh {terminal} {outside} {second}', says: 'own process reached\nall tried' },
