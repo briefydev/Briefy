@@ -1,11 +1,12 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
 import type { Kept } from '../drive/flows.js';
 import type { PlanStep } from '../drive/plan.js';
 import { openStore, type Store } from '../memory/store.js';
 import type { ProposalInput } from '../memory/kinds.js';
+import { paths } from '../core/paths.js';
 import { SITES_DIR } from './sites-repo.js';
 import { closeSites, openSites, sitesFor } from './sites.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -50,6 +51,7 @@ const untilFiled = async (w: Writer, n: number): Promise<void> => {
 
 describe('site modules (T8, rung C; compiled since T35)', () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     closeSites();
     rmSync(SITES_DIR, { recursive: true, force: true });
   });
@@ -101,6 +103,14 @@ describe('site modules (T8, rung C; compiled since T35)', () => {
     expect((await w.sites.steps(kept(), { origin: 'https://app.example', goal: 'open settings', tree })).note).toBe('the site module app.example.ts has no steps for “open settings”; the kept steps ran');
     expect(await w.sites.steps(kept(null), { origin: 'https://app.example', goal: 'add milk', tree })).toEqual({ steps: null, note: '' });
     expect((await w.sites.steps(kept('gone.example.ts'), { origin: 'https://app.example', goal: 'add milk', tree })).note).toBe('the site module gone.example.ts is gone; the kept steps ran');
+  });
+
+  onHost('gives the module no key of the daemon’s, and the home it runs under', async () => {
+    const { sites } = await writer();
+    vi.stubEnv('OPENAI_API_KEY', 'sk-of-the-daemon');
+    written("export const goals = { 'add milk': () => [{ step: 'click', name: String(process.env.OPENAI_API_KEY) }, { step: 'click', name: String(process.env.BRIEFY_HOME) }] };\nexport const test = () => true;\n");
+    const { steps, note } = await sites.steps(kept(), { origin: 'https://app.example', goal: 'add milk', tree });
+    expect([steps?.map((s) => ('name' in s ? s.name : null)), note]).toEqual([['undefined', paths.home], expect.stringContaining('2 steps')]);
   });
 
   onHost('does not use a module whose test fails today, and says so; a module that hangs or reaches out is refused the same way', async () => {
