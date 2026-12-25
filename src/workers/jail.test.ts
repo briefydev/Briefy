@@ -228,7 +228,7 @@ describe('the jail', () => {
       const added = seatbeltProfile(spec({ reads: [log] })).split('\n').filter((line) => !before.includes(line));
       expect(added.map((line) => [line.startsWith('(allow file-read* '), line.includes(`(subpath "${real(log)}")`)])).toEqual([[true, true]]);
       const bound = bwrapArgs(spec({ backend: 'bwrap', reads: [log] }));
-      expect(bound.some((a, at) => a === '--ro-bind' && bound[at + 1] === real(log) && bound[at + 2] === real(log))).toBe(true);
+      expect(bound.some((a, at) => a === '--ro-bind-try' && bound[at + 1] === real(log) && bound[at + 2] === real(log))).toBe(true);
     } finally { rmSync(log, { force: true }); }
   });
 
@@ -241,7 +241,7 @@ describe('the jail', () => {
       expect([rules.reads(late), rules.writes(late), rules.reads(join(theirs, 'a.jpg')), jailFor(spec()).rules.reads(late)]).toEqual([true, false, false, false]);
       expect(seatbeltProfile(spec({ reads: [mine] }))).toContain(`(subpath "${real(mine)}")`);
       const args = bwrapArgs(spec({ backend: 'bwrap', reads: [mine] }));
-      expect(args.some((a, at) => a === '--ro-bind' && args[at + 1] === real(mine) && args[at + 2] === real(mine))).toBe(true);
+      expect(args.some((a, at) => a === '--ro-bind-try' && args[at + 1] === real(mine) && args[at + 2] === real(mine))).toBe(true);
       expect(args.join(' ')).not.toContain(real(theirs));
       expect([keptFromWorkers(late), chatReads(late), chatReads(join(chatPictures(), 'a.jpg')), keptFromWorkers(join(chatPictures(), 'a.jpg'))]).toEqual([true, false, true, true]);
     } finally { for (const dir of [mine, theirs]) rmSync(dir, { recursive: true, force: true }); }
@@ -1266,10 +1266,10 @@ describe("the home's line", () => {
       expect([list[sealed + 1], args.includes(`--chmod 0111 ${join(home, '.cache')} `)]).toEqual(['0111', true]);
       const laid = list.findIndex((a, i) => a === home && list[i - 1] === '--tmpfs');
       expect(list.flatMap((a, i) => (a === '--bind' && `${home}/`.startsWith(`${list[i + 1] ?? ''}/`) ? [i] : [])).every((i) => i < laid)).toBe(true);
-      const into = (a: string, i: number): boolean => a.startsWith(`${home}/`) && (['--ro-bind', '--bind', '--symlink'].includes(list[i - 2] ?? '') || list[i - 1] === '--tmpfs');
+      const into = (a: string, i: number): boolean => a.startsWith(`${home}/`) && (['--ro-bind', '--ro-bind-try', '--bind', '--symlink'].includes(list[i - 2] ?? '') || ['--tmpfs', '--dir'].includes(list[i - 1] ?? ''));
       expect(list.findLastIndex(into)).toBeGreaterThan(0);
       expect(sealed).toBeGreaterThan(list.findLastIndex(into));
-      for (const open of ['.gitconfig', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm', BROWSERS, '.cache/huggingface/hub', '.cache/torch', '.cargo/registry', '.cargo/git', 'go/pkg/mod', '.cache/uv']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
+      for (const open of ['.gitconfig', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm', BROWSERS, '.cache/huggingface/hub', '.cache/torch', '.cargo/registry', '.cargo/git', 'go/pkg/mod', '.cache/uv']) expect(args, open).toContain(`--ro-bind-try ${join(home, open)} ${join(home, open)}`);
       for (const closed of ['code', 'Documents', 'Downloads', 'token.txt', '.pgpass', '.other', '.cache/x', '.cache/huggingface/token', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings', '.cargo/config.toml', 'go/other']) expect(args, closed).not.toContain(join(home, closed));
       // A folder on your PATH in a secret folder is hidden with it, and no folder that tmpfs took away is sealed: a chmod
       // of one not there stopped every spawn.
@@ -1279,6 +1279,24 @@ describe("the home's line", () => {
       const hid = bwrapArgs({ ...spec({ home }), backend: 'bwrap' });
       expect([hid.join(' ').includes(`--tmpfs ${codex} `), hid.filter((a, i) => hid[i - 2] === '--chmod' && a.startsWith(`${codex}/`))]).toEqual([true, []]);
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  onHost('starts a command where a log and a folder opened to it are gone since the jail was drawn', () => {
+    const root = realpathSync(outsideScratch()), home = join(root, 'home'), worktree = join(root, 'wt'), log = join(paths.home, `gone-${String(process.pid)}.log`);
+    for (const dir of [worktree, join(home, '.mytool', 'bin'), paths.home]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(home, '.mytool', 'bin', 'tool'), 'x');
+    writeFileSync(log, '');
+    onPath(home);
+    try {
+      const s = spec({ backend: hostBackend(), home, worktree, writable: [], guarded: [], vendor: [], net: 'none', reads: [log] });
+      const args = bwrapArgs({ ...s, backend: 'bwrap' }).join(' ');
+      for (const part of [`--dir ${join(home, '.mytool')} `, `--ro-bind-try ${join(home, '.mytool', 'bin')} `, `--ro-bind-try ${real(log)} `]) expect(args).toContain(part);
+      const { file, args: line } = jailFor(s).wrap('/bin/echo', ['ran']);
+      rmSync(join(home, '.mytool'), { recursive: true });
+      rmSync(log);
+      const ran = spawnSync(file, [...line], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS });
+      expect([ran.status, ran.stdout], ran.stderr).toEqual([0, 'ran\n']);
+    } finally { vi.unstubAllEnvs(); rmSync(log, { force: true }); }
   });
 
   // In a home outside the temp folders, which every jail writes whole.
@@ -1376,7 +1394,7 @@ describe("the home's line", () => {
     expect(['Documents/tax.txt', 'Documents/a/src/x.py', 'code/app/vendor/tax.txt', 'code/app/packages/a/src/x.py'].map((f) => rules.reads(join(home, f)))).toEqual([false, false, false, false]);
     expect(rules.reads(join(repo, 'node_modules', 'a', 'index.js'))).toBe(true);
     const list = bwrapArgs({ ...s, backend: 'bwrap' });
-    expect(list.filter((a, i) => ['--ro-bind', '--bind'].includes(list[i - 1] ?? '') && a.startsWith(join(home, 'Documents')))).toEqual([]);
+    expect(list.filter((a, i) => ['--ro-bind', '--ro-bind-try', '--bind'].includes(list[i - 1] ?? '') && a.startsWith(join(home, 'Documents')))).toEqual([]);
   });
 
   // A folder on PATH is no sign of what the folder above it holds: `~/Documents/bin` opened the whole of `~/Documents`.

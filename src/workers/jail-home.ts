@@ -198,6 +198,7 @@ const UNSEALED: Seal = () => [];
 
 /** **The line on bubblewrap**: the home a fresh tmpfs, the opened entries bound back read-only, a link made again as the
  *  link it is, parents before what is in them. Read as the home stands at the spawn: what is opened later is not there.
+ *  An opened entry gone by the time bubblewrap starts has nothing to read, so it is passed over (`-try`).
  *  `sealed` goes after the last mount into the home: its tmpfs takes no new entry, so a write to the home is refused as
  *  the root's read-only bind refused it, and the binds in it keep their own modes.
  *  Not a read-only remount: bubblewrap refused that one on the runner ("Unable to remount destination"). */
@@ -209,7 +210,7 @@ const homeLayout = (line: HomeLine, own: readonly string[]): { readonly roots: r
   const show = (p: string): readonly string[] => {
     if (!notLink(p)) return ['--symlink', readlinkSync(p), p];
     const found = statSync(p, { throwIfNoEntry: false });
-    return found?.isDirectory() === true || found?.isFile() === true ? ['--ro-bind', p, p] : [];
+    return found?.isDirectory() === true || found?.isFile() === true ? ['--ro-bind-try', p, p] : [];
   };
   // An `exact` path is bound only where it is still the disk's own spelling, or a link made again: a bind follows every
   // link in its source, and one a landed commit made in a folder of the repo's tree would bind what it names.
@@ -218,18 +219,22 @@ const homeLayout = (line: HomeLine, own: readonly string[]): { readonly roots: r
   // A line of the dot entries alone shows the rest of the home again.
   const others = line.entries === 'dots' ? entriesOf(home).filter((name) => !name.startsWith('.')).map((name) => join(home, name)) : [];
   const shown = [...others, ...opened].filter((p) => show(p).length > 0);
-  return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: sealedOf(line, home, [...shown, ...own.filter((o) => o !== home && within(o, home))], configs) };
+  const made = madeIn(line, home, [...shown, ...own.filter((o) => o !== home && within(o, home))]);
+  return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...made.flatMap((d) => ['--dir', d]), ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: sealedOf(line, [home, ...made, ...configs]) };
 };
 
-/** **The home's tmpfs sealed**, after every mount into it: it and, where every entry is closed, the folders made in it on
- *  the way to what is bound there take no new entry, and those the line lists for their metadata alone (`listedBy`)
+/** Where every entry of the home is closed, the folders in it on the way to what is bound there: made whether or not that is
+ *  still there, since each is sealed. */
+const madeIn = (line: HomeLine, home: string, bound: readonly string[]): readonly string[] =>
+  line.entries === 'dots' ? [] : unique(bound.flatMap(foldersAbove).filter((d) => d !== home && within(d, home) && !bound.some((b) => within(d, b))));
+
+/** **The home's tmpfs sealed**, after every mount into it: it and the folders made in it (`madeIn`) take no new entry, and those the line lists for their metadata alone (`listedBy`)
  *  cannot be listed either, as seatbelt reads them: each still passed through to what it holds. None inside a folder
  *  hidden after them — a secret folder a PATH folder lies in, the TMPDIR a task's jail hides — whose tmpfs took it away:
  *  bubblewrap stops the spawn on a chmod of what is not there. */
-const sealedOf = (line: HomeLine, home: string, bound: readonly string[], configs: readonly string[]): Seal => {
+const sealedOf = (line: HomeLine, folders: readonly string[]): Seal => {
   const listed = new Set(listedBy(line));
-  const made = line.entries === 'dots' ? [] : unique(bound.flatMap(foldersAbove).filter((d) => d !== home && within(d, home) && !bound.some((b) => within(d, b))));
-  return (hidden) => [home, ...made, ...configs].filter((d) => !hidden.some((h) => d !== h && within(d, h))).flatMap((d) => ['--chmod', listed.has(d) ? '0111' : '0555', d]);
+  return (hidden) => folders.filter((d) => !hidden.some((h) => d !== h && within(d, h))).flatMap((d) => ['--chmod', listed.has(d) ? '0111' : '0555', d]);
 };
 
 /** Never readable by a worker, whatever the home's line opens — a folder on your PATH, a file your git config includes,
