@@ -176,7 +176,7 @@ describe('the chat’s part of a move', () => {
   it('closes the user’s own session where it is set to the sandbox, and stops only an answer that sat there or is about to', async () => {
     const movers = new Set<Mover>(), did: string[] = [], at = { yours: false };
     const part = onSandboxed({ repo: '/work/app', movers }, { sits: () => at.yours, stop: () => { did.push('stop'); }, unseat: () => { did.push('unseat'); } });
-    const moved = (): readonly string[] => { did.length = 0; for (const move of movers) move(); return [...did]; };
+    const moved = (): readonly string[] => { did.length = 0; for (const move of movers) move.open(); return [...did]; };
     at.yours = true;
     expect(moved(), 'the switch lets the chat run as the user').toEqual([]);
     holdSettings({ '': { ownWork: 'sandbox' } });

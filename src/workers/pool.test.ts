@@ -44,7 +44,7 @@ import * as homes from './agent-homes.js';
 import * as config from '../core/config.js';
 import { seeNamed } from './named-folders.js';
 import * as unreached from './unreached.js';
-import { err, ok, tryCatch } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { standInDoor } from './room-fixture.js';
 import * as owned from './owned.js';
 import { SOCKET_SCRATCH } from './jail-backend.js';
@@ -102,7 +102,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
+type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -125,8 +125,10 @@ afterEach(async () => {
   stands.clear();
 });
 
-const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> => ({
+const sharedOf = (o: Daemonish): Pick<PoolOptions, 'shared' | 'sessions'> => ({ ...(o.shared === undefined ? {} : { shared: o.shared }), ...(o.sessions === undefined ? {} : { sessions: o.sessions }) });
+const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'shared' | 'sessions' | 'restsOn' | 'movers' | 'dialledHere'> => ({
   dialledHere: () => o.dialledHere?.() === true,
+  ...sharedOf(o),
   ...(o.movers === undefined ? {} : { movers: o.movers }),
   ...(o.traced === undefined ? {} : { traced: o.traced }),
   ...(o.restsOn === undefined ? {} : { restsOn: o.restsOn }),
@@ -911,6 +913,21 @@ describe('whose work a worker runs', () => {
     } finally { await held.pool.close(); await pool.close(); }
   });
 
+  it.each([['before its checkout is cut', 0], ['as its worker is about to start', 1]] as const)('starts no worker beside what a session of its task left running with no sandbox, found %s, and starts it in that checkout once it is gone', async (_when, unseen) => {
+    let looks = 0, left: Result<readonly owned.Held[], string> = err('ps is gone');
+    const table = vi.spyOn(owned, 'sessionTable').mockImplementation(() => Promise.resolve(left));
+    const { pool, spawned } = await poolOn({ spareModel: () => null, size: () => 0, shared: () => true, restsOn: (id, on) => id === on, sessions: { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => ok(new Set(looks++ < unseen ? [] : ['1'])) } });
+    try {
+      const ask = { adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/one' } as const;
+      expect(await pool.acquire(ask)).toEqual(err(expect.stringMatching(/ps is gone; the work starts once it is gone$/u)));
+      expect([spawned.length, table.mock.calls.length]).toEqual([0, 1]);
+      left = ok([]);
+      const got = await pool.acquire(ask);
+      expect(got.ok && got.value.worktree.branch).toBe('feat/one');
+      expect(spawned).toHaveLength(1);
+    } finally { table.mockRestore(); await pool.close(); }
+  });
+
   it('asks again whose work it is at each start of a task', async () => {
     let own = true;
     const { pool } = await ownOn({ traced: () => own });
@@ -929,7 +946,7 @@ describe('whose work a worker runs', () => {
       const checks = gone.jail.forChecks(), before = checks.backend;
       expect(alive()).toBe(3);
       own.delete(OWN);
-      expect(moveAll(movers)(OWN, (id) => `#${id} moved`)).toEqual([OWN]);
+      expect(moveAll(movers).open(OWN, (id) => `#${id} moved`)).toEqual([OWN]);
       expect([asks(gone), asks(other), asks(kept)].map((s) => s?.forbid('Bash', { command: 'ls' }))).toEqual([MOVED_CALL, null, null]);
       expect([await asks(gone)?.asks(LOOK), askedBy]).toEqual([{ refused: MOVED_CALL }, []]);
       expect([before, checks.backend, kept.jail.forChecks().backend]).toEqual(['off', 'seatbelt', 'off']);

@@ -12,6 +12,7 @@ import { keeperOpen } from './keeper-wire.js';
 
 const INPUT = [['keys', Buffer.from('a').toString('base64')], ['type', 'a'], ['draft', { ask: 'a', evidence: 'b' }]] as const;
 const packetIn = (cwd: string) => keeperPacket({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('deny') }), workerId: 'room-1' }, { session: 's', resume: false, cli: { file: '', version: '', note: '' }, token: null, told: () => undefined }, { adapter: 'copilot', jail: { backend: 'off', worktree: cwd, home: cwd, writable: [], guarded: [], denied: [], vendor: [], net: 'proxied' }, protocol: PROTOCOL });
+const heldData = (cwd: string): HeldRoom['data'] => keeperOpen.parse(packetIn(cwd));
 const notAsked = () => Promise.resolve(err('not asked'));
 
 it('takes no keys, text or draft for a session from the moment its close begins, and shows its screen until it ends', async () => {
@@ -20,8 +21,7 @@ it('takes no keys, text or draft for a session from the moment its close begins,
     id: 'room-1', capability: capabilityNamed('copilot', 'plan'), send: () => channel(), interrupt: () => Promise.resolve(), close: () => program.promise,
     screen: { ...blankScreen(), type: (bytes) => { reached.push(bytes.toString()); } }, draft: ({ ask }) => { reached.push(`draft ${ask}`); return Promise.resolve(true); },
   };
-  const data = keeperOpen.parse(packetIn(cwd));
-  const room: HeldRoom = { worker, data, news: new Map(), open: true, told: new Set(), ...endOf(worker, () => { reached.push('proxy closed'); }) };
+  const room: HeldRoom = { worker, data: heldData(cwd), news: new Map(), open: true, told: new Set(), ...endOf(worker, () => { reached.push('proxy closed'); }) };
   const operate = keeperOperations(new Map([['room-1', room]]), notAsked, (id) => { dropped.push(id); });
   const send = () => Promise.all(INPUT.map(([method, value]) => operate(method, { workerId: 'room-1', value })));
 
@@ -52,6 +52,15 @@ it('closes a session’s program once however often its end is asked for, and ag
   await Promise.all([end(), end()]);
   await end();
   expect(asked).toBe(2);
+});
+
+it.each([['with no sandbox', true, ok('closed'), 1], ['in its sandbox', false, ok('kept'), 0]] as const)('ends a session that runs %s where only an open one is to end', async (_how, open, said, closes) => {
+  const cwd = await tempDir(), dropped: string[] = [];
+  let closed = 0;
+  const worker: Worker = { id: 'room-1', capability: capabilityNamed('copilot', 'plan'), send: () => channel(), interrupt: () => Promise.resolve(), close: () => { closed += 1; return Promise.resolve(); }, screen: blankScreen() };
+  const rooms = new Map<string, HeldRoom>([['room-1', { worker, data: heldData(cwd), news: new Map(), open, told: new Set(), ...endOf(worker, () => undefined) }]]);
+  expect(await keeperOperations(rooms, notAsked, (id) => { dropped.push(id); })('endOpen', { workerId: 'room-1' })).toEqual(said);
+  expect([closed, dropped.length, rooms.size]).toEqual([closes, closes, 1 - closes]);
 });
 
 it('runs the opens of one session one after another though they are asked together, a failed one included', async () => {

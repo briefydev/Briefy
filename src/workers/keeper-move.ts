@@ -6,9 +6,10 @@
 import type { Result } from '../core/result.js';
 import type { RoomNews, RoomSpawn } from './adapter.js';
 import { hearKeeperOn } from './keeper-callbacks.js';
+import { contactKeeper } from './keeper-contact.js';
 import { linkKeeper, linkOlder } from './keeper-link.js';
 import type { KeeperPeer } from './keeper-peer.js';
-import { OLDER, PROTOCOL } from './keeper-place.js';
+import { OLDER, placeOf, PROTOCOL } from './keeper-place.js';
 
 /** How long nothing is typed into an idle room before it moves: a line half-written in its prompt is not lost to a move. */
 const QUIET_MS = 30_000;
@@ -35,6 +36,12 @@ export const holderOf = async (workerId: string): Promise<Holder> => {
 
 /** This daemon's own holder, where an older one would not take the room up again. */
 export const ownHolder = current;
+
+/** Ends the session of `workerId` where this daemon's holder runs it with no sandbox. Starts no holder. */
+export const endOpen = async (workerId: string): Promise<void> => {
+  const runs = await contactKeeper(placeOf(PROTOCOL), 'identity'), linked = runs.ok && runs.value !== null ? await current().link : null;
+  if (linked?.ok === true) await linked.value.call('endOpen', { workerId });
+};
 
 /** The room has left the older holder: the last one this daemon drove there tells it to stop. It refuses where any
  *  room it holds still runs — one no row of this daemon names — and then ends by itself once it has none. */

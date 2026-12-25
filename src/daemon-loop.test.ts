@@ -36,6 +36,8 @@
 // it stays open, never on a timer.
 // Who keeps a memory and which repository's files state it are saved in store-memories with one write each, inside the insert
 // or delete of the row they are about, or as the row is said again; every list reads them with the row, in its one read.
+// The tasks a session with no sandbox was asked for (`memory/work-origin.ts sessionsOpened`) are one read of the store, as the daemon
+// starts and where another sender's words are recorded for work, never on a timer.
 // This preserves atomicity, not a measured latency bound or permission for unrelated synchronous calls.
 //
 // What a file reaches is its imports, followed from `daemon.ts` (`test-near.ts importersOf`, read the other way): a

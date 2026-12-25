@@ -8,6 +8,7 @@ import { chooseFront, planTwin, startingFront } from '../providers/front.js';
 import { KEYS, keyNow, onKeysChanged } from '../providers/keys.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { isPlanChat } from '../providers/logins.js';
+import type { Mover } from '../workers/sandbox-move.js'; import { NONE_LEFT } from '../workers/session-left.js';
 
 import type { FrontOptions } from './front-options.js';
 
@@ -26,12 +27,12 @@ type Sits = <B extends { readonly mine: boolean }, T>(by: B, sat: (by: B) => Pro
  *  session is closed, and the answer that sat there, or is about to (`sit`), stops. Any other goes on. It tells no row. */
 export const onSandboxed = (o: Pick<FrontOptions, 'repo' | 'movers'>, chat: { readonly sits: () => boolean; readonly stop: () => void; readonly unseat: () => void }): { readonly off: () => void; readonly sit: Sits } => {
   let sitting = false;
-  const part = (): readonly [] => {
+  const open = (): readonly [] => {
     if (ownWorkOpens('chat', o.repo)) return [];
     if (sitting || chat.sits()) chat.stop();
     chat.unseat();
     return [];
-  };
+  }, part: Mover = { ...NONE_LEFT, open };
   o.movers?.add(part);
   return {
     off: () => { o.movers?.delete(part); },

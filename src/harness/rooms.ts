@@ -395,7 +395,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       return reopen(taskId, firstOf(target.value), { ours: true, to: target.value });
     },
     rest: async (taskId) => { const result = await restRoom(held.get(taskId), taskId, (h) => { closed(taskId, h, `its CLI was closed by you — ${RETURN} opens it again on its session`); }, (h) => h.lease === null ? Promise.resolve() : o.pool.park(h.lease)); if (!result.ok) say(taskId, result.error); return result; },
-    revive: () => reviveAll(o.store, held, revived, (row) => dropEmpty(o, row)),
+    revive: () => { o.pool.stopLeft(); return reviveAll(o.store, held, revived, (row) => dropEmpty(o, row)); },
     shut: () => {
       shutting = true;
       verdicts.close();

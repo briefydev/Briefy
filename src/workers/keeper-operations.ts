@@ -42,6 +42,8 @@ export const keeperOperations = (rooms: Map<string, HeldRoom>, open: (s: KeeperO
   const opening = new Map<string, Promise<Answer>>();
   const operations: Readonly<Record<string, Operation>> = {
     close: async (h, input) => { await endRoom(rooms, input.workerId, h); return ok('closed'); },
+    // Its task is no longer the user's own. A session in the sandbox is not touched.
+    endOpen: async (h, input) => { if (!h.open) return ok('kept'); closed(input.workerId); await endRoom(rooms, input.workerId, h); return ok('closed'); },
     draft: async (h, input) => ok(await h.worker.draft?.(z.object({ ask: z.string(), evidence: z.string() }).parse(input.value)) ?? false),
   };
   /** After the open asked before it, whatever became of that one: its own caller hears it. Its place is taken at once, so

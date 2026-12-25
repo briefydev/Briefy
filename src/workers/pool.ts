@@ -10,7 +10,7 @@ import { dialOf, type Profile } from '../core/profile.js';
 import type { Compiled } from '../memory/compile.js';
 import type { Mode } from '../core/intent.js';
 import { listOf, type AskSaid, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
-import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, keptOf, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, rulesKey, shellsOf, spareServes, spawnedAs, netOf, workerIdOf, type RoomClaim } from './pool-room.js';
+import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, keptOf, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, rulesKey, shellsOf, spareServes, spawnedAs, netOf, roomWorkerId, workerIdOf, type RoomClaim } from './pool-room.js'; import { endOpen } from './keeper-move.js';
 import type { Egress } from './egress.js';
 import { createHolds, type Parked } from './holds.js';
 import { createSubagents } from './subagents.js';
@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { freePort, workerGit } from './env.js';
 import { forwardsOn } from './forward.js';
 import { guardedForReview, jailFor, type Jail, type JailBackend } from './jail.js';
-import { opensOn, readsOnly } from './sandbox-for.js'; import { moverOf, startOf, type Mover } from './sandbox-move.js';
+import { opensOn, readsOnly } from './sandbox-for.js'; import { moverOf, startOf, type Mover } from './sandbox-move.js'; import { leftOf, type LeftRunning } from './session-left.js';
 import { answersFor, factsHeld, vendorHomeFor } from './vendor-home.js';
 import { existsSync } from 'node:fs';
 import { bornWithConsent } from './born.js';
@@ -67,7 +67,7 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
    *  their setting opens it (`sandbox-for.ts`). */
   readonly jail: JailBackend;
   /** Whether a task is the user's own work, asked at each spawn. Absent: none is known to be. */
-  readonly traced?: (taskId: string) => boolean; /** Whether that is read off this other work. */ readonly restsOn?: (taskId: string, on: string) => boolean; /** Every pool's move of the workers it has open, for work another repo's front heard words for. */ readonly movers?: Set<Mover>;
+  readonly traced?: (taskId: string) => boolean; /** Whether that is read off this other work. */ readonly restsOn?: (taskId: string, on: string) => boolean; /** Whether another sender's words are recorded for it. */ readonly shared?: (taskId: string) => boolean; /** The tasks a session with no sandbox was asked for. */ readonly sessions?: LeftRunning['sessions']; /** Every pool's move of the workers it has open, for work another repo's front heard words for. */ readonly movers?: Set<Mover>;
   /** The goal's files folder a task's worker hands on in (`scratch.ts GOAL_FILES`): null for no goal. */
   readonly goalFiles?: GoalFiles;
   /** The model a worker would run on this adapter now, so a spare is warmed on it. A spare booted without one
@@ -165,7 +165,7 @@ export type Pool = {
    *  (`slots.ts slotFrom`), false where it is the caller's to remove. `said` hears what git ignores that the task made
    *  was set aside. */
   readonly recycle?: (worktree: Worktree, said?: Said) => Promise<boolean>;
-  readonly close: () => Promise<void>;
+  /** Stops what sessions with no sandbox left running, for each task no longer the user's own. */ readonly stopLeft: () => void; readonly close: () => Promise<void>;
 };
 
 export const createPool = (o: PoolOptions): Pool => {
@@ -235,7 +235,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const workerId = workerIdOf({ room, taskId, id }, () => `${adapter.capability.id}-${String(workers)}`);
     if (taskId !== null) tasks.set(workerId, { taskId, mode }); const leg = legMark(), policy = sessionAuthorityOf(o.sessionAuthority, () => refOf(workerId)), ownership = nativeOwner({ adapter: adapter.capability.id, read: o.nativeOwner, ref: () => refOf(workerId), policy, cleanup: (close) => endNativeLeg(leg, workerId, close, o.sweeper), denied: () => { tasks.delete(workerId); forget(workerId); if (allocated !== null) track(allocated.close().catch(() => undefined)); }, room, start: { workerId, leg } });
     // Kept with the spawn, not read from the task: a call made while this worker closes is still judged by how it runs.
-    const start = startOf({ open: opens({ adapter, taskId, mode, answer, room }), backend: o.jail }), ref = (): WorkerRef => ({ ...refOf(workerId), ...start.run, ...(allocated?.open?.() === true ? { open: true } : {}) }), { calling, ...asked } = holds.channels(workerId, { decided, ask: start.ask({ onPermission: (req, signal) => o.onPermission(ref(), req, signal), onAsk: (question, options, signal, whose) => o.onAsk({ ...ref(), whose }, question, options, signal) }) }), channels = start.gate(asked);
+    const start = startOf({ open: opens({ adapter, taskId, mode, answer, room }) && (room === undefined || left.asks(taskId)), backend: o.jail }), ref = (): WorkerRef => ({ ...refOf(workerId), ...start.run, ...(allocated?.open?.() === true ? { open: true } : {}) }), { calling, ...asked } = holds.channels(workerId, { decided, ask: start.ask({ onPermission: (req, signal) => o.onPermission(ref(), req, signal), onAsk: (question, options, signal, whose) => o.onAsk({ ...ref(), whose }, question, options, signal) }) }), channels = start.gate(asked);
     // A linked worktree writes its own gitdir, its objects to its own store, and none of the main repo's .git
     // (`checkout-common.ts gitWritableOf`). **Not even its own branch** (1.40): the
     // worker's HEAD is detached, so its commits land in this worktree's gitdir and the daemon moves the branch from
@@ -254,7 +254,7 @@ export const createPool = (o: PoolOptions): Pool => {
     allocated = ownership.wrap(worker); return { admit: ownership.admit, ownerCheck: ownership.valid, retirementAuthority: ownership.owns, worker: allocated, worktree, adapter: adapter.capability.id, model: model ?? null, taskId, mode, ...answerSession({ answer, ...carried }), jail, ...start.run, ...start.leaves, port, leg, sweeper: o.sweeper, warm: false, context: JSON.stringify(settings.context ?? []), ...spawnedOn };
   };
 
-  const nextSlot = slotNames(), moves = moverOf({ repo: o.repo, active, ending: parked, traced: o.traced, restsOn: o.restsOn, parked: holds.held, close: (l) => { track(closeLeg(l)); }, bus: o.bus }); o.movers?.add(moves);
+  const nextSlot = slotNames(), moves = moverOf({ repo: o.repo, active, ending: parked, traced: o.traced, shared: o.shared, sessions: o.sessions, ends: (taskId) => endOpen(roomWorkerId(taskId)), restsOn: o.restsOn, parked: holds.held, close: (l) => { track(closeLeg(l)); }, closed: (l) => tryCatch(() => closeLeg(l)), bus: o.bus }), left = leftOf(moves); o.movers?.add(moves);
 
   // When this pool last put a worker on a task of its repo (M17 E6). Back-to-back tasks of one repo share the
   // brief's stable head, so the second one's prefix is still cached; the semaphore is what puts them back to
@@ -369,8 +369,8 @@ export const createPool = (o: PoolOptions): Pool => {
     const moved = await briefedAt(onto === undefined ? await renameBranch(spare.worktree, branch, rules, cut) : await rebaseWorktree(spare.worktree, branch, rules, { ...cut, from: onto }), brief); if (!moved.ok) return moved;
     // Kept as it is only where it was spawned as this claim wants it (`pool-room.ts spawnedAs`).
     const setup = await setupNow(adapter, moved.value.path);
-    if (spare.answer === asked.answer && spare.textOnly === asked.textOnly && spawnedAs(spare, { adapter, mode, model, context: JSON.stringify(o.context?.(taskId) ?? []), rules: rulesKey(rules), setup, open: opens({ adapter, taskId, mode, answer: asked.answer }), nobodyAsked: o.nobodyAsked })) return ok(lease({ ...spare, worktree: moved.value }, taskId, mode));
-    const prepared = await preparedIn(moved.value, adapter, { scratch: scratch.for(moved.value.path), rules, commit }), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior);
+    if (await clearIf({ taskId, fits: spare.answer === asked.answer && spare.textOnly === asked.textOnly && spawnedAs(spare, { adapter, mode, model, context: JSON.stringify(o.context?.(taskId) ?? []), rules: rulesKey(rules), setup, open: opens({ adapter, taskId, mode, answer: asked.answer }), nobodyAsked: o.nobodyAsked }) })) return ok(lease({ ...spare, worktree: moved.value }, taskId, mode));
+    const prepared = await preparedIn(moved.value, adapter, { scratch: scratch.for(moved.value.path), rules, commit }), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior); await portOnceClear(taskId, moved.value, spare.port);
     return ok(lease(spawn({ adapter, worktree: moved.value, prepared, taskId, mode, ...answerSession(asked), port: spare.port, ...(model === undefined ? {} : { model }) }), taskId, mode));
   };
 
@@ -407,13 +407,16 @@ export const createPool = (o: PoolOptions): Pool => {
     return [...mine.map((l) => l.worktree), ...(left === undefined ? [] : [left])].find((w) => existsSync(w.path));
   };
 
+  /** The port of a worker, once nothing its task left running with no sandbox is seen: the last wait before each start. Where something is, the checkout stays the task's. */
+  const portOnceClear = async (taskId: string, worktree: Worktree, port?: number): Promise<number> => { const free = port ?? await freePort(), stopped = await left.before(taskId); if (!stopped.ok) { inherited.set(taskId, worktree); throw new Error(stopped.error); } return free; }, clearIf = async ({ taskId, fits }: { readonly taskId: string; readonly fits: boolean }): Promise<boolean> => fits && (await left.before(taskId)).ok;
+
   /** No spare to claim: the checkout is cut now, on the task's own branch, and the worker boots in it. */
   const cold = async ({ adapter, taskId, mode, branch, brief, commit, model, from, fresh, room, dir, ...asked }: Claim & { room?: RoomClaim; dir?: string | undefined }): Promise<Result<Leased, string>> => {
     await prune();
     const wt = await createWorktree(o.repo, branch, o.rules(taskId), { ...(from === undefined ? {} : { from }), commit, fresh, detach: true, dir });
     if (!wt.ok) return err(`worktree: ${wt.error.message}`);
     // A checkout whose brief could not be written is never left behind: it was cut for this claim alone.
-    return briefedThen(wt.value.path, brief, async () => ok(lease(spawn({ adapter, worktree: wt.value, prepared: await preparedIn(wt.value, adapter, { scratch: scratch.for(wt.value.path), rules: o.rules(taskId), commit }), taskId, mode, ...answerSession(asked), port: await freePort(), ...namedOf(model, room) }), taskId, mode)), () => removeWorktree(wt.value));
+    return briefedThen(wt.value.path, brief, async () => ok(lease(spawn({ adapter, worktree: wt.value, prepared: await preparedIn(wt.value, adapter, { scratch: scratch.for(wt.value.path), rules: o.rules(taskId), commit }), taskId, mode, ...answerSession(asked), port: await portOnceClear(taskId, wt.value), ...namedOf(model, room) }), taskId, mode)), () => removeWorktree(wt.value));
   };
 
   const claim = async ({ adapter: id, taskId, mode, kept: left, from, model, branch, brief, commit, fresh, room, dir, ...asked }: Acquire): Promise<Result<Leased, string>> => {
@@ -423,7 +426,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const rules = commitRules({ taskId, branch, model: model ?? adapter.capability.id, commit, ...(room === undefined ? {} : { driven: true }) });
     const kept = checkoutFor(taskId);
     // A worker of its own there — on the session the task left, where that ran in this very checkout (5a).
-    if (kept) return briefedThen(kept.path, brief, async () => ok(lease(spawn({ adapter, worktree: kept, prepared: await preparedFor(scratch.for(kept.path), adapter), taskId, mode, port: await freePort(), ...named, ...(left?.cwd === kept.path ? { kept: left } : {}) }), taskId, mode)));
+    if (kept) return briefedThen(kept.path, brief, async () => ok(lease(spawn({ adapter, worktree: kept, prepared: await preparedFor(scratch.for(kept.path), adapter), taskId, mode, port: await portOnceClear(taskId, kept), ...named, ...(left?.cwd === kept.path ? { kept: left } : {}) }), taskId, mode)));
     // A session taken up again is never a spare's: it reopens in the checkout it ran in or not at all — nor is a room.
     const spare = spareServes({ resume: left?.session, room }) ? spares.get(id)?.shift() : undefined;
     // A task that already has a branch is taking its own up again; anything else must get a name nobody has.
@@ -434,8 +437,8 @@ export const createPool = (o: PoolOptions): Pool => {
 
   /** An earlier life's checkout is claimed only once nothing of that life writes in it (`o.fence`): refused, it stays
    *  inherited for the claim after, and no worker starts beside the one still there. A room comes back to its own CLI. */
-  const reconciled = async (taskId: string): Promise<string | null> => { for (const l of parked) if (l.taskId === taskId) { const ended = await tryCatch(() => closeLeg(l)); if (!ended.ok) return cleanupHold(ended.error); } return null; };
-  const fenced = async (a: Acquire): Promise<Result<Leased, string>> => { const held = await reconciled(a.taskId); if (held !== null) return err(held); const git = await workerGit(o.repo); if (!git.ok && git.missing !== 'git') return err(git.error); const left = a.room !== undefined || [...parked].some((l) => l.taskId === a.taskId) ? undefined : inherited.get(a.taskId); const refused = left === undefined || o.fence === undefined ? null : await o.fence(left.path); return refused === null ? claim(a) : err(refused); };
+  const reconciled = async ({ taskId }: Pick<Acquire, 'taskId'>): Promise<string | null> => { for (const l of parked) if (l.taskId === taskId) { const ended = await tryCatch(() => closeLeg(l)); if (!ended.ok) return cleanupHold(ended.error); } const stopped = await left.before(taskId); return stopped.ok ? null : stopped.error; };
+  const fenced = async (a: Acquire): Promise<Result<Leased, string>> => { const held = await reconciled(a); if (held !== null) return err(held); const git = await workerGit(o.repo); if (!git.ok && git.missing !== 'git') return err(git.error); const from = a.room !== undefined || [...parked].some((l) => l.taskId === a.taskId) ? undefined : inherited.get(a.taskId); const refused = from === undefined || o.fence === undefined ? null : await o.fence(from.path); return refused === null ? claim(a) : err(refused); };
 
   const close = async (): Promise<void> => {
     closed = true; for (const timer of timers) clearTimeout(timer); seat.leave();
@@ -487,18 +490,17 @@ export const createPool = (o: PoolOptions): Pool => {
       // Every predecessor must finish cleanup before another worker gets the same checkout.
       // Native predecessors also retain their exact durable ownership checks.
       // Capture stop authority before forgetting the old worker's task mapping; recheck it after retirement.
-      const left = keptOf(l, id, how);
-      const native = l.adapter === 'codex-native', permission = native ? sessionAuthorityOf(o.sessionAuthority, () => ({ workerId: l.worker.id, taskId: l.taskId, mode: l.mode })).sessionAuthority : undefined; forget(l.worker.id); active.delete(l); parked.add(l);
+      const before = keptOf(l, id, how), native = l.adapter === 'codex-native', permission = native ? sessionAuthorityOf(o.sessionAuthority, () => ({ workerId: l.worker.id, taskId: l.taskId, mode: l.mode })).sessionAuthority : undefined; forget(l.worker.id); active.delete(l); parked.add(l);
       const retired = tryCatch(() => closeLeg(l)); track(retired);
       // A model belongs to its adapter: a rotation on the same one keeps it, a switch to another does not — unless
       // the caller named the one it wants.
       const model = rotationModel(l, to, named);
       const replacement = (prepared: Prepared): Result<Leased, string> => { parked.delete(l); if (closed) return err(CLOSED); const owned = l.adapter === 'codex-native' ? l.retirementAuthority?.() : undefined; const allowed = owned?.ok === false ? owned : permission?.(); if (allowed?.ok === false) return err(`${NATIVE_REFUSED.authority} ${allowed.error}`); return mapErr(attempt(() => {
-        const next = spawn({ adapter, worktree: l.worktree, prepared, taskId: l.taskId, mode: l.mode, ...answerSession(l), port: l.port, ...left, ...(model === null ? {} : { model }) }); return l.taskId === null ? next : lease(next, l.taskId, l.mode);
+        const next = spawn({ adapter, worktree: l.worktree, prepared, taskId: l.taskId, mode: l.mode, ...answerSession(l), port: l.port, ...before, ...(model === null ? {} : { model }) }); return l.taskId === null ? next : lease(next, l.taskId, l.mode);
       }), (e) => e.message); };
       // A switch to another adapter is handed the folders of yours that one's CLI reads, found while the predecessor
       // retires; a rotation on the same one, its own.
-      return Promise.all([retired, id === l.adapter ? preparedOn(l.jail) : yoursOf(adapter).then((yours): Prepared => ({ ...shellsOf(l.jail), ...yours }))]).then(([shut, ready]) => shut.ok ? replacement(ready) : err(native ? `${NATIVE_REFUSED.authority} Native predecessor retirement failed: ${shut.error.message}` : cleanupHold(shut.error)));
+      return Promise.all([retired, id === l.adapter ? preparedOn(l.jail) : yoursOf(adapter).then((yours): Prepared => ({ ...shellsOf(l.jail), ...yours }))]).then(async ([shut, ready]) => { const stopped = l.taskId === null || !shut.ok ? ok(undefined) : await left.before(l.taskId); return !stopped.ok ? stopped : shut.ok ? replacement(ready) : err(native ? `${NATIVE_REFUSED.authority} Native predecessor retirement failed: ${shut.error.message}` : cleanupHold(shut.error)); });
     },
     release: async (l) => {
       await park(l);
@@ -510,7 +512,7 @@ export const createPool = (o: PoolOptions): Pool => {
     renamed: (l, branch) => { const named = { ...l, worktree: { ...l.worktree, branch } }; for (const held of [active, parked]) if (held.delete(l)) held.add(named); return named; },
     parked: holds.parked,
     waitOn: holds.waitOn,
-    inherit: (taskId, worktree) => void inherited.set(taskId, worktree),
+    inherit: (taskId, worktree) => void inherited.set(taskId, worktree), stopLeft: left.all,
     // Closed pools kept their proxy and four spare listeners until process exit (2026-11-17/18).
     close: () => close().finally(() => { o.movers?.delete(moves); return o.egress?.close?.(); }),
   };

@@ -12,19 +12,23 @@ import { filedForSandbox } from '../memory/work-origin.js';
 import type { Forbid, SpawnOptions } from './adapter.js';
 import type { Jail, JailBackend } from './jail.js';
 import type { Leased } from './pool.js';
+import { leftBy, type LeftRunning } from './session-left.js';
 
 /** Closes each open worker whose task is not known to be the user's own, and answers the tasks that rest on the work `on`, whose
  *  rows say `why`. Any other was closed as its own origin could not be read, and its row says that. */
-export type MoveOpen = (on: string, why: (taskId: string) => string) => readonly string[];
+type CloseOpen = (on: string, why: (taskId: string) => string) => readonly string[];
+/** `left`: stops what the open sessions of that work left running, once another sender's words for it are recorded. */
+export type MoveOpen = { readonly open: CloseOpen; readonly left: (on: string) => void };
 /** One pool's part of a move: its open workers closed, and each row still to be told: what `own` says, where the setting moved it. A
  *  repository's chat has a part too, which ends its own session where the setting puts it in the sandbox, and tells no row. */
-export type Mover = () => readonly { readonly taskId: string; readonly own?: string; readonly restsOn: (on: string) => boolean; readonly say: (detail: string, o?: Parameters<EventBus['emit']>[1]) => void }[];
+export type Mover = LeftRunning & { readonly open: () => readonly { readonly taskId: string; readonly own?: string; readonly restsOn: (on: string) => boolean; readonly say: (detail: string, o?: Parameters<EventBus['emit']>[1]) => void }[] };
 const SET_OFF = 'your tasks now run in the sandbox (/settings own-work), so this goes on there';
 const UNCONFIRMED = 'this work could not be confirmed as yours, so it goes on in the sandbox until it can be';
 /** The move of every attached repository's pool: work of one can be spoken to, or joined, from another. Every worker is
  *  closed before a row is told: a row that cannot be saved is still shown, leaves none open, and stops nothing that asked for the move. */
-export const moveAll = (movers: ReadonlySet<Mover>): MoveOpen => (on, why) => {
-  const moved = [...movers].flatMap((move) => move()).map((each) => ({ ...each, rests: each.restsOn(on) }));
+export const moveAll = (movers: ReadonlySet<Mover>): MoveOpen => ({ open: closeAll(movers), left: leftBy(movers) });
+const closeAll = (movers: ReadonlySet<Mover>): CloseOpen => (on, why) => {
+  const moved = [...movers].flatMap((move) => move.open()).map((each) => ({ ...each, rests: each.restsOn(on) }));
   for (const { taskId, own, rests, say } of moved) {
     const detail = own ?? (rests ? why(taskId) : UNCONFIRMED), saved = attempt(() => { say(detail); });
     if (saved.ok) continue;
@@ -105,15 +109,20 @@ export const unlessLeft = async (lease: Pick<Leased, 'leaves'>, work: () => Prom
 };
 
 /** The pool's own move. `ending`: leases it is closing already, whose calls stop as well. */
-export const moverOf = (o: { readonly repo: string; readonly active: ReadonlySet<Leased>; readonly ending: ReadonlySet<Leased>; readonly traced: ((taskId: string) => boolean) | undefined; readonly restsOn: ((taskId: string, on: string) => boolean) | undefined; readonly parked: (workerId: string) => boolean; readonly close: (l: Leased) => void; readonly bus: EventBus }): Mover => () => {
-  const opens = ownWorkOpens('worker', o.repo), stays = (taskId: string): boolean => opens && o.traced?.(taskId) === true;
-  return [...o.active, ...o.ending].flatMap((l) => {
-    const { taskId } = l;
-    if (l.leaves === undefined || hasLeft(l) || taskId === null || stays(taskId)) return [];
-    const parked = o.parked(l.worker.id);
-    l.leaves.abort(parked ? PARKED : undefined);
-    if (!o.active.has(l)) return [];
-    if (!parked) o.close(l);
-    return [{ taskId, ...(opens ? {} : { own: SET_OFF }), restsOn: (on: string) => o.restsOn?.(taskId, on) === true, say: (detail, how) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, how); } }];
-  });
-};
+export const moverOf = (o: { readonly repo: string; readonly active: ReadonlySet<Leased>; readonly ending: ReadonlySet<Leased>; readonly traced: ((taskId: string) => boolean) | undefined; readonly shared: ((taskId: string) => boolean) | undefined; readonly sessions: LeftRunning['sessions']; readonly restsOn: ((taskId: string, on: string) => boolean) | undefined; readonly parked: (workerId: string) => boolean; readonly close: (l: Leased) => void; /** Waits for that close. */ readonly closed: (l: Leased) => Promise<unknown>; /** Ends the open session its holder still runs for a task. */ readonly ends: (taskId: string) => Promise<void>; readonly bus: EventBus }): Mover => ({
+  restsOn: (taskId, on) => o.restsOn?.(taskId, on) === true, say: (taskId, detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, { onPersistError: 'deliver' }); },
+  shared: (taskId) => o.shared?.(taskId) === true, sessions: o.sessions,
+  closed: async (taskId) => { await Promise.all([...o.active, ...o.ending].filter((l) => l.taskId === taskId && hasLeft(l)).map(o.closed)); await o.ends(taskId); },
+  open: () => {
+    const opens = ownWorkOpens('worker', o.repo), stays = (taskId: string): boolean => opens && o.traced?.(taskId) === true;
+    return [...o.active, ...o.ending].flatMap((l) => {
+      const { taskId } = l;
+      if (l.leaves === undefined || hasLeft(l) || taskId === null || stays(taskId)) return [];
+      const parked = o.parked(l.worker.id);
+      l.leaves.abort(parked ? PARKED : undefined);
+      if (!o.active.has(l)) return [];
+      if (!parked) o.close(l);
+      return [{ taskId, ...(opens ? {} : { own: SET_OFF }), restsOn: (on: string) => o.restsOn?.(taskId, on) === true, say: (detail, how) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, how); } }];
+    });
+  },
+});
