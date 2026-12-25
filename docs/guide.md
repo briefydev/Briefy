@@ -1183,7 +1183,8 @@ sandbox too:
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without
   asking, runs here without asking; what it asks leave for, your permission mode answers. The ones that may act later
   or elsewhere, such as a schedule, a workflow or a message to another session, run only on a line you type at your own
-  machine, never on a phone's, a script's or a turn the chat starts by itself. Its questions come up on Briefy's card,
+  machine or in the session that runs as you, whose own follow-on turns are told only of work that began with you; never
+  on a phone's or a script's line, or on a turn the sandboxed session starts by itself. Its questions come up on Briefy's card,
   one at a time; the card takes one choice, and the chat is told so where a question allowed several. A question one of
   your own tool servers asks comes up there too, a card a field, and the server is told no where you decline or nobody
   is asked. While it is in its own plan mode it changes nothing in your project: Briefy's own tools hold to that mode
