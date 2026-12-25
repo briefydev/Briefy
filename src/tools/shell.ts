@@ -132,7 +132,7 @@ const pushesOf = (where: Where | null, command: string, why: string | null, ctx:
     if (why === PUBLISHING || why === UNREAD_LINE) return null;
     const said = await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']);
     return said === 'y' ? null : `not pushed: ${said === 'n' ? 'the user said no' : `nobody said yes, and its card closed with “${said}”`}`;
-  }));
+  }, { folder: ctx.cwd }));
 /** What a run lets go of once it has ended: its sandbox, and its pushes' signal. */
 const release = async (box?: Sandbox, pushes?: Pushes): Promise<void> => { box?.done(); await pushes?.close(); };
 

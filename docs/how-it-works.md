@@ -150,7 +150,7 @@ Slack or Telegram. Each is posted with `[secret hidden]` where the secret stood,
 
 A worker's own `git commit` reaches its task's branch with no card, so what would leave is read first: before a merge
 moves your branch (or the merge queue's), and before any push Briefy or its chat makes (a pull request's branch, a fix
-to one, the chat's git tool, and a push git starts from the chat's shell line, where git runs hooks set in config),
+to one, the chat's git tool, and a push git starts from the chat's shell line, where git was seen to ask at one),
 each commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line
 that was already there is not read again; a merge of two is read for what it adds past the merge git would make itself,
 and a merge of more parents against each parent in turn, for every line none of its parents holds. Replace refs are

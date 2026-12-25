@@ -90,7 +90,7 @@ export type HarnessAsk = { readonly reason: string; readonly person: boolean; /*
 /** **The launch the person's own line gets** (`tools/own-launch.ts`): no sandbox, the CLI's own permission mode deciding. */
 export type AsYou = {
   /** What the CLI is started with, read before it starts; it throws, with why, where git could not ask at a push. */
-  readonly start: () => Promise<{ readonly env: Readonly<Record<string, string>>; readonly done: () => void }>;
+  readonly start: () => Promise<{ readonly env: Readonly<Record<string, string>>; /** What the model is told of the git it has. */ readonly said?: string; readonly done: () => void }>;
   /** The dial as it stands, which sets the CLI's own permission mode. */
   readonly dial: () => Profile;
   /** The chat's turn as it stands, by its id. */
