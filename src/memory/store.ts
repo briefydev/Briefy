@@ -24,7 +24,7 @@ import { rowEventStore, type CompletionPolicy, type RowEventStore } from './stor
 export type { Memory } from './store-memories.js';
 import { TASKS_V47 } from './landings.js';
 export { taskIn, type TaskPatch, type TaskRow } from './store-tasks.js';
-export { goalIn, rowsNamed, type GoalRow } from './store-goals.js';
+export { goalIn, goalRows, rowsNamed, type GoalRow } from './store-goals.js';
 export type { RepoMark } from './store-marks.js';
 export type { PrRow } from './store-prs.js';
 export type { IssueRef } from './store-issues.js';

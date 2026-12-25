@@ -69,10 +69,7 @@ const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mo
 const RECALL = 8;
 
 /** A row a stop has already closed: a card a draft would raise for it stands for the whole of `WORKER.askTimeoutMs`. */
-const closed = (store: Store, taskId: string): boolean => {
-  const rows = store.tasks();
-  return rows.ok && rows.value.some((r) => r.id === taskId && TERMINAL.has(r.state));
-};
+const closed = (store: Store, taskId: string): boolean => TERMINAL.has(taskIn(store, taskId)?.state ?? '');
 
 /** What a line compiles to before a task is started on it (row 59): the spec. Nothing is written to a row here but
  *  what the compile's own `phase` says (S205) — a draft made while the plan card is read has none and may go with the

@@ -13,7 +13,7 @@ import { declaredChecks } from './checks.js';
 import { repoLines, repoState } from './repo-state.js';
 import { archiveRepo, ARCHIVE, REMOVE, removeRepo, type LeaveAsk } from './repo-leave.js';
 import type { GoneRepo } from './repo-rows.js';
-import { err } from '../core/result.js'; import { plural } from '../core/words.js';
+import { err, valuesOf } from '../core/result.js'; import { plural } from '../core/words.js';
 import { localDay } from '../core/time.js';
 import type { Front, FrontOptions } from './front.js'; import { ciChecksBrief } from '../core/ci-checks.js';
 import { settled } from './offer-init.js'; import { NOT_A_REPO } from './booted.js';
@@ -40,8 +40,7 @@ const goneLine = (g: GoneRepo, all: readonly GoneRepo[]): string => {
 const listRepo = async (o: RepoAsk): Promise<string> => {
   const state = await repoState(o.cwd);
   if (!state.ok) return state.error;
-  const gone = o.elsewhere.gone();
-  const rows = gone.ok ? gone.value : [];
+  const rows = valuesOf(o.elsewhere.gone());
   return [...repoLines(state.value), ...(rows.length === 0 ? [] : ['gone', ...rows.map((g) => goneLine(g, rows))])].join('\n');
 };
 

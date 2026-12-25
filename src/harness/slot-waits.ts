@@ -63,7 +63,6 @@ export const splitOf = (free: number, waiting: number, open: Iterable<Why>, ms: 
   return { ...shared(takes, took, ms), ...shared(rest, held, ms), ...(beyond > 0 ? { beyond } : {}) };
 };
 
-/** Two splits added. */
 export const added = (a: Split, b: Split): Split => {
   const out: Partial<Record<Why | 'beyond', number>> = { ...a };
   for (const [k, v] of Object.entries(b)) if (isKey(k)) out[k] = (out[k] ?? 0) + v;

@@ -13,7 +13,7 @@ import type { Leased } from '../workers/pool.js';
 import type { RoomState } from '../workers/room-signals.js';
 import { turnLedger, type Room, type TurnLedger } from './room-ledger.js';
 import type { RoomWay } from './room-login.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { AsPerson } from '../memory/work-origin.js';
 import type { EventBus } from '../core/events.js';
 import type { Meter } from '../core/meter.js';
@@ -122,8 +122,7 @@ export const metered = (o: { readonly store: Pick<Store, 'updateTask'>; readonly
 /** The boot: every room this repo's board names — open, or past `/done` and still standing — that is not held yet,
  *  brought back by `revived`, one after another; and every one ended with its checkout still there, to `ended`. */
 export const reviveAll = async (store: Pick<Store, 'tasks'>, held: ReadonlyMap<string, unknown>, revived: (row: TaskRow) => Promise<void>, ended: (row: TaskRow) => Promise<unknown>): Promise<void> => {
-  const rows = store.tasks();
-  for (const row of rows.ok ? rows.value : []) {
+  for (const row of taskRows(store)) {
     if (reopens(row) && !held.has(row.id)) await revived(row);
     else if (endedRoom(row)) await ended(row);
   }

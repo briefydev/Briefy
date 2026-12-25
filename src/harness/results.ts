@@ -5,7 +5,7 @@ import { checkTaskReversal, restoreTaskCompletion } from './task-completion.js';
 import { err, ok, type Result } from '../core/result.js'; import { BUFFER_BYTES, git, saidBy } from '../core/git-output.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import type { EventBus } from '../core/events.js';
-import { taskIn, type Origin, type Store } from '../memory/store.js';
+import { goalIn, taskIn, type Origin, type Store } from '../memory/store.js';
 import { originLine } from '../memory/work-origin.js';
 import { creditUndone, tookBack } from '../memory/undo-credit.js';
 import { existsSync } from 'node:fs';
@@ -65,8 +65,7 @@ export const inCheckout = async (cwd: string, args: readonly string[], input?: s
 };
 
 const goalOf = (store: Store, id: string): Result<Work, string> => {
-  const goals = store.goals();
-  const g = goals.ok ? goals.value.find((row) => row.id === id) : undefined;
+  const g = goalIn(store, id);
   return g ? ok({ ...g, kind: 'goal', brief: g.line }) : err(`no goal ${id}`);
 };
 

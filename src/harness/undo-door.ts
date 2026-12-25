@@ -3,7 +3,7 @@
 // inverse that is a door of its own: a line you sent, taken back whole (the owner, 2026-11-30).
 import { z } from 'zod';
 import { lastUndo, lineBack, saysTo, type Undo } from '../core/undo.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, valuesOf } from '../core/result.js';
 import type { Booted } from './boot.js';
 import { taking, type Handler } from './taking.js';
 import type { UndoAsk } from '../tools/types.js';
@@ -16,10 +16,7 @@ export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'tas
 /** Said where the log moved on under the confirm: nothing is taken back on an answer to a question about the past. */
 const NEWER = 'left as it is: something newer happened — press ^Z again';
 
-const lastOf = (b: Pick<Booted, 'store'>): Undo => {
-  const tail = b.store.recent(UNDOABLE, UNDO_TAIL);
-  return lastUndo(tail.ok ? tail.value : []);
-};
+const lastOf = (b: Pick<Booted, 'store'>): Undo => lastUndo(valuesOf(b.store.recent(UNDOABLE, UNDO_TAIL)));
 
 /** **The confirm goes with the moment it was about** (the owner, 2026-11-30): your next line in this folder takes it
  *  down (`WITHDRAWN`), so a `y` long after never undoes something you no longer see. */
@@ -78,8 +75,7 @@ const ofTasks = (b: Pick<Booted, 'store'>, tasks: readonly string[], field: 'wor
  *  said. Its folder is on `line.undone`, so its next birth asks (cards2-10). **What it takes is read from the log**
  *  (`lineBack`), never from the request: only the line's key is taken from that. */
 export const lineUndo = (b: Pick<Booted, 'bus' | 'tasks' | 'store'>): Handler => taking(lineParams, 'line.undo needs {line}', async (p) => {
-  const tail = b.store.recent(UNDOABLE, UNDO_TAIL);
-  const line = lineBack(tail.ok ? tail.value : [], p.line);
+  const line = lineBack(valuesOf(b.store.recent(UNDOABLE, UNDO_TAIL)), p.line);
   const stopped = line.tasks.filter((id) => b.tasks.kill(id).ok);
   b.bus.emit({ type: 'line.undone', line: p.line, tasks: [...line.tasks], ...(line.born === undefined ? {} : { folder: line.born.folder }) });
   const own = ofTasks(b, line.tasks, 'worktree');

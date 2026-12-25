@@ -5,10 +5,10 @@
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { createCurator } from '../memory/curator.js';
-import { memoryKind, proposalSchema } from '../memory/kinds.js';
-import type { Store } from '../memory/store.js';
-import { listMemories } from '../memory/view.js';
+import { createCurator } from './curator.js';
+import { memoryKind, proposalSchema } from './kinds.js';
+import type { Store } from './store.js';
+import { listMemories } from './view.js';
 
 /** A memory as the curator is proposed one, with the kind it was kept as and the repo it holds in. */
 const line = proposalSchema.pick({ text: true, tags: true, provenance: true, confidence: true, why: true }).extend({ kind: memoryKind, source: z.string().default('import'), repo: z.string().nullable().default(null) });

@@ -13,7 +13,7 @@ import { BRIEF, WORKER } from '../core/budgets.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
 import { cited, compileMemory } from '../memory/compile.js';
-import { recallInContext, taskIn, taskMemoryContext, type Store, type TaskRow } from '../memory/store.js';
+import { recallInContext, taskIn, taskMemoryContext, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { writtenBy } from '../memory/work-origin.js';
 import { memoryGoalOf, type MemoryContext } from '../memory/store-memories.js';
 import { forRepo } from '../memory/store-repo.js';
@@ -90,10 +90,8 @@ export const hostOf = (lease: Pick<Leased, 'jail' | 'open'>): HostEvidence => ({
 export const sandboxedNow = (was: Pick<Leased, 'open'>, now: Leased): string => (was.open === true && now.open !== true ? `This task now goes on in the sandbox. ${jailSaid(hostOf(now))}\n` : '');
 
 /** The other live tasks `of` says yes to. */
-export const liveBeside = (store: Store, taskId: string, of: (id: string) => boolean): readonly TaskRow[] => {
-  const rows = store.tasks();
-  return (rows.ok ? rows.value : []).filter((r) => r.id !== taskId && (r.state === 'running' || r.state === 'blocked' || r.state === 'verifying') && of(r.id));
-};
+export const liveBeside = (store: Store, taskId: string, of: (id: string) => boolean): readonly TaskRow[] =>
+  taskRows(store).filter((r) => r.id !== taskId && (r.state === 'running' || r.state === 'blocked' || r.state === 'verifying') && of(r.id));
 /** What they are doing, for the brief's sibling segment. */
 export const siblingsOf = (store: Store, taskId: string, of: (id: string) => boolean = () => true): string[] =>
   liveBeside(store, taskId, of)

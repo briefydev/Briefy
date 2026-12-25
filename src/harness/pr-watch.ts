@@ -23,7 +23,7 @@ import { knowing, rememberCi, rowNow, stillReady, type Knowing, type PrKnownDeps
 import { fileFix } from './pr-fix.js';
 import { sayPr, sayPrState as savePrState } from './pr-open.js';
 import { readFailures, readPr, type PrView } from './pr-read.js';
-import { err, mapErr, toError, type Result } from '../core/result.js';
+import { err, mapErr, toError, valuesOf, type Result } from '../core/result.js';
 import { publicationEvidence } from './pr-publication-evidence.js';
 import { dispatchMerge, reconcileMerge, type Merged, type MergeRefusal, type MergeStop } from './pr-merge.js';
 import { recordMergedPr } from './pr-merge-landed.js';
@@ -286,10 +286,7 @@ export const createPrWatch = (given: PrWatchDeps): PrWatch => {
   const said = (error: Error): void => { log(`PR watch (${d.repo}): ${error.message}`); };
   /** PRs with a read or a card in flight: the next tick reads of them only whether the card still stands. */
   const acts = createPrActs(d.asker, said);
-  const rows = (): readonly PrRow[] => {
-    const all = d.store.prsOf(d.repo);
-    return all.ok ? all.value : [];
-  };
+  const rows = (): readonly PrRow[] => valuesOf(d.store.prsOf(d.repo));
   const recovery = createPrRecovery({ ...d, rows });
   const one = async (w: Watching, pr: PrRow): Promise<void> => {
     const pending = await reconcileMerge(w, pr, (merged) => landed(w, pr, merged));

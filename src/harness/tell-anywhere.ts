@@ -6,7 +6,7 @@
 import { basename } from 'node:path';
 import type { EventBus, TellBy } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { WORK_OVER, type Store } from '../memory/store.js';
+import { taskIn, WORK_OVER, type Store } from '../memory/store.js';
 import { keepOwner } from './plan-card.js';
 import { workNamed } from './review-name.js';
 import type { TaskRunner } from './tasks.js';
@@ -22,8 +22,7 @@ export const tellsFrom = (o: { readonly store: Store; readonly tellers: Tellers;
   return {
     tell: (taskId, text, said, by) => {
       if (said.ok) return said;
-      const rows = o.store.tasks();
-      const home = rows.ok ? (rows.value.find((r) => r.id === taskId)?.repo ?? '') : '';
+      const home = taskIn(o.store, taskId)?.repo ?? '';
       const there = home === '' || home === o.repo ? undefined : o.tellers.get(home);
       if (there === undefined) return said;
       const told = there(taskId, text, by);

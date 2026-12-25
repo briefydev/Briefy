@@ -27,13 +27,13 @@ import { fixIdsOf } from '../core/fixes.js';
 import { git } from '../core/git-output.js';
 import { madeOf } from './made-of.js';
 import { paths, writeWhole } from '../core/paths.js';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
 import { inSeries } from '../core/series.js';
 import { oneAtATime } from '../core/serialize.js';
 import { localDate } from '../core/time.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { excludeOwnFiles } from '../workers/own-files.js';
-import { leftOver, namesIn } from './copied-in.js';
+import { leftOver, namesIn, NO_LINKS } from './copied-in.js';
 import { trackedInExports } from './exports-guard.js';
 import { placeOf } from './kept.js';
 import { codeOf } from './preview.js';
@@ -62,9 +62,6 @@ const LATE = 'the disk did not answer in time';
 const deadlineOf = (bytes: number): number => SAVE_MS + bytes / BYTES_PER_MS;
 /** How many saves of a task a take reads to find the version that landed. */
 const SAVES_READ = 100;
-/** Where a disk with no hard links says so (exFAT under bun says ENOTSUP, the second review of PR #513): the name is
- *  then taken by an empty file of Briefy's own, and the temporary renamed onto it. */
-const NO_LINKS: ReadonlySet<string> = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
 /** Why a write failed, in words that name no path: an error's own message names this machine's. */
 const WHY: Readonly<Record<string, string>> = { ENOSPC: 'the disk is full', EDQUOT: 'the disk quota is used up', EACCES: 'Briefy may not write there', EPERM: 'Briefy may not write there', EROFS: 'the disk is read-only' };
 
@@ -219,6 +216,8 @@ const sourceOf = async (store: string, file: KeptFile): Promise<Result<string, s
  *  exclusive copy did, for as long as it ran, and copied the film twice). */
 const madeName = async (t: Take, temp: string, to: string): Promise<Result<void, Error>> => {
   const linked = await tryCatch(() => t.calls.link(temp, to));
+  // Where a disk with no hard links says so (exFAT under bun says ENOTSUP), the name is taken by an empty file of
+  // Briefy's own, and the temporary renamed onto it.
   if (linked.ok || !NO_LINKS.has(codeOf(linked.error))) return linked;
   const held = await tryCatch(() => t.calls.reserve(to));
   if (!held.ok) return held;
@@ -369,10 +368,7 @@ const landedRecord = async (repo: string, saves: readonly Saved[], o: Saving & {
  *  completion checked the tip — or none says which commit it checked — nothing kept, and said so; null where the task
  *  made nothing. */
 const beforeDrafts = async (d: { readonly store: Pick<Store, 'events' | 'tasks'> }, repo: string, ids: readonly string[], o: Saving & { readonly tip: string }): Promise<(Said & { readonly passed: boolean }) | null> => {
-  const checked = checkedAt(ids.flatMap((id) => {
-    const read = d.store.events(id, SAVES_READ, ['task.done', 'task.verified']);
-    return read.ok ? read.value : [];
-  }), o.tip);
+  const checked = checkedAt(ids.flatMap((id) => valuesOf(d.store.events(id, SAVES_READ, ['task.done', 'task.verified']))), o.tip);
   const own = keptOf(madeOf(d.store, ids[0] ?? ''));
   if (typeof checked === 'string') return own.length === 0 ? null : { passed: false, folder: '', files: own.map((f) => asFile(f, 'final', { saved: null, why: checked === 'none' ? NOT_CHECKED_ALONE : NO_CHECKED_COMMIT })) };
   if (checked.passed) return checked.files.length === 0 ? null : { passed: true, ...(await savedAll(repo, checked.files, { ...o, as: 'final' })) };
@@ -380,10 +376,7 @@ const beforeDrafts = async (d: { readonly store: Pick<Store, 'events' | 'tasks'>
   return red.length === 0 ? null : { passed: false, folder: '', files: red.map((f) => asFile(f, 'final', { saved: null, why: CHECKS_RED })) };
 };
 /** A task's saves and those of `ids` with it, as the store holds them now. */
-const savesOf = (store: Pick<Store, 'events'>, ids: readonly string[]): readonly Saved[] => ids.flatMap((id) => {
-  const read = store.events(id, SAVES_READ, ['task.saved']);
-  return (read.ok ? read.value : []).filter(isSaved);
-});
+const savesOf = (store: Pick<Store, 'events'>, ids: readonly string[]): readonly Saved[] => ids.flatMap((id) => valuesOf(store.events(id, SAVES_READ, ['task.saved'])).filter(isSaved));
 /** **The version taken, kept as final** in `Exports/Final` — right after the merged row, inside the merge's lock
  *  (`results.ts mergedSaid`). It is the version whose completion checked the tip that landed: the task's own, or a fix's
  *  (`made.ts landedDraft`) — `with` names a work's fix that is no review's, a conflict's (`land-fix.ts carried`); a

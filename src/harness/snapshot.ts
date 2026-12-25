@@ -14,7 +14,7 @@ import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { repoRoot } from '../core/repo.js';
 import { paths, writeOwnerOnly } from '../core/paths.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
 import { realOf } from './git-programs.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { MAX_BYTES, MAX_ENTRIES } from './goal-external-files.js';
@@ -23,7 +23,7 @@ import { isCode } from '../core/changes.js';
 
 /** Where the files the chat changed are kept as they were, under Briefy's home: swept a week on (`earlier-life.ts`). */
 export const EDITS = 'edits';
-const editsDir = (): string => join(paths.home, EDITS);
+export const editsDir = (): string => join(paths.home, EDITS);
 
 /** The folders git ignores whole, by their paths in `root`: left out of a snapshot. An ignored file is kept. */
 const ignoredDirs = async (root: string): Promise<ReadonlySet<string>> => {
@@ -89,8 +89,7 @@ const pastCap = (cap: { readonly entries: number; readonly bytes: number }): str
 
 /** **Sweep**: each snapshot older than a day, its copies and its manifest. A `^Z` after that says it is gone. */
 const sweepOld = async (now: number): Promise<void> => {
-  const names = await tryCatch(() => readdir(editsDir()));
-  for (const name of names.ok ? names.value : []) {
+  for (const name of valuesOf(await tryCatch(() => readdir(editsDir())))) {
     const id = name.replace(/\.json$/u, '');
     if (!ID.test(id)) continue;
     const s = await lstatOr(join(editsDir(), name));

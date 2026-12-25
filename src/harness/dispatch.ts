@@ -3,7 +3,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus } from '../core/events.js';
 import { notFromAPhone, typedHere } from '../core/relay.js';
 import { GRANT } from '../core/budgets.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { knownHidden, knownSaidHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 import type { ToolAnswer } from '../providers/types.js';
@@ -66,8 +66,7 @@ const TRIES = 2;
 const FAILURES_READ = 500;
 /** Each time this task failed or its worker never started, oldest first, in the words it ended with. */
 const failuresOf = (ctx: ToolContext, taskId: string): readonly string[] => {
-  const seen = ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo);
-  return (seen.ok ? seen.value : []).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
+  return valuesOf(ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo)).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
 };
 /** Why Briefy may not carry this task on by itself, or null where it may. */
 const notToRecover = (taskId: string, failures: readonly string[]): Decision | null => {

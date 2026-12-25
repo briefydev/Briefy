@@ -175,7 +175,6 @@ const leftLine = (left: string, row: Branched): readonly string[] => (left === '
 /** The diff of the task's work against the commit it started from, plus a stat header: its branch, or as it is shown. */
 export const diffOf = async (store: Store, repo: string, id: string, read: Read = 'branch'): Promise<Result<string, string>> => textOf(await diffRead(store, repo, id, read));
 
-/** A read as the text it carries. */
 const textOf = (read: Result<DiffRead, string>): Result<string, string> => (read.ok ? ok(read.value.text) : read);
 
 type Pane = { readonly files?: readonly Changed[]; readonly hunks: readonly Hunk[]; /** The lock files it changed, left out of `files` (`changes.ts quietIn`). */ readonly quiet?: readonly Changed[]; /** What its checkout holds and its branch does not, where the branch is what is shown. */ readonly uncommitted?: readonly string[] };

@@ -2,7 +2,7 @@
 import type { EventBus } from '../core/events.js';
 import { parsePlan } from '../core/goal.js';
 import { attempt, mapErr, type Result } from '../core/result.js';
-import { taskIn, taskRows, type Store, type GoalRow, type TaskRow } from '../memory/store.js';
+import { goalRows, taskIn, taskRows, type Store, type GoalRow, type TaskRow } from '../memory/store.js';
 import { findingsOf, foundLines } from './findings.js';
 import { goalDelivery, goalRequest, keepGoalCompletion, type GoalProof } from '../memory/goal-completion.js';
 import { goalParent } from '../memory/goal-requirements.js';
@@ -53,10 +53,8 @@ type GoalReader = Pick<Store, 'goal' | 'goalTasks' | 'workRequest'>;
  *  one thing left was `/merge g1`): read on attach (`status.ready`), so a client that opens after `goal.done` was said —
  *  or after its tail no longer holds it — still has the row. A goal done with failures is `failed`, never one of these. */
 type Asked = readonly { readonly goalId: string; readonly line: string }[];
-const goalsIn = (store: GoalReader & Pick<Store, 'goals'>, repo: string, which: (g: GoalRow) => boolean): Asked => {
-  const all = store.goals();
-  return all.ok ? all.value.filter((g) => which(g) && goalInRepo(store, g, repo)).map((g) => ({ goalId: g.id, line: g.line })) : [];
-};
+const goalsIn = (store: GoalReader & Pick<Store, 'goals'>, repo: string, which: (g: GoalRow) => boolean): Asked =>
+  goalRows(store).filter((g) => which(g) && goalInRepo(store, g, repo)).map((g) => ({ goalId: g.id, line: g.line }));
 export const readyGoals = (store: GoalReader & Pick<Store, 'goals'>, repo: string): Asked => goalsIn(store, repo, (g) => g.state === 'done');
 /** **Every goal of this repo by its ask** (`status.asks`): what a client titles a goal and its own steps by. Its planning,
  *  which says the ask, is replayed only while it is among the conversation's last events (`transcript.tail`): after a

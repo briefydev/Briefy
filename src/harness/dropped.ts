@@ -27,7 +27,6 @@ const LOOKUPS = 32;
 /** A path as a person's words spell it: home's `~/`, absolute, or the folder's own. */
 const resolvedIn = (text: string, o: Where): string => resolve(o.cwd, fromHome(text, o.home));
 
-/** Whether a file is at a path. */
 const isFile = async (path: string): Promise<boolean> => {
   const r = await tryCatch(() => stat(path));
   return r.ok && r.value.isFile();

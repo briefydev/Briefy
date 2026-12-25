@@ -38,7 +38,6 @@ export type Placed = { readonly source: string; readonly at: string; readonly by
 /** Past this many names taken by other bytes (`a 2.mov` … ) a file is not given another. */
 const NAMES = 100;
 
-/** What is at a path, or null where nothing is. */
 const present = async (path: string): Promise<Stats | null> => {
   const r = await tryCatch(() => stat(path));
   return r.ok ? r.value : null;
