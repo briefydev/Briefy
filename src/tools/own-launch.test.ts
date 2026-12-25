@@ -121,6 +121,24 @@ describe('the person’s own launch', () => {
     expect(await prompts(boxed, each)).toEqual(each.map(() => once));
     const limits: readonly OwnCall[] = [line('git push'), line('cat .env'), line('rm -f /etc/hosts'), { kind: 'read', path: '.env' }, { kind: 'edit', path: '/etc/hosts' }];
     expect(await prompts(yours, [...limits, ...limits])).toEqual([...limits, ...limits].map(() => once));
+    // A search kept so covers none that is held to a file of secrets.
+    const search = (files: readonly string[]): OwnCall => ({ kind: 'read', path: 'src', files });
+    expect(await prompts(yours, [search([]), search([]), search(['src/.env'])])).toEqual([always, once]);
+  });
+
+  it.each([
+    ['.', ['.env'], true], ['.', ['**/.env'], true], ['.', ['.env*'], true], ['.', ['*.ts', '.env.local'], true], ['.', ['*.pem'], true], ['.env', [], true], [join(homedir(), '.ssh'), [], true], [homedir(), [join(homedir(), '.ssh/*')], true],
+    ['.', [], false], ['src', [], false], ['.', ['*'], false], ['.', ['**/*'], false], ['.', ['**/*.ts'], false], ['.', ['*.ts', '*.tsx'], false], ['.', ['src/**'], false], ['.', ['.github/**'], false],
+    ['.', ['*.json', '*.md'], false], ['.', ['.env.example'], false], [homedir(), [join(homedir(), '**/*.ts')], false],
+  ] as const)('weighs a search of %s held to %j as a read of each', async (path, files, asks) => {
+    const { ctx } = watchedCtx('own-launch');
+    expect(await doorOn(ctx).asYou.first('u1', { kind: 'read', path, files }, false)).toBe(asks);
+  });
+
+  it('names in its prompt the secret file a search is held to', async () => {
+    const { dir, ctx } = watchedCtx('own-launch'), { door, cards } = doorOn(ctx);
+    await door.permit({ kind: 'read', path: 'src', files: ['src/*.ts', 'src/.env'] }, undefined, 'u1', { reason: '', person: true });
+    expect(cards).toEqual([expect.stringContaining(`read ${join(dir, 'src', '.env')}? It holds secrets.`)]);
   });
 
   it('asks about all but a look on plan', async () => {

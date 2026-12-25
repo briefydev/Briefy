@@ -130,7 +130,7 @@ const WORDS_AT_MOST = 64;
  *  first group: `{evil,api}.x` is `evil.x api.x`, `{a,{b,c}}.x` three words, `{a,b}{c,d}` four, `ev{i}l` one — and
  *  curl reads a quoted URL the same way (R20 review of the inverse floor, delete-90: proved on this machine, the
  *  shell's own reading, not curl's alone). */
-const bracesOf = (word: string): readonly string[] => {
+export const bracesOf = (word: string): readonly string[] => {
   const words = [word];
   for (let at = 0; at < words.length;) {
     const group = groupOf(words[at] ?? '');

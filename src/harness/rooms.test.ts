@@ -50,7 +50,7 @@ it.each([['no remote', false], ['an origin', true]] as const)('offers a pull req
 /** How often a test reads a room's screen while it waits on a line there. */
 const SCREEN_POLL_MS = 50;
 import { grantTake } from './room-study.js';
-import { CLI, handingOver, oneRoom, opened, outOfQuota, roomsOn, typed, typedOn, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
+import { CLI, handingOver, helloed, oneRoom, opened, outOfQuota, roomsOn, typed, typedOn, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
 import type { Rooms } from './rooms.js';
 import { homeOf } from '../workers/room-homes.js';
 import { roomWord } from '../workers/room-home.js';
@@ -73,10 +73,7 @@ const says = async (h: Held, id: string, head: string): Promise<void> => {
 /** A room asked one thing: a session is written at its first prompt, and only a written one is taken up again. */
 const askedOnce = async (answer: string): Promise<{ readonly h: Held; readonly id: string }> => {
   const h = await roomsOn(answer);
-  const id = await opened(h);
-  typed(h, id, 'hello\r');
-  expect(await until(() => h.rooms.said(id)?.claimed === 'did: hello', WAIT_MS)).toBe(true);
-  return { h, id };
+  return { h, id: await helloed(h) };
 };
 
 /** A room at its prompt, then left the way a person leaves its CLI: closed, and its row says so (2026-10-01). */

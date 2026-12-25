@@ -62,8 +62,8 @@ export const skipped = (why: string | null, ctx: ToolContext): string | null => 
 };
 /** The same for a file of secrets the model's own harness would read (`own.ts secretRead`). */
 export const skippedRead = (call: Extract<OwnCall, { readonly kind: 'read' }>, ctx: ToolContext): string | null => {
-  const why = secretRead(ctx.cwd, call);
-  return why !== null && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${call.path} ${why}, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
+  const secret = secretRead(ctx.cwd, call);
+  return secret !== null && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${secret.path} ${secret.why}, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
 };
 
 /** The card's question: why it asks first, then the whole command, since the yes is to every word of it. */

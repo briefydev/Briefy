@@ -881,6 +881,10 @@ version outside its route's range, or one that does not say its version:
 The native Codex session runs one pinned build and no other. Its server takes control only from the Briefy that started
 it: a second Briefy running on the same sign-in is refused, and says which one holds it.
 
+The native Codex sign-in has a Codex home of its own. Settings in that home's `config.toml` stay, and Briefy's
+own come before them. What nothing can come before, such as a rule for commands, another address for the sign-in or a file
+Codex cannot load, is moved to a `.set-aside` name in the same folder and said once.
+
 | Route | Tested on |
 | --- | --- |
 | Codex worker | 0.157.1 to 0.177.1 |
@@ -973,7 +977,8 @@ CLIs.
   sandbox, and each prompt hook, which starts no program; their scripts in the `hooks` folder of your CLI's config
   folder are opened to the sandbox to read. A hook with `args`, a PowerShell, http, agent or MCP tool hook would run outside the sandbox, so it
   is left out, and so are the repo's own hooks; the log and `briefy doctor` name each one. The native Codex session
-  has hooks switched off. The Codex worker runs only Briefy's own check before each call, from a hook written into
+  has hooks switched off; where an administrator turns them on for every Codex on the computer, the repo's own stay off,
+  and the task says once which hooks of the computer run there. The Codex worker runs only Briefy's own check before each call, from a hook written into
   its private home; your hook files are not copied there.
 - **Codex's helper program**: a Codex worker's sandbox reads the one helper file that lies beside the Codex program, since
   newer versions run no command without it. Nothing else in that folder is opened.
@@ -982,6 +987,21 @@ CLIs.
   Codex worker starts its own the same way; what each spends is read from its own session log and booked to the task,
   and one still at work when the turn ends is said as usage unknown, never zero. The native Codex session has them
   switched off.
+
+An administrator can set Codex up for everyone on a computer, in `/etc/codex`. The native Codex session runs there.
+Where those settings change how Codex runs, the task or the chat says what they change and names the file. The tool servers of Briefy's Codex profile and of the computer run in the worker's sandbox,
+so what one can reach is what the task can reach, and the credentials its settings hold are inside that sandbox too, as they are
+for a worker on the Codex you installed. A server you signed in to through OAuth is not signed in there, and Briefy cannot sign
+it in for this worker. A token that `bearer_token_env_var` names, and the variables in `env_vars`, are read from an environment
+that does not hold them, or holds few. A server that does not start there is named on the task, with what Codex said of it; one
+that starts and then fails its calls is not. A server whose request headers come from a program (`http_headers_helper`), or that
+the settings place outside that sandbox, is off for the task, by name, and so is an app whose calls would not come to Briefy. A tool server those settings let nobody move or turn off runs beside your own work only: a task from another sender goes
+to the installed Codex, or says what to do where there is none.
+
+A chat on Codex asks Briefy about every call. Where an administrator's settings decide when Codex asks, what you type at this
+machine runs on Codex's own tools as the computer sets them, and git asks you at a push; `^Z` does
+not cover the edits Codex makes with those tools. A line from a
+phone, a script or another agent, and a turn the chat takes by itself, get Briefy's tools alone.
 
 When you open a CLI yourself, more of it is yours:
 

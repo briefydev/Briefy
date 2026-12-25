@@ -5,10 +5,11 @@ import { err, ok, toError, tryCatch, type Result } from '../core/result.js';
 import { withAbort } from '../core/abort.js';
 import { nativeSession, type NativeSession } from '../providers/native-session.js';
 import { NO_TOKENS, type Breakdown } from '../providers/codex-heard.js';
-import { openNativeLease, retireNativeLease, type NativeLease } from './native-lease.js';
+import { NOT_FOR_SENDER, openNativeLease, retireNativeLease, type NativeLease } from './native-lease.js';
 import { nativeTurn, type NativeTurn } from './native-turn.js';
 import { nativeMeter, type NativeMeter } from './native-meter.js';
 import { nativeAdmission, nativeProblem, nativeUsage } from '../providers/native-control.js';
+import { movedAside } from '../providers/native-profile.js';
 import { nativeWeeklyQuota } from '../providers/native-limits.js';
 import { codexAdapterFor, codexApproval } from './codex.js';
 import { codexSetup, codexShares } from './codex-skills.js';
@@ -18,12 +19,14 @@ import { CODEX_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
 import { causeIn, withCause, type Cause } from '../core/fault.js';
 import { NO_REPORT } from './report.js';
+import { serverStarts } from './server-starts.js';
+import { saidFirst } from './setup-said.js';
 import { NATIVE_REFUSED } from '../core/words.js';
 import type { NativeAssignmentRecorder } from '../core/native-assignment.js';
 import type { NativeUsageSink } from '../core/native-usage.js';
 
 const NOT_OPENED = 'Codex has not opened a session yet.';
-const reportProblem = ({ message: error, cause }: { readonly message: string; readonly cause?: Cause }, options?: SendOptions): void => { if (!error.startsWith(NATIVE_REFUSED.authority) && cause?.kind !== 'capacity' && (error !== NO_REPORT || options?.noReport !== 'defer')) nativeProblem(error); };
+const reportProblem = ({ message: error, cause }: { readonly message: string; readonly cause?: Cause }, options?: SendOptions): void => { if (![NATIVE_REFUSED.authority, NOT_FOR_SENDER].some((held) => error.startsWith(held)) && cause?.kind !== 'capacity' && (error !== NO_REPORT || options?.noReport !== 'defer')) nativeProblem(error); };
 const turnError = (cause: unknown, signal: AbortSignal): WorkerEvent => ({ type: 'error', message: signal.aborted ? 'interrupted' : toError(cause).message });
 const capacityRetry = (reason: string, prior: { readonly interrupted: boolean } | null): { readonly reason: string; interrupted: boolean } => ({ reason, interrupted: prior?.interrupted ?? false });
 
@@ -83,8 +86,10 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
     let closing: Promise<void> | null = null;
     let starting: Promise<Result<NativeLease, string>> | null = null;
     let consent: Promise<string | null> | null = null;
+    const told = saidFirst(() => Promise.resolve([...movedAside(), ...(lease?.said ?? [])]));
     let startup = 'worker created; permission not yet requested';
     let facts: ReturnType<typeof watchAsks> | null = null;
+    const starts = serverStarts();
     // A turn cut before its first usage notice has usage nobody can learn, and admission then holds its own task
     // (the spec handed two seconds into a docs task, 2026-11-11). A soft cut waits for that notice; a stop never does.
     const interrupt = async (cut?: { readonly soft?: true }): Promise<void> => {
@@ -160,6 +165,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
       if (!released.ok) return released;
       if (stopping(signal)) return err('interrupted');
       startup = 'opening worker thread and executor';
+      starts.hear(checked.value.server);
       const opened = await openNativeLease({ ...o, sessionAuthority: authority }, sessionId, checked.value);
       if (!opened.ok) return opened;
       if (stopping(signal)) { await retire(opened.value); return err('interrupted'); }
@@ -217,7 +223,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
           const accounting = accountingFor(opened.value, options.nativeUsage);
           active = nativeTurn(opened.value, { model, effort, fast: o.fast === true, before, report, resumed, saved: (counted) => { if (accounting === undefined) before = counted; }, onRateLimits: () => { reportedRates = true; }, ...(accounting === undefined ? {} : { accounting }) });
           resumed = true;
-          for await (const raw of withQuota(active.send(input, cut), () => reportedRates, cut)) {
+          for await (const raw of withQuota(told(starts.along(active.send(input, cut), opened.value)), () => reportedRates, cut)) {
             const event = recovered(raw, cut);
             if (event.type === 'error') reportProblem(event, options);
             yield event;
@@ -242,7 +248,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
         if (!stopped.ok) return err(stopped.error.message);
         return sessionId === null ? err(NOT_OPENED) : ok(sessionId);
       },
-      close: () => closing ??= (async () => { closed = true; await interrupt(); facts?.close(); await starting; if (lease !== null) { const old = lease; lease = null; await retire(old); } if (retirementHeld) throw new Error(`${NATIVE_REFUSED.authority} Native retirement or accounting remains unresolved.`); })(),
+      close: () => closing ??= (async () => { closed = true; await interrupt(); facts?.close(); starts.close(); await starting; if (lease !== null) { const old = lease; lease = null; await retire(old); } if (retirementHeld) throw new Error(`${NATIVE_REFUSED.authority} Native retirement or accounting remains unresolved.`); })(),
     };
     return worker;
   } };

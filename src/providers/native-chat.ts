@@ -15,7 +15,7 @@ import { endpointRow, endpointWindow } from './server-window.js';
 import type { Config } from '../core/config.js';
 import { claudeLogin } from './claude-status.js';
 import { onPath, planInstallation } from './cli-bins.js';
-import { profileStamp } from './native-policy.js';
+import { movedAside, settleProfile } from './native-profile.js';
 
 const signInFor = (profile: string) => ({ command: '/usr/bin/env', args: [`CODEX_HOME=${profile}`, 'codex', 'login', '-c', 'cli_auth_credentials_store="file"'] });
 export const nativeSignIn = async (o: { readonly create?: boolean } = {}): Promise<Result<{ readonly command: string; readonly args: readonly string[] }, string>> => {
@@ -45,10 +45,10 @@ export const nativeStatus = async (): Promise<Result<NativeLoginStatus, string>>
   const base = { profile: profile.value, signIn: signInFor(profile.value) };
   const present = await access(profile.value).then(() => true, () => false);
   if (!present) return ok({ ...base, ready: false, detail: 'signed out (profile does not exist; open /codex-login to prepare it)' });
-  // Refuse unsafe profile settings before the CLI loads them; do not apply a forced login method that could log out.
-  const safe = await profileStamp(profile.value);
-  if (!safe.ok) return safe;
   const bin = onPath('codex');
+  // Before the CLI loads the profile: a forced login method in it could end the sign-in.
+  const settled = bin === null ? ok(undefined) : await settleProfile(profile.value, null);
+  if (!settled.ok) return settled;
   const method = bin === null ? 'unavailable' : await codexStatus(bin, profile.value);
   return ok({ ...base, ready: method === 'chatgpt', detail: method === 'chatgpt' ? 'signed in to ChatGPT' : method === 'apiKey' ? 'API key login; ChatGPT sign-in required' : method === 'signedOut' ? 'signed out' : 'status unavailable' });
 };
@@ -153,9 +153,14 @@ const connect = async () => {
 };
 
 export const nativeChat = (options: CodexOptions): Provider => {
-  const provider = codexThreadProvider({ ...options, native: { connect, before: nativeAdmission } });
+  // Each once in a chat, however often its thread opens again, and with a turn: a thread can open before one.
+  const rows = new Set<string>(), told = new Set<string>();
+  const provider = codexThreadProvider({ ...options, native: { connect, before: nativeAdmission, said: (found) => { found.forEach((row) => rows.add(row)); } } });
   return { ...provider, async *stream(request, signal) {
     for await (const event of provider.stream(request, signal)) {
+      const fresh = [...movedAside(), ...rows].filter((row) => !told.has(row));
+      fresh.forEach((row) => told.add(row));
+      yield* fresh.map((text) => ({ type: 'unmodeled', kind: 'setup', text }) as const);
       if (event.type === 'error') nativeProblem(event.message);
       yield event;
     }

@@ -43,7 +43,7 @@ export type FileDoing = 'delete' | { readonly move: string; readonly to?: string
  *  runs commands itself, and Briefy only decides whether each call may run and shows it. Said the same way on every
  *  path: a read of a path, an edit of one, a command, or anything else by its name. */
 export type OwnCall =
-  | { readonly kind: 'read'; readonly path: string; /** The folder the harness keeps this session's own long tool outputs in: the model was given them once already. */ readonly saved?: string }
+  | { readonly kind: 'read'; readonly path: string; /** The files a search of `path` is held to, each as its glob names it. */ readonly files?: readonly string[]; /** The folder the harness keeps this session's own long tool outputs in: the model was given them once already. */ readonly saved?: string }
   | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown; /** What the call does to the file where that is no change of its text. */ readonly does?: FileDoing }
   | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true; /** As a read's. */ readonly saved?: string; /** Run as the person, in the launch their own line gets, where the CLI's own permission mode decides it. */ readonly asYou?: true }
   | { readonly kind: 'other'; readonly name: string; readonly input: unknown; /** A tool of the harness's own that Briefy does not know as a look: the dial decides it where the harness asks leave for it, and it runs on a line the person typed alone. */ readonly unknown?: true };
@@ -115,6 +115,8 @@ export type OwnDoor = {
   readonly held?: (tool: string, input: unknown) => Promise<boolean>;
   /** A finished plan, put to the person: null to go ahead with it, else why not, in the words the model reads. */
   readonly plan?: (plan: string, file: string) => Promise<string | null>;
+  /** Whether the turn running now is a line the person typed at this machine, as the dial reads it. */
+  readonly typed?: () => boolean;
   /** The launch the person's own line gets, where this door offers one. */
   readonly asYou?: AsYou;
   /** This door for one of the chat's two sessions: while the other's turn runs (`mine` false), its calls are nobody's. A

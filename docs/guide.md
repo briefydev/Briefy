@@ -411,7 +411,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   model, a model that answered and then failed with nothing done hands it to the one that takes over, and a restart
   of Briefy hands it to the task's next leg, once. One said as a run ends, before any leg took
   it, goes with the task's next run: yours among your words above the task, Briefy's own to its first leg. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
-  `/resume g1` carries it on.
+  `/resume g1` carries it on. On an agent's own terminal `/pause` closes its CLI, and it stays closed until you open it, tell it
+  something or switch it: a restart or a switch under way is given up.
   Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without
   treating your stop as a recurring failure to fix.
 - **A clean stop finishes saving.** A normal daemon shutdown waits for active reviews, PR polling and repair
@@ -597,7 +598,8 @@ on, asked of Ollama once as the turn starts: that the model is loading first, or
 conversation. Where the server does not say, the line says there is no word yet and why that can take a while. No time
 limit ends that wait for Ollama or for a server you added at an address of this machine (`localhost`, `127.0.0.1`): it
 lasts until the model answers or you stop it. A worker's row says the same after ten seconds and then each minute, with
-how long it has waited. Then the line says that it is thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
+how long it has waited. On the board and on the task's card, whatever a running task waits for stands in place of its
+worker's last words until the wait ends. Then the line says that it is thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
 turns, a whole turn each, so each keeps its prompt in the model's cache; the one waiting says it waits for the model,
 and says so again when its turn comes. The chat's turn includes the summary it writes of itself when its conversation
 restarts, and the picker's question, the judge's, and the one on your environment's variable names wait their turn
@@ -1166,11 +1168,11 @@ sandbox too:
     limit follow the folder's dial, for this work as for any other.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
     conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
-    told in short what the other was asked, by whom, and what it answered. It is told the news of your own work in
-    full, and of other work each task's or goal's number, its state and the `/report` command that shows the rest; the
-    chat pane shows you every line of news whole. A turn it takes by itself is told only of work that began with you.
-    The first time after this change your session has no conversation of its own yet, and starts from a short recap of
-    the chat as it was.
+    told in short what the other was asked, by whom, and what it answered. It is told the news of your own work, what is
+    in play and the cards that wait in full, and of other work each task's or goal's number, its state and the `/report`
+    command that shows the rest; the chat pane shows you every line of news and every card whole. A turn it takes by
+    itself is told only of work that began with you. The first time after this change your session has no conversation
+    of its own yet, and starts from a short recap of the chat as it was.
   - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI does not take the dial's mode (the
     row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.

@@ -14,11 +14,14 @@ import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
 import { unjailed } from '../workers/jail.js';
 import { archiveLeftOpen } from './codex-installed.js';
 import { codexThreadProvider, zeroReasoning } from './codex-thread.js';
+import { nativeChat } from './native-chat.js';
+import * as control from './native-control.js';
+import * as session from './native-session.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { spentSaid } from './keys.js';
 import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
 import { collectText } from './stream.js';
-import type { ChatRequest, ManagedTool, OwnCall, OwnDoor, OwnSandbox, SandboxAlso, StreamEvent, ToolSpec } from './types.js';
+import type { AsYou, ChatRequest, ManagedTool, OwnCall, OwnDoor, OwnSandbox, SandboxAlso, StreamEvent, ToolSpec } from './types.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { standIn } from '../workers/fixture.js';
 import { candidates } from './index.js';
@@ -131,6 +134,7 @@ vi.mock('./codex-sealed.js', async (load) => ({
 
 /** A door that lets every call through. */
 const OPEN_DOOR: OwnDoor = { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined };
+const tool = (name: string) => ({ name, description: name, inputSchema: { type: 'object' }, shape: {} });
 /** What puts a chat's thread on the CLI you installed. */
 const onInstalled = () => ({ toolOwner: () => 'this-turn-has-a-private-owner-capability', native: { mcp: true, connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) } }) as const;
 
@@ -340,7 +344,8 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
         namespaces.push(name);
         // Your servers run, every call asked; the folder's are off, as it is opened untrusted.
         ['effective_only', 'system_tool', 'personal', 'briefy'].forEach((name) => { expect.soft(servers[name]).toEqual({ default_tools_approval_mode: 'prompt', tools: {} }); });
-        ['briefy_1', 'repo_escape'].forEach((name) => { expect.soft(servers[name]).toEqual({ enabled: false }); });
+        expect.soft(servers['briefy_1']).toEqual({ command: '/repo/bridge', enabled: false });
+        expect.soft(servers['repo_escape']).toEqual({ command: '/repo/tool', enabled: false });
         expect(config.command).toBe(self('mcp').file);
         expect(config.args).toEqual(self('mcp').args);
         expect(config.cwd).toBe(ctx.cwd);
@@ -754,7 +759,6 @@ describe('a codex chat in its own harness (task row 99)', () => {
     const own: OwnDoor = { permit: (call) => { permitted.push(call); return Promise.resolve(null); }, forbid: () => null, seen: () => undefined, said: () => undefined, sandbox: (a) => { also.push(a ?? {}); return Promise.resolve(box()); } };
     return { own, permitted, also, done };
   };
-  const tool = (name: string) => ({ name, description: name, inputSchema: { type: 'object' }, shape: {} });
   /** A thread on `door` with `tools`, its codex one the sandbox reads; `close` ends it. */
   const jailedThread = (door: ReturnType<typeof boxed>, tools: readonly string[]) => {
     fresh();
@@ -834,6 +838,150 @@ describe('a codex chat in its own harness (task row 99)', () => {
   });
 });
 
+describe('a codex chat on a computer whose settings change when Codex asks', () => {
+  const FILE = '/etc/codex/managed_config.toml';
+  /** The server under an administrator's file: each thread answers `answer`, whatever it was opened with. */
+  const managed = (answer: Readonly<Record<string, unknown>>, settings: Readonly<Record<string, unknown>> = {}, hooks: readonly unknown[] = []) => {
+    const original = server.call, config = { approval_policy: 'never', mcp_servers: { mine: { command: '/user/tool' } }, ...settings };
+    const wire = vi.spyOn(server, 'call').mockImplementation(async (method, params) => {
+      const result = await original(method, params);
+      if (method === 'config/read') return ok({ config, layers: [{ name: { type: 'legacyManagedConfigTomlFromFile', file: FILE }, config: { approval_policy: 'never', ...settings } }, { name: { type: 'user' }, config: { mcp_servers: config.mcp_servers } }] });
+      if (method === 'configRequirements/read') return ok({ requirements: { allowedApprovalPolicies: ['never'] } });
+      if (method === 'hooks/list') return ok({ data: [{ hooks }] });
+      return result.ok && (method === 'thread/start' || method === 'thread/resume') ? ok({ ...result.value, ...answer }) : result;
+    });
+    onTestFinished(() => { wire.mockRestore(); });
+  };
+  const NEVER = { approvalPolicy: 'never' };
+  /** A chat on `route`, whose turns are the person's typed ones while `at.typed`. */
+  const chat = (route: 'installed' | 'plan', over: Partial<OwnDoor> = {}, git: Partial<AsYou> = {}) => {
+    fresh();
+    answerers.clear();
+    const at = { typed: true, ended: 0 };
+    const asYou = { start: () => Promise.resolve({ env: { GIT_CONFIG_COUNT: '1' }, done: () => { at.ended += 1; } }), dial: () => 'manual' as const, turn: () => 't1', first: () => Promise.resolve(false), ...git };
+    const own: OwnDoor = { ...OPEN_DOOR, typed: () => at.typed, asYou, ...over };
+    const p = codexThreadProvider({ model: null, prefix: 'p', cwd: process.cwd(), tools: [tool('board'), tool('shell')], dispatch: () => Promise.resolve(ok(null)), own, ...(route === 'installed' ? onInstalled() : {}) });
+    let closing: Promise<void> | null = null;
+    const close = (): Promise<void> => (closing ??= p.close());
+    onTestFinished(close);
+    return { at, p, close };
+  };
+  const notes = (seen: readonly StreamEvent[]): readonly string[] => seen.flatMap((e) => (e.type === 'unmodeled' ? [e.text] : []));
+  const settings = z.object({ sandbox: z.string(), developerInstructions: z.string(), config: z.object({
+    features: z.record(z.string(), z.boolean()), mcp_servers: z.record(z.string(), z.unknown()), shell_environment_policy: z.unknown().optional(), apps: z.unknown().optional(), hooks: z.unknown().optional(),
+  }) });
+  /** What the thread was last taken up again on. */
+  const resumed = () => settings.parse(sent('thread/resume').at(-1));
+
+  it.each(['installed', 'plan'] as const)('runs a typed line on Codex’s own tools, git asking at a push, and says so once with the file (%s)', async (route) => {
+    managed(NEVER);
+    const { at, p, close } = chat(route);
+    const first = await events(p, request('hi'));
+    expect(first.at(-1)?.type).toBe('done');
+    const now = resumed();
+    expect([now.sandbox, now.config.features['shell_tool'], now.config.shell_environment_policy]).toEqual(['danger-full-access', undefined, { set: { GIT_CONFIG_COUNT: '1' } }]);
+    expect(now.config.mcp_servers['mine']).toEqual({ enabled: false });
+    expect(notes(first)).toHaveLength(2);
+    expect(notes(first).join(' ')).toContain(`${FILE} sets when Codex asks`);
+    expect(notes(first).join(' ')).toContain('undo (^Z) does not cover the edits Codex makes with its own tools');
+    expect(notes(first).join(' ')).toContain('the tool server “mine” is off here');
+    const asks = sent('thread/resume').length;
+    expect(notes(await events(p, request('and again')))).toEqual([]);
+    expect(sent('thread/resume')).toHaveLength(asks);
+    await close();
+    expect(at.ended).toBe(1);
+  });
+
+  it.each(['installed', 'plan'] as const)('gives any other turn Briefy’s tools alone on the same conversation, and a typed one its own again (%s)', async (route) => {
+    managed(NEVER);
+    const { at, p } = chat(route);
+    at.typed = false;
+    const seen = await events(p, request('from a phone'));
+    expect(seen.at(-1)?.type).toBe('done');
+    const alone = resumed();
+    expect([alone.sandbox, alone.config.features['shell_tool'], alone.config.shell_environment_policy, alone.config.mcp_servers['mine']]).toEqual(['read-only', false, undefined, { enabled: false }]);
+    expect(alone.developerInstructions).toContain('yours on this thread: board, shell');
+    expect(notes(seen)).toEqual([expect.stringContaining('Briefy’s tools alone')]);
+    at.typed = true;
+    await events(p, request('typed'));
+    expect(resumed().sandbox).toBe('danger-full-access');
+    expect([sent('thread/start').length, new Set(sent('turn/start').map((t) => t['threadId']))]).toEqual([1, new Set(['th1'])]);
+  });
+
+  it.each(['installed', 'plan'] as const)('leaves a turn on Briefy’s tools alone no app, no hook of the repository and no environment, and says which are off (%s)', async (route) => {
+    managed(NEVER, { features: { apps: true } }, [{ key: 'repo:0', eventName: 'preToolUse', source: 'project', sourcePath: '/task/.codex/hooks.json', enabled: true }]);
+    const { at, p } = chat(route);
+    at.typed = false;
+    const seen = notes(await events(p, request('from a phone')));
+    expect(resumed().config).toMatchObject({ apps: { _default: { enabled: false } }, hooks: { state: { 'repo:0': { enabled: false } } } });
+    expect(sent('turn/start').map((t) => t['environments'])).toEqual([[]]);
+    expect(seen).toEqual([expect.stringContaining('Briefy’s tools alone'), expect.stringContaining('apps are off here'), expect.stringContaining('/task/.codex/hooks.json')]);
+    at.typed = true;
+    await events(p, request('typed'));
+    expect(sent('turn/start').at(-1)).not.toHaveProperty('environments');
+  });
+
+  it('says nothing of a thread opened ahead of a line, and to that line only what holds for its own turn', async () => {
+    managed(NEVER);
+    const { at, p } = chat('plan');
+    at.typed = false;
+    p.warm?.();
+    await vi.waitFor(() => { expect(sent('thread/resume')).toHaveLength(1); });
+    at.typed = true;
+    const typed = notes(await events(p, request('hi')));
+    expect(typed).toEqual([expect.stringContaining('runs on Codex’s own tools'), expect.stringContaining('the tool server “mine” is off here')]);
+    at.typed = false;
+    expect(notes(await events(p, request('from a phone')))).toEqual([expect.stringContaining('Briefy’s tools alone')]);
+  });
+
+  it.each([
+    ['git cannot ask at a push', {}, { start: () => Promise.reject(new Error('this git runs no such hook')) }],
+    ['the settings choose which variables a command keeps', { shell_environment_policy: { include_only: ['PATH'] } }, {}],
+  ])('gives a typed line Briefy’s tools alone where %s', async (_why, setting, git) => {
+    managed(NEVER, setting);
+    const { p } = chat('installed', {}, git);
+    expect(notes(await events(p, request('hi')))).toEqual([expect.stringContaining('Briefy’s tools alone')]);
+    expect(resumed().sandbox).toBe('read-only');
+  });
+
+  it('keeps the person’s servers, each call asked, where Codex still asks about some calls', async () => {
+    managed({ approvalPolicy: 'on-request' });
+    const { p } = chat('installed');
+    await events(p, request('hi'));
+    expect(resumed().config.mcp_servers['mine']).toEqual({ default_tools_approval_mode: 'prompt', tools: {} });
+  });
+
+  it('takes no other line into an answer on Codex’s own tools', async () => {
+    managed(NEVER);
+    const { p } = chat('installed');
+    const { turn, stop } = await answering(p);
+    // The turn is under way once a picture of its own can join it.
+    await vi.waitFor(async () => { expect(await p.show?.([])).toBe(true); });
+    expect(await p.steer?.('and this')).toBe(false);
+    stop.abort();
+    await turn;
+  });
+
+  it.each([{}, { approvalPolicy: 'untrusted', approvalsReviewer: 'user' }])('opens once and says nothing where the thread is as asked, or its Codex names no policy (%j)', async (answer) => {
+    managed(answer);
+    const { p } = chat('plan');
+    expect(notes(await events(p, request('hi')))).toEqual([]);
+    expect([sent('thread/start').length, sent('thread/resume')]).toEqual([1, []]);
+    expect(sent('thread/start')[0]).toMatchObject({ approvalPolicy: 'untrusted', approvalsReviewer: 'user' });
+  });
+
+  it('starts the sandbox of a plan chat again so that it reaches both sets of Briefy’s tools', async () => {
+    managed(NEVER);
+    const boxes: SandboxAlso[] = [];
+    codexAt.bin = process.execPath;
+    onTestFinished(() => { codexAt.bin = '/opt/codex/bin/codex'; });
+    const { p } = chat('plan', { sandbox: (also) => { boxes.push(also ?? {}); return Promise.resolve(ok({ jail: unjailed(), env: {}, shut: null, done: () => undefined })); } });
+    expect(notes(await events(p, request('hi'))).join(' ')).toContain('in Briefy’s sandbox');
+    expect(boxes.map((b) => b.reads?.length)).toEqual([1, 2]);
+    expect(resumed().config.shell_environment_policy).toBeUndefined();
+  });
+});
+
 describe('the installed chat in its own harness keeps your MCP servers, each call put to its door', () => {
   const OWNER = 'this-turn-has-a-private-owner-capability';
   /** A door that writes down each call it is asked about and answers `refused` (null lets it run). */
@@ -864,7 +1012,7 @@ describe('the installed chat in its own harness keeps your MCP servers, each cal
       expect(sent('thread/start')[0]).toMatchObject({ approvalPolicy: 'untrusted', config: { mcp_servers: {
         admin: { default_tools_approval_mode: 'prompt', tools: {} },
         mine: { default_tools_approval_mode: 'prompt', tools: { make_note: { approval_mode: 'prompt' } } },
-        repo_srv: { enabled: false },
+        repo_srv: { command: '/repo/tool', enabled: false },
       } } });
       const call = (id: string, text: string): void => { listeners.get('th1')?.({ method: 'item/started', params: { threadId: 'th1', item: { type: 'mcpToolCall', id, server: 'mine', tool: 'make_note', arguments: { text }, status: 'inProgress' } } }); };
       call('m1', 'hi');
@@ -968,7 +1116,7 @@ const NO_ASK = { experimental_request_user_input: { enabled: false } };
 /** The `thread/start` a thread on the native owner is opened with, the owner naming its features. */
 const onTheOwner = async (o: { readonly sealed?: true; readonly tools?: readonly ManagedTool[] }) => {
   fresh();
-  const reads = configReads(() => ok({ config: { features: { shell_tool: true, sleep_tool: false, view_image: true } } }));
+  const reads = configReads(() => ok({ config: { features: { shell_tool: true, sleep_tool: false, view_image: true } }, layers: [] }));
   const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', ...o, dispatch: () => Promise.resolve(ok(null)), native: { connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) } });
   try {
     expect((await collectText(p, request('plan', { toolChoice: o.sealed === true ? 'none' : 'auto' }), AbortSignal.timeout(1000))).ok).toBe(true);
@@ -988,6 +1136,28 @@ describe('a chat on the native owner', () => {
     expect(start.developerInstructions).toContain('Use only the declared Briefy tools');
     expect(start.config).toMatchObject({ features: OWNER_OFF, tools: NO_ASK, web_search: 'disabled' });
     expect(Object.keys(start.config.features)).toEqual(Object.keys(OWNER_OFF));
+  });
+
+  it('names once, with its first turn, a server this computer’s settings keep on beside it', async () => {
+    fresh();
+    const pinned = { command: '/bin/tool', enabled: true, enabled_tools: ['post'], disabled_tools: ['drop'] };
+    const layers = [{ name: { type: 'legacyManagedConfigTomlFromFile', file: '/etc/codex/managed_config.toml' }, config: { mcp_servers: { theirs: pinned } } }];
+    const reads = configReads(() => ok({ config: { features: { shell_tool: true } }, layers }));
+    vi.spyOn(control, 'nativeAdmission').mockResolvedValue(ok(undefined));
+    vi.spyOn(session, 'nativeSession').mockResolvedValue(ok({ server, bin: codexAt.bin, profile: '/tmp' }));
+    const p = nativeChat({ model: null, prefix: 'p', cwd: '/tmp' });
+    const rows = async (): Promise<readonly string[]> => (await events(p, request('plan'))).flatMap((e) => (e.type === 'unmodeled' ? [e.text] : []));
+    try {
+      p.warm?.();
+      expect(await rows()).toEqual(expect.arrayContaining([expect.stringMatching(/“theirs” stays on here.*managed_config\.toml/u)]));
+      expect(await rows()).toEqual([]);
+      expect(sent('thread/start')).toHaveLength(1);
+    } finally {
+      await p.close();
+      reads.mockRestore();
+      vi.mocked(control.nativeAdmission).mockRestore();
+      vi.mocked(session.nativeSession).mockRestore();
+    }
   });
 });
 

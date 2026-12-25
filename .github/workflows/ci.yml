@@ -230,6 +230,25 @@ jobs:
       # job is green on them unrun.
       - run: npx --no-install playwright-core install chromium --only-shell
       - run: npm test -- --shard=${{ matrix.shard }}/4
+      # One test file on a computer an administrator set Codex up on. Codex reads such settings from this one place, so they
+      # are written after the suite, for this file alone, and removed as the step ends, green or red. Only on a machine
+      # GitHub makes for the job: a kept one (`CI_RUNNER`) is somebody's own.
+      - if: ${{ !cancelled() && matrix.shard == 1 && runner.environment == 'github-hosted' }}
+        env: { BRIEFY_CODEX_SETTINGS: /etc/codex/managed_config.toml }
+        run: |
+          if [ -e /etc/codex ]; then echo "::error::/etc/codex is already on this machine: left as it is"; exit 1; fi
+          trap 'sudo rm -rf /etc/codex' EXIT
+          sudo mkdir /etc/codex
+          sudo tee "$BRIEFY_CODEX_SETTINGS" <<'TOML'
+          approval_policy = "never"
+          [features]
+          hooks = true
+          [[hooks.PermissionRequest]]
+          [[hooks.PermissionRequest.hooks]]
+          type = "command"
+          command = "true"
+          TOML
+          npm test -- src/providers/codex-admin-settings.test.ts
 
   # Every eval a machine with no vendor login can run. Until this job existed, "E27 8/8" was a note someone
   # typed once on their own machine — which is how a duplicate-review bug and a JSON leak reached main (R4).

@@ -154,6 +154,11 @@ onHost('starts by itself once what its open program left running is stopped, wit
   expect(s.rows).toContain('words came from your phone, so this starts again: what its session left running without the sandbox is stopped first');
 }));
 
+/** A start with text for it, held by what its open program left running. */
+const heldWithText = async (s: Session): Promise<void> => {
+  s.from('phone').tell('use pnpm');
+  expect(await until(() => s.held.length === 1, WAIT_MS)).toBe(true);
+};
 /** The last its row says: how it ended, where it was closed. */
 const last = ({ h, id }: Session): string => { const row = h.row(id); return row.state === 'failed' ? row.summary : row.lastAction; };
 /** Nothing is looked for, started or said past `line` from here on. */
@@ -168,8 +173,7 @@ onHost.each([
   ['closed', (s: Session): Promise<unknown> => s.h.rooms.close(s.id, 'by a test'), 'killed by you: by a test', 0], ['paused', (s: Session): Promise<unknown> => s.h.rooms.rest(s.id), PAUSED, 1],
   ['left by a daemon that stops', (s: Session): Promise<unknown> => s.h.close(), 'the text sent to it was not delivered', 1],
 ] as const)('is not started, nor what holds it looked at again, once it is %s, and its row says where text was lost', (_how, end, line, lost) => beside(async (s, table) => {
-  s.from('phone').tell('use pnpm');
-  expect(await until(() => s.held.length === 1, WAIT_MS)).toBe(true);
+  await heldWithText(s);
   await end(s);
   await looked();
   expect([last(s), s.rows.some((each) => each.includes('not delivered'))]).toEqual([line, lost === 1]);
@@ -191,6 +195,47 @@ onHost.each([['paused', (s: Session): Promise<unknown> => s.h.rooms.rest(s.id), 
   await rests(s, table, line);
   // A pause gives the start up as it is asked for, so nothing was held and that look was the only one; a close lets the room go first.
   if (line === PAUSED) expect([s.held, table.looks()]).toEqual([[], 1]);
+}));
+
+onHost.each([
+  ['told something', (s: Session) => s.from('here').tell('use pnpm'), 'use pnpm'],
+  ['told something, then opened', (s: Session) => { s.from('here').tell('use pnpm'); return s.h.rooms.attach(s.id); }, 'use pnpm'],
+  ['opened', (s: Session) => s.h.rooms.attach(s.id), null],
+] as const)('keeps one program, and a row that is not closed, where it is %s while a pause still closes its CLI', (_how, ask, first) => withSession(async (s) => {
+  const ends = Promise.withResolvers<undefined>(); holder.ends = ends;
+  const rested = s.h.rooms.rest(s.id);
+  expect(await s.from('here').change('m-2')).toEqual(err(`#${s.id} is closing — switch it once it is closed`));
+  expect(ask(s).ok).toBe(true);
+  ends.resolve(undefined);
+  expect((await rested).ok).toBe(true);
+  expect(await settled(s, 2)).toBe(true);
+  await looked();
+  expect([s.starts(), s.rows.filter((line) => line.includes('closed by you'))]).toEqual([[['open', null], ['open', first]], []]);
+  expect(holder.started.map((p) => p.ended)).toEqual([true, false]);
+}));
+
+const UNMADE = (id: string): Result<never, string> => err(`#${id} was closed by you before the switch was made — open it, then switch it again`);
+onHost('makes no switch that waited for a start before it, once both are given up by a pause', () => withSession(async (s) => {
+  const ends = Promise.withResolvers<undefined>(); holder.ends = ends;
+  expect(s.from('phone').tell('use pnpm').ok).toBe(true);
+  const changed = s.from('phone').change('m-2');
+  expect(await until(() => holder.started[0]?.ended === true, WAIT_MS)).toBe(true);
+  await looked();
+  const rested = s.h.rooms.rest(s.id);
+  ends.resolve(undefined);
+  expect([(await rested).ok, await changed]).toEqual([true, UNMADE(s.id)]);
+  await looked();
+  expect([s.starts(), last(s)]).toEqual([[['open', null]], PAUSED]);
+}));
+
+onHost('makes no switch that waited for a start that is held, once both are given up by a pause', () => beside(async (s, table) => {
+  await heldWithText(s);
+  const changed = s.from('phone').change('m-2');
+  await looked();
+  expect([(await s.h.rooms.rest(s.id)).ok, await changed]).toEqual([true, UNMADE(s.id)]);
+  await looked();
+  table.gone();
+  await rests(s, table, PAUSED);
 }));
 
 onHost('is no death where its program ends as a restart before the move is still finishing', () => withSession(async (s) => {

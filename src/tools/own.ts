@@ -178,11 +178,21 @@ const BESIDE = 'is kept where logins and keys are';
 /** Why a read asks first, or null. One that holds a secret does: a login or a key under the home, but for an agent CLI's skills and the like, and a
  *  project's own (`.env`, a key), as a command that reads one is. Briefy's own records are no secret to read, nor is a
  *  long output of this session's own calls, by where the disk has it: a link there to a login is the login. */
-export const secretRead = (cwd: string, { path: named, saved }: Extract<OwnCall, { readonly kind: 'read' }>): string | null => {
+type OwnRead = Extract<OwnCall, { readonly kind: 'read' }>;
+const whySecret = (cwd: string, { path: named, saved }: OwnRead): string | null => {
   const path = resolve(cwd, named), given = saved !== undefined && liesIn(path, [saved]);
   if (riskOf(path) === 'secret') return HOLDS;
   if (!secretToRead(path) || given || agentShared(path)) return null;
   return [path, onDiskSoFar(path)].some(loginNamed) ? HOLDS : BESIDE;
+};
+/** The first place a read names that asks, and why, or null: a search names where it looks and each file it is held to. A
+ *  `*` may stand for nothing, so `.env*` names `.env`. */
+export const secretRead = (cwd: string, call: OwnRead): { readonly path: string; readonly why: string } | null => {
+  for (const path of [call.path, ...(call.files ?? [])]) {
+    const why = whySecret(cwd, { ...call, path }) ?? (path !== call.path && riskOf(path.replaceAll('*', '')) === 'secret' ? HOLDS : null);
+    if (why !== null) return { path, why };
+  }
+  return null;
 };
 
 /** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
@@ -192,8 +202,8 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
     case 'edit':
       return editTool(call, cwd);
     case 'read': {
-      const why = secretRead(cwd, call);
-      return why === null ? { tool: read, input: { path: call.path }, covers: resolve(cwd, call.path) } : { tool: readSecret, input: { path: resolve(cwd, call.path), why }, covers: null };
+      const secret = secretRead(cwd, call);
+      return secret === null ? { tool: read, input: { path: call.path }, covers: resolve(cwd, call.path) } : { tool: readSecret, input: { path: resolve(cwd, secret.path), why: secret.why }, covers: null };
     }
     case 'other':
       if (call.name.startsWith(SERVER_TOOL)) return { tool: serverTool, input: { name: call.name, input: call.input }, covers: call.name };

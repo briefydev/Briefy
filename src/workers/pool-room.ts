@@ -26,9 +26,28 @@ import type { Compiled } from '../memory/compile.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { WorkerCleanupError } from './cleanup.js';
 import { writeTaskBrief } from './rules-files.js';
+import { freePort } from './env.js';
+import type { Left } from './session-left.js';
 
 /** The door the room opens through, checked by whoever asked (`RoomDoor.ready`), and the session it opens on. */
-export type RoomClaim = { readonly door: RoomDoor; readonly spawn: RoomSpawn };
+export type RoomClaim = { readonly door: RoomDoor; readonly spawn: RoomSpawn; /** Asked last before its program starts: false once its start is given up. */ readonly wanted?: () => boolean };
+
+/** The last waits before each start: what the task left running with no sandbox is gone, and a room's start is still wanted.
+ *  `portFor`: a worker's port, asked for before them; where either is not so, the checkout stays the task's. `clearIf`: whether a
+ *  spare that `fits` may be handed over as it is. */
+export const lastWaits = (left: Pick<Left, 'before' | 'may'>, kept: Map<string, Worktree>): LastWaits => ({
+  portFor: async (taskId, worktree, { port, room } = {}) => {
+    const free = port ?? (await freePort()), clear = await left.before(taskId);
+    if (clear.ok && room?.wanted?.() !== false) return free;
+    kept.set(taskId, worktree);
+    throw new Error(clear.ok ? 'its start was given up' : clear.error);
+  },
+  clearIf: async ({ taskId, fits }) => fits && (await left.before(taskId)).ok && !left.may(taskId),
+});
+type LastWaits = {
+  readonly portFor: (taskId: string, worktree: Worktree, o?: { readonly port?: number | undefined; readonly room?: RoomClaim | undefined }) => Promise<number>;
+  readonly clearIf: (o: { readonly taskId: string; readonly fits: boolean }) => Promise<boolean>;
+};
 
 /** A room's worker id, which names its private home too (`vendor-home.ts`): the same after a crash or a restart. */
 export const roomWorkerId = (taskId: string): string => `room-${taskId}`;

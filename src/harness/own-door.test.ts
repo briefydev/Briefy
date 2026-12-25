@@ -39,6 +39,12 @@ describe('createOwnDoor', () => {
     expect(whose).toEqual([['chat', 'go on', undefined], ['event', '', 'work an earlier line left running']]);
   });
 
+  it('says a turn is typed for a line of the person’s at this machine, while that line stands', () => {
+    const { ctx } = watchedCtx('own-door');
+    const typed = (turn: Partial<ToolContext>) => createOwnDoor({ permits: askingPermits, context: () => ({ ...ctx, turnLine: 'go on', ...turn }) }).typed?.();
+    expect([typed({}), typed({ turnDoor: 'remote' }), typed({ turnFrom: 'a script' }), typed({ turnKind: 'event' }), typed({ turnLine: '' })]).toEqual([true, false, false, false, false]);
+  });
+
   it('raises a card of the person’s own session as one for this machine, while its turn runs and after it, and no other’s', async () => {
     const { ctx } = watchedCtx('own-door'), here: unknown[] = [];
     const turn: ToolContext = { ...ctx, ask: (_text, _options, extra) => { here.push(extra?.here); return Promise.resolve('n'); } };

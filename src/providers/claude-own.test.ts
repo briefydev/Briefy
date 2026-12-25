@@ -485,6 +485,12 @@ describe('ownCallOf and shownOf', () => {
   it('say a call as every path says it, and draw it in Briefy’s words', () => {
     expect(ownCallOf('NotebookEdit', { notebook_path: 'a.ipynb' })).toEqual({ kind: 'edit', path: 'a.ipynb' });
     expect(ownCallOf('Glob', { pattern: '**/*.ts' })).toEqual({ kind: 'read', path: '.' });
+    expect(ownCallOf('Grep', { pattern: 'a' })).toEqual({ kind: 'read', path: '.' });
+    expect(ownCallOf('Grep', { pattern: 'a', path: 'src', glob: '*.{ts,tsx} a.md,b.md !c.md' })).toEqual({ kind: 'read', path: 'src', files: ['src/*.ts', 'src/*.tsx', 'src/a.md', 'src/b.md'] });
+    expect(ownCallOf('Grep', { pattern: 'a', glob: '{.env,a.ts}' })).toEqual({ kind: 'read', path: '.', files: ['.env', 'a.ts'] });
+    expect(ownCallOf('Grep', { pattern: 'a', glob: '!.env' })).toEqual({ kind: 'read', path: '.' });
+    // It lists names and shows nothing in a file.
+    expect(ownCallOf('Glob', { pattern: '**/.env*' })).toEqual({ kind: 'read', path: '.' });
     expect(ownCallOf('constructor', { a: 1 })).toEqual({ kind: 'other', name: 'constructor', input: { a: 1 } });
     expect(ownCallOf('mcp__docs__create', { title: 'x' })).toEqual({ kind: 'other', name: 'mcp__docs__create', input: { title: 'x' } });
     // A file in the folder as Briefy's own rows name one; one outside it whole.

@@ -413,7 +413,7 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     return { b, ids, turns, fails, over, typed, asks, carded, issue, stop: async () => { await b.stop(); [seated, takes, ends, calls, meanwhile] = [null, () => true, () => null, () => null, null]; answers.length = 0; } };
   };
 
-  it('runs as the person where all it follows is theirs, told of nothing else, which their next line is in brief', async () => {
+  it('runs as the person where all it follows is theirs, told of nothing else, which their next line is in brief, with what is in play and its cards', async () => {
     const { b, ids: [id = ''], turns, fails, over, issue, stop } = await given([['add split', true]]), other = issue();
     const fix = b.store.addTaskFrom({ kind: 'merge-fix', ref: other }, 'WORDS AFTER AN ISSUE', 'implement'), after = fix.ok ? fix.value : '';
     b.store.updateTask(after, { state: 'running' });
@@ -422,8 +422,19 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     expect(turns).toHaveLength(1);
     expect(await over(id)).toEqual(['yours', 'yours']);
     expect(['the work you handed out has ended', `why ${id} failed`, 'ISSUE', `why ${other} failed`, `#${after}`].map((words) => turns[1]?.sent.includes(words))).toEqual([true, true, false, false, false]);
+    void b.asker.ask('WORDS OF ITS CARD', ['y', 'n'], { taskId: after, stopsWithTask: true, id: 'theirs' });
     await b.front.run('what landed?', { here: true });
-    expect([turns[2]?.launch, turns[2]?.sent.includes(`why ${other} failed`), turns[2]?.sent.includes(`task #${other} is failed · /report ${other} has the details`), turns[2]?.sent.includes('WORDS AFTER AN ISSUE')]).toEqual(['yours', false, true, true]);
+    const told = [`why ${other} failed`, 'WORDS AFTER AN ISSUE', 'WORDS OF ITS CARD', `task #${other} is failed · /report ${other} has the details`, `task #${after} is running · /report ${after} has the details`, `#${after}: a card the user sees whole · /report ${after} has the work’s details`, 'cards waiting on the user: 1'];
+    expect([turns[2]?.launch, told.map((words) => turns[2]?.sent.includes(words))]).toEqual(['yours', [false, false, false, true, true, true, true]]);
+    await stop();
+  });
+
+  it('has the sandboxed session told whole of what is in play and its cards, whoever it began with', async () => {
+    const { b, ids: [id = ''], turns, issue, stop } = await given([['add split', true]]), other = issue();
+    b.store.updateTask(other, { state: 'running' });
+    void b.asker.ask('WORDS OF ITS CARD', ['y', 'n'], { taskId: other, stopsWithTask: true, id: 'theirs' });
+    await b.front.run('what runs?', { from: 'a program' });
+    expect([turns[1]?.launch, ['WORDS OF AN ISSUE', `#${other}: WORDS OF ITS CARD`, `#${id} `, 'has the details'].map((words) => turns[1]?.sent.includes(words))]).toEqual(['sandbox', [true, true, true, false]]);
     await stop();
   });
 

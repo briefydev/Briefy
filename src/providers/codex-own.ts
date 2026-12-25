@@ -18,10 +18,9 @@
 // auto-reviewer (it would answer asks in Briefy's place), its hooks, and anything a newer CLI adds until it is read here
 // (R23). Its sub-agents are no feature: the model's catalog hands them out, and `codex-agents.ts` counts and stops them.
 import { resolve } from 'node:path';
-import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { tryCatch } from '../core/result.js';
 import { tellRefused, tellWaited } from './codex-refused.js';
 import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
 import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
@@ -141,42 +140,6 @@ export const unreadItem = (n: Notice): readonly StreamEvent[] => {
 /** The chat's thread, in its own harness: what answers its asks, and what reads its notices into the chat pane. */
 /** `server`, where one is given, is told why a call was refused, and of a card's wait a failed command had. */
 export type CodexHarness = { readonly answer: (...ask: [...Parameters<Answerer>, server?: AppServer]) => ReturnType<Answerer>; readonly observe: (n: Notice, server?: AppServer) => void };
-
-const MCP_CONFIG = z.object({ mcp_servers: z.record(z.string(), z.object({ tools: z.record(z.string(), z.unknown()).optional() }).loose()).optional() });
-const MCP_LAYERS = z.object({ config: MCP_CONFIG, layers: z.array(z.object({ name: z.object({ type: z.string() }).loose(), config: MCP_CONFIG })) });
-type McpLayers = z.infer<typeof MCP_LAYERS>;
-type McpConfig = z.infer<typeof MCP_CONFIG>;
-const configsOf = (read: McpLayers): readonly McpConfig[] => [read.config, ...read.layers.map((l) => l.config)];
-const namesIn = (configs: readonly McpConfig[]): readonly string[] => configs.flatMap((c) => Object.keys(c.mcp_servers ?? {}));
-type Servers = Readonly<Record<string, unknown>>;
-const off = (names: readonly string[]): Servers => Object.fromEntries(names.map((name) => [name, { enabled: false }]));
-/** The folder's own servers: the installed chat opens it untrusted, and a server named without its launch is refused. */
-const folderServers = (read: McpLayers): readonly string[] => namesIn(read.layers.filter((l) => l.name.type === 'project').map((l) => l.config));
-/** Every configured server, each tool of it asking before every call. Measured on 0.166.0: a tool's own
- *  `approval_mode` outranks its server's default, so each tool any layer names is set too; and the ask needs a policy
- *  other than `never`. */
-const askingServers = (read: McpLayers): Servers => {
-  const configs = configsOf(read);
-  const named = (server: string): readonly string[] => configs.flatMap((c) => Object.keys(c.mcp_servers?.[server]?.tools ?? {}));
-  const asking = (server: string) => ({ default_tools_approval_mode: 'prompt', tools: Object.fromEntries(named(server).map((tool) => [tool, { approval_mode: 'prompt' }])) });
-  return Object.fromEntries(namesIn(configs).map((server) => [server, asking(server)]));
-};
-/** The person's servers as a thread in its own harness runs them (`codex-thread.ts installedSettings`): on, every call
- *  asked, but the folder's. */
-const harnessServers = (read: McpLayers): Servers => ({ ...askingServers(read), ...off(folderServers(read)) });
-/** Every server off, where Briefy's tools are all a thread holds: nobody answers its asks. */
-const serversOff = (read: McpLayers): Servers => off(namesIn(configsOf(read)));
-
-/** **The person's MCP servers, as a chat thread runs them**, read off every layer of the config its process loads:
- *  `asked`, in its own harness, each call asks whatever that config approves, and is put to the same card as every
- *  other call; else they are off. */
-export const personServers = async (server: AppServer, cwd: string, o: { readonly asked: boolean }): Promise<Result<Servers, string>> => {
-  const read = await server.call('config/read', { cwd, includeLayers: true });
-  if (!read.ok) return err(`cannot inspect MCP configuration: ${read.error}`);
-  const layers = MCP_LAYERS.safeParse(read.value);
-  if (!layers.success) return err('cannot inspect MCP configuration: missing or invalid layers');
-  return ok(o.asked ? harnessServers(layers.data) : serversOff(layers.data));
-};
 
 /** `jailed`: whether the thread's process runs in Briefy's sandbox, read at each call. */
 export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = () => false): CodexHarness => {

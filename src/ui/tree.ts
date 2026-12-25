@@ -7,7 +7,7 @@ import { clip } from './markdown.js';
 import { specSaid } from './spec-said.js';
 import type { Spend } from './paint/units.js';
 import type { BoardRow } from '../core/rpc.js';
-import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, readerMoved, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch } from './tree-board.js';
+import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, openWait, readerMoved, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch, waitOver } from './tree-board.js';
 import { estimateAfter, tokensOf } from './tree-spend.js';
 import { usageModel, windowLeft, windowSaid } from './worker-model.js';
 
@@ -68,7 +68,7 @@ export type WorkerNode = {
 };
 
 /** The canonical report is fetched separately from the board's metadata. */
-export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'unchanged' | 'tokensSpent' | 'listUsd'>>> & {
+export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'unchanged' | 'tokensSpent' | 'listUsd' | /** Open until the task moves on: `lastAction` is what it waits on (`tree-board.ts openWait`). */ 'wait'>>> & {
   readonly taskId: string;
   readonly brief: string;
   readonly state: TaskState;
@@ -319,7 +319,7 @@ const waits = (t: Tree, e: Extract<TaskEvent, { type: 'task.alert' | 'task.resum
   if (was === undefined) return { ...t, early: { ...t.early, [e.taskId]: e } };
   const begins = was.state === 'queued' && isStartingRow(e.detail) && !isStartingRow(was.lastAction);
   const turned = roomHead(e.detail) !== roomHead(was.lastAction);
-  return withTask(t, e.taskId, { lastAction: e.detail, ...(begins ? { startedAt: e.at, paused: fromStart(was.paused, e.at) } : {}), ...(turned ? { headAt: e.at } : {}), ...unreadPatch(was, e.detail), ...queueOf(e) });
+  return withTask(t, e.taskId, { lastAction: e.detail, wait: openWait(was, e), ...(begins ? { startedAt: e.at, paused: fromStart(was.paused, e.at) } : {}), ...(turned ? { headAt: e.at } : {}), ...unreadPatch(was, e.detail), ...queueOf(e) });
 };
 
 /** A row just made takes what was said of it before it was. A row is made once, so this is said once. */
@@ -515,7 +515,7 @@ const reduced = (t: Tree, e: Stamped): Tree => {
   return isAskEvent(e) ? reduceAsk(t, e) : reduceRest(t, e);
 };
 
-export const reduceTree = (t: Tree, e: Stamped): Tree => born(t, readerMoved(reduced(t, e), e));
+export const reduceTree = (t: Tree, e: Stamped): Tree => born(t, readerMoved(waitOver(reduced(t, e), e), e));
 
 /** The board as persisted by the daemon: what a client shows the moment it connects, before any event arrives — in
  *  one pass. A row at a time through `withTask` copied every task before it: a switch to a 2,000-task project held

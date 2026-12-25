@@ -6,6 +6,8 @@ import type { WorkerEvent } from './adapter.js';
 /** The row's kind, in the pane's verb column. */
 const KIND = 'setup';
 
+export const setupRow = (lines: readonly string[]): WorkerEvent => ({ type: 'unmodeled', kind: KIND, text: lines.join(' · ') });
+
 /** A worker's turns, the first of them headed by what `said` gives, asked as it begins; every later turn as it is. */
 export const saidFirst = (said: () => Promise<readonly string[]>): ((turn: AsyncIterable<WorkerEvent>) => AsyncGenerator<WorkerEvent>) => {
   let told = false;
@@ -13,7 +15,7 @@ export const saidFirst = (said: () => Promise<readonly string[]>): ((turn: Async
     if (!told) {
       told = true;
       const lines = await said();
-      if (lines.length > 0) yield { type: 'unmodeled', kind: KIND, text: lines.join(' · ') };
+      if (lines.length > 0) yield setupRow(lines);
     }
     yield* turn;
   };

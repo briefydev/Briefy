@@ -85,7 +85,7 @@ describe('the programs your tools keep in your data folder', () => {
     // A tool finds its versions by listing its own folder; the data folder and an app's stay unlisted.
     expect(['', 'tool', 'tool/1.0', 'app', 'app/profile'].map((d) => rules.reads(join(data, d)))).toEqual([false, true, true, false, false]);
     const args = bwrapArgs({ ...plainSpec(home), backend: 'bwrap' }).join(' ');
-    expect(args).toContain(`--ro-bind ${join(data, 'tool', '1.0', 'run')} `);
+    expect(args).toContain(`--ro-bind-try ${join(data, 'tool', '1.0', 'run')} `);
     for (const closed of ['tool/1.0/notes', 'tool/1.0/login', 'app']) expect(args, closed).not.toContain(join(data, closed));
     expect(seatbeltProfile(plainSpec(home))).toContain(`(require-not (subpath "${join(data, 'tool', '1.0', 'run')}"))`);
   });
@@ -172,7 +172,7 @@ describe('the programs your tools keep in your data folder', () => {
       expect(['', 'run', '1.0/run'].map((f) => rules.reads(join(elsewhere, f))), replaced).toEqual([false, false, false]);
       expect(rules.reads(join(data, 'tool', '1.0', 'run')), replaced).toBe(false);
       const args = bwrapArgs({ ...plainSpec(home), backend: 'bwrap' }).join(' ');
-      for (const bound of [join(data, 'tool', '1.0', 'run'), elsewhere]) expect(args, replaced).not.toContain(`--ro-bind ${bound}`);
+      for (const bound of [join(data, 'tool', '1.0', 'run'), elsewhere]) for (const bind of ['--ro-bind', '--ro-bind-try']) expect(args, replaced).not.toContain(`${bind} ${bound}`);
     }
   });
 
