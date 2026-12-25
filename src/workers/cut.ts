@@ -66,6 +66,13 @@ export const added = async (repo: string, path: string, at: string, { how, cores
   return err(refused);
 };
 
+/** The commit a start names, read once for the cut and its base: a branch moves on while the checkout is furnished.
+ *  A name git cannot read stays as it is, and the cut is refused in git's words. */
+export const commitAt = async (repo: string, from: string): Promise<string> => {
+  const at = await gitIn(repo, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`]);
+  return at.ok ? at.value.trim() : from;
+};
+
 /** Checkouts being removed now, by folder: what a cut at the same folder waits for (`left`). */
 const leaving = new Map<string, Promise<unknown>>();
 

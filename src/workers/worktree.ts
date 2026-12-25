@@ -22,7 +22,7 @@ import { layOut } from './checkout-common.js';
 import { cutHere, keep } from './branch-names.js';
 import { uniqueBranch } from '../core/branch.js';
 import { namer, slotAt } from './slots.js';
-import { added, left, removed, takenBack } from './cut.js';
+import { added, commitAt, left, removed, takenBack } from './cut.js';
 import { cancellationSignal, withAbort } from '../core/abort.js';
 import { execOff } from './spawn-off.js';
 import { withUnfaithfulEdits } from './unfaithful.js';
@@ -244,10 +244,10 @@ const pinnedAt = async (folder: string, repo: string, o: Cut): Promise<Result<st
 };
 
 export const createWorktree = async (repo: string, want: string, rules: Compiled, o: Cut = {}): Promise<Result<Worktree, Error>> => {
-  const from = o.from ?? 'HEAD';
   // A repo with no commits yet has no HEAD to fork from: it is born first (R27, the owner's empty repo).
   const born = await ensureBorn(repo);
   if (!born.ok) return born;
+  const from = await commitAt(repo, o.from ?? 'HEAD');
   const cut = await cutFor(repo, want, { from, fresh: o.fresh === true, dir: o.dir, slot: o.slot === true });
   if (!cut.ok) return cut;
   const { branch, forked } = cut.value;
@@ -259,7 +259,7 @@ export const createWorktree = async (repo: string, want: string, rules: Compiled
   // The base is where this branch actually forked: a branch cut now starts at `from`; one taken up from an
   // earlier run of the same task forked at its merge base with `from`, or "what did this task change" would
   // show the work of everything since.
-  const base = forked ? await gitIn(repo, ['rev-parse', from]) : await gitIn(repo, ['merge-base', branch, from]);
+  const base = forked ? ok(from) : await gitIn(repo, ['merge-base', branch, from]);
   const detached = await detachHead(path, o);
   return detached.ok ? ok({ path, branch, repo, base: base.ok ? base.value : '' }) : detached;
 };
@@ -545,7 +545,7 @@ export const movedHead = async (w: Worktree): Promise<string | undefined> => {
  *  The compiled rules files are removed first: git refuses a checkout that would overwrite them where the target
  *  ref tracks a file of the same name, and they are rewritten from the current rules straight after. */
 export const rebaseWorktree = async (w: Worktree, want: string, rules: Compiled, o: Cut & { readonly from: string }): Promise<Result<Worktree, Error>> => {
-  const { from } = o;
+  const from = await commitAt(w.repo, o.from);
   await clearRulesFiles(w.path);
   const moved = await claimOnto(w.repo, want, { from, fresh: o.fresh === true });
   if (!moved.ok) return moved;
@@ -562,7 +562,7 @@ export const rebaseWorktree = async (w: Worktree, want: string, rules: Compiled,
   if (w.branch !== '' && w.branch !== branch) await gitIn(w.repo, ['branch', '-D', w.branch]);
   // Where this branch actually forked, read the way `createWorktree` reads it: `from` for one cut now, the merge
   // base for one taken up, or "what did this task change" would show everything that landed on the goal since.
-  const base = forked ? await gitIn(w.repo, ['rev-parse', from]) : await gitIn(w.repo, ['merge-base', branch, from]);
+  const base = forked ? ok(from) : await gitIn(w.repo, ['merge-base', branch, from]);
   return ok({ ...w, branch, base: base.ok ? base.value : w.base });
 };
 

@@ -70,7 +70,7 @@
   "src/workers/born.ts": 5,
   "src/workers/checkout-common.ts": 1,
   "src/workers/claude-code.ts": 1,
-  "src/workers/cut.ts": 6,
+  "src/workers/cut.ts": 7,
   "src/workers/daemon-git.ts": 1,
   "src/workers/dry-run.ts": 2,
   "src/workers/head.ts": 2,
@@ -81,5 +81,5 @@
   "src/workers/slots.ts": 9,
   "src/workers/store-import.ts": 1,
   "src/workers/worker-git.ts": 1,
-  "src/workers/worktree.ts": 23
+  "src/workers/worktree.ts": 21
 }

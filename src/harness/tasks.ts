@@ -304,7 +304,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   /** A task stopped while its worker was starting: the worker parked if one was leased, its checkout and branch on the row so the sweep gives them back (developer drive, 2026-12-10: a review stopped 0.3 s into its start left both for good), and the stop said on the row. */
   const stoppedStarting = async (taskId: string, acquired: Awaited<ReturnType<typeof leaseFor>>): Promise<Attempt> => {
     const outcome: Result<Report, string> = err(stopWords(userKills.get(taskId) ?? rowOf(taskId)?.stopReason, 'killed by you: stopped while its worker was starting'));
-    if (acquired.ok) { board(o, taskId, { worktree: acquired.value.worktree.path, branch: acquired.value.worktree.branch }); await o.pool.park(acquired.value); } announce(o, taskId, outcome, acquired.ok ? acquired.value.worker.id : ''); return { outcome: err('stopped while starting'), touched: false };
+    if (acquired.ok) { board(o, taskId, { worktree: acquired.value.worktree.path, branch: acquired.value.worktree.branch, base: await keptBase(acquired.value, rowOf(taskId)) }); await o.pool.park(acquired.value); } announce(o, taskId, outcome, acquired.ok ? acquired.value.worker.id : ''); return { outcome: err('stopped while starting'), touched: false };
   };
 
   /** What the first leg runs on: the brief — or nothing, for a task stopped since it started. A tell said once the task
@@ -340,10 +340,9 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     const l: Loop = { refused: loadedRefusals(o, s.taskId), touched: false };
     // The tests before the build (P10): a session of its own, on the mind the role table says is not the builder's,
     // committing the acceptance lines as failing tests; the task comes back on the builder's session, on that commit.
-    // `was`, read before `identify` stamped it: a row no identity had stamped, run `from` somewhere, forked where its lease was cut (`keptBase`).
     // Leased, and not the task's to give back yet (`begin` sets it): a throw in here parks the worker itself, or it stayed open (an independent read, 2026-11-29).
-    const began = await startedOrBack(o.pool, acquired.value, () => active.get(s.taskId) === acquired.value, async () => begin(s, acquired.value, id, { base: await keptBase(acquired.value, was, s.options.from), handed: await handedTo(s.options, acquired.value, s.options.checkpoint), projection, why: o.assign.reason(acquired.value.adapter, s.wanted), untested: await proving.start(s.taskId, acquired.value, await untestedOn(acquired.value, o.commandsUnasked), () => userKills.has(s.taskId)) }));
-    if (!began.ok) { board(o, s.taskId, { worktree: acquired.value.worktree.path, branch: acquired.value.worktree.branch }); await o.pool.park(acquired.value); return { outcome: err(began.error), touched: false, refused: true }; }
+    const began = await startedOrBack(o.pool, acquired.value, () => active.get(s.taskId) === acquired.value, async () => begin(s, acquired.value, id, { base: await keptBase(acquired.value, was), handed: await handedTo(s.options, acquired.value, s.options.checkpoint), projection, why: o.assign.reason(acquired.value.adapter, s.wanted), untested: await proving.start(s.taskId, acquired.value, await untestedOn(acquired.value, o.commandsUnasked), () => userKills.has(s.taskId)) }));
+    if (!began.ok) { board(o, s.taskId, { worktree: acquired.value.worktree.path, branch: acquired.value.worktree.branch, base: await keptBase(acquired.value, was) }); await o.pool.park(acquired.value); return { outcome: err(began.error), touched: false, refused: true }; }
     flushAnswers(s.taskId);
     const first = await firstOf(s, began.value, l);
     if ('outcome' in first) return first;

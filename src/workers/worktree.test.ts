@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { existsSync, readdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bentCheckout, decoyGit, diskClones, gitSync as git, NO_RULES, refStoreOf, tempDir, tempRepo } from './fixture.js';
+import { bentCheckout, commitFiles, decoyGit, diskClones, gitSync as git, NO_RULES, refStoreOf, tempDir, tempRepo } from './fixture.js';
 import { heldNames } from './branch-names.js';
 import { seedStore } from '../memory/fixture.js';
 import { daemonGit, pinCheckout, pinFromRepo, pinnedGitdir } from './daemon-git.js';
@@ -327,6 +327,24 @@ describe('the clean install of a project whose main checkout never installed', (
     expect(p.ran).toEqual([w.path]);
     expect(await readFile(join(w.path, 'AGENTS.md'), 'utf8')).toContain('already installed from its lockfile');
     expect(git(w.path, ['status', '--porcelain'])).toBe('');
+  });
+
+  it.each(['cut new', 'moved from a spare'])('leaves the base of a checkout %s at the commit its branch stands on, where main moves on meanwhile', async (how) => {
+    const repo = await tempRepo();
+    const spare = await createWorktree(repo, 'briefy/slot-base', NO_RULES, { detach: true });
+    if (!spare.ok) throw spare.error;
+    await commitFiles(repo, { 'package-lock.json': '{"lockfileVersion":3}', '.gitignore': 'node_modules/\n' }, 'scaffold');
+    const cutAt = git(repo, ['rev-parse', 'main']).trim();
+    installsWith(async (at) => {
+      await commitFiles(repo, { 'landed.txt': 'another task\n' }, 'another task lands');
+      await mkdir(join(at, 'node_modules'), { recursive: true });
+      return true;
+    });
+    const o = { from: 'main', fresh: true, detach: true };
+    const made = how === 'cut new' ? await createWorktree(repo, 'feat/base', NO_RULES, o) : await rebaseWorktree(spare.value, 'feat/base', NO_RULES, o);
+    if (!made.ok) throw made.error;
+    expect(git(repo, ['rev-parse', 'main']).trim()).not.toBe(cutAt);
+    expect([made.value.base.trim(), git(repo, ['rev-parse', made.value.branch]).trim()]).toEqual([cutAt, cutAt]);
   });
 
   it('is made before a checkout’s own checks, and never where git does not ignore the folder', async () => {

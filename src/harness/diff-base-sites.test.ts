@@ -12,6 +12,7 @@ import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
 import { emptyReport, reportIn, type Report } from '../workers/report.js';
 import { board, roomDoneAt } from './task-fixture.js';
 import { DECLARATION, declarationText } from './checks.js';
+import { sweptOnto } from './landed.js';
 import { reclaimSpent } from './reclaim.js';
 import { turnLedger } from './room-ledger.js';
 
@@ -181,23 +182,27 @@ describe('a room’s /done reads its diff from where its branch left main', () =
 });
 
 describe('a task’s row records a base from its own repo when it starts', () => {
-  /** Task 1 started over a fresh repo, with main one commit on, whose row already names the base `planted` picks: the
-   *  base its row holds once it has run, and the repo's first commit and its HEAD the run was cut from. */
-  const startedOn = async (planted: (first: string) => Promise<string>): Promise<{ readonly recorded: string | null | undefined; readonly first: string; readonly cut: string }> => {
-    const repo = await tempRepo();
+  const writes = async function* send(o: SpawnOptions): AsyncGenerator<WorkerEvent> {
+    await commitFiles(o.cwd, { 'mine.ts': 'mine\n' }, 'the task');
+    yield WROTE_MINE;
+  };
+  /** Task 1 started over a fresh repo, with main one commit on, whose row already names the base `planted` picks, and
+   *  `branch` where an earlier run left it one that has taken main in: the base its row holds once it has run, its state
+   *  after a look for work that landed, and the repo's first commit and its HEAD the run was cut from. */
+  const startedOn = async (planted: (first: string) => Promise<string>, { branch, send = writes }: { readonly branch?: string; readonly send?: typeof writes } = {}): Promise<{ readonly recorded: string | null | undefined; readonly state: string | undefined; readonly first: string; readonly cut: string }> => {
+    const repo = await declaredRepo();
     const first = headSha(repo);
     await commitFiles(repo, { 'old.ts': 'old\n' }, 'main moves on');
-    const { b } = await booted(adapterOf(async function* send(o) {
-      await commitFiles(o.cwd, { 'mine.ts': 'mine\n' }, 'the task');
-      yield WROTE_MINE;
-    }), repo);
+    if (branch !== undefined) gitIn(repo, ['branch', branch, 'main']);
+    const { b } = await booted(adapterOf(send), repo);
     if (b.runner === null) throw new Error('this boot has no runner');
     b.store.ensureTask('1', 'write mine.ts', 'implement');
-    b.store.updateTask('1', { base: await planted(first) });
+    b.store.updateTask('1', { base: await planted(first), landsOn: 'main', ...(branch === undefined ? {} : { branch }) });
     await b.runner.run('1', 'write mine.ts', 'implement');
-    const recorded = board(b.store, '1')?.base;
+    expect((await sweptOnto({ store: b.store, bus: b.bus, repo }, '')).ok).toBe(true);
+    const row = board(b.store, '1');
     await b.stop();
-    return { recorded, first, cut: headSha(repo) };
+    return { recorded: row?.base, state: row?.state, first, cut: headSha(repo) };
   };
 
   // S85, and five-repos (b5dd194b): a row id another repo's task held first kept that repo's base, a commit this checkout
@@ -214,8 +219,20 @@ describe('a task’s row records a base from its own repo when it starts', () =>
 
   // The fork point is recorded once (`tasks.ts begin`): a base of its own repo's, behind main, stays.
   it('keeps a base of its own repo’s that its checkout descends from', async () => {
-    const { recorded, first } = await startedOn((at) => Promise.resolve(at));
+    const { recorded, first } = await startedOn((at) => Promise.resolve(at), { branch: 'feat/mine-ts' });
     expect(recorded).toBe(first);
+  }, 60_000);
+
+  it('records the commit its branch was cut from where main moved on after it was filed', async () => {
+    const { recorded, state, cut } = await startedOn((at) => Promise.resolve(at));
+    expect([recorded, state]).toEqual([cut, 'done']);
+  }, 60_000);
+
+  it('ends done, never merged, where it changed nothing and main moved on after it was filed', async () => {
+    const { recorded, state, cut } = await startedOn((at) => Promise.resolve(at), {
+      send: async function* send() { yield await Promise.resolve({ type: 'output', output: emptyReport({ summary: 'No change is needed' }) } as const); },
+    });
+    expect([recorded, state]).toEqual([cut, 'done']);
   }, 60_000);
 });
 
