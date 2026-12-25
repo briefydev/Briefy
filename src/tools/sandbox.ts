@@ -181,7 +181,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   await realFoldersAsync(paths.home, toolHome());
   const jail = jailFor({
     backend: backend.value, chat: true, worktree: root, home: homedir(), cache: tmpdir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
-    writable: [...stores, ...caches], guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: [...own.reads, ...also.reads], unwritten,
+    writable: [...stores, ...caches], caches, guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: [...own.reads, ...also.reads], unwritten,
     ...(shut === null ? {} : { readOnly: { root, writable: caches.filter((cache) => within(cache, root)) } }),
     ...(also.programs.length === 0 ? {} : { shared: also.programs }),
     // The proxy is its one way out, and of Briefy's own ports the only one it reaches but those a harness needs.

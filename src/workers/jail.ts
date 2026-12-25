@@ -14,7 +14,7 @@ import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
-import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
+import { blankMounts, cachesHeld, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend, ledFolders, refusedFolders };
 import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders, shutFile } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED, ownRuntime } from './jail-backend.js';
@@ -122,8 +122,10 @@ export type JailSpec = Programs & Named & {
   readonly answers?: string;
   /** **Folders written in but never moved, removed or replaced** (task row 119): those from a room's home down to its
    *  CLI's held hook files (`held-hooks.ts`). A process of the jail makes and changes what lies in them; the folder itself
-   *  stays where the CLI reads it. Seatbelt denies writes to the folder's own path, last; bubblewrap makes each a mount. */
-  readonly pinned?: readonly string[];
+   *  stays where the CLI reads it. Seatbelt denies writes to the folder's own path, last; bubblewrap makes each a mount.
+   *  `caches`: of `writable`, the package caches, which stay where they are too and answer a tool as writable
+   *  (`jail-guards.ts cachesHeld`). */
+  readonly pinned?: readonly string[]; readonly caches?: readonly string[];
   /** **What a jail reads of Briefy's own home and never writes**, a file or a folder: Briefy's logs, which the chat's shell
    *  reads as the person does (`tools/sandbox.ts`), and the pictures its own browser goals took (`scratch.ts picturesOf`).
    *  The rest of that home holds logins, keys and tokens, and what other tasks were shown. A folder is there before the
@@ -336,7 +338,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
-    ...heldRule([...neverWritten(s), turnsFolder()], [...own, ...scratch]),
+    ...heldRule([...neverWritten(s), turnsFolder()], [...own, ...scratch]), ...cachesHeld(s, [...own, ...scratch]),
     ...sbNet(s.net, s.doors, s.verifies),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
     // Last, so no socket opened above reaches one: a container daemon's socket, and its clients (`jail-containers.ts`).
