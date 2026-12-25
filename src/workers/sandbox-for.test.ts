@@ -49,12 +49,13 @@ const opened = async (pool: Pool, start: Start): Promise<boolean> => {
 afterEach(() => { holdSettings({}); vi.unstubAllEnvs(); });
 
 describe('whether a worker starts open', () => {
-  it('is so for the user’s own work, on an adapter that may open, where their setting opens it', async () => {
-    holdSettings({ [REPO]: { ownWork: 'open' } });
+  it('is so for the user’s own work, on an adapter that may open, where they set nothing or no sandbox', async () => {
+    expect(await opened(POOL, START)).toBe(true);
+    holdSettings({ '': { ownWork: 'sandbox' }, [REPO]: { ownWork: 'open' } });
     expect(await opened(POOL, START)).toBe(true);
   });
 
-  it.each<{ readonly but: string; readonly pool?: Partial<typeof POOL>; readonly start?: Partial<typeof START>; readonly setting?: 'sandbox' | null }>([
+  it.each<{ readonly but: string; readonly pool?: Partial<typeof POOL>; readonly start?: Partial<typeof START>; readonly setting?: 'sandbox' }>([
     { but: 'the machine confines nothing', pool: { jail: 'off' } },
     { but: 'the setting is another project’s', pool: { repo: '/other' } },
     { but: 'the task is not known to be theirs', pool: { traced: () => false } },
@@ -65,9 +66,8 @@ describe('whether a worker starts open', () => {
     { but: 'it answers from the checkout', start: { answer: true } },
     { but: 'it is a spare, with no task', pool: { traced: () => true }, start: { taskId: null } },
     { but: 'the setting is the sandbox', setting: 'sandbox' },
-    { but: 'nothing is set', setting: null },
   ])('is not where $but', async ({ pool, start, setting }) => {
-    holdSettings(setting === null ? {} : { [REPO]: { ownWork: setting ?? 'open' } });
+    holdSettings({ '': { ownWork: 'sandbox' }, [REPO]: { ownWork: setting ?? 'open' } });
     expect(await opened({ ...POOL, ...pool }, { ...START, ...start })).toBe(false);
   });
 
@@ -412,6 +412,14 @@ describe('whether a worker starts open', () => {
     expect(read).toBe(0);
   });
 
+  it('opens the user’s own task on a home with nothing set, and no task from Slack or filed before Briefy kept whether it may', async () => {
+    const store = seedStore([]), own = ownWorkIn(() => store, () => undefined), here = forRepo(store, REPO, REPO, () => couldOpen({ jail: ok('seatbelt'), repo: REPO, adapters: () => [ADAPTER] }));
+    const line = { kind: 'typed', ref: 't1' } as const, ids = [here.addTaskFrom(own.asPerson(line), 'tidy the parser', 'implement'), here.addTaskFrom({ kind: 'slack', ref: 't2' }, 'tidy the lexer', 'implement'), store.addTaskFrom(own.asPerson(line), 'tidy the printer', 'implement')];
+    const opens = ids.map((id) => { if (!id.ok) throw id.error; return opened({ ...POOL, traced: (task) => own.traced(task) && own.ownContext(task) }, { ...START, taskId: id.value }); });
+    expect(await Promise.all(opens)).toEqual([true, false, false]);
+    store.close();
+  });
+
   it('stays the sandbox for work that could not open as it was filed, whatever is set since', async () => {
     const store = seedStore([]), own = ownWorkIn(() => store, () => undefined), here = forRepo(store, REPO, REPO, () => couldOpen({ jail: ok('seatbelt'), repo: REPO, adapters: () => [ADAPTER] }));
     const filed = (): string => { const id = here.addTaskFrom(own.asPerson({ kind: 'typed', ref: 't1' }), 'tidy the parser', 'implement'); if (!id.ok) throw id.error; return id.value; };
@@ -498,8 +506,8 @@ describe('whether a worker starts open', () => {
 
   it('is possible in a repo where the machine confines, the setting opens and an adapter there may, one signed in to since included', () => {
     const there: Pick<WorkerAdapter, 'capability'>[] = [ADAPTER], here = (jail: Parameters<typeof couldOpen>[0]['jail']): readonly boolean[] => [REPO, '/other'].map((repo) => couldOpen({ jail, repo, adapters: () => there }));
-    expect(here(ok('bwrap'))).toEqual([false, false]);
-    holdSettings({ [REPO]: { ownWork: 'open' } });
+    expect(here(ok('bwrap'))).toEqual([true, true]);
+    holdSettings({ '': { ownWork: 'sandbox' }, [REPO]: { ownWork: 'open' } });
     expect([here(ok('bwrap')), here(ok('off')), here(err('no jail here'))]).toEqual([[true, false], [false, false], [false, false]]);
     there.splice(0, 1, { capability: CLI });
     expect(here(ok('bwrap'))).toEqual([false, false]);

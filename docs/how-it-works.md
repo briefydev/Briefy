@@ -252,7 +252,7 @@ folder that holds nothing else is taken back, so the next line gets its name aga
 project; before it, a drop under home is mentioned as `~/…`. In a folder git has never seen that would become its own
 repo, a file inside it keeps its short name. At full-auto both are done without a card.
 
-A login or a key is never copied: what the jail keeps from every worker (your home's dot-files but what tools need,
+A login or a key is never copied: what the jail keeps from every sandboxed worker (your home's dot-files but what tools need,
 `~/.ssh` and `~/.npmrc` among them, and the keychains) and what a first commit would name a secret (`credentials.json`, a `.pem`). The line is refused with the
 file's name, and nothing is copied.
 
@@ -823,6 +823,13 @@ Briefy's sandbox is not confined or held to the proxy either.
 | Key and local model workers | commands | commands |
 | The fourteen CLIs that open only as yours | jail | proxied |
 
+- **Your own work** starts with no sandbox of Briefy's and no proxy, with `/settings own-work` at `no-sandbox` or never
+  set, on every worker and in a tab of the installed CLI marked ✳, Codex, Gemini, Qwen, OpenCode 1, Kilo, Aider or Amp
+  (`src/workers/sandbox-for.ts` decides it at each start). Codex's own sandbox stays as you set it on the worker of the
+  Codex you installed and in a Codex tab. A tab of the other eight runs as other work does. So does your own work where
+  its git could not ask at a push, for a review or an answer read off the checkout, and once another sender's input
+  reached it: its worker then closes, and the task goes on in the sandbox.
+  [The guide](guide.md#what-runs-with-no-sandbox-and-why) has the whole table and the limits.
 - **Confinement**: `jail` means the agent and everything it starts run inside the jail. `commands` means the
   commands it runs do, and the agent itself does not: the other vendor's CLI runs outside it, the native session's
   shared Codex server holds Briefy's Codex login outside it, and a key or local model's loop is Briefy's own.
@@ -955,7 +962,7 @@ CLIs.
   worker is told of Briefy's packs and of those same skills of yours, each by its name, when to use it and its file, as
   its thread opens, and reads the file in its sandbox. The fourteen CLIs
   keep their built-in commands; most do not carry your own.
-- **MCP servers**: `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
+- **MCP servers** (on sandboxed work): `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
   servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and
   the `.mcp.json` ones you approved, each inside the sandbox. The Codex worker also
   reads a copy of your own Codex `config.toml`, so the servers named there reach it. Key and local model workers
@@ -980,7 +987,7 @@ CLIs.
 - **Session resume**: a paused or restarted task reopens its own session on both Codex routes and on the other
   vendor's CLI. Key and local model workers keep their history in memory only, so a restart starts them fresh. One
   of the fourteen CLIs has no session a room can name.
-- **Hooks**: the other vendor's CLI worker runs your own hooks inside the sandbox, beside Briefy's own check before
+- **Hooks**: on sandboxed work the other vendor's CLI worker runs your own hooks inside the sandbox, beside Briefy's own check before
   each tool call. It keeps each command hook its CLI runs through its shell, which is how a command enters the
   sandbox, and each prompt hook, which starts no program; their scripts in the `hooks` folder of your CLI's config
   folder are opened to the sandbox to read. A hook with `args`, a PowerShell, http, agent or MCP tool hook would run outside the sandbox, so it
@@ -1057,7 +1064,7 @@ When you open a CLI yourself, more of it is yours:
   It then finishes saving checkpoints and pending task and conversation records before closing storage.
   PR polling failures are logged after pending work settles, allowing shutdown to finish.
 - **Workers are peers.** Two agent CLIs (one runs its installed binary on your plan login, or its SDK on your key), plus Briefy's own loop on an API key from either of two vendors or a local model, all
-  behind one adapter. Every worker's commands go out through the same proxy, with the same cards; where no proxy
+  behind one adapter. Every sandboxed worker's commands go out through the same proxy, with the same cards; where no proxy
   runs, the commands of Briefy's own loop reach nothing. One warm spare per adapter, in the repo that last had a task, hides the boot for a task that fits
   it. A spare a crashed daemon left unclaimed is removed at
   the next start; one a task holds, or one with uncommitted work, stays.

@@ -937,14 +937,14 @@ describe('whose work a worker runs', () => {
     } finally { await pool.close(); }
   });
 
-  it('opens nothing where the pool is told of nobody’s work, or the user has not opened theirs', async () => {
-    const untold = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN }), unset = await ownOn();
+  it('opens nothing where the pool is told of nobody’s work, or the user keeps theirs in the sandbox', async () => {
+    const untold = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN }), kept = await ownOn();
     try {
       holdSettings({ '': { ownWork: 'open' } });
       expect(kind(await start(untold.pool, OWN))).toEqual(['seatbelt', false]);
-      holdSettings({});
-      expect(kind(await start(unset.pool, OWN))).toEqual(['seatbelt', false]);
-    } finally { await untold.pool.close(); await unset.pool.close(); }
+      holdSettings({ '': { ownWork: 'sandbox' } });
+      expect(kind(await start(kept.pool, OWN))).toEqual(['seatbelt', false]);
+    } finally { await untold.pool.close(); await kept.pool.close(); }
   });
 
   it('starts every spare in the sandbox, serves other work with it, and starts the user’s own on the same checkout', async () => {
@@ -1141,7 +1141,7 @@ describe('whose work a worker runs', () => {
   it('says on its row why a task begun before the user opened their work rotates into the sandbox, and opens its next claim', async () => {
     const { repo, pool, events } = await ownOn();
     try {
-      holdSettings({});
+      holdSettings({ '': { ownWork: 'sandbox' } });
       const first = await start(pool, OWN);
       expect(notesIn(events)).toEqual([]);
       holdSettings({ [repo]: { ownWork: 'open' } });
@@ -1201,7 +1201,7 @@ describe('whose work a worker runs', () => {
     };
     try {
       const opened = await start(pool, '2');
-      holdSettings({});
+      holdSettings({ '': { ownWork: 'sandbox' } });
       const unset = await pool.rotate(opened, null);
       if (!unset.ok) throw new Error(unset.error);
       expect(kind(unset.value)).toEqual(['seatbelt', false]);

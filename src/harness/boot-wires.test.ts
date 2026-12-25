@@ -26,6 +26,7 @@ import { forOwner } from '../memory/curator.js';
 import { keptHere } from '../memory/store-repo.js';
 import { DECLARATION } from './checks.js';
 import { err } from '../core/result.js';
+import { ASKS_FIRST } from '../core/profile.js';
 import * as jailBackend from '../workers/jail-backend.js';
 import * as configFile from '../core/config.js';
 import { paths } from '../core/paths.js';
@@ -605,6 +606,7 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     const ref = { workerId: 'w1', taskId: '1', mode: 'implement' } as const;
     vi.stubEnv('BRIEFY_JAIL', '');
     try {
+      holdSettings({ '': { ownWork: 'sandbox' } });
       const shut = filed({ ranAsPerson: true });
       holdSettings({ [b.repo]: { ownWork: 'open' } });
       expect([shut, filed({ ranAsPerson: true }), filed({}), 'unknown'].map((id) => poolTraced?.(id))).toEqual([false, true, false, false]);
@@ -623,6 +625,21 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     });
   });
 
+  it('says as a task of the user’s own is filed that it may ask first, and not once they set the dial here', async () => {
+    await whereOpen(async (b) => {
+      const start = vi.spyOn(b.tasks, 'start').mockReturnValue(undefined), told: string[] = [];
+      b.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail === ASKS_FIRST) told.push(e.taskId); });
+      b.tasks.setProfile('full-auto');
+      const own = await filedOn(b, 'tidy the parser', 'typed');
+      await filedOn(b, 'tidy the lexer', 'program');
+      await vi.waitFor(() => { expect(start).toHaveBeenCalledTimes(2); });
+      b.tasks.setProfile('full-auto', { here: true });
+      await filedOn(b, 'tidy the printer', 'typed');
+      await vi.waitFor(() => { expect(start).toHaveBeenCalledTimes(3); });
+      expect(told).toEqual(own);
+    });
+  });
+
   it('has a line typed here kept as able to open where the setting opens this repo and an adapter there may open as it is filed', async () => {
     vi.stubEnv('BRIEFY_JAIL', '');
     const able = await booted(), unable = await booted(quietWorker());
@@ -632,6 +649,8 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       const typed = async (b: typeof able, sender: 'typed' | 'program'): Promise<readonly unknown[]> => {
         return (await filedOn(b, `tidy parser ${String(lines += 1)}`, sender)).map((id) => taskIn(b.store, id)?.origin?.facts?.mayOpen);
       };
+      expect(await typed(able, 'typed')).toEqual([true]);
+      holdSettings({ '': { ownWork: 'sandbox' } });
       expect(await typed(able, 'typed')).toEqual([undefined]);
       holdSettings({ [able.repo]: { ownWork: 'open' }, [unable.repo]: { ownWork: 'open' } });
       expect([await typed(able, 'typed'), await typed(able, 'program'), await typed(unable, 'typed')]).toEqual([[true], [undefined], [undefined]]);

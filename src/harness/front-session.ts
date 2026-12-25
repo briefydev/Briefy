@@ -316,7 +316,7 @@ const reopened = async (s: Session, t: Turn, at: { readonly acted: boolean }): P
   await s.provider.close();
   open(s, s.candidate, 'reopened after a failed login');
   // The new chat says itself where the turn runs, and what is said of the turn follows that.
-  return at.acted ? null : modelTurn(s, { ...t, ...await satOn(s.provider, { mine: t.launch === 'yours' && ownWorkOpens('chat', s.o.repo) }, t.signal) });
+  return at.acted ? null : modelTurn(s, { ...t, ...await satOn(s.provider, { mine: t.launch === 'yours' && ownWorkOpens(s.o.repo) }, t.signal) });
 };
 /** A turn that failed on its login is sent again on a fresh session only where it had not acted, so no call runs twice;
  *  else, or if the login still fails, the client draws the sign-in card. A key has no login to refresh: its card comes at once. */

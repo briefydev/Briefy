@@ -15,7 +15,8 @@ You will hear back on the report itself. A fix ships in a release; the advisory 
 
 - The daemon, the client and the CLI (`src/`), and the release and install path (`scripts/install.sh`, signed
   `latest.json`).
-- The sandbox ("jail") that holds every worker's commands, and the permission cards that ask you first.
+- The sandbox ("jail") that holds the commands of all work but the user's own, what decides whose work it is
+  ([the table](../docs/guide.md#what-runs-with-no-sandbox-and-why)), and the permission cards that ask you first.
 - How keys and logins are kept: sealed in Briefy's store, masked to the agents, never written to a worktree.
 - The relay (`src/harness/relay-worker.ts`, `relay/`): pairing, the sealed boxes (`src/core/seal.ts`), and passes.
 - The browser extension (`extension/`).

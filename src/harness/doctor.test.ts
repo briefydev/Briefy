@@ -402,10 +402,10 @@ it('names under the settings row each folder you named that stays closed', async
 
 it('says where the user’s own work runs as the running daemon holds it, else as the settings file has it, and which it read', async () => {
   const cwd = await tempDir(), said = async (answer: Result<unknown, string>): Promise<string> => (await ownWorkCheck(cwd, () => Promise.resolve(answer))).detail, none = err('no daemon');
-  expect(await said(none)).toMatch(/^the default: chat lines you type at this machine run as you.* · read from .*no running Briefy answered$/u);
+  expect(await said(none)).toMatch(/^the default: lines to the chat on your plan’s own CLI.*run as you.* · read from .*no running Briefy answered$/u);
   await config.writeConfig(paths.config, { prefer: { '': { ownWork: 'open' } } });
-  expect(await said(none)).toMatch(/^your chat lines and tasks run as you, with no sandbox/u);
-  expect(await said(ok({ value: 'sandbox', here: false }))).toMatch(/^your chat lines and tasks run in the sandbox, for every project.* · as the running Briefy holds it$/u);
+  expect(await said(none)).toMatch(/^your chat lines, tasks and tabs run as you, with no sandbox/u);
+  expect(await said(ok({ value: 'sandbox', here: false }))).toMatch(/^your chat lines, tasks and tabs run in the sandbox, for every project.* · as the running Briefy holds it$/u);
   expect(await said(ok(null))).toMatch(/^the default: .* · as the running Briefy holds it$/u);
   // An answer it cannot read is none.
   expect(await said(ok('unknown'))).toContain('· read from ');

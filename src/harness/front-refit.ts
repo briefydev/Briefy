@@ -28,7 +28,7 @@ type Sits = <B extends { readonly mine: boolean }, T>(by: B, sat: (by: B) => Pro
 export const onSandboxed = (o: Pick<FrontOptions, 'repo' | 'movers'>, chat: { readonly sits: () => boolean; readonly stop: () => void; readonly unseat: () => void }): { readonly off: () => void; readonly sit: Sits } => {
   let sitting = false;
   const open = (): readonly [] => {
-    if (ownWorkOpens('chat', o.repo)) return [];
+    if (ownWorkOpens(o.repo)) return [];
     if (sitting || chat.sits()) chat.stop();
     chat.unseat();
     return [];

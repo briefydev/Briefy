@@ -270,7 +270,7 @@ describe('the worker on your API key', () => {
   it('lets no worker open on work a worker did in the sandbox', () => onDaemon(async ({ b, adapters, started, file, start }) => {
     for (const { capability: { id } } of adapters) {
       const taskId = file();
-      holdSettings({});
+      holdSettings({ '': { ownWork: 'sandbox' } });
       await daemon.pool?.release(await start(id, taskId));
       holdSettings({ [b.repo]: { ownWork: 'open' } });
       const { open } = await start(id, taskId);

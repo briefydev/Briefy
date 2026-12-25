@@ -146,9 +146,9 @@ const setElsewhere = (s: SettingsInput): string => (s.view === null || s.view.ow
 /** Strictest first: no single step goes past a looser value on its way to a stricter one. */
 const OWN_WORK = [{ word: 'sandbox', label: 'sandbox' }, { word: 'default', label: 'default' }, { word: 'no-sandbox', label: 'no sandbox' }] as const;
 const OWN_MEANS: Readonly<Record<string, string>> = {
-  default: 'default: chat lines run as you where its CLI can · tasks in the sandbox',
-  'no-sandbox': 'no sandbox: chat and tasks run as you, if the agent can',
-  sandbox: 'sandbox: your chat lines and tasks run in it',
+  default: 'default: no sandbox, where nothing else is set',
+  'no-sandbox': 'no sandbox: your own work runs as you, if the agent can',
+  sandbox: 'sandbox: your chat lines, tasks and tabs run in it',
 };
 const OWN_NAME = 'Your own work';
 const ownWorkHere = (s: SettingsInput): boolean => s.ui.settings?.set?.[OWN_NAME]?.here === true || s.view?.ownWork.held?.here === true;
