@@ -7,6 +7,8 @@ import type { ToolContext } from './types.js';
 import type { OwnCall } from '../providers/types.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { askingPermits } from '../harness/dispatch.js';
+import { err, ok } from '../core/result.js';
+import type { Way } from './push-ask.js';
 import { lastUndo } from '../core/undo.js';
 import type { Stamped } from '../core/events.js';
 import { NOT_DIALLED_HERE, type Profile } from '../core/profile.js';
@@ -51,12 +53,12 @@ describe('the person’s own launch', () => {
   });
 
   it('is not given where git asks at no push', async () => {
-    const launch = ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, unasked: () => Promise.resolve('this git asks at no push') });
+    const launch = ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(err('this git asks at no push')) });
     await expect(launch.start()).rejects.toThrow('this git asks at no push');
   });
 
   it('is not given where the daemon’s environment, which its CLI has whole, keeps git from asking', async () => {
-    vi.stubEnv('GIT_CONFIG_PARAMETERS', "'hook.briefy-push.enabled'='false'");
+    vi.stubEnv('GIT_CONFIG_PARAMETERS', "'hook.briefy-push.enabled'='false' 'core.hooksPath'='/dev/null'");
     await expect(doorOn(watchedCtx('own-launch').ctx).asYou.start()).rejects.toThrow('did not run a hook set in config');
   });
 
@@ -88,16 +90,35 @@ describe('the person’s own launch', () => {
     await vi.waitFor(() => { expect(rows(events)).toContainEqual(expect.stringContaining(`${join(other, 'git')} did not run a hook set in config`)); }, { timeout: 15_000 });
   }, 20_000);
 
+  /** One session's launch and its first call, on a git that asks in `way`; what is said of the others ends with `last`, so
+   *  what the look said before it has been counted. */
+  const looked = async ({ ctx, events }: ReturnType<typeof watchedCtx>, way: Way, last: string): Promise<void> => {
+    const launch = ownLaunch({ context: () => ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)), others: (_folder, asks) => Promise.resolve(['one git asks at no push', `${last}, by its ${asks}`]) });
+    (await launch.start()).done();
+    await launch.first('u1', { kind: 'read', path: join(ctx.cwd, 'notes.md') }, false);
+    await vi.waitFor(() => { expect(rows(events)).toContain(`${last}, by its ${way}`); });
+  };
+
   it('says it once, whichever of the chat’s sessions looks again', async () => {
-    const { ctx, events } = watchedCtx('own-launch');
-    // Each look ends with words of its own, so what it said before them has been counted.
-    for (const last of ['the first look', 'the second look']) {
-      const launch = ownLaunch({ context: () => ctx, commands: NO_COMMANDS, unasked: () => Promise.resolve(null), others: () => Promise.resolve(['one git asks at no push', last]) });
-      (await launch.start()).done();
-      await launch.first('u1', { kind: 'read', path: join(ctx.cwd, 'notes.md') }, false);
-      await vi.waitFor(() => { expect(rows(events)).toContain(last); });
-    }
-    expect(rows(events)).toEqual(['one git asks at no push', 'the first look', 'the second look']);
+    const watched = watchedCtx('own-launch');
+    for (const last of ['the first look', 'the second look']) await looked(watched, 'config', last);
+    expect(rows(watched.events)).toEqual(['one git asks at no push', 'the first look, by its config', 'the second look, by its config']);
+  });
+
+  it('says once, where pushes ask from a hooks folder, that hooks run as before and where to install them', async () => {
+    const watched = watchedCtx('own-launch');
+    for (const last of ['the first folder', 'the second folder']) await looked(watched, 'folder', last);
+    expect(watched.events.flatMap((e) => (e.type === 'turn.unmodeled' && e.kind === 'git hooks' ? [e.text] : []))).toEqual([expect.stringMatching(/^To install git hooks, run the command yourself: type it with ! before it.*may fail on this git/u)]);
+  });
+
+  it('tells the model, where pushes ask from a hooks folder, that commands which install hooks are the user’s to run', async () => {
+    const said = async (way: Way): Promise<string | undefined> => {
+      const launched = await ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)) }).start();
+      launched.done();
+      return launched.said;
+    };
+    expect(await said('config')).toBeUndefined();
+    expect(await said('folder')).toContain('The user runs it with ! before the line, or in their own terminal.');
   });
 
   it('adds its push hook after the git settings the daemon’s environment holds', async () => {

@@ -157,6 +157,8 @@ export const paths = {
   /** One directory per worker whose hooks wait on the daemon (task row 116, `workers/hooks.ts answersOf`): each answer and
    *  the request it judged, written here alone — the worker's jail reads it and never writes it. Emptied at every boot. */
   answers: join(HOME_DIR, 'answers'),
+  /** Hooks folders git is pointed at for a run whose pushes ask (`tools/push-hooks.ts`), where it runs no hook set in config. */
+  pushHooks: join(HOME_DIR, 'push-hooks'),
   /** Turn capabilities for outside CLIs' MCP bridges. Hidden even when a jail opens a parent directory. */
   toolOwners: join(HOME_DIR, 'tool-owners'),
   config: join(HOME_DIR, 'config.json'),

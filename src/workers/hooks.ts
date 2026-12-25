@@ -71,7 +71,7 @@ const contextJson = (words: string): string => JSON.stringify({ hookSpecificOutp
 /** A CLI's own hook shape, read the way a room reads the first CLI's (rooms P3): the payload as the CLI wrote it, named by
  *  the room's event its hook was installed for, turned into the room's own; and a room's answer, said in that CLI's words.
  *  The second CLI shares the first one's shape, and the default is that shape. */
-export type HookDialect = { readonly read: (event: string, raw: unknown) => unknown; readonly answer: (a: HookAnswer) => string; /** Words for the model, where this CLI's prompt hook is proven to carry them. */ readonly context?: (words: string) => string; /** A permission dialog's answer, where this CLI's hook is proven to settle it (`PermissionAnswer`). */ readonly permission?: (behavior: PermissionAnswer['permission']) => string };
+export type HookDialect = { /** Marks a request as seen once it is read, for a hook that may not ask after this process (`Answerer`). */ readonly seen?: true; readonly read: (event: string, raw: unknown) => unknown; readonly answer: (a: HookAnswer) => string; /** Words for the model, where this CLI's prompt hook is proven to carry them. */ readonly context?: (words: string) => string; /** A permission dialog's answer, where this CLI's hook is proven to settle it (`PermissionAnswer`). */ readonly permission?: (behavior: PermissionAnswer['permission']) => string };
 
 /** **A room's permission dialog, answered from a card** (owner 2026-12-02: an agent's question never reached the phone):
  *  the CLI draws its own dialog while its `PermissionRequest` hook waits, and the hook's decision settles it — measured on
@@ -85,6 +85,8 @@ const OWN: HookDialect = { read: (_event, raw) => raw, answer: answerJson, conte
 const ANSWERED: ReadonlySet<string> = new Set<HookEvent>(['PreToolUse']);
 const REQUEST = '.req';
 const ANSWER = '.ans';
+/** Beside the answer to come: the request was read (`HookDialect.seen`). */
+const SEEN = '.seen';
 /** The request as the daemon judged it, beside its answer (task row 116). */
 export const JUDGED = '.judged';
 /** The refusal a hook says when it cannot stand behind an answer, in its CLI's words: written beside the answers when
@@ -118,6 +120,19 @@ const giveUp = (answers: string, event: string): string => (ANSWERED.has(event) 
  *  because the CLI picks the shell. */
 const writing = (dir: string, event: Hook['hook_event_name']): string => `f=$(mktemp ${quoted(join(dir, `${event}.XXXXXX`))}) && cat >"$f" && mv "$f" "$f${REQUEST}"`;
 
+/** Who answers a hook that may outlive them: their process id, how long a hook that may not ask after that process waits for
+ *  its request to be seen, and what it prints once nobody can answer. A sandbox may refuse asking though they are there. */
+export type Answerer = { readonly pid: number; readonly seenS: number; readonly gone: string };
+/** Whether the answerer is still there, at each look: by its process where that could be asked after at the start, else by
+ *  the request having been seen (`HookDialect.seen`). */
+const stillThere = ({ pid, seenS, gone }: Answerer): { readonly start: string; readonly look: string } => {
+  const over = `{ rm -f "$f${REQUEST}"; printf '%s' ${quoted(gone)}; exit 0; }`, asked = `kill -0 ${String(pid)} 2>/dev/null`;
+  return {
+    start: `k=; ${asked} && k=1; s=; e=$(($(date +%s)+${String(seenS)}))`,
+    look: `if [ -n "$k" ]; then ${asked} || ${over}; elif [ -z "$s" ]; then if [ -f "$a${SEEN}" ]; then s=1; elif [ "$(date +%s)" -gt $e ]; then ${over}; fi; fi; `,
+  };
+};
+
 /** …and, for a hook the CLI waits on, the wait for the answer, printed. `poll`: how often it looks at first — a
  *  card's wait on a worker, a room's answer that is ready at once — for `QUICK_S`, then every `SLOW_S`: each look
  *  starts a `sleep`, and a card nobody has answered yet must not start one every 10 ms.
@@ -130,17 +145,20 @@ const writing = (dir: string, event: Hook['hook_event_name']): string => `f=$(mk
  *  **Only the answer to the request it wrote** (task row 116): the hook keeps its request, and prints an answer only
  *  where the daemon's copy of what it judged is that request; one taken from under it, or left unanswered, is
  *  `giveUp`. The answer is read before the request goes — its going is what tells the daemon to take the answer back. */
-const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: { readonly timeoutS: number; readonly ended?: true }): string => {
+const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: { readonly timeoutS: number; readonly ended?: true; readonly answerer?: Answerer }): string => {
   const quick = Math.max(1, Math.round(QUICK_S / Number(poll)));
   const answers = answersOf(dir);
-  const fail = giveUp(answers, event);
-  const look = `n=$((n+1)); [ "$(date +%s)" -lt $d ] || { rm -f "$f${REQUEST}"; ${fail}; }; if [ $n -gt ${String(quick)} ]; then sleep ${SLOW_S}; else sleep ${poll}; fi`;
+  const there = o.answerer === undefined ? null : stillThere(o.answerer);
+  // A request folder that is gone is a run that was closed.
+  const fail = o.answerer === undefined ? giveUp(answers, event) : `{ [ -d ${quoted(dir)} ] && cat ${quoted(join(answers, HELD))} 2>/dev/null || printf '%s' ${quoted(o.answerer.gone)}; exit 0; }`;
+  const look = `${there?.look ?? ''}n=$((n+1)); [ "$(date +%s)" -lt $d ] || { rm -f "$f${REQUEST}"; ${fail}; }; if [ $n -gt ${String(quick)} ]; then sleep ${SLOW_S}; else sleep ${poll}; fi`;
   return [
     // `ended`: a wait its CLI may end itself — its dialog answered at the Mac — takes its request back as it goes, so the
     // card it raised comes down at once (`watchHooks` hears the request go).
     ...(o.ended === true ? [`trap '[ -n "$f" ] && rm -f "$f${REQUEST}"; exit 1' TERM INT HUP`] : []),
-    `{ r=$(cat) && f=$(mktemp ${quoted(join(dir, `${event}.XXXXXX`))}) && printf '%s' "$r" >"$f" && mv "$f" "$f${REQUEST}"; } || ${fail}`,
+    `{ r=$(cat) && f=$(mktemp ${quoted(join(dir, `${event}.XXXXXX`))}) && printf '%s' "$r" >"$f" && mv "$f" "$f${REQUEST}"; }${there === null ? '' : ' 2>/dev/null'} || ${fail}`,
     `a=${quoted(answers)}/\${f##*/}; n=0; d=$(($(date +%s)+${String(Math.max(1, o.timeoutS - BEFORE_S))}))`,
+    ...(there === null ? [] : [there.start]),
     `while [ ! -f "$a${ANSWER}" ]; do [ -f "$f${REQUEST}" ] || ${fail}; ${look}; done`,
     `o=$(cat "$a${ANSWER}"); j=$(cat "$a${JUDGED}"); rm -f "$f${REQUEST}"`,
     `[ "$j" = "$r" ] || ${fail}`,
@@ -150,7 +168,7 @@ const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: {
 
 const timeoutFor = (event: HookEvent): number => (ANSWERED.has(event) ? Math.ceil(WORKER.askTimeoutMs / MS_PER_S) + PTY.hookSlackS : PTY.hookPlainS);
 
-export const commandFor = (dir: string, event: HookEvent): string => (ANSWERED.has(event) ? waiting(dir, event, POLL_S, { timeoutS: timeoutFor(event) }) : writing(dir, event));
+export const commandFor = (dir: string, event: HookEvent, answerer?: Answerer): string => (ANSWERED.has(event) ? waiting(dir, event, POLL_S, { timeoutS: timeoutFor(event), ...(answerer === undefined ? {} : { answerer }) }) : writing(dir, event));
 
 /** A hook handler as a CLI's settings carry one. */
 type Handler = Readonly<Record<string, unknown>>;
@@ -277,7 +295,7 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: Ab
   const takeBack = (name: string): void => {
     deciding.get(name)?.abort();
     deciding.delete(name);
-    for (const end of [ANSWER, JUDGED]) rmSync(`${stemOf(name)}${end}`, { force: true });
+    for (const end of [ANSWER, JUDGED, SEEN]) rmSync(`${stemOf(name)}${end}`, { force: true });
   };
   return watchNamed(
     dir,
@@ -288,6 +306,7 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: Ab
       const read = await requests.read(name);
       if (!read.ok) return;
       const bytes = read.value.bytes;
+      if (dialect.seen === true) writeWhole(`${stemOf(name)}${SEEN}`, '');
       const parsed = hookIn(bytes, name, dialect);
       // A room's hooks all wait; a worker's, only the tool call's.
       const waits = unanswered === 'pass' || [...ANSWERED].some((event) => name.startsWith(`${event}.`));
