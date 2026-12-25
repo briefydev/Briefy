@@ -22,6 +22,7 @@ import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bri
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { ledFolders, namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
+import { isTerminal, OWN_TERMINAL, OWN_TTY, terminalNamed, TTY_MARK } from './jail-tty.js';
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundle } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
@@ -208,10 +209,6 @@ const gitEnv = (): readonly (readonly [string, string])[] => JAILED_GIT.flatMap(
 const marked = (): readonly string[] => ['/usr/bin/env', `${JAILED}=seatbelt`, ...gitEnv().map(([name, value]) => `${name}=${value}`)];
 /** bubblewrap's own session for the confined process: no controlling terminal, so nothing it runs can type into one. */
 const NEW_SESSION = '--new-session';
-/** Stands in the profile for the worker's own tty until the wrapper learns it (`tty(1)`) and writes it in. */
-const TTY_MARK = '/dev/__briefy_tty__';
-/** Reaching the process's own controlling terminal by name: the same tty, under the name every process has for it. */
-const OWN_TTY = '/dev/tty';
 
 /** Writable under home: the package managers' caches — a worker that cannot write its npm cache cannot run the
  *  repo's own checks. Not `~/.cache`: pre-commit's cache there runs unjailed at the developer's next commit, and what
@@ -307,7 +304,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // A worker's real terminal (M17 17.2): the program sizes and reads its own tty with ioctls, and only its own —
     // `wrapOnTty` writes the name in. Every other tty the developer owns stays as it was (R20 review: an ioctl
     // allowance on all of /dev let a worker resize and lock the developer's other windows).
-    `(allow file-ioctl (literal ${sbString(TTY_MARK)}) (literal ${sbString(OWN_TTY)}))`,
+    `(allow file-ioctl ${TTY_MARK} ${terminalNamed(OWN_TTY)})`,
     '(allow file-read*)',
     // Briefy's home is unreadable — the store, the socket, the config — but a worktree lives under it, and a
     // process resolving that path lstat()s every ancestor (E9 found it): metadata stays readable, data does not.
@@ -325,6 +322,8 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...sharedRules(sharedOf(s, hidden, secrets, line), s.programs ?? []),
     // A turn capability is never a shared memory folder, even if an ancestor or the folder itself was granted.
     `(deny file-read* file-write* ${subpaths([real(paths.toolOwners)])})`,
+    // Last word on terminals: a command has its own.
+    OWN_TERMINAL,
     // Readable, never writable, last: the main repo's hooks, config, HEAD, index — a hook written here runs
     // unjailed at the developer's next commit (R20 review, B2) — and the developer's own tags, `packed-refs` and
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
@@ -380,7 +379,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const listed = new Set(listedBy(line));
   const reads = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
-    if ([at, ...through].some(secret) || listed.has(at)) return false;
+    if ([at, ...through].some(secret) || listed.has(at) || isTerminal(at)) return false;
     if (inside(at, own) || inside(at, kept) || inside(at, shared)) return true;
     if (closedTo !== null && inside(at, [real(s.home)]) && !inside(at, closedTo)) return false;
     return !inside(at, [briefy]);
@@ -388,7 +387,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !login(p) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
+    return checkout && !isTerminal(at) && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !login(p) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
   const downloads = downloadFolders(s.home), closedBelow = [...secrets.filter((d) => !inside(d, shared)), ...shut.folders, briefy, ...downloads];
@@ -627,8 +626,8 @@ const ZSH = '/bin/zsh';
  *  is matched as it is spelled. Where there is no zsh, sh asks `tty(1)` and sed swaps it (the profile carries no `|`). */
 const onOwnTty = (profile: string, mark: readonly string[], file: string, args: readonly string[]): Jailed =>
   existsSync(ZSH)
-    ? { file: ZSH, args: ['-fc', `[[ -n $TTY ]] && exec ${SEATBELT} -p "\${0//$1/$TTY}" "\${@:2}"`, profile, TTY_MARK, ...mark, file, ...args] }
-    : { file: '/bin/sh', args: ['-c', `t=$(tty) && p=$(printf '%s' "$0" | sed "s|${TTY_MARK}|$t|g") && exec ${SEATBELT} -p "$p" "$@"`, profile, ...mark, file, ...args] };
+    ? { file: ZSH, args: ['-fc', `[[ -n $TTY ]] && own="(literal \\"$TTY\\")" && exec ${SEATBELT} -p "\${0//$1/$own}" "\${@:2}"`, profile, TTY_MARK, ...mark, file, ...args] }
+    : { file: '/bin/sh', args: ['-c', `t=$(tty) && p=$(printf '%s' "$0" | sed "s|${TTY_MARK.replaceAll('"', '\\"')}|(literal \\"$t\\")|g") && exec ${SEATBELT} -p "$p" "$@"`, profile, ...mark, file, ...args] };
 
 /** The jail this machine can build for `spec`, or why it cannot — what an eval that confines a process asks. */
 export const detectedJail = (spec: Omit<JailSpec, 'backend'>): Result<Jail, string> => {
