@@ -78,7 +78,7 @@ type Where = { readonly sandbox: Sandbox; readonly asked: Asked } | { readonly o
 const whereOf = async (input: { readonly command: string; readonly outside?: boolean | undefined }, ctx: ToolContext): Promise<Where> => {
   if (input.outside === true) return { outside: OUTSIDE };
   const clock = commandClock(), cards = siteCards(() => ctx, () => [{ id: LINE, command: input.command }], { hold: clock.hold });
-  const sandbox = await chatSandbox(ctx.cwd, cards.reach);
+  const turn = await tempOf(ctx), sandbox = await chatSandbox(ctx.cwd, cards.reach, turn === null ? {} : { turn: [turn] });
   saidAsYou(ctx, { jailed: sandbox.ok });
   if (!sandbox.ok) return { open: sandbox.error };
   const desk = deskProgram(input.command);

@@ -18,6 +18,7 @@ import { keeperLock } from './keeper-lock.js';
 import { snapshotOf } from './keeper-snapshot.js';
 import { newToken, placeOf, PROTOCOL } from './keeper-place.js';
 import { seeInstalled } from './jail-home.js';
+import { readyTurns } from './jail-turn.js';
 import { keeperPeer, type KeeperPeer } from './keeper-peer.js';
 import { OFFLINE, sessionOpener, type Ask } from './keeper-opening.js';
 import { endRoom, keeperOperations, type HeldRoom } from './keeper-operations.js';
@@ -49,7 +50,7 @@ const tokensOn = (ask: Ask): Parameters<typeof loginMasksReady>[0] => {
 export const serveKeeper = async (): Promise<void> => {
   // Its own output goes nowhere, so a crash is said in the daemon's log, then it ends to be started again (`core/crash.ts`).
   guardCrashes('the room holder', (line) => { logInto(paths.log, line); });
-  await makeHome();
+  await Promise.all([makeHome(), readyTurns()]);
   chmodSync(paths.home, PRIVATE_DIR);
   const place = placeOf(PROTOCOL);
   const lock = await keeperLock(place, (line) => { logInto(paths.log, line); });
