@@ -29,6 +29,20 @@ vi.mock('./db.js', async (load) => {
   return { ...real, openDb };
 });
 
+/** How often `sql`'s program names a column of the events table, but where a row was sought by its task: 0 where the
+ *  references are collected off their index alone. Read off the program, since an older SQLite's plan names an index on an
+ *  expression the same whether or not the table is read beside it. */
+const eventColumnsRead = (db: ReturnType<typeof openDb>, sql: string): number => {
+  const steps = db.prepare(`EXPLAIN ${sql}`).all('k', 2000).map((s) => ({ does: String(s['opcode']), p1: Number(s['p1']), p2: Number(s['p2']), p3: Number(s['p3']) }));
+  const cursors = (name: string): ReadonlySet<number> => {
+    const root = Number(db.prepare('SELECT rootpage FROM sqlite_schema WHERE name = ?').get(name)?.['rootpage']);
+    return new Set(steps.filter((s) => s.does === 'OpenRead' && s.p2 === root).map((s) => s.p1));
+  };
+  const table = cursors('events'), byTask = cursors('events_task');
+  const sought = new Set(steps.filter((s) => (s.does === 'DeferredSeek' || s.does === 'Seek') && byTask.has(s.p1)).map((s) => s.p3));
+  return steps.filter((s) => s.does === 'Column' && table.has(s.p1) && !sought.has(s.p1)).length;
+};
+
 describe('store', () => {
   it('stores kinded memories and recalls by BM25 over words, ignoring punctuation', () => {
     const opened = openStore(':memory:');
@@ -232,8 +246,15 @@ describe('store', () => {
       // Read last: the plan's statement holds its read of the file until this connection closes. Every save prunes, so the prune reads no event's body to learn which receipts are referenced: one pass over the
       // index of those references, and an unsettled record's alert sought among its own task's events (the owner's
       // store, 2026-11-23: 0.2-1.8 s of the daemon's loop a save, every completion and alert body read twice).
-      const reads = raw.prepare(`EXPLAIN QUERY PLAN ${PRUNE_RECEIPTS}`).all('k', 2000).map((row) => String(row['detail'])).filter((step) => /^(?:SCAN|SEARCH) (?:events|e)\b/.test(step));
-      expect(reads.toSorted()).toEqual(['SCAN events USING COVERING INDEX events_receipt', 'SEARCH e USING INDEX events_task (task_id=?)', 'SEARCH e USING INDEX events_task (task_id=?)']);
+      const reads = raw.prepare(`EXPLAIN QUERY PLAN ${PRUNE_RECEIPTS}`).all('k', 2000).map((row) => String(row['detail']).replace('COVERING ', '')).filter((step) => /^(?:SCAN|SEARCH) (?:events|e)\b/.test(step));
+      expect(reads.toSorted()).toEqual(['SCAN events USING INDEX events_receipt', 'SEARCH e USING INDEX events_task (task_id=?)', 'SEARCH e USING INDEX events_task (task_id=?)']);
+      expect(eventColumnsRead(raw, PRUNE_RECEIPTS)).toBe(0);
+      // Without the index, or with an expression it does not hold, the same count finds the bodies read.
+      const noIndex = PRUNE_RECEIPTS.replace('FROM events WHERE', 'FROM events NOT INDEXED WHERE'), other = PRUNE_RECEIPTS.replaceAll("type = 'goal.done'", "type = 'goal.ended'");
+      for (const sql of [noIndex, other]) {
+        expect(sql).not.toBe(PRUNE_RECEIPTS);
+        expect(eventColumnsRead(raw, sql)).toBeGreaterThan(0);
+      }
     } finally { raw.close(); store.close(); }
   });
 
