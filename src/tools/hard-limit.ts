@@ -37,6 +37,16 @@ const KEYCHAIN = 'security';
 /** Settings of the machine and the clipboard: past the project whatever the line's words say. Left as it was: it is all
  *  that stands before `diskutil eraseDisk`, `crontab -r` and `defaults delete` (the independent read, 2026-12-16). */
 const MACHINE: ReadonlySet<string> = new Set(['launchctl', 'crontab', 'systemsetup', 'networksetup', 'pmset', 'diskutil', 'csrutil', 'spctl', 'pbpaste', 'nvram', 'scutil', 'dscl', 'kextload', 'tccutil']);
+/** What `diskutil` erases a disk or a volume with, by its own verbs, compared in lower case. */
+const ERASES: ReadonlySet<string> = new Set([
+  'erasedisk', 'erasevolume', 'reformat', 'eraseoptical', 'zerodisk', 'randomdisk', 'secureerase', 'partitiondisk', 'splitpartition', 'mergepartitions',
+  'apfs create', 'apfs createcontainer', 'apfs deletecontainer', 'apfs deletevolume', 'apfs deletevolumegroup', 'apfs erasevolume',
+  'appleraid create', 'appleraid delete', 'ar create', 'ar delete', 'corestorage create', 'corestorage delete', 'corestorage deletelvg', 'cs create', 'cs delete', 'cs deletelvg',
+]);
+const erases = (run: readonly string[]): boolean => {
+  const [verb = '', then = ''] = run.slice(1).map((w) => w.toLowerCase()).filter((w) => w !== 'quiet');
+  return ERASES.has(verb) || ERASES.has(`${verb} ${then}`);
+};
 const DEFAULTS_WRITE: ReadonlySet<string> = new Set(['write', 'delete', 'import']);
 /** Programs that act on another machine, or hand it files. */
 const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc', 'ncat', 'netcat', 'telnet', 'socat', 'mosh']);
@@ -117,6 +127,7 @@ const RUN_LIMITS: readonly (readonly [asks: (name: string, run: readonly string[
   [(_name, run, { door }) => !door && anyFrom(run, setsRemote), PUBLISHING],
   [(name) => name === KEYCHAIN, READS_KEYCHAIN, 'always'],
   [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings or clipboard'],
+  [(name, run) => name === 'diskutil' && erases(run), 'it erases a disk', 'always'],
   [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
   [(name, run) => name === 'git' && stashLost(run), 'it throws away stashed work, which ^Z cannot bring back'],
 ];

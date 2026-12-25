@@ -1172,7 +1172,8 @@ sandbox too:
     to that place, and no other, with the commits the branch holds when git starts it, and never in a later turn; a push
     that replaces commits on the remote asks again and says so, unless the command you
     said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
-    again), and a publish, a secret, Briefy's own home or a delete past the project that Briefy reads in the command.
+    again), and a publish, a secret, Briefy's own home, an erased disk or a delete past the project that Briefy reads in the
+    command.
     Everything else is that CLI's own permission mode to ask about, as in a plain terminal: `sudo`, another machine, the
     machine's settings, the clipboard, a remote added or changed, a stash dropped. `^Z` puts
     back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
