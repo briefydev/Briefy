@@ -39,7 +39,9 @@ does.
 
 ## Releasing
 
-Tag `v<version>` on a commit of `main`, where `<version>` is the one `package.json` says, and push the tag.
+Tag `v<version>` on a commit of `main`, where `<version>` is the one `package.json` says, and push the tag. A small
+release on top of the newest released version can be tagged on its own branch `release/<version>` instead. Never use that
+for a version lower than the newest one: every release becomes the latest.
 `.github/workflows/release.yml` then checks the tag, runs CI on its commit on Linux and macOS, and builds the four
 binaries. Nothing is published before an approval in the `release` environment:
 

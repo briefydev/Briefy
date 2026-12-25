@@ -387,13 +387,13 @@ jobs:
 
   // 2026-11-16: nothing stopped a tag pushed before the release key was committed (binaries that trust no update), or
   // a tag that is not the manifest's version (an npm version never replaced). The check runs before any build step.
-  it('check the tag, the release key and that its commit is on main before a release builds anything', () => {
+  it('check the tag, the release key and that its commit is on main or its own release branch before a release builds anything', () => {
     const verify = jobsOf(text('release.yml')).jobs.get('verify') ?? '';
     const steps = [...verify.matchAll(/^ {6}- (?:run|uses): (.+)$/gmu)].map((m) => m[1]);
     expect(steps).toEqual([
       expect.stringMatching(/^actions\/checkout@/u),
       'scripts/release-check.sh "$GITHUB_REF_NAME"',
-      expect.stringMatching(/^git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main \|\| /u),
+      expect.stringMatching(/^git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main \|\| git merge-base --is-ancestor "\$GITHUB_SHA" "origin\/release\/\$\{GITHUB_REF_NAME#v\}" \|\| \{ .+ exit 1; \}$/u),
     ]);
     expect(verify).toContain('with: { fetch-depth: 0, persist-credentials: false }');
     expect(verify).toContain('permissions: { contents: read }');
