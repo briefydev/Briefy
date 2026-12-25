@@ -1,11 +1,11 @@
 // What the two platforms answer alike (T22): the acts that touch the screen and the control of an app around
 // them. `ios.ts` speaks `idb` and `simctl`, `android.ts` speaks `adb` and the accessibility helper; the runner
 // (`hands.ts`) speaks only this.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import type { Node } from './tree.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 export type Point = { readonly x: number; readonly y: number };
 
@@ -48,12 +48,12 @@ export const keyCode = (table: Readonly<Record<string, string>>, name: string): 
 
 /** A picture the platform can only write to a file: written to a temp one, read, the file gone. */
 export const viaFile = async (write: (file: string) => Promise<Result<string, string>>): Promise<Result<Buffer, string>> => {
-  const dir = mkdtempSync(join(tmpdir(), 'briefy-shot-'));
+  const dir = await ownTemp('shot');
   const file = join(dir, 'screen.png');
   try {
     const took = await write(file);
-    return took.ok ? ok(readFileSync(file)) : took;
+    return took.ok ? ok(await readFile(file)) : took;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
   }
 };

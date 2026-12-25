@@ -8,7 +8,7 @@
 // link into it — and one left behind by a process that is gone is swept.
 import { randomUUID } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { cp, mkdir, readdir, readlink, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readlink, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { within } from '../core/files.js';
@@ -19,8 +19,9 @@ import { onDiskSoFar } from '../workers/jail-paths.js';
 import { newTurnFolder, readyTurns, turnsFolder, turnsStand, usersFolder } from '../workers/jail-turn.js';
 import { wholeWritten } from '../workers/jail-written.js';
 import { outOfTheWay, setAside } from '../workers/left-behind.js';
+import { OUTLIVES } from '../workers/own-temp.js';
 
-const DAY_MS = 86_400_000;
+const DAY_MS = 86_400_000, WEEK_MS = 604_800_000;
 /** Random characters in the name of a copy made beside a link. */
 const NAME_CHARS = 8;
 const PRIVATE = 0o700;
@@ -84,20 +85,31 @@ const unlinked = async (at: string): Promise<boolean> => {
 };
 /** Whether the process a turn's folder is named after (`newTurnFolder`) is gone. */
 const ended = (name: string): boolean => { const pid = Number(name.split('-')[0]); return Number.isInteger(pid) && pid > 0 && !pidThere(pid); };
-/** A real folder of the user's that nothing has touched for a day. */
-const dayOld = async (at: string): Promise<boolean> => { const there = await usersFolder(at); return there !== null && Date.now() - there.mtimeMs >= DAY_MS; };
+/** A real folder of the user's that nothing has touched for `ms`. */
+const untouched = async (at: string, ms: number): Promise<boolean> => { const there = await usersFolder(at); return there !== null && Date.now() - there.mtimeMs >= ms; };
 const entriesOf = async (dir: string): Promise<readonly string[]> => { const listed = await tryCatch(() => readdir(dir)); return listed.ok ? listed.value : []; };
+/** Whether nothing in the folder was saved in the last week: an editor may write a file in place. */
+const unsaved = async (at: string): Promise<boolean> => {
+  const saved = await Promise.all((await entriesOf(at)).map((name) => tryCatch(() => stat(join(at, name)))));
+  return saved.every((file) => !file.ok || Date.now() - file.value.mtimeMs >= WEEK_MS);
+};
+/** Whether a folder in the parent has nobody left to use it. */
+const spent = async (parent: string, name: string): Promise<boolean> => {
+  const at = join(parent, name);
+  return (ended(name) || (name.startsWith(OUTLIVES) && await untouched(at, WEEK_MS) && await unsaved(at))) && unlinked(at);
+};
 /** The folders the log has said are left, each once. */
 const saidLeft = new Set<string>();
-/** Turn folders whose process is gone, removed, and an earlier Briefy's a day old, which lie in the shared temp folder and
- *  are only ever moved out of it. One a project still links into stays. */
+/** Folders whose process is gone, removed, and one that may outlive its process (`own-temp.ts`) once nothing has touched it for
+ *  a week. An earlier Briefy's go a day old: they lie in the shared temp folder, and are only ever moved out of it. One a
+ *  project still links into stays. */
 const sweep = async (): Promise<void> => {
   const parent = turnsFolder(), temp = onDiskSoFar(tmpdir());
   if (await readyTurns()) {
-    for (const name of (await entriesOf(parent)).filter(ended)) if (await unlinked(join(parent, name))) await outOfTheWay(join(parent, name), `turn-${name}`);
+    for (const name of await entriesOf(parent)) if (await spent(parent, name)) await outOfTheWay(join(parent, name), `turn-${name}`);
   }
   for (const at of (await entriesOf(temp)).filter((name) => name.startsWith(EARLIER)).map((name) => join(temp, name))) {
-    if (!(await dayOld(at)) || !(await unlinked(at))) continue;
+    if (!(await untouched(at, DAY_MS)) || !(await unlinked(at))) continue;
     const gone = await setAside(at, basename(at));
     if (!gone.ok && !saidLeft.has(at)) log(`a turn's folder is left in the temp folder: ${gone.error.message}`);
     if (!gone.ok) saidLeft.add(at);

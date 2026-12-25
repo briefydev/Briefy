@@ -1,9 +1,10 @@
 // What earlier turns left: folders of a process that is gone, and one an earlier Briefy left in the shared temp folder.
 import { existsSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { tempDir, until } from '../workers/fixture.js';
 import { readyTurns, turnsFolder } from '../workers/jail-turn.js';
+import { ownTemp } from '../workers/own-temp.js';
 import { endTurn, turnFolder, turnScratch } from './turn-scratch.js';
 
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -27,6 +28,20 @@ it('removes the folders whose process is gone, and leaves one a process still th
   expect(await until(() => !existsSync(at(`${gone}-left`)), 5000)).toBe(true);
   expect(readdirSync(turnsFolder()).sort()).toEqual([`${gone}-linked`, `${String(process.pid)}-stays`].sort());
   await endTurn(cwd, 't1');
+});
+
+it('leaves a draft that may still be open in an editor for a week', async () => {
+  const { cwd } = await placed(), draft = await ownTemp('draft', { outlives: true }), old = await ownTemp('draft', { outlives: true });
+  const ago = (days: number): Date => new Date(Date.now() - days * 86_400_000);
+  // Saved in place yesterday, which leaves its folder's time as it was.
+  writeFileSync(join(draft, 'draft.md'), 'fix the limiter');
+  utimesSync(join(draft, 'draft.md'), ago(1), ago(1));
+  utimesSync(draft, ago(8), ago(8));
+  utimesSync(old, ago(8), ago(8));
+  turnFolder(cwd, 't2');
+  expect(await until(() => readdirSync(turnsFolder()).length === 1, 5000)).toBe(true);
+  expect(readdirSync(turnsFolder())).toEqual([basename(draft)]);
+  await endTurn(cwd, 't2');
 });
 
 it('takes no link for the turn’s folder', async () => {

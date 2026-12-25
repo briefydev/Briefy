@@ -1,6 +1,6 @@
 // The git a worker's commands resolve, read in the shells Briefy prepares for it.
-import { access, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir, userInfo } from 'node:os';
+import { access, rm } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import { basename, join } from 'node:path';
 import { errorSaidBy } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -9,6 +9,7 @@ import type { CommandShell } from './open-launch.js';
 import { commandPath, prepareWorkerShells, spawnEnv } from './env.js';
 import { execOff } from './spawn-off.js';
 import type { TerminalEnvironment } from './terminal-env.js';
+import { ownTemp } from './own-temp.js';
 
 /** How a git comes to ask at a push: by a hook set in its config, or by the pre-push of a hooks folder it is pointed at. */
 export type Way = 'config' | 'folder';
@@ -75,7 +76,7 @@ export const answered = async (ask: () => ReturnType<ReadWay>): ReturnType<ReadW
  *  Doctor reports every failure; an absent Git alone does not veto a worker lease. `asks` is asked about that git in the shells a worker's commands run in. */
 export const workerGit = async (cwd: string, asks?: ReadWay): Promise<WorkerGitResult> => {
   const result = await tryCatch(async () => {
-    const scratch = await mkdtemp(join(tmpdir(), 'briefy-git-'));
+    const scratch = await ownTemp('shells');
     try {
       const prepared = await prepareWorkerShells(scratch), { shells: dir } = prepared, env = spawnEnv({ port: 0, jail: { scratch, ...prepared } });
       const file = await onPathAsync('git', { ...env, PATH: commandPath(env) });

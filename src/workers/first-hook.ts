@@ -1,13 +1,12 @@
 // **A session with no sandbox has its CLI's hook heard before anything the user gave it reaches the CLI.** Its screen is shown
 // meanwhile. What the user types waits for the answer to the open, and goes once to the program that runs then.
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { realpath, rm } from 'node:fs/promises';
 import { onAbort } from '../core/abort.js';
 import { tryCatch } from '../core/result.js';
 import type { RoomDoor, RoomSpawn, SpawnOptions, Worker } from './adapter.js';
 import { NeedsSandbox } from './own-start.js';
+import { ownTemp } from './own-temp.js';
 
 /** Why a CLI that told no event in time has its session in the sandbox. */
 export const UNHEARD = 'Briefy’s hook was not heard from this CLI as it started';
@@ -59,7 +58,7 @@ const proven = async (o: Opens, room: RoomSpawn, where: Unheard['where']): Promi
 /** The session's program where its CLI runs no hook before the user has answered a question of its own. Its hook is heard in an
  *  empty folder, trusted in the session's home alone. The program then takes the user's keys, for that question. */
 export const heardElsewhere = async (o: Opens, room: RoomSpawn): Promise<Worker> => {
-  const folder = await realpath(await mkdtemp(join(tmpdir(), 'briefy-start-')));
+  const folder = await realpath(await ownTemp('start'));
   try { await proven({ ...o, options: { ...o.options, cwd: folder } }, { ...room, ...(room.own === undefined ? {} : { own: { ...room.own, trusts: folder } }) }, 'elsewhere'); }
   finally { await tryCatch(() => rm(folder, { recursive: true, force: true })); }
   if (o.at.closes.aborted) throw new Error(CLOSED);

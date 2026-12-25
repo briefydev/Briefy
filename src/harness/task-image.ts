@@ -8,8 +8,7 @@
 // refused — or from the pictures a phone sent (`sent-pictures.ts`), by the names that file gives them. It is opened once
 // (`picture-file.ts`), and its declared size is read (`picture-header.ts`) before any program decodes it.
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import { PICTURE_ENDS } from '../core/files.js';
@@ -24,6 +23,7 @@ import { SENT_NAME } from './sent-pictures.js';
 import { paths } from '../core/paths.js';
 import { FACTS_DIR } from '../workers/browser-asks.js';
 import { taking, type Handler } from './taking.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 const run = promisify(execFile);
 
@@ -90,7 +90,7 @@ const shrunk = async (o: Job, from: string, to: string, side: number): Promise<R
  *  that were checked, in a folder of its own that is removed whatever happens — never the file in the checkout, which
  *  may be another by now. */
 const smaller = async (o: Job, p: Found): Promise<Result<Sent, string>> => {
-  const dir = await mkdtemp(join(tmpdir(), 'briefy-picture-'));
+  const dir = await ownTemp('picture');
   try {
     const from = join(dir, `from.${p.kind}`);
     await writeFile(from, p.bytes, { mode: OWNER_ONLY, flag: 'wx' });
