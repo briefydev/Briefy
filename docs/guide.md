@@ -1074,7 +1074,7 @@ sandbox too:
   read-only, and the chat is told so, so it commits with its git tool and no repo a command makes below the project
   becomes a submodule of it; every `.git` already below the project, a repo of yours or a linked worktree's pointer,
   is read-only too; a folder that is no repo is read-only; a command's `/tmp` is its own, so what a turn keeps
-  goes in its `$TMPDIR`; that CLI's settings folder in the project is held by an empty read-only one where it
+  goes in its `$TMPDIR`, a folder in your temp folder that is open to the lines of its turn; that CLI's settings folder in the project is held by an empty read-only one where it
   was not there, and its `.mcp.json` is held only where the folder has one; the Codex chat's process runs as you, outside the sandbox, since its model and
   Briefy's tools are on your machine's localhost, which that network does not reach; and a command has a network
   of its own, so a server one command leaves running, or a database on your machine's localhost, is not reached from

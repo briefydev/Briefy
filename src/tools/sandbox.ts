@@ -153,7 +153,7 @@ const backendFor = (also: Required<SandboxAlso>): Result<JailBackend, string> =>
   if (backend.value === 'off') return err('Briefy’s sandbox is off on this machine (BRIEFY_JAIL=off)');
   return backend.value === 'bwrap' && also.doors.length > 0 ? err(NO_DOORS) : backend;
 };
-const NOTHING_ELSE: Required<SandboxAlso> = { vendor: [], doors: [], reads: [], programs: [] };
+const NOTHING_ELSE: Required<SandboxAlso> = { vendor: [], doors: [], reads: [], programs: [], turn: [] };
 
 /** **The CLI's settings folder made, empty, before the line** (bubblewrap): bubblewrap makes a blank's mount point on the
  *  disk as the line starts, after its undo snapshot, which then counted that empty folder as the line's change. Made
@@ -177,7 +177,8 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const own = await ownHomeOf(root);
   const say = cliSay([cwd, root], backend.value);
   if (shut === null) await madeBefore(say.blanks);
-  const caches = chatCaches();
+  // Written beside the folder: the download caches, and the folder of the line's turn.
+  const caches = [...chatCaches(), ...also.turn];
   // Bubblewrap hides only what is there: a login among the downloads is looked for as the line starts.
   await Promise.all([readyCacheLogins(backend.value), seeNamed()]);
   // The tool home is opened only where it is there; named in `cache`, its tools build there as a worker's do.

@@ -9,6 +9,7 @@ import { createOwnDoor } from '../harness/own-door.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { err, ok } from '../core/result.js';
 import type { Way } from './push-ask.js';
+import { quoted } from '../core/shell.js';
 import { lastUndo } from '../core/undo.js';
 import type { Stamped } from '../core/events.js';
 import { NOT_DIALLED_HERE, type Profile } from '../core/profile.js';
@@ -320,6 +321,23 @@ describe('the person’s own launch', () => {
       expect(await went(work, ['push', ...how.filter((h) => !h.startsWith('+')), 'origin', ...(refs.length === 0 ? ['HEAD:line'] : refs)], env)).toBe(true);
       expect(cards).toHaveLength(asked);
       if (asked === 2) expect(cards[1]).toContain('and replaces commits on the remote at refs/heads/line');
+    } finally { done(); }
+  });
+
+  it('says of a push only what holds in every folder its command can be in, and has git ask in another repo', async () => {
+    const { work, door, cards, env, done } = await onRemote(), other = (await remotePair()).work;
+    const asked = (command: string, id: string): Promise<string | null> => door.permit(line(command), undefined, id, { reason: '', person: true });
+    try {
+      for (const repo of [work, other]) expect([await went(repo, ['push', 'origin', 'HEAD:line'], {}), await commit(repo, '--amend', '-m', 'two again')]).toEqual([true, true]);
+      expect(await asked(`cd ${quoted(other)} && git push --force origin HEAD:line`, 'u1')).toBeNull();
+      expect(cards).toEqual([expect.not.stringContaining('replace commits')]);
+      expect(await went(other, ['push', '--force', 'origin', 'HEAD:line'], env)).toBe(true);
+      expect(cards).toEqual([cards[0], expect.stringContaining('and replaces commits on the remote at refs/heads/line')]);
+      // A folder of the same repo: its card says the commits, and git asks no more.
+      mkdirSync(join(work, 'sub'));
+      expect(await asked('cd sub && git push --force origin HEAD:line', 'u2')).toBeNull();
+      expect(cards[2]).toContain('may replace commits on the remote at refs/heads/line');
+      expect([await went(work, ['push', '--force', 'origin', 'HEAD:line'], env), cards.length]).toEqual([true, 3]);
     } finally { done(); }
   });
 

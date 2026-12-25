@@ -1,6 +1,6 @@
 // The paths a jail draws its lines by, as the disk has them (split from `jail.ts` at its cap, task row 119): what is there,
 // what a path really is, a writable root resolved beside itself, a link left where a root was.
-import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { attempt, tryCatch } from '../core/result.js';
@@ -70,6 +70,8 @@ export const notLink = (path: string): boolean => {
   const found = attempt(() => lstatSync(path));
   return !found.ok || !found.value.isSymbolicLink();
 };
+/** What a folder holds now, by name: nothing where it cannot be listed. */
+export const namesIn = (dir: string): readonly string[] => { const listed = attempt(() => readdirSync(dir)); return listed.ok ? listed.value : []; };
 export const under = (home: string, names: readonly string[]): readonly string[] => names.map((n) => join(home, n));
 /** Folders each made a mount of itself on bubblewrap, parents first: a mount is never renamed or removed, and what lies
  *  in it is written as before (task rows 119 and 124). */

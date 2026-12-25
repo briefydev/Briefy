@@ -2,6 +2,7 @@
 // before it runs, with the way out; a file restore, a merge and another repository's git are left alone.
 import { afterAll, describe, expect, it } from 'vitest';
 import { quoted } from '../core/shell.js';
+import { forbidHook } from './claude-stream.js';
 import { HEAD_REFUSAL, keepingHead } from './head-guard.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -88,6 +89,21 @@ describe('a worker never moves its HEAD', () => {
   it.each([['Bash'], ['bash'], ['command']])('refuses a switch from the %s tool', (tool) => {
     expect(run('git checkout -b x', tool)).toBe(HEAD_REFUSAL);
     expect(run('git status', tool)).toBeNull();
+  });
+
+  it('reads a command from the folder the CLI is in, and one in the checkout as it is written', async () => {
+    const read: unknown[] = [];
+    const hook = forbidHook({ cwd: root, forbid: (tool, input) => { read.push(input); return guard(tool, input); } });
+    const refused = async (command: string, cwd: string): Promise<boolean> => {
+      const said = await hook({ hook_event_name: 'PreToolUse', session_id: 's', transcript_path: '', cwd, tool_name: 'Bash', tool_input: { command, timeout: 1 }, tool_use_id: 'u' }, 'u', { signal: new AbortController().signal });
+      return JSON.stringify(said).includes(HEAD_REFUSAL);
+    };
+    const src = join(root, 'src');
+    expect([await refused('cd .. && git switch main', src), await refused('git checkout b.ts', src), await refused('git status', src)]).toEqual([true, false, false]);
+    expect([await refused('cd .. && git switch main', root), await refused('git checkout b.ts', root), await refused('git status', root)]).toEqual([false, true, false]);
+    expect(read.at(-1)).toEqual({ command: 'git status', timeout: 1 });
+    // A word that is a folder at the top and a branch: in a folder that has none by that name, it is the branch.
+    expect([await refused('git checkout src', src), await refused('git checkout src', root)]).toEqual([true, false]);
   });
 
   it('says what to do instead', () => {

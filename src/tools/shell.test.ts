@@ -1035,6 +1035,19 @@ describe('the turn’s own scratch folder', () => {
     expect([existsSync(folder), readFileSync(join(dir, 'deck.pdf'), 'utf8'), lstatSync(join(dir, 'deck.pdf')).isSymbolicLink()]).toEqual([false, 'pdf bytes', false]);
   });
 
+  onHost('keeps a line from the folder of another chat’s turn, and hands it what an earlier line of its own left', async () => {
+    const [dir, elsewhere] = [await project(), await project()], theirs = await turnScratch(elsewhere, 't9');
+    if (theirs === null) throw new Error('no turn folder');
+    writeFileSync(join(theirs, 'a.txt'), 'theirs');
+    const at = watched(dir, 'auto-edits');
+    try {
+      expect(await at.gate.call('a', 'shell', { command: 'echo "echo mine" > "$TMPDIR/step.sh"' })).toMatchObject({ ok: true });
+      expect(await at.gate.call('b', 'shell', { command: 'sh "$TMPDIR/step.sh"' })).toEqual({ ok: true, value: 'mine' });
+      expect(await at.gate.call('c', 'shell', { command: `cat ${theirs}/a.txt` })).toMatchObject({ ok: false });
+      expect(readFileSync(join(theirs, 'a.txt'), 'utf8')).toBe('theirs');
+    } finally { await endTurn(dir, 't1'); await endTurn(elsewhere, 't9'); }
+  });
+
   onHost('hands each turn its own folder as TMPDIR, and takes it away when the turn ends', async () => {
     const dir = await project();
     const first = turnFolder(dir, 't1');
