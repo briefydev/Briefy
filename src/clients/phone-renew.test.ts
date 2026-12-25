@@ -63,7 +63,7 @@ onHost('pauses and names the open work a phone started, a goal whole, though the
   filed({ kind: 'delegated', ref: 'l3' }, 'add pad');
   filed({ kind: 'typed', ref: 'l4' }, 'add trim');
   b.store.updateTask(filed(PHONE, 'add chop'), { state: 'merged' });
-  const said = await cutsOn({ repos: { ...none, all: () => [b] } }).asks(() => Promise.resolve(ok('its push tickets could not be dropped')));
+  const said = await cutsOn({ repos: { ...none, all: () => [b] }, store: b.store }).asks(() => Promise.resolve(ok('its push tickets could not be dropped')));
   expect(pause.mock.calls.map(([id]) => id).sort()).toEqual([goal, line, chat, fix].sort());
   expect(said.ok && said.value.left).toBe('its push tickets could not be dropped');
   expect(JSON.stringify(said)).toContain('add split');
@@ -183,6 +183,9 @@ it('marks and lists a phone’s finished task and goal in a project that is not 
   const store = freshStore(), there = forRepo(store, '/work/closed');
   const theirs = finishedOf(there, PHONE, 'add split'), goal = idOf(there.addGoalFrom(PHONE, 'ship retries'));
   there.updateGoal(goal, { state: 'running', branch: 'feat/retries' });
+  const piece = filer(there)(PHONE, 'add retry');
+  there.updateTask(piece, { goalId: goal });
+  expect(fakeDone(there, piece, { branch: 'feat/retry' }).ok).toBe(true);
   expect(fakeGoalDone(there, goal, 'integrated').ok).toBe(true);
   const own = finishedOf(there, { kind: 'typed', ref: 'l4' }, 'add trim'), wroteTo = finishedOf(there, { kind: 'typed', ref: 'l5' }, 'add pad');
   store.heardOthers(wroteTo);
@@ -227,7 +230,7 @@ onHost('pauses what is open before it waits for a project that is opening, and l
   b.store.updateTask(line, { state: 'running' });
   let waits = true;
   const moving = (): { readonly at: string; readonly ends: Promise<undefined> }[] => (waits ? [{ at: '/work/opening', ends: slow.promise }] : []);
-  const asked = cutsOn({ repos: { all: () => [b], moving } }).asks();
+  const asked = cutsOn({ repos: { all: () => [b], moving }, store: b.store }).asks();
   await vi.waitFor(() => { expect(pause.mock.calls.map(([id]) => id)).toEqual([goal, line]); });
   // The goal's pause has landed on its row, its task's has not; the other task ended meanwhile, and one more was filed.
   expect([b.store.updateGoal(goal, { state: 'awaiting' }).ok, fakeDone(b.store, line, { branch: 'feat/split' }).ok]).toEqual([true, true]);

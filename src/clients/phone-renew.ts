@@ -78,9 +78,6 @@ const onItsWay = (p: Project, w: Work): string | null => {
   if (pr === null || sentAt(pr) === null) return null;
   return `${BY_CUT_PHONE}: the merge of its pull request #${String(pr.number)} was sent to GitHub: in the merge queue there, it lands unless it is taken out`;
 };
-const rowOf = (w: Work, said: string): Parameters<Store['writeRowEvent']>[0] => (isGoalId(w.id)
-  ? { kind: 'goal', id: w.id, patch: said === '' || w.summary.endsWith(said) ? {} : { summary: [w.summary, said].filter((s) => s !== '').join(' · ') } }
-  : { kind: 'task', id: w.id, patch: said === '' ? {} : { lastAction: said } });
 /** What the list says of finished work, null for any other, and what its row does: nothing there where its merge has left already. */
 const finished = (p: Project, w: Work): { readonly said: string; readonly row: string } | null => {
   const repaired = pushesTo(p.store, w);
@@ -89,11 +86,17 @@ const finished = (p: Project, w: Work): { readonly said: string; readonly row: s
   const left = onItsWay(p, w), said = left ?? cutWords(p.store, w.id, w.goalId ?? w.id);
   return { said, row: left === null ? `${NOT_TAKEN}${isGoalId(w.id) ? `${label({ kind: 'goal', id: w.id })} did not merge: ` : ''}${said}` : '' };
 };
+/** The mark, kept with what its row says of it: nothing new where `row` is empty. */
+const markKept = (p: Project, w: Work, { row, detail }: { readonly row: string; readonly detail: string }): ReturnType<Store['writeRowEvent']> => {
+  const event = { type: 'task.alert', taskId: w.id, kind: 'cut-off', detail, repo: p.repo, at: Date.now() } as const;
+  if (isGoalId(w.id)) return p.store.writeRowEvent({ kind: 'goal', id: w.id, patch: row === '' || w.summary.endsWith(row) ? {} : { summary: [w.summary, row].filter((s) => s !== '').join(' · ') } }, event, p.bus.inject);
+  return p.store.writeRowEvent({ kind: 'task', id: w.id, patch: row === '' ? {} : { lastAction: row } }, event, p.bus.inject);
+};
 /** Finished work, and all that is open and no agent's row, marked so that Briefy itself neither lands nor publishes it. */
 const marked = (p: Project, w: Work): string => {
   const done = finished(p, w);
   if (done === null && !none(w.room)) return '';
-  const kept = p.store.writeRowEvent(rowOf(w, done?.row ?? ''), { type: 'task.alert', taskId: w.id, kind: 'cut-off', detail: done?.said ?? BY_CUT_PHONE, repo: p.repo, at: Date.now() }, p.bus.inject);
+  const kept = markKept(p, w, { row: done?.row ?? '', detail: done?.said ?? BY_CUT_PHONE });
   return kept.ok ? done?.said ?? '' : `it could not be marked, so Briefy may still land it: ${kept.error.message}`;
 };
 
