@@ -32,7 +32,7 @@ type Told = {
 };
 
 /** `threadOf`: what stands for a session of the chat's; a new one has been told nothing. `seat`: the one its turn is on.
- *  `brief`: a piece of work's news in brief, by its id (`front-state.ts newsInBrief`). */
+ *  `brief`: a piece of work's news in brief, by its id (`front-state.ts workInBrief`). */
 export const createTold = (threadOf: (launch?: Launch) => object, seat: () => Launch | undefined, brief: (id: string) => string): Told => {
   const thread = (): object => threadOf(seat()), spoken = new WeakSet();
   let news: Digest = [];
