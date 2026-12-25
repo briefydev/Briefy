@@ -133,6 +133,7 @@ export const workerLaunch: OpenLaunch = {
         return editBack(decision, command);
       },
       asYou: {
+        ...(way === 'folder' ? { hooksFolder: true } : {}),
         first: async (_id, call, drifted, made) => (await weigh(call, drifted ? {} : { cliDecidesNow: true })) !== null
           || (drifted && call.kind !== 'read' && !(call.kind === 'shell' && plainlyLooks(describePermission('Bash', { command: made ?? call.command }, cwd)))),
         asked: async (call, req) => {

@@ -122,6 +122,24 @@ describe('whether a worker starts open', () => {
     expect(notes).toEqual([['1', `${SANDBOXED}${why}`]]);
   });
 
+  it('is not where its CLI’s own settings keep a command from asking, read once git is, for each repository', async () => {
+    const WHY = '/etc/codex/managed_config.toml sets when Codex asks', seen: string[] = [];
+    const unasked = { read: (repo: string) => { seen.push(repo); return Promise.resolve(null); }, why: (repo: string) => (repo === REPO ? WHY : null) };
+    const start: Start = { ...START, adapter: { ...START.adapter, capability: { ...CLI, mayOpen: '/bin/sh' }, unasked } }, { starts, notes } = noted();
+    await starts.readGit(start, reads(err('no git on the PATH')));
+    expect(seen).toEqual([]);
+    await starts.readGit(start, reads());
+    expect([seen, starts.opens(start), starts.runsOf(start).run]).toEqual([[REPO], false, {}]);
+    expect(notes).toEqual([['1', `${SANDBOXED}${WHY}`]]);
+  });
+
+  it('is not where its CLI’s settings were read for another task’s start alone', async () => {
+    const start: Start = { ...START, adapter: { ...ADAPTER, unasked: { read: () => Promise.resolve(null), why: () => null } } }, { starts, notes } = noted();
+    await starts.readGit(start, reads());
+    expect([starts.opens(start), starts.opens({ ...start, taskId: '2' })]).toEqual([true, false]);
+    expect(notes).toEqual([['2', `${SANDBOXED}the settings of its CLI are read as a task starts, and this one had started`]]);
+  });
+
   it('is so where another git does not ask, which each task’s row names once', async () => {
     const ANOTHER = 'another git asks at no push', { starts, notes } = noted({ others: () => Promise.resolve([ANOTHER]) });
     for (const taskId of ['1', '1', '2']) {

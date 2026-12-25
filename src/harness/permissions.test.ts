@@ -432,6 +432,37 @@ describe('a worker that runs open beside sandboxed ones', () => {
     expect(await gateFor(dial, null, { dialledHere: true }).ask(OPEN, WRITE)).toBe('allow');
   });
 
+  describe('that sends a command Briefy cannot read whole on full-auto', () => {
+    const UNREAD = describePermission('Bash', { command: 'echo "$(echo ")"' }, '/repo'), PARKS = { ...OPEN, parks: true } as const;
+    const cards = (g: Gate): readonly string[] => g.asker.pending().map((q) => q.questionId);
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([['allow', 'allow'], ['deny', 'deny']] as const)('has its card stand from the start, past the clock and the last client, until a person answers %s', async (answer, decided) => {
+      vi.useFakeTimers();
+      const g = gateFor('full-auto', null, { dialledHere: true }), asked = g.ask(PARKS, UNREAD);
+      await vi.waitFor(() => { expect(g.asker.pending()).toMatchObject([{ here: true, options: ['allow', 'deny'], detail: { why: 'it could not be read whole, and may publish' } }]); });
+      const card = cards(g);
+      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 100);
+      expect([g.asker.denyAll(), g.asker.unask({ here: true }), cards(g), g.decisions(), g.decided()]).toEqual([0, 0, card, [], []]);
+      g.asker.answer(card[0] ?? '', answer, 'owner');
+      expect(await asked).toBe(decided);
+    });
+
+    it('is refused where it cannot give its process back, and told how to send it so that it can be read', async () => {
+      const g = gateFor('full-auto', null, { dialledHere: true }), said = denialOf(await g.ask(OPEN, UNREAD));
+      expect(said).toContain('put its text into a file or split the command, and run it again');
+      expect(said).not.toContain('do not reword it');
+      expect(g.asked()).toEqual([]);
+    });
+
+    it('has every other reason declined as before, and a sandboxed worker’s same command runs unasked', async () => {
+      const g = gateFor('full-auto', null, { dialledHere: true });
+      expect(denialOf(await g.ask(PARKS, PUSH))).toContain('do not reword it');
+      expect(await g.ask({ ...REF, parks: true }, UNREAD)).toBe('allow');
+      expect(g.asked()).toEqual([]);
+    });
+  });
+
   it('is refused under plan as any worker is, whoever moved the dial there', async () => {
     const g = gateFor('plan', null);
     expect(await g.ask(OPEN, WRITE)).toEqual(await g.ask(REF, WRITE));

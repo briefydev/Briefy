@@ -7,6 +7,7 @@ import type { Failed } from './quota.js';
 import { plansBack, SPENT_PLAN } from '../providers/openai-fixture.js';
 import { KEYS } from '../providers/keys.js';
 import { createRouteRefusals, noStart, refusedLogin, workerLoginCheck } from './login-refused.js';
+import * as pools from '../workers/pool.js';
 import { mustBoot, NO_AUTH, observed, oneActAdapter, rowOf } from '../evals/kit.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { asAdapterId } from '../workers/adapter.js';
@@ -603,4 +604,27 @@ describe('worker admission uses the sign-in doctor', () => {
       expect(askers.flatMap((a) => a.pending())).toEqual([]);
     } finally { for (const c of controllers) c.stop(); for (const a of own) a.denyAll(); h.store.close(); }
   });
+});
+
+describe('a start whose worker may not run with no sandbox', () => {
+  it('is made once more on the same CLI, for the reason it ended on, and passes to the next one only after that', async () => {
+    const calls: string[] = [], given: unknown[] = [], { createPool } = pools;
+    vi.spyOn(pools, 'createPool').mockImplementationOnce((o) => {
+      const pool = createPool(o);
+      return { ...pool, acquire: (a) => { given.push(a.sandboxedFor); return pool.acquire(a); } };
+    });
+    const adapters = (['codex', 'raw-ollama'] as const).map((id) => {
+      const adapter = oneActAdapter(() => ({ type: 'error', message: 'not here', ...withCause(calls.push(id) === 1 ? { kind: 'sandbox', why: 'its hook is off' } : undefined) }));
+      return { ...adapter, capability: { ...adapter.capability, id } };
+    });
+    const { b, seen } = observed(await mustBoot({ adapters, cwd: await fixtureRepo({ 'a.txt': 'a\n' }, 'base'), db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold' }));
+    if (b.runner === null) throw new Error('this boot has no runner');
+    b.store.ensureTask('1', 'inspect a.txt', 'investigate');
+    await b.runner.run('1', 'inspect a.txt', 'investigate');
+    await b.stop();
+    const [first, again, next] = calls;
+    expect(given).toEqual([undefined, 'its hook is off', undefined]);
+    expect([again, next]).toEqual([first, first === 'codex' ? 'raw-ollama' : 'codex']);
+    expect(seen.filter((e) => e.type === 'task.alert' && e.detail.startsWith(`${first ?? ''} → `))).toHaveLength(1);
+  }, 30_000);
 });

@@ -1,4 +1,5 @@
-// The native owner's tools run in this task's existing jail. Only the exec-server wire crosses the private bridge.
+// The native owner's tools run in this task's existing jail, or with none where the task's worker has none (`SpawnOptions.asYou`).
+// Only the exec-server wire crosses the private bridge.
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -11,6 +12,7 @@ import { executorHealth } from './native-health.js';
 import { writeNativeFile } from '../providers/native-files.js';
 import { contextForCodex } from './context-servers.js';
 import { spawnEnv } from './env.js';
+import { startedOnce } from './open-env.js';
 import type { SpawnOptions } from './adapter.js';
 import { killGroup } from '../core/shell.js';
 import { log } from '../core/log.js';
@@ -64,30 +66,37 @@ const authorityOf = (o: SpawnOptions): Result<void, string> => {
   return checked.value.ok ? checked.value : err(checked.value.error.startsWith(NATIVE_REFUSED.authority) ? checked.value.error : `${NATIVE_REFUSED.authority} ${checked.value.error}`);
 };
 
-const executorProcess = (o: SpawnOptions, bin: string, o2: { readonly home: string; readonly fence: number | undefined }) => {
+/** What its commands run with beside the worker's environment, let go as the executor ends. */
+const ownEnvOf = ({ asYou }: SpawnOptions): Pick<ReturnType<typeof startedOnce>, 'env' | 'done'> =>
+  (asYou === undefined ? { env: () => Promise.resolve({}), done: () => Promise.resolve() } : startedOnce((over) => asYou.start(over)));
+
+const executorProcess = (o: SpawnOptions, bin: string, o2: { readonly env: Readonly<Record<string, string>>; readonly fence: number | undefined }) => {
   const wrapped = o.jail.wrapWorker(bin, ['exec-server', '--listen', 'stdio']);
-  const child = spawn(wrapped.file, [...wrapped.args], { cwd: o.cwd, env: { ...spawnEnv(o), CODEX_HOME: o2.home }, detached: true, stdio: ['pipe', 'pipe', 'pipe', o2.fence ?? 'ignore'] });
+  const child = spawn(wrapped.file, [...wrapped.args], { cwd: o.cwd, env: { ...o2.env }, detached: true, stdio: ['pipe', 'pipe', 'pipe', o2.fence ?? 'ignore'] });
   const input = child.stdin, output = child.stdout, errors = child.stderr;
   if (input === null || output === null || errors === null) { child.on('error', () => undefined); child.kill('SIGKILL'); return err('Briefy could not open the native executor pipes. Restart Briefy and retry.'); }
   return ok({ child, input, output, errors });
 };
 
-const prepareExecutor = async (o: SpawnOptions, bin: string, fence?: number) => {
-  if (o.jail.backend === 'off' || o.vendorHome === null) return err('Briefy’s own Codex login needs an active jail and a private worker home. Enable the jail and retry.');
+const prepareExecutor = async (o: SpawnOptions, bin: string, { own, fence }: { readonly own: ReturnType<typeof ownEnvOf>; readonly fence: number | undefined }) => {
+  // No jail is for the worker the pool started with none, never for a machine whose jail is switched off.
+  if ((o.jail.backend === 'off' && o.asYou === undefined) || o.vendorHome === null) return err('Briefy’s own Codex login needs an active jail and a private worker home. Enable the jail and retry.');
   const admitted = authorityOf(o);
   if (!admitted.ok) return admitted;
   const home = o.vendorHome;
   const config = await tryCatch(() => writeNativeFile(join(home, 'config.toml'), stringify({ features: { hooks: false, plugins: false, apps: false, code_mode_host: false }, notify: [], mcp_servers: contextForCodex(o.context ?? []) })));
   if (!config.ok) return err(`Briefy cannot prepare this native worker’s config: ${config.error.message}`);
+  const base = spawnEnv(o), asks = await tryCatch(() => own.env(base));
+  if (!asks.ok) return err(`Briefy cannot prepare this native worker’s commands: ${asks.error.message}`);
   // Preparing config yields: authority may have changed while the file was being written.
   const current = authorityOf(o);
   if (!current.ok) return current;
-  return executorProcess(o, bin, { home, fence });
+  return executorProcess(o, bin, { env: { ...base, ...asks.value, CODEX_HOME: home }, fence });
 };
 
 export const nativeExecutor = async (o: SpawnOptions, bin: string, fence?: number): Promise<Result<NativeExecutor, string>> => {
-  const started = await prepareExecutor(o, bin, fence);
-  if (!started.ok) return started;
+  const own = ownEnvOf(o), started = await prepareExecutor(o, bin, { own, fence });
+  if (!started.ok) { await own.done(); return started; }
   const { child, input, output, errors } = started.value;
   let dead = false;
   let cleanupError: Error | null = null;
@@ -103,7 +112,7 @@ export const nativeExecutor = async (o: SpawnOptions, bin: string, fence?: numbe
   let drain: ReturnType<typeof setTimeout> | undefined;
   const record = (): void => {
     if (recorded) return;
-    recorded = true; clearTimeout(drain);
+    recorded = true; clearTimeout(drain); void own.done();
     const exit: ExecutorExit = { code, signal, closedBy: closedBy ?? 'external', error, stdout: tail(stdout), stderr: tail(stderr), outputComplete: pipesClosed, ...(bridged === null ? {} : { bridge: bridged }), ...(quiet === undefined ? {} : { quietMs: quiet }) };
     log(`native executor ended ${JSON.stringify({ workerId: o.workerId, cwd: o.cwd, pid: child.pid ?? null, ...exit })}`);
     const reported = attempt(() => { o.onExecutorExit?.(exit); });

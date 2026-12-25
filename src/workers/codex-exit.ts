@@ -1,4 +1,4 @@
-// What a Codex worker says when its program quits under it (`codex.ts workerEvents`): the SDK's words, read where they
+// What a Codex worker says when its program quits under it (`codex-events.ts workerEvents`): the SDK's words, read where they
 // are caught, into what failed, why and what to do now. The words themselves go on as they came, for the store.
 import { tryAgain } from '../core/fault.js';
 import type { WorkerEvent } from './adapter.js';

@@ -9,7 +9,7 @@ import { recordOf } from '../core/schema.js';
 import { EMPTY_USAGE, type Usage } from '../providers/types.js';
 import { openWritten, writtenUnder } from './jail-written.js';
 import { scanBack } from './session-log.js';
-import type { Relayed } from './codex.js';
+import type { Relayed } from './codex-events.js';
 import { countSchema, limitsIn } from './codex-meter.js';
 import { withCause, withFault, type Cause, type Known } from '../core/fault.js';
 import { codexCause, codexCut, codexUnclassed, OFFLINE } from '../providers/cause.js';
@@ -147,6 +147,16 @@ async function* subagentUsage(o: { readonly home: string | null; readonly sessio
   if (turn === undefined) return;
   for (const id of await subagentsOf(o.home, o.session)) yield* shareOf(id, await reading(o.home, id), { turn, before: o.before });
 }
+
+/** **For a turn on an app-server**, which says what its own thread uses: what that thread's log had counted before it, null
+ *  where that cannot be read, and what its sub-agents add. */
+export const savedBefore = async (o: { readonly home: string | null; readonly session: string | null }): Promise<{ readonly before: Usage | null; readonly subagents: (session: string) => AsyncGenerator<Relayed> }> => {
+  const spent = await spentBefore(o.home, o.session), saved = o.session === null ? EMPTY_USAGE : (await reading(o.home, o.session))?.total;
+  return {
+    before: saved ?? null,
+    subagents: async function* subagents(session) { yield* subagentUsage({ home: o.home, session, after: await reading(o.home, session), before: spent }); },
+  };
+};
 
 /** Missing/reset counters are a limitation, never a zero row. Receipts survive a replay or a new worker.
  *  Awaited before the turn starts: the saved counter read here is the one the turn has not yet added to. */

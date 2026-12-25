@@ -23,7 +23,7 @@ import { createDisposition } from '../harness/disposition.js';
 import { goalIn, type Store } from '../memory/store.js';
 import { err, ok, type Result } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
-import { workerEvents } from '../workers/codex.js';
+import { workerEvents } from '../workers/codex-events.js';
 import type { WorkerEvent } from '../workers/adapter.js';
 import type { ThreadEvent } from '@openai/codex-sdk';
 import { latestOffer } from './offer.js';

@@ -31,8 +31,9 @@ export const contextForClaude = (servers: readonly ContextServer[]): { readonly 
 type CodexServer = Record<string, string | string[]>;
 
 /** For the Codex CLI's `mcp_servers` table, each server's tools approved as Briefy's own are. */
-export const contextForCodex = (servers: readonly ContextServer[]): Record<string, CodexServer> =>
-  Object.fromEntries(servers.map((s): [string, CodexServer] => [s.name, { ...(s.url === '' ? { command: s.command[0] ?? '', args: s.command.slice(1) } : { url: s.url }), default_tools_approval_mode: 'approve' }]));
+/** `calls`: `auto` leaves each to Codex's own check, as an open worker's are. */
+export const contextForCodex = (servers: readonly ContextServer[], calls: 'approve' | 'auto' = 'approve'): Record<string, CodexServer> =>
+  Object.fromEntries(servers.map((s): [string, CodexServer] => [s.name, { ...(s.url === '' ? { command: s.command[0] ?? '', args: s.command.slice(1) } : { url: s.url }), default_tools_approval_mode: calls }]));
 
 type Tool = { readonly name: string; readonly description: string; readonly schema: z.ZodType; readonly run: (input: unknown, signal?: AbortSignal) => Promise<BrowserReply> };
 export const workerToolsFor = (browser: BrowserAccess): readonly Tool[] => [

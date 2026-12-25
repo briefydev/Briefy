@@ -15,7 +15,7 @@ import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS } from './floors.js';
 import { dialSettles, nobodyAskedFor } from './never.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
-import { AT_ONCE, lineLimit, runsLimited, SPENDS } from '../tools/hard-limit.js';
+import { AT_ONCE, lineLimit, runsLimited, SPENDS, UNREAD_LINE } from '../tools/hard-limit.js';
 import { createTaint, type Taint } from '../tools/taint.js';
 import { secretHeld } from '../workers/kept-out.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
@@ -122,19 +122,16 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *  **Told once, then it waits**: a worker whose last card met silence raises one that stands, with no clock, until a
  *  person answers. Told again each time, it would spend turns all night on a step only they can allow.
  *
- *  On full-auto only a run outside the sandbox raises one. One already up when the dial gets there comes down where full-auto would have
- *  allowed the call (`dialTakes`), and is allowed and listed. */
-const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly open: true | undefined; readonly taskId: string; readonly why: { readonly why?: string }; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes> & { readonly here?: true }; readonly target: string; readonly signal: AbortSignal | undefined; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
-  const options = optionsFor(o, req), stands = o.silent.has(o.workerId);
+ *  On full-auto only a run outside the sandbox raises one, and an open worker's command that could not be read whole
+ *  (`unsettled`). One already up when the dial gets there comes down where full-auto would have allowed the call
+ *  (`dialTakes`), and is allowed and listed. */
+const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly open: true | undefined; readonly taskId: string; readonly why: { readonly why?: string }; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes> & { readonly here?: true }; readonly target: string; readonly signal: AbortSignal | undefined; readonly stands: boolean; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
+  const options = optionsFor(o, req), { stands } = o;
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, ...o.why, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
   const answered = deps.asker.ask(`${o.workerId}: ${[req.what, ...Object.values(o.why)].join(' · ')}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...o.why }, ...(req.lasts === undefined ? {} : { consequences: req.lasts }), stopsWithTask: true, stands, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
-  const parked = new Promise<string>((resolve) => {
-    setTimeout(() => {
-      resolve(NO_CLIENT);
-    }, WORKER.askTimeoutMs).unref();
-  });
+  const parked = new Promise<string>((resolve) => { setTimeout(resolve, WORKER.askTimeoutMs, NO_CLIENT).unref(); });
   const answer = await (stands ? answered : Promise.race([answered, parked]));
   if (answer === NO_CLIENT) o.silent.add(o.workerId);
   else if (ownAnswer(answer)) o.silent.delete(o.workerId);
@@ -160,8 +157,9 @@ const sayGranted = (deps: Deps, said: Set<string>, taskId: string | null, o: { r
   deps.bus.emit({ type: 'task.alert', taskId: taskId ?? '', kind: 'granted', detail: `allowed without asking — an "always" you gave covers ${o.what}`, why: o.target });
 };
 
-/** What every parked act asks of the worker besides: the same act reworded or in pieces is what was declined. */
-const NOT_ANOTHER_WAY = 'do not reword it or split it into parts to get it through: leave it undone and say so in your report';
+/** What every parked act asks of the worker besides: the same act reworded or in pieces is what was declined,
+ *  but for a command that could not be read. */
+const NOT_ANOTHER_WAY = 'do not reword it or split it into parts to get it through: leave it undone and say so in your report', READABLE = 'Briefy could not read the command whole: put its text into a file or split the command, and run it again';
 
 /** **What keeps a call that nothing fences from running with nobody asked**: the row, why, and what lets it
  *  through. Null for every call the wall holds (`workers/jail.ts`), and for one that reaches nothing of the person's. */
@@ -217,7 +215,7 @@ const PARKED_BECAUSE = 'parked because: ';
  *  it with the same lift, and the task carries on. */
 const park = (deps: Deps, at: At, held: Held): Decision => {
   deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: `${at.req.what} (${held.because}: ${held.why})`, outcome: 'parked', lift: held.lift, until: at.now + PARK_MS });
-  return { refused: `${PARKED_BECAUSE}${held.because} — ${held.why}. not done, and nobody was asked: full-auto asks nobody, so briefy declines this instead. ${NOT_ANOTHER_WAY} — “${held.lift}” lets it through` };
+  return { refused: `${PARKED_BECAUSE}${held.because} — ${held.why}. not done, and nobody was asked: full-auto asks nobody, so briefy declines this instead. ${held.why === UNREAD_LINE ? READABLE : NOT_ANOTHER_WAY} — “${held.lift}” lets it through` };
 };
 
 /** **Allowed with nobody asked**, and listed. */
@@ -283,13 +281,13 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
   return async (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal): Promise<Decision> => {
     if (ref.taskId !== null) taint.read(ref.taskId, req, there(ref.taskId));
     const now = deps.now?.() ?? Date.now();
-    const card = (why?: string): Promise<Decision> => {
+    const card: At['card'] = (why, waits) => {
       // The developer is at the worker's own terminal (task row 7): the vendor asks them there, in the pane they are
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
       if (ref.taskId !== null && silentBefore(deps.store, ref.taskId, start)) silent.add(ref.workerId);
-      return askTheUser(deps, { workerId: ref.workerId, open: ref.open, why: why === undefined ? {} : { why }, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: { ...dialTakes(deps, ref, req), ...(ref.open === true ? { here: true as const } : {}) }, target: targetOf(deps, ref, req), signal, silent }, req);
+      return askTheUser(deps, { workerId: ref.workerId, open: ref.open, why: why === undefined ? {} : { why }, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: { ...dialTakes(deps, ref, req), ...(ref.open === true ? { here: true as const } : {}) }, target: targetOf(deps, ref, req), signal, stands: waits !== undefined || silent.has(ref.workerId), silent }, req);
     };
     // At full-auto nobody is asked: what would raise a card parks or is allowed and listed instead.
     const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps) && dialSettles(deps, ref), card, signal };
@@ -299,7 +297,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
 
 /** One request as the gate holds it: who asked, for which task (`id`, `''` for none), what, when,
  *  who if anyone is asked here, and the card that asks them. */
-type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: boolean; readonly card: (why?: string) => Promise<Decision>; readonly signal: AbortSignal | undefined };
+type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: boolean; readonly card: (why?: string, /** It stands from the start. */ waits?: { readonly stands: true }) => Promise<Decision>; readonly signal: AbortSignal | undefined };
 
 /** **The one line a whole session's approval leaves**. The dial grants the reach it is named for, so nobody is asked —
  *  and a blanket nobody was asked for is the one thing that must still be said. Once per session, where the room
@@ -332,12 +330,14 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   }
   return unsettled(deps, seen, at);
 };
-/** …and where the dial asks. Leaving the sandbox is the person's to allow, whatever the line says: no wall holds it. */
+/** …and where the dial asks. Leaving the sandbox is the person's to allow, whatever the line says: no wall holds it. So is
+ *  an open worker's command that could not be read whole, where its process need not wait with the card. */
 const unsettled = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   if (byGrant(deps, seen, at)) return 'allow';
   if (!at.nobody || isUnjailed(at.req)) return cardOf(deps, at);
-  const held = await heldOf(deps, at, seen.taint);
-  return held === null ? allowUnasked(deps, at) : park(deps, at, held);
+  const held = await heldOf(deps, at, seen.taint), { open, parks } = at.ref;
+  if (held === null) return allowUnasked(deps, at);
+  return open === true && parks === true && held.why === UNREAD_LINE ? at.card(held.why, { stands: true }) : park(deps, at, held);
 };
 
 /** Which hosts a jailed worker may reach — a permission too, asked on the same cards (`egress-policy.ts`). */

@@ -344,17 +344,22 @@ describe('an open worker’s launch', () => {
   it('is read in each shell a command may run in, with that terminal’s variables and no startup file of a login', async () => {
     const { work } = await remotePair(), home = await tempDir();
     for (const file of ['.profile', '.bash_profile']) writeFileSync(join(home, file), `export GIT_CONFIG_PARAMETERS=${quoted(OFF)}\n`);
-    const readIn = async (more: Readonly<Record<string, string>>): Promise<readonly unknown[]> => {
-      const said: unknown[] = [];
+    /** What git said in each shell. The account's stands for each that is found where it names none a CLI takes. */
+    const readIn = async (more: Readonly<Record<string, string>>): Promise<Readonly<Record<string, unknown>>> => {
+      const said: Record<string, unknown> = {};
       expect(await terminalWay(work, terminalWith({ HOME: home, SHELL: '/bin/bash', ...more }), async (git, { env, each }) => {
-        for (const one of each) said.push(await workersWay(git, { env, each: [one] }));
+        for (const one of each) {
+          const way = await workersWay(git, { env, each: [one] });
+          expect(said[one.shell] ?? way).toEqual(way);
+          said[one.shell] = way;
+        }
         return ok('config');
       })).toEqual(ok('config'));
       return said;
     };
-    expect(await readIn({})).toEqual([ok('config'), ok('config')]);
+    expect(await readIn({})).toEqual({ '/bin/sh': ok('config'), $SHELL: ok('config'), account: ok('config') });
     const why: unknown = expect.stringContaining('did not run a hook set in config'), no = { ok: false, error: why };
-    expect(await readIn({ GIT_CONFIG_PARAMETERS: OFF })).toEqual([no, no]);
+    expect(await readIn({ GIT_CONFIG_PARAMETERS: OFF })).toEqual({ '/bin/sh': no, $SHELL: no, account: no });
   });
 
   it.each([['allow', 'main'], ['deny', '']] as const)('asks at a push a script makes in a run outside its folder’s sandbox: %s', async (answer, branches) => {

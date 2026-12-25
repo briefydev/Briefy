@@ -16,7 +16,7 @@ import { spawnPty } from './pty.js';
 import { hooksFor, roomHome, sameNames, writeMade } from './room-home.js';
 
 /** How long a case may run, and its turn in it. */
-const PROOF_MS = 150_000;
+export const PROOF_MS = 150_000;
 const TURN_MS = 90_000;
 /** How long a first prompt waits for a still screen, and for the model to be asked, each time it is typed. */
 const STILL_MS = 5000, ASKED_MS = 8000, TYPED = 3;

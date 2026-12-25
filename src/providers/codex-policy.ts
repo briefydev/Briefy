@@ -5,7 +5,7 @@
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
 import { codexSandbox } from '../workers/codex-switches.js';
-import { asksElsewhere, imposedOn, projectFolders, valueAt, type Imposed, type Table } from './codex-imposed.js';
+import { ANOTHER_POLICY, asksElsewhere, asksEveryCall, givenTo, imposedOn, keepsIn, projectFolders, variablesKept, type Imposed, type Table } from './codex-imposed.js';
 import { personServers, toolsAlone } from './codex-servers.js';
 import type { OwnDoor } from './types.js';
 
@@ -26,25 +26,19 @@ const ASKED: Way = { alone: false, shell: null, unasked: null, joins: true };
 const ALONE: Way = { ...ASKED, alone: true };
 
 type Answer = Readonly<Record<string, unknown>>;
-type Found = { readonly why: string; readonly unasked: string | null; /** The variables a command keeps, where a setting names them. */ readonly keeps: readonly unknown[]; /** Whether that is set above a thread's own settings. */ readonly keptAbove: boolean; /** The project's `.codex` folders that Codex reads; null where it did not say. */ readonly folders: readonly string[] | null };
+type Found = { readonly why: string; readonly unasked: string | null; /** The variables a command keeps, where a setting names them. */ readonly keeps: readonly unknown[]; /** Why git could not ask at a push, by the settings above a thread's. */ readonly pushes: string | null; /** The project's `.codex` folders that Codex reads; null where it did not say. */ readonly folders: readonly string[] | null };
 
 /** How Codex's own sandbox may keep git from a folder of Briefy's. */
 const sandboxOn = (folders: Found['folders']): ReturnType<typeof codexSandbox> => (folders === null ? Promise.resolve('whose settings could not be read') : codexSandbox(folders));
 const ASKING: readonly unknown[] = ['untrusted', 'on-request', 'on-failure'];
-/** A Codex that names no policy or no reviewer changed none. */
-const policyIn = (answer: Answer): unknown => answer['approvalPolicy'] ?? 'untrusted';
-const reviewedByUser = (answer: Answer): boolean => (answer['approvalsReviewer'] ?? 'user') === 'user';
-
-const KEEPS = ['shell_environment_policy', 'include_only'];
-const listAt = (config: unknown): readonly unknown[] => { const list = valueAt(config, KEEPS); return Array.isArray(list) ? list : []; };
 
 const found = (answer: Answer, read: Result<Imposed, string>): Found => {
   // The thread's own answer decides here: a Codex too old to say what is required is read as requiring nothing.
   const where = read.ok ? asksElsewhere({ ...read.value, required: read.value.required ?? {} }) : null;
-  const why = where ?? 'the Codex settings of this computer set when Codex asks, and it does not ask about every call';
+  const why = where ?? ANOTHER_POLICY;
   return {
-    why, unasked: ASKING.includes(policyIn(answer)) && reviewedByUser(answer) ? null : why,
-    keeps: read.ok ? listAt(read.value.config) : [], keptAbove: read.ok && read.value.above.some((l) => listAt(l.config).length > 0),
+    why, unasked: ASKING.includes(answer['approvalPolicy'] ?? 'untrusted') && asksEveryCall({ approvalsReviewer: answer['approvalsReviewer'] }) ? null : why,
+    keeps: read.ok ? keepsIn(read.value.config) : [], pushes: read.ok ? variablesKept(read.value) : null,
     folders: read.ok ? projectFolders(read.value) : null,
   };
 };
@@ -71,15 +65,15 @@ export const chatPolicy = (own: OwnDoor | null, o: { readonly cwd: string; reado
   // Kept by the way: a thread opened ahead of its first line can be on another than that line's turn.
   const said = new Set<string>(), whyOn = new Map<Way, string>(), heard = new Map<Way, readonly string[]>();
   /** Git asks at a push by variables of its own, so a command has to be given them. */
-  const typedWay = async ({ unasked, keeps, keptAbove, folders }: Found): Promise<Result<Way, string>> => {
+  const typedWay = async ({ unasked, keeps, pushes, folders }: Found): Promise<Result<Way, string>> => {
     if (o.inside()) return ok({ ...ASKED, unasked, joins: false });
-    if (keptAbove) return err('they keep from a command the variables by which git asks at a push');
+    if (pushes !== null) return err(pushes);
     const started = await tryCatch(async () => own?.asYou?.start(() => sandboxOn(folders)));
     if (!started.ok) return err(started.error.message);
     if (started.value === undefined) return err('git cannot ask at a push in this chat');
     const { env } = started.value;
     done = started.value.done;
-    return ok({ alone: false, unasked, joins: false, shell: { set: env, ...(keeps.length === 0 ? {} : { include_only: [...keeps, ...Object.keys(env)] }) } });
+    return ok({ alone: false, unasked, joins: false, shell: givenTo(keeps, env) });
   };
   return {
     known: () => on !== null,
@@ -90,7 +84,7 @@ export const chatPolicy = (own: OwnDoor | null, o: { readonly cwd: string; reado
       return fresh;
     },
     changed: async (server, answer) => {
-      if (own === null || (policyIn(answer) === 'untrusted' && reviewedByUser(answer))) return false;
+      if (own === null || asksEveryCall(answer)) return false;
       on = found(answer, await imposedOn(server, o.cwd));
       return true;
     },

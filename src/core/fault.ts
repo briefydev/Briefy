@@ -32,9 +32,11 @@ export const SESSION_ENDED = tryAgain('The model’s session ended', 'Its progra
  *  - `login`: the login or key was refused.
  *  - `limit`: a plan's window is shut and opens again by itself, at `resetsAt` where that is known.
  *  - `spent`: a plan's shared usage is gone, and its vendor asks that nothing more is sent on it until its owner looks.
- *  - `remote`: git or `gh` failed on what the remote did; whether it can be reached is asked, never read from the words. */
-const CAUSES = ['offline', 'capacity', 'login', 'limit', 'spent', 'remote'] as const;
-const causeSchema = z.object({ kind: z.enum(CAUSES), resetsAt: z.number().nullable().optional() });
+ *  - `remote`: git or `gh` failed on what the remote did; whether it can be reached is asked, never read from the words.
+ *  - `sandbox`: a worker started with no sandbox may not run so here; the same start is made again in the sandbox,
+ *    and its task's row says `why`. */
+const CAUSES = ['offline', 'capacity', 'login', 'limit', 'spent', 'remote', 'sandbox'] as const;
+const causeSchema = z.object({ kind: z.enum(CAUSES), resetsAt: z.number().nullable().optional(), why: z.string().optional() });
 export type Cause = z.infer<typeof causeSchema>;
 /** What rides beside a failure's words: how to say it, and what ended it. Each is absent where its maker did not know. */
 export type Known = { readonly fault?: Fault | undefined; readonly cause?: Cause | undefined };

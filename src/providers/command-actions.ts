@@ -54,7 +54,7 @@ export const commandOf = (p: Item): string => {
 };
 
 /** A command without the shell the CLI starts it in. */
-const unwrapped = (command: string): string => (commandsOf(command).length === 1 ? inlineProgramOf(command) ?? command : command);
+export const unwrapped = (command: string): string => (commandsOf(command).length === 1 ? inlineProgramOf(command) ?? command : command);
 
 /** The folder a call runs in, as the disk has it: under `cwd` as that is spelled where it lies in it. */
 export const folderOf = (p: Item, cwd: string): string => {

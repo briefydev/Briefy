@@ -3,7 +3,8 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ThreadEvent, ThreadOptions } from '@openai/codex-sdk';
 import type { SpawnOptions, Worker, WorkerEvent } from './adapter.js';
-import { codexAdapterFor, finalTextOf, workerEvents } from './codex.js';
+import { codexAdapterFor } from './codex.js';
+import { finalTextOf, workerEvents } from './codex-events.js';
 import { fireHook, rawSpawn, tempDir } from './fixture.js';
 import { terminalWith } from './terminal-env-fixture.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
@@ -574,6 +575,16 @@ describe('a codex worker asks Briefy before every call', () => {
     expect([allowed.permissionDecision, allowed.updatedInput.command.split('\n').slice(1), allowed.updatedInput.command.startsWith('. ')]).toEqual(['allow', ['echo "$OPENAI_API_KEY"'], true]);
     expect(await answer('apply_patch', { command: PATCH.replace('src/kept.ts', 'src/free.ts') })).toBe('');
     expect(judged.slice(0, 2)).toEqual([{ command: 'npm publish' }, { command: 'echo "$OPENAI_API_KEY"' }]);
+  });
+
+  it('judges a command and a patch in the folder their call names', async () => {
+    const judged: unknown[] = [], { home, cwd, worker } = await heldWorker({ forbid: (_tool, input) => { judged.push(input); return null; } });
+    onTestFinished(() => worker.close());
+    const sub = join(cwd, 'sub'), answer = (tool: string, input: unknown): Promise<string> => fireHook(String(callHook(home).handler['command']), codexCall(sub, tool, input));
+    mkdirSync(sub);
+    await answer('Bash', { command: 'git status' });
+    await answer('apply_patch', { command: '*** Begin Patch\n*** Add File: a.txt\n+x\n*** End Patch\n' });
+    expect(judged).toEqual([{ command: `cd '${sub}' && git status` }, { file_path: join(sub, 'a.txt') }]);
   });
 
   // 2026-12-12, CLI 0.177.1 signed in: a write its Constraint forbade was refused, and its stream said nothing of it.

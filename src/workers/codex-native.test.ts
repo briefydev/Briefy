@@ -39,6 +39,7 @@ import { NATIVE_REFUSED } from '../core/words.js';
 import { nativeTokens } from './native-usage-fixture.js';
 import { nativeSessionAuthority } from '../harness/native-authority.js';
 import { requestTaskStop } from '../harness/task-stop.js';
+import { launchWith } from './terminal-env-fixture.js';
 import { askThroughDir, FACTS_DIR } from './browser-asks.js';
 import { answersOf } from './hooks.js';
 import type { BrowserAccess } from './browser-tool.js';
@@ -475,6 +476,15 @@ it.each(['signal', 'interrupt', 'close', 'interrupt past a declined park'] as co
 });
 
 /** A turn that keeps the words it was sent and answers with this event. */
+it('raises no session card with no sandbox, and says once that the user’s own Codex settings are not used', async () => {
+  const permission = vi.fn<SpawnOptions['onPermission']>(() => Promise.resolve('allow')), worker = nativeWorker({ onPermission: permission, asYou: launchWith() });
+  try {
+    const turns = [await collected(worker.send('work')), await collected(worker.send('go on'))].map((events) => events.map((e) => (e.type === 'unmodeled' ? e.text : e.type)));
+    expect(turns).toEqual([[expect.stringMatching(/your own Codex are not used on this route.*starts no sub-agents/u), 'text'], ['text']]);
+    expect(permission).not.toHaveBeenCalled();
+  } finally { await worker.close(); }
+});
+
 const heardTurn = (said: WorkerEvent) => {
   const heard: string[] = [];
   vi.mocked(openTurn).mockImplementationOnce(() => ({ interrupt: () => Promise.resolve(), vendorWait: () => null, async *send(input): AsyncGenerator<WorkerEvent> { heard.push(input); yield await Promise.resolve(said); } }));
@@ -1279,6 +1289,17 @@ describe('a worker under the settings of an administrator', () => {
     } finally { await worker.close(); }
   });
 
+  it('has every call of a server ask for a worker with no sandbox', async () => {
+    calls.length = 0;
+    await under({ theirs: { command: '/bin/tool' } });
+    const worker = nativeWorker({ asYou: launchWith() });
+    try {
+      await rows(worker);
+      const start = z.object({ config: z.object({ mcp_servers: z.object({ theirs: z.unknown() }) }) }).parse(threads()[0]?.params);
+      expect(start.config.mcp_servers.theirs).toEqual({ default_tools_approval_mode: 'prompt', tools: {} });
+    } finally { await worker.close(); }
+  });
+
   it('starts with a server off that is placed outside the worker’s sandbox, and says so once', async () => {
     calls.length = 0;
     await under({ theirs: PLACED });
@@ -1309,6 +1330,23 @@ describe('a worker under the settings of an administrator', () => {
       nativeRefusal(await collected(worker.send('work')), 'Install Codex so that the task can run there, or type its line at this machine');
       expect(problems).not.toHaveBeenCalled();
       noExecutorCalls(slots);
+    } finally { await worker.close(); }
+  });
+
+  it('ends an open start whose thread does not ask about every call, with no turn and its executor closed', async () => {
+    calls.length = 0; problems.mockClear();
+    const session = await nativeSession();
+    if (!session.ok) throw new Error(session.error);
+    const { server } = session.value;
+    vi.mocked(nativeSession).mockResolvedValueOnce(ok({ ...session.value, server: { ...server, call: async (method: string, params: unknown) => {
+      const said = await server.call(method, params);
+      return said.ok && method === 'thread/start' ? ok({ ...said.value, approvalPolicy: 'never' }) : said;
+    } } }));
+    const worker = nativeWorker({ asYou: launchWith() }), { turns } = nativeCounts();
+    try {
+      nativeRefusal(await collected(worker.send('work')), 'the next runs in Briefy’s sandbox');
+      expect([nativeCounts().turns, calls.map((c) => c.method).filter((m) => m === 'thread/unsubscribe' || m === 'executor/closed')]).toEqual([turns, ['thread/unsubscribe', 'executor/closed']]);
+      expect(problems).not.toHaveBeenCalled();
     } finally { await worker.close(); }
   });
 });

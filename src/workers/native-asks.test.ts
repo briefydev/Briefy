@@ -2,11 +2,15 @@
 // stand-in model drove them on 2026-11-16 (`native-asks.ts`): a command's own line, a change's absolute paths in the item
 // that starts before it asks, a context tool's question named by its call.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Profile } from '../core/profile.js';
 import { err, ok } from '../core/result.js';
+import { isObject } from '../core/schema.js';
 import type { Answerer, AppServer, Notice } from '../providers/codex-app.js';
-import type { Forbid, WorkerEvent } from './adapter.js';
-import { rawSpawn } from './fixture.js';
+import type { Decision, Forbid, PermissionRequest, SpawnOptions, WorkerEvent } from './adapter.js';
+import { describePermission } from './describe.js';
+import { fixtureRepo, rawSpawn, tempDir } from './fixture.js';
 import { keepingHead } from './head-guard.js';
 import { openNativeLease, retireNativeLease } from './native-lease.js';
 import { nativeAsks } from './native-asks.js';
@@ -16,6 +20,10 @@ import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import { scriptedNativeServer, underSettings } from './native-fixture.js';
 import * as slots from './native-slot.js';
 import { taskConstraints } from './task-constraints.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
+import { remotePair } from '../tools/fixture.js';
+import { openGate } from '../tools/open-run-fixture.js';
+import { workerLaunch } from '../tools/worker-launch.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -40,12 +48,12 @@ const channels = () => {
 };
 
 /** A worker's `forbid` as the pool composes it: the owner's rules (`owner`), the guarded file, the HEAD guard. */
-const thread = (owner: Forbid = () => null) => {
+const thread = (owner: Forbid = () => null, over: Partial<SpawnOptions> = {}) => {
   const rules = vi.fn(owner);
   const lines = taskConstraints();
   lines.guard('7', 'src/kept.ts');
   const c = channels();
-  const { unasked: close } = nativeAsks(c.server, THREAD, { ...rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow') }), forbid: keepingHead(ROOT, lines.holding(ROOT, () => '7', rules)) });
+  const { unasked: close } = nativeAsks(c.server, THREAD, { ...rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow') }), forbid: keepingHead(ROOT, lines.holding(ROOT, () => '7', rules)), ...over });
   const started = (item: Params): void => { c.held.heard?.({ method: 'item/started', params: { threadId: THREAD, item } }); };
   return { ...c, rules, close, started };
 };
@@ -65,6 +73,23 @@ describe('the native thread’s asks', () => {
     expect(await t.ask(COMMAND, command('call_1', 'git switch main'))).toEqual({ decision: 'decline' });
     expect(await t.ask(COMMAND, command('call_2', 'ls'))).toEqual({ decision: 'accept' });
     expect(t.rules.mock.calls).toEqual([['Bash', { command: "/bin/zsh -c 'git switch main'" }, undefined], ['Bash', { command: "/bin/zsh -c 'ls'" }, undefined]]);
+  });
+
+  it('puts a command run in another folder to the rules with that folder, and reads the checkout’s own HEAD from there', async () => {
+    const t = thread(), asked = [['call_1', 'git switch main', join(ROOT, 'src')], ['call_2', 'git switch main', '/other/it’s one'], ['call_3', 'ls', ROOT]] as const;
+    expect(await Promise.all(asked.map(([id, line, cwd]) => t.ask(COMMAND, { ...command(id, line), cwd })))).toEqual([{ decision: 'decline' }, { decision: 'accept' }, { decision: 'accept' }]);
+    expect(t.rules.mock.calls.map(([, input]) => input)).toEqual([{ command: `cd '${ROOT}/src' && git switch main` }, { command: "cd '/other/it’s one' && git switch main" }, { command: "/bin/zsh -c 'ls'" }]);
+  });
+
+  it('reads a command’s folder as the disk has it, by its very name', async () => {
+    const at = realpathSync(await tempDir()), work = join(at, 'work'), away = join(at, 'away'), route = join(work, 'routes', '$id'), rules = vi.fn<Forbid>(() => null);
+    for (const folder of [route, away]) mkdirSync(folder, { recursive: true });
+    symlinkSync(away, join(work, 'out'));
+    symlinkSync(work, join(at, 'in'));
+    const t = thread(undefined, { cwd: work, forbid: keepingHead(work, rules) }), run = (line: string, cwd: string): Promise<unknown> => t.ask(COMMAND, { ...command('call_1', line), cwd });
+    expect(await Promise.all([run('git switch main', join(at, 'in', 'routes')), run('git switch main', route)])).toEqual([{ decision: 'decline' }, { decision: 'decline' }]);
+    expect(await run('rm ../notes.md', join(work, 'out'))).toEqual({ decision: 'accept' });
+    expect(rules.mock.lastCall?.[1]).toEqual({ command: `cd '${away}' && rm ../notes.md` });
   });
 
   it('declines a command an owner rule refuses', async () => {
@@ -89,13 +114,13 @@ describe('the native thread’s asks', () => {
     expect(t.rules).toHaveBeenCalledWith('Edit', { file_path: join(ROOT, 'ordinary.txt') }, undefined);
   });
 
-  it('declines, unasked, what it cannot read: a change it never saw start or saw end, a grant of a root, terminal input', async () => {
+  it('declines, unasked, what it cannot read: a change it never saw start or saw end, a grant of a root, terminal input, a command for a person alone', async () => {
     const t = thread();
     t.started(change('call_7', 'ordinary.txt'));
     t.held.heard?.({ method: 'item/completed', params: { threadId: THREAD, item: { ...change('call_7', 'ordinary.txt'), status: 'completed' } } });
     t.started(change('call_8', 'ordinary.txt'));
-    const asked = [t.ask(CHANGE, { itemId: 'call_0' }), t.ask(CHANGE, { itemId: 'call_7' }), t.ask(CHANGE, { itemId: 'call_8', grantRoot: ROOT }), t.ask(COMMAND, { kind: 'writeStdin', itemId: 'call_9' })];
-    expect(await Promise.all(asked)).toEqual(Array.from({ length: 4 }, () => ({ decision: 'decline' })));
+    const asked = [t.ask(CHANGE, { itemId: 'call_0' }), t.ask(CHANGE, { itemId: 'call_7' }), t.ask(CHANGE, { itemId: 'call_8', grantRoot: ROOT }), t.ask(COMMAND, { kind: 'writeStdin', itemId: 'call_9' }), t.ask(COMMAND, { ...command('call_10', 'ls'), kind: 'humanCommand' })];
+    expect(await Promise.all(asked)).toEqual(asked.map(() => ({ decision: 'decline' })));
     expect(t.rules).not.toHaveBeenCalled();
   });
 
@@ -121,6 +146,64 @@ describe('the native thread’s asks', () => {
     t.close();
     expect([t.held.answer, t.held.heard]).toEqual([null, null]);
     expect(t.rules).not.toHaveBeenCalled();
+  });
+});
+
+describe('the asks of a native worker with no sandbox', () => {
+  const FILES = { type: 'fileChange', id: 'call_2', status: 'inProgress', changes: ['a.txt', 'b.txt'].map((path) => ({ path: join(ROOT, path), kind: { type: 'update', move_path: null }, diff: '' })) };
+  /** A worker with no sandbox, its gate answered by `said`. */
+  const open = (said: (req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>, owner?: Forbid) => {
+    const onPermission = vi.fn(said), ended = vi.fn(), t = thread(owner, { onPermission, asYou: launchWith({ ended }) });
+    return { ...t, onPermission, ended };
+  };
+
+  it('puts a command to the gate as its model wrote it, once the rules let it run, and none that they refuse', async () => {
+    const t = open(() => Promise.resolve('allow'));
+    expect(await t.ask(COMMAND, command('call_1', 'git switch main'))).toEqual({ decision: 'decline' });
+    expect(t.onPermission).not.toHaveBeenCalled();
+    expect(await t.ask(COMMAND, command('call_2', 'git push origin HEAD:main'))).toEqual({ decision: 'accept' });
+    expect(t.onPermission.mock.calls.map(([req]) => req)).toEqual([{ ...describePermission('Bash', { command: 'git push origin HEAD:main' }, ROOT), callId: 'call_2' }]);
+  });
+
+  it.each<{ readonly dial: Profile; readonly asked: 'cards' | 'parked' }>([{ dial: 'full-auto', asked: 'parked' }, { dial: 'auto-edits', asked: 'cards' }])('reads what a command run in another folder deletes and opens there, and names the folder: on $dial', async ({ dial, asked }) => {
+    const { work } = await remotePair(), beside = await fixtureRepo({ '.env': 'SERVICE_KEY=held\n' }, 'base'), g = openGate(work, { dial, reply: 'deny' });
+    const t = thread(undefined, { cwd: work, ...workerLaunch.launch(work, g.gate) });
+    try {
+      for (const [id, line, cwd] of [['call_1', 'rm hosts', '/etc'], ['call_2', 'cat .env', beside]] as const) {
+        expect(await t.ask(COMMAND, { ...command(id, line), cwd })).toEqual({ decision: 'decline' });
+        expect([g[asked].length, g[asked].at(-1)]).toEqual([id === 'call_1' ? 1 : 2, expect.stringContaining(`cd '${realpathSync(cwd)}' && ${line}`)]);
+      }
+      expect(g[asked === 'cards' ? 'parked' : 'cards']).toEqual([]);
+    } finally { g.close(); }
+  });
+
+  it.each<readonly [string, Decision, string]>([
+    ['a no', { deny: 'not today' }, 'not today'], ['nobody there', { refused: 'nobody answered' }, 'nobody answered'], ['an edit of the call', { edit: { command: 'ls' } }, 'with the edit made to it'],
+  ])('runs nothing on %s, and tells the thread why', async (_name, said, why) => {
+    const t = open(() => Promise.resolve(said));
+    expect(await t.ask(COMMAND, command('call_1', 'make ship'))).toEqual({ decision: 'decline' });
+    expect(JSON.stringify(t.call.mock.calls)).toContain(why);
+  });
+
+  it('puts each file of a change, and a context tool by its name, to the gate, and runs a change only where every file may be', async () => {
+    const t = open((req) => Promise.resolve(JSON.stringify(req.input).includes('b.txt') ? 'deny' : 'allow'));
+    t.started(FILES);
+    t.started({ type: 'mcpToolCall', id: 'call_3', server: 'probe', tool: 'search', arguments: { q: 'x' }, status: 'inProgress' });
+    expect(await t.ask(CHANGE, { itemId: 'call_2' })).toEqual({ decision: 'decline' });
+    expect(await t.ask(QUESTION, toolAsk('call_3'))).toMatchObject({ answers: {} });
+    expect(t.onPermission.mock.calls.map(([req]) => [req.tool, req.callId])).toEqual([['Edit', 'call_2'], ['Edit', 'call_2'], ['mcp__probe__search', 'call_3']]);
+  });
+
+  it('ends what a yes covers with its call, and every one with the turn, whose unanswered card comes down', async () => {
+    let waits: AbortSignal | undefined;
+    const t = open((_req, signal) => new Promise((resolve) => { waits = signal; signal?.addEventListener('abort', () => { resolve({ refused: 'withdrawn' }); }); }));
+    t.held.heard?.({ method: 'item/completed', params: { threadId: THREAD, item: { type: 'commandExecution', id: 'call_1' } } });
+    expect(t.ended.mock.calls).toEqual([['call_1']]);
+    const asked = t.ask(COMMAND, command('call_2', 'make ship'));
+    await vi.waitFor(() => { expect(waits?.aborted).toBe(false); });
+    t.held.heard?.({ method: 'turn/completed', params: { threadId: THREAD, turn: { id: 'turn-1' } } });
+    expect(await asked).toEqual({ decision: 'decline' });
+    expect([waits?.aborted, t.ended.mock.calls.at(-1), t.call.mock.calls]).toEqual([true, [], []]);
   });
 });
 
@@ -169,14 +252,14 @@ describe('a native lease', () => {
   });
 
   /** A lease as the pool opens one, on a server a test drives; `turn` runs one turn of it through `items` and gives back its results. */
-  const leased = async (owner: Forbid = () => null) => {
+  const leased = async (owner: Forbid = () => null, over: Partial<SpawnOptions> = {}) => {
     const closed = vi.fn(() => Promise.resolve());
     vi.spyOn(slots, 'nativeSlot').mockResolvedValue(ok({ url: '', token: '', alive: () => true, gone: new Promise<never>(() => undefined), close: closed, environment: { environmentId: 'briefy-slot-0', cwd: ROOT } }));
     const c = channels();
     const replies: Readonly<Record<string, Params>> = { 'thread/start': { thread: { id: THREAD } }, 'turn/start': { turn: { id: 'turn-1' } } };
     c.call.mockImplementation((method) => Promise.resolve(ok(replies[method] ?? { status: 'notLoaded' })));
     const spawned = rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow'), forbid: keepingHead(ROOT, owner) });
-    const lease = await openNativeLease({ ...spawned, context: [{ name: 'probe', command: ['node', 'probe.mjs'], url: '' }] }, null, { server: c.server, bin: '', profile: '' });
+    const lease = await openNativeLease({ ...spawned, context: [{ name: 'probe', command: ['node', 'probe.mjs'], url: '' }], ...over }, null, { server: c.server, bin: '', profile: '' });
     if (!lease.ok) throw new Error(lease.error);
     const turn = async (items: readonly Params[]) => {
       const events: WorkerEvent[] = [];
@@ -218,6 +301,16 @@ describe('a native lease', () => {
     await refuse('call_3');
     await retireNativeLease(t.lease);
     expect(t.lease.takeRefusal('call_3')).toBeUndefined();
+  });
+
+  it.each<readonly [string, Partial<SpawnOptions>, unknown]>([
+    ['a sandboxed worker’s settings as they are', {}, undefined],
+    ['no home of Briefy’s to the commands of one with no sandbox', { asYou: launchWith(), terminal: terminalWith() }, { exclude: ['CODEX_HOME'] }],
+    ['the home its terminal names to those commands', { asYou: launchWith(), terminal: terminalWith({ CODEX_HOME: '/opt/own' }) }, { set: { CODEX_HOME: '/opt/own' } }],
+  ])('leaves %s', async (_name, over, policy) => {
+    const t = await leased(undefined, over);
+    const [, settings] = t.call.mock.calls[0] ?? [], config = isObject(settings) ? settings['config'] : undefined;
+    expect(isObject(config) ? config['shell_environment_policy'] : 'no config').toEqual(policy);
   });
 
   it('opens its thread asking of every act and every context tool, is answered while leased, and is not after', async () => {

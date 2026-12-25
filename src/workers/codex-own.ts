@@ -125,9 +125,14 @@ export const pushFlags = ({ pushes = {} }: Pick<SpawnOptions, 'pushes'>, env: Re
  *  question is written in a folder it must be able to write. Elsewhere a push is run past that sandbox, by Codex's prompt. */
 export const asksFlags = ({ asksIn }: Pick<SpawnOptions, 'asksIn'>, at: At): readonly string[] => (asksIn === undefined || !networked(at) ? [] : ['--add-dir', real(asksIn)]);
 const networked = (at: At): boolean => {
-  const [theirs = {}, project = {}] = configsOf(at), set = { ...theirs, ...project }, named = set['default_permissions'];
-  if (typeof named === 'string') return givesNetwork(tableIn(at, 'permissions'), named);
-  return set['sandbox_mode'] === 'workspace-write' && tableIn(at, 'sandbox_workspace_write')['network_access'] === true;
+  const [theirs = {}, project = {}] = configsOf(at);
+  return reachesNetwork({ ...theirs, ...project, permissions: tableIn(at, 'permissions'), sandbox_workspace_write: tableIn(at, 'sandbox_workspace_write') });
+};
+/** Whether Codex's own sandbox lets commands reach the network, by a config as Codex joins it. */
+export const reachesNetwork = (set: Table): boolean => {
+  const named = set['default_permissions'];
+  if (typeof named === 'string') return givesNetwork(tableOf(set['permissions']), named);
+  return set['sandbox_mode'] === 'workspace-write' && tableOf(set['sandbox_workspace_write'])['network_access'] === true;
 };
 /** Whether a named permission profile lets commands reach the network, by its own word or that of the one it extends. */
 const givesNetwork = (profiles: Table, name: string, seen: readonly string[] = []): boolean => {

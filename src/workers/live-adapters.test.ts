@@ -18,6 +18,7 @@ import { NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { useKeyRing, type KeyVendor } from '../providers/keys.js';
 import type { AdapterId, PermissionRequest, SpawnOptions, WorkerAdapter } from './adapter.js';
+import { codexServerFor, codexServers, otherCall, patchCall, shellCall, toolCall, type CodexCall } from './codex-server-fixture.js';
 import { binaryRun, installedClaude, standInFor, type BinaryRun } from './plan-cli-fixture.js';
 import { forbidHook } from './claude-stream.js';
 import { heldRefusal } from './codex-hooks.js';
@@ -25,6 +26,8 @@ import { describePermission } from './describe.js';
 import { rawSpawn, tempDir, tempRepo } from './fixture.js';
 import { adaptersFor, signedOutWorkers } from './index.js';
 import type { Leased, Pool } from './pool.js';
+import { executorFor, nativeCalled, nativeCommand, nativeEdit, nativeOwner, nativeTool } from './native-runtime-fixture.js';
+import { collectedWorkerEvents } from './native-fixture.js';
 import { model, noModel } from './raw-model-fixture.js';
 import { callRawTool } from './raw-tools.js';
 import { opensOn } from './sandbox-for.js';
@@ -122,8 +125,10 @@ const KEY_ENV = { ANTHROPIC_API_KEY: 'briefy-masked', ANTHROPIC_BASE_URL: 'http:
 vi.mock('./claude-key.js', async (real) => ({ ...await real<typeof import('./claude-key.js')>(), claudeOnKey: () => ({ env: KEY_ENV, forget: () => undefined }) }));
 vi.mock('node:child_process', async (real) => {
   const actual = await real<typeof import('node:child_process')>();
-  return { ...actual, spawn: (...call: Spawned) => standInFor(call[1], call[2]) ?? actual.spawn(...call) };
+  return { ...actual, spawn: (...call: Spawned) => standInFor(call[1], call[2]) ?? codexServerFor(call[1], call[2]) ?? executorFor(call[1], call[2]) ?? actual.spawn(...call) };
 });
+vi.mock('../providers/native-session.js', async (real) => ({ ...await real<typeof import('../providers/native-session.js')>(), nativeSession: () => Promise.resolve(ok({ bin: '/pinned/codex', profile: '/private/profile', server: nativeOwner.server })) }));
+vi.mock('../providers/native-control.js', async (real) => ({ ...await real<typeof import('../providers/native-control.js')>(), nativeAdmission: () => Promise.resolve(ok(undefined)), nativeProblem: () => undefined, nativeUsage: () => Promise.resolve(null) }));
 /** `read` of the CLI the adapter's worker started, after a turn of it. */
 const onCli = async (adapter: WorkerAdapter, o: SpawnOptions, read: (run: BinaryRun) => Promise<string>): Promise<string> => {
   installedClaude();
@@ -152,11 +157,29 @@ const CLAUDE: EveryCall = {
   question: cliTold('AskUserQuestion', { questions: [{ question: 'Which name?', header: 'Name', multiSelect: false, options: [{ label: 'old', description: '' }, { label: 'new', description: '' }] }] }),
   outsideCommand: cliTold('mcp__briefy__outside', LS),
 };
-const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'claude-code': CLAUDE, 'claude-code-key': CLAUDE, 'raw-openai': RAW, 'raw-anthropic': RAW, 'raw-ollama': RAW };
+const nativeTold = (call: (o: SpawnOptions) => Parameters<typeof nativeCalled>[2]): Told => (adapter, o) => nativeCalled(adapter, o, call(o));
+/** Its owner's policy turns sub-agents off, its web search runs at the vendor, and nobody is asked a question of its. What it
+ *  is given of Briefy's own is held by `native-browser.ts`, on the same rules. */
+const NATIVE: EveryCall = {
+  shell: nativeTold(() => nativeCommand('ls')), fileEdit: nativeTold(({ cwd }) => nativeEdit(join(cwd, 'a.txt'))), mcpTool: nativeTold(() => nativeTool('docs', 'search')),
+  fetch: NO_SUCH_CALL, subAgent: NO_SUCH_CALL, question: NO_SUCH_CALL, briefyTool: NO_SUCH_CALL, outsideCommand: NO_SUCH_CALL,
+};
+const codexTold = (call: CodexCall): Told => async (adapter, o) => {
+  const servers = codexServers({ calls: [call] }), worker = adapter.spawn({ ...o, vendorHome: await tempDir() });
+  try { expect(await collectedWorkerEvents(worker.send('go on'))).not.toContainEqual(expect.objectContaining({ type: 'error' })); } finally { await worker.close(); }
+  return servers.flatMap((server) => server.said).join('\n');
+};
+/** Its question to the person is off, and what Briefy gives it runs through its commands. */
+const CODEX: EveryCall = {
+  shell: codexTold(shellCall('ls', {})), fileEdit: codexTold(patchCall('a.txt')), mcpTool: codexTold(toolCall('docs', 'search')),
+  fetch: codexTold(otherCall('webrun', { search_query: [{ q: 'x' }] }, 'webSearch')), subAgent: codexTold(otherCall('collaborationspawn_agent', { message: 'look' }, 'collabAgentToolCall')),
+  question: NO_SUCH_CALL, briefyTool: NO_SUCH_CALL, outsideCommand: NO_SUCH_CALL,
+};
+const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'claude-code': CLAUDE, 'claude-code-key': CLAUDE, codex: CODEX, 'codex-native': NATIVE, 'raw-openai': RAW, 'raw-anthropic': RAW, 'raw-ollama': RAW };
 /** What the gate makes of a command of the administrator's from an open worker of `adapter`: the cards on auto-edits, and what
- *  full-auto parks. `now`: the CLI's own mode decides the call. */
-const adminAsked = async (adapter: WorkerAdapter, now: Pick<PermissionRequest, 'cliDecidesNow'>): Promise<readonly (readonly number[])[]> => {
-  const work = await tempRepo(), command = 'sudo ls', start = { adapter, taskId: '1', mode: 'implement' } as const;
+ *  full-auto parks. `now`: the CLI's own mode decides the call. No CLI's own settings are read for it. */
+const adminAsked = async ({ capability }: WorkerAdapter, now: Pick<PermissionRequest, 'cliDecidesNow'>): Promise<readonly (readonly number[])[]> => {
+  const work = await tempRepo(), command = 'sudo ls', start = { adapter: { capability }, taskId: '1', mode: 'implement' } as const;
   holdSettings({ [work]: { ownWork: 'open' } });
   const starts = opensOn({ jail: 'seatbelt', repo: work, bus: createBus(), traced: () => true, open: { ...openLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) } });
   await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', way: await asks?.('git', { env: {}, each: [] }) ?? ok('config') } }));
@@ -172,7 +195,7 @@ const adminAsked = async (adapter: WorkerAdapter, now: Pick<PermissionRequest, '
 };
 const RAW_RUNS: Ran = (adapter, o, command) => rawTold('bash', { command })(adapter, o);
 /** An adapter that declares `mayOpen` shows here how a command of its worker runs. */
-const RUNS: Partial<Readonly<Record<AdapterId, Ran>>> = { 'claude-code': cliRuns({}), 'claude-code-key': cliRuns(KEY_ENV), 'raw-openai': RAW_RUNS, 'raw-anthropic': RAW_RUNS, 'raw-ollama': RAW_RUNS };
+const RUNS: Partial<Readonly<Record<AdapterId, Ran>>> = { 'claude-code': cliRuns({}), 'claude-code-key': cliRuns(KEY_ENV), codex: (adapter, o, command) => codexTold(shellCall(command))(adapter, o), 'codex-native': (adapter, o, command) => nativeCalled(adapter, o, nativeCommand(command)), 'raw-openai': RAW_RUNS, 'raw-anthropic': RAW_RUNS, 'raw-ollama': RAW_RUNS };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -196,10 +219,10 @@ describe('the worker on your API key', () => {
     const said = (o: { readonly codexLogin: boolean }) => [ids({ ...NOTHING_SIGNED_IN, ...o }).includes('codex'), signedOutWorkers({ ...NOTHING_SIGNED_IN, ...o }).map((w) => w.id)];
     expect([said({ codexLogin: false }), said({ codexLogin: true })]).toEqual([[false, ['codex']], [true, []]]);
   });
-  it('lets the vendor’s own CLI, on a plan or a key, and the workers whose model calls the daemon makes start open, and no other yet', () => {
+  it('lets both vendors’ own CLIs, Codex on Briefy’s own sign-in and the workers whose model calls the daemon makes start open, and no other yet', () => {
     const all = everyWorker();
     expect(all.map((a) => a.capability.id)).toEqual(expect.arrayContaining(['claude-code', 'claude-code-key', 'codex', 'codex-native', 'raw-ollama', 'raw-openai', 'raw-anthropic']));
-    expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual(['claude-code', 'claude-code-key', 'raw-openai', 'raw-anthropic', 'raw-ollama']);
+    expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual(['claude-code', 'claude-code-key', 'codex', 'raw-openai', 'raw-anthropic', 'raw-ollama', 'codex-native']);
   });
   it('lets only a worker open whose every call after the move to the sandbox is refused', () => onMoved(async (o) => {
     for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) {
@@ -210,10 +233,10 @@ describe('the worker on your API key', () => {
   }));
   onHost('lets only a worker open whose commands have the variables of the user’s terminal, and no login Briefy set', async () => {
     const cwd = await tempDir(), terminal = terminalWith({ JAVA_HOME: '/opt/jdk' }), allowed = (): Promise<'allow'> => Promise.resolve('allow');
-    const command = `echo "seen:$JAVA_HOME ${['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY'].map((name) => `\${${name}-none}`).join(' ')}"`;
+    const command = `echo "seen:$JAVA_HOME ${['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'BRIEFY_OPENAI_TOKEN', 'CODEX_HOME'].map((name) => `\${${name}-none}`).join(' ')}"`;
     for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) {
       const o = { ...rawSpawn({ cwd, onPermission: allowed }), vendorHome: await tempDir(), terminal, ...openLaunch.launch(cwd, allowed) };
-      expect([adapter.capability.id, await RUNS[adapter.capability.id]?.(adapter, o, command)]).toEqual([adapter.capability.id, expect.stringContaining('seen:/opt/jdk none none none')]);
+      expect([adapter.capability.id, await RUNS[adapter.capability.id]?.(adapter, o, command)]).toEqual([adapter.capability.id, expect.stringContaining('seen:/opt/jdk none none none none none')]);
     }
   });
   it('lets only a worker open that is on manual where the dial was set elsewhere, with the user’s own rules and servers alone, in the terminal its task was typed in', () => onDaemon(async ({ b, adapters, started, start }) => {
@@ -230,7 +253,7 @@ describe('the worker on your API key', () => {
     // Where no mode of a CLI decides: a card on auto-edits, and parked on full-auto. Where one does, on full-auto: neither, or parked all the same.
     const asked = [[1, 0], [0, 1]], left = { asked, decided: [0, 0] }, never = { asked, decided: [0, 1] }, told: (readonly [string, unknown])[] = [];
     for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) told.push([adapter.capability.id, { asked: await adminAsked(adapter, {}), decided: (await adminAsked(adapter, { cliDecidesNow: true }))[1] }]);
-    expect(Object.fromEntries(told)).toEqual({ 'claude-code': left, 'claude-code-key': left, 'raw-openai': never, 'raw-anthropic': never, 'raw-ollama': never });
+    expect(Object.fromEntries(told)).toEqual({ 'claude-code': left, 'claude-code-key': left, codex: left, 'codex-native': never, 'raw-openai': never, 'raw-anthropic': never, 'raw-ollama': never });
   });
   // The native route takes no task over from another one.
   it('keeps work open through a move to a worker whose commands run in another shell, where git asks in both', () => onDaemon(async ({ adapters, started, start }) => {

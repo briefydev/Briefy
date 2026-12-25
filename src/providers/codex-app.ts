@@ -30,8 +30,8 @@ export type AppServer = {
   /** Every notification about `threadId`, until the function it returns is called. */
   readonly listen: (threadId: string, on: (n: Notice) => void) => () => void;
   /** Who answers the requests the server makes about `threadId` (task row 99): an answer, or null to refuse it — until
-   *  the function it returns is called. */
-  readonly asks: (threadId: string, on: Answerer) => () => void;
+   *  the function it returns is called. Null: those about any thread nobody else answers for, a sub-agent's among them. */
+  readonly asks: (threadId: string | null, on: Answerer) => () => void;
   /** Whether the process is still there: a thread on one that went is opened again on the next. */
   readonly alive: () => boolean;
   /** Account-wide notices have no thread id; native usage observers must hear them too. */
@@ -88,7 +88,7 @@ const answerOf = (m: Message): Result<Readonly<Record<string, unknown>>, string>
 export const connectCodex = (wire: CodexWire, onGone: () => void, requestMs?: number): AppServer => {
   const pending = new Map<number, Settle>();
   const listeners = new Map<string, Set<(n: Notice) => void>>();
-  const answerers = new Map<string, Answerer>();
+  const answerers = new Map<string | null, Answerer>();
   const watchers = new Set<(n: Notice) => void>();
   let gone: string | null = null;
   let next = 0;
@@ -126,7 +126,7 @@ export const connectCodex = (wire: CodexWire, onGone: () => void, requestMs?: nu
   const asked = async (id: unknown, method: string, m: Message): Promise<void> => {
     const params = isObject(m['params']) ? m['params'] : {};
     const thread = params['threadId'];
-    const on = typeof thread === 'string' ? answerers.get(thread) : undefined;
+    const on = typeof thread === 'string' ? answerers.get(thread) ?? answerers.get(null) : undefined;
     const result = on === undefined ? null : await on(method, params).catch(() => null);
     write(result === null ? { id, error: { code: NOT_FOUND, message: `Briefy answers no ${method} on this thread` } } : { id, result });
   };
@@ -189,12 +189,13 @@ const stdioWire = (child: ChildProcessWithoutNullStreams): CodexWire => ({
   },
 });
 
-/** **A process in Briefy's sandbox, whole** (`codex-jail.ts`): the jail it starts in, the environment it is given in
- *  place of the daemon's, a key of its own, so no other thread shares it, and its `program` by the path the disk has: a
+/** **A process of its own**, the chat's in Briefy's sandbox (`codex-jail.ts`): the jail it starts in, the environment it is
+ *  given in place of the daemon's, a key no other thread shares, who its login is counted for (the chat, where none is named), and its `program` by the path the disk has: a
  *  link to it can lie where the jail hides (`~/.codex/packages/standalone/current`). */
-export type Confined = { readonly key: string; readonly jail: Pick<Jail, 'wrap'>; readonly env: Readonly<Record<string, string>>; readonly program: string };
-/** `ends`: released, it is told that no more comes and ends by itself; it is stopped only where it does not in time. */
-type Start = { readonly ends?: true; readonly ownLogin?: true; readonly confined?: Confined; readonly onStart: (stop: () => void) => void };
+export type Confined = { readonly key: string; readonly who?: string; readonly jail: Pick<Jail, 'wrap'>; readonly env: Readonly<Record<string, string>>; readonly program: string; /** Settings it is given as they are written, after its others. */ readonly held?: readonly string[] };
+/** `ends`: released, it is told that no more comes and ends by itself; it is stopped only where it does not in time.
+ *  `person`: who starts it puts to a person what Codex lets no other answer; without it such a command is refused by Codex. */
+type Start = { readonly ends?: true; readonly ownLogin?: true; readonly person?: true; readonly confined?: Confined; readonly onStart: (stop: () => void) => void };
 
 /** The process's command and environment: in its jail where it is confined, else as the daemon runs. */
 const launchOf = (bin: string, args: readonly string[], o: Start, login: Readonly<Record<string, string>>): { readonly file: string; readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv } => {
@@ -220,8 +221,8 @@ const started = async (bin: string, config: Readonly<Record<string, unknown>>, o
   hookExit();
   // On a token Briefy holds (task row 106, `openai-plan.ts`): OpenAI's own provider setup for app-server, the placeholder in
   // its environment and Briefy's plan or your key in the daemon's forwarder — Codex's own `auth.json` never read.
-  const login = ownLogin ? { config: {}, env: {}, forget: () => undefined } : codexOnToken('your chat');
-  const run = launchOf(bin, ['app-server', ...configFlags(login.config), ...configFlags(config)], o, login.env);
+  const login = ownLogin ? { config: {}, env: {}, forget: () => undefined } : codexOnToken(o.confined?.who ?? 'your chat');
+  const run = launchOf(bin, ['app-server', ...configFlags(login.config), ...configFlags(config), ...(o.confined?.held ?? []).flatMap((line) => ['-c', line])], o, login.env);
   const child = spawn(run.file, [...run.args], { stdio: ['pipe', 'pipe', 'pipe'], env: run.env });
   o.onStart(() => {
     if (o.ends !== true) { child.kill(); return; }
@@ -233,7 +234,7 @@ const started = async (bin: string, config: Readonly<Record<string, unknown>>, o
     login.forget();
     onGone();
   });
-  const hello = await inTime(START_S, server.call('initialize', { clientInfo: { name: AGENT_NAME, title: AGENT_NAME, version: built.version ?? 'source' }, capabilities: { experimentalApi: true } }));
+  const hello = await inTime(START_S, server.call('initialize', { clientInfo: { name: AGENT_NAME, title: AGENT_NAME, version: built.version ?? 'source' }, capabilities: { experimentalApi: true, ...(o.person === true ? { requiredHumanApproval: true } : {}) } }));
   if (!hello.ok) {
     child.kill();
     return hello;
@@ -244,7 +245,7 @@ const started = async (bin: string, config: Readonly<Record<string, unknown>>, o
 
 /** The warm process for this binary, started with `config` on its command line: started on first use, shared after
  *  by every thread on the same binary and config, started again once it has gone. */
-export const warmServer = (bin: string, config: Readonly<Record<string, unknown>> = {}, o: { readonly ends?: true; readonly ownLogin?: true; readonly owner?: object; readonly confined?: Confined } = {}): Promise<Result<AppServer, string>> => {
+export const warmServer = (bin: string, config: Readonly<Record<string, unknown>> = {}, o: { readonly ends?: true; readonly ownLogin?: true; readonly person?: true; readonly owner?: object; readonly confined?: Confined } = {}): Promise<Result<AppServer, string>> => {
   const named = Object.keys(config).length === 0 ? bin : `${bin} ${configFlags(config).join(' ')}`;
   const identity = o.confined === undefined ? named : `${o.confined.key} ${named}`;
   const key = o.ownLogin === true ? `own-login ${identity}` : identity;

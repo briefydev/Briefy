@@ -3,8 +3,11 @@
 // value on disk, so Briefy's call hook (`codex-hooks.ts`), once it lets a command run, puts one line before it that reads a
 // script of names. The line is Briefy's, not the model's: it is taken off again before the call is shown or kept.
 import type { ThreadEvent } from '@openai/codex-sdk';
+import type { AppServer, Notice } from '../providers/codex-app.js';
+import { list } from '../providers/command-actions.js';
+import { isObject } from '../core/schema.js';
 import type { SpawnOptions } from './adapter.js';
-import type { Relayed } from './codex.js';
+import type { Relayed } from './codex-events.js';
 import { scriptFile, writeScript } from './jail-prefix.js';
 import { CODEX_NAMES } from './openai-plan.js';
 import { setupRow } from './setup-said.js';
@@ -19,6 +22,8 @@ const WITHOUT = 'the login, address and proxy variables of the terminal this tas
 export type CodexCommands = {
   /** The line before each command; undefined where there is none. */
   readonly first: string | undefined;
+  /** The script that line reads. */
+  readonly script?: string;
   /** What the first turn says of them, of a CLI started with `env`. */
   readonly said: (env: Readonly<Record<string, string>>) => readonly string[];
   /** A turn's events, each command as the model wrote it. */
@@ -46,11 +51,29 @@ const shownAsWritten = (added: string): CodexCommands['asWritten'] => {
   };
 };
 
+type Params = Notice['params'];
+/** `item` with that line off its command, and off Codex's reading of it. */
+const itemAsWritten = (item: Params, added: string): Params => {
+  const plain = (at: Params): Params => (typeof at['command'] === 'string' ? { ...at, command: at['command'].replace(added, '') } : at);
+  return { ...plain(item), ...(Array.isArray(item['commandActions']) ? { commandActions: list(item['commandActions']).map(plain) } : {}) };
+};
+/** An app-server whose notices and asks say each command as the model wrote it. */
+export const serverAsWritten = (server: AppServer, added: string | undefined): AppServer => {
+  if (added === undefined) return server;
+  const written = (n: Notice): Notice => (isObject(n.params['item']) ? { ...n, params: { ...n.params, item: itemAsWritten(n.params['item'], added) } } : n);
+  return {
+    ...server,
+    listen: (threadId, on) => server.listen(threadId, (n) => { on(written(n)); }),
+    watch: (on) => server.watch((n) => { on(written(n)); }),
+    asks: (threadId, on) => server.asks(threadId, (method, p) => on(method, itemAsWritten(p, added))),
+  };
+};
+
 export const codexCommands = (o: Pick<SpawnOptions, 'terminal' | 'asYou' | 'workerId'>): CodexCommands => {
   const { terminal, workerId } = o, lines = openFirst(o, CODEX_NAMES);
   if (lines === undefined) return AS_THEY_COME;
   const script = scriptFile(`${workerId}-commands`);
   if (!ONE_WORD.test(script)) return { ...AS_THEY_COME, said: (env) => [...apartSaid(terminal, CODEX_NAMES, env, { back: false }), `${WITHOUT} its commands: Briefy’s home, ${script}, has a character a shell reads as its own`] };
   const first = `. ${writeScript(script, lines)}\n`;
-  return { first, said: (env) => apartSaid(terminal, CODEX_NAMES, env), asWritten: shownAsWritten(first) };
+  return { first, script, said: (env) => apartSaid(terminal, CODEX_NAMES, env), asWritten: shownAsWritten(first) };
 };

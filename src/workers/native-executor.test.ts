@@ -13,6 +13,8 @@ import { NATIVE_REFUSED } from '../core/words.js';
 import type { SpawnOptions } from './adapter.js';
 import { nativeExecutor } from './native-executor.js';
 import { rawSpawn, tempDir } from './fixture.js';
+import { unjailed } from './jail.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { nativeFence, pipedNativeProcess, scriptedNativeServer, underSettings } from './native-fixture.js';
 
 vi.mock('node:child_process', async (load) => ({ ...await load<typeof import('node:child_process')>() }));
@@ -95,6 +97,26 @@ it('fails closed when the current policy callback throws before a frame is forwa
     expect(run.writes).toHaveLength(0);
     expect(await run.result.value.gone).toMatchObject({ closedBy: 'authority-revoked', error: `${NATIVE_REFUSED.authority} The current policy reader failed.` });
   } finally { await run.result.value.close(); }
+});
+
+it('starts with no jail for an open worker alone, whose commands ask at a push for as long as it runs', async () => {
+  const jail = unjailed(), done = vi.fn(), start = vi.fn(() => Promise.resolve({ env: { GIT_CONFIG_COUNT: '1' }, done }));
+  const switchedOff = await openedExecutor((o) => ({ ...o, jail }));
+  expect([switchedOff.result.ok, switchedOff.spawn.mock.calls.length]).toEqual([false, 0]);
+  vi.restoreAllMocks();
+  const run = await openedExecutor((o) => ({ ...o, jail, terminal: terminalWith({ JAVA_HOME: '/opt/jdk' }), asYou: launchWith({ start }) }));
+  if (!run.result.ok) throw new Error(run.result.error);
+  try {
+    expect(run.spawn.mock.calls[0]?.[2]?.env).toMatchObject({ JAVA_HOME: '/opt/jdk', GIT_CONFIG_COUNT: '1', CODEX_HOME: run.options.vendorHome });
+    expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ JAVA_HOME: '/opt/jdk' }));
+    expect(done).not.toHaveBeenCalled();
+  } finally { await run.result.value.close(); }
+  await vi.waitFor(() => { expect(done).toHaveBeenCalledTimes(1); });
+});
+
+it('starts no executor whose commands could not ask at a push', async () => {
+  const run = await openedExecutor((o) => ({ ...o, jail: unjailed(), asYou: launchWith({ start: () => Promise.reject(new Error('no door')) }) }));
+  expect([run.result, run.spawn.mock.calls.length]).toEqual([err('Briefy cannot prepare this native worker’s commands: no door'), 0]);
 });
 
 it('refuses a missing reader before spawning an executor', async () => {

@@ -301,6 +301,12 @@ jobs:
       - run: |
           npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
           echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      # Codex runs its commands in its own sandbox, which needs user namespaces here.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm ci
       # Each release in a folder of its own, on the PATH as `<cli>-<version>`, four installed at a time.
       - id: clis

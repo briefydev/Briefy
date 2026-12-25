@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { channel } from '../core/channel.js';
 import { ok } from '../core/result.js';
 import * as binaryLookup from '../providers/cli-bins.js';
-import { PipedProcess } from './piped-process-fixture.js';
+import { EndedProcess } from './piped-process-fixture.js';
 import { HEADLESS_TURN, SESSION_ID } from './transcripts/headless-turn.js';
 
 /** What Briefy writes to it. */
@@ -16,7 +16,7 @@ const wire = z.object({ type: z.string(), request_id: z.string().optional(), uui
 const starting = z.object({ request: z.object({ subtype: z.literal('initialize'), hooks: z.object({ PreToolUse: z.array(z.object({ hookCallbackIds: z.array(z.string()) })) }) }) });
 const HOOKS: readonly string[] = ['worker-0-0', 'worker-0-1'];
 /** One start of the CLI: what it was handed, what it was written, and what it says back. */
-export class BinaryRun extends PipedProcess {
+export class BinaryRun extends EndedProcess {
   readonly written: Record<string, unknown>[] = [];
   readonly frames = channel<Record<string, unknown>>();
   readonly reads = this.frames[Symbol.asyncIterator]();
@@ -62,10 +62,8 @@ export class BinaryRun extends PipedProcess {
     return started?.data.request.hooks.PreToolUse.flatMap((matcher) => matcher.hookCallbackIds) ?? [];
   }
   override kill(): boolean {
-    this.exitCode = 0;
-    this.stdout.end(); this.stderr.end(); this.frames.close();
-    this.emit('exit', 0); this.emit('close', 0);
-    return true;
+    this.frames.close();
+    return super.kill();
   }
 }
 const runs = channel<BinaryRun>(), runReader = runs[Symbol.asyncIterator]();

@@ -14,7 +14,7 @@ const saidOf = async (files: Readonly<Record<string, string>>): Promise<string |
   const root = realpathSync(await tempDir());
   vi.stubEnv('CODEX_HOME', join(root, 'at'));
   await writeTree(root, files);
-  return (await codexSandbox([join(root, 'repo', '.codex')], join(root, 'system')))?.replace(`${root}/`, '');
+  return (await codexSandbox([join(root, 'repo', '.codex')], { system: join(root, 'system') }))?.replace(`${root}/`, '');
 };
 
 it.each(PLACES)('may, by a permission profile made or named in %s', async (file) => {

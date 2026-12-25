@@ -22,7 +22,7 @@ const REQUIRED = z.object({ requirements: z.object({
   autoReview: z.object({ requiredOnModels: z.array(z.string()).nullish() }).nullish(), featureRequirements: TABLE.nullish(),
 }).nullable() });
 const HOOKS = z.object({ data: z.array(z.object({ hooks: z.array(z.object({
-  key: z.string(), eventName: z.string(), source: z.string(), sourcePath: z.string(), enabled: z.boolean(),
+  key: z.string(), eventName: z.string(), source: z.string(), sourcePath: z.string(), enabled: z.boolean(), trustStatus: z.string().optional(),
 })) })) });
 
 type Layer = z.infer<typeof LAYER>;
@@ -107,6 +107,20 @@ export const commandsUnasked = async (o: Imposed): Promise<string | null> => {
   return elsewhere ?? (await Promise.all(ruleFolders(o).map(rulesIn))).find((why) => why !== null) ?? null;
 };
 
+const KEEPS = ['shell_environment_policy', 'include_only'];
+/** The variables alone that a config lets a command keep; empty where it names none. */
+export const keepsIn = (config: unknown): readonly unknown[] => { const list = valueAt(config, KEEPS); return Array.isArray(list) ? list : []; };
+/** The shell settings by which a thread's commands get `env`, whatever else its config lets them keep. */
+export const givenTo = (keeps: readonly unknown[], env: Readonly<Record<string, string>>): Table => ({ set: env, ...(keeps.length === 0 ? {} : { include_only: [...keeps, ...Object.keys(env)] }) });
+/** Why git could not ask at a push of a command, by the settings above a thread's, or null: it asks by variables of its own. */
+export const variablesKept = (o: Imposed): string | null =>
+  o.above.some((l) => keepsIn(l.config).length > 0) ? `${whereSet(o, KEEPS)} keeps from a command the variables by which git asks at a push` : null;
+
+/** Whether Codex answers what a thread opened to ask about every call was opened with; a Codex that names neither changed neither. */
+export const asksEveryCall = (answer: Table): boolean => (answer['approvalPolicy'] ?? 'untrusted') === 'untrusted' && (answer['approvalsReviewer'] ?? 'user') === 'user';
+/** Said where a thread answers another policy and no file is known to set it. */
+export const ANOTHER_POLICY = 'the Codex settings of this computer set when Codex asks, and it does not ask about every call';
+
 /** Whether a feature Briefy leaves off is on by a setting above a thread's, and where. */
 const requiredOn = (o: Imposed, feature: string): string | null =>
   o.required?.featureRequirements?.[feature] === true || o.above.some((l) => valueAt(l.config, ['features', feature]) === true) ? whereSet(o, ['features', feature]) : null;
@@ -125,6 +139,14 @@ const hooksHere = async (server: AppServer, cwd: string): Promise<Result<readonl
   if (!read.ok) return read;
   const said = HOOKS.safeParse(read.value);
   return said.success ? ok(said.data.data.flatMap((d) => d.hooks).filter((h) => h.enabled)) : err('missing or invalid hooks');
+};
+/** A hook that Codex runs: a file it does not trust is listed as enabled all the same. */
+const TRUSTED = 'trusted';
+/** Why a hook of Briefy's in `file` would not run before the calls of a thread, or null where it does. */
+export const hookUnrun = async (server: AppServer, cwd: string, file: string): Promise<string | null> => {
+  const hooks = await hooksHere(server, cwd);
+  if (!hooks.ok) return `Briefy could not read which Codex hooks run here: ${hooks.error}`;
+  return hooks.value.some((h) => h.sourcePath === file && h.trustStatus === TRUSTED) ? null : 'this Codex, by its version or the settings of this computer, does not run Briefy’s own hook, which holds each call to your never-rules';
 };
 const files = (hooks: readonly Hook[]): string => [...new Set(hooks.map((h) => h.sourcePath))].join(', ');
 
