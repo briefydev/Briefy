@@ -1,7 +1,7 @@
 // A worker's durable output: reports and checkpoints.
 import { z } from 'zod';
 import { objectsIn, parsed as parseJson } from '../core/json.js';
-import { isObject, strictJsonSchema, toJsonSchema } from '../core/schema.js';
+import { forWord, isObject, strictJsonSchema, toJsonSchema } from '../core/schema.js';
 import { clipWords } from '../ui/paint/lay.js';
 import { keptWithCommits, workLeft } from './committed.js';
 import type { Worker, WorkerEvent, SendOptions } from './adapter.js';
@@ -284,7 +284,7 @@ const defined = (o: Record<string, unknown>): Record<string, unknown> => Object.
 const KIND_SYNONYMS: Readonly<Record<string, string>> = { created: 'added', new: 'added', changed: 'modified', updated: 'modified', edited: 'modified', removed: 'deleted' };
 const withKinds = (value: unknown): unknown => {
   if (!isObject(value) || !Array.isArray(value['changes'])) return value;
-  return { ...value, changes: value['changes'].map((c: unknown) => (isObject(c) && typeof c['kind'] === 'string' ? { ...c, kind: KIND_SYNONYMS[c['kind']] ?? c['kind'] } : c)) };
+  return { ...value, changes: value['changes'].map((c: unknown) => (isObject(c) && typeof c['kind'] === 'string' ? { ...c, kind: forWord(KIND_SYNONYMS, c['kind'], c['kind']) } : c)) };
 };
 
 /** The same forgiveness for the reviewer's list, and for the same reason. `findings` is a *review's* shape, and the

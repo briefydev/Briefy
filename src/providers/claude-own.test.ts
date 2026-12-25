@@ -481,6 +481,7 @@ describe('ownCallOf and shownOf', () => {
     expect(ownCallOf('Monitor', { command: 'tail -f log' })).toEqual({ kind: 'shell', command: 'tail -f log', background: true });
     expect(shownOf('Agent', { description: 'find callers', prompt: 'long' }, '/repo')).toEqual({ name: 'agent', input: { description: 'find callers' } });
     expect(shownOf('Skill', { skill: 'debug' }, '/repo')).toEqual({ name: 'skill', input: { skill: 'debug' } });
+    expect(shownOf('constructor', { a: 1 }, '/repo')).toEqual({ name: 'constructor', input: { a: 1 } });
   });
 });
 
