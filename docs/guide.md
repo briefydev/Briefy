@@ -1164,7 +1164,7 @@ sandbox too:
   sandbox.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
-  list (model APIs, git hosts, package registries, and the download hosts of Gradle, Maven, Android, CocoaPods, rustup, Node and Electron, with `plugins-artifacts.gradle.org`, where Gradle's plugin portal sends a download), allowed for this repo, or allowed on a card you answered.
+  list (model APIs, git hosts, package registries, and the download hosts of Gradle, Maven, Android, CocoaPods, rustup, Node and Electron, with `plugins-artifacts.gradle.org`, where Gradle's plugin portal sends a download, and `cdn.jsdelivr.net`, where CocoaPods does), allowed for this repo, or allowed on a card you answered.
   A task's card also offers “any site for this task”: every site it asks for by name passes with no further card,
   each one said in the conversation, until its work lands, it fails or is stopped, it reads a secret, or you revoke it in
   `/memory`. A restart of Briefy keeps it, but not for an agent in a tab. The task could send project files to any of them.
