@@ -139,9 +139,9 @@ const stopped = async (s: Awaited<ReturnType<typeof started>>): Promise<string> 
 };
 
 /** Task 7 on a local model another conversation holds, once its row says it waits for the model. */
-const waitingOnLocalModel = async (slowMs?: number) => {
+const waitingOnLocalModel = async (slowMs?: number, turnMs = TURN_MS) => {
   const local = onLocalModel(slowMs);
-  const s = await started(local.adapter, { turnMs: TURN_MS }, 'investigate');
+  const s = await started(local.adapter, { turnMs }, 'investigate');
   onTestFinished(async () => { local.giveBack(); s.b.tasks.kill('7'); await s.b.stop(); });
   expect(await until(() => s.alerts.some((line) => line.endsWith(WAITS_FOR_MODEL)), WAIT_MS)).toBe(true);
   return { local, s };
@@ -446,9 +446,10 @@ describe('a turn past its clock', () => {
   }, 60_000);
 
   // The wait was said as a retry, and once the turn came that news stood: a model slow to its first word was then said
-  // to be down, and the owner asked whether the task might move to the next model.
+  // to be down, and the owner asked whether the task might move to the next model. The turn limit is far off, so a slow
+  // machine cannot end the turn; `silence.test.ts` holds the clock's own look at a wait that ended.
   it('says nothing of the vendor once its turn came, though the model is slow to its first word', async () => {
-    const { local, s } = await waitingOnLocalModel(FIRST_EVENT_MS * 3);
+    const { local, s } = await waitingOnLocalModel(FIRST_EVENT_MS * 3, WAIT_MS);
     local.giveBack();
     const outcome = await s.running;
     expect(outcome.ok && outcome.value.summary).toBe('after its turn');
