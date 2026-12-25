@@ -12,6 +12,7 @@ import { inlineProgramOf } from '../core/shell-line.js';
 import { commandsOf, foldersOf, placeOf } from '../core/shell-pieces.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import { deltaIn, linesIn } from './calling.js';
+import type { OwnCall } from './types.js';
 
 type Item = Readonly<Record<string, unknown>>;
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -56,7 +57,7 @@ export const commandOf = (p: Item): string => {
 const unwrapped = (command: string): string => (commandsOf(command).length === 1 ? inlineProgramOf(command) ?? command : command);
 
 /** The folder a call runs in, as the disk has it: under `cwd` as that is spelled where it lies in it. */
-const folderOf = (p: Item, cwd: string): string => {
+export const folderOf = (p: Item, cwd: string): string => {
   const root = onDiskSoFar(cwd), at = onDiskSoFar(text(p['cwd']) || cwd);
   return within(at, root) ? join(cwd, relative(root, at)) : at;
 };
@@ -65,6 +66,15 @@ const folderOf = (p: Item, cwd: string): string => {
 export const fromItsFolder = (p: Item, cwd: string, line: string): string => {
   const at = folderOf(p, cwd);
   return at === cwd ? line : `cd ${quoted(at)} && ${line}`;
+};
+
+/** A call made in the folder `from`: a command runs there, and a path it names is read from there. */
+export const placedIn = (call: OwnCall, from: string | undefined): OwnCall => {
+  if (from === undefined || call.kind === 'other') return call;
+  if (call.kind === 'shell') return { ...call, from };
+  const at = (path: string): string => resolve(from, path), placed = { path: at(call.path), from };
+  if (call.kind === 'read') return { ...call, ...placed, ...(call.files === undefined ? {} : { files: call.files.map(at) }) };
+  return { ...call, ...placed };
 };
 
 /** A path as it is from a folder, or none where the disk has to have it and does not. */

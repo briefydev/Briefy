@@ -9,7 +9,8 @@ import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
 import { ownWorkIn } from './store-goals.js';
 import { forRepo } from './store-repo.js';
-import { asPersonFor, byPhone, clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type AsPerson, type ByPhone, type Origin } from './work-origin.js';
+import { asPersonFor, byPhone, filedWhere, isFrom, lineSender, ownWork, type AsPerson, type ByPhone, type Origin } from './work-origin.js';
+import { clausesBy, originLine } from './origin-text.js';
 
 // A fix's opening words, as anybody can type them.
 const LAND_WORDS = 'Bring your branch into this work (task #1): `git merge main`';
@@ -185,7 +186,7 @@ const THEIRS = { ranAsPerson: true } as const;
 describe('whose work it is', () => {
   /** A row that was kept as another sender's reads so after, as the store's does. */
   const ownIn = (rows: Readonly<Record<string, Origin & { readonly goalId?: string }>>, keep: (id: string) => boolean = () => true) => {
-    const kept = new Set<string>(), said: string[] = [], own = ownWork({ keep: (id) => { const done = keep(id); if (done) kept.add(id); return done; }, coming: () => true, refused: () => undefined, terminal: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); }, row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: kept.has(id) ? { ...row, facts: { ...row.facts, others: true } } : row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
+    const kept = new Set<string>(), said: string[] = [], own = ownWork({ keep: (id) => { const done = keep(id); if (done) kept.add(id); return done; }, coming: () => true, refused: () => undefined, terminal: () => undefined, filedFor: () => [], ran: () => true, say: (id, words) => { said.push(`${id} ${words}`); }, row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: kept.has(id) ? { ...row, facts: { ...row.facts, others: true } } : row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
     return { ...own, said };
   };
   const at = (rows: Parameters<typeof ownIn>[0]) => ownIn(rows).traced;
@@ -209,7 +210,7 @@ describe('whose work it is', () => {
     const kept = new Set<string>(), rows: Parameters<typeof ownIn>[0] = { g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'typed', ref: 't1', facts: THEIRS } };
     const own = ownWork({
       row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: { ...row, facts: { ...row.facts, others: kept.has(id) } }, goalId: row.goalId ?? null }; },
-      tasks: () => ['1'], keep: (id) => { kept.add(id); return true; }, coming: () => true, refused: () => undefined, terminal: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); },
+      tasks: () => ['1'], keep: (id) => { kept.add(id); return true; }, coming: () => true, refused: () => undefined, terminal: () => undefined, filedFor: () => [], ran: () => true, say: (id, words) => { said.push(`${id} ${words}`); },
     }), said: string[] = [];
     expect(own.heard('phone')('1', () => err('it has ended'))).toEqual(err('it has ended'));
     expect([own.traced('1'), own.traced('2'), said]).toEqual([true, true, []]);
@@ -227,7 +228,7 @@ describe('whose work it is', () => {
     const order: string[] = [], said: string[] = [], rows: Parameters<typeof ownIn>[0] = { g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'goal', ref: 'g1', goalId: 'g1' } };
     const own: ReturnType<typeof ownWork> = ownWork({
       row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; },
-      tasks: () => ['1', '2'], keep: () => true, coming: () => true, refused: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); }, terminal: () => undefined,
+      tasks: () => ['1', '2'], keep: () => true, coming: () => true, refused: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); }, terminal: () => undefined, filedFor: () => [], ran: () => true,
       moves: { input: (_on, why) => { order.push(`moved ${String(own.traced('1') || own.traced('2'))}`); said.push(...['1', '2'].map((id) => `${id} ${why(id, 'on')}`)); return ['1', '2']; }, left: (on) => { order.push(`left of ${on}`); } },
     });
     own.heard('phone')('1', () => { order.push('told'); return ok('told'); });
@@ -239,7 +240,7 @@ describe('whose work it is', () => {
     const open = new Set(['1']), others = new Set<string>(), refused: string[] = [], left: string[] = [];
     const own: ReturnType<typeof ownWork> = ownWork({
       row: (id) => ({ origin: { kind: 'typed', ref: 't1', facts: { ...THEIRS, others: others.has(id) } }, goalId: null }),
-      tasks: () => [], keep: (id) => { others.add(id); return true; }, coming: () => true, refused: (id) => { refused.push(id); }, say: () => undefined, terminal: () => undefined,
+      tasks: () => [], keep: (id) => { others.add(id); return true; }, coming: () => true, refused: (id) => { refused.push(id); }, say: () => undefined, terminal: () => undefined, filedFor: () => [], ran: () => true,
       moves: { input: () => [...open].filter((id) => !own.traced(id)), left: (on) => { left.push(on); } },
     });
     for (const id of ['2', '1']) expect(own.heard('phone')(id, () => err('its card has closed'))).toEqual(err('its card has closed'));
@@ -315,7 +316,7 @@ describe('whose work it is', () => {
   });
 
   it('is shared once words were taken while its row could not be read, and not before', () => {
-    const own = ownWork({ row: () => null, tasks: () => null, keep: () => true, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined });
+    const own = ownWork({ row: () => null, tasks: () => null, keep: () => true, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined, filedFor: () => null, ran: () => true });
     expect(own.shared('1')).toBe(false);
     own.heard('phone')('1', () => ok('told'));
     expect(own.shared('1')).toBe(true);
@@ -336,6 +337,17 @@ describe('whose work it is', () => {
     expect([asked(), store.sessionOpens(one).ok, store.sessionOpens(two).ok, store.sessionOpens(none).ok]).toEqual([[], true, true, false]);
     expect(asked()).toEqual([one, two].toSorted());
     expect([store.sessionEnded(one).ok, asked(), [one, two].map((id) => value(store.task(id))?.origin?.facts)]).toEqual([true, [two], [undefined, { ...THEIRS, opened: true }]]);
+    store.close();
+  });
+
+  it('says no longer that all its work ran with no sandbox once a session is asked for, until how that runs is known, and a sandboxed start stands', () => {
+    const store = opened(), [open, boxed] = ['a', 'b'].map((line) => value(store.addTaskFrom({ kind: 'typed', ref: 't1', facts: THEIRS }, line, 'implement'))), ran = (id = ''): unknown => value(store.task(id))?.origin?.facts?.open;
+    value(store.taskRan(open ?? '', 'open'));
+    value(store.taskRan(boxed ?? '', 'sandboxed'));
+    for (const id of [open, boxed]) value(store.sessionOpens(id ?? ''));
+    expect([ran(open), ran(boxed)]).toEqual([undefined, false]);
+    for (const id of [open, boxed]) value(store.taskRan(id ?? '', 'open'));
+    expect([ran(open), ran(boxed)]).toEqual([true, false]);
     store.close();
   });
 
@@ -603,7 +615,7 @@ describe('the terminal the person’s work was asked for in', () => {
   /** A store, whose work it holds, and two terminals a line was typed in. */
   const twoTerminals = async () => {
     const { path, store } = await newStore(), own = ownWorkIn(() => store, () => undefined), [a, b] = [terminal(VALUE), terminal('b')];
-    return { path, store, own, a, b, inA: own.asPersonIn(a), inB: own.asPersonIn(b) };
+    return { path, store, own, a, b, inA: own.asPersonIn(a), inB: own.asPersonIn(b), openA: (origin: Origin): Origin => filedWhere(own.asPersonIn(a)(origin), () => true) };
   };
 
   it('is known for that work and for all that was filed for it, each its own, to every reader of the store', async () => {
@@ -646,6 +658,78 @@ describe('the terminal the person’s work was asked for in', () => {
     expect([...claimed, phone].map((id) => own.terminalOf([id]))).toEqual([undefined, undefined, undefined, undefined]);
     own.heard('phone')(mine, () => ok('told'));
     expect(own.terminalOf([mine])).toBeUndefined();
+    store.close();
+  });
+
+  it('is what the checks of that work run with while each worker on it ran with no sandbox, kept with the row through a restart', async () => {
+    const { path, store, own, a, openA } = await twoTerminals(), [ran = '', unsaid = '', boxed = '', unstarted = ''] = [1, 2, 3, 4].map(() => task(store, openA({ kind: 'typed', ref: 't1' })));
+    for (const id of [ran, unsaid, boxed]) value(store.updateTask(id, { branch: `feat/${id}` }));
+    own.started(ran, 'open');
+    for (const as of ['open', 'sandboxed', 'open'] as const) own.started(boxed, as);
+    expect([ran, unsaid, boxed].map((id) => own.sharedRun([id]))).toEqual([{ terminal: a }, null, null]);
+    const gone: unknown = expect.stringContaining('is not available');
+    store.close();
+    // The row still says how it ran, and the environment is gone.
+    const again = opened(path), { sharedRun, ranSandboxed } = ownWorkIn(() => again, () => undefined);
+    expect([ran, unsaid, boxed].map((id) => sharedRun([id]))).toEqual([{ boxed: gone }, null, null]);
+    expect([ran, unsaid, boxed, unstarted].map((id) => ranSandboxed(id))).toEqual([false, true, true, false]);
+    again.close();
+  });
+
+  it('is not that where any work beside it, or filed for it, is another’s or ran in the sandbox, a review apart', async () => {
+    const { store, own, a, openA } = await twoTerminals(), goal = value(store.addGoalFrom(openA({ kind: 'delegated', ref: 't1' }), 'ship search')), alone = task(store, openA({ kind: 'typed', ref: 't1' }));
+    const part = (origin: Origin): string => { const id = task(store, origin); value(store.updateTask(id, { goalId: goal })); return id; };
+    own.started(part({ kind: 'goal', ref: goal }), 'open');
+    own.started(alone, 'open');
+    // A worker that only reads is not kept as having run (`sandbox-for.ts`).
+    value(store.addTaskFrom({ kind: 'review', ref: alone }, 'read it', 'review'));
+    expect([goal, alone].map((id) => own.sharedRun([id]))).toEqual([{ terminal: a }, { terminal: a }]);
+    own.started(task(store, { kind: 'merge-fix', ref: alone }), 'sandboxed');
+    // One that ran with none says why its checks do not.
+    const mixed: unknown = expect.stringContaining('not every task');
+    expect([goal, alone].map((id) => own.sharedRun([id]))).toEqual([{ terminal: a }, { boxed: mixed }]);
+    own.started(part({ kind: 'goal', ref: goal }), 'sandboxed');
+    expect(own.sharedRun([goal])).toEqual({ boxed: mixed });
+    part({ kind: 'phone', ref: 'm1' });
+    expect([[goal], []].map((ids) => own.sharedRun(ids))).toEqual([null, null]);
+    store.close();
+  });
+
+  it('says a sandboxed worker may have changed a task where one ran on its goal, on what it was filed from, or on a fix it takes', async () => {
+    const { store, own, openA } = await twoTerminals(), line = { kind: 'typed', ref: 't1' } as const, goal = value(store.addGoalFrom(openA(line), 'ship search'));
+    const part = (): string => { const id = task(store, { kind: 'goal', ref: goal }); value(store.updateTask(id, { goalId: goal })); return id; };
+    const [first, sibling, reviewed, conflicted, alone] = [part(), part(), task(store, openA(line)), task(store, openA(line)), task(store, openA(line))];
+    const [fix, landing] = [task(store, { kind: 'review', ref: reviewed }), task(store, { kind: 'land', ref: conflicted })];
+    const all = [first, sibling, reviewed, fix, conflicted, landing, alone];
+    for (const id of [first, reviewed, conflicted, alone]) own.started(id, 'open');
+    expect(all.filter((id) => own.ranSandboxed(id))).toEqual([]);
+    // The fix's last commit is what the task it fixes goes on from.
+    for (const id of [first, fix, conflicted]) own.started(id, 'sandboxed');
+    expect(all.filter((id) => own.ranSandboxed(id))).toEqual([first, sibling, reviewed, fix, conflicted, landing]);
+    // Asked with some of it left out, only the rest counts.
+    expect(all.filter((id) => own.ranSandboxed(id, new Set([first, fix])))).toEqual([conflicted, landing]);
+    store.close();
+  });
+
+  it('keeps a sandboxed start that could not be saved, and saves it at the next start of any task', async () => {
+    const { store, openA } = await twoTerminals(), [id = '', other = ''] = [1, 2].map(() => task(store, openA({ kind: 'typed', ref: 't1' })));
+    let full = false;
+    const reading = () => ownWorkIn(() => ({ ...store, taskRan: (...ran) => (full ? err(new Error('the disk is full')) : store.taskRan(...ran)) }), () => undefined), own = reading();
+    own.started(id, 'open');
+    full = true;
+    own.started(id, 'sandboxed');
+    expect([own.ranSandboxed(id), reading().ranSandboxed(id)]).toEqual([true, false]);
+    full = false;
+    own.started(other, 'open');
+    expect([id, other].map((each) => reading().ranSandboxed(each))).toEqual([true, false]);
+    store.close();
+  });
+
+  it('is not that for work filed while the setting was the sandbox, nor where a row of it cannot be read', async () => {
+    const { store, own, a, inA, openA } = await twoTerminals(), line = { kind: 'typed', ref: 't1' } as const;
+    const [boxed = '', free = ''] = [filedWhere(inA(line), () => false), openA(line)].map((origin) => task(store, origin));
+    const unread = ownWorkIn(() => ({ ...store, task: () => err(new Error('the store is locked')) }), () => undefined);
+    expect([own.sharedRun([boxed]), own.sharedRun([free]), unread.sharedRun([free])]).toEqual([null, { terminal: a }, null]);
     store.close();
   });
 

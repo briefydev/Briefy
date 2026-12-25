@@ -3,12 +3,14 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { access, chmod, constants, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
-import { GIT_PROBE_MS } from '../workers/env.js';
+import { pidThere } from '../pid.js';
+import { GIT_PROBE_MS } from '../workers/worker-git.js';
 
 const PRE_PUSH = 'pre-push';
 /** The hooks git runs by name, as its own list has them (`githooks(5)`) at 2.53, the last release that runs none set in
@@ -103,16 +105,52 @@ const oftenOwn = async ({ git, env, folder }: At): Promise<readonly Name[]> => {
 
 /** How many runs of this process each folder serves now. */
 const serving = new Map<string, number>();
+/** Beside the folder, a file for each process that has runs from it, named by its pid. */
+const markOf = (dir: string): string => `${dir}.${String(process.pid)}`;
+/** Whether another process has runs from `dir`. The mark of a process that is gone goes, whichever folder it is of. */
+const usedElsewhere = async (dir: string): Promise<boolean> => {
+  const marks = (await readdir(paths.pushHooks)).map((name) => ({ name, pid: Number(name.split('.')[1]) })).filter(({ pid }) => Number.isInteger(pid) && pid !== process.pid);
+  await Promise.all(marks.filter(({ pid }) => !pidThere(pid)).map(({ name }) => rm(join(paths.pushHooks, name), { force: true })));
+  return marks.some(({ name, pid }) => name.startsWith(`${basename(dir)}.`) && pidThere(pid));
+};
+/** This process's last run from `dir` is over: the folder can be deleted as any other, unless another process has runs. */
+const letGo = async (dir: string): Promise<void> => {
+  await rm(markOf(dir), { force: true });
+  if (await usedElsewhere(dir)) return;
+  await chmod(dir, OWNER_ONLY);
+  // One that marked it since may have made it read-only before that.
+  if (await usedElsewhere(dir)) await chmod(dir, READ_ONLY);
+};
 export type HooksFolder = { readonly dir: string; /** The run is over. */ readonly close: () => Promise<void> };
-/** The folder for a run in `at.folder`, named by what it holds, so every run of the same files shares one. Its files outlast
- *  the run: what the run left going still comes to its pre-push, which refuses once nobody answers it. Read-only only
- *  while a run has it, so Briefy's home can be deleted as any folder is. */
+/** The folder for a run in `at.folder`, named by what it holds, so every run of the same files shares one, in the daemon and
+ *  in each process that holds sessions. Its files outlast the run and the process: what either left going still comes to its
+ *  pre-push, which refuses once nobody answers it. Read-only only while a run has it, so Briefy's home can be deleted as any
+ *  folder is. */
 export const hooksFolder = async (at: At): Promise<HooksFolder> => {
   const files = filesFor(await oftenOwn(at));
   const dir = join(paths.pushHooks, createHash('sha256').update(JSON.stringify([...files])).digest('hex')), key = `push-hooks:${dir}`;
   const counted = (more: number): number => { const now = (serving.get(dir) ?? 0) + more; serving.set(dir, now); return now; };
-  await oneAtATime(key, async () => { await laid(dir, files); counted(1); });
-  return { dir, close: () => oneAtATime(key, async () => { if (counted(-1) === 0) await chmod(dir, OWNER_ONLY); }) };
+  await oneAtATime(key, async () => {
+    await mkdir(paths.pushHooks, { recursive: true, mode: OWNER_ONLY });
+    // Marked first, so that a process that ends its last run now sees this one.
+    await writeFile(markOf(dir), '');
+    // Tried again: another process may have made it read-only while this one wrote.
+    const made = (await tryCatch(() => laid(dir, files))).ok ? null : await tryCatch(() => laid(dir, files));
+    if (made?.ok === false) {
+      if (counted(0) === 0) await rm(markOf(dir), { force: true });
+      throw made.error;
+    }
+    counted(1);
+  });
+  return {
+    dir,
+    close: () => oneAtATime(key, async () => {
+      if (counted(-1) !== 0) return;
+      // The folder may be gone, or no longer this process's to change: the run is over all the same.
+      const gone = await tryCatch(() => letGo(dir));
+      if (!gone.ok) log(`Briefy’s hooks folder ${dir} could not be let go: ${gone.error.message}`);
+    }),
+  };
 };
 /** The same files in `dir`, for a git tried once. */
 export const triedIn = (dir: string): Promise<void> => written(dir, filesFor([]));

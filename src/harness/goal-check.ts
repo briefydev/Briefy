@@ -15,8 +15,10 @@ import { browserGoalChecks, goalFork, type GoalCheckRow } from './goal-report.js
 import { verdictSaid } from './merge-after.js';
 import { lacking, onPackages, stoodOn } from '../workers/check-packages.js';
 import { reachingAs } from '../workers/check-door.js';
+import type { Git } from '../workers/deps.js';
+import { openCheckout, type Throwaway } from '../workers/shared-checks.js';
 import { git } from './results.js';
-import { reinstallIn } from './throwaway.js';
+import { freshIn, reinstallIn } from './throwaway.js';
 import { changedIn, verifyWorktree } from './verify.js';
 import { GOAL_UNCHANGED } from './verify-scope.js';
 import type { GoalProof } from '../memory/goal-completion.js';
@@ -50,23 +52,33 @@ const goalTestScope = async (goal: Worktree, base: string): Promise<Result<reado
   return changed === null ? err('goal test scope not read: its changed files could not be read') : ok(changed);
 };
 
+/** Where a goal's branch is checked, and in what jail: a throwaway of its own where its checks run with no sandbox, else its
+ *  checkout in `sandboxed`, with the packages its own lockfile names (`throwaway.ts reinstallIn`). */
+const goalCheckout = async (run: Git<string>, goal: Worktree, sandboxed: () => Jail): Promise<Throwaway & { readonly jail: Jail }> => {
+  const open = await openCheckout(run, goal.repo, goal.branch, freshIn);
+  if (open !== null) return open;
+  return { dir: goal.path, has: await reinstallIn(run, goal.repo, goal.path), jail: sandboxed(), drop: () => Promise.resolve() };
+};
+
 export const verifiedGoal = async (o: { readonly store: Pick<Store, 'goal' | 'recent'>; readonly bus: EventBus; readonly jail: (w: Worktree) => Jail; readonly rows?: readonly GoalCheckRow[] }, goalId: string, goal: Worktree, summary: string): Promise<NonNullable<GoalProof['checks']>> => {
   const row = goalIn(o.store, goalId);
-  // **Said as it starts** (task row 102): every task read `merge`, the goal read `running`, and for the five minutes a
-  // check took nothing on the screen said what the goal was waiting on.
+  // Said as it starts: a check can take minutes, and nothing else on the screen says what the goal waits for.
   o.bus.emit({ type: 'goal.checking', goalId, branch: goal.branch, line: row?.line ?? '' });
   const browser = browserGoalChecks(row?.plan, o.rows, goal);
   if (browser !== null) return browser;
   const report = await goalReport(goal, summary, o.rows);
-  // …with the packages the branch's own lockfile names, never what its checkout was made with (`throwaway.ts`).
-  const packages = await reinstallIn(git, goal.repo, goal.path);
   // The landing checkout's current contract reaches older goals too; the fork still scopes their diffs.
   const tip = await git(goal.repo, ['rev-parse', 'HEAD']);
   if (!tip.ok) return { passed: false, text: `checks not read: ${tip.error}` };
   const base = await goalFork(goal);
   // Unread, the declared full form runs.
   const scope = await goalTestScope(goal, base);
-  const v = await reachingAs(goal.repo, goalId, () => verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: tip.value.trim(), mode: 'implement', report, packages: { on: stoodOn(packages).on === 'checks' ? 'goal' : 'borrowed' }, sentBack: () => true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) }));
+  const { v, packages } = await reachingAs(goal.repo, goalId, async () => {
+    const at = await goalCheckout(git, goal, () => o.jail(goal));
+    try {
+      return { packages: at.has, v: await verifyWorktree({ cwd: at.dir, repo: goal.repo, base, checksRef: tip.value.trim(), mode: 'implement', report, packages: { on: stoodOn(at.has).on === 'checks' ? 'goal' : 'borrowed' }, sentBack: () => true, jail: at.jail, ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) }) };
+    } finally { await at.drop(); }
+  });
   // The tests reaching the goal's files run in the check's own scoped form: red there is the declared check's red, and
   // only a run cut at its time that named no failure is left to the merge's full run (`verdictSaid`).
   // What fails for want of packages is unknown, as a check cut at its time is: the merge's own run decides it.

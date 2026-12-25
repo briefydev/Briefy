@@ -12,7 +12,7 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
-import { alwaysYours, askedBy, askedElsewhere, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
+import { alwaysYours, askedBy, askedElsewhere, decidedAt, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
 import { ownLaunch } from '../tools/own-launch.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
 import { heldInPlan, plannedTurn } from '../tools/planning.js';
@@ -102,7 +102,8 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       const ctx = await plannedTurn(call, callId === undefined ? o.context() : forCall(o.context(), callId), asked);
       if (typeof ctx === 'string') return ctx;
       if (call.kind === 'shell') return ownRefusal(call, onTurn(ctx)) ?? commands.permit(call, ctx, { callId, asked });
-      return (asked.person ? null : unasked(call, ctx)) ?? dialled(await ownTool(call, ctx.cwd), ctx, asked);
+      const at = await decidedAt(ctx, call);
+      return (asked.person ? null : unasked(call, at)) ?? dialled(await ownTool(call, at.cwd, ctx.cwd), at, asked);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),

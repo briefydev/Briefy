@@ -19,7 +19,7 @@ import { onAbort } from '../core/abort.js';
 import { isObject } from '../core/schema.js';
 import { frontLook } from '../ui/doing-words.js';
 import { sameRed } from '../harness/base-red.js';
-import { checkJail } from '../harness/merge-after.js';
+import { checkJail } from '../workers/shared-checks.js';
 import { covered, declaredChecks, takesTests, type DeclaredCheck } from '../harness/checks.js';
 import { lookFirst, shellJail, type ShellRun } from '../harness/shell.js';
 import { NO_JAIL_STARTED } from '../harness/shell-look.js';

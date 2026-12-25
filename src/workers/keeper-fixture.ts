@@ -7,10 +7,14 @@ import { self } from '../core/runtime.js';
 import type { KeeperSent } from './keeper-wire.js';
 import { claimOf, placeOf, PROTOCOL } from './keeper-place.js';
 import { keeperPeer, type KeeperPeer } from './keeper-peer.js';
+import type { SessionsHeld } from './keeper-start.js';
 import { workerEnv } from './env.js';
 import { signalPid } from './jail-fixture.js';
 
 const STOP_MS = 2_000;
+
+/** What a holder does itself for its open sessions, where a test is about none of it. */
+export const SESSIONS_HELD: SessionsHeld = { way: () => Promise.resolve(ok('config')), pushes: () => Promise.resolve({ env: {}, done: () => undefined }), weigh: () => () => Promise.resolve(null) };
 
 export const keeperOwner = (home: string, packets: readonly KeeperSent[]): ChildProcess => {
   const code = `
@@ -30,7 +34,7 @@ for (const value of packets) {
   const worker = residentWorker(adapter, options, { room: { ...(s.open === null ? {} : { open: s.open }), ...keeperRoom(s.room, (news) => {
     if (news.kind === 'exit') process.stderr.write(news.said);
     if (news.kind === 'setup') process.stderr.write('told the daemon: ' + news.said);
-  }) }, jail: s.jail });
+  }) }, jail: s.jail, own: undefined });
   const answer = await worker.screen.view();
   if (!answer.ok) { process.stderr.write(answer.error); process.exit(1); }
 }

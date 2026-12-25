@@ -189,8 +189,8 @@ export const commitMore = (dir: string, ...body: readonly string[]): void => {
 };
 
 /** A bare `origin` beside the repo, for the PR road's pushes; its path comes back. */
-export const bareOrigin = (repo: string): string => {
-  const bare = mkdtempSync(join(tmpdir(), 'briefy-origin-'));
+export const bareOrigin = (repo: string, folder = tmpdir()): string => {
+  const bare = mkdtempSync(join(folder, 'briefy-origin-'));
   git(bare, ['init', '-q', '--bare', '-b', 'main']);
   git(repo, ['remote', 'add', 'origin', bare]);
   return bare;

@@ -114,12 +114,16 @@ const restartWhenSafe = async (o: { readonly told: (line: string) => void; reado
   return (await socketGone(SAFE_POLLS)) ? ok({ how: 'stopped', windows: '' }) : err('the agents were still mid-turn after half an hour — `briefy restart --force` restarts it anyway');
 };
 
+/** What closed sessions left running: names that could not be read are said to be missing. */
+const leftNote = (names: readonly string[]): string =>
+  `closed sessions left ${names.length === 0 ? 'programs, their names not read,' : names.join(', ')} running: a push by one of them is refused while Briefy is stopped and asked about again once Briefy is open (\`briefy stop --force\` ends that)`;
+
 /** Stop the independent holder too, including after a daemon crash left no daemon to ask. */
 const stopRooms = async (o: { readonly force: boolean; readonly stopped: Stopped }): Promise<Result<string, string>> => {
   const held = await stopKeeper({ force: o.force });
   if (!held.ok) return held;
   const daemon = o.stopped.how === 'stopped' ? `stopped the daemon on ${paths.socket}` : `no daemon is running on ${paths.socket}`;
-  const rooms = held.value === 'stopped' ? `${daemon} · closed its resident rooms` : daemon;
+  const rooms = `${daemon}${held.value.ended ? ' · closed its resident rooms' : ''}${held.value.left === null ? '' : ` · ${leftNote(held.value.left)}`}`;
   return ok(o.stopped.windows === '' ? rooms : `${rooms} — ${o.stopped.windows}`);
 };
 

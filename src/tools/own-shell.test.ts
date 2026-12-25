@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { GRANT } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import { lastUndo, saysTo } from '../core/undo.js';
@@ -13,14 +14,14 @@ import type { OwnCall, OwnDoor } from '../providers/types.js';
 import { watchedCtx } from './fixture.js';
 import type { ToolContext } from './types.js';
 
-type Asked = { readonly door: OwnDoor; readonly cards: string[] } & Pick<ReturnType<typeof watchedCtx>, 'dir' | 'events'>;
+type Asked = { readonly door: OwnDoor; readonly cards: string[]; readonly turn: ToolContext } & Pick<ReturnType<typeof watchedCtx>, 'dir' | 'events'>;
 /** The door on a project folder at `dial`, every card it raises kept and answered `answer`. */
 const at = (dial: Profile, over: Partial<ToolContext> = {}, answer = 'n'): Asked => {
   const { dir, ctx, events } = watchedCtx('own-shell');
   mkdirSync(join(dir, '.git'));
   const cards: string[] = [];
   const turn: ToolContext = { ...ctx, ...over, tasks: { ...ctx.tasks, profile: () => dial, dialledHere: () => true }, ask: (text) => { cards.push(text); return Promise.resolve(answer); } };
-  return { dir, events, cards, door: createOwnDoor({ permits: askingPermits, context: () => turn }) };
+  return { dir, events, cards, turn, door: createOwnDoor({ permits: askingPermits, context: () => turn }) };
 };
 const line = (command: string): OwnCall => ({ kind: 'shell', command });
 
@@ -105,6 +106,21 @@ describe('a command in the model’s own harness', () => {
     expect(await yes.door.permit(line('touch a.txt'), undefined, 'u1', asked)).toBeNull();
     expect(yes.cards).toEqual(['The CLI asks first: it looks risky\nrun “touch a.txt”?']);
     expect(await yes.door.measured?.('u1')).toContain('^Z puts back');
+  });
+
+  it('offers an “always” for a command whose words show its effect, and asks each time for one that sets git’s own hooks or includes', async () => {
+    const { door: whole, cards, turn } = at('full-auto', {}, 'always'), door = whole.apart?.(() => true, 'yours');
+    if (door === undefined) throw new Error('the door has no session of its own');
+    const lasting = ['npm test', 'git -c user.name=x status', 'GIT_CONFIG_NOSYSTEM=1 git status'];
+    const each = ['git -c hook.name.enabled=true status', 'git -c core.hooksPath=own status', 'git -c CORE.HOOKSPATH=own status', 'git --config-env=core.hooksPath=OWN status', 'git --config-env core.hookspath=OWN status', 'git -c include.path=own.cfg status', 'git --config-env=includeIf.gitdir:/w/.path=OWN status', 'GIT_CONFIG_COUNT=1 npm test'];
+    const asks = async (command: string): Promise<number> => { cards.length = 0; for (const id of ['u1', 'u2']) expect(await door.permit(line(command), undefined, id, { reason: 'it may write', person: true })).toBeNull(); return cards.length; };
+    for (const command of lasting) expect(await asks(command), command).toBe(1);
+    // A kept answer is not used for such a command.
+    const createdAt = Date.now(), kept = { repo: turn.repo, tool: 'shell', createdAt, expiresAt: createdAt + GRANT.ttlMs, source: 'chat' };
+    for (const command of each) {
+      turn.store.grant({ ...kept, target: `as you: ${command}` });
+      expect(await asks(command), command).toBe(2);
+    }
   });
 
   it('asks for the same below full-auto, where somebody is asked', async () => {

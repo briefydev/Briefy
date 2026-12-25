@@ -13,7 +13,7 @@ import { tryCatch } from '../core/result.js';
 import { passesHidden } from '../core/secrets.js';
 import { createSemaphore, type Rank, type Semaphore } from '../core/semaphore.js';
 import { endedGroupIn, endedState } from '../pid.js';
-import { atCheckDoor, lookedInto, refusalsOf, type RefusedHosts } from '../workers/check-door.js';
+import { atCheckDoor, keptSaid, lookedInto, refusalsOf, type RefusedHosts } from '../workers/check-door.js';
 import { checkEnv, freePort } from '../workers/env.js';
 import type { Jailed } from '../workers/jail.js';
 import { psLines } from '../workers/owned.js';
@@ -305,8 +305,8 @@ const passHiddenIn = <R extends Ran>(ran: R): R => ({ ...ran, stdout: passesHidd
 export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Promise<CheckRun> => cancellationIO(async (signal) => {
   const o = signal === undefined ? asked : { ...asked, signal: asked.signal === undefined ? signal : AbortSignal.any([signal, asked.signal]) };
   return lookedInto(inLane(cwd, async () => {
-    const start = minuteLoad();
-    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => passHiddenIn(await grouped(cwd, at, o, { env: { ...checkEnv(alone(cwd)), ...door, PORT: String(await freePort()) }, waited, started })));
+    const start = minuteLoad(), port = String(await freePort());
+    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => keptSaid(at, passHiddenIn(await grouped(cwd, at, o, { env: { ...checkEnv(alone(cwd), at.opened?.terminal), ...door, PORT: port }, waited, started }))));
     if (ran.peakBytes > 0) weigher(ran.peakBytes);
     return { ...ran, load: { start, end: minuteLoad() } };
   }, o.signal), o.signal);
@@ -315,4 +315,4 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
 /** A run as the words that read it see it, without its colours (`check-words.ts failedBy`): killed at its cap, or cut by its `until`. */
 export const ranOf = (r: CheckRun): Ran & { readonly killed: boolean; readonly cut?: true } => ({ exit: r.exit, stdout: withoutAnsi(r.stdout), stderr: withoutAnsi(r.stderr), killed: r.timedOut, ...(r.cut === true ? { cut: true as const } : {}) });
 /** What a run tells a cap kill apart from a slow file, load or a hang by: how long it ran, and the load around it; and the hosts it was refused. */
-export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } & RefusedHosts => ({ ranMs: run.ranMs, ...refusalsOf(run), ...(run.load === undefined ? {} : { load: run.load }) });
+export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } & RefusedHosts => ({ ranMs: run.ranMs, ...refusalsOf(run), ...(run.open === true ? { open: true as const } : {}), ...(run.boxed === undefined ? {} : { boxed: run.boxed }), ...(run.load === undefined ? {} : { load: run.load }) });

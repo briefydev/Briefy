@@ -146,6 +146,7 @@ export const PTY = {
   hookPlainS: 30, // a hook that answers nothing (a stop, a notification) is written and done
   roomPollS: '0.01', // a room's hook looks for its answer this often: the daemon answers at once, so each event pays about one look, not a card's 50 ms
   roomHookS: 5, // a room's hook ends itself before this, answered or not: with no answer a tool call is refused, and any other event goes on
+  askedHookS: 40, // the hook of a call that Briefy asks about in the CLI's own prompt: longer than the holder waits for the daemon (`keeper-peer.ts`), so its reason is heard
   draftQuietMs: 250, // a room's screen still this long before a draft is typed: a CLI redraws its prompt after its turn's last hook (Linux typed into that redraw, 2026-09-30)
   draftWaitMs: 3000, // …and a screen that never goes still takes the draft after this long all the same
   maskTokenMs: 60_000, // a masked room's forwarder reads your login's current token at most this often (`login-mask.ts`)
@@ -242,7 +243,7 @@ export const KILL = {
   leftoverRetryMs: 15_000, // between two tries to stop what a session with no sandbox left running, while a start waits for it
   verifyRetries: 2, // a report the verifier refuses goes back at most this many times — each one the judge's call, never the loop's (`harness/recourse.ts`)
   verifyTimeoutMs: 300_000, // one verifier command, where its repo gives it no time of its own
-  checkCardMs: 180_000, // all the time one check run may wait on site cards, past its own: it holds a lane every repo's checks share, so a card nobody answers must not keep it. As long as one site's card stays up while shown
+  checkCardMs: 180_000, // all the time one check run may wait on cards, a site's or a push's, past its own: it holds a lane every repo's checks share, so a card nobody answers must not keep it. As long as one site's card stays up while shown
 } as const;
 
 /** The raw-harness worker (R13): our own loop over any API model; tool output is filtered before it costs tokens. */

@@ -165,6 +165,22 @@ describe('a refusal names what refused it', () => {
     for (const [said, answer] of [['y', 'allow'], [' allow ', 'allow'], ['a', 'always'], ['always', 'always'], ['n', 'deny'], ['deny', 'deny']] as const) expect(await gateFor('manual', said).ask(REF), said).toBe(answer);
   });
 
+  it('a yes for the rest of the CLI’s session, or for the project, is offered where the CLI suggests one, and leaves no grant', async () => {
+    const own = { ...WRITE, blastRadius: `${UNJAILED}: the worktree` }, session = 'Edit(src/**)', project = `${session}, saved in the file`;
+    for (const [said, answer] of [['session', 'session'], ['r', 'session'], ['project', 'project'], ['a', 'project']] as const) {
+      const g = gateFor('full-auto', said);
+      expect(await g.ask(REF, { ...own, lasts: { session, project } }), said).toBe(answer);
+      expect(g.options(), said).toEqual([['allow', 'session', 'project', 'deny']]);
+      expect(g.store.grants('/repo'), said).toEqual({ ok: true, value: [] });
+      g.store.close();
+    }
+    for (const [said, answer] of [['session', { deny: 'session' }], ['project', { deny: 'project' }], ['a', 'allow']] as const) {
+      const g = gateFor('full-auto', said);
+      expect(await g.ask(REF, own), said).toEqual(answer);
+      g.store.close();
+    }
+  });
+
   it('any other words typed are a refusal in the user’s words, never read as a yes or a no', async () => {
     for (const words of ['Yes.', 'ok', 'go ahead', 'sure', 'No', 'nope.', 'Y', 'no, use the worktree', 'yes but only in src']) expect(await gateFor('manual', words).ask(REF), words).toEqual({ deny: words });
   });

@@ -6,7 +6,7 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { claudeBinaryDriver, claudeUserRefusal, installedWith } from './claude-binary.js';
 import { claudeControls } from './claude-controls.js';
 import { wholeHarness, type Shell } from './claude-own.js';
-import { trustedByCli } from './claude-trust.js';
+import { projectsRead } from './claude-trust.js';
 import { claudeWorkerQuery, type ClaudeQuery } from './claude-protocol.js';
 import { twoSeats, type Seat } from './two-sessions.js';
 import { StartRefused } from './claude-start.js';
@@ -39,8 +39,10 @@ const thinkingArguments = ({ thinks, effort }: ChatOptions): readonly string[] =
   return effort === 'none' || effort === 'minimal' ? ['--thinking', 'disabled'] : ['--thinking', 'adaptive', '--effort', effort];
 };
 /** The CLI's default tools for the whole harness, less what is held off; none for an aside. */
-const toolArguments = ({ harness }: ChatOptions): readonly string[] =>
-  harness === undefined ? ['--tools', ''] : ['--tools', 'default', '--disallowedTools', (harness.options.disallowedTools ?? []).join(',')];
+const toolArguments = ({ harness }: ChatOptions): readonly string[] => {
+  const off = harness?.options.disallowedTools ?? [];
+  return ['--tools', harness === undefined ? '' : 'default', ...(off.length === 0 ? [] : ['--disallowedTools', off.join(',')])];
+};
 /** The shell its commands run through, given as flag settings as well as in the environment, so both say the same. */
 const shellArguments = ({ env }: Shell): readonly string[] => (Object.keys(env).length === 0 ? [] : ['--settings', JSON.stringify({ env })]);
 /** The person's own launch: the dial's mode, and Briefy's own tools past the CLI's check, since each asks by itself. */
@@ -91,7 +93,13 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
       // Freeze at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
       mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => replyTo(server(lease, signal), message) } },
     } }, transport ?? installedWith(() => shell.env));
-    const ready = Promise.all([o.harness === undefined ? false : trustedByCli(o.cwd), o.harness?.shell?.() ?? NO_SHELL]).then(([trusted, started]) => { shell = started; return driver.open((session) => chatArguments(o, { trusted, shell: started, session })); });
+    const start = async (): ReturnType<typeof driver.open> => {
+      const projects = o.harness === undefined ? [] : await projectsRead(o.cwd);
+      const started = await o.harness?.shell?.(projects) ?? NO_SHELL;
+      shell = started;
+      return driver.open((session) => chatArguments(o, { trusted: projects.length > 0, shell: started, session }));
+    };
+    const ready = start();
     opening(ready);
     return {
       // The project's own settings where the user's own CLI already trusts this folder (`claude-trust.ts`); an aside reads none.

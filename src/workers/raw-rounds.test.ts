@@ -6,7 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RAW } from '../core/budgets.js';
 import { HAS_THE_MODEL, LOADS_FIRST, saidUntilFirst, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { CAPPED } from '../providers/models.js';
-import { standInProvider } from '../harness/request-fixture.js';
+import { commandsThenReport, standInProvider } from '../harness/request-fixture.js';
 import type { ChatRequest, Provider, StreamEvent, ToolCall } from '../providers/types.js';
 import type { AdapterId, Worker, WorkerEvent } from './adapter.js';
 import { commitAll, headSha, rawSpawn, tempDir, tempRepo, writeTree } from './fixture.js';
@@ -138,6 +138,19 @@ it('asks the effort chosen for it from its next request, and none where nothing 
   await worker.tune?.({ effort: null });
   await leg();
   expect(sent.map((r) => ('effort' in r ? r.effort : 'its own'))).toEqual(['its own', 'high', 'its own']);
+});
+
+it('starts what an open worker’s commands run with at the first of them, again only where that failed, and ends it at the close', async () => {
+  const outputs: string[] = [], ECHO = 'echo "$MARK"';
+  const done = vi.fn(), start = vi.fn(() => Promise.resolve({ env: { MARK: 'open' }, done })).mockRejectedValueOnce(new Error('no folder for its asks'));
+  const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => commandsThenReport([ECHO, ECHO, ECHO], outputs) })
+    .spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), asYou: { start, first: () => Promise.resolve(false), asked: (_call, req) => Promise.resolve(req), ended: () => undefined } });
+  expect(start).not.toHaveBeenCalled();
+  for await (const e of worker.send('do a thing')) expect(e.type).not.toBe('error');
+  expect(outputs).toEqual(['not run: no folder for its asks', 'open', 'open']);
+  expect([start.mock.calls.length, done.mock.calls.length]).toEqual([2, 0]);
+  await worker.close();
+  expect(done).toHaveBeenCalledTimes(1);
 });
 
 const LOCAL = 'http://127.0.0.1:11434/v1';

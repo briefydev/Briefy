@@ -12,6 +12,7 @@ import { copyIncluded } from '../workers/worktree-include.js';
 import type { Leased } from '../workers/pool.js';
 import type { RoomState } from '../workers/room-signals.js';
 import { turnLedger, type Room, type TurnLedger } from './room-ledger.js';
+import type { Opens } from './room-device-login.js';
 import type { RoomWay } from './room-login.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { AsPerson, ByPhone } from '../memory/work-origin.js';
@@ -73,10 +74,10 @@ export const offerOf = (a: WorkerAdapter): RoomCliOffer => ({ id: a.capability.i
  *  now, and its checkout. */
 export type Ledgered = { readonly id: string; readonly ledger: TurnLedger; readonly state: RoomState; readonly room: Room; /** Its CLI (row 50: a hand-over goes to another). */ readonly adapter: AdapterId; /** Its pauses so far. */ readonly rests?: number };
 
-/** A room's row line: its reading, the word its quiet checks last said (`room-checks.ts`) and what its home was made
- *  ready without — or that it is not signed in, until it is opened again or asked anything. From `rooms.ts`, at its cap. */
-export const rowLineOf = (h: { readonly out?: boolean; readonly line: string; readonly quiet: { readonly word: () => string } | null; readonly setup?: string | undefined }): string =>
-  (h.out === true ? SIGNED_OUT_ROW : [h.line, h.quiet?.word() ?? '', h.setup ?? ''].filter((w) => w !== '').join(' · '));
+/** A room's row line: its reading, where its checkout is while its branch stays (`room-branch.ts followed`), the word its
+ *  quiet checks last said (`room-checks.ts`) and what its home was made ready without — or that it is not signed in. */
+export const rowLineOf = (h: { readonly out?: boolean; readonly line: string; readonly away?: string | null; readonly quiet: { readonly word: () => string } | null; readonly setup?: string | undefined }): string =>
+  (h.out === true ? SIGNED_OUT_ROW : [h.line, h.away ?? '', h.quiet?.word() ?? '', h.setup ?? ''].filter((w) => w !== '').join(' · '));
 
 /** A room's row is a room at work — said to the bus the way any task's start is: at its opening, at work again after
  *  its `/done`, and carried on in another CLI (task row 113), whose tab and row then wear that CLI. */
@@ -235,7 +236,7 @@ export type Rooms = {
   readonly gate: (cli: AdapterId, key: string | undefined) => Promise<Result<RoomWay | null, string>>;
   /** An opening from a client with no terminal to hand a login to: its CLI signs in from a card where it can, the room
    *  opening on its own once it has (`then`) — always a refusal now, saying how (`room-login.ts`). */
-  readonly device: (cli: AdapterId, way: RoomWay, then: () => void) => Promise<Result<string, string>>;
+  readonly device: (cli: AdapterId, way: RoomWay, then: Opens) => Promise<Result<string, string>>;
   /** You signed in for a room whose CLI showed its login screen: its program again on its session, on the login. */
   readonly signedIn: (taskId: string) => Promise<Result<string, string>>;
   /** What a room of this CLI says as it opens where it will ask you to sign in, or nothing (`room-login.ts`). */

@@ -34,7 +34,7 @@ export type CardChoice = {
 };
 
 /** The one-word form of each permission answer, for the surfaces that have one line for all of them. */
-const PERMISSION_SHORT: Readonly<Record<string, string>> = { allow: 'once', always: 'always', deny: 'no' };
+const PERMISSION_SHORT: Readonly<Record<string, string>> = { allow: 'once', session: 'session', project: 'project', always: 'always', deny: 'no' };
 const LETTER_SHORT: Readonly<Record<string, string>> = { y: 'yes', n: 'no', R: 'reload' };
 /** The verifier's card (fix 5, `harness/recourse.ts`): its three answers by their own letter — `r` retry · `a`
  *  accept · `k` kill — the way a permission's are `y a n`. A digit still takes the row by its place. */
@@ -82,7 +82,7 @@ const EDIT_PLAN: CardChoice = { key: 'e', answer: '', label: 'edit the plan file
 
 /** A row reads as the sentence it is, not as a word beside a key: "Yes, once" rather than `y once`. The number
  *  is the key, and the consequence is a line under the row you are on — never a column beside every row. */
-const PERMISSION_LABELS: Readonly<Record<string, string>> = { allow: 'Yes, once', always: 'Yes, and remember this', deny: 'No, nothing runs' };
+const PERMISSION_LABELS: Readonly<Record<string, string>> = { allow: 'Yes, once', session: 'Yes, for the rest of its session', project: 'Yes, always in this project', always: 'Yes, and remember this', deny: 'No, nothing runs' };
 /** What `always` does, as the line under its row: a grant, scoped the way `harness/permissions.ts` scopes it —
  *  one repo, one exact target, `GRANT.ttlMs` — then the card comes back. The other two say what they do in
  *  their own label. Said here rather than by the daemon because the daemon's card names no consequence and the
@@ -122,8 +122,9 @@ export const choicesFor = (q: Question): readonly CardChoice[] => {
   if (q.options.length === 0) return [ANSWER];
   if (q.kind === 'permission') {
     // The wire says allow · deny · always; the card reads allow · always · no (§4a S5) — one canonical order.
-    const order = ['allow', 'always', 'deny'].filter((o) => q.options.includes(o));
-    const named = [...order, ...q.options.filter((o) => !order.includes(o))].map((o) => ({ key: PERMISSION_KEYS[o] ?? '', answer: o, label: PERMISSION_LABELS[o] ?? o, short: PERMISSION_SHORT[o] ?? o, ...(PERMISSION_COST[o] === undefined ? {} : { cost: PERMISSION_COST[o] }) }));
+    const order = ['allow', 'session', 'project', 'always', 'deny'].filter((o) => q.options.includes(o));
+    const costs = { ...PERMISSION_COST, ...q.consequences };
+    const named = [...order, ...q.options.filter((o) => !order.includes(o))].map((o) => ({ key: PERMISSION_KEYS[o] ?? '', answer: o, label: PERMISSION_LABELS[o] ?? o, short: PERMISSION_SHORT[o] ?? o, ...(costs[o] === undefined ? {} : { cost: costs[o] }) }));
     return [...named, ...(takesWords(q) ? [REFUSE] : []), ...(q.input === undefined ? [] : shows(q))];
   }
   // A one-letter option is its own key (`y`/`n` confirmations) and reads as the word it stands for — `y yes

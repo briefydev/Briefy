@@ -2,21 +2,24 @@
 // (`git help config`, hook.<name>.command, or a hooks folder where git has none: `push-hooks.ts`), run beside the
 // repository's own hooks, so a push from a script, an alias or another program asks as a typed `git push` does. Asked over
 // the workers' hook channel (`workers/hooks.ts`).
-import { access, constants, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
+import { access, constants, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { withAbort } from '../core/abort.js';
 import { shownAddress } from '../core/git-address.js';
-import { saidBy } from '../core/git-output.js';
+import { errorSaidBy } from '../core/git-output.js';
 import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { sleep } from '../core/time.js';
 import { insidePath, sameKey } from '../core/same-path.js';
 import { quoted } from '../core/shell.js';
 import { configEnv } from '../harness/git-shut.js';
-import { GIT_PROBE_MS, workerEnv } from '../workers/env.js';
+import { workerEnv } from '../workers/env.js';
 import { answersOf, commandFor, watchHooks, type Answerer, type HookDialect } from '../workers/hooks.js';
+import { CONFIG_HOOKS_FROM, GIT_PROBE_MS, type Way, type WorkerShells } from '../workers/worker-git.js';
 import { folderPairs, hooksFolder, triedIn } from './push-hooks.js';
 
 const PUSH = z.object({ at: z.string().min(1), remote: z.string().nullable(), url: z.string().nullable(), to: z.string().min(1), refs: z.array(z.string()) });
@@ -24,8 +27,8 @@ const PUSH = z.object({ at: z.string().min(1), remote: z.string().nullable(), ur
  *  it sends (`<local ref> <local sha> <remote ref> <remote sha>`). `url` and `remote` are as they are shown, null where they
  *  cannot be (`shownAddress`); `to`, the address as git has it, is said nowhere. */
 export type Push = z.infer<typeof PUSH>;
-/** What the hook writes: its arguments and stdin in base64, so any byte a remote's address holds stays JSON. */
-const SENT = z.object({ push: z.string() });
+/** What the hook writes: each argument and its stdin in base64, so any byte a folder or an address holds stays its own. */
+const SENT = z.object({ at: z.string(), remote: z.string(), url: z.string(), refs: z.string() });
 const ALLOW = 'allow';
 /** The push read as the tool call it is; anything else stays as it came, unreadable, and so refused. */
 const DIALECT: HookDialect = {
@@ -33,8 +36,8 @@ const DIALECT: HookDialect = {
   read: (_event, raw) => {
     const sent = SENT.safeParse(raw);
     if (!sent.success) return raw;
-    const [at = '', remote = '', url = '', ...refs] = Buffer.from(sent.data.push, 'base64').toString('utf8').split('\n');
-    return { hook_event_name: 'PreToolUse', tool_name: 'git push', tool_input: { at, remote: shownAddress(remote), url: shownAddress(url), to: url, refs: refs.filter((r) => r !== '') } };
+    const said = (part: keyof z.infer<typeof SENT>): string => Buffer.from(sent.data[part], 'base64').toString('utf8'), url = said('url');
+    return { hook_event_name: 'PreToolUse', tool_name: 'git push', tool_input: { at: said('at'), remote: shownAddress(said('remote')), url: shownAddress(url), to: url, refs: said('refs').split('\n').filter((r) => r !== '') } };
   },
   // Anything but an allow is why the push did not go, which the hook says to git's own output.
   answer: (a) => (a.permissionDecision === ALLOW ? ALLOW : a.permissionDecisionReason ?? a.permissionDecision),
@@ -48,7 +51,7 @@ const HERE: Asked = { pid: process.pid, seenS: 5 };
 /** The hook git runs. A function, so the arguments git appends (`sh -c '<command> "$@"'`) reach it; it succeeds only on
  *  an allow, so a request taken, unread or unanswered stops the push, and any other answer is printed as the reason. */
 const hookCommand = (dir: string, asked: Asked): string =>
-  `f() { { printf '%s\\n%s\\n%s\\n' "$PWD" "$1" "$2"; cat; } | base64 | tr -d '\\n' | { b=$(cat); printf '{"push":"%s"}' "$b"; } | { o=$(${commandFor(dir, 'PreToolUse', { ...asked, gone: GONE })}); [ "$o" = ${ALLOW} ] || { printf '%s\\n' "$o" >&2; false; }; }; }; f`;
+  `e() { base64 | tr -d '\\n'; }; f() { r=$(e); printf '{"at":"%s","remote":"%s","url":"%s","refs":"%s"}' "$(printf %s "$PWD" | e)" "$(printf %s "$1" | e)" "$(printf %s "$2" | e)" "$r" | { o=$(${commandFor(dir, 'PreToolUse', { ...asked, gone: GONE })}); [ "$o" = ${ALLOW} ] || { printf '%s\\n' "$o" >&2; false; }; }; }; f`;
 
 /** The card's reason: what is sent, and where, and the refs it replaces commits at (`named-push.ts replacedBy`). */
 export const pushSaid = (p: Push, replaced: readonly string[] = []): string => {
@@ -63,36 +66,56 @@ const pushHook = (command: string): readonly (readonly [string, string])[] =>
 type Pairs = ReturnType<typeof pushHook>;
 const after = (env: NodeJS.ProcessEnv, pairs: Pairs): Readonly<Record<string, string>> => configEnv(pairs, Number(env['GIT_CONFIG_COUNT'] ?? '0'));
 
-/** How a git comes to ask: by a hook set in its config, or by the pre-push of a hooks folder it is pointed at. */
-export type Way = 'config' | 'folder';
-type Run = { /** What the run's environment is laid over. */ readonly env?: NodeJS.ProcessEnv; /** The folder it starts in. */ readonly folder: string; /** How its git asks, where the caller knows. */ readonly way?: Way; /** Whom its pushes ask, where that is not this process as it is. */ readonly asked?: Asked };
+export type Run = { /** What the run's environment is laid over. */ readonly env?: NodeJS.ProcessEnv; /** Whom its pushes ask, where that is not this process as it is. */ readonly asked?: Asked } & ({ /** The folder it starts in. */ readonly folder: string; /** How its git asks, where the caller knows. */ readonly way?: Way } | { readonly folder?: undefined; readonly way: 'config' });
 /** The pairs that have a run's git come to `command` at a push: by the hooks folder too where the git was seen to ask in
  *  neither way, or not in time, since every git runs the hooks of its folder. */
 const pointed = async (command: string, { env = workerEnv(), folder, way }: Run): Promise<{ readonly pairs: Pairs; readonly close?: () => Promise<void> }> => {
+  if (folder === undefined) return { pairs: pushHook(command) };
   const gits = await gitsOn({ env, folder }), known = way === undefined ? await wayOf(gits[0], env) : ok(way);
   if (known.ok && known.value === 'config') return { pairs: pushHook(command) };
   const { dir, close } = await hooksFolder({ git: gits.find(({ fixed }) => fixed)?.file ?? null, env, folder });
   return { pairs: folderPairs(dir, command), close };
 };
 
+/** How long a hook has to read its last answer, and how often that is looked at. */
+const LAST_MS = 1000, LOOK_MS = 50;
+/** Each request left in `dir` is a hook that still waits: it takes its own away once it has its answer. */
+const answeredIn = async (dir: string): Promise<void> => {
+  const until = Date.now() + LAST_MS;
+  while (Date.now() < until && (await readdir(dir)).length > 0) await sleep(LOOK_MS);
+};
+
+/** Null to let a push go, else why not. `signal`: git stopped waiting for the answer. */
+export type Decide = (push: Push, signal?: AbortSignal) => Promise<string | null>;
 /** **Every push of one run that sends something, decided as git starts it**: `decide` answers null to let it go, else why
  *  not. `env` for the run, its pairs numbered after those of the environment it is laid over; `close` once it has ended.
- *  A push after that is refused at once: its request folder is gone. */
-export const pushAsks = async (decide: (push: Push) => Promise<string | null>, run: Run): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: Pairs; readonly close: () => Promise<void> }> => {
+ *  A push that waits then is refused with the reason, and one after that at once: its request folder, `dir`, is gone. */
+export const pushAsks = async (decide: Decide, run: Run): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: Pairs; readonly dir: string; readonly close: () => Promise<void> }> => {
   const dir = join(await mkdtemp(join(tmpdir(), 'briefy-push-')), 'asks');
   const { pairs, close } = await pointed(hookCommand(dir, run.asked ?? HERE), run);
-  const watch = watchHooks(dir, async (hook) => {
+  const ended = new AbortController(), isOver = (): boolean => ended.signal.aborted;
+  /** A card that cannot be raised, its turn over, is a no: never a push that goes on unasked. */
+  const decided: Decide = async (push, signal) => {
+    // Nothing is asked once the run is over: no one would read the answer, or the failure.
+    if (isOver()) return GONE;
+    const asked = await tryCatch(() => withAbort(decide(push, AbortSignal.any([ended.signal, ...(signal === undefined ? [] : [signal])])), ended.signal));
+    if (asked.ok) return asked.value;
+    return isOver() ? GONE : `not pushed: ${asked.error.message}`;
+  };
+  const watch = watchHooks(dir, async (hook, _at, waiting) => {
     const push = hook.hook_event_name === 'PreToolUse' ? PUSH.safeParse(hook.tool_input) : null;
     // Git runs its hook with no ref where the remote has all of them already: nothing is sent, so nothing is asked.
     if (push?.success === true && push.data.refs.length === 0) return { permissionDecision: 'allow' };
-    // A card that cannot be raised, its turn over, is a no: never a push that goes on unasked.
-    const why = push?.success === true ? await decide(push.data).catch((e: unknown) => `not pushed: ${e instanceof Error ? e.message : String(e)}`) : 'not pushed: git’s request could not be read';
+    const why = push?.success === true ? await decided(push.data, waiting?.signal) : 'not pushed: git’s request could not be read';
     return why === null ? { permissionDecision: 'allow' } : { permissionDecision: 'deny', permissionDecisionReason: why };
   }, 'pass', DIALECT);
   return {
     env: after(run.env ?? workerEnv(), pairs),
     pairs,
+    dir,
     close: async () => {
+      ended.abort();
+      await tryCatch(() => answeredIn(dir));
       watch.close();
       await Promise.all([...[dirname(dir), answersOf(dir)].map((made) => rm(made, { recursive: true, force: true })), close?.()]);
     },
@@ -104,8 +127,6 @@ const isThere = (file: string): Promise<boolean> => access(file).then(() => true
 /** What points git at one repository, which the probe's own takes the place of. */
 const ELSEWHERE: ReadonlySet<string> = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE']);
 const NOBODY = { GIT_AUTHOR_NAME: 'briefy', GIT_AUTHOR_EMAIL: 'briefy@localhost', GIT_COMMITTER_NAME: 'briefy', GIT_COMMITTER_EMAIL: 'briefy@localhost' };
-/** The first release that runs a hook set in config. */
-export const CONFIG_HOOKS_FROM = '2.54';
 const HOOK_OF: Readonly<Record<Way, string>> = { config: `set in config (git help config: hook.<name>.command, from git ${CONFIG_HOOKS_FROM})`, folder: 'in a hooks folder (git help config: core.hooksPath)' };
 
 type Try = { readonly run: (...args: readonly string[]) => Promise<string>; readonly dir: string };
@@ -120,13 +141,16 @@ const TRY: Readonly<Record<Way, (o: Try) => Promise<unknown>>> = {
   },
 };
 
-type Probe = { readonly git: string; readonly env: NodeJS.ProcessEnv; readonly ways: readonly Way[]; /** The one limit on all it is asked. */ readonly late: AbortSignal };
+/** Runs `git` with these arguments: directly, where none is given. */
+type Runs = (git: string, args: readonly string[], o: { readonly env: NodeJS.ProcessEnv; readonly signal: AbortSignal }) => Promise<{ readonly stdout: string }>;
+const directly: Runs = promisify(execFile);
+type Probe = { readonly git: string; readonly env: NodeJS.ProcessEnv; readonly ways: readonly Way[]; /** The one limit on all it is asked. */ readonly late: AbortSignal; readonly started: Runs };
 /** The first of `ways` in which `git` asks: the push hook, set as `pushAsks` sets it, is run in an empty repository. The
  *  files of git's config are left out: the environment's pairs come after them. */
-const triedWays = async ({ git, env, ways, late }: Probe): Promise<Way | null> => {
+const triedWays = async ({ git, env, ways, late, started }: Probe): Promise<Way | null> => {
   const at = await mkdtemp(join(tmpdir(), 'briefy-hooks-')), mark = join(at, 'ran'), dir = join(at, 'asks'), command = `f() { : > ${quoted(mark)}; false; }; f`;
   const base = { ...Object.fromEntries(Object.entries(env).filter(([name]) => !ELSEWHERE.has(name))), ...NOBODY, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ALLOW_PROTOCOL: 'file' };
-  const runs = (pairs: Pairs): Try['run'] => async (...args) => (await promisify(execFile)(git, ['-C', at, ...args], { env: { ...base, ...after(env, pairs) }, signal: late })).stdout.trim();
+  const runs = (pairs: Pairs): Try['run'] => async (...args) => (await started(git, ['-C', at, ...args], { env: { ...base, ...after(env, pairs) }, signal: late })).stdout.trim().split('\n').at(-1) ?? '';
   try {
     await runs([])('init', '-q');
     let failed: Error | null = null;
@@ -150,15 +174,35 @@ const SO_UNASKED = ', so outside the sandbox a push a script or alias makes coul
 /** Why `git` was seen to ask in none of `ways`. */
 const noWay = (git: string, version: string, ways: readonly Way[], why: string): string =>
   `${git}${version === '' ? '' : `, ${version},`} did not run a hook ${ways.map((way) => HOOK_OF[way]).join(' or one ')}${why === '' ? '' : ` — ${why}`}${SO_UNASKED}`;
+/** What `git --version` says; none of one started in a shell, whose startup may say something of its own. */
+const versionOf = async ({ git, env, late, started }: Probe): Promise<string> => {
+  if (started !== directly) return '';
+  const read = await tryCatch(() => started(git, ['--version'], { env, signal: late }));
+  return read.ok ? read.value.stdout.trim() : '';
+};
+const waysOnce = async (probe: Probe, version: string): Promise<Way | null> => {
+  if (version === '') return triedWays(probe);
+  const key = JSON.stringify([probe.git, version, probe.ways, gitsOwn(probe.env)]), way = foundWays.get(key) ?? await triedWays(probe);
+  if (way !== null) foundWays.set(key, way);
+  return way;
+};
+type Asking = { /** For all it is asked. */ readonly limit?: number; readonly started?: Runs };
+/** Whether what failed ran and refused, which leaves its exit's number. */
+const ranOf = (error: Error): boolean => 'code' in error && typeof error.code === 'number';
+/** The first of `ways` in which `git` asks at a push of a run in `env`, or why it would ask at none. Thrown where the git, or
+ *  the shell it was asked in, gave no answer: it was too slow, or it did not start. */
+const probed = async (git: string, env: NodeJS.ProcessEnv, ways: readonly Way[], { limit = GIT_PROBE_MS, started = directly }: Asking): Promise<Result<Way, string>> => {
+  const late = AbortSignal.timeout(limit), probe = { git, env, ways, late, started }, version = await versionOf(probe);
+  const tried = await tryCatch(() => waysOnce(probe, version));
+  if (tried.ok) return tried.value === null ? err(noWay(git, version, ways, '')) : ok(tried.value);
+  const why = noWay(git, version, ways, late.aborted ? 'it did not answer in time' : errorSaidBy(tried.error));
+  if (!late.aborted && ranOf(tried.error)) return err(why);
+  throw new Error(why);
+};
 /** **How `git` asks at a push** of a run in `env`, the first of `ways` it has, or why it would ask at none. */
-export const pushWay = async (git: string, env: NodeJS.ProcessEnv = workerEnv(), ways: readonly Way[] = ['config', 'folder']): Promise<Result<Way, string>> => {
-  const late = AbortSignal.timeout(GIT_PROBE_MS), read = await tryCatch(() => promisify(execFile)(git, ['--version'], { env, signal: late }));
-  const version = read.ok ? read.value.stdout.trim() : '', key = JSON.stringify([git, version, ways, gitsOwn(env)]);
-  const had = foundWays.get(key), tried = await tryCatch(() => had === undefined ? triedWays({ git, env, ways, late }) : Promise.resolve(had));
-  if (!tried.ok) return err(noWay(git, version, ways, late.aborted ? 'it did not answer in time' : saidBy(tried.error)));
-  if (tried.value === null) return err(noWay(git, version, ways, ''));
-  if (version !== '') foundWays.set(key, tried.value);
-  return ok(tried.value);
+export const pushWay = async (git: string, env: NodeJS.ProcessEnv = workerEnv(), ways: readonly Way[] = ['config', 'folder'], asking: Asking = {}): Promise<Result<Way, string>> => {
+  const said = await tryCatch(() => probed(git, env, ways, asking));
+  return said.ok ? said.value : err(said.error.message);
 };
 
 const realOf = async (file: string): Promise<string> => { const real = await tryCatch(() => realpath(file)); return real.ok ? real.value : file; };
@@ -184,6 +228,32 @@ const wayOf = async (first: OnPath | undefined, env: NodeJS.ProcessEnv): Promise
 };
 /** The same of the git that a run in `folder` finds first. */
 export const firstWay = async (from: From): Promise<Result<Way, string>> => wayOf((await gitsOn(from))[0], from.env);
+
+/** The same of a worker's commands, in each shell given: a shell's startup may change git's environment, and which git
+ *  answers to its name. One way for all of them, or why one would ask in neither. Thrown where none says so and one gave no
+ *  answer. */
+export const workersWay = async (git: string, { env, each }: WorkerShells, limit = GIT_PROBE_MS, among: readonly Way[] = ['config', 'folder']): Promise<Result<Way, string>> => {
+  const inShell = (shell: WorkerShells['each'][number]): Runs => (file, args, o) => withAbort(shell.run([file, ...args].map(quoted).join(' '), Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined))), o.signal);
+  const asked = each.length === 0 ? [{ name: git, started: directly }] : each.flatMap((shell) => [git, 'git'].map((name) => ({ name, started: inShell(shell) })));
+  /** The first of `ways` each of them has: where they differ, the one every git has is asked of them all. */
+  const common = async (ways: readonly Way[]): Promise<Result<Way, string>> => {
+    const said = await Promise.allSettled(asked.map(({ name, started }) => probed(name, env, ways, { limit, started })));
+    const read = said.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : [])), none = read.find((way) => !way.ok);
+    if (none !== undefined) return none;
+    const lost = said.find((one) => one.status === 'rejected');
+    if (lost !== undefined) throw lost.reason;
+    const found = new Set(read.flatMap((way) => (way.ok ? [way.value] : [])));
+    return found.size > 1 ? common(['folder']) : ok(found.has('folder') ? 'folder' : 'config');
+  };
+  return common(among);
+};
+
+/** Where a push would go unasked: `way` as `workersWay` has it of the workers' own `file`. Each line begins with the
+ *  launch whose environment it was read in. */
+export const gitsUnasked = async ({ file, way }: { readonly file: string; readonly way?: Result<Way, string> }, folder: string): Promise<readonly string[]> => {
+  const chat = await pushWay(file, process.env), others = await othersUnasked({ env: process.env, folder, way: chat.ok ? chat.value : undefined });
+  return [...[...(chat.ok ? [] : [chat.error]), ...others].map((said) => `In the chat’s commands: ${said}`), ...(way === undefined || way.ok ? [] : [`In a task’s commands: ${way.error}`])];
+};
 
 const APPLE_GIT = '/usr/bin/git';
 /** Whether that one runs a git: on a Mac without the command line tools it opens their installer. `xcode-select` names the

@@ -45,7 +45,7 @@ import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/claude-trust.js';
 import { PLANS_DIR } from './claude-home.js';
-import { settingsCarried, settingsLeftOut } from './claude-settings.js';
+import { rulesIn, settingsCarried, settingsLeftOut, type Open, type Rules } from './claude-settings.js';
 import { commandOf, checkedHead, jailedHooks, joinedHooks, onlyHeadless, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
 import { REPORTS } from './final-call.js';
 import type { ServerStart } from './plugin-languages.js';
@@ -82,10 +82,11 @@ const yourHooks = (own: Readonly<Record<string, unknown>> | null): ReturnType<ty
   jailedHooks(own?.['hooks'], { bars: (hook) => (commandOf(hook).includes(MOVES) ? `it names ${MOVES}, which in a worker is its private home` : null) });
 
 /** Your settings as a worker's home holds them (see the file comment), for the headless session and the attached terminal
- *  both: your hooks but those that may change a call, which the headless session alone is handed (`carrySetup`). */
-export const workerSettings = (own: Readonly<Record<string, unknown>>, folder: string): Readonly<Record<string, unknown>> => {
+ *  both: your hooks but those that may change a call, which the headless session alone is handed (`carrySetup`). `open`: the
+ *  worker has no sandbox (`claude-open.ts`); `folder`: where they are kept. */
+export const workerSettings = (own: Readonly<Record<string, unknown>>, folder: string, open: Open = { open: false }): Readonly<Record<string, unknown>> => {
   const hooks = Object.fromEntries(Object.entries(yourHooks(own).kept).filter(([event]) => event !== REWRITES));
-  return { ...settingsCarried(own, folder), ...(Object.keys(hooks).length === 0 ? {} : { hooks }) };
+  return { ...settingsCarried(own, open, folder), ...(Object.keys(hooks).length === 0 ? {} : { hooks }) };
 };
 
 /** The folder your hooks' scripts are kept in, for the jail to read (`WorkerAdapter.shares`): none where no hook of yours
@@ -274,9 +275,10 @@ export const syncedSaid = async (dir: string, kind: 'skills' | 'plugins'): Promi
 };
 
 /** Your setup carried into a worker's `home`, your skills and plugins laid out as its jail reads them (`reads`), a plugin's
- *  language servers started in that jail (`start`). Nothing
+ *  language servers started in that jail (`start`). `from`: the folder of your setup, your CLI's own where it is not given;
+ *  `open`: the worker has no sandbox. Nothing
  *  here stops a worker: it starts without what could not be carried, and what stays out is said. */
-export const carrySetup = async (home: string, reads: (path: string) => boolean, start: ServerStart, from?: string): Promise<Carried> => {
+export const carrySetup = async (home: string, reads: (path: string) => boolean, start: ServerStart, { from, open = false }: { readonly from?: string } & Partial<Open> = {}): Promise<Carried> => {
   const dir = ownFolder(from), own = objectAt(join(dir, SETTINGS)) ?? {};
   const yours = { yours: true, unread: reads(join(dir, 'hooks')) ? [] : [`${join(basename(dir), 'hooks')}${sep}`] };
   // Your commands, agents and output styles are held to what the chat reads of them (`agentShared`): a file named as a
@@ -289,10 +291,10 @@ export const carrySetup = async (home: string, reads: (path: string) => boolean,
     carryPlugins(home, reads, from, start), syncedSaid(dir, SKILLS), syncedSaid(dir, 'plugins'),
   ]);
   const hooks = yourHooks(own), changing = REWRITES in hooks.kept ? { [REWRITES]: hooks.kept[REWRITES] ?? [] } : {};
-  const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(own, dir)), { mode: OWNER_ONLY }));
+  const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(own, dir, { open })), { mode: OWNER_ONLY }));
   const lines = [
     ...copied, ...keys, ...skills, ...synced.flat(), ...hooks.out, ...(REWRITES in changing ? [onlyHeadless('your')] : []),
-    ...settingsLeftOut(own), ...plugins.said, ...(settings.ok ? [] : [settings.error.message]),
+    ...settingsLeftOut(own, { open }), ...plugins.said, ...(settings.ok ? [] : [settings.error.message]),
   ].filter((line) => line !== '');
   said(lines);
   const handed = joinedHooks([changing, plugins.hooks]);
@@ -313,7 +315,7 @@ export const carryRepo = async (home: string, project: ProjectSetup): Promise<Pr
 /** The tools that change something from inside the CLI: Briefy's gate rules on each, whatever a skill of yours allows. */
 const RULED_ON: ReadonlySet<string> = new Set(['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit']);
 /** The plan the CLI itself writes on the plan dial, in the one folder of its home opened for it (`claude-home.ts`). */
-const ownPlan = (home: string, tool: string, input: unknown): boolean => {
+export const ownPlan = (home: string, tool: string, input: unknown): boolean => {
   const path = (tool === 'Write' || tool === 'Edit') && isObject(input) ? input['file_path'] : undefined;
   const at = typeof path === 'string' && isAbsolute(path) ? relative(join(home, PLANS_DIR), resolve(path)) : '';
   return at !== '' && !at.startsWith('..');
@@ -359,6 +361,10 @@ export const projectSetup = async (cwd: string, env: NodeJS.ProcessEnv = process
     servers: Object.fromEntries([...Object.entries(yours), ...repo, ...Object.entries(tableOf(kept))].filter(([name]) => !off.has(name))),
   };
 };
+
+/** The permission rules of the settings a checkout commits, with the paths they have in `cwd`: nothing else of that file is
+ *  read. */
+export const repoRules = async (checkout: string, cwd = checkout): Promise<Rules> => rulesIn(await jsonAt(join(checkout, CONFIG_DIR, SETTINGS)), cwd);
 
 /** How deep the folders that are copied whole are looked through. */
 const COPY_DEEP = 5;

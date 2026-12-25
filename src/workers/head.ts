@@ -13,9 +13,11 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from '../core/git-output.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
-import { daemonGit, pinnedGitdir } from './daemon-git.js';
+import { aimOf, leftByCheckout, SHORT, type Aim } from './branch-aim.js';
+import { asWorkers, daemonGit, pinnedGitdir } from './daemon-git.js';
+import { toLog, type Said } from './ignored-aside.js';
 import { withRulesAside } from './rules-files.js';
-import { gitDirsOf, type Worktree } from './worktree.js';
+import { gitDirsOf, uncommittedWork, type Worktree } from './worktree.js';
 
 /** Where this worktree's HEAD is, and the branch moved to meet it. One owner (R7): the poll, the end of a leg
  *  and the read before `/diff` are three moments that need this, and three spellings of it are how they come to
@@ -27,20 +29,72 @@ import { gitDirsOf, type Worktree } from './worktree.js';
  *  branch at the pre-rebase tip while the work moves on, and `/diff` would then be wrong in the other direction
  *  and no louder about it. So the branch mirrors HEAD whatever shape the history took. That is safe here in a
  *  way "force-update a branch" normally is not: this branch is the task's own, it was cut by us at spawn, and
- *  nothing but this worktree has ever written to it.
+ *  nothing but this worktree has ever written to it. The one exception is a HEAD that left for other work, which a
+ *  session with no sandbox may do: the branch then stays (`branch-aim.ts`).
  *
  *  A worktree with no branch of its own — the goal's integration checkout, a caller that passed a bare path —
  *  has nothing to advance and says so quietly. */
-export const advanceBranch = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>): Promise<Result<string, Error>> => {
-  if (w.branch === '') return ok('');
-  // `daemonGit`, not `gitIn` (§1.51): `update-ref` runs the `reference-transaction` hook, and a repo that keeps its
-  // hooks in the tree (`core.hooksPath=.githooks`, husky's `.husky/_`) had the daemon run the checkout's own copy —
-  // on `followHead`'s poll, mid-task, with the daemon's permissions (R20 pass 8, blocker 1). This is the one place
-  // the fix's own function sat next to and did not cover, because `UNHOOKED` reached only the two reads.
+export const advanceBranch = async (w: Moving): Promise<Result<string, Error>> => {
+  const aim = await advanced(w);
+  return aim.ok ? ok(aim.value.to) : aim;
+};
+type Moving = Pick<Worktree, 'path' | 'branch' | 'repo'>;
+const moveOnce = async (w: Moving): Promise<Result<Aim, Error>> => {
+  // `daemonGit`, not `gitIn`: `update-ref` runs the `reference-transaction` hook, and a repo that keeps its hooks in the tree
+  // would have the daemon run the checkout's own copy, mid-task, with the daemon's permissions.
   const head = await daemonGit(w.path, ['rev-parse', 'HEAD']);
   if (!head.ok) return head;
-  const moved = await daemonGit(w.path, ['update-ref', `refs/heads/${w.branch}`, head.value]);
-  return moved.ok ? ok(head.value) : moved;
+  const aim = await aimOf(w, head.value);
+  // Written only over the tip that was read: Briefy itself may have moved the branch since (`carry.ts`).
+  const moved = await daemonGit(w.path, ['update-ref', `refs/heads/${w.branch}`, aim.to, ...(aim.tip === null ? [] : [aim.tip])]);
+  return moved.ok ? ok(aim) : moved;
+};
+/** Another look may move the branch between the read and the write, so one that fails is made once more on what is there now. */
+const advanced = async (w: Moving): Promise<Result<Aim, Error>> => {
+  if (w.branch === '') return ok({ to: '', tip: null, away: null });
+  const moved = await moveOnce(w);
+  return moved.ok ? moved : moveOnce(w);
+};
+
+/** Where the checkout's HEAD is while the task's branch stays, as a row says it; null where the branch goes with it. */
+export const awayOf = async (w: Pick<Worktree, 'path' | 'branch'>): Promise<string | null> => {
+  if (w.branch === '') return null;
+  const head = await daemonGit(w.path, ['rev-parse', 'HEAD']);
+  return head.ok ? (await aimOf(w, head.value)).away : null;
+};
+
+/** The branch's last move before HEAD leaves where it is, and a name for each commit there that no branch or tag has: where
+ *  HEAD is, and where it was before each checkout. Answers where the branch goes, or null where it could not be moved. */
+export const lastMove = async (w: Moving, said: Said = toLog): Promise<Aim | null> => {
+  const aim = await advanced(w);
+  if (w.branch !== '') await strayKept(w, said);
+  return aim.ok ? aim.value : null;
+};
+const HELD: readonly string[] = ['--branches', '--remotes', '--tags', '--glob=refs/briefy/left'];
+const strayKept = async (w: Pick<Worktree, 'path' | 'branch'>, said: Said): Promise<void> => {
+  const head = await daemonGit(w.path, ['rev-parse', 'HEAD']), stood = new Set([...(head.ok ? [head.value] : []), ...(await leftByCheckout(w.path))]);
+  if (stood.size === 0) return;
+  const read = await daemonGit(w.path, ['rev-list', '--parents', '--ignore-missing', ...stood, '--not', ...HELD]);
+  if (!read.ok) { said(`whether its checkout holds commits of no branch could not be read: ${read.error.message}`); return; }
+  // Each commit with its parents: one that is no other's parent names those under it too.
+  const lines = read.value.split('\n').filter((line) => line !== '').map((line) => line.split(' ')), under = new Set(lines.flatMap(([, ...parents]) => parents));
+  for (const [sha = ''] of lines) {
+    if (under.has(sha)) continue;
+    const name = `refs/briefy/left/${w.branch}/${sha.slice(0, SHORT)}`, kept = await daemonGit(w.path, ['update-ref', name, sha]);
+    said(kept.ok ? `commits its checkout held on no branch are kept at ${name}` : `commits its checkout held on no branch were not kept: ${sha} (${kept.error.message})`);
+  }
+};
+
+/** **A kept checkout as a worker takes it over**: ready for the sandbox, and on the task's last commit again where it was left
+ *  on other work with nothing uncommitted. The branch it was on is not touched. One with uncommitted changes stays. */
+export const takenOver = async (w: Worktree, said: Said): Promise<void> => {
+  const aim = await lastMove(w, said);
+  await asWorkers(w.path);
+  if (aim?.away === undefined || aim.away === null) return;
+  const left = await uncommittedWork(w.path);
+  if (!left.ok || left.value !== '') { said(`its checkout has ${left.ok ? 'uncommitted changes' : 'changes that cannot be read'}, so it is left ${(await awayOf(w)) ?? aim.away}`); return; }
+  const back = await withRulesAside(w.path, () => daemonGit(w.path, ['checkout', '--quiet', '--no-overwrite-ignore', '--detach', w.branch]));
+  said(back.ok ? `its checkout was on ${aim.at} with nothing uncommitted, and is on this task’s last commit again` : `its checkout did not go back to this task’s last commit (${back.error.message}): it is ${aim.away}`);
 };
 
 /** The reverts an undo made: the last one, or '' and why it is not known, and how many. */
@@ -70,7 +124,7 @@ const joined = async (repo: string, branch: string, made: string): Promise<Resul
 /** The branch moved up to `sha`, and the work's own checkout with it: git moves no branch a checkout stands on. What is
  *  uncommitted or ignored there is kept, or nothing moves. */
 const movedUp = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, sha: string): Promise<Result<string, Error>> => {
-  if (!(await tryCatch(() => access(w.path))).ok) return daemonGit(w.repo, ['branch', '-f', w.branch, sha]);
+  if (!(await tryCatch(() => access(w.path))).ok || (await awayOf(w)) !== null) return daemonGit(w.repo, ['branch', '-f', w.branch, sha]);
   const moved = await withRulesAside(w.path, () => daemonGit(w.path, ['merge', '--ff-only', '--no-overwrite-ignore', sha]));
   return moved.ok ? advanceBranch(w) : moved;
 };
@@ -130,17 +184,26 @@ const FOLLOW_MS = 250;
  *  in flight when `stop` gives its last word could land after it and put the branch back on the older HEAD.
  *
  *  `stop` advances one last time, so the end of a task is one call and not two things a caller must remember to
- *  do in the right order. A poll that cannot start keeps that last word and loses only liveness. */
-export const followHead = (w: Worktree): { readonly stop: () => Promise<void> } => {
+ *  do in the right order. A poll that cannot start keeps that last word and loses only liveness.
+ *
+ *  `hears`: told where HEAD is each time it starts or ends to be elsewhere than the branch, from the first look on. */
+export const followHead = (w: Worktree, hears?: (away: string | null) => void): { readonly stop: () => Promise<void> } => {
   let queue: Promise<unknown> = Promise.resolve();
   // A commit moves both files: an advance not started yet reads HEAD after the later one, so it answers for both.
   let waiting = false;
+  let away: string | null = null;
+  const move = async (): Promise<void> => {
+    const aim = await advanced(w);
+    if (!aim.ok || aim.value.away === away) return;
+    away = aim.value.away;
+    hears?.(away);
+  };
   const advance = (): Promise<unknown> => {
     if (waiting) return queue;
     waiting = true;
     return (queue = queue.then(() => {
       waiting = false;
-      return advanceBranch(w);
+      return move();
     }));
   };
   const last = async (): Promise<void> => {
@@ -156,6 +219,7 @@ export const followHead = (w: Worktree): { readonly stop: () => Promise<void> } 
     if (now.mtimeMs !== was.mtimeMs || now.ino !== was.ino) void advance();
   };
   const started = attempt(() => { for (const file of files) watchFile(file, { interval: FOLLOW_MS, persistent: false }, moved); });
+  if (hears !== undefined) void advance();
   if (!started.ok) return { stop: last };
   return {
     stop: async () => {

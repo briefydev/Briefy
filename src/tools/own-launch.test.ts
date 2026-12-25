@@ -3,13 +3,17 @@
 import { BORN } from '../workers/owner-mark.js';
 import { MARKED_CLI } from '../workers/adapter.js';
 import { branchesIn, remotePair, toolCtx, watchedCtx, went } from './fixture.js';
+import { CONFIG_DIR } from '../workers/own-config.js';
+import { projectAt } from './call-place.js';
+import { decidedAt } from './own.js';
 import { ownLaunch } from './own-launch.js';
+import { takesYours } from './yours.js';
 import type { ToolContext } from './types.js';
 import type { OwnCall } from '../providers/types.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { err, ok } from '../core/result.js';
-import type { Way } from './push-ask.js';
+import type { Way } from '../workers/worker-git.js';
 import { quoted } from '../core/shell.js';
 import { lastUndo } from '../core/undo.js';
 import type { Stamped } from '../core/events.js';
@@ -23,6 +27,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const line = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true });
 /** The reason as a prompt says it, whether or not it opens a sentence. */
 const WHY = NOT_DIALLED_HERE.slice(1);
+/** A CLI with no sandbox of its own on. */
+const OFF = (): Promise<undefined> => Promise.resolve(undefined);
 const NO_COMMANDS = { first: () => Promise.resolve(false), pushNamed: () => Promise.resolve(false) };
 /** The door on `ctx`, a checked terminal's turn on full-auto, every card kept and answered `y`. */
 const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
@@ -36,14 +42,14 @@ const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
 /** The person's launch started on a folder with a remote. */
 const onRemote = async () => {
   const pair = await remotePair(), on = doorOn(toolCtx(pair.work));
-  return { ...pair, ...on, ...await on.asYou.start() };
+  return { ...pair, ...on, ...await on.asYou.start(OFF) };
 };
 
 /** One more commit in `work`, or, with `--amend`, another in place of its last. */
 const commit = (work: string, ...more: readonly string[]): Promise<boolean> => went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two', ...more], {});
 
 /** The environment a session starts with. */
-const startedWith = async (ctx = watchedCtx('own-launch').ctx): Promise<Readonly<Record<string, string>>> => { const { env, done } = await doorOn(ctx).asYou.start(); done(); return env; };
+const startedWith = async (ctx = watchedCtx('own-launch').ctx): Promise<Readonly<Record<string, string>>> => { const { env, done } = await doorOn(ctx).asYou.start(OFF); done(); return env; };
 
 describe('the person’s own launch', () => {
   afterEach(() => { vi.unstubAllEnvs(); });
@@ -56,19 +62,30 @@ describe('the person’s own launch', () => {
 
   it('is not given where git asks at no push', async () => {
     const launch = ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(err('this git asks at no push')) });
-    await expect(launch.start()).rejects.toThrow('this git asks at no push');
+    await expect(launch.start(OFF)).rejects.toThrow('this git asks at no push');
+  });
+
+  it('is not given where git asks from a hooks folder and the CLI’s own sandbox is on, and is on a git that needs no such folder', async () => {
+    const ownSandbox = vi.fn((how?: string) => Promise.resolve(how));
+    const start = (way: Way, how?: string): ReturnType<ReturnType<typeof ownLaunch>['start']> =>
+      ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)) }).start(() => ownSandbox(how));
+    await expect(start('folder', 'on by the setting x')).rejects.toThrow('that the CLI’s own sandbox, on by the setting x, may keep git from reading. Git 2.54 or later needs no such folder');
+    ownSandbox.mockClear();
+    (await start('config', 'on by the setting x')).done();
+    expect(ownSandbox).not.toHaveBeenCalled();
+    (await start('folder')).done();
   });
 
   it('is not given where the daemon’s environment, which its CLI has whole, keeps git from asking', async () => {
     vi.stubEnv('GIT_CONFIG_PARAMETERS', "'hook.briefy-push.enabled'='false' 'core.hooksPath'='/dev/null'");
-    await expect(doorOn(watchedCtx('own-launch').ctx).asYou.start()).rejects.toThrow('did not run a hook set in config');
+    await expect(doorOn(watchedCtx('own-launch').ctx).asYou.start(OFF)).rejects.toThrow('did not run a hook set in config');
   });
 
   it('is not given where the git its commands find first is on an empty entry of the PATH, which is not started', async () => {
     const { ctx } = watchedCtx('own-launch'), ran = join(ctx.cwd, 'ran');
     writeFileSync(join(ctx.cwd, 'git'), `#!/bin/sh\ntouch ${JSON.stringify(ran)}\n`, { mode: 0o755 });
     vi.stubEnv('PATH', `${delimiter}${process.env['PATH'] ?? ''}`);
-    await expect(doorOn(ctx).asYou.start()).rejects.toThrow(`${join(ctx.cwd, 'git')} was not checked`);
+    await expect(doorOn(ctx).asYou.start(OFF)).rejects.toThrow(`${join(ctx.cwd, 'git')} was not checked`);
     expect(existsSync(ran)).toBe(false);
   });
 
@@ -87,7 +104,7 @@ describe('the person’s own launch', () => {
     const other = await tempDir(), { ctx, events } = watchedCtx('own-launch'), { asYou } = doorOn(ctx);
     writeFileSync(join(other, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     vi.stubEnv('PATH', `${process.env['PATH'] ?? ''}${delimiter}${other}`);
-    (await asYou.start()).done();
+    (await asYou.start(OFF)).done();
     expect(await asYou.first('u1', line('ls'), false)).toBe(false);
     await vi.waitFor(() => { expect(rows(events)).toContainEqual(expect.stringContaining(`${join(other, 'git')} did not run a hook set in config`)); }, { timeout: 15_000 });
   }, 20_000);
@@ -96,7 +113,7 @@ describe('the person’s own launch', () => {
    *  what the look said before it has been counted. */
   const looked = async ({ ctx, events }: ReturnType<typeof watchedCtx>, way: Way, last: string): Promise<void> => {
     const launch = ownLaunch({ context: () => ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)), others: (_folder, asks) => Promise.resolve(['one git asks at no push', `${last}, by its ${asks}`]) });
-    (await launch.start()).done();
+    (await launch.start(OFF)).done();
     await launch.first('u1', { kind: 'read', path: join(ctx.cwd, 'notes.md') }, false);
     await vi.waitFor(() => { expect(rows(events)).toContain(`${last}, by its ${way}`); });
   };
@@ -115,7 +132,7 @@ describe('the person’s own launch', () => {
 
   it('tells the model, where pushes ask from a hooks folder, that commands which install hooks are the user’s to run', async () => {
     const said = async (way: Way): Promise<string | undefined> => {
-      const launched = await ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)) }).start();
+      const launched = await ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)) }).start(OFF);
       launched.done();
       return launched.said;
     };
@@ -291,6 +308,84 @@ describe('the person’s own launch', () => {
       expect([await went(work, push, env), await went(work, push, env)]).toEqual([true, true]);
       expect(cards).toHaveLength(1);
     } finally { done(); }
+  });
+
+  it('reads a call made in a worktree of the project from there: the branch it pushes, the files it loses and the file it edits', async () => {
+    const { work, remote, door, asYou, cards, env, done } = await onRemote(), tree = join(work, CONFIG_DIR, 'worktrees', 'side');
+    try {
+      expect(await went(work, ['worktree', 'add', '-q', '-b', 'side', tree], {})).toBe(true);
+      expect(await commit(tree)).toBe(true);
+      const from = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true, from: tree }), handed = { reason: '', person: true };
+      expect(await asYou.first('u1', from('git push origin HEAD:side'), false)).toBe(true);
+      expect(await door.permit(from('git push origin HEAD:side'), undefined, 'u1', handed)).toBeNull();
+      // The yes was for the worktree's branch, so the push as git starts it there is the one it named.
+      expect(await went(tree, ['push', 'origin', 'HEAD:side'], env)).toBe(true);
+      expect([cards.length, branchesIn(remote)]).toEqual([1, 'side']);
+      const lost = await takesYours(tree, 'rm -rf ../side', { temp: null, since: Date.now() + 60_000, project: await projectAt(work, tree) });
+      expect(lost?.names).toEqual([expect.stringMatching(/\/worktrees\/side\/\.git$/u)]);
+      expect([await projectAt(work, tree), await projectAt(work, join(work, CONFIG_DIR)), await projectAt(work, undefined)]).toEqual([tree, work, work]);
+      const edit: OwnCall = { kind: 'edit', path: join(tree, 'a.ts'), from: tree };
+      expect(await asYou.first('u2', edit, false)).toBe(false);
+      expect(await door.permit(edit, undefined, 'u2', handed)).toBeNull();
+      expect(cards.at(-1)).toBe(`change ${join(tree, 'a.ts')}?`);
+    } finally { done(); }
+  });
+
+  /** The person's session on a project with a worktree, each card's options and words kept, and each that can be kept for good kept so. */
+  const inWorktree = async () => {
+    const { work } = await remotePair(), tree = join(work, CONFIG_DIR, 'worktrees', 'side'), offered: (readonly string[])[] = [], said: string[] = [];
+    expect(await went(work, ['worktree', 'add', '-q', '-b', 'side', tree], {})).toBe(true);
+    const ctx = toolCtx(work), { door, asYou } = doorOn(ctx, { ask: (text, options) => { said.push(text); offered.push(options); return Promise.resolve(options.includes('always') ? 'always' : 'y'); } });
+    const yours = door.apart?.(() => true, 'yours');
+    if (yours === undefined) throw new Error('the door has no session of its own');
+    /** What the prompt of this call offered, or null where it raised none. */
+    const prompt = async (call: OwnCall): Promise<readonly string[] | null> => { offered.length = 0; expect(await yours.permit(call, undefined, 'u1', { reason: '', person: true })).toBeNull(); return offered[0] ?? null; };
+    return { work, tree, ctx, asYou, said, prompt };
+  };
+  const ALWAYS = ['allow', 'deny', 'always'], ONCE = ['y', 'n'];
+  const ranFrom = (command: string, from: string): OwnCall => ({ kind: 'shell', command, asYou: true, from });
+
+  it('holds an "always" for a command in the project and its worktrees, but for no push, deletion or secret there', async () => {
+    const { work, tree, prompt } = await inWorktree();
+    writeFileSync(join(tree, '.env'), 'SERVICE_KEY=held\n');
+    expect([await prompt(line('npm test')), await prompt(ranFrom('npm test', tree)), await prompt(ranFrom('npm test', join(work, CONFIG_DIR)))]).toEqual([ALWAYS, null, null]);
+    for (const command of ['git push', 'cat .env', 'rm -f /etc/hosts']) expect([await prompt(ranFrom(command, tree)), await prompt(ranFrom(command, tree))]).toEqual([ONCE, ONCE]);
+  });
+
+  it('holds an "always" for a command in any other folder there alone', async () => {
+    const { prompt } = await inWorktree(), other = await tempDir(), third = await tempDir();
+    expect([await prompt(ranFrom('npm test', other)), await prompt(ranFrom('npm test', other))]).toEqual([ALWAYS, null]);
+    expect([await prompt(ranFrom('npm test', third)), await prompt(line('npm test'))]).toEqual([ALWAYS, ALWAYS]);
+  });
+
+  it('searches a worktree of the project with no card, as the project it is, and asks about a file of secrets there', async () => {
+    const { work, tree, ctx, asYou } = await inWorktree();
+    const search = (path: string, file: string): Extract<OwnCall, { readonly kind: 'read' }> => ({ kind: 'read', path, files: [join(path, file)], from: tree });
+    expect([(await decidedAt(ctx, search(tree, '*.ts'))).cwd, (await decidedAt(ctx, search(work, '*.ts'))).cwd]).toEqual([tree, work]);
+    expect([await asYou.first('u1', search(tree, '*.ts'), false), await asYou.first('u1', search(tree, '.env'), false)]).toEqual([false, true]);
+  });
+
+  it('names whole the files a call made in a worktree deletes or moves, each from the folder it runs in', async () => {
+    const { work, tree, said, prompt } = await inWorktree(), from = join(tree, 'src');
+    mkdirSync(from);
+    await prompt({ kind: 'edit', path: join(from, 'a.ts'), from, does: 'delete' });
+    await prompt({ kind: 'edit', path: join(from, 'a.ts'), from, does: { move: 'a.ts', to: '../b.ts' } });
+    await prompt({ kind: 'edit', path: join(work, 'c.ts'), from, does: { move: 'a.ts', to: join(work, 'c.ts') } });
+    expect(said).toEqual([
+      expect.stringContaining(`delete ${join(from, 'a.ts')}?`),
+      expect.stringContaining(`move ${join(from, 'a.ts')} to ${join(tree, 'b.ts')}?`),
+      expect.stringContaining(`move ${join(from, 'a.ts')} to ${join(work, 'c.ts')}?`),
+    ]);
+  });
+
+  it('keeps the worktree that a post is made from, so ^Z takes back what its run changes there', async () => {
+    const { tree, ctx } = await inWorktree(), { door } = doorOn(ctx), kept: string[] = [], post = ranFrom('copilot -p hi --share-gist', tree);
+    ctx.bus.subscribe((e) => { if (e.type === 'chat.ran') kept.push(e.root); });
+    door.seen('u1', post, { name: 'shell', input: {} });
+    expect(await door.permit(post, undefined, 'u1', { reason: '', person: true })).toBeNull();
+    writeFileSync(join(tree, 'made.md'), 'by its run\n');
+    door.said('u1', '', false);
+    await vi.waitFor(() => { expect(kept).toEqual([tree]); });
   });
 
   it('takes a yes for the one push it named: another that starts first asks by itself, and leaves that yes as it was', async () => {

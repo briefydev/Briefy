@@ -168,7 +168,7 @@ describe('integration by git', () => {
     const fix = await taskBranch(repo, 'goal-pr-fix', 'fix.txt', 'PR fix\n');
     git(fix.path, ['merge', '-q', '--no-edit', ref]);
     const fixed = git(fix.path, ['rev-parse', 'HEAD']).trim();
-    expect(await carryTo(repo, { worktree: goal.path, branch: goal.branch }, fixed)).toEqual({ ok: true, value: fixed });
+    expect(await carryTo(repo, { worktree: goal.path, branch: goal.branch, said: () => undefined }, fixed)).toEqual({ ok: true, value: fixed });
     expect(git(goal.path, ['symbolic-ref', 'HEAD']).trim()).toBe(ref);
     expect(git(repo, ['rev-parse', ref]).trim()).toBe(fixed);
 

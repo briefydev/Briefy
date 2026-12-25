@@ -3,6 +3,7 @@
 // merged on its own (B1). A test of the constructor cannot see that. These capture what the boot passed and ask it
 // directly.
 import { describe, expect, it, vi } from 'vitest';
+import { openLaunch } from '../tools/session-launch.js';
 import { mustBoot, NO_AUTH, switchFullAutoOn } from '../evals/scripted.js';
 import { openableWorker, quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
@@ -51,7 +52,7 @@ vi.mock('./front.js', async (importOriginal) => {
 });
 let executorEnded: PoolOptions['onExecutorExit'];
 let workerRules: PoolOptions['rules'] | undefined;
-let poolTraced: PoolOptions['traced'];
+let poolTraced: PoolOptions['traced'], poolOpen: PoolOptions['open'];
 let dialledHere: (() => boolean) | undefined;
 let poolContext: PoolOptions['context'];
 let commandsUnasked: TaskRunnerOptions['commandsUnasked'];
@@ -121,6 +122,7 @@ vi.mock('../workers/pool.js', async (importOriginal) => {
       workerRules = o.rules;
       poolTraced = o.traced;
       poolContext = o.context;
+      poolOpen = o.open;
       return actual.createPool(o);
     },
   };
@@ -593,12 +595,13 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
   // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
   // dial as asked for now, so full-auto asks nobody in shadow either.
   // Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a card.
-  it('hands the pool whose work a task is, and the gate which workers no sandbox holds', async () => {
+  it('hands the pool whose work a task is and what an open worker starts with, and the gate which workers no sandbox holds', async () => {
     const b = await booted(), filed = (facts: { readonly ranAsPerson?: true }): string => {
       const id = b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement');
       if (!id.ok) throw id.error;
       return id.value;
     };
+    expect(poolOpen).toBe(openLaunch);
     const ref = { workerId: 'w1', taskId: '1', mode: 'implement' } as const;
     vi.stubEnv('BRIEFY_JAIL', '');
     try {

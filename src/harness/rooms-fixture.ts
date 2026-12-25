@@ -17,6 +17,7 @@ import { createPool, type Leased, type PoolOptions } from '../workers/pool.js';
 import { moveAll, type Mover } from '../workers/sandbox-move.js';
 import { standInDoor } from '../workers/room-fixture.js';
 import { createWarmth } from '../workers/warmth.js';
+import { openLaunch } from '../tools/session-launch.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { createQuota } from './quota.js';
 import { withRooms } from './room-controls.js';
@@ -42,7 +43,7 @@ type OpenPool = { readonly repo: string; readonly pool: ReturnType<typeof create
  *  with, each one closed, and the tasks that are the user's own, which `start` adds to. */
 export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> => {
   const repo = await tempRepo(), own = new Set<string>(), spawned: SpawnOptions[] = [], closed: string[] = [], movers = o.movers ?? new Set<Mover>();
-  const capability = { ...capabilityNamed('codex', 'plan', MODELS), mayOpen: true as const };
+  const capability = { ...capabilityNamed('codex', 'plan', MODELS), mayOpen: '/bin/sh' as const };
   const adapter: WorkerAdapter = { capability, spawn: (s) => {
     spawned.push(s);
     return {
@@ -50,7 +51,7 @@ export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> 
       park: () => Promise.resolve(ok('session')), async *send() { /* No turn runs on it. */ },
     };
   } };
-  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter], bus: createBus(), jail: 'seatbelt', traced: (id) => own.has(id), restsOn: () => true, movers, ...o });
+  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter], bus: createBus(), jail: 'seatbelt', open: { ...openLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) }, traced: (id) => own.has(id), restsOn: () => true, movers, ...o });
   const start = async (taskId: string): Promise<Leased> => {
     own.add(taskId);
     holdSettings({ '': { ownWork: 'open' } });

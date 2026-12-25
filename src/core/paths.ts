@@ -67,7 +67,7 @@ export const homeUnusable = (home: string): string => {
  *  files 0644, so another account on the machine read `browser-key.json` and took a seat at the /front door. Made
  *  0700, and a home an older build made is closed on every start. `mode` covers only what `mkdir` creates, hence the
  *  chmod; one that fails (a home on a volume with no modes) leaves Briefy running, as it ran before. */
-const OWNER_ONLY_DIR = 0o700;
+export const OWNER_ONLY_DIR = 0o700;
 export const makeHome = async (home: string = HOME_DIR): Promise<void> => {
   await mkdir(home, { recursive: true, mode: OWNER_ONLY_DIR });
   await chmod(home, OWNER_ONLY_DIR).catch(() => undefined);
@@ -170,6 +170,10 @@ export const paths = {
    *  different one (§5). Never leaves the machine and never travels in a brief — only what it signs does. */
   installKey: join(HOME_DIR, 'install.key'),
 } as const;
+
+/** What else in the home holds a key or a token: the browser extension's key, a token for each running tool server, the
+ *  Android helper's, and the user's tool servers as a CLI is given them. */
+export const TOKEN_FILES = { browser: 'browser-key.json', tools: 'mcp', device: join('device', 'helper.token'), servers: 'mcp-servers' } as const;
 
 /** Briefy's one tool home: what jailed commands' package managers and build tools write, kept between tasks
  *  (`scratch.ts toolHomeEnv`). Read through `paths.home` when asked, so it is always beneath the home a test moved it to;

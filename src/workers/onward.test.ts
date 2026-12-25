@@ -12,7 +12,9 @@ import { onHost } from './jail-fixture.js';
 import { callThrough, connectVia, joined, maskedRoom, portOf, proxyStandIn, tunnelVia } from './mask-fixture.js';
 import { tryCatch } from '../core/result.js';
 import { authoritiesOf, besideProxy, dial, dialSecure, onwardOf, sendOnward, type Address } from './onward.js';
+import { SESSIONS_HELD } from './keeper-fixture.js';
 import { LOGIN_PASSES_PROXY, PASSES_PROXY, startOf } from './keeper-start.js';
+import { lastAsked } from './session-calls.js';
 import { unjailed } from './jail.js';
 import { egressFor } from './pool-room.js';
 import { TerminalEnvironment } from './terminal-env.js';
@@ -80,6 +82,10 @@ const plainVia = (port: number, who: string): Promise<string> => new Promise((re
   }).once('error', (e) => { resolve(e.message); }).end();
 });
 
+/** A session of the user's own, started in this environment. */
+const openFor = (workerId: string, environment: TerminalEnvironment | undefined): ReturnType<typeof startOf> =>
+  startOf({ workerId, cwd: '/', open: { environment, own: null, joins: false } }, { environment, joins: false, held: SESSIONS_HELD, push: () => Promise.resolve(null), left: { keep: () => undefined }, reads: undefined, last: lastAsked() });
+
 describe('the proxy an environment names', () => {
   it('is read as the user’s tools read it: lowercase first, a bare address as HTTP, one for each kind of call', () => {
     expect(proxied({ HTTPS_PROXY: 'http://upper.test:1', https_proxy: 'lower.test:2' }, 'a.test')).toBe('lower.test:2');
@@ -119,7 +125,7 @@ describe('an open session’s own proxy', () => {
 
   onHost('is all a JVM is told besides the user’s own certificates, and a worker with no sandbox is told of none', async () => {
     const trust = '-Djavax.net.ssl.trustStore=/corp/trust.jks', yours = { JAVA_TOOL_OPTIONS: trust, SSL_CERT_FILE: '/corp/roots.pem', NODE_EXTRA_CA_CERTS: '/corp/roots.pem' };
-    const environment = TerminalEnvironment.from(yours), start = await startOf({ workerId: 'w-open', cwd: '/', open: { environment } }, environment);
+    const environment = TerminalEnvironment.from(yours), start = await openFor('w-open', environment);
     const { egress } = await openProxy({});
     try {
       const { HTTPS_PROXY, JAVA_TOOL_OPTIONS = '' } = egress.env('w-open'), told = { ...yours, ...start.told(egress, { through: true }) };
@@ -233,12 +239,12 @@ describe('a login call Briefy sends on for an open session', () => {
   });
 
   it('gives a JVM the user’s own options, and Briefy’s proxy after them', async () => {
-    const environment = TerminalEnvironment.from({ JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8' }), start = await startOf({ workerId: 'w-java', cwd: '/', open: { environment } }, environment);
+    const environment = TerminalEnvironment.from({ JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8' }), start = await openFor('w-java', environment);
     try { expect(start.told({ port: () => 1, env: () => ({ JAVA_TOOL_OPTIONS: '-Dhttps.proxyPort=1' }) }, { through: true })).toEqual({ JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8 -Dhttps.proxyPort=1' }); } finally { start.end(); }
   });
 
   onHost('is not sent through a SOCKS4 proxy, which the session’s row says, and only where a login is sent on for it', async () => {
-    const environment = TerminalEnvironment.from({ ALL_PROXY: 'socks4://127.0.0.1:1080' }), start = await startOf({ workerId: 'w-socks4', cwd: '/', open: { environment } }, environment);
+    const environment = TerminalEnvironment.from({ ALL_PROXY: 'socks4://127.0.0.1:1080' }), start = await openFor('w-socks4', environment);
     expect([start.notes({ through: false }), start.notes({ through: true })]).toEqual([[], [PASSES_PROXY]]);
     const m = await maskedRoom({ upstream: { host: 'vendor.test', port: HTTPS, secure: true } }, 'the-real-token', { who: 'w-socks4', source: 'a test' });
     try { expect([start.notes({ through: false }), start.notes({ through: true })]).toEqual([[LOGIN_PASSES_PROXY], [PASSES_PROXY]]); } finally { start.end(); m.forget(); }

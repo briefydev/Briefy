@@ -1,14 +1,16 @@
 // A room on a holder of an older protocol (scale step 3, the owner 2026-10-22: "Move each at idle"): found where it
 // runs, asked to move only once it is idle and quiet, and the old holder told to stop when the last one has left.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import type { Socket } from 'node:net';
 import { z } from 'zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { err, ok } from '../core/result.js';
 import type { RoomNews } from './adapter.js';
+import { looked } from './fixture.js';
 import { holderAt } from './keeper-fixture.js';
 import { keeperPeer } from './keeper-peer.js';
-import { endOpen, holderOf, leftOlder, moveAtIdle } from './keeper-move.js';
+import { endOpen, holderOf, leftOlder, liveAs, moveAtIdle } from './keeper-move.js';
 import { onSocket } from './jail-fixture.js';
 import { claimOf, placeOf, PROTOCOL } from './keeper-place.js';
 
@@ -70,6 +72,27 @@ describe('moving a room at its idle', () => {
       await leftOlder(b, names[1]);
       expect(stops).toEqual([{ force: false }]);
     } finally { server.close(); }
+  });
+});
+
+describe('how a live session runs', () => {
+  onSocket('is what the holder that runs answers, no session where none runs, and unknown where the answer cannot be read', async () => {
+    mkdirSync(paths.home, { recursive: true });
+    expect([await liveAs('room-8'), existsSync(placeOf(PROTOCOL).socket)]).toEqual([ok(null), false]);
+    writeFileSync(placeOf(PROTOCOL).token, 'test-holder-token');
+    const says: Readonly<Record<string, unknown>> = { 'room-8': 'open', 'room-9': 'sandboxed', 'room-10': null, 'room-11': 'perhaps' };
+    const sockets: Socket[] = [], server = await holderAt(paths.home, (socket) => {
+      sockets.push(socket);
+      keeperPeer(socket, (method, value) => Promise.resolve(ok(method === 'runs' ? says[z.object({ workerId: z.string() }).parse(value).workerId] : method)), () => undefined);
+    }, PROTOCOL);
+    try {
+      expect(await Promise.all(Object.keys(says).map(liveAs))).toEqual([ok('open'), ok('sandboxed'), ok(null), err('the room holder gave an unreadable answer')]);
+    } finally {
+      // The link is kept for as long as its socket is open, and the next case has a holder of its own.
+      server.close();
+      await Promise.all(sockets.filter(({ destroyed }) => !destroyed).map((socket) => new Promise((resolve) => { socket.once('close', resolve).destroy(); })));
+      await looked();
+    }
   });
 });
 

@@ -46,11 +46,13 @@ describe('the stamp of the setup a worker’s home is laid out from', () => {
       server: () => { trust({ mcpServers: { docs: { command: 'docs' } } }); },
       'what the CLI counts for itself': () => { trust({ mcpServers: { docs: { command: 'docs' } }, numStartups: 7 }); },
       'the repo’s skill': () => { put(join(cwd, '.claude', 'skills', 'ship', 'SKILL.md'), 'longer'); },
+      'the repo’s settings, which no worker kept warm is given': () => { put(join(cwd, '.claude', 'settings.json'), '{"permissions":{"deny":["Read(*.pem)"]}}'); },
       transcript: () => { put(join(dir, 'projects', 'p', 's.jsonl')); },
     })).toEqual({
       nothing: false, instructions: true, setting: true, 'the same setting, written again': false, 'new skill': true, 'edited skill': true,
       'a skill’s own data, read live': false, 'removed skill': true, 'nested command': true, 'a folder that leads back to itself': true,
-      'a file manager’s own file': false, server: true, 'what the CLI counts for itself': false, 'the repo’s skill': true, transcript: false,
+      'a file manager’s own file': false, server: true, 'what the CLI counts for itself': false, 'the repo’s skill': true,
+      'the repo’s settings, which no worker kept warm is given': false, transcript: false,
     });
   });
 

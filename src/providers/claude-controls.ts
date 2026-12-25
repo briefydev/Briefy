@@ -1,5 +1,5 @@
 // The installed CLI's enforcing callbacks, shared by the worker and whole chat harness.
-import type { Options } from '@anthropic-ai/claude-agent-sdk';
+import type { Options, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { BinaryControls, ClaudeProtocol } from './claude-protocol.js';
 import { tryCatch } from '../core/result.js';
@@ -8,7 +8,24 @@ const permission = z.object({
   tool_name: z.string(), input: z.record(z.string(), z.unknown()), tool_use_id: z.string(), request_id: z.string(),
   mcp_server: z.object({ name: z.string(), source: z.string() }).optional(),
   decision_reason: z.string().optional(), decision_reason_type: z.string().optional(),
+  permission_suggestions: z.array(z.unknown()).optional(), suppress_always_allow_rule: z.boolean().optional(),
 });
+/** What the CLI suggests a yes covers from then on, of the kinds that can hold for one session. A mode is the dial's to set,
+ *  and the `projectSettings` file is committed with the work. */
+const kept = { destination: z.enum(['session', 'localSettings', 'userSettings']) };
+const suggestion = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('addRules'), behavior: z.literal('allow'), rules: z.array(z.object({ toolName: z.string(), ruleContent: z.string().min(1).optional() })).min(1), ...kept }),
+  z.object({ type: z.literal('addDirectories'), directories: z.array(z.string()).min(1), ...kept }),
+]);
+export const suggestedIn = (suggested: readonly unknown[] = []): PermissionUpdate[] => suggested.flatMap((s): PermissionUpdate[] => {
+  const read = suggestion.safeParse(s);
+  if (!read.success) return [];
+  if (read.data.type === 'addDirectories') return [read.data];
+  const rules = read.data.rules.map(({ toolName, ruleContent }) => ({ toolName, ...(ruleContent === undefined ? {} : { ruleContent }) }));
+  return [{ ...read.data, rules }];
+});
+/** Those suggestions as they are sent back for this session alone, on which the CLI writes no file. */
+export const forSession = (updates: readonly PermissionUpdate[]): PermissionUpdate[] => updates.map((u) => ({ ...u, destination: 'session' }));
 /** What the CLI says of a call it asks leave for. The SDK's own type leaves the reason's kind out. */
 export type CliAsk = Parameters<NonNullable<Options['canUseTool']>>[2] & { readonly decisionReasonType?: string };
 const hookInput = z.object({ hook_event_name: z.literal('PreToolUse'), session_id: z.string(), transcript_path: z.string(), cwd: z.string(), tool_name: z.string(), tool_input: z.unknown(), tool_use_id: z.string() }).loose();
@@ -29,6 +46,8 @@ const afterCall = (matchers: Matchers): NonNullable<BinaryControls['hooks']> => 
 
 /** A permission mode as the CLI says it back, in an answer or on a hook: `manual` is its `default`. */
 export const modeSaid = (mode: string): string => (mode === 'manual' ? 'default' : mode);
+/** Said for a CLI Briefy cannot put in a mode. */
+export const TAKES_NONE = 'it takes none from Briefy';
 /** Null where an open CLI took `mode`, by its own answer; else why not, in its own words. It throws where the CLI does not run. */
 export const takesMode = async (protocol: Pick<ClaudeProtocol, 'control' | 'alive'>, mode: string): Promise<string | null> => {
   const said = await tryCatch(() => protocol.control({ subtype: 'set_permission_mode', mode }));
@@ -63,6 +82,7 @@ export const claudeControls = (options: Pick<Options, 'canUseTool' | 'hooks' | '
       ...(r.mcp_server === undefined ? {} : { mcpServer: r.mcp_server }),
       ...(r.decision_reason === undefined ? {} : { decisionReason: r.decision_reason }),
       ...(r.decision_reason_type === undefined ? {} : { decisionReasonType: r.decision_reason_type }),
+      suggestions: suggestedIn(r.permission_suggestions), suppressAlwaysAllowRule: r.suppress_always_allow_rule === true,
     };
     return { ...await options.canUseTool(r.tool_name, r.input, asked), toolUseID: r.tool_use_id };
   },

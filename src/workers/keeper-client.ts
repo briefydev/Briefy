@@ -1,13 +1,14 @@
 // The pool's worker contract over the holder's socket: frames and keys reach the same process after a restart.
 import { z } from 'zod';
 import type { Size } from '../core/cell.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { frameResult, screenResult } from '../core/rpc.js';
 import { PTY } from '../core/budgets.js';
-import type { RoomNews, RoomSpawn, SpawnOptions, Worker, WorkerAdapter } from './adapter.js';
+import type { RoomDoor, RoomNews, RoomSpawn, SpawnOptions, Worker, WorkerAdapter } from './adapter.js';
+import { storeAt } from './daemon-git.js';
 import type { JailSpec } from './jail.js';
 import { keeperPacket } from './keeper-packet.js';
-import { BOUNDARY_CHANGED, keeperSize, keeperNews } from './keeper-wire.js';
+import { BOUNDARY_CHANGED, NOT_STARTED, keeperSize, keeperNews } from './keeper-wire.js';
 import { registerKeeper } from './keeper-callbacks.js';
 import { holderOf, leftOlder, moveAtIdle, ownHolder, type Holder } from './keeper-move.js';
 import { KEYS_PROTOCOL, PROTOCOL } from './keeper-place.js';
@@ -19,7 +20,7 @@ const metadata = z.object({ size: keeperSize, live: z.boolean(), news: z.array(k
 /** Keys as a holder of `protocol` takes them: bytes as base64 from 5 on, text before it, which is what it always took. */
 const keysFor = (protocol: number, bytes: Uint8Array): readonly [string, string] => (protocol >= KEYS_PROTOCOL ? ['keys', Buffer.from(bytes).toString('base64')] : ['type', Buffer.from(bytes).toString('utf8')]);
 
-export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly room: RoomSpawn; readonly jail: JailSpec }): Worker => {
+export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly room: RoomSpawn; readonly jail: JailSpec; readonly own: RoomDoor['own'] | undefined }): Worker => {
   let live = true;
   let attached = false;
   let peer: KeeperPeer | null = null;
@@ -51,12 +52,21 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
    *  sent once it has. Refused, the new program stayed at the default 78×40 under a smaller pane (task 187, 2026-10-14). */
   const early: { size: Size | null } = { size: null };
   let open = false;
+  /** Whether a holder was asked to start it: what became of that is then not known without its answer. */
+  let sent = false;
   /** Opened on `h` — and, where it closed the old program for a changed boundary and said to open it again, opened again
    *  at once on the current one, on its session: said "failed to resume", the room waited closed for words of yours. */
   const openOn = async (h: Holder): Promise<Result<unknown, string>> => {
+    sent = false;
     const connected = await h.link;
     if (!connected.ok) return connected;
-    const ask = (): ReturnType<KeeperPeer['call']> => connected.value.call('open', keeperPacket(o, at.room, { adapter: a.capability.id, jail: at.jail, protocol: h.protocol }));
+    const ask = async (): Promise<Result<unknown, string>> => {
+      const own = await tryCatch(async () => (at.room.open === undefined ? undefined : at.own?.(o.cwd)));
+      if (!own.ok) return err(`your own CLI’s setup could not be read: ${own.error.message}`);
+      const store = await storeAt(o.cwd);
+      sent = true;
+      return connected.value.call('open', keeperPacket(o, { ...at.room, ...(own.value === undefined ? {} : { own: own.value }) }, { adapter: a.capability.id, jail: at.jail, protocol: h.protocol, store }));
+    };
     const first = await ask();
     if (first.ok || !first.error.startsWith(BOUNDARY_CHANGED)) return first;
     // The ends heard so far are the closed program's. An older holder is left for this daemon's own, as before (`where`).
@@ -73,6 +83,7 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     const own = ownHolder();
     return { holder: own, answer: await openOn(own) };
   })();
+  void where.then((w) => { if (!w.answer.ok && (!sent || w.answer.error.startsWith(NOT_STARTED))) at.room.open?.unsent?.(); });
   const link = where.then((w) => w.holder.link);
   const opened = (async (): Promise<Result<string, string>> => {
     const { holder, answer } = await where;
@@ -94,6 +105,7 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     o.bus.emit({ type: 'worker.screen', workerId: o.workerId, seq: 0 });
     return ok('attached');
   })();
+  at.room.open?.answered?.(opened);
   const call = async (method: string, value: unknown = null): Promise<Result<unknown, string>> => {
     const ready = await opened;
     if (!ready.ok) return ready;

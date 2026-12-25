@@ -4,18 +4,20 @@ import { describe, expect, it } from 'vitest';
 import { ok, type Result } from '../core/result.js';
 import { createBus } from '../core/events.js';
 import { MOVED_CALL } from '../core/words.js';
-import type { RoomNews, RoomSpawn } from './adapter.js';
+import type { RoomNews, RoomSpawn, SpawnOptions } from './adapter.js';
 import { looked, rawSpawn } from './fixture.js';
+import { HEAD_REFUSAL, keepingHead } from './head-guard.js';
 import { hearKeeperOn, registerKeeper, type Callback } from './keeper-callbacks.js';
 import { PROTOCOL } from './keeper-place.js';
 
 const ID = 'room-7';
-const PUSH = { at: '/repo', remote: 'origin', url: 'https://host.test/a.git', to: 'https://host.test/a.git', refs: ['refs/heads/a 1 refs/heads/a 0'] };
+const PUSH = { at: '/repo', remote: 'origin', url: 'https://host.test/a.git', refs: ['refs/heads/a 1 refs/heads/a 0'], whole: true, exact: 'its digest', allowed: null };
 const READ = { tool: 'Read', input: { file_path: 'a.txt' }, what: 'Read a.txt', blastRadius: 'the worktree', reversible: true };
 type Row = { readonly value: object; /** What it is answered while the session runs open. */ readonly before: unknown; readonly after: unknown };
 const refused = { ok: false, error: MOVED_CALL };
 const ROWS: Readonly<Record<Callback, Row>> = {
   judge: { value: { tool: 'Bash', input: { command: 'ls' } }, before: ok(null), after: refused },
+  judgeOnCard: { value: { tool: 'Bash', input: { command: 'cat .env' }, call: { id: 'c-1', log: '', cwd: '' } }, before: ok(null), after: refused },
   egress: { value: { host: 'host.test' }, before: ok(true), after: ok(false) },
   browser: { value: { ask: { kind: 'check', text: 'the page loads' } }, before: expect.objectContaining({ ok: true }), after: refused },
   permission: { value: { req: READ }, before: ok('allow'), after: ok(null) },
@@ -28,13 +30,13 @@ const ROWS: Readonly<Record<Callback, Row>> = {
 const methods = Object.keys(ROWS).filter((method): method is Callback => method in ROWS);
 
 type Session = { readonly ask: (method: Callback) => Promise<Result<unknown, string>>; readonly leaves: AbortController; readonly told: RoomNews[]; readonly permitted: unknown[]; readonly asked: unknown[]; readonly unregister: () => void };
-const session = (o: Partial<Pick<RoomSpawn, 'permit' | 'push' | 'told'>> = {}): Session => {
+const session = ({ forbid = () => null, ...o }: Partial<Pick<RoomSpawn, 'permit' | 'push' | 'told' | 'asks' | 'card'> & Pick<SpawnOptions, 'forbid'>> = {}): Session => {
   const leaves = new AbortController(), told: RoomNews[] = [], permitted: unknown[] = [], asked: unknown[] = [];
   const room: RoomSpawn = {
     session: 's', resume: false, cli: { file: '', version: '', note: '' }, token: null, told: (news) => { told.push(news); return news.kind === 'asked' ? Promise.resolve('it lands on main') : undefined; },
-    permit: (_req, _signal, how) => { permitted.push(how); return Promise.resolve('allow'); }, push: () => Promise.resolve(null), open: { environment: undefined }, leaves: leaves.signal, ...o,
+    permit: (_req, _signal, how) => { permitted.push(how); return Promise.resolve('allow'); }, push: () => Promise.resolve(null), card: () => Promise.resolve(null), open: { environment: undefined }, leaves: leaves.signal, ...o,
   };
-  const { unregister } = registerKeeper({ ...rawSpawn({ cwd: '/repo', onPermission: () => Promise.resolve('deny') }), workerId: ID, bus: createBus(), forbid: () => null, allowHost: (at) => { asked.push(at); return Promise.resolve(true); } }, room, () => Promise.resolve(true));
+  const { unregister } = registerKeeper({ ...rawSpawn({ cwd: '/repo', onPermission: () => Promise.resolve('deny') }), workerId: ID, bus: createBus(), forbid, allowHost: (at) => { asked.push(at); return Promise.resolve(true); } }, room, () => Promise.resolve(true));
   return { leaves, told, permitted, asked, unregister, ask: (method) => hearKeeperOn(PROTOCOL)(method, { workerId: ID, ...ROWS[method].value }) };
 };
 
@@ -70,6 +72,32 @@ describe('a call of an open session', () => {
       pushed.resolve(null);
       context.resolve('it lands on main');
       expect(await Promise.all(calls)).toEqual([ok(null), ok(MOVED_CALL), ok(null)]);
+    } finally { s.unregister(); }
+  });
+
+  it('is asked about by what Briefy makes of it, where it comes with its id and its log', async () => {
+    const asked: unknown[] = [], s = session({ asks: (call) => { asked.push(call); return Promise.resolve('it publishes'); } });
+    const said = { workerId: ID, tool: 'Bash', input: { command: 'git push' } }, call = { id: 'c-1', log: '/a/log', cwd: '' };
+    try {
+      expect([await hearKeeperOn(PROTOCOL)('judge', { ...said, call }), await hearKeeperOn(PROTOCOL)('judge', said)]).toEqual([ok('it publishes'), ok(null)]);
+      expect(asked).toEqual([{ tool: said.tool, input: said.input, ...call }]);
+    } finally { s.unregister(); }
+  });
+
+  it('may move its HEAD, which a session in the sandbox may not', async () => {
+    const s = session({ asks: () => Promise.resolve(null), forbid: keepingHead('/repo', () => null) }), call = { id: 'c-1', log: '', cwd: '' };
+    try {
+      for (const command of ['git switch -c mine', 'git checkout -b mine']) {
+        const said = { workerId: ID, tool: 'Bash', input: { command } };
+        expect(await Promise.all([{ ...said, call }, said].map((value) => hearKeeperOn(PROTOCOL)('judge', value)))).toEqual([ok(null), ok(HEAD_REFUSAL)]);
+      }
+    } finally { s.unregister(); }
+  });
+
+  it('is left to its holder to read where nothing here reads its calls', async () => {
+    const s = session(), said = { workerId: ID, tool: 'Bash', input: { command: 'git push' } };
+    try {
+      expect([(await hearKeeperOn(PROTOCOL)('judge', { ...said, call: { id: 'c-1', log: '/a/log', cwd: '' } })).ok, await hearKeeperOn(PROTOCOL)('judge', said)]).toEqual([false, ok(null)]);
     } finally { s.unregister(); }
   });
 

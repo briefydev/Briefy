@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { built } from './build-info.js';
 import { paths } from './paths.js';
 import { attempt } from './result.js';
-import { withoutSession } from '../workers/env.js';
+import { withoutSession } from '../workers/terminal-env.js';
 import { asOpened } from '../workers/owner-mark.js';
 import { launcherOf } from './versions.js';
 import { SAMPLE_INTERVAL } from './held-by.js';
@@ -86,7 +86,7 @@ export const moveHome = (home: string): string => {
 /** The daemon started, detached, its output into `log` (an open file): the client's start (`start.ts`, which a
  *  revive starts through too), and an update's successor, started as the old daemon's process ends
  *  (`harness/safe-update.ts`). Every daemon launch is this one, so its environment is scrubbed here (R7, S144): no
- *  agent session's marks, every other entry as it was (`workers/env.ts withoutSession`), and the mark its starter was
+ *  agent session's marks, every other entry as it was (`workers/terminal-env.ts withoutSession`), and the mark its starter was
  *  launched with, so a successor is never its predecessor's stray (`workers/owner-mark.ts asOpened`). */
 export const spawnDaemon = (log: number, daemon: Command = self('daemon')): ChildProcess => {
   const back = startedIn;

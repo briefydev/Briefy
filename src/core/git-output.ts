@@ -32,6 +32,9 @@ const reasonIn = (text: string): string => {
   return (named.length > 0 ? named.slice(0, 1) : said.slice(-ERROR_TAIL_LINES)).join(' ');
 };
 
+/** Why a process failed, by its stderr alone: its stdout may hold what another program printed first. */
+export const errorSaidBy = (e: Error): string => reasonIn(stderrOf(e));
+
 /** What a failed process said on stderr, or its error where it said nothing there. */
 export const stderrOf = (e: Error): string => {
   const said = carried(e, 'stderr');

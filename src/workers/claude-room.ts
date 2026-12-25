@@ -28,15 +28,24 @@
 //   room's jail to read — never to write (your word, 2026-10-03) — and nothing else of your CLI's home with it
 //   (`claude-memory.ts`, `jail.ts sharedRules`): what you taught your CLI reaches the room, and nothing a room writes
 //   reaches your CLI. On Linux too: bubblewrap binds the folder back read-only (`jail.ts bwrapArgs`, task row 53).
+//
+// A session of the user's own work may run with no sandbox (`RoomSpawn.own`). It then starts as that CLI does in their
+// terminal, and what is said above of the sandbox, the repo's settings and the memory is `claude-own.ts`'s to say.
 import { dirname, join } from 'node:path';
 import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
+import { isObject } from '../core/schema.js';
 import { newer } from '../core/update-check.js';
 import { claudeExecutable, onPath, pickedBin } from '../providers/cli-bins.js';
-import type { Capability, RoomCli, RoomDoor, RoomSignIn } from './adapter.js';
+import { askedElsewhere, callIn } from '../providers/claude-first.js';
+import type { Capability, RoomCli, RoomDoor, RoomSignIn, RoomSpawn, SpawnOptions } from './adapter.js';
+import type { SessionReads } from './session-calls.js';
 import { settingsChosen, type ChosenSources } from './room-chosen.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { INSTRUCTIONS_ONLY, QUIET_CLI, seededHome } from './claude-home.js';
+import { memoryIn, memorySeeded } from './own-memory.js';
+import { asksSettings, openPermissions, openReads, openSettings, openSources, ownStartOf } from './claude-own.js';
+import type { OwnStart } from './own-start.js';
 import { spawnEnv } from './env.js';
 import { roomHookSettings } from './hooks.js';
 import { roomWord } from './room-home.js';
@@ -44,9 +53,9 @@ import { claudeChat } from './room-chat.js';
 import { sharedMemoryOf } from './claude-memory.js';
 import { sharedLogin } from '../providers/login-homes.js';
 import { cliLogin } from '../providers/claude-status.js';
-import { outside } from './jail.js';
+import { outside, type Jail } from './jail.js';
 import type { ShutChats } from './jail-shut.js';
-import { sessionLog, shutChats, takeChat } from './own-chats.js';
+import { savedOutputs, sessionLog, shutChats, takeChat } from './own-chats.js';
 import { jailedCommands } from './jail-prefix.js';
 import { seedOwnConfig } from './own-config.js';
 import { laySkills } from './skill-links.js';
@@ -58,9 +67,10 @@ import { PLAN_LIMIT, type Refusal } from './room-refusal.js';
 import { chosenFlags, firstPrompt, readyCli, type Chosen, type RoomVersions } from './room-cli.js';
 import { roomTerminal } from './room-terminal.js';
 import { wallHook } from './wall-hook.js';
-import { lastChosen, lastEffort } from './session-log.js';
+import { claudeAnswers } from './claude-answers.js';
+import { callRuns, lastChosen, lastEffort } from './session-log.js';
 import { claudeMeter, meterStatusLine, theirStatusLine } from './claude-meter.js';
-import { mcpConfigFile, objectAt } from './own-config.js';
+import { mcpConfigFile, mcpFolder, objectAt } from './own-config.js';
 
 const CLI = 'claude';
 
@@ -84,7 +94,8 @@ export const ROOM_REFUSAL: Refusal = { where: 'hook', failed: 'rate_limit', word
  *  a synced skill comes, as every skill of yours does here), and the full-screen renderer pinned (the owner, 2026-09-30, on
  *  the reference's recommendation): it redraws in place, which the room's VT takes ~6× faster than scrolling text, and
  *  the CLI gates it by install age and flags — pinned, every room draws the same whatever those decide. */
-const ROOM_SETTINGS = { sandbox: { enabled: false }, disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen', syncClaudeAiPlugins: false } as const;
+const OPEN_SETTINGS = { disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen', syncClaudeAiPlugins: false } as const;
+const ROOM_SETTINGS = { sandbox: { enabled: false }, ...OPEN_SETTINGS } as const;
 
 /** `--effort` as far back as it was shown here: in the `--help` of 2.1.282, the oldest CLI on this machine (2026-10-01).
  *  An older one starts on its own effort — a flag it does not know would stop it at launch. */
@@ -96,18 +107,26 @@ const EFFORT = (level: string): readonly string[] => ['--effort', level];
  *  older one shares no memory — its jail opens no folder it would not use. */
 const MEMORY_FROM = '2.1.282';
 
+type Settled = { readonly own?: OwnStart | undefined; readonly asksIn?: string | undefined; readonly shell?: Readonly<Record<string, string>> | undefined; readonly memory?: string | undefined; readonly statusLine?: Readonly<Record<string, unknown>> };
+const settingsOf = ({ own, asksIn, shell, memory, statusLine }: Settled): Readonly<Record<string, unknown>> => ({
+  ...(own === undefined ? ROOM_SETTINGS : { ...OPEN_SETTINGS, ...asksSettings(asksIn), permissions: openPermissions(own) }), ...(shell === undefined ? {} : { env: shell }),
+  ...(memory === undefined ? {} : { autoMemoryDirectory: memory }), ...(statusLine === undefined ? {} : { statusLine }),
+});
+
+/** A call of a session with no sandbox, as the chat's own launch reads one (`providers/claude-first.ts`). */
+const claudeCalls: SessionReads['callsIn'] = (tool, input, log) => (askedElsewhere(tool) ? [] : [callIn({ jailed: false, asYou: {}, cwd: '', ...(log === '' ? {} : { saved: savedOutputs(log) }) })(tool, isObject(input) ? input : {})]);
+const READS: SessionReads = { shell: '$SHELL', callsIn: claudeCalls, record: { runs: callRuns, answers: claudeAnswers } };
+
 /** The room's command line: the watching hooks, your own settings and servers, your memory for the repo where the
  *  room shares it, the worktree's instructions, and the session — begun on the id the room chose, with what the form
  *  chose, or taken up again at the effort it last ran at (`--resume` keeps the model, not the effort:
  *  `session-log.ts lastEffort`) — or, a switch's (`retune`, task row 113), on the model it chose: `--model` names "the
  *  model for the current session", a resumed one too (2.1.295's `--help`) — and a new one's first prompt. */
-export const roomArgs = (o: Chosen & { readonly facts: string; readonly cwd: string; readonly session: string; readonly resume: boolean; readonly retune?: true | undefined; readonly mcp: string | null; readonly version: string; readonly first?: string | undefined; readonly memory?: string | undefined; /** What its commands run through (`jailedCommands`), as flag settings too. */ readonly shell?: Readonly<Record<string, string>>; /** `--plugin-dir` flags for your plugins (`own-plugins.ts`). */ readonly plugins?: readonly string[]; /** The jail's wall as its own HTTP hook (`wall-hook.ts`). */ readonly wall?: readonly Readonly<Record<string, unknown>>[]; /** The status line that saves the CLI's own numbers and hands them to yours (`claude-meter.ts`, task row 115). */ readonly statusLine?: Readonly<Record<string, unknown>>; /** The room's word (`room-home.ts roomWord`): Briefy's browser alone where none is given. */ readonly word?: string; /** Its permission dialog is a card too (`hooks.ts PermissionAnswer`): its hook waits for one. */ readonly asks?: boolean }): readonly string[] => {
+export const roomArgs = (o: Chosen & { readonly asksIn?: string | undefined; readonly facts: string; readonly cwd: string; readonly session: string; readonly resume: boolean; readonly retune?: true | undefined; readonly mcp: string | null; readonly version: string; readonly first?: string | undefined; readonly memory?: string | undefined; /** What a session with no sandbox starts with. */ readonly own?: OwnStart | undefined; /** What its commands run through (`jailedCommands`), as flag settings too. */ readonly shell?: Readonly<Record<string, string>>; /** `--plugin-dir` flags for your plugins (`own-plugins.ts`). */ readonly plugins?: readonly string[]; /** The jail's wall as its own HTTP hook (`wall-hook.ts`). */ readonly wall?: readonly Readonly<Record<string, unknown>>[]; /** The status line that saves the CLI's own numbers and hands them to yours (`claude-meter.ts`, task row 115). */ readonly statusLine?: Readonly<Record<string, unknown>>; /** The room's word (`room-home.ts roomWord`): Briefy's browser alone where none is given. */ readonly word?: string; /** Its permission dialog is a card too (`hooks.ts PermissionAnswer`): its hook waits for one. */ readonly asks?: boolean }): readonly string[] => {
   const effort = newer(EFFORT_FROM, o.version) ? undefined : o.effort;
   return [
-    '--settings', roomHookSettings(o.facts, { ...ROOM_SETTINGS, ...(o.shell === undefined ? {} : { env: o.shell }), ...(o.memory === undefined ? {} : { autoMemoryDirectory: o.memory }), ...(o.statusLine === undefined ? {} : { statusLine: o.statusLine }) }, o.wall, { asks: o.asks === true }),
-    '--setting-sources=user',
-    '--add-dir', o.cwd,
-    '--strict-mcp-config',
+    '--settings', roomHookSettings(o.facts, settingsOf(o), o.wall, { asks: o.asks === true, reads: o.own === undefined ? undefined : READS }),
+    ...(o.own === undefined ? ['--setting-sources=user', '--add-dir', o.cwd, '--strict-mcp-config'] : openSources(o.own, o.cwd)),
     ...(o.mcp === null ? [] : ['--mcp-config', o.mcp]),
     ...(o.plugins ?? []),
     '--append-system-prompt', o.word ?? ROOM_BROWSER_NOTE,
@@ -145,6 +164,21 @@ const SIGN_IN: RoomSignIn = { command: CLI, args: ['auth', 'login'], screen: /Se
  *  turn's assistant record in its session log names the model and effort the turn ran on. */
 const chosenIn = (home: string, log: string): ChosenSources => ({ file: { path: join(home, 'settings.json'), read: settingsChosen }, turn: () => lastChosen(log) });
 
+/** What holds its commands and its file tools to the sandbox: its shell's launcher, and a hook its CLI asks over HTTP, which
+ *  nothing in the sandbox can answer for Briefy (`wall-hook.ts`). A session with no sandbox has neither. */
+type Launch = {
+  readonly args: Pick<Parameters<typeof roomArgs>[0], 'own' | 'asksIn' | 'shell' | 'wall' | 'memory'>;
+  readonly env: Readonly<Record<string, string>>;
+  /** The user's settings as this session reads them, where not as a terminal of theirs does. */
+  readonly read?: ReturnType<typeof openSettings>;
+  readonly close: () => void;
+};
+const launchOf = (o: Pick<SpawnOptions, 'cwd' | 'workerId' | 'asksIn'>, { own, memory }: Pick<RoomSpawn, 'own' | 'memory'>, { home, jail }: { readonly home: string; readonly jail: Jail }): Launch => {
+  if (own !== undefined) return { args: { own, asksIn: o.asksIn, memory: memoryIn(home) }, env: openReads(own), read: openSettings(own), close: () => undefined };
+  const wall = wallHook({ rules: jail.rules, cwd: o.cwd }), shell = jailedCommands(jail, o.workerId);
+  return { args: { shell, wall: wall.hooks, memory }, env: { ...INSTRUCTIONS_ONLY, ...shell }, close: wall.close };
+};
+
 export const claudeRoom = (capability: Capability): RoomDoor => ({
     resident: true,
   ready,
@@ -158,22 +192,23 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   takesModel: true,
   // A switch to it is the same chat (task row 122): proven on 2.1.296, 2026-10-10 (`room-chat.ts`).
   chat: '2.1.296',
+  reads: READS,
   take: takeChat,
   memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
-  prepare: async ({ home, reads }) => {
+  own: ownStartOf,
+  prepare: async ({ home, reads, own }) => {
+    await mcpFolder();
     const left = [...await laySkills(ownSkills(), join(home, 'skills'), { reads }), ...await syncedSaid(dirname(ownSkills()), 'plugins')];
     for (const line of left) log(`your setup, in a room: ${line}`);
-    return left;
+    return own === undefined ? left : [...own.said, ...await memorySeeded(own.memory, memoryIn(home)), ...left];
   },
   open: (o, r) => {
-    // Its commands and its file tools in the jail (task row 106) — the tools held by a wall the CLI itself asks over HTTP,
-    // which nothing in the jail can answer for Briefy (`wall-hook.ts`).
     // Opened on a copy of a conversation of yours: its commands are kept out of it, and it is always taken up, never begun.
     const brought: { shut?: ShutChats | undefined } = {};
-    const { home, facts, jail } = seededHome(o, (at) => (brought.shut = shutChats(at, o.workerId, r.session)));
-    const wall = wallHook({ rules: jail.rules, cwd: o.cwd }), shell = jailedCommands(jail, o.workerId);
+    const { home, facts, jail } = seededHome(o, (at) => (brought.shut = shutChats(at, o.workerId, r.session)), r.own);
+    const launch = launchOf(o, r, { home, jail });
     // Your own config first: your own status line is read from it, to be handed the CLI's numbers too.
-    const servers = mcpConfigFile(seedOwnConfig(home));
+    const servers = mcpConfigFile(seedOwnConfig(home, undefined, launch.read));
     // A switch's chat (task row 122): the session begins as the chat so far, written in the CLI's own shape, and is taken
     // up as its own.
     const log = sessionLog(home, o.workerId, r.session);
@@ -189,8 +224,8 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
       ...(r.permit === undefined ? {} : { permit: r.permit }),
       capability,
       file: r.cli.file,
-      args: roomArgs({ facts, shell, cwd: o.cwd, session: r.session, resume, mcp: servers.path, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (kept ? lastEffort(log) : r.effort), version: r.cli.version, memory: r.memory, wall: wall.hooks, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
-      env: () => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...ROOM_TERMINAL, CLAUDE_CONFIG_DIR: home, ...sharedLogin(), ...shell, CLAUDE_CODE_DISABLE_AGENT_VIEW: '1', CLAUDE_CODE_PROJECT_DIR_NAME: o.workerId }),
+      args: roomArgs({ facts, ...launch.args, cwd: o.cwd, session: r.session, resume, mcp: servers.path, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (kept ? lastEffort(log) : r.effort), version: r.cli.version, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
+      env: () => ({ ...spawnEnv(o), ...QUIET_CLI, ...ROOM_TERMINAL, CLAUDE_CONFIG_DIR: home, ...sharedLogin(), ...launch.env, CLAUDE_CODE_DISABLE_AGENT_VIEW: '1', CLAUDE_CODE_PROJECT_DIR_NAME: o.workerId }),
       factsDir: facts,
       titles: ROOM_TITLES,
       floor: 'ask',
@@ -201,6 +236,6 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
       // Its prompt hook's words reach the model (2.1.296, proven against a stand-in, task row 123).
       tells: true,
     });
-    return { ...room, close: async () => { wall.close(); await room.close(); await servers.remove(); } };
+    return { ...room, close: async () => { launch.close(); await room.close(); await servers.remove(); } };
   },
 });
