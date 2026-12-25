@@ -7,16 +7,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
-        at: [e7768d0512d4da2e030b08955f763c2b3e5956bb, abfb748d9]
-        exclude: [{ at: abfb748d9, part: 3 }, { at: abfb748d9, part: 4 }]
-    name: "${{ matrix.at }} ${{ matrix.part }}"
+        include:
+          - { name: "forced 5000", ms: 5000, dial: "" }
+          - { name: "repaired 5000", ms: 5000, dial: "manual" }
+          - { name: "repaired 300", ms: 300, dial: "manual" }
+    name: "${{ matrix.name }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 20 }
-      - run: git checkout -q ${{ matrix.at }} && git log -1 --format='at %H %s'
+      - run: git checkout -q e7768d0512d4da2e030b08955f763c2b3e5956bb && git log -1 --format='at %H %s'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version-file: .nvmrc, cache: npm }
       - run: |
@@ -57,21 +58,19 @@ jobs:
             }
             if (over === 'stood') throw new Error('STOOD');"""),
           ])
+          ed('src/evals/kit.ts', [("const SETTLED_MS = 300;", "const SETTLED_MS = ${{ matrix.ms }};")])
+          if "${{ matrix.dial }}" != "":
+              ed('src/evals/kit.ts', [("preferred: null, ...more });\n  // A scripted eval measures", "preferred: null, dial: '${{ matrix.dial }}', ...more });\n  // A scripted eval measures")])
           s = open('src/harness/parking.test.ts').read()
           a = "  it('raises no card, and its next leg runs at once', async () => {"
           assert s.count(a) == 1
-          open('src/harness/parking-many.test.ts', 'w').write(s.replace(a, "  it.for(Array.from({ length: 80 }, (_, i) => i))('raises no card, and its next leg runs at once %i', async () => {"))
+          open('src/harness/parking-many.test.ts', 'w').write(s.replace(a, "  it.for(Array.from({ length: 20 }, (_, i) => i))('raises no card, and its next leg runs at once %i', async () => {"))
           P
-      - name: many
+      - name: twenty
         run: |
-          v() { bun --bun node_modules/vitest/vitest.mjs run --configLoader runner --reporter verbose "$@"; }
-          for i in 1 2; do (while :; do :; done) & done
-          for p in 1 2 3; do (v src/harness/parking-many.test.ts -t 'raises no card' > many-$p.log 2>&1 || true) & w[$p]=$!; done
-          (for i in $(seq 1 10); do v src/harness/parking.test.ts > whole-$i.log 2>&1 || true; done) & w[4]=$!
-          wait "${w[1]}" "${w[2]}" "${w[3]}" "${w[4]}"
-          echo "COUNT quiet $(cat many-*.log whole-*.log | grep -a -c 'TRACE quiet') stood $(cat many-*.log whole-*.log | grep -a -c 'TRACE stood')"
-          grep -ahE '^TRACE' many-*.log whole-*.log | sed -E 's/after=[0-9]+ms//' | sort | uniq -c
-          echo "FAILS"; grep -ahE '×|AssertionError|Error:' many-*.log whole-*.log | sort | uniq -c | head -20
-          echo "=== first"; head -90 many-1.log | cut -c1-420
-          echo "=== stood"; grep -ah -A75 'TRACE stood' many-*.log whole-*.log | cut -c1-420 | head -400
-          ! cat many-*.log whole-*.log | grep -aq 'TRACE stood'
+          git diff --stat
+          bun --bun node_modules/vitest/vitest.mjs run --configLoader runner --reporter verbose src/harness/parking-many.test.ts -t 'raises no card' > many.log 2>&1 || true
+          echo "COUNT quiet $(grep -a -c 'TRACE quiet' many.log) stood $(grep -a -c 'TRACE stood' many.log)"
+          grep -ahE '^TRACE' many.log | sed -E 's/after=[0-9]+ms//' | sort | uniq -c
+          grep -ahE '✓|×|AssertionError|merged state' many.log | cut -c1-200 | sort | uniq -c | head -30
+          echo "=== trace"; grep -ahE '^ *[0-9]+ [a-z]+\.[A-Za-z]+ row=|^before|^TRACE|^HOLDS' many.log | cut -c1-300 | head -75
