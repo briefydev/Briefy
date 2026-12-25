@@ -16,6 +16,7 @@ import { DOCK_DEFAULT } from '../ui/screens/cockpit-dock.js';
 import { lineFromBox } from './line-box.js';
 
 const deps = { changed: () => undefined, runLine: () => undefined };
+const SIZES = [{ cols: 80, rows: 24 }, { cols: 120, rows: 40 }];
 const pending = () => {
   let resolve: (value: unknown) => void = () => undefined;
   const promise = new Promise<unknown>((done) => { resolve = done; });
@@ -202,7 +203,7 @@ describe('command flow actions and navigation', () => {
   });
 });
 
-it.each([{ cols: 80, rows: 24 }, { cols: 120, rows: 40 }])('renders and pages reading output at $cols columns, then returns to its source tab', (size) => {
+it.each(SIZES)('renders and pages reading output at $cols columns, then returns to its source tab', (size) => {
   const s = sessionOn(fakeClient(() => null).client);
   s.set({ size });
   s.patch({ cockpitAt: { ...s.state().ui.cockpitAt, dock: DOCK_DEFAULT }, cockpit: { ...s.state().ui.cockpit, dockCollapsed: false } });
@@ -266,6 +267,25 @@ describe('a command typed bare on a task’s own tab', () => {
     openCommandFlow(briefy.s, '/review', () => undefined, briefy.run);
     expect([briefy.ran, briefy.s.state().ui.settings]).toEqual([[], null]);
     expect(briefy.s.state().ui.commandForm?.spec.operations.map((o) => o.title)).toEqual(['Read saved review', 'Run fresh review', 'Review pull request', 'Setting: review finished tasks']);
+  });
+
+  it.each(SIZES)('answers a bare /why for the task in front, and draws both of its choices elsewhere, at $cols columns', (size) => {
+    const { s, ran, run } = standing({ onTab: true });
+    openCommandFlow(s, '/why', () => undefined, run);
+    expect([ran, s.state().ui.commandForm]).toEqual([['/why 18'], null]);
+    const briefy = standing({ onTab: false });
+    briefy.s.set({ size });
+    const text = (): string => briefy.s.plan().map((row) => row.line.map((span) => span.text).join('')).join('\n');
+    openCommandFlow(briefy.s, '/why', () => undefined, briefy.run);
+    expect(briefy.ran).toEqual([]);
+    for (const title of ['Where a memory came from', 'Why a task is where it is']) expect(text()).toContain(title);
+    commandAction(briefy.s, briefy.run, { kind: 'choose', index: 1 });
+    expect(text()).toContain('Task:');
+    const form = briefy.s.state().ui.commandForm;
+    if (form === undefined || form === null) throw new Error('No form for the task');
+    briefy.s.patch({ commandForm: { ...form, values: { task: '19' }, known: { task: [{ value: '19', label: 'Task #19' }] } } });
+    commandAction(briefy.s, briefy.run, { kind: 'submit' });
+    expect([briefy.ran, briefy.s.state().ui.commandForm]).toEqual([['/why 19'], null]);
   });
 
   it('chooses it for every command whose field lists it, and asks for what is still missing', () => {
