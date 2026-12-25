@@ -1141,8 +1141,16 @@ describe('durable task completion evidence', () => {
     if (event?.type !== 'goal.done' || event.completion === undefined) throw new Error('missing goal proof');
     const goalProof = event.completion;
     const acceptedProofs = acceptedProofsOf(h.store, part);
+    // Up to the limit they are written as rows, since every save prunes; those past it are saved, each kind in turn.
+    const LIMIT = 2000, rows = openDb(h.path);
+    try {
+      const put = rows.prepare('INSERT INTO receipts (key, repo, tree, head, name, at, body) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      rows.exec('BEGIN');
+      for (let i = 0; i < LIMIT; i += 1) put.run(`later-check:${String(i)}`, h.repo, completion.tree, completion.head, 'test', Date.now() + i + 1, '{}');
+      rows.exec('COMMIT');
+    } finally { rows.close(); }
     valueOf(h.store.transaction(() => {
-      for (let i = 0; i < 2001; i += 1) {
+      for (let i = LIMIT; i < LIMIT + 10; i += 1) {
         valueOf(h.store.keepReceipt({ key: `later-check:${String(i)}`, repo: h.repo, head: completion.head, tree: completion.tree, name: 'test', at: Date.now() + i + 1, body: '{}' }));
         valueOf(keepCompletion(h.store, h.at.row, {
           ...completion, request: h.at.request, workerId: 'primary', report: `abandoned report ${String(i)}`,
