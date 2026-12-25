@@ -2,9 +2,7 @@
 // past a shut lid, so it is never on by itself: `on` installs a root launchd job with ONE macOS admin prompt, and `off`
 // takes it away with one more and puts normal sleep back. macOS only — elsewhere the answer says so.
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { access, mkdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { paths, writeWhole } from './core/paths.js';
 import { err, ok, type Result } from './core/result.js';
@@ -12,11 +10,21 @@ import { BATTERY_FLOOR, forgetLid, LID_LABEL, LID_PLIST, LID_SCRIPT, lidFiles, l
 
 const run = promisify(execFile);
 
+/** One file installed by its text, in base64: a new file `beside` gets the text, its owner and mode, and then the name
+ *  `to`. A step that fails takes the new file away and fails the line. */
+export const placeLine = (text: string, o: { readonly to: string; readonly mode: string; readonly beside: string; readonly owner?: string }): string => `{ ${[
+  `made=$(/usr/bin/mktemp ${shWord(`${o.beside}.XXXXXXXX`)})`,
+  `/bin/echo ${Buffer.from(text).toString('base64')} | /usr/bin/base64 -D > "$made"`,
+  `/usr/sbin/chown ${o.owner ?? 'root:wheel'} "$made"`,
+  `/bin/chmod ${o.mode} "$made"`,
+  `/bin/mv -f "$made" ${shWord(o.to)}`,
+].join(' && ')} || { /bin/rm -f "$made"; false; }; }`;
+
 /** The shell line the admin prompt runs to install: both files root-owned, the job (re)loaded. */
 export const installLine = (script: string, plist: string): string => [
-  '/bin/mkdir -p /Library/PrivilegedHelperTools',
-  `/usr/bin/install -o root -g wheel -m 755 ${shWord(script)} ${LID_SCRIPT}`,
-  `/usr/bin/install -o root -g wheel -m 644 ${shWord(plist)} ${LID_PLIST}`,
+  '/bin/mkdir -p -m 755 /Library/PrivilegedHelperTools',
+  placeLine(script, { to: LID_SCRIPT, mode: '755', beside: LID_SCRIPT }),
+  placeLine(plist, { to: LID_PLIST, mode: '644', beside: LID_SCRIPT }),
   `(/bin/launchctl bootout system/${LID_LABEL} 2>/dev/null; true)`,
   `/bin/launchctl bootstrap system ${LID_PLIST}`,
 ].join(' && ');
@@ -52,16 +60,8 @@ const SAID: Readonly<Record<LidWant, string>> = {
 };
 
 const on = async (want: LidWant): Promise<Result<string, string>> => {
-  const temp = await mkdtemp(join(tmpdir(), 'briefy-lid-'));
-  try {
-    const [script, plist] = [join(temp, 'lid.sh'), join(temp, 'lid.plist')];
-    await writeFile(script, lidScript(lidFiles(paths.home).dir));
-    await writeFile(plist, lidPlist());
-    const done = await asAdmin(installLine(script, plist));
-    if (!done.ok) return done;
-  } finally {
-    await rm(temp, { recursive: true, force: true });
-  }
+  const done = await asAdmin(installLine(lidScript(lidFiles(paths.home).dir), lidPlist()));
+  if (!done.ok) return done;
   await mkdir(lidFiles(paths.home).dir, { recursive: true });
   await writeWhole(lidFiles(paths.home).mode, want);
   return ok(`lid-closed mode on: the Mac stays awake with the lid shut ${SAID[want]}, and sleeps normally within 30 s of the work ending. It also sleeps on low battery or when hot. briefy lid off takes it away.`);
