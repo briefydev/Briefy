@@ -11,6 +11,7 @@ import { ownWorkIn } from '../memory/store-goals.js';
 import { asPersonFor, type Speaker } from '../memory/work-origin.js';
 import { looked, until } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
+import type { RoomNews } from '../workers/adapter.js';
 import { hearKeeperOn } from '../workers/keeper-callbacks.js';
 import { PROTOCOL } from '../workers/keeper-place.js';
 import * as owned from '../workers/owned.js';
@@ -22,9 +23,10 @@ import { opened, roomsOn, WAIT_MS, type Held } from './rooms-fixture.js';
 import { screenControls } from './screen.js';
 
 type Started = { readonly workerId: string; readonly open: boolean; readonly first: string | null; readonly keys: string[]; readonly drafts: unknown[]; /** Asked to end, which it may take its time over. */ closing: boolean; ended: boolean };
-/** `held`: the holder answers no start until the test says so. `ends`: nor any close. `asked`: hears each start before it is answered. */
-type Holder = { readonly started: Started[]; held: PromiseWithResolvers<undefined> | null; ends: PromiseWithResolvers<undefined> | null; asked: () => void };
-const holder = vi.hoisted((): Holder => ({ started: [], held: null, ends: null, asked: () => undefined }));
+/** `held`: the holder answers no start until the test says so. `ends`: nor any close. `asked`: hears each start before it is answered. `refuses`: why it refuses each next start.
+ *  `dies`: what each next program it answers for said as it ended. */
+type Holder = { readonly started: Started[]; readonly refuses: string[]; readonly dies: string[]; held: PromiseWithResolvers<undefined> | null; ends: PromiseWithResolvers<undefined> | null; asked: () => void };
+const holder = vi.hoisted((): Holder => ({ started: [], refuses: [], dies: [], held: null, ends: null, asked: () => undefined }));
 
 // Sessions open here where their task is the user's own and the setting opens it, whatever the setting and the CLI.
 vi.mock(import('../workers/sandbox-for.js'), async (importOriginal) => { const real = await importOriginal(); return { ...real, opensOn: (pool) => {
@@ -35,6 +37,7 @@ vi.mock(import('../workers/sandbox-for.js'), async (importOriginal) => { const r
 vi.mock('../workers/keeper-link.js', async () => {
   const { z } = await import('zod');
   const opens = z.object({ workerId: z.string(), open: z.unknown().optional(), room: z.object({ first: z.string().nullable() }) }), sent = z.object({ workerId: z.string(), value: z.unknown() });
+  const runs = (said: string | undefined): object => (said === undefined ? { live: true, news: [{ kind: 'reading', state: 'idle', line: '' }] } : { live: false, news: [{ kind: 'exit', code: 1, said }] });
   const closes = async (program: Started | undefined): Promise<void> => {
     if (program !== undefined) program.closing = true;
     await holder.ends?.promise;
@@ -44,9 +47,11 @@ vi.mock('../workers/keeper-link.js', async () => {
     if (method === 'open') {
       const { workerId, open, room } = opens.parse(value);
       holder.started.push({ workerId, open: open !== undefined, first: room.first, keys: [], drafts: [], closing: false, ended: false });
+      const why = holder.refuses.shift();
       holder.asked();
       await holder.held?.promise;
-      return ok({ size: { cols: 78, rows: 40 }, live: true, open: open !== undefined, news: [{ kind: 'reading', state: 'idle', line: '' }] });
+      if (why !== undefined) return err(why);
+      return ok({ size: { cols: 78, rows: 40 }, open: open !== undefined, ...runs(holder.dies.shift()) });
     }
     const { workerId, value: input } = sent.partial({ value: true }).parse(value), program = holder.started.findLast((p) => p.workerId === workerId && !p.ended);
     if (method === 'keys') program?.keys.push(Buffer.from(z.string().parse(input), 'base64').toString());
@@ -58,7 +63,7 @@ vi.mock('../workers/keeper-link.js', async () => {
   return { linkKeeper: () => Promise.resolve(ok(link)), linkOlder: () => Promise.resolve(err('no holder answers')) };
 });
 
-beforeEach(() => { holder.started.length = 0; holder.held = null; holder.ends = null; holder.asked = () => undefined; holdSettings({ '': { ownWork: 'open' } }); });
+beforeEach(() => { holder.started.length = 0; holder.refuses.length = 0; holder.dies.length = 0; holder.held = null; holder.ends = null; holder.asked = () => undefined; holdSettings({ '': { ownWork: 'open' } }); });
 afterEach(() => { vi.useRealTimers(); holder.held?.resolve(undefined); holder.ends?.resolve(undefined); holdSettings({}); });
 
 type Session = {
@@ -185,6 +190,22 @@ onHost('says that text it was sent was not delivered where it could not start ag
   }
 });
 
+onHost('has the text of a start that failed before any program was made on its row once, and still once after the next start', () => {
+  let refuses = false;
+  return withSession(async (s) => {
+    const rowHas = (): void => { for (const said of ['the text sent to it was not delivered: use pnpm', 'use pnpm']) expect(last(s).split(said)).toHaveLength(2); };
+    refuses = true;
+    s.from('phone').tell('use pnpm');
+    expect(await until(() => last(s).includes('failed to resume'), WAIT_MS)).toBe(true);
+    rowHas();
+    refuses = false;
+    expect(s.h.rooms.attach(s.id).ok).toBe(true);
+    expect(await settled(s, 2)).toBe(true);
+    rowHas();
+    expect(s.starts()).toEqual([['open', null], ['sandboxed', null]]);
+  }, undefined, () => { if (refuses) throw new Error('no context'); return []; });
+});
+
 onHost('starts by itself once what its open program left running is stopped, with all the text it was sent meanwhile, and says what holds it', () => beside(async (s, table) => {
   expect([s.starts(), table.looks()]).toEqual([[['open', null], ['sandboxed', null]], 0]);
   expect([s.from('phone').tell('use pnpm').ok, s.from('phone').keys('ls\r')]).toEqual([true, AGAIN(s.id)]);
@@ -209,6 +230,138 @@ const heldWithText = async (s: Session): Promise<void> => {
 };
 /** The last its row says: how it ended, where it was closed. */
 const last = ({ h, id }: Session): string => { const row = h.row(id); return row.state === 'failed' ? row.summary : row.lastAction; };
+const UNREAD = 'the text sent to it may not have been read: use pnpm';
+const [NO_PROXY, STOPS] = ['its proxy did not listen', 'the holder is stopping'];
+/** Input for a session whose next starts are refused. `late`: the first of them when the test says so, as against at once,
+ *  while the session is still made ready. */
+const toldAndRefused = async (s: Session, why: readonly string[], { late }: { readonly late: boolean }): Promise<PromiseWithResolvers<undefined>> => {
+  holder.refuses.push(...why);
+  const answers = Promise.withResolvers<undefined>();
+  if (late) holder.held = answers;
+  expect(s.from('phone').tell('use pnpm').ok).toBe(true);
+  expect(await until(() => holder.started.length === 2, WAIT_MS)).toBe(true);
+  return answers;
+};
+/** That, the late refusal once the session has that start's terminal. */
+const refused = async (s: Session, why: readonly string[], { late }: { readonly late: boolean }): Promise<void> => {
+  const answers = await toldAndRefused(s, why, { late });
+  if (late) expect(await until(() => s.from('phone').keys('').ok, WAIT_MS)).toBe(true);
+  holder.held = null;
+  answers.resolve(undefined);
+};
+/** The session came back on its next program, with the text of the one before on its row once. */
+const backWithText = async (s: Session, programs: number): Promise<void> => {
+  expect(await settled(s, programs)).toBe(true);
+  expect(last(s).split(UNREAD)).toHaveLength(2);
+};
+/** That, on a program that is not given the text again. */
+const againWithout = async (s: Session): Promise<void> => {
+  await backWithText(s, 3);
+  expect(s.starts().slice(1)).toEqual([['sandboxed', 'use pnpm'], ['sandboxed', null]]);
+};
+const news = (s: Session, said: RoomNews): Promise<unknown> => hearKeeperOn(PROTOCOL)('news', { workerId: `room-${s.id}`, news: said });
+/** Its program says it was given a prompt, and then that it is done. */
+const took = async (s: Session, prompt: string): Promise<void> => {
+  await news(s, { kind: 'asked', prompt });
+  await news(s, { kind: 'reading', state: 'idle', line: '' });
+};
+onHost.each([['as it was made ready', false], ['once it was', true]])('starts again without the text of a start that was refused %s, and has it on its row until the next prompt', (_when, late) => withSession(async (s) => {
+  await refused(s, [NO_PROXY], { late });
+  await againWithout(s);
+  await took(s, 'use pnpm');
+  expect(last(s)).not.toContain(UNREAD);
+}));
+
+onHost.each([['as it was made ready', false], ['once it was', true]])('is closed where the start after one refused %s is refused too, its row holds the text, and it opens again', (_when, late) => withSession(async (s) => {
+  await refused(s, [NO_PROXY, STOPS], { late });
+  const line = `closed · failed to resume: ${STOPS} — ${UNREAD} — ^A a tries again`;
+  expect(await until(() => last(s) === line, WAIT_MS)).toBe(true);
+  await looked();
+  expect([holder.started.length, last(s)]).toEqual([3, line]);
+  expect(s.h.rooms.attach(s.id).ok).toBe(true);
+  await backWithText(s, 4);
+}));
+
+onHost('stays closed where its CLI is paused while a start that will be refused waits for its answer', () => withSession(async (s) => {
+  const answers = await toldAndRefused(s, [NO_PROXY], { late: true });
+  const rested = s.h.rooms.rest(s.id);
+  answers.resolve(undefined);
+  expect((await rested).ok).toBe(true);
+  await looked();
+  expect([holder.started.length, last(s).startsWith('closed · its CLI was closed by you')]).toEqual([2, true]);
+}));
+
+onHost('starts again without the text of a start whose program had ended as the holder answered, and has it on its row', () => withSession(async (s) => {
+  holder.dies.push('its config does not parse');
+  await refused(s, [], { late: false });
+  await againWithout(s);
+}));
+
+onHost('has on its row the text of a start whose program ended right after the holder answered', () => withSession(async (s) => {
+  await refused(s, [], { late: true });
+  await looked();
+  await news(s, { kind: 'exit', code: 1, said: 'it crashed' });
+  await backWithText(s, 3);
+}));
+
+/** A program started on text from the phone, and has not said that it read it. */
+const startedOnText = async (s: Session): Promise<void> => {
+  expect(s.from('phone').tell('use pnpm').ok).toBe(true);
+  expect(await settled(s, 2)).toBe(true);
+};
+onHost.each([['another text', (s: Session): unknown => s.from('phone').tell('keep the lockfile'), 'keep the lockfile'], ['a switch', (s: Session): unknown => s.from('here').change('m-2'), null]] as const)('has on its row the text of a program that had not said it read it as %s started the next', (_what, next, first) => withSession(async (s) => {
+  await startedOnText(s);
+  next(s);
+  await backWithText(s, 3);
+  expect(s.starts().slice(1)).toEqual([['sandboxed', 'use pnpm'], ['sandboxed', first]]);
+  // The text of its own start leaves the row as it is; the prompt after that does not.
+  if (first !== null) await took(s, first);
+  expect(last(s).split(UNREAD)).toHaveLength(2);
+  await took(s, 'and now');
+  expect(last(s)).not.toContain(UNREAD);
+}));
+
+onHost('has on its row the words it was opened with, where that start was refused', () => withSession(async (s) => {
+  holder.refuses.push(NO_PROXY);
+  const id = await opened(s.h, { first: 'use pnpm', asPerson: asPersonFor('here') });
+  expect(holder.started.slice(1).map((p) => p.first)).toEqual(['use pnpm', null]);
+  expect(s.h.row(id).lastAction.split(UNREAD)).toHaveLength(2);
+}));
+
+onHost('has the text of each of two starts that were refused on its row', () => withSession(async (s) => {
+  await refused(s, [NO_PROXY], { late: false });
+  expect(await settled(s, 3)).toBe(true);
+  holder.refuses.push(NO_PROXY);
+  expect(s.from('phone').tell('keep the lockfile').ok).toBe(true);
+  expect(s.rows).toContain(`told: keep the lockfile · ${UNREAD}`);
+  const both = `${UNREAD} · the text sent to it may not have been read: keep the lockfile`;
+  expect(await until(() => last(s) === `closed · failed to resume: ${NO_PROXY} — ${both} — ^A a tries again`, WAIT_MS)).toBe(true);
+}));
+
+onHost('has on its row once the text of a program that had not said it read it as its CLI was paused', () => withSession(async (s) => {
+  await startedOnText(s);
+  expect((await s.h.rooms.rest(s.id)).ok).toBe(true);
+  expect(last(s)).toBe(`closed · its CLI was closed by you — ${UNREAD} — ^A a opens it again on its session`);
+}));
+
+onHost('has on its row the text of a start that was refused as the daemon stopped', () => withSession(async (s) => {
+  const answers = await toldAndRefused(s, [STOPS], { late: true });
+  expect(await until(() => s.from('phone').keys('').ok, WAIT_MS)).toBe(true);
+  const closing = s.h.close();
+  answers.resolve(undefined);
+  await closing;
+  await looked();
+  expect([holder.started.length, last(s)]).toEqual([2, UNREAD]);
+}));
+
+onHost('says no end of a start that will be refused where the user closed it meanwhile', () => withSession(async (s) => {
+  const answers = await toldAndRefused(s, [NO_PROXY], { late: true }), closing = s.h.rooms.close(s.id, 'by a test');
+  answers.resolve(undefined);
+  await closing;
+  await looked();
+  expect([holder.started.length, s.rows.filter((line) => line.includes('failed to resume'))]).toEqual([2, []]);
+}));
+
 /** Nothing is looked for, started or said past `line` from here on. */
 const rests = async (s: Session, table: { readonly looks: () => number }, line: string): Promise<void> => {
   const looks = table.looks();
@@ -216,10 +369,10 @@ const rests = async (s: Session, table: { readonly looks: () => number }, line: 
   await looked();
   expect([table.looks(), holder.started.length, last(s)]).toEqual([looks, 2, line]);
 };
-const PAUSED = 'closed · its CLI was closed by you — the text sent to it was not delivered — ^A a opens it again on its session';
+const PAUSED = 'closed · its CLI was closed by you — the text sent to it was not delivered: use pnpm — ^A a opens it again on its session';
 onHost.each([
   ['closed', (s: Session): Promise<unknown> => s.h.rooms.close(s.id, 'by a test'), 'killed by you: by a test', 0], ['paused', (s: Session): Promise<unknown> => s.h.rooms.rest(s.id), PAUSED, 1],
-  ['left by a daemon that stops', (s: Session): Promise<unknown> => s.h.close(), 'the text sent to it was not delivered', 1],
+  ['left by a daemon that stops', (s: Session): Promise<unknown> => s.h.close(), 'the text sent to it was not delivered: use pnpm', 1],
 ] as const)('is not started, nor what holds it looked at again, once it is %s, and its row says where text was lost', (_how, end, line, lost) => beside(async (s, table) => {
   await heldWithText(s);
   await end(s);
@@ -306,8 +459,7 @@ onHost('gives the sandboxed program the text another sender typed while the open
   await hearKeeperOn(PROTOCOL)('news', { workerId: `room-${s.id}`, news: { kind: 'reading', state: 'needs you', line: 'run ls?' } });
   expect(s.h.row(s.id).lastAction).toContain('needs you');
   expect(s.from('here').tell('use pnpm').ok).toBe(false);
-  expect(s.from('phone').tell('use pnpm').ok).toBe(true);
-  expect(await settled(s, 2)).toBe(true);
+  await startedOnText(s);
   expect(s.starts()).toEqual([['open', null], ['sandboxed', 'use pnpm']]);
 }));
 

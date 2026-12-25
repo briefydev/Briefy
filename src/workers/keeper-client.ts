@@ -40,12 +40,15 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
    *  was refused for a changed boundary, this room's own otherwise — a program that never started says its end before
    *  the answer that opened it, and in one read with it (the review of this fix). */
   const kept: { ends: RoomNews[] } = { ends: [] };
+  /** An end known to be this program's: text it was started with, and never took up, may not have been read. */
+  const ofThis = (news: RoomNews): RoomNews => (news.kind === 'exit' ? { ...news, fate: 'unread' } : news);
   /** Its program is said to be starting, and can be looked at while its open waits for an answer. */
   const shown = Promise.withResolvers<undefined>();
   let shows = false;
   const fromHolder: RoomSpawn['told'] = (news) => {
     if (news.kind === 'setup' && !answered) { shows = true; shown.resolve(undefined); }
-    if (news.kind !== 'exit' || answered) return heard(news);
+    if (news.kind !== 'exit') return heard(news);
+    if (answered) return heard(ofThis(news));
     kept.ends.push(news);
     return undefined;
   };
@@ -64,6 +67,9 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
   let asks = false, unsent = false;
   /** Whether a holder was asked to start it: what became of that is then not known without its answer. */
   let sent = false;
+  /** The end of a start that no program answered. Where the holder says that it started none, the text went to none, but for one
+   *  shown before the answer: that program may have had it. */
+  const unstarted = (said: string, waits: { readonly waits?: true } = {}): void => { live = false; void heard({ kind: 'exit', code: null, said, fate: sent && (shows || !said.startsWith(NOT_STARTED)) ? 'unread' : 'lost', ...waits }); };
   /** Opened on `h` — and, where it closed the old program for a changed boundary and said to open it again, opened again
    *  at once on the current one, on its session: said "failed to resume", the room waited closed for words of yours. */
   const openOn = async (h: Holder): Promise<Result<unknown, string>> => {
@@ -71,6 +77,8 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     const connected = await h.link;
     if (!connected.ok) return connected;
     const ask = async (): Promise<Result<unknown, string>> => {
+      // Asked again, it has not been sent again yet.
+      sent = false;
       const own = await tryCatch(async () => (at.room.open === undefined ? undefined : at.own?.(o.cwd, at.room.open.environment?.variables() ?? process.env)));
       if (!own.ok) return err(`your own CLI’s setup could not be read: ${own.error.message}`);
       const store = await storeAt(o.cwd);
@@ -102,16 +110,21 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     const own = kept.ends.splice(0);
     callbacks.on(holder.protocol);
     const connected = await holder.link;
-    if (!connected.ok) { live = false; void heard({ kind: 'exit', code: null, said: connected.error }); return connected; }
+    if (!connected.ok) { unstarted(connected.error); return connected; }
     peer = connected.value;
-    if (!answer.ok) { live = false; void heard({ kind: 'exit', code: null, ...(answer.error.startsWith(NEEDS_LOGIN) ? { said: `${answer.error}${early.typed ? ' · what you typed here was not sent either' : ''}`, waits: true } : { said: answer.error }) }); return answer; }
+    if (!answer.ok) {
+      if (answer.error.startsWith(NEEDS_LOGIN)) unstarted(`${answer.error}${early.typed ? ' · what you typed here was not sent either' : ''}`, { waits: true });
+      else unstarted(answer.error);
+      return answer;
+    }
     watch = moveAtIdle(holder, at.room.told);
     const read = metadata.parse(answer.value);
     live = read.live; size = read.size; open = read.open; asks = read.asks; attached = true;
     at.room.open?.runs?.(open);
     // Said once: the holder's own account of the room carries its end too, where it had one by then.
     const ended = read.news.some((news) => news.kind === 'exit');
-    for (const news of [...read.news, ...(ended ? [] : own.slice(0, 1))]) void heard(news);
+    // Where the program answered for is live, a kept end may be the one before it.
+    for (const news of [...read.news, ...(ended ? [] : own.slice(0, 1))]) void heard(read.live ? news : ofThis(news));
     o.bus.emit({ type: 'worker.screen', workerId: o.workerId, seq: 0 });
     return ok('attached');
   })();

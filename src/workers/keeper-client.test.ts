@@ -75,6 +75,7 @@ const hearing = async (workerId: string): Promise<RoomNews[]> => {
 
 describe('a session asked for with no sandbox', () => {
   const SENT = { DEPLOY_TOKEN: 'a-value-nobody-prints' }, open = { environment: TerminalEnvironment.from(SENT) };
+  const own = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', hooksClosed: null, said: [] };
   afterEach(() => { holder.older = null; });
   const asked = (): unknown => holder.heard.find((h) => h.method === 'open')?.value;
   const answers = async (said: object): Promise<void> => { holder.answer({ size: DEFAULT, live: true, news: [], ...said }); await looked(); };
@@ -96,12 +97,11 @@ describe('a session asked for with no sandbox', () => {
   });
 
   it('is sent what the user’s own CLI gives it, read as it is asked for, and is not started where that cannot be read', async () => {
-    const own = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', hooksClosed: null, said: [] };
     opened('room-own', undefined, undefined, { open, own: (checkout) => Promise.resolve({ ...own, trusts: checkout }) });
     expect((await answered(DEFAULT)).open?.own).toEqual({ ...own, trusts: SPEC.worktree });
     const news: RoomNews[] = [];
     opened('room-unread', undefined, (n) => { news.push(n); return undefined; }, { open, own: () => Promise.reject(new Error('the disk is full')) });
-    await vi.waitFor(() => { expect(news).toEqual([{ kind: 'exit', code: null, said: 'your own CLI’s setup could not be read: the disk is full' }]); });
+    await vi.waitFor(() => { expect(news).toEqual([{ kind: 'exit', code: null, said: 'your own CLI’s setup could not be read: the disk is full', fate: 'lost' }]); });
     expect(holder.heard.filter((h) => h.method === 'open')).toEqual([]);
   });
 
@@ -117,15 +117,35 @@ describe('a session asked for with no sandbox', () => {
   });
 
   it('is told that no program was started where the holder says so, and that its answer is over in each case', async () => {
-    for (const [why, times] of [[`${NOT_STARTED}: its proxy did not listen`, 1], ['the connection to the holder was lost', 0]] as const) {
-      const unsent = vi.fn(), over = vi.fn();
-      opened('room-refused', undefined, undefined, { open: { ...open, unsent, answered: (until) => { void until.then(over); } } });
+    for (const [why, times, fate] of [[`${NOT_STARTED}: its proxy did not listen`, 1, 'lost'], ['the connection to the holder was lost', 0, 'unread']] as const) {
+      const unsent = vi.fn(), over = vi.fn(), news: RoomNews[] = [];
+      opened('room-refused', undefined, (n) => { news.push(n); return undefined; }, { open: { ...open, unsent, answered: (until) => { void until.then(over); } } });
       await looked();
       expect(over).not.toHaveBeenCalled();
       holder.refuse(why);
       await vi.waitFor(() => { expect(over).toHaveBeenCalledTimes(1); });
       expect(unsent).toHaveBeenCalledTimes(times);
+      expect(news).toEqual([{ kind: 'exit', code: null, said: why, fate }]);
     }
+  });
+
+  it.each([['shown before the answer', true, 'unread'], ['none shown', false, 'lost']] as const)('is told what became of its text by whether a program was started in the opening, where no other could be: %s', async (_what, shown, fate) => {
+    const news: RoomNews[] = [];
+    opened('room-shown', undefined, (n) => { news.push(n); return undefined; }, { open });
+    await looked();
+    if (shown) await hearKeeperOn(PROTOCOL)('news', { workerId: 'room-shown', news: { kind: 'setup', said: 'waits for its CLI' } });
+    holder.refuse(`${NOT_STARTED}: its proxy did not listen`);
+    await vi.waitFor(() => { expect(news.at(-1)).toEqual({ kind: 'exit', code: null, said: `${NOT_STARTED}: its proxy did not listen`, fate }); });
+  });
+
+  it('is told that nothing was sent where the user’s setup cannot be read for a second start, whatever became of the first', async () => {
+    const unsent = vi.fn(), news: RoomNews[] = [], setup = vi.fn<NonNullable<RoomDoor['own']>>().mockResolvedValueOnce(own).mockRejectedValue(new Error('the disk is full'));
+    opened('room-twice', undefined, (n) => { news.push(n); return undefined; }, { open: { ...open, unsent }, own: setup });
+    await looked();
+    holder.refuse(`${BOUNDARY_CHANGED}; its old process was closed — reopen it on the current settings`);
+    await vi.waitFor(() => { expect(unsent).toHaveBeenCalledTimes(1); });
+    expect(news).toEqual([{ kind: 'exit', code: null, said: 'your own CLI’s setup could not be read: the disk is full', fate: 'lost' }]);
+    expect([setup.mock.calls.length, holder.heard.filter((h) => h.method === 'open').length]).toEqual([2, 1]);
   });
 
   it.each([[`${NEEDS_LOGIN}: how to give one`, true], [`${NOT_STARTED}: its proxy did not listen`, undefined]])('ends as one that waits for the user only where it lacks what signs it in: %s', async (why, waits) => {
@@ -247,7 +267,7 @@ describe('a room’s terminal over the holder', () => {
     expect(news).toEqual([]);
     // Its own end, after it is open, is the room's.
     await hearKeeperOn(PROTOCOL)('news', { workerId: 'room-12', news: { kind: 'exit', code: 1, said: 'died' } });
-    expect(news).toEqual([{ kind: 'exit', code: 1, said: 'died' }]);
+    expect(news).toEqual([{ kind: 'exit', code: 1, said: 'died', fate: 'unread' }]);
   });
   // The review of that fix: an end said before the answer is the room's own where the open was not refused — a program
   // that never started says it before the answer that opened it — and it is said once it is attached, not lost.
@@ -257,6 +277,12 @@ describe('a room’s terminal over the holder', () => {
     expect(news).toEqual([]);
     holder.answer({ size: DEFAULT, live: false, news: [] });
     await looked();
-    expect(news).toEqual([{ kind: 'exit', code: null, said: 'it never started' }]);
+    expect(news).toEqual([{ kind: 'exit', code: null, said: 'it never started', fate: 'unread' }]);
+  });
+  it('says nothing of text for an end heard before the answer, where the program answered for is live', async () => {
+    const news = await hearing('room-14'), end: RoomNews = { kind: 'exit', code: 143, said: '' };
+    await hearKeeperOn(PROTOCOL)('news', { workerId: 'room-14', news: end });
+    await answered(DEFAULT);
+    expect(news).toEqual([end]);
   });
 });
