@@ -493,7 +493,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
       const row = rowOf(taskId);
       if (!row) return err(`no task #${taskId}`);
       if (endedForStop(row.state) && !failedTaskStop(o.store, taskId)) return err(`task #${taskId} is already ${taskWord(row)} — nothing to stop; remove it from the crew to clear its row`);
-      const reason = door === undefined ? 'stopped from the board' : door.startsWith(STOPPED_BY_BRIEFY) ? door : `stopped with ${door}`; const saved = requestTaskStop(options, row, reason); userKills.set(taskId, reason);
+      const reason = door === undefined ? 'stopped from the board' : door.startsWith(STOPPED_BY_BRIEFY) ? door : `stopped with ${door}`; const saved = requestTaskStop(options, row, reason); userKills.set(taskId, reason); o.pool.left.letBe(taskId);
       return finishTaskStop(saved, () => stopNow(taskId, row.state, true), [() => { gate.cancel(taskId); }, () => { parking.wake(taskId, 'stopped'); }, () => { holds.cut(taskId, 'hard'); }]);
     },
     switch: switcher.switch, first: gate.first, hold: gate.hold,

@@ -39,7 +39,8 @@ export const tellsFrom = (o: { readonly store: Store; readonly tellers: Tellers;
  *  goal's own row with the plan card's append (`plan-card.ts keepOwner`), so every later task of that goal reads it in
  *  its brief and review (`answers.ts ownersWord`) and the goal's row and card show it (`goal.owner`). Only your own
  *  words: Briefy's carried ones are never its owner's. Only a goal of this project that has not ended; and the answer
- *  says kept only once the words are written. A task's id goes on through `tellsFrom` as before. */
+ *  says kept only once the words are written. A task's id goes on through `tellsFrom` as before.
+ *  Kept for later tasks and sent to no running program, which is what lets a program run on as it is said (`moverOf`). */
 export const tellGoal = (o: { readonly store: Pick<Store, 'goal' | 'updateGoal'>; readonly bus: EventBus; readonly repo: string }, goalId: string, text: string, by?: TellBy): Result<string, string> => {
   if (by === 'briefy') return err('this work keeps only your own words');
   if (text.trim() === '') return err('say what to tell this work');

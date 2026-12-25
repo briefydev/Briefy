@@ -89,7 +89,8 @@ export const roomsOn = async (answer: string, o: { readonly checks?: readonly { 
     if (found === undefined) throw new Error(`no row ${id}`);
     return found;
   };
-  return { dir, rooms, store, bus, repo, cards, row, again: holder, close: async () => { rooms.shut(); await pool.close(); } };
+  let closing: Promise<void> | undefined;
+  return { dir, rooms, store, bus, repo, cards, row, again: holder, close: () => (closing ??= (async () => { rooms.shut(); await pool.close(); })()) };
 };
 
 /** Rooms whose cards carry a room on in a second CLI, `raw-ollama`, on its own stand-in (task rows 50, 52 and 113). */

@@ -2,7 +2,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { KILL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { ownWork, type Origin } from '../memory/work-origin.js';
 import { tempDir, until } from './fixture.js';
@@ -10,6 +11,8 @@ import { onHost, signalPid } from './jail-fixture.js';
 import { asOpened, OPENED } from './owner-mark.js';
 import { sessionMark, sessionTable, THIS_MACHINE, type Held, type Sweeper } from './owned.js';
 import { leftBy, leftOf, type LeftRunning } from './session-left.js';
+
+afterEach(() => { vi.useRealTimers(); });
 
 const WAIT_MS = 15_000;
 const gone = (pid: number): boolean => { try { signalPid(pid, 0); return false; } catch { return true; } };
@@ -38,7 +41,7 @@ const ownTasks = (ids: readonly string[], m: Sweeper): { readonly own: ReturnTyp
   const own: ReturnType<typeof ownWork> = ownWork({
     row: (id) => (ids.includes(id) ? { origin: { ...typed, facts: { ranAsPerson: true, others: others.has(id) } }, goalId: null } : undefined), tasks: () => [],
     keep: (id) => { others.add(id); return true; }, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined,
-    moves: { open: () => [], left: leftBy(new Set([pool]), m) },
+    moves: { input: () => [], left: leftBy(new Set([pool]), m) },
   });
   return { own, pool, told, closed };
 };
@@ -100,7 +103,9 @@ const rig = (runs: readonly Held[], fails = 0): Rig => {
     pool: { restsOn: (id, on) => ['5', '6'].includes(id) && (on === id || on === 'g1'), shared: (id) => shared.has(id), sessions: opensOf(opened), closed: (id) => { closed.push(id); return close.promise; }, say: (id, detail) => { told.push(`${id} ${detail}`); } },
   };
 };
-const LEFT = 'its session had left running with no sandbox', FAILED = 'what a session with no sandbox left running could not be stopped: ps is gone; the work starts once it is gone';
+/** What a stop waits after its signal, on the test's clock. */
+const GRACE = 10;
+const LEFT = 'its session had left running with no sandbox', FAILED = 'what a session with no sandbox left running could not be stopped: ps is gone; the work starts once it is gone', TRYING = `${FAILED}, and Briefy keeps trying`;
 
 it('is looked for once for a piece of work, and again after a look that failed, which its row says', async () => {
   const h = rig([mine, row(2, sessionMark('room-7')), row(3, null), row(9, sessionMark('room-5'))], 1), left = leftBy(new Set([h.pool]), h.m);
@@ -147,8 +152,43 @@ it('keeps a session from starting in the sandbox beside what could not be stoppe
   h.close.resolve(undefined);
   h.opened.delete('6');
   expect([await left.before('6'), h.read(), h.closed]).toEqual([ok(undefined), 0, []]);
-  expect(await left.before('5')).toEqual(err(FAILED));
-  expect(h.told).toEqual([`5 ${FAILED}`]);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const starts = left.before('5'), before = h.read();
+  await vi.advanceTimersByTimeAsync(3 * KILL.leftoverRetryMs);
+  expect([h.read() - before, h.told, h.sent]).toEqual([4, [`5 ${TRYING}`], []]);
+  left.letBe('5');
+  expect([(await starts).ok, vi.getTimerCount()]).toEqual([false, 0]);
+});
+
+it('starts by itself once what held it is stopped, tried for at each interval and said once', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const h = rig([mine], 2), held: string[] = [], starts = leftOf(h.pool, h.m, (id, line) => { held.push(`${id} ${line}`); }).before('5');
+  h.close.resolve(undefined);
+  await vi.advanceTimersByTimeAsync(KILL.leftoverRetryMs - 1);
+  expect([h.read(), held]).toEqual([1, [`5 ${TRYING}`]]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect([h.read(), h.sent]).toEqual([2, []]);
+  await vi.advanceTimersByTimeAsync(KILL.leftoverRetryMs + GRACE);
+  expect([await starts, h.sent, held.length, vi.getTimerCount()]).toEqual([ok(undefined), [1], 1, 0]);
+  expect(h.told).toEqual([`5 stopped 1 process ${LEFT}: node`]);
+});
+
+it.each([['its own', '5'], ['every', undefined]] as const)('tries no more once %s start is given up, and holds none after the last', async (_whose, given) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const h = rig([mine], Infinity), left = leftOf(h.pool, h.m);
+  h.close.resolve(undefined);
+  const starts = left.start('5', async () => [await left.before('5'), await left.before('5')]);
+  await vi.advanceTimersByTimeAsync(0);
+  const reads = h.read();
+  left.letBe('6');
+  await vi.advanceTimersByTimeAsync(KILL.leftoverRetryMs);
+  expect(h.read()).toBe(reads + 1);
+  left.letBe(given);
+  // Neither look of that start goes on, the one it had not come to included.
+  expect((await starts).map((each) => each.ok)).toEqual([false, false]);
+  await vi.advanceTimersByTimeAsync(2 * KILL.leftoverRetryMs);
+  expect([h.read(), vi.getTimerCount()]).toEqual([reads + 1, 0]);
+  if (given === undefined) expect((await left.before('5')).ok).toBe(false);
 });
 
 it('is not looked for while another sender’s words are only on their way', async () => {
@@ -185,10 +225,14 @@ it('is looked for by its mark where the record of sessions cannot be read, and a
   expect([await left.before('5'), h.sent, h.told]).toEqual([ok(undefined), [1], [`5 stopped 1 process ${LEFT}: node`]]);
 });
 
-it('is an error where the program that is still open could not be closed, and is tried again', async () => {
+it('waits where the program that is still open could not be closed, and is tried again', async () => {
   const h = rig([mine]), closes = [() => Promise.reject(new Error('no answer')), () => Promise.resolve()], left = leftOf({ ...h.pool, closed: () => closes.shift()?.() ?? Promise.resolve() }, h.m);
-  expect(await left.before('5')).toEqual(err(FAILED.replace('ps is gone', 'no answer')));
-  expect([h.read(), await left.before('5'), h.sent]).toEqual([0, ok(undefined), [1]]);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const starts = left.before('5');
+  await vi.advanceTimersByTimeAsync(0);
+  expect([h.read(), h.told]).toEqual([0, [`5 ${TRYING.replace('ps is gone', 'no answer')}`]]);
+  await vi.advanceTimersByTimeAsync(KILL.leftoverRetryMs + GRACE);
+  expect([await starts, h.sent]).toEqual([ok(undefined), [1]]);
 });
 
 it('lets a session be asked for with no sandbox only once that is recorded', () => {

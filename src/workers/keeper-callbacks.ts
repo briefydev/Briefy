@@ -57,15 +57,15 @@ const handles = {
 } satisfies Readonly<Record<string, Handle>>;
 export type Callback = keyof typeof handles;
 
-const hasLeft = (at: Callbacks): boolean => at.room.open?.leaves?.aborted === true;
-/** What each call of a session is answered once its task goes on in the sandbox. `news` gives it nothing back, and `event` only says what happened. */
+const hasLeft = (at: Callbacks): boolean => at.room.leaves?.aborted === true;
+/** What each call of a session is answered once its task goes on in another program. `news` gives it nothing back, and `event` only says what happened. */
 const LEFT: Readonly<Record<Callback, Result<unknown, string> | 'goes on'>> = {
   judge: err(MOVED_CALL), egress: ok(false), browser: err(MOVED_CALL), permission: ok(null), push: ok(MOVED_CALL), news: 'goes on', event: 'goes on',
 };
 const isCallback = (method: string): method is Callback => Object.hasOwn(handles, method);
 /** One call of a session: given up as the session leaves, whatever it would have been answered. */
 const answered = async (method: Callback, value: unknown, at: Callbacks, signal?: AbortSignal): Promise<Result<unknown, string>> => {
-  const over = LEFT[method], leaves = at.room.open?.leaves;
+  const over = LEFT[method], { leaves } = at.room;
   const handle: Handle = handles[method];
   if (over === 'goes on' || leaves === undefined) return handle(value, at, signal);
   if (leaves.aborted) return over;

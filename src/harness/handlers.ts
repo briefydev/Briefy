@@ -81,7 +81,8 @@ const named = (p: z.infer<typeof turnParams>): boolean => p.door === 'remote' ||
 /** A line as its client sent it, and who that is. */
 const lineSaid = (p: z.infer<typeof turnParams>, who: Who | undefined): Parameters<Booted['front']['run']>[1] => ({ ...lineFrom(p, who), sender: lineSender(p, who), ...(p.ref === undefined ? {} : { ref: p.ref }), ...(p.kind === undefined ? {} : { as: p.kind }), ...(p.context === undefined ? {} : { context: p.context }), ...(p.door === undefined ? {} : { door: p.door }), ...(p.toolOwner === undefined ? {} : { toolOwner: p.toolOwner }) });
 /** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is, but where
- *  only this machine's terminal answers the card: elsewhere it is refused, and moves nothing. */
+ *  only this machine's terminal answers the card: elsewhere it is refused, and moves nothing. An option another sender picks on a
+ *  permission prompt carries none of their words, so it is no input to the task. */
 const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, answer: string, { own }: { readonly own: boolean }): boolean =>
   card !== undefined && (card.kind === 'permission' ? answersCard(card, answer) : card.options.includes(answer)) && !(card.toWorker === true && own && card.here !== true);
 /** Each attachment's lines in flight, whichever of its tables took them. */

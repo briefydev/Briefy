@@ -1308,7 +1308,8 @@ sandbox too:
   held to the same lines by a hook.
 - **What an agent left running without the sandbox.** When its task goes on in the sandbox because another
   sender wrote to it, Briefy stops every program that carries the mark of that agent, its process group, and the
-  programs below it whose environment the system hides; any other program keeps running.
+  programs below it whose environment the system hides; any other program keeps running. The agent starts again only
+  once those are gone: Briefy keeps trying to stop them, the row says so, and `/kill` ends the wait.
 - **Spend ceilings are advisory, and controls differ by route.** No agent route enforces a maximum per action, so a
   ceiling stops new work once reported usage reaches it and a running turn can pass it. Some routes cannot be steered
   mid-turn, and some cannot be stopped mid-turn. [The table](how-it-works.md#what-briefy-can-control-on-each-route)

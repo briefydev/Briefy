@@ -239,6 +239,7 @@ export const KILL = {
   // what a queue is for; a person's own lower limit holds.
   wipLimit: 6, queued: 1_000_000,
   fanOut: 1000, // sub-agents one worker may start: as many as its work asks for; a person's own lower limit holds
+  leftoverRetryMs: 15_000, // between two tries to stop what a session with no sandbox left running, while a start waits for it
   verifyRetries: 2, // a report the verifier refuses goes back at most this many times — each one the judge's call, never the loop's (`harness/recourse.ts`)
   verifyTimeoutMs: 300_000, // one verifier command, where its repo gives it no time of its own
   checkCardMs: 180_000, // all the time one check run may wait on site cards, past its own: it holds a lane every repo's checks share, so a card nobody answers must not keep it. As long as one site's card stays up while shown

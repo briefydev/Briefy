@@ -38,12 +38,12 @@ const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], 
 const DEFAULT = { cols: 78, rows: 40 };
 const PANE = { cols: 55, rows: 35 };
 
-const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined, open?: RoomSpawn['open']): ReturnType<typeof residentWorker> => {
+const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined, session: Pick<RoomSpawn, 'open' | 'leaves'> = {}): ReturnType<typeof residentWorker> => {
   holder.heard.length = 0;
   const adapter = roomAdapters([]).find((a) => a.capability.id === 'claude-code');
   if (adapter === undefined) throw new Error('no claude-code room door');
   const options = { ...rawSpawn({ cwd: SPEC.worktree, onPermission: () => Promise.resolve('deny' as const) }), workerId, bus: createBus(), vendorHome: null, jail: jailFor(SPEC) };
-  return residentWorker(adapter, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told, ...(open === undefined ? {} : { open }) }, jail: SPEC });
+  return residentWorker(adapter, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told, ...session }, jail: SPEC });
 };
 const resizes = (): readonly unknown[] => holder.heard.filter((h) => h.method === 'resize').map((h) => h.value);
 /** The holder has been asked to open the room, and answers: the program started at `size`. The link and every call on
@@ -80,7 +80,7 @@ describe('a session asked for with no sandbox', () => {
   const answers = async (said: object): Promise<void> => { holder.answer({ size: DEFAULT, live: true, news: [], ...said }); await looked(); };
 
   it('is sent the environment and the sandbox it has otherwise, and counts as sandboxed until the holder answers that it is open', async () => {
-    const w = opened('room-open', undefined, undefined, open);
+    const w = opened('room-open', undefined, undefined, { open });
     await looked();
     expect(asked()).toMatchObject({ open: { environment: SENT }, jail: { backend: SPEC.backend, worktree: SPEC.worktree } });
     expect(w.open?.()).toBe(false);
@@ -89,7 +89,7 @@ describe('a session asked for with no sandbox', () => {
   });
 
   it.each([['says it is sandboxed', { open: false }], ['says nothing of it', {}]])('is sandboxed where the holder %s', async (_what, said) => {
-    const w = opened('room-shut', undefined, undefined, open);
+    const w = opened('room-shut', undefined, undefined, { open });
     await looked();
     await answers(said);
     expect(w.open?.()).toBe(false);
@@ -97,7 +97,7 @@ describe('a session asked for with no sandbox', () => {
 
   it('is asked of a holder on protocol 5 as that holder knows it, with nothing of the environment, and is sandboxed there', async () => {
     holder.older = 5;
-    const w = opened('room-five', undefined, undefined, open);
+    const w = opened('room-five', undefined, undefined, { open });
     await looked();
     expect(asked()).not.toHaveProperty('open');
     expect(JSON.stringify(holder.heard)).not.toContain(SENT.DEPLOY_TOKEN);
@@ -125,7 +125,7 @@ describe('a session whose task goes on in the sandbox', () => {
   const KEYS = Buffer.from('ls\r'), DRAFT = { ask: 'go on', evidence: '' };
   const session = (workerId: string): { readonly w: ReturnType<typeof opened>; readonly leaves: AbortController; readonly runs: boolean[] } => {
     const leaves = new AbortController(), runs: boolean[] = [];
-    return { w: opened(workerId, undefined, undefined, { environment: undefined, leaves: leaves.signal, runs: (open) => { runs.push(open); } }), leaves, runs };
+    return { w: opened(workerId, undefined, undefined, { open: { environment: undefined, runs: (open) => { runs.push(open); } }, leaves: leaves.signal }), leaves, runs };
   };
   const runsOpen = async (): Promise<void> => { await looked(); holder.answer({ size: DEFAULT, live: true, news: [], open: true }); await looked(); };
 

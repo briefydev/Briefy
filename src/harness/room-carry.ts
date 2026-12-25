@@ -8,7 +8,7 @@
 // `rooms.ts` at its cap (R6).
 import { randomUUID } from 'node:crypto';
 import type { AdapterId, RoomCli, RoomDoor, RoomSpawn } from '../workers/adapter.js';
-import type { Leased } from '../workers/pool.js';
+import type { Leased, Pool } from '../workers/pool.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
@@ -43,6 +43,14 @@ export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; read
 
 /** `first`: words its CLI takes as its next prompt; `ours`: its program's end is no death; `to`: a switch's. */
 export type Reopening = { readonly first?: string | undefined; readonly ours?: true; readonly to?: Target };
+/** The program before a start let go, its session made `ready` for the next, and what one without the sandbox left running waited
+ *  for: last, before the words of the start are taken, so all that is said meanwhile goes with it. An error where the room is let go too. */
+export const setAside = async <T>(pool: Pick<Pool, 'park' | 'left'>, { taskId, lease, held, ready }: { readonly taskId: string; readonly lease: Leased | null; readonly held: () => boolean; readonly ready: () => Promise<T> }): Promise<Result<T, string>> => {
+  if (lease !== null) await pool.park(lease);
+  const next = await ready(), clear = await pool.left.before(taskId);
+  return !clear.ok ? clear : held() ? ok(next) : err(`#${taskId} was closed while it opened`);
+};
+
 /** Words for a room that is already starting again go with that one; a switch waits for it. */ export const withWords = (waiting: Reopening, next: Reopening): Reopening | null => (next.to !== undefined ? null : { ...waiting, first: [waiting.first, next.first].filter((said) => said !== undefined).join('\n\n') || undefined });
 
 /** The words a CLI starts on, where there are any. */

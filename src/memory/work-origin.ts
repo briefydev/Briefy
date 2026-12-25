@@ -141,11 +141,11 @@ const changing = (row: Kept | null | undefined): string => (row?.origin?.kind ==
  *  them, kept too, so a daemon that stops in between leaves it nobody's. `say`: hears it once, as the person reads it. `moves`:
  *  puts running work that is no longer theirs in the sandbox, answering what it moved of the work the words were for; each row is told by it (`workers/sandbox-move.ts`). Its `left` hears of such work once the words are
  *  recorded, to stop what an open session of it left running. */
-export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: { readonly open: (on: string, why: (taskId: string) => string) => readonly string[]; readonly left: (on: string) => void } | undefined; /** What `OriginStore.terminalOf` holds for a row. */ readonly terminal: (id: string) => TerminalEnvironment | undefined }): OwnWork => {
+export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: { readonly input: (on: string, why: (taskId: string, how: 'on' | 'again') => string) => readonly string[]; readonly left: (on: string) => void } | undefined; /** What `OriginStore.terminalOf` holds for a row. */ readonly terminal: (id: string) => TerminalEnvironment | undefined }): OwnWork => {
   const whys = new Map<string, string>();
   /** Work words are on their way to: nobody's until it is known. */
   const unsure: string[] = [];
-  /** Work that took another's words which could not be kept with its row. */
+  /** Work that took another's words which its row does not say: they could not be kept with it, or it cannot be read. */
   const lost = new Set<string>();
   /** Work marked `coming` here, where `unsure` says how it stands: any other mark is another daemon's or another front's. */
   const marked = new Set<string>();
@@ -187,8 +187,9 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
   const goalOf = (id: string): string => (isGoalId(id) ? '' : o.row(id)?.goalId ?? '');
   const sender = (from: Speaker): string => SPOKE[from] ?? 'somebody but you';
   /** What a task whose worker is moved is told: the one spoken to, and one beside it. */
-  const movedBy = (from: Speaker, id: string) => (taskId: string): string => {
+  const movedBy = (from: Speaker, id: string) => (taskId: string, how: 'on' | 'again'): string => {
     const goal = goalOf(id);
+    if (how === 'again') return `words${taskId === id ? '' : ` for ${workLabel(id)}`} came from ${sender(from)}, so this starts again: what its session left running without the sandbox is stopped first`;
     return taskId === id ? `words came from ${sender(from)}, so it goes on in the sandbox${goal === '' ? '' : `, and so does the rest of ${goal}`}` : `words for ${workLabel(id)} came from ${sender(from)}, so this goes on in the sandbox too`;
   };
   const terminalOf = (ids: readonly string[]): TerminalEnvironment | undefined => {
@@ -197,7 +198,8 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
   };
   const taken = (from: Speaker, id: string, moved: readonly string[]): void => {
     const theirs = traced(id), goal = goalOf(id), why = `took words from ${sender(from)}`;
-    if (!o.keep(id)) lost.add(id);
+    // Kept or not, a row that cannot be read does not say so.
+    if (!o.keep(id) || o.row(id) === null) lost.add(id);
     o.moves?.left(id);
     if (!theirs) return;
     whys.set(id, `${workLabel(id)} ${why}`);
@@ -212,9 +214,11 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
     }
     unsure.push(id);
     // Before the words are passed on, so no worker open on this work, or on work beside it, is there to read them.
-    // Once a worker moved, words the work then refused count as taken: the move is what refuses an answer to its prompt.
-    const moved = o.moves?.open(id, movedBy(from, id)) ?? [];
-    const over = (end: 'took' | 'refused'): void => { unsure.splice(unsure.indexOf(id), 1); if (end === 'took' || moved.length > 0) taken(from, id, moved); else if (!unsure.includes(id) && !lost.has(id) && marked.delete(id)) o.refused(id); };
+    // Once a worker moved, words the work then refused count as taken: the move is what refuses an answer to its prompt. That is
+    // recorded first, as the program that starts next reads it.
+    const settle = (): void => { unsure.splice(unsure.indexOf(id), 1); }, moved = o.moves?.input(id, movedBy(from, id)) ?? [], moves = moved.length > 0;
+    if (moves) { settle(); taken(from, id, moved); }
+    const over = (end: 'took' | 'refused'): void => { if (moves) return; settle(); if (end === 'took') taken(from, id, moved); else if (!unsure.includes(id) && !lost.has(id) && marked.delete(id)) o.refused(id); };
     // One that throws may have reached the work, so its words count as taken.
     const told = attempt(then);
     if (!told.ok) { over('took'); throw told.error; }

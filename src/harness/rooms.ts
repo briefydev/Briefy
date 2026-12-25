@@ -27,7 +27,7 @@ import { identify } from './identity.js';
 import { dropEmpty, named, namesRoom, roomCut, titleOf } from './room-branch.js';
 import { carriedLanding, sayLanding, toldOf } from './lands-on.js';
 import { askReady, atWork, chosen, metered, ownNews, reviveAll, firstClaim, firstSpawn, ledgerOf, offerOf, restRoom, roomStarted, roomOpened, rowLineOf, sessionWritten, unavailableRoom, type Carried, type OwnNews, type RoomCliOffer, type RoomOpen, type Rooms } from './rooms-api.js';
-import { carriedOn, carriedTo, firstOf, retuneOf, saying, sayUnread, targetFor, tunedTo, withWords, type Reopening, type Target } from './room-carry.js';
+import { carriedOn, carriedTo, firstOf, retuneOf, saying, sayUnread, setAside, targetFor, tunedTo, withWords, type Reopening, type Target } from './room-carry.js';
 import { board, moveTask, rowSaved } from './task-row.js'; import { roomsHeld } from './held-work.js';
 
 // The rooms' own API (`Rooms`, `Ledgered`, `RoomOpen`) is in `rooms-api.ts`: split out when this file reached its three
@@ -42,11 +42,9 @@ type Phase = 'open' | 'resuming' | 'ended' | 'closing';
  *  commits, as a worker's is (`head.ts`); `ledger`: its checkout kept at every prompt and every turn's end; `seenAt`:
  *  when you last came to it or left it, 0 before either; `line`: its reading as its row says it; `quiet`: its checks
  *  after each turn (`room-checks.ts`). */
-type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; quiet: Quiet | null; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined; /** What its home was made ready without (`RoomNews` `setup`): kept on its row while its program runs. */ setup?: string | undefined; /** Its first opening, until that is over. */ opening?: Promise<unknown> | undefined; /** Its program is to start again once it is open. */ moves?: boolean; again?: (asked: Reopening) => Promise<Result<Carried, string>> };
+type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; quiet: Quiet | null; /** Text for its next program went with a start that was given up. */ lost?: boolean; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined; /** What its home was made ready without (`RoomNews` `setup`): kept on its row while its program runs. */ setup?: string | undefined; /** Its first opening, until that is over. */ opening?: Promise<unknown> | undefined; /** Its program is to start again once it is open. */ moves?: boolean; again?: (asked: Reopening) => Promise<Result<Carried, string>> };
 
-
-
-const RETURN = '^A a';
+const RETURN = '^A a', LOST = 'the text sent to it was not delivered', restedRow = (h: Held): string => `its CLI was closed by you — ${h.lost === true ? `${LOST} — ` : ''}${RETURN} opens it again on its session`;
 
 export const createRooms = (o: RoomsOptions): Rooms => {
   const held = new Map<string, Held>();
@@ -218,15 +216,18 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     h.phase = 'closing';
     await h.follow?.stop();
     if (h.lease !== null) await o.pool.park(h.lease);
-    held.delete(taskId);
+    held.delete(taskId); o.pool.left.letBe(taskId);
   };
 
   /** Said on the row, and left to `^A a`. */
   const failed = (taskId: string, h: Held, why: string, text?: string): Result<never, string> => {
     Object.assign(h, { phase: 'ended', moves: false });
-    closed(taskId, h, `failed to resume: ${why} — ${text === undefined ? '' : 'the text sent to it was not delivered — '}${RETURN} tries again`);
+    closed(taskId, h, `failed to resume: ${why} — ${text === undefined ? '' : `${LOST} — `}${RETURN} tries again`);
     return err(why);
   };
+
+  /** Text of a start that was given up, said on the row: not after a close, which says its own, and before or after the line of a pause. */
+  const unsent = (taskId: string, h: Held, text: string | undefined): void => { if (text === undefined || held.get(taskId) !== h) return; h.lost = true; say(taskId, h.state === 'closed' ? restedRow(h) : LOST); };
 
   /** The room again, on the session it owns, in the checkout it had — its CLI checked again first, as at every open.
    *  `first`: words it takes as its next prompt (`/tell`); its program still running then goes first, and that end is
@@ -237,7 +238,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   const reopen = (taskId: string, first?: string, r: Omit<Reopening, 'first'> = {}): Promise<Result<Carried, string>> => {
     const h = held.get(taskId);
     if (h?.opening !== undefined) return h.opening.then(() => reopen(taskId, first, r));
-    return h === undefined ? Promise.resolve(err(`#${taskId} is not an agent here`)) : (h.again ??= joined((asked) => restart(taskId, h, asked), withWords))({ ...r, first });
+    return h === undefined ? Promise.resolve(err(`#${taskId} is not an agent here`)) : (h.again ??= joined((asked) => o.pool.left.start(taskId, () => restart(taskId, h, asked)), withWords))({ ...r, first });
   };
   const restart = async (taskId: string, h: Held, asked: AskedRun<Reopening>): Promise<Result<Carried, string>> => {
     const row = rowOf(taskId), { first, ...r } = asked.now();
@@ -255,11 +256,10 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     // What the last program had left, or its home lacked, is not the next one's: a switch may hand the room on.
     Object.assign(h, { meter: undefined, setup: undefined, moves: false });
     // The ended worker is let go and its checkout kept: the claim below finds it (`pool.ts checkoutFor`).
-    if (h.lease !== null) await o.pool.park(h.lease);
-    const session = await carriedTo(o, { taskId, session: r.row.room }, h, r.to);
-    const resume = session === r.row.room && (await sessionWritten(h.ledger, r.row, o.repo));
+    const aside = await setAside(o.pool, { taskId, lease: h.lease, held: () => held.get(taskId) === h, ready: async () => { const session = await carriedTo(o, { taskId, session: r.row.room }, h, r.to); return { session, resume: session === r.row.room && (await sessionWritten(h.ledger, r.row, o.repo)) }; } });
+    if (!aside.ok) { unsent(taskId, h, r.asked.now().first); return aside; }
     // Taken here: words that come after wait for the reopening after this one.
-    const got = await o.pool.acquire({ adapter: h.adapter, taskId, mode: 'implement', branch: r.row.branch ?? '', brief: r.row.brief, fresh: false, ...tunedTo(r.to), room: { door: h.door, spawn: { session, resume, cli: r.cli, told: heard(taskId, spawn), permit: roomPermit(o, taskId, () => h.lease?.worker.id ?? `#${taskId}`), token: tokenOf(h.adapter), ...saying(r.asked.takes().first), ...retuneOf(r.to) } } });
+    const got = await o.pool.acquire({ adapter: h.adapter, taskId, mode: 'implement', branch: r.row.branch ?? '', brief: r.row.brief, fresh: false, ...tunedTo(r.to), room: { door: h.door, spawn: { ...aside.value, cli: r.cli, told: heard(taskId, spawn), permit: roomPermit(o, taskId, () => h.lease?.worker.id ?? `#${taskId}`), token: tokenOf(h.adapter), ...saying(r.asked.takes().first), ...retuneOf(r.to) } } });
     if (!got.ok) return failed(taskId, h, got.error, r.asked.now().first);
     // `/kill` while it opened: the room is nobody's now, and a CLI started for it would run on unseen in its checkout.
     if (held.get(taskId) !== h) {
@@ -278,7 +278,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     h.phase = r.ours ? 'closing' : 'resuming';
     if (!r.ours) h.resumes += 1;
     h.since = Date.now();
-    h.state = 'starting';
+    h.state = 'starting'; h.lost = false;
     say(taskId, r.line ?? (first === undefined ? RESUMING_ROW : `told: ${first.split('\n')[0] ?? ''}`));
   };
 
@@ -397,8 +397,8 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       }
       return reopen(taskId, firstOf(target.value), { ours: true, to: target.value });
     },
-    rest: async (taskId) => { const result = await restRoom(held.get(taskId), taskId, (h) => { closed(taskId, h, `its CLI was closed by you — ${RETURN} opens it again on its session`); }, (h) => h.lease === null ? Promise.resolve() : o.pool.park(h.lease)); if (!result.ok) say(taskId, result.error); return result; },
-    revive: () => { o.pool.stopLeft(); return reviveAll(o.store, held, revived, (row) => dropEmpty(o, row)); },
+    rest: async (taskId) => { const result = await restRoom(held.get(taskId), taskId, (h) => { closed(taskId, h, restedRow(h)); }, (h) => { o.pool.left.letBe(taskId); return h.lease === null ? Promise.resolve() : o.pool.park(h.lease); }); if (!result.ok) say(taskId, result.error); return result; },
+    revive: () => { o.pool.left.all(); return reviveAll(o.store, held, revived, (row) => dropEmpty(o, row)); },
     shut: () => {
       shutting = true;
       verdicts.close();

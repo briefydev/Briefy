@@ -103,7 +103,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
+type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -126,7 +126,7 @@ afterEach(async () => {
   stands.clear();
 });
 
-const sharedOf = (o: Daemonish): Pick<PoolOptions, 'shared' | 'sessions'> => ({ ...(o.shared === undefined ? {} : { shared: o.shared }), ...(o.sessions === undefined ? {} : { sessions: o.sessions }) });
+const sharedOf = (o: Daemonish): Pick<PoolOptions, 'shared' | 'sessions' | 'held'> => ({ ...(o.held === undefined ? {} : { held: o.held }), ...(o.shared === undefined ? {} : { shared: o.shared }), ...(o.sessions === undefined ? {} : { sessions: o.sessions }) });
 const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'shared' | 'sessions' | 'restsOn' | 'movers' | 'dialledHere'> => ({
   dialledHere: () => o.dialledHere?.() === true,
   ...sharedOf(o),
@@ -915,18 +915,20 @@ describe('whose work a worker runs', () => {
   });
 
   it.each([['before its checkout is cut', 0], ['as its worker is about to start', 1]] as const)('starts no worker beside what a session of its task left running with no sandbox, found %s, and starts it in that checkout once it is gone', async (_when, unseen) => {
-    let looks = 0, left: Result<readonly owned.Held[], string> = err('ps is gone');
+    const held: string[] = []; let looks = 0, left: Result<readonly owned.Held[], string> = err('ps is gone');
     const table = vi.spyOn(owned, 'sessionTable').mockImplementation(() => Promise.resolve(left));
-    const { pool, spawned } = await poolOn({ spareModel: () => null, size: () => 0, shared: () => true, restsOn: (id, on) => id === on, sessions: { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => ok(new Set(looks++ < unseen ? [] : ['1'])) } });
+    const { pool, spawned } = await poolOn({ spareModel: () => null, size: () => 0, held: (id, line) => { held.push(`${id} ${line}`); }, shared: () => true, restsOn: (id, on) => id === on, sessions: { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => ok(new Set(looks++ < unseen ? [] : ['1'])) } });
     try {
-      const ask = { adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/one' } as const;
-      expect(await pool.acquire(ask)).toEqual(err(expect.stringMatching(/ps is gone; the work starts once it is gone$/u)));
-      expect([spawned.length, table.mock.calls.length]).toEqual([0, 1]);
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+      const starts = pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/one' });
+      expect(await until(() => held.length === 1, 10_000)).toBe(true);
+      expect([held, spawned.length]).toEqual([[expect.stringMatching(/^1 .*ps is gone; the work starts once it is gone, and Briefy keeps trying$/u)], 0]);
       left = ok([]);
-      const got = await pool.acquire(ask);
+      vi.advanceTimersByTime(KILL.leftoverRetryMs);
+      const got = await starts;
       expect(got.ok && got.value.worktree.branch).toBe('feat/one');
       expect(spawned).toHaveLength(1);
-    } finally { table.mockRestore(); await pool.close(); }
+    } finally { vi.useRealTimers(); table.mockRestore(); await pool.close(); }
   });
 
   it('asks again whose work it is at each start of a task', async () => {

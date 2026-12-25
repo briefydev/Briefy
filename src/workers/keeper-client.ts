@@ -44,7 +44,7 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     return undefined;
   };
   /** The task goes on in the sandbox: this program takes nothing more. */
-  const left = (): boolean => at.room.open?.leaves?.aborted === true;
+  const left = (): boolean => at.room.leaves?.aborted === true;
   const callbacks = registerKeeper(o, { ...at.room, told: fromHolder }, () => opened.then(() => open));
   let size: Size = { cols: PTY.cols, rows: PTY.rows };
   /** A size asked for before the holder answered — a switch's carry (`rooms.ts relaunch`), a client's first — kept and
