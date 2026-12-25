@@ -92,10 +92,10 @@ describe('the forward (T12)', () => {
       })();
     });
     /** `work` with the forwarder of a proxy's way and of another, whose ends answer with what they are sent. */
-    const between = async (work: (proxy: number, other: number) => Promise<void>): Promise<void> => {
+    const between = async (work: (proxy: number, other: number) => Promise<void>, password = encodeURIComponent(PASSWORD)): Promise<void> => {
       const bridges = [await bridgeAt(await freePort()), await bridgeAt(await freePort())] as const, [proxy, other] = bridges;
       const ends = await Promise.all(bridges.map(async (b) => { const end = createServer({ allowHalfOpen: true }, (c) => { c.pipe(c); }); await listening(end, b.socket); return end; }));
-      const inside = spawn(process.execPath, ['-e', egressScript(bridges)], { stdio: 'ignore', env: { PATH: process.env['PATH'] ?? '', HTTPS_PROXY: `http://w-1:${encodeURIComponent(PASSWORD)}@127.0.0.1:${String(proxy.port)}` } });
+      const inside = spawn(process.execPath, ['-e', egressScript(bridges)], { stdio: 'ignore', env: { PATH: process.env['PATH'] ?? '', HTTPS_PROXY: `http://w-1:${password}@127.0.0.1:${String(proxy.port)}` } });
       try {
         for (const b of bridges) await expect.poll(() => roundTrip(b.port, 'who'), { timeout: 5000 }).toBe('who');
         await work(proxy.port, other.port);
@@ -108,6 +108,11 @@ describe('the forward (T12)', () => {
       const each = Array.from({ length: 12 }, (_, i) => `CONNECT h${String(i)}.test:443 HTTP/1.1\r\n`);
       expect(await Promise.all(each.map((first) => back(proxy, [`${first}\r\n`], first.length + LOGIN.length + 2)))).toEqual(each.map((first) => `${first}${LOGIN}\r\n`));
     }));
+
+    onHost('is left out where the proxy\'s address cannot be read, and every program keeps its way out', () => between(async (proxy) => {
+      const bare = 'CONNECT a.test:443 HTTP/1.1\r\n\r\n';
+      for (const sent of [bare, bare]) expect(await back(proxy, [sent], sent.length)).toBe(sent);
+    }, '%zz'));
 
     onHost('leaves a login a program sends, a head it cannot read and what is no request as they came, and gives another way none', () => between(async (proxy, other) => {
       const own = `GET http://a.test/ HTTP/1.1\r\nproxy-authorization: Basic ${Buffer.from('w-1:wrong').toString('base64')}\r\n\r\n`;

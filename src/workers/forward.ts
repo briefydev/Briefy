@@ -74,13 +74,14 @@ const HEAD_BYTES = 65_536;
  *  Everything else goes on as it came, at once: what is no HTTP/1 head, and every byte after one. The requests that
  *  follow on a kept connection are the proxy's to know (`loginsOf`). */
 const LOGGED_IN = [
-  `const at=process.env.HTTPS_PROXY||'',my=URL.canParse(at)?new URL(at):null,own=(c)=>my!==null&&my.password!==''&&my.port===String(c.localPort);`,
-  `const login=()=>Buffer.from('Proxy-Authorization: Basic '+Buffer.from(decodeURIComponent(my.username)+':'+decodeURIComponent(my.password)).toString('base64')+'\\r\\n');`,
+  // An address that cannot be read names no login: the forwarder is every program's way out, so it does not end here.
+  `let login=null,at='';try{const my=new URL(process.env.HTTPS_PROXY);if(my.password!==''){at=my.port;`,
+  `login=Buffer.from('Proxy-Authorization: Basic '+Buffer.from(decodeURIComponent(my.username)+':'+decodeURIComponent(my.password)).toString('base64')+'\\r\\n');}}catch{login=null;}`,
   // What goes on for the bytes so far; null while a head has begun and not ended.
   String.raw`const said=(h)=>{const s=h.toString('latin1'),line=/^[A-Z]+ \S+ HTTP\/1\.[01]\r?\n/.exec(s),head=/^[^]*?\n\r?\n/.exec(s);`,
   String.raw`if(line===null?s.includes('\n')||!/^[A-Z]+(?: |$)/.test(s):head!==null&&/\nproxy-authorization[ \t]*:/i.test(head[0]))return h;`,
-  `if(line===null||head===null)return h.length<${String(HEAD_BYTES)}?null:h;return Buffer.concat([h.subarray(0,line[0].length),login(),h.subarray(line[0].length)]);};`,
-  `const go=(c,t)=>{if(!own(c)){c.pipe(t);return;}let h=Buffer.alloc(0);const last=()=>{t.end(h);};`,
+  `if(line===null||head===null)return h.length<${String(HEAD_BYTES)}?null:h;return Buffer.concat([h.subarray(0,line[0].length),login,h.subarray(line[0].length)]);};`,
+  `const go=(c,t)=>{if(login===null||at!==String(c.localPort)){c.pipe(t);return;}let h=Buffer.alloc(0);const last=()=>{t.end(h);};`,
   `const take=(d)=>{h=Buffer.concat([h,d]);const on=said(h);if(on===null)return;c.off('data',take);c.off('end',last);t.write(on);c.pipe(t);};c.on('data',take);c.on('end',last);};`,
 ].join('');
 /** The forwarder inside a proxied jail: each port on the jail's own loopback, each caller joined to its socket, the
