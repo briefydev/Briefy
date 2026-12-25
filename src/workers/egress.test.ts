@@ -1,10 +1,10 @@
 // The jail's one way out (rooms task row 6): the proxy opens a tunnel only where the policy says
 // yes, and it tells the policy which worker asks — the user a jailed process was given in its HTTPS_PROXY, known by the
 // password given with it (scale step 2). A worker holds so many tunnels open at once, and no more.
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { IncomingMessage, request, ServerResponse } from 'node:http';
-import { Socket, type Server } from 'node:net';
+import { createServer, IncomingMessage, request, ServerResponse } from 'node:http';
+import { connect, Socket, type Server } from 'node:net';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { Asker } from '../harness/ask.js';
@@ -14,6 +14,7 @@ import { openStore } from '../memory/store.js';
 import * as env from './env.js';
 import { createEgress, onList, type DoorOf, type Egress, type EgressAsk, type EgressRules } from './egress.js';
 import { tempDir, until } from './fixture.js';
+import { egressBridgeFor, egressScript } from './forward.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { connectVia, endingsThrough, HONEST_ENDINGS, tunnelVia, unheardIn, unresolvable } from './mask-fixture.js';
 
@@ -269,6 +270,38 @@ describe('the egress proxy', () => {
       expect(await connectVia(p.port, 'door.test:443', user)).toContain('200');
       expect(p.asks).toEqual([{ host: 'door.test', workerId: 'chat' }]);
     } finally { p.egress.close?.(); }
+  });
+
+  // Out of a Linux sandbox alone a call comes over the socket (`forward.ts egressOutside`).
+  it.skipIf(insideJail() || process.platform !== 'linux')('lets a program of a Linux sandbox that sends no login through a strict proxy as its worker, each request of a kept connection too, and one with a wrong login nowhere', async () => {
+    const LISTED = 'repo.maven.apache.org', p = await proxyOn(() => true, (host) => (host === LISTED ? holdingDoor('door.test', '') : null), { tokens: true, tunnels: 0, strict: true });
+    const site = createServer((_req, res) => { res.end('the site'); }).unref(), served = await env.listenLocal(site), way = await env.freePort(), told = new URL(p.egress.env('w-1')['HTTPS_PROXY'] ?? '');
+    told.port = String(way);
+    const { dir, socket } = egressBridgeFor(p.port), inside = spawn(process.execPath, ['-e', egressScript([{ port: way, dir, socket }])], { stdio: 'ignore', env: { PATH: process.env['PATH'] ?? '', HTTPS_PROXY: told.href } });
+    /** The status of the answer to each of `requests`, one after another on one connection. */
+    const statuses = (port: number, requests: readonly string[]): Promise<readonly string[]> => new Promise((resolve, reject) => {
+      const got: string[] = [], left = [...requests], c = connect(port, '127.0.0.1');
+      let text = '';
+      const next = (): void => { const request = left.shift(); if (request === undefined) { c.destroy(); resolve(got); } else c.write(request); };
+      c.on('error', reject).on('connect', next).on('data', (bytes: Buffer) => {
+        text += bytes.toString('latin1');
+        if (!/\r\n\r\n(?:.*the site.*)?$/su.test(text) || (text.includes(' 200 OK') && !text.includes('the site'))) return;
+        got.push(text.split(' ')[1] ?? '');
+        text = '';
+        next();
+      });
+    });
+    const tunnel = `CONNECT ${LISTED}:443 HTTP/1.1\r\nHost: ${LISTED}\r\n\r\n`, page = `GET http://127.0.0.1:${String(served)}/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`;
+    try {
+      const wrong = tunnel.replace('\r\n\r\n', `\r\nProxy-Authorization: Basic ${Buffer.from('w-1:wrong').toString('base64')}\r\n\r\n`);
+      await expect.poll(() => statuses(way, [wrong]).catch(() => []), { timeout: CLIENT_MS }).toEqual(['407']);
+      expect(p.asks).toEqual([]);
+      expect(await Promise.all(Array.from({ length: 8 }, () => statuses(way, [tunnel])))).toEqual(Array.from({ length: 8 }, () => ['200']));
+      expect(await statuses(way, [page, page, page])).toEqual(['200', '200', '200']);
+      expect(new Set(p.asks.map((ask) => ask.workerId))).toEqual(new Set(['w-1']));
+      // A caller outside the sandbox is asked for its password as before.
+      expect(await statuses(p.port, [tunnel])).toEqual(['407']);
+    } finally { inside.kill(); site.close(); p.egress.close?.(); }
   });
 
   /** `file` run with the proxy of `env` and none of this machine's own git settings: how it ended, and what it said. */

@@ -20,7 +20,6 @@ import { join } from 'node:path';
 import { log } from '../core/log.js';
 import { paths, socketTooLong } from '../core/paths.js';
 import { attempt } from '../core/result.js';
-import { mavenSettings } from './java-trust.js';
 
 /** One port carried into a jail: the directory bound into it and the socket the forwarder makes there. */
 export type Bridge = { readonly port: number; readonly dir: string; readonly socket: string };
@@ -41,12 +40,14 @@ export const READY = '/tmp/.briefy-forward';
 
 /** One way of a forwarder: what it listens on, and what each caller is joined to, as script. */
 type Way = { readonly on: string; readonly to: string };
+/** How a caller's bytes go on, as script: as they come. */
+const CARRIED = 'const go=(c,t)=>{c.pipe(t);};';
 /** A forwarder for `<runtime> -e`: plain script, no import, so the worker's own runtime runs it as it is — each way
  *  written in, since a `-e` script's arguments differ by runtime. `first` runs before it listens; it says it is ready
  *  once every way listens. */
-const forwarder = (ways: readonly Way[], first = ''): string => [
-  `const n=require('node:net'),f=require('node:fs');${first}let left=${String(ways.length)};const up=()=>{if(--left===0)f.writeFileSync(${JSON.stringify(READY)},'');};`,
-  ...ways.map(({ on, to }) => `n.createServer((c)=>{const t=n.connect(${to});const end=()=>{c.destroy();t.destroy();};c.on('error',end);t.on('error',end);c.pipe(t).pipe(c);}).listen(${on},up);`),
+const forwarder = (ways: readonly Way[], first = '', go = CARRIED): string => [
+  `const n=require('node:net'),f=require('node:fs');${first}${go}let left=${String(ways.length)};const up=()=>{if(--left===0)f.writeFileSync(${JSON.stringify(READY)},'');};`,
+  ...ways.map(({ on, to }) => `n.createServer((c)=>{const t=n.connect(${to});const end=()=>{c.destroy();t.destroy();};c.on('error',end);t.on('error',end);go(c,t);t.pipe(c);}).listen(${on},up);`),
 ].join('');
 
 /** The forwarder inside the namespace: the socket, each caller joined to the worker's port. A socket the last worker
@@ -64,24 +65,60 @@ export const egressBridgeFor = (port: number): Bridge => {
   return { port, dir, socket: join(dir, SOCKET) };
 };
 
-/** Maven's settings inside a proxied jail, in the jail's own /tmp. `~/.m2/settings.xml` there is a link to them
- *  (`jail-home.ts homeOnBwrap`): yours is closed, since it may hold logins. */
-export const MAVEN_SETTINGS = '/tmp/.briefy-maven.xml';
-/** The forwarder inside a proxied jail: each port on the jail's own loopback, each caller joined to its socket. The first
- *  is the proxy's, or a check's own door (`jail-net.ts carriedIn`). `maven`: where it writes Maven's settings, if it does. */
-export const egressScript = (bridges: readonly Bridge[], maven?: string): string =>
-  forwarder(bridges.map((b) => ({ on: `${String(b.port)},'127.0.0.1'`, to: JSON.stringify(b.socket) })), maven === undefined ? '' : bridges.slice(0, 1).map((b) => mavenSettings(b.port, maven)).join(''));
+/** The longest request head a forwarder waits for: past it the bytes go on as they came, and the proxy refuses them. */
+const HEAD_BYTES = 65_536;
+/** **The sandbox's own login on a call that carries none**, as script: many programs send a proxy's password only once
+ *  asked, or never. The forwarder is one sandbox's alone, so every caller is that sandbox's. The login is read inside,
+ *  from the proxy's address, and is in no argument; it goes to the way at that address's port alone, never to a login
+ *  forwarder's. A connection's first request is given it after its first line, where it names no login of its own.
+ *  Everything else goes on as it came, at once: what is no HTTP/1 head, and every byte after one. The requests that
+ *  follow on a kept connection are the proxy's to know (`loginsOf`). */
+const LOGGED_IN = [
+  `const at=process.env.HTTPS_PROXY||'',my=URL.canParse(at)?new URL(at):null,own=(c)=>my!==null&&my.password!==''&&my.port===String(c.localPort);`,
+  `const login=()=>Buffer.from('Proxy-Authorization: Basic '+Buffer.from(decodeURIComponent(my.username)+':'+decodeURIComponent(my.password)).toString('base64')+'\\r\\n');`,
+  // What goes on for the bytes so far; null while a head has begun and not ended.
+  String.raw`const said=(h)=>{const s=h.toString('latin1'),line=/^[A-Z]+ \S+ HTTP\/1\.[01]\r?\n/.exec(s),head=/^[^]*?\n\r?\n/.exec(s);`,
+  String.raw`if(line===null?s.includes('\n')||!/^[A-Z]+(?: |$)/.test(s):head!==null&&/\nproxy-authorization[ \t]*:/i.test(head[0]))return h;`,
+  `if(line===null||head===null)return h.length<${String(HEAD_BYTES)}?null:h;return Buffer.concat([h.subarray(0,line[0].length),login(),h.subarray(line[0].length)]);};`,
+  `const go=(c,t)=>{if(!own(c)){c.pipe(t);return;}let h=Buffer.alloc(0);const last=()=>{t.end(h);};`,
+  `const take=(d)=>{h=Buffer.concat([h,d]);const on=said(h);if(on===null)return;c.off('data',take);c.off('end',last);t.write(on);c.pipe(t);};c.on('data',take);c.on('end',last);};`,
+].join('');
+/** The forwarder inside a proxied jail: each port on the jail's own loopback, each caller joined to its socket, the
+ *  proxy's with the sandbox's login (`LOGGED_IN`). */
+export const egressScript = (bridges: readonly Bridge[]): string => forwarder(bridges.map((b) => ({ on: `${String(b.port)},'127.0.0.1'`, to: JSON.stringify(b.socket) })), '', LOGGED_IN);
+
+/** Told the local port of each connection that came out of a jail, while it is open. */
+type Came = { readonly opened: (port: number) => void; readonly closed: (port: number) => void };
+/** **The login of each request**: the one it carries. On a connection out of a Linux jail, whose forwarder gives the first
+ *  request the jail's own (`egressScript`), a later request that carries none goes by the first's. */
+export const loginsOf = (): Came & { readonly of: (req: IncomingMessage) => string } => {
+  const first = new Map<number, string>();
+  return {
+    opened: (port) => { first.set(port, ''); }, closed: (port) => { first.delete(port); },
+    of: (req) => {
+      const from = req.socket.remotePort ?? 0, said = req.headers['proxy-authorization'], kept = first.get(from);
+      if (kept === '' && said !== undefined) first.set(from, said);
+      return said ?? kept ?? '';
+    },
+  };
+};
 
 /** The daemon's end of the way out: the socket, each caller joined to `port` on the host's loopback — the proxy's, or a
- *  login forwarder's. Made once that listens; it goes when the daemon does. */
-export const egressOutside = (port: number): (() => void) => {
+ *  login forwarder's. Made once that listens; it goes when the daemon does. `came` hears of each before its first byte. */
+export const egressOutside = (port: number, came?: Came): (() => void) => {
   const b = egressBridgeFor(port);
   const made = attempt(() => { mkdirSync(b.dir, { recursive: true }); rmSync(b.socket, { force: true }); });
   if (!made.ok) log(`egress: a jail on Linux has no way out — ${made.error.message}`);
   const long = socketTooLong(b.socket);
   if (long !== '') log(`egress: a jail on Linux has no way out — ${long}`);
   const server = createServer((caller) => {
-    joined(caller, connect(port, LOOPBACK));
+    const to = connect(port, LOOPBACK);
+    to.once('connect', () => {
+      const from = to.localPort ?? 0;
+      came?.opened(from);
+      to.once('close', () => { came?.closed(from); });
+    });
+    joined(caller, to);
   });
   server.on('error', (e) => {
     log(`egress: a jail on Linux has no way out — ${e.message}`);

@@ -792,21 +792,6 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(closed.slice(closed.indexOf('--'))).toEqual(['--', ...FRESH, ...npmShut(), '/bin/sh', '-c', 'ls']);
   });
 
-  onHost('links Maven’s settings to a file of the sandbox’s own, unless you opened yours or it shares the machine’s /tmp, and names no password', async () => {
-    const wt = await tempDir(), home = realpathSync(await tempDir()), at = join(home, '.m2', 'settings.xml');
-    mkdirSync(join(home, '.m2'));
-    for (const port of [47124, 47125]) mkdirSync(egressBridgeFor(port).dir, { recursive: true });
-    vi.stubEnv('HTTPS_PROXY', 'http://w-1:fixture-password@127.0.0.1:47124');
-    try {
-      const argsOf = (over: Partial<JailSpec>): readonly string[] => jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], home, net: 'proxied', proxy: 47124, doors: [47124, 47125], ...over })).wrapWorker('node', ['cli.js']).args;
-      const settingsOf = (args: readonly string[]) => ({ link: args.slice(args.indexOf(at) - 2, args.indexOf(at) + 1), ports: args.find((arg) => arg.includes('createServer'))?.match(/<port>\d+/gu) ?? [] });
-      const own = argsOf({});
-      expect(settingsOf(own)).toEqual({ link: ['--symlink', '/tmp/.briefy-maven.xml', at], ports: ['<port>47124', '<port>47124'] });
-      expect(own.join(' ')).not.toContain('fixture-password');
-      for (const args of [argsOf({ named: [join(home, '.m2')] }), argsOf({ worktree: '/tmp' })]) expect([args.includes(at), args.join(' ').includes('.briefy-maven.xml')]).toEqual([false, false]);
-    } finally { vi.unstubAllEnvs(); }
-  });
-
   onHost("carries a `run` task's port into a bubblewrap namespace, and only there (T12): the bridge bound, the forwarder the worker's background job, a command wrapped bare", async () => {
     const wt = await tempDir();
     const bw = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'loopback', port: 47123 }));

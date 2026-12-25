@@ -79,14 +79,43 @@ describe('the forward (T12)', () => {
     }
   });
 
-  onHost('listens where Maven’s settings cannot be written, and leaves no part of them', async () => {
-    const b = await bridgeAt(await freePort()), end = createServer((c) => { c.on('data', () => c.write('end')); }), gone = join(await tempDir(), 'gone', 'settings.xml');
-    await listening(end, b.socket);
-    const inside: ChildProcess = spawn(process.execPath, ['-e', egressScript([b], gone)], { stdio: 'ignore' });
-    try {
-      await expect.poll(() => roundTrip(b.port, 'who'), { timeout: 5000 }).toBe('end');
-      expect(existsSync(gone)).toBe(false);
-    } finally { inside.kill(); end.close(); }
+  describe('the login a proxied jail\'s forwarder gives', () => {
+    const PASSWORD = 'pa:s%s', LOGIN = `Proxy-Authorization: Basic ${Buffer.from(`w-1:${PASSWORD}`).toString('base64')}\r\n`;
+    /** What an end that answers with what it was sent makes of `pieces`, sent apart: until `size` bytes are back, or no more come. */
+    const back = (port: number, pieces: readonly string[], size: number, hangsUp = false): Promise<string> => new Promise((resolve, reject) => {
+      let got = '';
+      const c = connect({ port, host: '127.0.0.1', allowHalfOpen: true }), done = (): void => { c.destroy(); resolve(got); };
+      c.setTimeout(3000, done).on('error', reject).on('end', done).on('data', (d: Buffer) => { got += d.toString('latin1'); if (got.length >= size) done(); });
+      void (async () => {
+        for (const piece of pieces) { c.write(piece, 'latin1'); await new Promise((r) => setTimeout(r, 50)); }
+        if (hangsUp) c.end();
+      })();
+    });
+    /** `work` with the forwarder of a proxy's way and of another, whose ends answer with what they are sent. */
+    const between = async (work: (proxy: number, other: number) => Promise<void>): Promise<void> => {
+      const bridges = [await bridgeAt(await freePort()), await bridgeAt(await freePort())] as const, [proxy, other] = bridges;
+      const ends = await Promise.all(bridges.map(async (b) => { const end = createServer({ allowHalfOpen: true }, (c) => { c.pipe(c); }); await listening(end, b.socket); return end; }));
+      const inside = spawn(process.execPath, ['-e', egressScript(bridges)], { stdio: 'ignore', env: { PATH: process.env['PATH'] ?? '', HTTPS_PROXY: `http://w-1:${encodeURIComponent(PASSWORD)}@127.0.0.1:${String(proxy.port)}` } });
+      try {
+        for (const b of bridges) await expect.poll(() => roundTrip(b.port, 'who'), { timeout: 5000 }).toBe('who');
+        await work(proxy.port, other.port);
+      } finally { inside.kill(); for (const end of ends) end.close(); }
+    };
+
+    onHost('goes after the first line of a request that has none, whole or in pieces, and touches no byte after it', () => between(async (proxy) => {
+      const line = 'CONNECT a.test:443 HTTP/1.1\r\n', rest = 'Host: a.test\r\n\r\n', after = '\u0016\u0003\u0001 GET / HTTP/1.1\r\n\r\n', whole = line + LOGIN + rest + after;
+      for (const pieces of [[line + rest + after], [line.slice(0, 4), line.slice(4) + rest.slice(0, -1), rest.slice(-1) + after], [line + rest, after]]) expect(await back(proxy, pieces, whole.length)).toBe(whole);
+      const each = Array.from({ length: 12 }, (_, i) => `CONNECT h${String(i)}.test:443 HTTP/1.1\r\n`);
+      expect(await Promise.all(each.map((first) => back(proxy, [`${first}\r\n`], first.length + LOGIN.length + 2)))).toEqual(each.map((first) => `${first}${LOGIN}\r\n`));
+    }));
+
+    onHost('leaves a login a program sends, a head it cannot read and what is no request as they came, and gives another way none', () => between(async (proxy, other) => {
+      const own = `GET http://a.test/ HTTP/1.1\r\nproxy-authorization: Basic ${Buffer.from('w-1:wrong').toString('base64')}\r\n\r\n`;
+      for (const sent of [own, '\u0005\u0001\u0000', 'EHLO me\r\n', 'GET / HTTP/2.0\r\n\r\n', `GET /${'a'.repeat(70_000)}`]) expect(await back(proxy, [sent], sent.length)).toBe(sent);
+      expect(await back(proxy, ['GET /cut'], Number.POSITIVE_INFINITY, true)).toBe('GET /cut');
+      const bare = 'CONNECT a.test:443 HTTP/1.1\r\n\r\n';
+      expect(await back(other, [bare], bare.length)).toBe(bare);
+    }));
   });
 
   onHost('the host\'s end: one listener per port however many workers hold it, the callers ended and the directory gone with the last', async () => {

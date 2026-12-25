@@ -916,10 +916,10 @@ sandbox too:
   A card for plain HTTP, or for any port but 443, names the host and port; approvals cover that port only, and the list covers HTTP 80 and
   HTTPS 443. A connection to another port that is not plain HTTP gets its own card, marked `/tcp`, which neither “any site for this task”
   nor an approval for plain HTTP covers. A sandboxed command opens none to a git host or such a registry. Java programs are told the proxy in `JAVA_TOOL_OPTIONS`, which
-  Java repeats in one line on its error output. Maven before 3.10 takes a proxy's password from its settings alone: on Linux
-  a sandbox has a `~/.m2/settings.xml` of Briefy's that names the proxy, and settings a project passes with `-s` replace it. On macOS that
-  Maven reaches the listed hosts from a worker's commands and no site at all from the chat's or from a check, which need what it downloads
-  to be there already; use Maven 3.10 or later.
+  Java repeats in one line on its error output. On Linux a
+  program that sends the proxy no password still reaches what its sandbox may, as the sandbox itself gives the password; a
+  password the program does send is kept. On macOS such a program, Maven before 3.10 among them, reaches the listed hosts from a
+  worker's commands and no site at all from the chat's or from a check, which need what it downloads to be there already; use Maven 3.10 or later.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card

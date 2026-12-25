@@ -32,22 +32,6 @@ export const javaProxy = (o: { readonly host: string; readonly port: number; rea
   [...['http', 'https'].flatMap((p) => [`-D${p}.proxyHost=${o.host}`, `-D${p}.proxyPort=${String(o.port)}`, `-D${p}.proxyUser=${o.user}`, `-D${p}.proxyPassword=${o.password}`]),
     '-Djdk.http.auth.tunneling.disabledSchemes=', '-Daether.connector.http.useSystemProperties=true', '-Daether.transport.apache.useSystemProperties=true'].join(' ');
 
-/** **Maven's settings in a Linux sandbox**, as the script that writes them to `file` there. Maven 3.9 takes a proxy's
- *  password from its settings alone, and uses one proxy for each protocol, the first there is: these come before those of
- *  its installation. Coursier reads the same file and takes a login as it is written, so it is the login itself, read
- *  inside from the proxy's address and in no argument; none where no address names one at `port`. It runs in the
- *  forwarder, every program's way out, so a file that cannot be written is left out and never ends it. */
-export const mavenSettings = (port: number, file: string): string => {
-  const proxy = (protocol: string): string => `<proxy><id>briefy-${protocol}</id><active>true</active><protocol>${protocol}</protocol><host>127.0.0.1</host><port>${String(port)}</port>`;
-  const end = '<nonProxyHosts>localhost|127.0.0.1|::1</nonProxyHosts></proxy>';
-  return [
-    `try{const at=process.env.HTTPS_PROXY||'',to=URL.canParse(at)?new URL(at):null,mine=to!==null&&to.port===${JSON.stringify(String(port))}&&to.password!=='';`,
-    `const said=(s)=>decodeURIComponent(s).replace(/[&<>]/g,(c)=>'&#'+c.charCodeAt(0)+';'),login=mine?'<username>'+said(to.username)+'</username><password>'+said(to.password)+'</password>':'';`,
-    `require('node:fs').writeFileSync(${JSON.stringify(file)},'<settings><proxies>'+${JSON.stringify(proxy('https'))}+login+${JSON.stringify(`${end}${proxy('http')}`)}+login+${JSON.stringify(`${end}</proxies></settings>\n`)},{mode:0o600});`,
-    `}catch{require('node:fs').rmSync(${JSON.stringify(file)},{force:true,recursive:true});}`,
-  ].join('');
-};
-
 /** `more` beside the options an environment already gives every JVM; the last of two that differ holds. */
 export const javaTold = (env: Readonly<Record<string, string>>, more: string): { readonly JAVA_TOOL_OPTIONS: string } =>
   ({ JAVA_TOOL_OPTIONS: [env['JAVA_TOOL_OPTIONS'] ?? '', more].filter((part) => part !== '').join(' ') });

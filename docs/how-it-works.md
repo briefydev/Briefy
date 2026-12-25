@@ -833,6 +833,9 @@ back to Codex's own sandbox, and the native Codex session does not start.
   password (407), so a client that sends one only when asked, as git and Java do, sends it then and the site's card comes
   up. On the list it is let through, and its first reach of each site and port is kept in the trace the same way, as a
   caller without its worker's password, on no task.
+  On Linux the forwarder inside each sandbox, its only way out, gives that sandbox's own password to a call that carries
+  none, on each request of a kept connection too, so such a call is its worker's; a password a program sends is kept, a
+  wrong one too, and that caller is held as above.
   While the store cannot be written, a reach is said in the daemon's log and written at a later reach once it can be;
   a restart before then leaves the log line alone. A room kept by the holder process answers the list itself and
   records none of it yet. On macOS the jail also leaves this machine's own local ports open: all but Briefy's reserved

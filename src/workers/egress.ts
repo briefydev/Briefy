@@ -26,7 +26,7 @@ import { log } from '../core/log.js';
 import { attempt, toError } from '../core/result.js';
 import { passEnded, passGiven } from '../core/secrets.js';
 import { doorAgain, doorRefused, listenDoor } from './env.js';
-import { egressOutside } from './forward.js';
+import { egressOutside, loginsOf } from './forward.js';
 import { javaProxy } from './java-trust.js';
 import { doorFor } from './login-mask.js';
 import type { Entry } from './login-mask-tls.js';
@@ -146,9 +146,9 @@ const PASSWORD_BYTES = 18;
 export const TUNNELS_PER_WORKER = 128;
 export const EGRESS_RULES: EgressRules = { tokens: true, tunnels: TUNNELS_PER_WORKER };
 
-/** The user and password of the proxy's address, as its client sent them. */
-const credentialsOf = (req: IncomingMessage): { readonly user: string; readonly password: string } => {
-  const [scheme, token] = (req.headers['proxy-authorization'] ?? '').split(' ');
+/** The user and password of a proxy login, as its client sent it. */
+const credentialsOf = (login: string): { readonly user: string; readonly password: string } => {
+  const [scheme, token] = login.split(' ');
   if (scheme?.toLowerCase() !== 'basic' || token === undefined) return { user: '', password: '' };
   const said = Buffer.from(token, 'base64').toString('utf8');
   const at = said.indexOf(':');
@@ -167,9 +167,9 @@ const NO_ONE: Who = { workerId: '', known: false };
 /** Who a request comes from, by the passwords the proxy gave out (`tokens`), or by the user alone where it gives none —
  *  and on a worker's own port (`owners`, by the connection it came on), that worker or no one. */
 const whoIn =
-  (rules: EgressRules, passwords: ReadonlyMap<string, string>, owners: WeakMap<object, string | null>) =>
+  (rules: EgressRules, { passwords, owners, logins }: { readonly passwords: ReadonlyMap<string, string>; readonly owners: WeakMap<object, string | null>; readonly logins: ReturnType<typeof loginsOf> }) =>
   (req: IncomingMessage): Who => {
-    const { user, password } = credentialsOf(req);
+    const { user, password } = credentialsOf(logins.of(req));
     const owner = owners.get(req.socket);
     if (owner !== undefined && owner !== user) return NO_ONE;
     if (!rules.tokens) return { workerId: user, known: user !== '' };
@@ -331,8 +331,8 @@ export const NO_PASSWORD = 'x';
 /** `at`, the port to listen on where it is free: the same port again for a proxy made again (`egress-link.ts`). */
 export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rules: ProxyRules = EGRESS_RULES, at = 0): Egress => {
   const passwords = new Map<string, string>();
-  const owners = new WeakMap<object, string | null>();
-  const ways: Ways = { policy, doorOf, who: whoIn(rules, passwords, owners), strict: rules.strict === true, refused: rules.refused ?? (() => undefined), follows: rules.refused !== undefined, open: rules.open };
+  const owners = new WeakMap<object, string | null>(), logins = loginsOf();
+  const ways: Ways = { policy, doorOf, who: whoIn(rules, { passwords, owners, logins }), strict: rules.strict === true, refused: rules.refused ?? (() => undefined), follows: rules.refused !== undefined, open: rules.open };
   const tunnels = new Set<Socket>();
   const held = tunnelCount(rules.tunnels);
   const server = createServer((req, res) => {
@@ -363,7 +363,7 @@ export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rul
   const bound = door.bound.catch(() => 0).then((given) => {
     port = given;
     if (closed) { server.close(); return port; }
-    if (port > 0 && process.platform === 'linux') closeBridge = egressOutside(port);
+    if (port > 0 && process.platform === 'linux') closeBridge = egressOutside(port, logins);
     return port;
   });
   const listening = door.first.then(() => bound, doorRefused(stopped.signal));
