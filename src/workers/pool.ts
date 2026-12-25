@@ -29,7 +29,7 @@ import { createWorktree, gitIn, movedHead, rebaseWorktree, removeWorktree, renam
 import { join } from 'node:path';
 import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import { toTask, type Said } from './ignored-aside.js';
 import type { Warmth } from './warmth.js';
-import { weighAfter } from './weigh.js';
+import { weighAfter } from './weigh.js'; import { seeWayOut } from './way-out.js';
 import { commitRules, type CommitRules } from './rules-files.js';
 import { createScratches, goalFilesIn, picturesOf, type GoalFiles } from './scratch.js'; import { setupNow } from './setup-stamp.js'; import { seeNamed } from './named-folders.js'; import { answerSession, packsAt, preparedFor, preparedIn, preparedOn, reachFor, sharedWith, yoursOf, type AnswerSession, type Prepared } from './pool-shared.js';
 import { createWorkerTools, type ToolBridge } from '../providers/mcp-rpc.js';
@@ -173,7 +173,7 @@ export const createPool = (o: PoolOptions): Pool => {
   const active = new Set<Leased>(), parked = new Set<Leased>(), refills = new Set<Promise<unknown>>();
   const tasks = new Map<string, { taskId: string; mode: Mode }>(), tools = createWorkerTools(o.repo, (id) => tasks.get(id)?.taskId ?? null);
   const byId = { get: (id: AdapterId): WorkerAdapter | undefined => listOf(o.adapters).find((a) => a.capability.id === id) };
-  const timers = new Set<NodeJS.Timeout>(), booting = new Map<AdapterId, number>();
+  const timers = new Set<NodeJS.Timeout>(), booting = new Map<AdapterId, number>(), closes = new AbortController();
   let closed = false;
   /** Read after an await: a claim takes seconds, and `close` can land in any of them. */
   const isClosed = (): boolean => closed;
@@ -265,7 +265,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const at = Date.now();
     const leased = { ...l, taskId, mode, warm: handedAt !== 0 && at - handedAt <= CACHE.windowMs };
     handedAt = at;
-    active.add(leased);
+    active.add(leased); void seeWayOut({ jail: l.jail, cwd: l.worktree.path, taskId, signal: closes.signal, say: (detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }); } });
     return leased;
   };
 
@@ -440,7 +440,7 @@ export const createPool = (o: PoolOptions): Pool => {
   const fenced = async (a: Acquire): Promise<Result<Leased, string>> => { const held = await reconciled(a); if (held !== null) return err(held); const git = await workerGit(o.repo); if (!git.ok && git.missing !== 'git') return err(git.error); const from = a.room !== undefined || [...parked].some((l) => l.taskId === a.taskId) ? undefined : inherited.get(a.taskId); const refused = from === undefined || o.fence === undefined ? null : await o.fence(from.path); return refused === null ? claim(a) : err(refused); };
 
   const close = async (): Promise<void> => {
-    closed = true; for (const timer of timers) clearTimeout(timer); seat.leave(); left.letBe();
+    closed = true; closes.abort(); for (const timer of timers) clearTimeout(timer); seat.leave(); left.letBe();
     await o.browsers.closeAll(); await Promise.all([...refills]);
     const keep = !o.ephemeral && o.keepRooms?.() === true ? 'rooms' : 'nothing';
     const ended = await Promise.all([...[...parked].map((l) => tryCatch(async () => { await closeLeg(l); if (o.ephemeral) { scratch.drop(l.worktree.path); await removeWorktree(l.worktree); } })), ...[...active].map((l) => tryCatch(async () => { forget(l.worker.id, CLOSED); await endAtClose(l, keep); })), ...[...spares.values()].flatMap((list) => list.splice(0)).map((l) => tryCatch(() => discard(l)))]); const failed = ended.find((result) => !result.ok); if (failed?.ok === false) throw failed.error;

@@ -27,7 +27,7 @@ import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCache
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
 import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths } from './jail-net.js';
-import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, listedBy, secretsOf, type HomeLine } from './jail-home.js';
+import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, listedBy, RUNTIME, secretsOf, type HomeLine } from './jail-home.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
 
@@ -574,12 +574,14 @@ const jailOf = (given: JailSpec, step: (j: Jailed) => Jailed): Jail => {
 /** The worker's shell line under bubblewrap: the forwarder as its background job — its own runtime, the script,
  *  nothing said on the worker's streams, which are the adapter's wire — then the worker in the shell's place.
  *  The runtime is told to be bun for that one job (T13: the compiled binary runs a script no other way); the word
- *  is the forwarder's alone, never the worker's, and node and bun themselves never read it. */
+ *  is the forwarder's alone, never the worker's, and node and bun themselves never read it. That job alone starts
+ *  in `/`: it needs nothing of the checkout. */
 /** How long the shell waits for its forwarder to say it listens, in steps of GNU sleep's: 2 s, then the program runs
- *  anyway — a forwarder that never listens is a jail with no way out, which fails closed. */
+ *  anyway — a forwarder that never listens is a jail with no way out, which fails closed and is said on the task
+ *  (`way-out.ts`). */
 const HOLD_STEPS = 200;
 const HOLD_STEP_S = '0.01';
-const HOLD = `${BE_BUN}=1 "$1" -e "$2" >/dev/null 2>&1 & i=0; while [ ! -e ${READY} ] && [ $i -lt ${String(HOLD_STEPS)} ]; do sleep ${HOLD_STEP_S}; i=$((i+1)); done; shift 2 && exec "$0" "$@"`;
+const HOLD = `cd / && ${BE_BUN}=1 "$1" -e "$2" >/dev/null 2>&1 & i=0; while [ ! -e ${READY} ] && [ $i -lt ${String(HOLD_STEPS)} ]; do sleep ${HOLD_STEP_S}; i=$((i+1)); done; shift 2 && exec "$0" "$@"`;
 
 /** The jail under bubblewrap: its prefix, and the forwarder its spawns hold where a port or the proxy is carried across. */
 const bubblewrapped = (s: JailSpec): Confined => {
@@ -591,7 +593,7 @@ const bubblewrapped = (s: JailSpec): Confined => {
   // One forwarder at most: a jail is `loopback` or `proxied`, never both. The way out is every process's — each
   // spawn is a namespace of its own, a check's and an install's as much as the worker's.
   const script = bridge !== null ? insideScript(bridge) : egress.length > 0 ? egressScript(egress) : null;
-  const held = (w: typeof wrap) => (file: string, args: readonly string[]): Jailed => (script === null ? w(file, args) : w('/bin/sh', ['-c', HOLD, file, process.execPath, script, ...args]));
+  const held = (w: typeof wrap) => (file: string, args: readonly string[]): Jailed => (script === null ? w(file, args) : w('/bin/sh', ['-c', HOLD, file, RUNTIME, script, ...args]));
   // A program on its own pseudo-terminal keeps it as its terminal: `--new-session` left it none, so Ctrl+C
   // reached nothing and a shell ran without job control. What that flag guards against is TIOCSTI — typing
   // into a terminal someone else reads — and this one was opened for the program alone (`pty.ts`): every byte typed
