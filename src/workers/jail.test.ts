@@ -1233,6 +1233,40 @@ describe('the package managers’ homes a jail opens', () => {
     expect(['.bun', '.yarn'].map((dir) => rules.writes(join(home, dir, 'bin', 'x')))).toEqual([false, false]);
   });
 
+  // The next jail follows these paths, so it opens what this one did, and a cache you keep elsewhere by a link still works.
+  onHost('writes in every package cache a worker or the chat has, and leaves each folder where it is', async () => {
+    const home = realpathSync(outsideScratch()), elsewhere = realpathSync(outsideScratch()), worktree = join(home, 'go'), documents = join(home, 'Documents');
+    const [npm, pnpm] = [join(home, '.npm/_cacache'), join(home, '.local/share/pnpm/store')];
+    const caches = ['.bun/install/cache', '.cargo/registry/cache', 'Library/Caches/Yarn', 'go/pkg/mod/cache/download'].map((dir) => join(home, dir));
+    for (const dir of [documents, dirname(pnpm), npm, ...caches]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(documents, 'note.txt'), 'yours');
+    symlinkSync(elsewhere, pnpm);
+    await seeCacheLogins(home);
+    const s = spec({ backend: hostBackend(), home, worktree, writable: caches, caches });
+    const run = (line: string): string => { const w = jailFor(s).wrap('/bin/sh', ['-c', line]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS }).stdout; };
+    for (const dir of [npm, pnpm, ...caches]) {
+      expect(run(`test -w "${dir}" && mkdir "${dir}/a" && echo x > "${dir}/a/b" && mv "${dir}/a/b" "${dir}/b" && cat "${dir}/b"`), dir).toBe('x\n');
+      const was = realpathSync(dir);
+      run(`rm -rf "${dir}" "${was}"; mv "${dirname(dir)}" "${worktree}/moved"; mkdir -p "${dirname(dir)}"; ln -s "${documents}" "${dir}"`);
+      expect([realpathSync(dir), existsSync(join(was, 'b')), run(`cat "${dir}/note.txt"`), jailRules(s).writes(join(documents, 'x'))], dir).toEqual([was, false, '', false]);
+    }
+  });
+
+  it('holds a cache in place on bubblewrap, and opens no more of the home for it', () => {
+    const root = realpathSync(outsideScratch()), home = join(root, 'home'), inProject = join(home, 'go/pkg/mod/cache/download'), store = join(home, '.local/share/pnpm/store');
+    for (const dir of [inProject, store]) mkdirSync(dir, { recursive: true });
+    const bound = (worktree: string): readonly string[] => {
+      const list = bwrapArgs({ ...spec({ home, worktree, writable: [inProject, store], caches: [inProject, store] }), backend: 'bwrap' });
+      return list.filter((a, i) => list[i - 1] === '--bind' && list[i + 1] === a && (a === root || a.startsWith(`${root}/`)));
+    };
+    expect(bound(join(home, 'go'))).toEqual(expect.arrayContaining([inProject, store, join(home, 'go/pkg')]));
+    for (const [worktree, open] of [[join(home, 'go'), []], [home, [home]], [root, [root]]] as const) {
+      const all = bound(worktree);
+      expect([all.includes(inProject), all.includes(store)], worktree).toEqual([true, true]);
+      expect(all.filter((d) => [root, home, join(home, '.local'), join(home, '.local/share')].includes(d)), worktree).toEqual(open);
+    }
+  });
+
   // In a home outside the temp folders, which every jail writes whole.
   onHost('reads the programs beside pnpm’s store and writes none of them', () => {
     const home = realpathSync(outsideScratch()), pnpm = join(home, '.local/share/pnpm');
