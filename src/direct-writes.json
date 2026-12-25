@@ -20,7 +20,6 @@
   "src/harness/sent-pictures.ts": 1,
   "src/harness/turn-scratch.ts": 1,
   "src/launchd.ts": 1,
-  "src/lid.ts": 2,
   "src/providers/codex-sealed.ts": 1,
   "src/systemd.ts": 1,
   "src/test-near.ts": 1,
