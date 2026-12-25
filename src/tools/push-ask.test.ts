@@ -6,12 +6,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { paths } from '../core/paths.js';
+import { err } from '../core/result.js';
 import type { CommandShell } from '../workers/open-launch.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import { workerEnv } from '../workers/env.js';
-import { workerGit, type WorkerShells } from '../workers/worker-git.js';
+import { workerGit, type ReadWay, type Way } from '../workers/worker-git.js';
 import { branchesIn, remotePair, saidIn, went } from './fixture.js';
-import { firstWay, gitsUnasked, othersKept, othersUnasked, pushAsks, pushSaid, pushWay, workersUnasked, type Push, type Way } from './push-ask.js';
+import { firstWay, gitsUnasked, othersKept, othersUnasked, pushAsks, pushSaid, pushWay, workersWay, type Push } from './push-ask.js';
 import { gitIn, tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -309,6 +310,7 @@ describe('a hooks folder that asks', () => {
   });
 });
 
+const CONFIG = { ok: true, value: 'config' }, FOLDER = { ok: true, value: 'folder' };
 /** Why a git asks in no way; '' where it asks. */
 const whyNone = async (way: ReturnType<typeof pushWay>): Promise<string> => { const found = await way; return found.ok ? '' : found.error; };
 
@@ -358,16 +360,16 @@ describe('whether a git runs the push signal', () => {
     writeFileSync(git, '#!/bin/sh\nsleep 3\nsh -c "$GIT_CONFIG_VALUE_1"\n', { mode: 0o755 });
     expect(await whyNone(pushWay(git))).toContain('it did not answer in time');
     // For a worker that is no answer, which is asked for again; a git that ran and refused has given one.
-    await expect(workersUnasked(git, { env: workerEnv(), each: [] }, 300)).rejects.toThrow('it did not answer in time');
+    await expect(workersWay(git, { env: workerEnv(), each: [] }, 300)).rejects.toThrow('it did not answer in time');
     writeFileSync(git, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    expect(await workersUnasked(git, { env: workerEnv(), each: [] })).toContain('did not run a hook set in config');
+    expect(await whyNone(workersWay(git, { env: workerEnv(), each: [] }))).toContain('did not run a hook set in config');
   }, 20_000);
 
   describe('for a worker, in the shell its commands run in', () => {
     const platform = process.platform;
     /** The workers' environment names a shell of its own whose startup changes git's environment, as where Briefy prepares
      *  none: what `ask` makes of the shells handed to it. */
-    const shellNamed = async (name: string, ask: (git: string, shells: WorkerShells) => Promise<string | null>, startup = 'export GIT_CONFIG_COUNT=0') => {
+    const shellNamed = async (name: string, ask: ReadWay, startup = 'export GIT_CONFIG_COUNT=0') => {
       const bin = await tempDir(), shell = join(bin, name), git = await onPathAsync('git') ?? '';
       // What it prints is no reason of git's.
       writeFileSync(shell, `#!/bin/sh\necho "error: welcome"\n${startup}\n[ "$1" = -lc ] && echo "git version 0" && exec echo ${JSON.stringify(git)}\nexec /bin/sh "$@"\n`, { mode: 0o755 });
@@ -375,14 +377,16 @@ describe('whether a git runs the push signal', () => {
       vi.stubEnv('BRIEFY_WORKER_SHELL', undefined);
       Object.defineProperty(process, 'platform', { value: 'linux' });
       const read = await workerGit(bin, ask);
-      return read.ok ? read.value.unasked : read.error;
+      return read.ok ? read.value.way : read;
     };
-    const inOnly = (named: CommandShell) => (git: string, { env, each }: WorkerShells) => workersUnasked(git, { env, each: each.filter(({ shell }) => shell === named) });
+    /** Why the git of that shell asks in no way. */
+    const whyIn = async (...of: Parameters<typeof shellNamed>): Promise<string> => { const read = await shellNamed(...of); return read === undefined || read.ok ? '' : read.error; };
+    const inOnly = (named: CommandShell): ReadWay => (git, { env, each }) => workersWay(git, { env, each: each.filter(({ shell }) => shell === named) });
     afterEach(() => { Object.defineProperty(process, 'platform', { value: platform }); });
 
     it('reads what that shell’s startup leaves of git’s environment, and in no other', async () => {
-      expect(await shellNamed('bash', inOnly('/bin/sh'))).toBeNull();
-      const said = await shellNamed('bash', inOnly('$SHELL'));
+      expect(await shellNamed('bash', inOnly('/bin/sh'))).toEqual(CONFIG);
+      const said = await whyIn('bash', inOnly('$SHELL'));
       expect(said).toContain('did not run a hook set in config');
       expect(said).not.toContain('welcome');
     });
@@ -390,25 +394,30 @@ describe('whether a git runs the push signal', () => {
     it('reads the git a command finds by name there, too', async () => {
       const bin = await tempDir();
       writeFileSync(join(bin, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-      expect(await shellNamed('bash', inOnly('$SHELL'), `PATH=${JSON.stringify(bin)}:$PATH`)).toMatch(/^git did not run a hook set in config/u);
+      expect(await whyIn('bash', inOnly('$SHELL'), `PATH=${JSON.stringify(bin)}:$PATH`)).toMatch(/^git did not run a hook set in config/u);
+    });
+
+    it('is the hooks folder for every shell where one of them finds an older git by name', async () => {
+      const bin = JSON.stringify(dirname(await older()));
+      expect(await shellNamed('bash', workersWay, `PATH=${bin}:$PATH`)).toEqual(FOLDER);
     });
 
     it('reads a bash or a zsh of the PATH where the environment names another shell', async () => {
-      expect(await shellNamed('fish', inOnly('$SHELL'))).toBeNull();
-      const kinds = await shellNamed('fish', async (_git, { each }) => (await Promise.all(each.slice(1).map(async ({ run }) => (await run('echo "$0"')).stdout.trim().split('/').at(-1)))).join());
+      expect(await shellNamed('fish', inOnly('$SHELL'))).toEqual(CONFIG);
+      const kinds = await whyIn('fish', async (_git, { each }) => err((await Promise.all(each.slice(1).map(async ({ run }) => (await run('echo "$0"')).stdout.trim().split('/').at(-1)))).join()));
       expect(['bash', 'zsh', 'bash,zsh']).toContain(kinds);
     });
   });
 
   it('is read directly for a worker where Briefy prepares no shell', async () => {
-    const git = await onPathAsync('git') ?? '';
-    expect(await workersUnasked(git, { env: workerEnv(), each: [] })).toBeNull();
+    const git = await onPathAsync('git') ?? '', on = { env: workerEnv(), each: [] };
+    expect([await workersWay(git, on), await workersWay(await older(), on)]).toEqual([CONFIG, FOLDER]);
   });
 
   it('names the launch it is said of', async () => {
     const git = join(await tempDir(), 'git');
     writeFileSync(git, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    const said = await gitsUnasked({ file: git, unasked: 'read elsewhere' }, await tempDir());
+    const said = await gitsUnasked({ file: git, way: err('read elsewhere') }, await tempDir());
     expect(said[0]).toContain(`In the chat’s commands: ${git} did not run a hook set in config`);
     expect(said.slice(1).every((text) => text.startsWith('In the chat’s commands: Another git') || text === 'In a task’s commands: read elsewhere')).toBe(true);
     expect(said.at(-1)).toBe('In a task’s commands: read elsewhere');

@@ -13,7 +13,7 @@ import type { OwnCall } from '../providers/types.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { err, ok } from '../core/result.js';
-import type { Way } from './push-ask.js';
+import type { Way } from '../workers/worker-git.js';
 import { quoted } from '../core/shell.js';
 import { lastUndo } from '../core/undo.js';
 import type { Stamped } from '../core/events.js';

@@ -98,7 +98,7 @@ const gitsIn = (command: string): readonly (readonly string[])[] =>
 /** Whether a git this command runs sends work elsewhere. */
 export const sendsWork = (command: string): boolean => gitsIn(command).some(gitPublishes);
 /** git's config for hooks, or a file of config it reads too, given before the verb. */
-const HOOK_CONFIG = /^(?:--config-env=)?(?:hook|include|includeif)\./iu;
+const HOOK_CONFIG = /^(?:--config-env=)?(?:(?:hook|include|includeif)\.|core\.hookspath(?:=|$))/iu;
 /** The variables git reads config from. */
 const CONFIG_VARIABLE = /GIT_CONFIG_(?:COUNT|PARAMETERS|(?:KEY|VALUE)_\d+)(?!\w)/u;
 /** Whether a yes to this command may last: no git it names sends work elsewhere or is given config for its hooks, and no

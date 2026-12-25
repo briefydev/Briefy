@@ -47,11 +47,11 @@ const everyWorker = (): readonly WorkerAdapter[] => adaptersFor({ ...NOTHING_SIG
 
 /** The pool the last boot made: as the daemon wires it, on a machine that confines, with a git that asks at a push. */
 const daemon: { pool: Pool | null } = { pool: null };
-const unasked = vi.fn(() => Promise.resolve<string | null>(null));
+const way = vi.fn(() => Promise.resolve(ok('config' as const)));
 vi.mock('./pool.js', async (real) => {
   const actual = await real<typeof import('./pool.js')>(), claimed = { check: () => ok(undefined), owns: () => ok(undefined), closing: () => undefined, retired: () => undefined, failed: () => undefined };
   return { ...actual, createPool: (o: Parameters<typeof actual.createPool>[0]) => {
-    daemon.pool = actual.createPool({ ...o, jail: 'seatbelt', open: { ...workerLaunch, unasked, others: () => Promise.resolve([]) }, nativeOwner: () => ok(claimed), sessionAuthority: () => ok(1) });
+    daemon.pool = actual.createPool({ ...o, jail: 'seatbelt', open: { ...workerLaunch, way, others: () => Promise.resolve([]) }, nativeOwner: () => ok(claimed), sessionAuthority: () => ok(1) });
     return daemon.pool;
   } };
 });
@@ -158,8 +158,8 @@ const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'claude-co
 const adminAsked = async (adapter: WorkerAdapter, now: Pick<PermissionRequest, 'cliDecidesNow'>): Promise<readonly (readonly number[])[]> => {
   const work = await tempRepo(), command = 'sudo ls', start = { adapter, taskId: '1', mode: 'implement' } as const;
   holdSettings({ [work]: { ownWork: 'open' } });
-  const starts = opensOn({ jail: 'seatbelt', repo: work, bus: createBus(), traced: () => true, open: { ...workerLaunch, unasked: () => Promise.resolve(null), others: () => Promise.resolve([]) } });
-  await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each: [] }) ?? null } }));
+  const starts = opensOn({ jail: 'seatbelt', repo: work, bus: createBus(), traced: () => true, open: { ...workerLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) } });
+  await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', way: await asks?.('git', { env: {}, each: [] }) ?? ok('config') } }));
   const { run, launch } = starts.runsOf(start), told: (readonly number[])[] = [];
   for (const dial of ['auto-edits', 'full-auto'] as const) {
     const { cards, parked, gate, close } = openGate(work, { dial, reply: 'deny', ...run }), { onPermission } = launch(work, gate);
@@ -255,9 +255,9 @@ describe('the worker on your API key', () => {
     // Asked in one shell alone, so each lost answer is the same question's.
     const one = adapters.find((a) => a.capability.mayOpen === '/bin/sh'), lost = new Error('it did not answer in time');
     if (one === undefined) throw new Error('no adapter runs its commands in the shell of the checks');
-    unasked.mockRejectedValueOnce(lost);
+    way.mockRejectedValueOnce(lost);
     const { open } = await start(one.capability.id);
-    unasked.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
+    way.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
     expect([open, (await start(one.capability.id)).open]).toEqual([true, undefined]);
   }));
   it.each<readonly [string, (o: SpawnOptions) => Promise<unknown>]>([

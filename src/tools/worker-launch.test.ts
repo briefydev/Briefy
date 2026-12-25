@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { createBus } from '../core/events.js';
+import { err, ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { quoted } from '../core/shell.js';
 import { capabilityNamed } from '../evals/kit.js';
@@ -18,12 +19,12 @@ import { gitIn, tempDir } from '../workers/fixture.js';
 import { terminalWith } from '../workers/terminal-env-fixture.js';
 import { unjailed } from '../workers/jail.js';
 import { outsideIn } from '../workers/outside.js';
-import { terminalUnasked } from '../workers/worker-git.js';
+import { terminalWay } from '../workers/worker-git.js';
 import { opensOn } from '../workers/sandbox-for.js';
 import { callKey } from '../workers/waits.js';
 import { branchesIn, remotePair, went } from './fixture.js';
 import { openGate, openRun as ran } from './open-run-fixture.js';
-import { workersUnasked } from './push-ask.js';
+import { workersWay } from './push-ask.js';
 import { workerLaunch } from './worker-launch.js';
 
 const SCRIPT = 'sh ship.sh', COMMIT = 'git -c user.email=t@t -c user.name=t commit -q --allow-empty -m two';
@@ -194,7 +195,18 @@ const scripted = async (asYou: OpenLaunched, work: string, o?: Parameters<OpenLa
   const { env, done } = await asYou.start({}, o);
   try { return await went(work, ['push', 'origin', 'HEAD:main'], env); } finally { done(); }
 };
+/** What turns the push hook off for git: the one in its config, and the one of a hooks folder. */
+const OFF = "'hook.briefy-push.enabled'='false' 'core.hooksPath'='/dev/null'";
 const shell = (command: string): OwnCall => ({ kind: 'shell', command });
+
+it.each([['its config', {}], ['a hooks folder', { hooksFolder: true }]] as const)('asks at a push a script makes, by %s, where its git was read to ask so', async (_way, run) => {
+  const { work } = await remotePair(), asked: string[] = [];
+  const open = (answer: Decision): OpenLaunched => launched(work, ({ what }) => { asked.push(what); return Promise.resolve(answer); }, run).asYou;
+  const { env, done } = await open('deny').start({});
+  done();
+  expect(Object.values(env).includes('core.hooksPath')).toBe('hooksFolder' in run);
+  expect([await scripted(open('deny'), work), await scripted(open('allow'), work), asked.length]).toEqual([false, true, 2]);
+});
 
 describe('an open worker’s launch, for a CLI whose own mode decides its calls', () => {
   const NAMED = 'git push origin HEAD:main', CLI_DECIDES = { cliDecides: true } as const;
@@ -230,7 +242,7 @@ describe('an open worker’s launch, for a CLI whose own mode decides its calls'
     const work = await keyed(), offered: (string | undefined)[] = [];
     const put = putBy(launched(work, (req) => { offered.push(req.lasts?.project); return Promise.resolve('allow'); }, CLI_DECIDES), work, 'the CLI’s rule');
     const own = ['make tidy', 'git -c user.name=x status', 'GIT_CONFIG_NOSYSTEM=1 git status'];
-    const once = [NAMED, 'git -c hook.name.enabled=true status', 'git -c include.path=own.cfg status', 'git --config-env=includeIf.gitdir:/w/.path=OWN status', 'GIT_CONFIG_COUNT=1 make tidy', "bash -c 'export GIT_CONFIG_PARAMETERS=x; make tidy'", 'env -u GIT_CONFIG_VALUE_0 make tidy'];
+    const once = [NAMED, 'git -c hook.name.enabled=true status', 'git -c include.path=own.cfg status', 'git --config-env=includeIf.gitdir:/w/.path=OWN status', 'git -c core.hooksPath=own status', 'git -c CORE.HOOKSPATH=own status', 'git --config-env=core.hooksPath=OWN status', 'git --config-env core.hookspath=OWN status', 'GIT_CONFIG_COUNT=1 make tidy', "bash -c 'export GIT_CONFIG_PARAMETERS=x; make tidy'", 'env -u GIT_CONFIG_VALUE_0 make tidy'];
     for (const command of [...own, ...once]) await put('Bash', { command }, shell(command));
     await readSecret(put, work);
     await put('Edit', { file_path: '/etc/hosts' }, { kind: 'edit', path: '/etc/hosts' });
@@ -284,16 +296,16 @@ describe('an open worker’s launch', () => {
     holdSettings({ '/repo': { ownWork: 'open' } });
     const bus = createBus(), notes: string[] = [];
     bus.subscribe((e) => { if (e.type === 'task.alert') notes.push(e.detail); });
-    const starts = opensOn({ jail: 'seatbelt', repo: '/repo', bus, traced: () => true, open: { ...workerLaunch, unasked: (on, shells) => workersUnasked(on, shells, 300) } });
+    const starts = opensOn({ jail: 'seatbelt', repo: '/repo', bus, traced: () => true, open: { ...workerLaunch, way: (on, shells) => workersWay(on, shells, 300) } });
     const start = { adapter: { capability: { ...capabilityNamed('raw-ollama', 'plan'), mayOpen: '/bin/sh' } }, taskId: '1', mode: 'implement' } as const;
-    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: git, version: '', unasked: await asks?.(git, { env: workerEnv(), each: [] }) ?? null } }));
+    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: git, version: '', way: await asks?.(git, { env: workerEnv(), each: [] }) ?? err('not asked') } }));
     expect(starts.runsOf(start).run).toEqual({});
-    expect(notes).toEqual([expect.stringContaining(`${git} did not run a hook set in config (git help config: hook.<name>.command, from git 2.54) — it did not answer in time`)]);
+    expect(notes).toEqual([expect.stringContaining(`${git} did not run a hook set in config (git help config: hook.<name>.command, from git 2.54) or one in a hooks folder (git help config: core.hooksPath) — it did not answer in time`)]);
   });
 
-  it('is not where the terminal the task was typed in turns the push hook off, and the row says so', async () => {
+  it('is not where the terminal the task was typed in turns every push hook off, and the row says so', async () => {
     holdSettings({ '/repo': { ownWork: 'open' } });
-    const bus = createBus(), notes: string[] = [], off = terminalWith({ GIT_CONFIG_PARAMETERS: "'hook.briefy-push.enabled'='false'" });
+    const bus = createBus(), notes: string[] = [], off = terminalWith({ GIT_CONFIG_PARAMETERS: OFF });
     bus.subscribe((e) => { if (e.type === 'task.alert') notes.push(e.detail); });
     const starts = opensOn({ jail: 'seatbelt', repo: '/repo', bus, traced: () => true, terminalOf: ([id]) => (id === '1' ? off : terminalWith()), open: { ...workerLaunch, others: () => Promise.resolve([]) } });
     const start = { adapter: { capability: { ...capabilityNamed('raw-ollama', 'plan'), mayOpen: '/bin/sh' } }, taskId: '1', mode: 'implement' } as const, other = { ...start, taskId: '2' };
@@ -303,19 +315,19 @@ describe('an open worker’s launch', () => {
   });
 
   it('is read in each shell a command may run in, with that terminal’s variables and no startup file of a login', async () => {
-    const { work } = await remotePair(), home = await tempDir(), off = "'hook.briefy-push.enabled'='false'";
-    for (const file of ['.profile', '.bash_profile']) writeFileSync(join(home, file), `export GIT_CONFIG_PARAMETERS=${quoted(off)}\n`);
-    const readIn = async (more: Readonly<Record<string, string>>): Promise<readonly (string | null)[]> => {
-      const said: (string | null)[] = [];
-      expect(await terminalUnasked(work, terminalWith({ HOME: home, SHELL: '/bin/bash', ...more }), async (git, { env, each }) => {
-        for (const one of each) said.push(await workersUnasked(git, { env, each: [one] }));
-        return null;
-      })).toBeNull();
+    const { work } = await remotePair(), home = await tempDir();
+    for (const file of ['.profile', '.bash_profile']) writeFileSync(join(home, file), `export GIT_CONFIG_PARAMETERS=${quoted(OFF)}\n`);
+    const readIn = async (more: Readonly<Record<string, string>>): Promise<readonly unknown[]> => {
+      const said: unknown[] = [];
+      expect(await terminalWay(work, terminalWith({ HOME: home, SHELL: '/bin/bash', ...more }), async (git, { env, each }) => {
+        for (const one of each) said.push(await workersWay(git, { env, each: [one] }));
+        return ok('config');
+      })).toEqual(ok('config'));
       return said;
     };
-    expect(await readIn({})).toEqual([null, null]);
-    const no: unknown = expect.stringContaining('did not run a hook set in config');
-    expect(await readIn({ GIT_CONFIG_PARAMETERS: off })).toEqual([no, no]);
+    expect(await readIn({})).toEqual([ok('config'), ok('config')]);
+    const why: unknown = expect.stringContaining('did not run a hook set in config'), no = { ok: false, error: why };
+    expect(await readIn({ GIT_CONFIG_PARAMETERS: OFF })).toEqual([no, no]);
   });
 
   it.each([['allow', 'main'], ['deny', '']] as const)('asks at a push a script makes in a run outside its folder’s sandbox: %s', async (answer, branches) => {

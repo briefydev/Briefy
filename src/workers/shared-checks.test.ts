@@ -18,6 +18,7 @@ import { bareOrigin } from '../harness/task-fixture.js';
 import { checkoutAt } from '../harness/throwaway.js';
 import { verifyWorktree, withRefused, type Check } from '../harness/verify.js';
 import { ownWorkIn } from '../memory/store-goals.js';
+import { ok } from '../core/result.js';
 import { valueOf } from '../memory/fixture.js';
 import { filedWhere, type Origin } from '../memory/work-origin.js';
 import { branchesIn } from '../tools/fixture.js';
@@ -36,7 +37,7 @@ import { launchWith, terminalWith } from './terminal-env-fixture.js';
 const TYPED = 'as typed there';
 const SEES = `test "$TYPED" = '${TYPED}'`;
 const LAUNCH: OpenLaunch = {
-  unasked: () => Promise.resolve(null), others: () => Promise.resolve([]),
+  way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]),
   launch: (_cwd, onPermission) => ({ onPermission, asYou: launchWith() }),
 };
 

@@ -11,7 +11,7 @@ import { forRepo } from '../memory/store-repo.js';
 import { filedWhere } from '../memory/work-origin.js';
 import { err, ok, tryCatch } from '../core/result.js';
 import type { WorkerAdapter } from './adapter.js';
-import type { WorkerGitResult } from './worker-git.js';
+import type { Way, WorkerGitResult } from './worker-git.js';
 import { tempDir } from './fixture.js';
 import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { couldOpen, opensOn } from './sandbox-for.js';
@@ -21,7 +21,9 @@ type Pool = Parameters<typeof opensOn>[0];
 type Start = Parameters<ReturnType<typeof opensOn>['opens']>[0];
 const REPO = '/repo';
 const GIT = { ok: true, value: { file: '/usr/bin/git', version: 'git version 2.55.0' } } as const;
-const LAUNCH: NonNullable<Pool['open']> = { unasked: () => Promise.resolve(null), others: () => Promise.resolve([]), launch: (_cwd, onPermission) => ({ onPermission }) };
+/** A git that asks by its config, and one that does by a hooks folder. */
+const CONFIG = ok<Way>('config'), FOLDER = ok<Way>('folder');
+const LAUNCH: NonNullable<Pool['open']> = { way: () => Promise.resolve(CONFIG), others: () => Promise.resolve([]), launch: (_cwd, onPermission) => ({ onPermission }) };
 const POOL: Pool = { jail: 'seatbelt', repo: REPO, bus: createBus(), traced: (id) => id === '1', open: LAUNCH };
 const CLI = capabilityNamed('claude-code', 'plan');
 const ADAPTER = { capability: { ...CLI, mayOpen: '/bin/sh' } } as const;
@@ -30,8 +32,8 @@ const START: Start = { adapter: ADAPTER, taskId: '1', mode: 'implement' };
 /** A reading of the workers' git, which puts what it is given to that git. */
 const reads = (git: WorkerGitResult = GIT): Parameters<ReturnType<typeof opensOn>['readGit']>[1] => async (asks) => {
   if (!git.ok || asks === undefined) return git;
-  const unasked = await tryCatch(() => asks(git.value.file, { env: {}, each: [] }));
-  return { ok: true, value: { ...git.value, unasked: unasked.ok ? unasked.value : unasked.error.message } };
+  const way = await tryCatch(() => asks(git.value.file, { env: {}, each: [] }));
+  return { ok: true, value: { ...git.value, way: way.ok ? way.value : err(way.error.message) } };
 };
 /** Whether a start opens once its task's git was read, as a claim reads it. */
 const opened = async (pool: Pool, start: Start): Promise<boolean> => {
@@ -77,15 +79,15 @@ describe('whether a worker starts open', () => {
     bus.subscribe((e) => { if (e.type === 'task.alert') notes.push([e.taskId, e.detail]); });
     return { starts: opensOn({ ...POOL, bus, traced: () => true, open: { ...LAUNCH, ...open }, ...pool }), notes };
   };
-  const NO = 'this git asks at no push', SANDBOXED = 'This task runs in Briefy’s sandbox: ';
+  const MUTE = 'this git asks at no push', NO = err(MUTE), SANDBOXED = 'This task runs in Briefy’s sandbox: ';
 
-  it.each<{ readonly where: string; readonly git?: WorkerGitResult; readonly unasked?: () => Promise<string | null>; readonly why: string }>([
-    { where: 'that git does not ask at a push', unasked: () => Promise.resolve(NO), why: NO },
-    { where: 'git’s own words hold a secret, hidden there,', unasked: () => Promise.resolve('fatal: bad config AKIAIOSFODNN7EXAMPLE'), why: 'fatal: bad config [secret hidden]' },
-    { where: 'the reading fails', unasked: () => Promise.reject(new Error('no temp folder')), why: 'no temp folder' },
+  it.each<{ readonly where: string; readonly git?: WorkerGitResult; readonly way?: typeof LAUNCH.way; readonly why: string }>([
+    { where: 'that git does not ask at a push', way: () => Promise.resolve(NO), why: MUTE },
+    { where: 'git’s own words hold a secret, hidden there,', way: () => Promise.resolve(err('fatal: bad config AKIAIOSFODNN7EXAMPLE')), why: 'fatal: bad config [secret hidden]' },
+    { where: 'the reading fails', way: () => Promise.reject(new Error('no temp folder')), why: 'no temp folder' },
     { where: 'there is no git', git: { ...err('no git on the PATH'), missing: 'git' }, why: 'no git on the PATH' },
-  ])('is not where $where, which the row says once', async ({ git, unasked, why }) => {
-    const { starts, notes } = noted(unasked === undefined ? {} : { unasked });
+  ])('is not where $where, which the row says once', async ({ git, way, why }) => {
+    const { starts, notes } = noted(way === undefined ? {} : { way });
     await starts.readGit(START, reads(git));
     expect([starts.opens(START), starts.runsOf(START).run, starts.runsOf(START).run]).toEqual([false, {}, {}]);
     expect(notes).toEqual([['1', `${SANDBOXED}${why}`]]);
@@ -98,6 +100,20 @@ describe('whether a worker starts open', () => {
       expect(starts.opens({ ...START, taskId })).toBe(true);
     }
     await vi.waitFor(() => { expect(notes).toEqual([['1', ANOTHER], ['2', ANOTHER]]); });
+  });
+
+  it('starts where git asks from a hooks folder, says so once on each task’s row, and asks its other gits for that way', async () => {
+    const others = vi.fn<typeof LAUNCH.others>(() => Promise.resolve([])), launch = vi.fn(LAUNCH.launch), { starts, notes } = noted({ way: () => Promise.resolve(FOLDER), others, launch });
+    for (const taskId of ['1', '1', '2']) {
+      const start = { ...START, taskId };
+      await starts.readGit(start, reads());
+      const { run, launch: spawned } = starts.runsOf(start);
+      spawned('/w', () => Promise.resolve('deny'));
+      expect(run).toEqual({ open: true, hooksFolder: true });
+    }
+    const said: unknown = expect.stringContaining('a command or a check of this task that installs git hooks may fail');
+    expect(notes.filter(([, text]) => text.includes('hooks'))).toEqual([['1', said], ['2', said]]);
+    expect([launch.mock.lastCall?.[2], others.mock.lastCall?.[1]]).toEqual([{ open: true, hooksFolder: true }, 'folder']);
   });
 
   it('is not where its adapter cannot open yet, which the row says once', () => {
@@ -124,8 +140,8 @@ describe('whether a worker starts open', () => {
 
   it('reads it in the shell the claim’s CLI runs commands in, for that shell alone', async () => {
     const run = (): never => { throw new Error('not run'); }, each = [{ shell: '/bin/sh', run }, { shell: '$SHELL', run }] as const, read: string[] = [];
-    const { starts, notes } = noted({ unasked: (_git, shells) => { read.push(...shells.each.map(({ shell }) => shell)); return Promise.resolve(null); } });
-    await starts.readGit(START, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each }) ?? null } }));
+    const { starts, notes } = noted({ way: (_git, shells) => { read.push(...shells.each.map(({ shell }) => shell)); return Promise.resolve(CONFIG); } });
+    await starts.readGit(START, async (asks) => ({ ok: true, value: { file: 'git', version: '', way: await asks?.('git', { env: {}, each }) ?? CONFIG } }));
     const other = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' as const } } };
     expect([read, starts.opens(START), starts.opens(other)]).toEqual([['/bin/sh'], true, false]);
     expect(notes).toHaveLength(1);
@@ -133,46 +149,46 @@ describe('whether a worker starts open', () => {
 
   it.each([['both ask', [], true], ['only its commands’ shell asks', ['/bin/sh'], false], ['only its checks’ shell asks', ['$SHELL'], false]] as const)('is read in the shell its CLI names and in the one its checks run in: %s', async (_what, silent, opens) => {
     const run = (): never => { throw new Error('not run'); }, each = [{ shell: '/bin/sh', run }, { shell: '$SHELL', run }] as const;
-    const { starts, notes } = noted({ unasked: (_git, shells) => Promise.resolve(shells.each.some(({ shell }) => silent.some((one) => one === shell)) ? NO : null) });
+    const { starts, notes } = noted({ way: (_git, shells) => Promise.resolve(shells.each.some(({ shell }) => silent.some((one) => one === shell)) ? NO : CONFIG) });
     const start: Start = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' } } };
-    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each }) ?? null } }));
-    expect([starts.opens(start), notes]).toEqual([opens, opens ? [] : [['1', `${SANDBOXED}${NO}`]]]);
+    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', way: await asks?.('git', { env: {}, each }) ?? CONFIG } }));
+    expect([starts.opens(start), notes]).toEqual([opens, opens ? [] : [['1', `${SANDBOXED}${MUTE}`]]]);
   });
 
   it('goes by no answer of one shell before the other has given its own', async () => {
-    const late = Promise.withResolvers<string | null>(), { starts } = noted({ unasked: (_git, { each }) => (each[0]?.shell === '/bin/sh' ? late.promise : Promise.resolve(null)) });
+    const late = Promise.withResolvers<typeof CONFIG>(), { starts } = noted({ way: (_git, { each }) => (each[0]?.shell === '/bin/sh' ? late.promise : Promise.resolve(CONFIG)) });
     const run = (): never => { throw new Error('not run'); }, start: Start = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' } } };
-    const read = starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each: [{ shell: '/bin/sh', run }, { shell: '$SHELL', run }] }) ?? null } }));
+    const read = starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', way: await asks?.('git', { env: {}, each: [{ shell: '/bin/sh', run }, { shell: '$SHELL', run }] }) ?? CONFIG } }));
     await new Promise((passed) => { setImmediate(passed); });
     expect(starts.opens(start)).toBe(false);
-    late.resolve(null);
+    late.resolve(CONFIG);
     await read;
     expect(starts.opens(start)).toBe(true);
   });
 
   it('is not where the shell its CLI runs commands in is not there, though git answers in another', async () => {
     const run = (): never => { throw new Error('not run'); }, { starts, notes } = noted(), start = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' as const } } };
-    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each: [{ shell: '/bin/sh', run }] }) ?? null } }));
+    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', way: await asks?.('git', { env: {}, each: [{ shell: '/bin/sh', run }] }) ?? CONFIG } }));
     expect(starts.opens(start)).toBe(false);
     expect(notes).toEqual([['1', expect.stringContaining('no bash or zsh')]]);
   });
 
   it('says it on each task a reading keeps in the sandbox, whichever task’s claim made that reading', async () => {
-    const { starts, notes } = noted({ unasked: () => Promise.resolve(NO) });
+    const { starts, notes } = noted({ way: () => Promise.resolve(NO) });
     await starts.readGit(START, reads());
     starts.runsOf(START);
     starts.runsOf({ ...START, taskId: '2' });
-    expect(notes).toEqual([['1', `${SANDBOXED}${NO}`], ['2', `${SANDBOXED}${NO}`]]);
+    expect(notes).toEqual([['1', `${SANDBOXED}${MUTE}`], ['2', `${SANDBOXED}${MUTE}`]]);
   });
 
   it('reads git for the checks of work as a whole in the shell checks run in, at each checkout of theirs', async () => {
     holdSettings({ [REPO]: { ownWork: 'open' } });
-    const terminal = terminalWith({ SHELL: '/bin/bash' }), asked: (readonly string[])[] = [], said: string[] = [];
-    const open: typeof LAUNCH = { ...LAUNCH, launch: (_cwd, onPermission) => ({ onPermission, asYou: launchWith({ start: () => Promise.reject(new Error('not started')) }) }), unasked: (_git: string, { each }: { readonly each: readonly { readonly shell: string }[] }) => { asked.push(each.map((one) => one.shell)); return Promise.resolve(said.shift() ?? null); } };
+    const terminal = terminalWith({ SHELL: '/bin/bash' }), asked: (readonly string[])[] = [], said: ReturnType<typeof err<string>>[] = [];
+    const open: typeof LAUNCH = { ...LAUNCH, launch: (_cwd, onPermission) => ({ onPermission, asYou: launchWith({ start: () => Promise.reject(new Error('not started')) }) }), way: (_git: string, { each }: { readonly each: readonly { readonly shell: string }[] }) => { asked.push(each.map((one) => one.shell)); return Promise.resolve(said.shift() ?? CONFIG); } };
     const starts = opensOn({ ...POOL, open, terminalOf: () => terminal, sharedRun: () => ({ terminal }), onPermission: () => Promise.resolve('deny') });
     await starts.readGit({ ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' } } }, reads());
     const held: unknown = expect.objectContaining({ terminal }), opens: unknown = expect.objectContaining({ opened: held });
-    asked.length = 0; said.push('it asks at no push');
+    asked.length = 0; said.push(err('it asks at no push'));
     expect([await starts.shared(['1']), await starts.shared(['1'])]).toEqual([{ boxed: 'it asks at no push' }, opens]);
     expect(asked).toEqual([['/bin/sh'], ['/bin/sh']]);
   });
@@ -196,7 +212,7 @@ describe('whether a worker starts open', () => {
     const bin = await tempDir(), git = join(bin, 'git'), read: (readonly [string, string | undefined])[] = [];
     writeFileSync(git, '#!/bin/sh\n', { mode: 0o755 });
     const terminals: Readonly<Record<string, TerminalEnvironment>> = { 1: terminalWith({ PATH: bin }), 2: terminalWith() };
-    const starts = opensOn({ ...POOL, traced: () => true, terminalOf: ([id = '']) => terminals[id], open: { ...LAUNCH, unasked: (file, { env }) => { read.push([file, env['PATH']]); return Promise.resolve(file === git ? NO : null); } } });
+    const starts = opensOn({ ...POOL, traced: () => true, terminalOf: ([id = '']) => terminals[id], open: { ...LAUNCH, way: (file, { env }) => { read.push([file, env['PATH']]); return Promise.resolve(file === git ? NO : CONFIG); } } });
     const second = { ...START, taskId: '2' };
     await starts.readGit(START, reads());
     await starts.readGit(second, reads());
@@ -209,7 +225,7 @@ describe('whether a worker starts open', () => {
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, 'git'), '#!/bin/sh\n', { mode: 0o755 });
     holdSettings({ [repo]: { ownWork: 'open' } });
-    const starts = opensOn({ ...POOL, repo, traced: () => true, terminalOf: () => terminalWith({ PATH: `node_modules/.bin:${process.env['PATH'] ?? ''}` }), open: { ...LAUNCH, unasked: (file) => { read.push(file); return Promise.resolve(null); } } });
+    const starts = opensOn({ ...POOL, repo, traced: () => true, terminalOf: () => terminalWith({ PATH: `node_modules/.bin:${process.env['PATH'] ?? ''}` }), open: { ...LAUNCH, way: (file) => { read.push(file); return Promise.resolve(CONFIG); } } });
     await starts.readGit(START, reads());
     expect(read).toEqual([join(bin, 'git')]);
   });
@@ -228,7 +244,7 @@ describe('whether a worker starts open', () => {
   ])('reads no git where $but', async ({ start, setting }) => {
     holdSettings({ [REPO]: { ownWork: setting ?? 'open' } });
     let read = 0;
-    const starts = opensOn({ ...POOL, open: { ...LAUNCH, unasked: () => { read += 1; return Promise.resolve(null); } } });
+    const starts = opensOn({ ...POOL, open: { ...LAUNCH, way: () => { read += 1; return Promise.resolve(CONFIG); } } });
     await starts.readGit({ ...START, ...start }, reads());
     expect(read).toBe(0);
   });
@@ -261,7 +277,7 @@ describe('whether a worker starts open', () => {
 
   it.each<{ readonly first: string; readonly more?: Partial<Start>; readonly open?: Partial<typeof LAUNCH> }>([
     { first: 'its adapter does not say it may', more: { adapter: { capability: CLI } } },
-    { first: 'git could not ask', open: { unasked: vi.fn<typeof LAUNCH.unasked>(() => Promise.resolve(null)).mockResolvedValueOnce(NO) } },
+    { first: 'git could not ask', open: { way: vi.fn<typeof LAUNCH.way>(() => Promise.resolve(CONFIG)).mockResolvedValueOnce(NO) } },
     { first: 'it was a session', more: { room: {} } },
   ])('stays the sandbox after a sandboxed start that could change the work, and says so once: $first', async ({ more, open }) => {
     const { store, taskId, again, next } = kept(), daemon = again(open);
@@ -285,7 +301,7 @@ describe('whether a worker starts open', () => {
   });
 
   it('asks once more where a git or a shell gave no answer, and says why it stays the sandbox where neither time gave one', async () => {
-    const lost = (times: number): Partial<typeof LAUNCH> => { let left = times; return { unasked: () => ((left -= 1) >= 0 ? Promise.reject(new Error('it did not answer in time')) : Promise.resolve(null)) }; };
+    const lost = (times: number): Partial<typeof LAUNCH> => { let left = times; return { way: () => ((left -= 1) >= 0 ? Promise.reject(new Error('it did not answer in time')) : Promise.resolve(CONFIG)) }; };
     const [once, twice] = [noted(lost(1)), noted(lost(2))];
     for (const { starts } of [once, twice]) await starts.readGit(START, reads());
     expect([once, twice].map(({ starts }) => starts.opens(START))).toEqual([true, false]);

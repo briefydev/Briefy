@@ -51,7 +51,7 @@ export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> 
       park: () => Promise.resolve(ok('session')), async *send() { /* No turn runs on it. */ },
     };
   } };
-  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter], bus: createBus(), jail: 'seatbelt', open: { ...workerLaunch, unasked: () => Promise.resolve(null), others: () => Promise.resolve([]) }, traced: (id) => own.has(id), restsOn: () => true, movers, ...o });
+  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter], bus: createBus(), jail: 'seatbelt', open: { ...workerLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) }, traced: (id) => own.has(id), restsOn: () => true, movers, ...o });
   const start = async (taskId: string): Promise<Leased> => {
     own.add(taskId);
     holdSettings({ '': { ownWork: 'open' } });

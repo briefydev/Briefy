@@ -922,7 +922,10 @@ sandbox too:
   full-auto it is held, or a card where the agent's own permission mode decides its calls. One
   with nothing to send asks nothing. A push the command itself names asks once, on that command's card. No
   push has an "always": each one asks. Where the workers' git does not run that hook, in the shell their commands run in, the task stays in the
-  sandbox and its row says why. The asks cover a push that git makes with its hooks on; the sandbox is what holds a program.
+  sandbox and its row says why. On a git before 2.54 the hook is run from a hooks folder of Briefy's, as in the chat
+  ("Pushes on an older git" below): hooks already installed run as usual, and the task's row says once that a command
+  or a check of that task that installs git hooks may fail there; run that one yourself, in your own terminal. The
+  asks cover a push that git makes with its hooks on; the sandbox is what holds a program.
   The task's row names any other git on your PATH that
   does not ask or was not checked; `briefy doctor` says it for the chat's commands and a task's apart.
 - **The checks of a worker with no sandbox.** Its declared checks run with no sandbox too, in the environment of the

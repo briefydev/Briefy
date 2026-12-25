@@ -19,7 +19,7 @@ import { AT_ONCE, lineLimit } from './hard-limit.js';
 import { forcedSaid, mayLast, pushNamed, sendsWork, spends, type Named } from './named-push.js';
 import { pushed, startedAsking } from './own-launch.js';
 import { ownTool, secretRead } from './own.js';
-import { othersKept, pushSaid, workersUnasked, type Push } from './push-ask.js';
+import { othersKept, pushSaid, workersWay, type Push } from './push-ask.js';
 
 /** How git names the local side of a ref it deletes (`githooks(5)`, pre-push). */
 const DELETED = '(delete)';
@@ -81,13 +81,13 @@ type Now = Pick<PermissionRequest, 'cliDecidesNow'>;
 type Weighed = { readonly why: string; readonly secret: boolean };
 
 export const workerLaunch: OpenLaunch = {
-  unasked: (git, shells) => workersUnasked(git, shells),
-  others: (folder, terminal) => othersKept({ env: terminal === undefined ? workerEnv() : terminalEnv(terminal), folder }),
+  way: (git, shells) => workersWay(git, shells),
+  others: (folder, way, terminal) => othersKept({ env: terminal === undefined ? workerEnv() : terminalEnv(terminal), folder, way }),
   launch: (cwd, onPermission, run) => {
     /** The push each command in hand was allowed to make, by the command's call: asked once, on that command's own card. It is
      *  known by its folder, its remote and address, and the names of its refs, never by the commits they hold. */
     const named = new Map<string, Named>();
-    const since = Date.now();
+    const since = Date.now(), way = run?.hooksFolder === true ? 'folder' : 'config';
     /** `now`: whether the CLI's own check decides this call; without it Briefy's reading is the one there is, and reads it whole. */
     const lineOver = (command: string, now: Now): Promise<string | null> => lineLimit(command, { cwd }, { temp: null, since, asYou: run?.cliDecides === true && now.cliDecidesNow === true });
     /** Why Briefy asks about a call whatever the CLI's own check makes of it, or null: what it asks the chat's user about
@@ -141,7 +141,7 @@ export const workerLaunch: OpenLaunch = {
             const why = await decide(push, signal);
             if (why !== null) asking?.refused?.();
             return why;
-          }, { env: over, folder: cwd, way: 'config' });
+          }, { env: over, folder: cwd, way });
         },
       },
     };

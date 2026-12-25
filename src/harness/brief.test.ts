@@ -520,6 +520,8 @@ describe('buildBrief', () => {
     expect(open).toContain('This worker runs unconfined: the jail is off.');
     expect(open).not.toContain('BRIEFY_JAILED');
     expect(front({ ...MAC, jail: 'off', open: true })).toContain('This worker runs unconfined: its work was typed at this machine.');
+    const told = 'a command or a check of this task that installs git hooks may fail';
+    expect([front({ ...MAC, jail: 'off', open: true }).includes(told), front({ ...MAC, jail: 'off', open: true, hooksFolder: true }).includes(told)]).toEqual([false, true]);
     expect(open).toContain('This host is freebsd: check a tool’s flags before relying on them.');
     expect(open).toContain('Your shell is fish: quote a glob or a variable');
     // What `SHELL` holds is repeated only when it is a file name.

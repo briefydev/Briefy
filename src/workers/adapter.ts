@@ -408,7 +408,7 @@ export type KeptSession = { readonly home: string; readonly cwd: string; readonl
 
 /** `open`: this worker runs with no sandbox, as the user's own work does by their setting (`sandbox-for.ts`).
  *  `cliDecides`: its CLI may decide its own asks (`Capability.cliDecides`); each request says whether it does. */
-export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true; readonly cliDecides?: true };
+export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true; readonly cliDecides?: true; /** An open one's: its git asks at a push from Briefy's hooks folder (`tools/push-hooks.ts`), where nothing can install a hook. */ readonly hooksFolder?: true };
 
 /** The status an API answers with when it takes no more requests for now, and the window a route it shut is named by. */
 const TOO_MANY_REQUESTS = 429;

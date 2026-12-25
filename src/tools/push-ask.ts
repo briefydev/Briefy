@@ -18,7 +18,7 @@ import { quoted } from '../core/shell.js';
 import { configEnv } from '../harness/git-shut.js';
 import { workerEnv } from '../workers/env.js';
 import { answersOf, commandFor, watchHooks, type Answerer, type HookDialect } from '../workers/hooks.js';
-import { GIT_PROBE_MS, type WorkerShells } from '../workers/worker-git.js';
+import { CONFIG_HOOKS_FROM, GIT_PROBE_MS, type Way, type WorkerShells } from '../workers/worker-git.js';
 import { folderPairs, hooksFolder, triedIn } from './push-hooks.js';
 
 const PUSH = z.object({ at: z.string().min(1), remote: z.string().nullable(), url: z.string().nullable(), to: z.string().min(1), refs: z.array(z.string()) });
@@ -65,8 +65,6 @@ const pushHook = (command: string): readonly (readonly [string, string])[] =>
 type Pairs = ReturnType<typeof pushHook>;
 const after = (env: NodeJS.ProcessEnv, pairs: Pairs): Readonly<Record<string, string>> => configEnv(pairs, Number(env['GIT_CONFIG_COUNT'] ?? '0'));
 
-/** How a git comes to ask: by a hook set in its config, or by the pre-push of a hooks folder it is pointed at. */
-export type Way = 'config' | 'folder';
 export type Run = { /** What the run's environment is laid over. */ readonly env?: NodeJS.ProcessEnv; /** The folder it starts in. */ readonly folder: string; /** How its git asks, where the caller knows. */ readonly way?: Way; /** Whom its pushes ask, where that is not this process as it is. */ readonly asked?: Asked };
 /** The pairs that have a run's git come to `command` at a push: by the hooks folder too where the git was seen to ask in
  *  neither way, or not in time, since every git runs the hooks of its folder. */
@@ -108,8 +106,6 @@ const isThere = (file: string): Promise<boolean> => access(file).then(() => true
 /** What points git at one repository, which the probe's own takes the place of. */
 const ELSEWHERE: ReadonlySet<string> = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE']);
 const NOBODY = { GIT_AUTHOR_NAME: 'briefy', GIT_AUTHOR_EMAIL: 'briefy@localhost', GIT_COMMITTER_NAME: 'briefy', GIT_COMMITTER_EMAIL: 'briefy@localhost' };
-/** The first release that runs a hook set in config. */
-export const CONFIG_HOOKS_FROM = '2.54';
 const HOOK_OF: Readonly<Record<Way, string>> = { config: `set in config (git help config: hook.<name>.command, from git ${CONFIG_HOOKS_FROM})`, folder: 'in a hooks folder (git help config: core.hooksPath)' };
 
 type Try = { readonly run: (...args: readonly string[]) => Promise<string>; readonly dir: string };
@@ -133,7 +129,7 @@ type Probe = { readonly git: string; readonly env: NodeJS.ProcessEnv; readonly w
 const triedWays = async ({ git, env, ways, late, started }: Probe): Promise<Way | null> => {
   const at = await mkdtemp(join(tmpdir(), 'briefy-hooks-')), mark = join(at, 'ran'), dir = join(at, 'asks'), command = `f() { : > ${quoted(mark)}; false; }; f`;
   const base = { ...Object.fromEntries(Object.entries(env).filter(([name]) => !ELSEWHERE.has(name))), ...NOBODY, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ALLOW_PROTOCOL: 'file' };
-  const runs = (pairs: Pairs): Try['run'] => async (...args) => (await started(git, ['-C', at, ...args], { env: { ...base, ...after(env, pairs) }, signal: late })).stdout.trim();
+  const runs = (pairs: Pairs): Try['run'] => async (...args) => (await started(git, ['-C', at, ...args], { env: { ...base, ...after(env, pairs) }, signal: late })).stdout.trim().split('\n').at(-1) ?? '';
   try {
     await runs([])('init', '-q');
     let failed: Error | null = null;
@@ -187,11 +183,6 @@ export const pushWay = async (git: string, env: NodeJS.ProcessEnv = workerEnv(),
   const said = await tryCatch(() => probed(git, env, ways, asking));
   return said.ok ? said.value : err(said.error.message);
 };
-/** Why a worker's `git` would run no push hook set in its config, or null where it does. */
-const configUnasked = async (git: string, env: NodeJS.ProcessEnv, asking: Asking): Promise<string | null> => {
-  const way = await probed(git, env, ['config'], asking);
-  return way.ok ? null : way.error;
-};
 
 const realOf = async (file: string): Promise<string> => { const real = await tryCatch(() => realpath(file)); return real.ok ? real.value : file; };
 const canRun = async (file: string): Promise<boolean> => { const read = await tryCatch(async () => { await access(file, constants.X_OK); return stat(file); }); return read.ok && read.value.isFile(); };
@@ -217,24 +208,30 @@ const wayOf = async (first: OnPath | undefined, env: NodeJS.ProcessEnv): Promise
 /** The same of the git that a run in `folder` finds first. */
 export const firstWay = async (from: From): Promise<Result<Way, string>> => wayOf((await gitsOn(from))[0], from.env);
 
-/** The same of a worker's commands, in each shell given: a shell's startup may change git's environment, and which
- *  git answers to its name. Thrown where none says that it would go unasked and one gave no answer. */
-export const workersUnasked = async (git: string, { env, each }: WorkerShells, limit = GIT_PROBE_MS): Promise<string | null> => {
-  if (each.length === 0) return configUnasked(git, env, { limit });
-  const said = await Promise.allSettled(each.flatMap((shell) => [git, 'git'].map((name) => configUnasked(name, env, {
-    limit,
-    started: (file, args, o) => withAbort(shell.run([file, ...args].map(quoted).join(' '), Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined))), o.signal),
-  }))));
-  const why = said.find((one) => one.status === 'fulfilled' && one.value !== null) ?? said.find((one) => one.status === 'rejected');
-  if (why?.status === 'rejected') throw why.reason;
-  return why?.value ?? null;
+/** The same of a worker's commands, in each shell given: a shell's startup may change git's environment, and which git
+ *  answers to its name. One way for all of them, or why one would ask in neither. Thrown where none says so and one gave no
+ *  answer. */
+export const workersWay = async (git: string, { env, each }: WorkerShells, limit = GIT_PROBE_MS): Promise<Result<Way, string>> => {
+  const inShell = (shell: WorkerShells['each'][number]): Runs => (file, args, o) => withAbort(shell.run([file, ...args].map(quoted).join(' '), Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined))), o.signal);
+  const asked = each.length === 0 ? [{ name: git, started: directly }] : each.flatMap((shell) => [git, 'git'].map((name) => ({ name, started: inShell(shell) })));
+  /** The first of `ways` each of them has: where they differ, the one every git has is asked of them all. */
+  const common = async (ways: readonly Way[]): Promise<Result<Way, string>> => {
+    const said = await Promise.allSettled(asked.map(({ name, started }) => probed(name, env, ways, { limit, started })));
+    const read = said.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : [])), none = read.find((way) => !way.ok);
+    if (none !== undefined) return none;
+    const lost = said.find((one) => one.status === 'rejected');
+    if (lost !== undefined) throw lost.reason;
+    const found = new Set(read.flatMap((way) => (way.ok ? [way.value] : [])));
+    return found.size > 1 ? common(['folder']) : ok(found.has('folder') ? 'folder' : 'config');
+  };
+  return common(['config', 'folder']);
 };
 
-/** Where a push would go unasked: `worker` as `workersUnasked` has it of the workers' own `file`. Each line begins with the
+/** Where a push would go unasked: `way` as `workersWay` has it of the workers' own `file`. Each line begins with the
  *  launch whose environment it was read in. */
-export const gitsUnasked = async ({ file, unasked: worker = null }: { readonly file: string; readonly unasked?: string | null }, folder: string): Promise<readonly string[]> => {
+export const gitsUnasked = async ({ file, way }: { readonly file: string; readonly way?: Result<Way, string> }, folder: string): Promise<readonly string[]> => {
   const chat = await pushWay(file, process.env), others = await othersUnasked({ env: process.env, folder, way: chat.ok ? chat.value : undefined });
-  return [...[...(chat.ok ? [] : [chat.error]), ...others].map((said) => `In the chat’s commands: ${said}`), ...(worker === null ? [] : [`In a task’s commands: ${worker}`])];
+  return [...[...(chat.ok ? [] : [chat.error]), ...others].map((said) => `In the chat’s commands: ${said}`), ...(way === undefined || way.ok ? [] : [`In a task’s commands: ${way.error}`])];
 };
 
 const APPLE_GIT = '/usr/bin/git';

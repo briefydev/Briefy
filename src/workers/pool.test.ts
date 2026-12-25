@@ -846,7 +846,7 @@ describe('whose work a worker runs', () => {
   afterEach(() => { holdSettings({}); });
   const OWN = '1';
   /** What an open worker starts with, on a git taken to ask at a push. */
-  const OPEN: NonNullable<PoolOptions['open']> = { ...workerLaunch, unasked: () => Promise.resolve(null), others: () => Promise.resolve([]) };
+  const OPEN: NonNullable<PoolOptions['open']> = { ...workerLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) };
   const LOOK = { tool: 'Bash', input: { command: 'ls' }, what: 'run: ls', blastRadius: 'the worktree', reversible: true };
   /** The terminal every line was typed in. */
   const HELD = 'only-the-terminal-holds-this', TERMINAL = terminalWith({ DEPLOY_TOKEN: HELD, JAVA_HOME: '/opt/jdk' });
@@ -1072,7 +1072,7 @@ describe('whose work a worker runs', () => {
   const notesIn = (events: readonly Stamped[]): (readonly [string, string])[] => events.flatMap((e) => (e.type === 'task.alert' ? [[e.taskId, e.detail] as const] : []));
 
   it('keeps the user’s own work in the sandbox where git asks at no push, and says so once on its row', async () => {
-    const { pool, spawned, events } = await ownOn({ open: { ...OPEN, unasked: () => Promise.resolve('this git asks at no push') } });
+    const { pool, spawned, events } = await ownOn({ open: { ...OPEN, way: () => Promise.resolve(err('this git asks at no push')) } });
     try {
       await pool.warm();
       const first = await start(pool, OWN);
@@ -1102,7 +1102,7 @@ describe('whose work a worker runs', () => {
   });
 
   it('reads git in the shell of the CLI an open worker is switched to, before the next one starts', async () => {
-    const asked: string[] = [], open: typeof OPEN = { ...OPEN, unasked: (_git, { each }) => { asked.push(...each.map(({ shell }) => shell)); return Promise.resolve(null); } };
+    const asked: string[] = [], open: typeof OPEN = { ...OPEN, way: (_git, { each }) => { asked.push(...each.map(({ shell }) => shell)); return Promise.resolve(ok('config')); } };
     const { pool, events } = await ownOn({ alsoOpens: '$SHELL', open });
     try {
       const first = await start(pool, OWN), before = [...new Set(asked)], next = await pool.rotate(first, 'claude-code');

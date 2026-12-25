@@ -10,8 +10,15 @@ import { commandPath, prepareWorkerShells, spawnEnv } from './env.js';
 import { execOff } from './spawn-off.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 
+/** How a git comes to ask at a push: by a hook set in its config, or by the pre-push of a hooks folder it is pointed at. */
+export type Way = 'config' | 'folder';
+/** The first release that runs a hook set in config. */
+export const CONFIG_HOOKS_FROM = '2.54';
+/** Reads how `git` asks at a push in all of these shells, or why it would not in one of them. */
+export type ReadWay = (git: string, shells: WorkerShells) => Promise<Result<Way, string>>;
+
 /** Existing callers keep the string error; acquisition can distinguish an absent executable from a broken Git. */
-export type WorkerGitResult = Result<{ readonly file: string; readonly version: string; /** What `asks` answered, or why it could not. */ readonly unasked?: string | null }, string> & { readonly missing?: 'git' };
+export type WorkerGitResult = Result<{ readonly file: string; readonly version: string; /** What `asks` answered, or why it could not. */ readonly way?: Result<Way, string> }, string> & { readonly missing?: 'git' };
 
 /** How long a git asked about itself may take to answer. */
 export const GIT_PROBE_MS = 5000;
@@ -53,14 +60,14 @@ const versionIn = async (file: string, o: InShell, dir?: string): Promise<string
 };
 
 /** What `ask` answers. Where it throws, its git or its shell gave no answer: it is asked once more, and then why is the answer. */
-export const answered = async (ask: () => Promise<string | null>): Promise<string | null> => {
+export const answered = async (ask: () => ReturnType<ReadWay>): ReturnType<ReadWay> => {
   const first = await tryCatch(ask), last = first.ok ? first : await tryCatch(ask);
-  return last.ok ? last.value : last.error.message;
+  return last.ok ? last.value : err(last.error.message);
 };
 
 /** The same prepared environment as a worker, including login startup, without a model or an account.
  *  Doctor reports every failure; an absent Git alone does not veto a worker lease. `asks` is asked about that git in the shells a worker's commands run in. */
-export const workerGit = async (cwd: string, asks?: (git: string, shells: WorkerShells) => Promise<string | null>): Promise<WorkerGitResult> => {
+export const workerGit = async (cwd: string, asks?: ReadWay): Promise<WorkerGitResult> => {
   const result = await tryCatch(async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'briefy-git-'));
     try {
@@ -69,7 +76,7 @@ export const workerGit = async (cwd: string, asks?: (git: string, shells: Worker
       if (file === null) return null;
       const o = { cwd, env, prepared: dir !== undefined }, version = await versionIn(file, o, dir);
       if (asks === undefined) return { file, version };
-      return { file, version, unasked: await answered(async () => asks(file, { env, each: await shellsFor(o) })) };
+      return { file, version, way: await answered(async () => asks(file, { env, each: await shellsFor(o) })) };
     } finally {
       await rm(scratch, { recursive: true, force: true });
     }
@@ -81,8 +88,8 @@ export const workerGit = async (cwd: string, asks?: (git: string, shells: Worker
 /** What `asks` answers of the git an open worker's commands find: on the PATH, with the variables of the terminal its task
  *  was typed in, and in each shell they may run in, where Briefy prepares none. Its folder is not made yet: it is a
  *  checkout of `cwd`. */
-export const terminalUnasked = async (cwd: string, terminal: TerminalEnvironment, asks: (git: string, shells: WorkerShells) => Promise<string | null>): Promise<string | null> =>
+export const terminalWay = async (cwd: string, terminal: TerminalEnvironment, asks: ReadWay): ReturnType<ReadWay> =>
   answered(async () => {
     const env = spawnEnv({ port: 0, terminal }), file = await commandIn(cwd, 'git', env);
-    return file === null ? 'there is no git on the PATH of the terminal it was typed in' : asks(file, { env, each: await shellsFor({ cwd, env, prepared: false }) });
+    return file === null ? err('there is no git on the PATH of the terminal it was typed in') : asks(file, { env, each: await shellsFor({ cwd, env, prepared: false }) });
   });
