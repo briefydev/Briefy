@@ -10,7 +10,8 @@
 // person, whose push git also brings to `push-ask.ts`; any chat's where the machine has no sandbox; and a worker's where
 // the sandbox is off, which a card asks or full-auto parks. It also holds an "always" for a line that publishes to that
 // line alone (`runsLimited`, `permissions.ts targetOf`). A worker's run outside the sandbox needs no reading for that:
-// no "always" ever covers one (`permissions.ts ONCE`).
+// no "always" ever covers one (`permissions.ts ONCE`). In the launch that runs as the person (`own-launch.ts`) only a
+// publish, a secret, Briefy's own home and a deletion are read: the CLI's own permission mode decides the rest.
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
@@ -74,7 +75,7 @@ export const AT_ONCE: Readonly<Record<string, string>> = {
 /** One reading of a line in code: why it always takes the card, or nothing. */
 /** `there`: whether a path the line names is on disk, read before (`placesThere`). */
 export type Place = Pick<ToolContext, 'store' | 'repo' | 'cwd'>;
-type At = { readonly ctx: Place; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** The one folder of the CLI's home the line may read: this session's own long outputs. */ readonly saved: string | undefined };
+type At = { readonly ctx: Place; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** It runs in the person's own launch, where the CLI's own check decides the rest. */ readonly asYou: boolean; /** The one folder of the CLI's home the line may read: this session's own long outputs. */ readonly saved: string | undefined };
 type Limit = (command: string, at: At) => string | undefined;
 // No word of a line shows that it pays, so none is read for it: the site a line reaches is the sandbox door's to ask
 // (`egress-policy.ts`).
@@ -94,10 +95,9 @@ const secretOf: Limit = (command, { ctx, there, door, saved }) => {
 
 /** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's
  *  text, `grep "git push"`, `npm run security`, `git checkout -b ssh` and a script that says `.env` were each a card. */
-const gitPublishes = (run: readonly string[]): boolean => {
-  const verb = gitVerbAt(run), then = run[verb + 1] ?? '';
-  return run[verb] === 'push' || (run[verb] === 'remote' && (then === 'add' || then === 'set-url'));
-};
+const gitPublishes = (run: readonly string[]): boolean => run[gitVerbAt(run)] === 'push';
+/** Where a later push goes. */
+const setsRemote = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return word(run[0] ?? '') === 'git' && run[at] === 'remote' && ['add', 'set-url'].includes(run[at + 1] ?? ''); };
 /** A map, since any word of a line is looked up in it: a plain object has entries of its own, such as `constructor`. */
 const PUBLISHES: ReadonlyMap<string, (run: readonly string[]) => boolean> = new Map(Object.entries<(run: readonly string[]) => boolean>({
   git: gitPublishes,
@@ -105,21 +105,22 @@ const PUBLISHES: ReadonlyMap<string, (run: readonly string[]) => boolean> = new 
   docker: ([, verb]) => verb === 'push',
 }));
 /** Every word is tried as the program: a group, a loop or a wrapper can stand before the one that publishes. */
-const publishes = (run: readonly string[]): boolean => run.some((_w, i) => {
-  const from = run.slice(i);
-  return sends(from) !== undefined || PUBLISHES.get(word(from[0] ?? ''))?.(from) === true;
-});
+const anyFrom = (run: readonly string[], is: (from: readonly string[]) => boolean): boolean => run.some((_w, i) => is(run.slice(i)));
+const publishes = (from: readonly string[]): boolean => sends(from) !== undefined || PUBLISHES.get(word(from[0] ?? ''))?.(from) === true;
 /** No copy of the project holds its git store: a stash dropped is gone. */
 const stashLost = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return run[at] === 'stash' && ['drop', 'clear'].includes(run[at + 1] ?? ''); };
-const RUN_LIMITS: readonly (readonly [(name: string, run: readonly string[], door: boolean) => boolean, string])[] = [
+type Runs = Pick<At, 'door' | 'asYou'>;
+/** `always`: read in the person's own launch as well. */
+const RUN_LIMITS: readonly (readonly [asks: (name: string, run: readonly string[], at: Runs) => boolean, why: string, read?: 'always'])[] = [
   [(name) => ADMIN.has(name), 'it runs as the administrator'],
-  [(_name, run, door) => !door && publishes(run), PUBLISHING],
-  [(name) => name === KEYCHAIN, READS_KEYCHAIN],
+  [(_name, run, { door }) => !door && anyFrom(run, publishes), PUBLISHING, 'always'],
+  [(_name, run, { door }) => !door && anyFrom(run, setsRemote), PUBLISHING],
+  [(name) => name === KEYCHAIN, READS_KEYCHAIN, 'always'],
   [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings or clipboard'],
   [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
   [(name, run) => name === 'git' && stashLost(run), 'it throws away stashed work, which ^Z cannot bring back'],
 ];
-const runLimit = (run: readonly string[], door = false): string | undefined => RUN_LIMITS.find(([asks]) => asks(word(run[0] ?? ''), run, door))?.[1];
+const runLimit = (run: readonly string[], at: Runs = { door: false, asYou: false }): string | undefined => RUN_LIMITS.find(([asks, , read]) => (!at.asYou || read === 'always') && asks(word(run[0] ?? ''), run, at))?.[1];
 
 /** What a text hands back to the shell to run or fill in, outside single quotes: `$(…)`, backticks, `$NAME`. */
 const SUBSTITUTED = /\$\(([^()]*)\)|`([^`]*)`/gu;
@@ -133,7 +134,7 @@ const innerOf = (command: string, runs: readonly (readonly string[])[]): readonl
 ];
 const limitOf = (command: string, at: At): string | undefined => {
   const text = bodiless(command), runs = runsIn(text);
-  return runs.map((run) => runLimit(run, at.door)).find((why) => why !== undefined)
+  return runs.map((run) => runLimit(run, at)).find((why) => why !== undefined)
     ?? secretOf(text, at)
     ?? innerOf(command, runs).map((inner) => limitOf(inner, at)).find((why) => why !== undefined);
 };
@@ -151,17 +152,18 @@ const placesThere = async (cwd: string, command: string): Promise<(path: string)
   return (path) => there.has(placeOf(cwd, path));
 };
 
+const hidesPublish = (command: string, { door, asYou }: Runs): boolean => !door && !asYou && scan(command).unsure;
 const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command).some((line) => placesOf(cwd, line).some(own));
 
 /** **What one line does that is the person's to allow**, or null: read off the line and the disk, with no rule of theirs
  *  asked. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
  *  scratch folder whose files are the line's to delete. `since`: a file born later is the line's own. `jailed`: the line
  *  runs in the chat's sandbox (`sandbox.ts`), where Briefy's own home takes no write and a code host or registry no
- *  write at all, so neither is read off its words. `saved`: the session's own long outputs, which the
- *  line reads unasked. `signal` ends its wait on the names being asked about. */
-export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
-  const door = o.jailed === true;
-  const at = { ctx, there: await placesThere(ctx.cwd, command), door, saved: o.saved };
+ *  write at all, so neither is read off its words. `asYou`: it runs in the person's own launch (`At`). `saved`: the
+ *  session's own long outputs, which the line reads unasked. `signal` ends its wait on the names being asked about. */
+export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly asYou?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
+  const door = o.jailed === true, asYou = o.asYou === true;
+  const at = { ctx, there: await placesThere(ctx.cwd, command), door, asYou, saved: o.saved };
   let said = limitOf(command, at);
   if (said === READS_ASKED) {
     await namesAnswered(o.signal);
@@ -169,7 +171,7 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
   }
   // Still unanswered where the wait was cut short: a secret, as any value nobody has answered for.
   if (said !== undefined) return said === READS_ASKED ? READS_SECRET : said;
-  if (!door && scan(command).unsure) return UNREAD_LINE;
+  if (hidesPublish(command, at)) return UNREAD_LINE;
   if (!door && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
   for (const line of linesIn(command)) {
     const taken = await takesYours(ctx.cwd, line, o);
@@ -181,4 +183,4 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
 /** **Why a line of the chat's asks first**, or null (`lineLimit`). `run`: how its call runs it. The session's own long
  *  outputs are open to it where the sandbox opens them, and in the person's own launch, where the CLI's own check decides. */
 export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, run: Pick<Extract<OwnCall, { readonly kind: 'shell' }>, 'jailed' | 'asYou' | 'saved'> = {}): Promise<string | null> =>
-  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed: run.jailed === true, saved: run.jailed === true || run.asYou === true ? run.saved : undefined, signal: ctx.signal });
+  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed: run.jailed === true, asYou: run.asYou === true, saved: run.jailed === true || run.asYou === true ? run.saved : undefined, signal: ctx.signal });
