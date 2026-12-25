@@ -63,11 +63,15 @@ describe('daemonBehind', () => {
   // and left no daemon running; the owner's client held one for hours (2026-10-22).
   onHost('a zombie is not living, and its pid file gives no check, as a dead pid does', async () => {
     const { dir, file } = await pidFile();
-    // `sleep 0` ends at once under a shell that then becomes `sleep 30`, which never collects it: a zombie until then.
-    const parent = spawn('sh', ['-c', 'sleep 0 & echo $!; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const listed = (field: string, pid: number | undefined): string => execFileSync('ps', ['-o', `${field}=`, '-p', String(pid)], { encoding: 'utf8' }).trim();
+    // `cat` ends with its input, closed only once the shell has become `sleep 30`: a shell collects a child that ends
+    // under it, which leaves no zombie, and `sleep` never does.
+    const parent = spawn('sh', ['-c', 'exec 3<&0; cat <&3 >/dev/null & echo $!; exec sleep 30'], { stdio: ['pipe', 'pipe', 'ignore'] });
     const said: unknown[] = await once(parent.stdout, 'data');
     const zombie = Number(String(said[0]).trim());
-    expect(await until(() => execFileSync('ps', ['-o', 'stat=', '-p', String(zombie)], { encoding: 'utf8' }).startsWith('Z'), 5000)).toBe(true);
+    expect(await until(() => listed('args', parent.pid) === 'sleep 30', 5000)).toBe(true);
+    parent.stdin.end();
+    expect(await until(() => listed('stat', zombie).startsWith('Z'), 5000)).toBe(true);
     // Signal 0 alone still answers for it — the case reaches the zombie, not a pid already gone.
     expect([living(zombie, undefined, () => false), living(zombie)]).toEqual([true, false]);
     await writeFile(file, String(zombie));
