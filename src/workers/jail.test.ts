@@ -58,11 +58,18 @@ describe('the jail', () => {
   });
 
   // Whoever reaches the daemon's socket can type into the chat: nothing a worker runs is on that side of it.
-  onHost('keeps a worker off the daemon’s own socket', async () => {
+  onHost('keeps a worker and its checks off the daemon’s own socket', async () => {
     const worktree = await tempDir(), [file, ...args] = dialling(paths.socket);
-    const jail = jailFor(spec({ backend: hostBackend(), worktree, net: 'https', home: homedir() })), jailed = jail.wrap(file, args);
+    const at = { backend: hostBackend(), worktree, home: homedir() }, proxied = jailFor(spec({ ...at, net: 'proxied', proxy: 47124, doors: [47124] }));
+    const jails = [jailFor(spec({ ...at, net: 'https' })), proxied, proxied.forChecks()].map((jail) => jail.wrap(file, args)), check = jails[2]?.through?.(47124, false);
+    if (check === undefined) throw new Error('a check has no door of its own');
     const said = (of: { readonly file: string; readonly args: readonly string[] }): Promise<string> => new Promise((resolve) => { execFile(of.file, [...of.args], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS }, (_e, out) => { resolve(out.trim()); }); });
-    await answeringOn(paths.socket, async () => { expect([await said({ file, args }), await said(jailed)]).toEqual(['reached', 'refused']); });
+    await answeringOn(paths.socket, async () => { 
+      expect(await said({ file, args })).toBe('reached');
+      expect(await Promise.all([...jails, check].map(said))).toEqual(['refused', 'refused', 'refused', 'refused']);
+      // The socket still answers: none of them was refused for want of a server.
+      expect(await said({ file, args })).toBe('reached');
+    });
   });
 
   it('writes a seatbelt profile that denies by default, hides secrets and Briefy home, and opens only the worktree and the tool home', () => {
@@ -205,6 +212,19 @@ describe('the jail', () => {
     // Bubblewrap hides only what is there, by the path the kernel resolves: on Ubuntu /var/run is a link to /run (CI).
     const sock = '/var/run/docker.sock';
     expect(!existsSync(sock) || hidden.includes(real(sock))).toBe(true);
+  });
+
+  // Your login's folder holds the sockets of your agents. A Briefy inside a sandbox has that sandbox's scratch there.
+  it.each([
+    ['hides your login’s runtime folder where your temp folder is the same one', '', false, true],
+    ['hides one that is not the sandbox’s scratch, in a sandbox too', 'bwrap', false, true],
+    ['keeps its own scratch open to a Briefy that runs in a sandbox', 'bwrap', true, false],
+  ])('%s', async (_, mark, scratch, hides) => {
+    const dir = realpathSync(await tempDir());
+    for (const [name, value] of [['TMPDIR', dir], ['XDG_RUNTIME_DIR', dir], ['BRIEFY_JAILED', mark], ['BRIEFY_SOCKET_SCRATCH', scratch ? dir : '']] as const) vi.stubEnv(name, value);
+    try {
+      expect(bwrapArgs(spec({ backend: 'bwrap' })).join(' ').includes(`--tmpfs ${dir} `)).toBe(hides);
+    } finally { vi.unstubAllEnvs(); }
   });
 
   // 2026-12-13: a screenshot pasted or dropped is kept in Briefy's home, which no worker could open.
@@ -1248,6 +1268,8 @@ describe('the package managers’ homes a jail opens', () => {
 // jail caches in a folder of its own, and what you installed there is named by its tool's own variable.
 describe("the home's line", () => {
   const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history', '.mytool/config.yml', '.mytool/lib/x', '.local/share/app/data', '.local/state/x', '.nodeish/settings', '.cache/huggingface/token', '.cache/pre-commit/repo/hook', '.cache/x', '.cargo/credentials.toml', '.cargo/credentials', '.cargo/config.toml', 'go/other', '.bun/other', '.yarn/other', '.npmrc', '.netrc', '.ssh/id_rsa', '.aws/credentials', '.config/gh/hosts.yml', '.docker/config.json', '.kube/config', '.local/share/uv/credentials/x', 'Library/Application Support/Google/Chrome/Default/Cookies', '.config/google-chrome/Default/Cookies', '.mozilla/firefox/x/logins.json', 'Documents/notes.txt', 'Downloads/a.pdf', 'token.txt', 'code/readme', 'Library/Application Support/app/x', 'Library/Keychains/login.keychain-db'];
+  /** The variables that name the SDKs you installed. */
+  const SDK_NAMES = ['ANDROID_HOME', 'ANDROID_SDK_ROOT', 'ANDROID_NDK_HOME', 'ANDROID_NDK_ROOT', 'JAVA_HOME', 'DEVELOPER_DIR', 'GOROOT', 'RUSTUP_HOME', 'DOTNET_ROOT'];
   /** Where Playwright keeps its browsers when nothing names a folder: the tool's own default on this platform. */
   const BROWSERS = process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright';
   const CACHES = process.platform === 'darwin' ? 'Library/Caches' : '.cache';
@@ -1309,6 +1331,29 @@ describe("the home's line", () => {
       vi.stubEnv('PATH', [join(codex, 'packages', 'bin'), process.env['PATH'] ?? ''].join(delimiter));
       const hid = bwrapArgs({ ...spec({ home }), backend: 'bwrap' });
       expect([hid.join(' ').includes(`--tmpfs ${codex} `), hid.filter((a, i) => hid[i - 2] === '--chmod' && a.startsWith(`${codex}/`))]).toEqual([true, []]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  onHost('opens nothing more where a variable that names an SDK names the home, a folder above it or a folder of keys, on both backends', async () => {
+    const home = await homeWith(), worktree = await tempDir(), keys = join(home, '.ssh');
+    onPath(home);
+    for (const name of SDK_NAMES) vi.stubEnv(name, undefined);
+    const closed = [...LOGINS, 'Documents/notes.txt', 'token.txt'].map((file) => join(home, file));
+    try {
+      for (const [name, named] of SDK_NAMES.flatMap((name) => [home, dirname(home), '/', keys].map((dir) => [name, dir] as const))) {
+        vi.stubEnv(name, named);
+        const rules = jailRules(spec({ home })), args = bwrapArgs({ ...spec({ home }), backend: 'bwrap' });
+        expect([home, ...closed].filter((path) => rules.reads(path)), `${name}=${named}`).toEqual([]);
+        // The last mount on a folder is the one a command sees: an empty one over the home and over the keys.
+        const seen = (dir: string): string | undefined => { const at = args.findLastIndex((a, i) => a === dir && (args[i - 1] === '--tmpfs' || ['--bind', '--ro-bind', '--ro-bind-try'].includes(args[i - 2] ?? ''))); return args[at - 1]; };
+        expect([seen(home), seen(keys) ?? '--tmpfs'], `${name}=${named}`).toEqual(['--tmpfs', '--tmpfs']);
+        vi.stubEnv(name, undefined);
+      }
+      for (const [i, name] of SDK_NAMES.entries()) vi.stubEnv(name, [keys, home, dirname(home)][i % 3]);
+      const jail = jailFor(spec({ backend: hostBackend(), home, worktree, writable: [] }));
+      const { file, args } = jail.wrap('/bin/sh', ['-c', 'cat "$@" 2>/dev/null; echo ran', 'sh', ...closed]);
+      const ran = spawnSync(file, [...args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS });
+      expect([ran.status, ran.stdout], ran.stderr).toEqual([0, 'ran\n']);
     } finally { vi.unstubAllEnvs(); }
   });
 
@@ -1548,6 +1593,9 @@ describe("the home's line", () => {
     await vi.waitFor(() => { expect(existsSync(gate.stdout)).toBe(false); }, { timeout: RUN_MS });
     const later = daemon('printf %s "$XDG_CACHE_HOME"; ls "$XDG_CACHE_HOME/node/corepack/pnpm"');
     expect([later.stdout === gate.stdout, later.status === 0]).toEqual([false, false]);
+    // So is the folder for a login's locks and sockets on Linux: written, and closed to other users.
+    const runtime = 'test -O "$XDG_RUNTIME_DIR" && touch "$XDG_RUNTIME_DIR/probe" && ls -ld "$XDG_RUNTIME_DIR"';
+    if (backend === 'bwrap') for (const run of [task, daemon]) expect(run(runtime).stdout).toMatch(/^drwx------/u);
     for (const run of [task, daemon]) expect(run(`mkdir ${join(home, '.cache', 'probe')}`).status).not.toBe(0);
     expect(existsSync(join(home, '.cache', 'probe'))).toBe(false);
   });

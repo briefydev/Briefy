@@ -50,8 +50,8 @@ const openHere = async (): Promise<Extract<SharedWith, { readonly left: unknown 
 const specOf = (dir: string): Omit<JailSpec, 'backend'> => ({ worktree: dir, ...gitWritableOf(dir), net: 'local', doors: [], home: homedir(), denied: [], vendor: [] });
 /** What the open throwaways' checks run in, by folder. */
 const open = new Map<string, Jail>();
-/** What one check of a throwaway runs in. */
-export const checkJail = (dir: string): Result<Jail, string> => { const held = open.get(dir); return held === undefined ? detectedJail(specOf(dir)) : ok(held.forChecks()); };
+/** What one check of a throwaway runs in. With `cache`, as a goal's check has, a sandboxed one's tools use the homes the tasks' runs filled (`scratch.ts scratchEnv`). */
+export const checkJail = (dir: string, more: { readonly cache?: string } = {}): Result<Jail, string> => { const held = open.get(dir); return held === undefined ? detectedJail({ ...specOf(dir), ...more }) : ok(held.forChecks()); };
 
 /** Under Briefy's home, which no sandboxed process may write; each named by the process that made it. */
 const rootOf = (): string => join(paths.home, 'checks');

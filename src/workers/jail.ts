@@ -17,7 +17,7 @@ import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBe
 import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend, ledFolders, refusedFolders };
 import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders, shutFile } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
-import { detectJailBackend, JAILED } from './jail-backend.js';
+import { detectJailBackend, JAILED, ownRuntime } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { ledFolders, namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
@@ -27,7 +27,7 @@ import { othersBelow, othersTurn, turnHolds, turnMounts, turnRule, turnsFolder }
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundles } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js'; import type { Opened } from './sandbox-for.js';
-import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths } from './jail-net.js';
+import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths, type Through } from './jail-net.js';
 import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, listedBy, RUNTIME, secretsOf, type HomeLine } from './jail-home.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
@@ -97,7 +97,7 @@ export type JailSpec = Programs & Named & {
   readonly shells?: string;
   /** Its goal's files folder (`scratch.ts goalFilesFor`), named in the worker's environment; open as `writable` is.
    *  `cache`: where tool build caches go without a `scratch` — a writable temp folder (`scratch.ts scratchEnv`). */
-  readonly goalFiles?: string; readonly cache?: string;
+  readonly goalFiles?: string; readonly cache?: string; /** The work whose installs a check's run sees (`scratch.ts installsOf`). */ readonly installs?: string;
   /** A home closed to reads but these and the worktree, for a process that reads nothing of it but its own program:
    *  a site module on bun, which has no permission model — the jail alone kept it off the secrets it names, and a
    *  module read any other file of the home (the suite under bun, 2026-09-26). Absent for every other jail. */
@@ -140,7 +140,7 @@ export type JailSpec = Programs & Named & {
 };
 
 /** A command to spawn instead of the one asked for. */
-export type Jailed = { readonly file: string; readonly args: readonly string[]; /** A check's command alone: the same one in the same jail with one door of Briefy's open to it (`check-door.ts`); `open`: the door may let something through. */ readonly through?: (door: number, open: boolean) => Jailed; /** A check's command of an open worker alone. */ readonly opened?: Opened | undefined; /** The same command as its work stands once it starts: it may wait long for its turn, and leave for the sandbox meanwhile. */ readonly now?: () => Jailed };
+export type Jailed = { readonly file: string; readonly args: readonly string[]; /** A check's command alone: the same one in the same jail with one door of Briefy's open to it (`check-door.ts`); `open`: the door may let something through; `installs`: the work whose installs it sees. */ readonly through?: Through<Jailed>; /** A check's command of an open worker alone. */ readonly opened?: Opened | undefined; /** The same command as its work stands once it starts: it may wait long for its turn, and leave for the sandbox meanwhile. */ readonly now?: () => Jailed };
 
 /** `opened`: on the jail of an open worker's checks alone. */
 export type Jail = Pick<Jailed, 'opened'> & {
@@ -448,7 +448,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
   const way = reals(existing(egress.map((b) => b.dir))).flatMap((d) => ['--ro-bind', d, d]);
   // The user's runtime dir holds ssh-agent's and gpg-agent's sockets; connect() works on a read-only mount, so it
   // is hidden, not merely unwritable (R20 review, M9).
-  const runtime = [`/run/user/${String(process.getuid?.() ?? 0)}`, process.env['XDG_RUNTIME_DIR'] ?? ''].filter((d) => d !== '');
+  const runtime = [`/run/user/${String(process.getuid?.() ?? 0)}`, ownRuntime(process.env)].filter((d) => d !== '');
   // …and a container runtime's sockets and clients, each made /dev/null: a socket a network namespace does not cut.
   const containers = containerPaths(real, s.home);
   const roots = existing([s.worktree, ...s.writable, ...toolHomeOf(s)]).filter(notLink).map(realBeside);
@@ -568,7 +568,7 @@ const jailOf = (given: JailSpec, step: (j: Jailed) => Jailed): Jail => {
   readyCaches(s);
   const confined = confinement(s);
   const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => step(run(file, args)); };
-  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: checkWrap(s, wrap(confined.wrap, { kept: false }), (door, open) => jailOf({ ...s, doors: [door], verifies: open }, step).wrap), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (step === gentle && noDoor(s) ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailOf({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }, (j) => j) };
+  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: checkWrap(s, wrap(confined.wrap, { kept: false }), (door, open, installs) => jailOf({ ...s, doors: [door], verifies: open, ...(installs === undefined ? {} : { installs }) }, step).wrap), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (step === gentle && noDoor(s) ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailOf({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }, (j) => j) };
   specifications.set(jail, s); return jail;
 };
 

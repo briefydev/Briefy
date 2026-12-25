@@ -1198,7 +1198,9 @@ sandbox too:
   macOS its size and its date too), and not what it holds, which is enough for Cargo to build offline with a git dependency it has
   already checked out. Yarn 1's cache stays closed whole; `rustup`'s toolchains; what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
-  `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
+  `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, the SDK and toolchain folders your
+  own variables name (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, `JAVA_HOME`, `DEVELOPER_DIR`, `GOROOT`, `RUSTUP_HOME`,
+  `DOTNET_ROOT`, which every worker is given), Go's `~/sdk` toolchains, git's settings and the files
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
   link in it runs. The rest of a dot-folder a `PATH` folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves
   `~/.fly`'s settings closed, and `~/Documents/bin` opens nothing else of `~/Documents`. A `PATH` folder named `bin` opens
@@ -1227,13 +1229,24 @@ sandbox too:
   `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
   the chat runs and each of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page)
   a new, empty one in `/tmp`, removed when it ends or is stopped, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
+  On Linux `XDG_RUNTIME_DIR` names the folder that cache lies in, not your login's, which stays hidden.
   A command that runs with no sandbox is given none of these folders, nor Briefy's tool home: its tools use your own folders.
   What you installed under a cache is named to a sandboxed command by its tool's own variable and opened read-only:
   Playwright's browsers (`PLAYWRIGHT_BROWSERS_PATH`), Cypress's binary (`CYPRESS_CACHE_FOLDER`), Deno's modules
   (`DENO_DIR`), Puppeteer's browsers (`PUPPETEER_CACHE_DIR`), Corepack's package managers (`COREPACK_HOME`), Hugging
   Face's downloaded models (`HF_HUB_CACHE`, never the rest of `HF_HOME`, which holds your token) and torch's
   (`TORCH_HOME`), each where you set the variable or at the tool's own default; on macOS, node-gyp's headers in
-  `~/Library/Caches/node-gyp` too. Anything kept in `~/.cache` or `~/Library/Caches` but these and the package managers' downloads is not seen in a
+  `~/Library/Caches/node-gyp` too, and Electron's in `~/.electron-gyp`. Gradle, .NET, CocoaPods, Electron, electron-builder and
+  Android's tools write their homes and caches to Briefy's own tool home, so the first build downloads what it needs again, the
+  Maven that a project's `mvnw` names too. Maven 3.9 and later reads your `~/.m2/repository` first, keeps its downloads for every task, and shows what
+  `mvn install` puts there to the same task alone, or to every task of the same goal, with their checks and their merge, until that work is merged or dropped. A Maven before 3.9, and one
+  that an older `mvnw` starts by its own jar, uses your own `~/.m2/repository`, which the sandbox only reads: it builds with what is there, and stops where it has to download or install
+  something. NuGet reads the packages in your `~/.nuget/packages` first. A sandboxed .NET build
+  takes its package sources from the project's `nuget.config`, not from your own settings. A first run of `dotnet`
+  there makes no HTTPS development certificate, and the `dotnet` command sends Microsoft no usage data from there unless you set
+  `DOTNET_CLI_TELEMETRY_OPTOUT` yourself. Sandboxed .NET builds do not look for known problems of the SDK unless you set
+  `DOTNET_SDK_VULNERABILITY_CHECK_DISABLE` yourself; your own builds do. Android apps built there are signed with a debug key of that home, not yours. On Linux each task has a
+  Gradle home of its own, since Gradle cannot share one between sandboxes. Anything kept in `~/.cache` or `~/Library/Caches` but these and the package managers' downloads is not seen in a
   sandbox: a check that needs it finds it missing, and may fetch it again only from a site its task may reach: the listed hosts, and those you
   allowed. A red check names the sites it was refused, and says when it tried the network without the proxy. A file the browser
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
@@ -1281,7 +1294,7 @@ sandbox too:
   `config.toml` copied in, no login, and their threads kept there rather than in `~/.codex`), each command the chat runs is in the same sandbox as a worker's, in the project's folder: it can build, test,
   commit and write the project, your temp folders and the package managers' download caches outside `~/.cache`
   (npm's, Bun's, Cargo's and Go's, and on macOS pip's, Poetry's, Yarn's and pnpm's in `~/Library/Caches`) and Briefy's
-  tool home, where Go, Cargo, pip, uv, Bun and Yarn keep their homes as on a worker's, and reach the web through the proxy on a worker's
+  tool home, where Go, Cargo, pip, uv, Bun, Yarn, Gradle, Maven, .NET, CocoaPods, Electron and Android's tools keep their homes as on a worker's, and reach the web through the proxy on a worker's
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
   site in a turn, unless you allowed the site always for this repo on a worker's card. Sites wanted together share one
   card that names each: yes or no answers for all of those and no other, and `ask one by one` gives each a card of its

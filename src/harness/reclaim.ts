@@ -14,7 +14,7 @@ import { createLandFix, type LandFixDeps } from './land-fix.js';
 import { lineOf } from './landing.js';
 import { SHORT_COLS } from './merge-way.js';
 import type { Pool } from '../workers/pool.js';
-import { dropGoalFiles, makeGoalFiles } from '../workers/scratch.js';
+import { dropGoalFiles, dropInstallsOf, makeGoalFiles } from '../workers/scratch.js';
 import { attempt, orThrow } from '../core/result.js';
 import { feedbackKept, feedbackOwed, SESSION_HOLD_MS } from './kept-session.js';
 
@@ -168,6 +168,9 @@ const swept = async (store: Store, repo: string, now: number, { running = NOT_RU
   // again now, after the checkouts above were given back. A name no branch is left under is free again (`heldNames`).
   await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, change: t.change, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...goalRows(store).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
   await heldNames(repo, store);
+  // What a landed task's builds installed has no reader left either.
+  const landed = new Set(taskRows(store).filter((t) => t.state === 'merged').map((t) => t.id));
+  await dropInstallsOf((work) => landed.has(work));
   return so;
 };
 

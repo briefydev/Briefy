@@ -24,6 +24,7 @@ import { EGRESS_RULES, onList, TUNNELS_PER_WORKER, type Egress, type EgressAsk, 
 import { checksReachBy, type CheckReach } from '../workers/check-door.js';
 import { isCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
+import { installsOf } from '../workers/scratch.js';
 import { ownAnswer, WITHDRAWN, type Asker } from './ask.js';
 
 export const ONCE = 'allow once';
@@ -308,6 +309,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
       return unasked(ask, { work, rows, last, workerId, check });
     },
     refused: (host) => said.get(saidKey(workOf(work).at(-1)?.workerId ?? '', siteOf(host), { port: HTTPS })) === false,
+    installs: () => { const task = workOf(work).find((row) => row.id === work); return task === undefined ? work : installsOf(task); },
     answers: () => {
       const grants = d.store.grants(d.repo), now = Date.now();
       const always = grants.ok ? grants.value.filter((g) => g.tool === EGRESS_GRANT && g.revokedAt === null && g.expiresAt > now).map((g) => g.target) : [];

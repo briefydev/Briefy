@@ -75,14 +75,14 @@ const branchGone = async (d: DropDeps, row: Work): Promise<readonly string[]> =>
   return [...prs, gone ? `${branch} deleted — \`git branch ${branch} ${kept}\` brings it back` : '', ...forgot(d, row)];
 };
 
-/** One task or goal thrown away, read again now — a goal's files too; one still stopping is refused, nothing of it removed. */
+/** One task or goal thrown away, read again now — its goal files and installs too; one still stopping is refused, nothing of it removed. */
 const dropRow = async (d: DropDeps, row: Work): Promise<Result<string, string>> => {
   const checkout = WORK_OVER.has(row.state) ? await checkoutDropped(d, row) : err(`${label(row)} is still stopping — /drop ${row.id} again once it has`);
   if (!checkout.ok) return checkout;
   const gone = await branchGone(d, row), left = row.kind === 'goal' ? ok('') : leaveCrew(d, row.id); // a goal has no row in the crew
   if (!left.ok) return err([checkout.value, ...gone, left.error].filter((s) => s !== '').join(' · '));
   const said = [checkout.value, ...gone, left.value === '' ? '' : `left the crew${left.value}`].filter((s) => s !== '');
-  if (row.kind === 'goal') await dropGoalFiles(row.id);
+  await dropGoalFiles(row.id);
   return ok(`dropped ${label(row)}${said.length === 0 ? ' — nothing of it was left to remove' : `: ${said.join(' · ')}`}`);
 };
 

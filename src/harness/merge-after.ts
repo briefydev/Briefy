@@ -7,6 +7,7 @@
 // checkout of the merge (`throwaway.ts`), never in the developer's: jailed, with localhost and no further, or as the work's own
 // workers ran where none of them had a sandbox (`workers/shared-checks.ts`). A check is capped by `KILL.verifyTimeoutMs`.
 import { plural } from '../core/words.js'; import { isLockFile, lockSaid } from '../core/changes.js';
+import { tmpdir } from 'node:os';
 import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
 import { ok, type Result } from '../core/result.js';
 import { checkJail } from '../workers/shared-checks.js';
@@ -133,7 +134,7 @@ export const gatedRecord = async (git: Git, repo: string, o: { readonly sha: str
  *  all it printed (`verify.ts command`). `receipted`: a check that passed this same request on this exact tree before is
  *  not run again (`receipts.ts`) — the merge's gate, where a red is run twice. */
 export const runnerIn = (dir: string, o: { readonly whole?: true; readonly receipted?: true; readonly packages?: Stood; readonly scope?: MergeScope | null; readonly timed?: Timed } = {}): Result<(c: DeclaredCheck) => Promise<Check>, string> => {
-  const held = checkJail(dir);
+  const held = checkJail(dir, { cache: tmpdir() });
   if (!held.ok) return held;
   const one = (c: DeclaredCheck, line = c.run, whole = o.whole === true): Promise<Check> => command(dir, c.name, held.value.wrap('/bin/sh', ['-c', line]), { ms: checkLimitMs(c), timed: (_stdout, run) => o.timed?.(c.name, run), ...(whole ? { whole: true } : {}) });
   const receipt = receiptsFor({ cwd: dir, boundary: held.value, tidy: () => clean(dir, undefined), packages: o.packages });
