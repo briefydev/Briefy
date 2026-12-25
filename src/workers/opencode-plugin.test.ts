@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 
 import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
 import { describe, expect, vi, type TestContext } from 'vitest';
+import { renderGrid } from '../core/cell.js';
+import { createTerminal } from '../core/vt.js';
 import { onPath } from '../providers/cli-bins.js';
 import { createEgress, onList } from './egress.js';
 import { spawnEnv, workerEnv } from './env.js';
@@ -27,11 +29,11 @@ await vi.hoisted(async () => (await import('./door-fixture.js')).testDoorBlock()
 vi.mock('node:os', async (real) => ({ ...(await real<typeof import('node:os')>()), homedir: () => process.env['HOME'] ?? '' }));
 
 /** The releases it runs. CI reads the first three fields of each line and installs `pkg` for its own system as
- *  `<cli>-<version>`. `tool` is the CLI's shell tool, `server` whether it runs its tools in a process beside its screen. */
+ *  `<cli>-<version>`. `plugin` is the package it installs beside a plugin, `tool` its shell tool, `server` whether it runs its tools in a process beside its screen. */
 const CLIS = [
-  { cli: 'opencode', version: '1.18.33', pkg: 'opencode', tool: 'bash', server: false, home: opencodeHome, args: opencodeArgs },
-  { cli: 'opencode', version: '2.6.7', pkg: '@opencode/cli', tool: 'shell', server: true, home: opencodeHome, args: opencodeArgs },
-  { cli: 'kilo', version: '7.8.3', pkg: '@kilocode/cli', tool: 'bash', server: false, home: kiloHome, args: roomArgs },
+  { cli: 'opencode', version: '1.18.33', pkg: 'opencode', plugin: '@opencode-ai/plugin', tool: 'bash', server: false, home: opencodeHome, args: opencodeArgs },
+  { cli: 'opencode', version: '2.6.7', pkg: '@opencode/cli', plugin: '@opencode-ai/plugin', tool: 'shell', server: true, home: opencodeHome, args: opencodeArgs },
+  { cli: 'kilo', version: '7.8.3', pkg: '@kilocode/cli', plugin: '@kilocode/plugin', tool: 'bash', server: false, home: kiloHome, args: roomArgs },
 ] as const;
 /** Each in the sandbox's own setup, and one with the user's: `starts` is how many starts its plugin tells, the first of them as
  *  it is in place. */
@@ -45,6 +47,9 @@ const END_MS = 15_000;
 const SHOWN = 4000;
 /** How much of what was drawn is searched: a screen drawn whole is longer than what a failure prints. */
 const SEARCHED = 200_000;
+/** The stand-in's name, which the screen shows beside the model a prompt goes to. */
+const PROVIDER = 'stand-in-for-tests';
+const PROMPT = 'run them both';
 const RULE = 'not in this checkout, says the rule';
 const REFUSED = 'touch refused';
 const ALLOWED = 'touch allowed';
@@ -63,13 +68,15 @@ const turnOf = (tool: string) => ({ body }: Heard): Said => {
   return { status: 200, type: 'text/event-stream', body: `${chunk({ delta: { role: 'assistant', ...delta }, finish_reason: null })}${chunk({ delta: {}, finish_reason: command === undefined ? 'stop' : 'tool_calls' })}data: [DONE]\n\n` };
 };
 
-/** The stand-in as the one provider: in the tab's environment, or for a tab on the user's setup in their config file. */
-const standInOnly = (cli: string, url: string, config: string | null): Readonly<Record<string, string>> => {
+/** The stand-in as the one provider: in the tab's environment, or for a tab on the user's setup in their config folder,
+ *  `config`, with `plugin` told installed there: with no network the CLI waits out a minute of retries before it starts. */
+const standInOnly = ({ cli, plugin }: { readonly cli: string; readonly plugin: string }, url: string, config: string | null): Readonly<Record<string, string>> => {
   const model = { name: 'model', tool_call: true, limit: { context: 100_000, output: 1000 }, modalities: { input: ['text'], output: ['text'] } };
-  const provider = { stand: { name: 'stand', npm: '@ai-sdk/openai-compatible', options: { baseURL: `${url}/v1`, apiKey: 'unused' }, models: { model } } };
+  const provider = { stand: { name: PROVIDER, npm: '@ai-sdk/openai-compatible', options: { baseURL: `${url}/v1`, apiKey: 'unused' }, models: { model } } };
   const only = JSON.stringify({ model: 'stand/model', enabled_providers: ['stand'], permission: { bash: 'allow' }, provider });
   if (config !== null) {
-    mkdirSync(config, { recursive: true });
+    mkdirSync(join(config, 'node_modules'), { recursive: true });
+    writeFileSync(join(config, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { [plugin]: '*' } } } }));
     writeFileSync(join(config, `${cli}.json`), only);
   }
   return {
@@ -90,17 +97,18 @@ const placed = async () => {
   vi.stubEnv('HOME', root);
   return { root, cwd, ...roomHome({ vendorHome: join(root, 'home'), workerId: '' }) };
 };
-/** A CLI on a terminal, and the last it drew there. */
+/** A CLI on a terminal, the last it drew there, and whether its screen shows a text now. */
 const opened = (o: Pick<Parameters<typeof spawnPty>[0], 'file' | 'args' | 'cwd' | 'env' | 'jail'>) => {
   let drawn = '';
-  const tab = spawnPty({ ...o, size: { cols: 120, rows: 40 }, onData: (bytes) => { drawn = `${drawn}${bytes}`.slice(-SEARCHED); }, onExit: () => undefined });
+  const size = { cols: 120, rows: 40 }, screen = createTerminal(size);
+  const tab = spawnPty({ ...o, size, onData: (bytes) => { drawn = `${drawn}${bytes}`.slice(-SEARCHED); screen.write(bytes); }, onExit: () => undefined });
   // A cell that does not change is stepped over, so spaces are not to be counted on.
   const bare = (text: string): string => stripVTControlCharacters(text).replaceAll(' ', '');
-  return { tab, drawn: () => drawn.slice(-SHOWN), draws: (text: string) => bare(drawn).includes(bare(text)) };
+  return { tab, drawn: () => drawn.slice(-SHOWN), draws: (text: string) => bare(drawn).includes(bare(text)), shows: (text: string) => renderGrid(screen.grid()).some((line) => line.includes(text)) };
 };
 
 describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
-  for (const { cli, version, pkg, tool, server, home: homeFor, args, setup, own, starts } of TABS) onHost(`tells its start, a refused call does not run, and what runs the plugin ends with the tab (${cli} ${version} on ${setup})`, { timeout: RUN_MS }, async (ctx) => {
+  for (const { cli, version, pkg, plugin, tool, server, home: homeFor, args, setup, own, starts } of TABS) onHost(`tells its start, a refused call does not run, and what runs the plugin ends with the tab (${cli} ${version} on ${setup})`, { timeout: RUN_MS }, async (ctx) => {
     const file = onPath(`${cli}-${version}`);
     needs(ctx, { [`${cli} ${version} on the PATH as ${cli}-${version}, from ${pkg}-<system>-<processor>`]: file !== null });
     if (file === null) return;
@@ -117,15 +125,22 @@ describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
       commands.push(command);
       return Promise.resolve(command === REFUSED ? { permissionDecision: 'deny', permissionDecisionReason: RULE } : null);
     }, 'pass');
-    const { tab, drawn } = opened({
+    const { tab, drawn, shows } = opened({
       file,
-      args: args({ session: '', resume: false, first: 'go', cli: { file, version, note: '' } }),
+      // OpenCode 2 sends a prompt it is started with on the first model it lists, which may not be the configured one yet.
+      args: args({ session: '', resume: false, ...(server ? {} : { first: PROMPT }), cli: { file, version, note: '' } }),
       cwd,
-      env: { ...workerEnv(), ...ROOM_TERMINAL, ...homeFor({ home, facts, cwd, own }), ...standInOnly(cli, model.url, own === undefined ? null : join(root, '.config', cli)) },
+      env: { ...workerEnv(), ...ROOM_TERMINAL, ...homeFor({ home, facts, cwd, own }), ...standInOnly({ cli, plugin }, model.url, own === undefined ? null : join(root, '.config', cli)) },
       jail: unjailed(),
     });
     try {
       if (!tab.ok) throw new Error(tab.error);
+      if (server) {
+        expect(await until(() => shows(PROVIDER), TURN_MS), drawn()).toBe(true);
+        tab.value.write(PROMPT);
+        expect(await until(() => shows(PROMPT), END_MS), drawn()).toBe(true);
+        tab.value.write('\r');
+      }
       const over = await until(() => told.some((h) => h.hook_event_name === 'Stop' || h.hook_event_name === 'StopFailure'), TURN_MS);
       expect(over, `told ${JSON.stringify(told)}; drawn ${JSON.stringify(drawn())}`).toBe(true);
       expect(told.filter((h) => h.hook_event_name === 'SessionStart')).toHaveLength(starts);
