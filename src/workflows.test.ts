@@ -3,7 +3,8 @@
 // full commit, its version in a comment beside it. And the release's write token is not handed to what builds the
 // binary: `npm ci` runs every dependency's install script, and the compiler is a third party's download.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -712,6 +713,28 @@ describe('the job that runs the real CLIs', () => {
     cwd: join(import.meta.dirname, '..'), encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, RUNNER_TEMP: bin, GITHUB_PATH: join(bin, 'path') },
   });
 
+  /** An npm that installs a package with a program of its CLI's name and this `package.json`. */
+  const installs = (pkg: object): string => `#!/bin/sh\nname=\${4##*/}\nat="$4/lib/node_modules/\${6%@*}"\nmkdir -p "$4/bin" "$at"\nprintf '#!/bin/sh\\n' > "$4/bin/\${name%%-*}"\nchmod +x "$4/bin/\${name%%-*}"\ncat > "$at/package.json" << 'END'\n${JSON.stringify(pkg)}\nEND\n`;
+
+  onHost.each([
+    ['takes a program that its package names as an archive', (sum: string) => sum, true],
+    ['installs no program whose checksum is another', () => '0'.repeat(64), false],
+  ] as const)('%s', (_, named, taken) => {
+    standIns((bin) => {
+      // One archive serves each CLI: a folder with a program of each name.
+      const folder = join(bin, 'made', 'inside'), archive = join(bin, 'made.tar.gz');
+      mkdirSync(folder, { recursive: true });
+      for (const cli of ['copilot', 'crush', 'kimi']) writeFileSync(join(folder, cli), '#!/bin/sh\n', { mode: 0o755 });
+      expect(spawnSync('tar', ['-czf', archive, '-C', join(bin, 'made'), 'inside']).status).toBe(0);
+      const digest = named(createHash('sha256').update(readFileSync(archive)).digest('hex'));
+      const node = spawnSync('node', ['-p', 'process.platform + "-" + process.arch'], { encoding: 'utf8' }).stdout.trim();
+      writeFileSync(join(bin, 'npm'), installs({ archives: { [node]: { url: 'https://example.com/a.tar.gz', checksum: { digest }, wrappedIn: 'inside' } } }), { mode: 0o755 });
+      writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\ncp "${archive}" "$2"\n`, { mode: 0o755 });
+      const ran = said('clis', bin), linked = readdirSync(join(bin, 'clis')).map((name) => readlinkSync(join(bin, 'clis', name)));
+      expect([ran.status === 0, linked.length > 0, linked.every((at) => at.includes('/inside/'))]).toEqual([taken, taken, true]);
+    });
+  });
+
   onHost('installs each release that a case names, in a folder of the job’s own, and puts it on the PATH by its version', () => {
     const workers = join(import.meta.dirname, 'workers');
     const named = readdirSync(workers).filter((file) => file.endsWith('-hook-proof.test.ts')).flatMap((file) => {
@@ -719,7 +742,7 @@ describe('the job that runs the real CLIs', () => {
       return versions.split(', ').map((version) => `${cli}-${version.replaceAll("'", '')}`);
     });
     standIns((bin) => {
-      writeFileSync(join(bin, 'npm'), '#!/bin/sh\nname=${4##*/}\nmkdir -p "$4/bin"\nprintf \'#!/bin/sh\\n\' > "$4/bin/${name%%-*}"\nchmod +x "$4/bin/${name%%-*}"\n', { mode: 0o755 });
+      writeFileSync(join(bin, 'npm'), installs({}), { mode: 0o755 });
       const ran = said('clis', bin);
       expect([ran.status, ran.stderr]).toEqual([0, '']);
       expect(readdirSync(join(bin, 'clis')).toSorted()).toEqual(named.toSorted());

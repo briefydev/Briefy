@@ -301,8 +301,19 @@ jobs:
             for version in $versions; do echo "$cli $package $version"; done
           done <<< "$releases" | xargs -P 4 -L 1 bash -ec '
             npm install --global --prefix "$RUNNER_TEMP/$1-$3" --ignore-scripts "$2@$3"
-            test -x "$RUNNER_TEMP/$1-$3/bin/$1"
-            ln -s "$RUNNER_TEMP/$1-$3/bin/$1" "$RUNNER_TEMP/clis/$1-$3"
+            at="$RUNNER_TEMP/$1-$3"
+            cli="$at/bin/$1"
+            # A package whose install script fetches its program names the archive and its checksum: it is fetched here.
+            archive=$(package="$at/lib/node_modules/$2/package.json" node -p "const a = JSON.parse(require(\"fs\").readFileSync(process.env.package, \"utf8\")).archives?.[process.platform + \"-\" + process.arch]; a ? [a.url, a.checksum.digest, a.wrappedIn].join(\" \") : \"\"")
+            if [ -n "$archive" ]; then
+              read -r url sum folder <<< "$archive"
+              curl --fail --silent --show-error --location --retry 3 --output "$at/program.tar.gz" "$url"
+              echo "$sum  $at/program.tar.gz" | shasum -a 256 --check --status
+              tar -xzf "$at/program.tar.gz" -C "$at"
+              cli="$at/$folder/$1"
+            fi
+            test -x "$cli"
+            ln -s "$cli" "$RUNNER_TEMP/clis/$1-$3"
           ' install
           echo "$RUNNER_TEMP/clis" >> "$GITHUB_PATH"
       # A case left out has proven nothing: here it is red.
