@@ -9,7 +9,7 @@ import { fixtureRepo } from '../workers/fixture.js';
 import * as folders from '../workers/named-folders.js';
 import { toolCtx } from './fixture.js';
 import { chatPictures, picturesOf } from '../workers/scratch.js';
-import { hardLimit, UNREAD_LINE } from './hard-limit.js';
+import { hardLimit, lineLimit, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
 import { useKeptOut } from '../core/secrets.js';
 import { inQuestion, learnKeptOut } from '../workers/kept-out.js';
@@ -167,6 +167,17 @@ describe('the one reading of which commands ask first', () => {
       'for d in /etc/hosts /etc/shells; do rm -rf "$d"; done', 'find /etc -name hosts | xargs rm -f', 'rm -f $(find /etc -name hosts)', 'find /etc -name hosts -exec /bin/rm {} +', 'find /etc -name hosts -exec sed -i "" s/a/b/ {} +',
       'cd /etc && git clean -fdx', 'git -C /etc reset --hard', 'cd /etc && unzip -o /tmp/a.zip', 'echo x &> /etc/hosts', 'rsync -a ./src/ /etc/', 'mv /etc/hosts /tmp/gone',
     ])).toEqual([]);
+  });
+
+  it('asks where a patch deletes files of yours, each in the folder its command runs in', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one' }, 'base');
+    symlinkSync('/etc', join(dir, 'apply_patch_tests'));
+    const patch = (name: string): string => `apply_patch <<'EOF'\n*** Begin Patch\n  *** Delete File: ${name}\n*** End Patch\nEOF`;
+    const said = async (line: string): Promise<string | null> => lineLimit(line, toolCtx(dir), { temp: null, since: Date.now() });
+    expect(await said(`cd apply_patch_tests && ${patch('hosts')}`)).toMatch(/project: \S+\/apply_patch_tests\/hosts \(on disk/u);
+    expect(await said(`echo "running apply_patch" && cd /etc && ${patch('hosts')}`)).toMatch(/project: \/etc\/hosts/u);
+    expect(await said(`cd /etc && ${patch('hosts')}\ncd / && ${patch('etc/shells')}`)).toMatch(/\/etc\/hosts.*\/etc\/shells/u);
+    expect([await said(patch('a.txt')), await said(patch('hosts')), await said(`echo ${patch('/etc/hosts').replace('apply_patch', 'x')}`)]).toEqual([null, null, null]);
   });
 
   it('reads a home opened as the project as no project: nothing in it is kept for ^Z', async () => {

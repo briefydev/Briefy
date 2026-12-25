@@ -15,7 +15,7 @@ describe('a tool call, whichever route made it', () => {
   });
 
   it('reads a patch as every file it adds, updates, deletes or moves to, from the checkout', () => {
-    const patch = ['*** Begin Patch', '*** Add File: note.txt', '+hi', '*** Update File: src/a.ts', '*** Move to: src/b.ts', '@@', '-a', '+b', '*** Delete File: /w/old.ts', '*** End Patch', ''].join('\n');
+    const patch = ['*** Begin Patch', '*** Add File: note.txt', '+hi', '*** Update File: src/a.ts', '*** Move to: src/b.ts', '@@', '-a', '+b', '  *** Delete File: /w/old.ts', '*** End Patch', ''].join('\n');
     expect(patchedFiles(patch, '/w')).toEqual(['/w/note.txt', '/w/src/a.ts', '/w/src/b.ts', '/w/old.ts']);
     expect(patchedFiles('no patch here', '/w')).toEqual([]);
   });

@@ -137,8 +137,10 @@ const limitOf = (command: string, at: At): string | undefined => {
     ?? secretOf(text, at)
     ?? innerOf(command, runs).map((inner) => limitOf(inner, at)).find((why) => why !== undefined);
 };
-/** A line, and every line it runs inside it. */
-const linesIn = (command: string): readonly string[] => { const text = bodiless(command); return [text, ...innerOf(command, runsIn(text)).flatMap(linesIn)]; };
+/** A line, and every line it runs inside it, each with its heredoc bodies. */
+const wholeLinesIn = (command: string): readonly string[] => [command, ...innerOf(command, runsIn(bodiless(command))).flatMap(wholeLinesIn)];
+/** The same without them. */
+const linesIn = (command: string): readonly string[] => wholeLinesIn(command).map(bodiless);
 /** Whether a program the line runs publishes, runs as the administrator or leaves this machine, whatever its files: an
  *  "always" for one such line covers that line alone (`permissions.ts targetOf`). */
 export const runsLimited = (command: string): boolean => scan(command).unsure || linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined);
@@ -171,7 +173,7 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
   if (said !== undefined) return said === READS_ASKED ? READS_SECRET : said;
   if (!door && scan(command).unsure) return UNREAD_LINE;
   if (!door && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
-  for (const line of linesIn(command)) {
+  for (const line of wholeLinesIn(command)) {
     const taken = await takesYours(ctx.cwd, line, o);
     if (taken !== null) return takenSaid(taken);
   }
