@@ -7,11 +7,13 @@ import { workLabel } from '../core/goal.js';
 import { log } from '../core/log.js';
 import { attempt } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
+import { MOVED_CALL } from '../core/words.js';
 import type { TaskRow } from '../memory/store.js';
 import { filedForSandbox } from '../memory/work-origin.js';
-import type { Forbid, SpawnOptions } from './adapter.js';
+import type { Forbid, RoomSpawn, SpawnOptions } from './adapter.js';
 import type { Jail, JailBackend } from './jail.js';
 import type { Leased } from './pool.js';
+import type { TerminalEnvironment } from './terminal-env.js';
 import { leftBy, type LeftRunning } from './session-left.js';
 
 /** Closes each open worker whose task is not known to be the user's own, and answers the tasks that rest on the work `on`, whose
@@ -27,6 +29,8 @@ const UNCONFIRMED = 'this work could not be confirmed as yours, so it goes on in
 /** The move of every attached repository's pool: work of one can be spoken to, or joined, from another. Every worker is
  *  closed before a row is told: a row that cannot be saved is still shown, leaves none open, and stops nothing that asked for the move. */
 export const moveAll = (movers: ReadonlySet<Mover>): MoveOpen => ({ open: closeAll(movers), left: leftBy(movers) });
+/** Asks once more whose work an open task is, for what may have changed as it started. */
+const confirmOwn = (mover: Mover, taskId: string): void => { closeAll(new Set([mover]))(taskId, () => UNCONFIRMED); };
 const closeAll = (movers: ReadonlySet<Mover>): CloseOpen => (on, why) => {
   const moved = [...movers].flatMap((move) => move.open()).map((each) => ({ ...each, rests: each.restsOn(on) }));
   for (const { taskId, own, rests, say } of moved) {
@@ -42,8 +46,6 @@ const closeAll = (movers: ReadonlySet<Mover>): CloseOpen => (on, why) => {
 export const joinedBy = (goalId: string, { id, origin }: Pick<TaskRow, 'id' | 'origin'>) => (): string =>
   `${workLabel(id)} joined ${goalId} ${filedForSandbox(origin) ? 'and was filed while your own work ran in the sandbox' : 'and is not yours alone'}, so this goes on in the sandbox too`;
 
-/** What a call of a closed worker is told. */
-export const MOVED_CALL = 'this session was ended: the task goes on in the sandbox, in a new session — stop here and do nothing else';
 /** The reason given where the worker had already given its process back to wait for an answer: its card stays up. */
 const PARKED = 'parked';
 
@@ -51,7 +53,9 @@ type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 type Start = {
   /** What its lease says of it, and what the permission gate is told with each of its calls. */
   readonly run: Pick<Leased, 'open'>;
-  readonly leaves: Pick<Leased, 'leaves'>;
+  readonly leaves: Pick<Leased, 'leaves' | 'stays' | 'again'>;
+  /** What a session is asked for with. */
+  readonly session: Pick<RoomSpawn, 'open'>;
   readonly jail: (on: (backend: JailBackend) => Jail) => Jail;
   readonly ask: (channels: Channels) => Channels;
   /** Around what the worker is handed, so an answer kept from before a park is not given to one that left. */
@@ -61,14 +65,13 @@ type Start = {
 
 /** One start of a pool confined by `backend`: open, or in the sandbox, where nothing here changes anything. An open one's
  *  calls, cards and checks end or go into the sandbox once it `leaves`. */
-export const startOf = ({ open, backend }: { readonly open: boolean; readonly backend: JailBackend }): Start => {
-  if (!open) return { run: {}, leaves: {}, jail: (on) => on(backend), ask: (channels) => channels, gate: (channels) => channels, forbid: (rule) => rule };
+export const startOf = ({ open, backend, session }: { readonly open: boolean; readonly backend: JailBackend; /** Where it is a session. */ readonly session?: AskedSession | undefined }): Start => {
+  if (!open || session?.records() === false) return { run: {}, leaves: {}, session: {}, jail: (on) => on(backend), ask: (channels) => channels, gate: (channels) => channels, forbid: (rule) => rule };
   const leaves = new AbortController(), cards = new AbortController(), left = (): boolean => leaves.signal.aborted;
   leaves.signal.addEventListener('abort', () => { if (leaves.signal.reason !== PARKED) cards.abort(); }, { once: true });
   const until = (signal: AbortSignal | undefined, stop = cards.signal): AbortSignal => (signal === undefined ? stop : AbortSignal.any([signal, stop]));
   return {
-    run: { open: true }, leaves: { leaves },
-    jail: (on) => checksFollow(on('off'), () => on(backend), left),
+    ...(session === undefined ? { run: { open: true }, leaves: { leaves }, session: {}, jail: (on) => checksFollow(on('off'), () => on(backend), left) } : sessionOf(session, { leaves, backend })),
     ask: ({ onPermission, onAsk }) => ({
       onPermission: async (req, signal) => {
         const said = await onPermission(req, until(signal));
@@ -88,11 +91,28 @@ export const startOf = ({ open, backend }: { readonly open: boolean; readonly ba
   };
 };
 
-/** The checks run on an open worker's checkout: each command asks as it starts whether the worker `left`, for one gate
- *  runs many. The jail itself is kept, which the pool knows by identity (`jail.ts jailSpecOf`). */
-const checksFollow = (jail: Jail, sandboxed: () => Jail, left: () => boolean): Jail => {
-  const open = jail.forChecks(), now = (): Jail => (left() ? sandboxed().forChecks() : open);
-  return Object.assign(jail, { forChecks: (): Jail => ({ ...open, get backend() { return now().backend; }, wrap: (file, args) => now().wrap(file, args) }) });
+/** `records`: whether that it is asked for open could be recorded, without which it is not. `again`: starts it again, which ends the program it has. `confirm`: asks once more whose work it is. */
+type AskedSession = { readonly environment: TerminalEnvironment | undefined; readonly records: () => boolean; readonly again: () => void; readonly confirm: () => void };
+/** What a pool's start of a session is asked for open with; undefined for a start that is none. */
+export const sessionsOn = (o: { readonly terminalOf: ((taskIds: readonly string[]) => TerminalEnvironment | undefined) | undefined; readonly asks: (taskId: string) => boolean; readonly mover: () => Mover }) =>
+  (room: { readonly spawn: Pick<RoomSpawn, 'told'> } | undefined, taskId: string | null): AskedSession | undefined => (room === undefined || taskId === null ? undefined : {
+    environment: o.terminalOf?.([taskId]), records: () => o.asks(taskId), again: () => { void room.spawn.told({ kind: 'move' }); }, confirm: () => { confirmOwn(o.mover(), taskId); },
+  });
+/** A session asked for open. Its holder says how it runs, so it counts as sandboxed until then and is sent the sandbox it has otherwise. */
+const sessionOf = ({ environment, again, confirm }: AskedSession, { leaves, backend }: { readonly leaves: AbortController; readonly backend: JailBackend }): Pick<Start, 'run' | 'leaves' | 'session' | 'jail'> => {
+  let said: boolean | undefined;
+  return {
+    run: {}, leaves: { leaves, stays: () => said === false, again },
+    session: { open: { environment, leaves: leaves.signal, runs: (open) => { said = open; if (open) confirm(); } } },
+    jail: (on) => checksFollow(on(backend), () => on('off'), () => said === true && !leaves.signal.aborted),
+  };
+};
+
+/** The checks run on its checkout: each command asks as it starts whether the `other` jail holds now, for one gate runs
+ *  many. The jail itself is kept, which the pool knows by identity (`jail.ts jailSpecOf`). */
+const checksFollow = (jail: Jail, other: () => Jail, holds: () => boolean): Jail => {
+  const own = jail.forChecks(), now = (): Jail => (holds() ? other().forChecks() : own);
+  return Object.assign(jail, { forChecks: (): Jail => ({ ...own, get backend() { return now().backend; }, wrap: (file, args) => now().wrap(file, args) }) });
 };
 
 export const hasLeft = ({ leaves }: Pick<Leased, 'leaves'>): boolean => leaves?.signal.aborted === true;
@@ -108,6 +128,8 @@ export const unlessLeft = async (lease: Pick<Leased, 'leaves'>, work: () => Prom
   try { await Promise.race([work().catch((e: unknown) => { if (!hasLeft(lease)) throw e; }), promise]); } finally { detach(); }
 };
 
+const mayLeave = (l: Leased): boolean => l.leaves !== undefined && l.stays?.() !== true && !hasLeft(l);
+
 /** The pool's own move. `ending`: leases it is closing already, whose calls stop as well. */
 export const moverOf = (o: { readonly repo: string; readonly active: ReadonlySet<Leased>; readonly ending: ReadonlySet<Leased>; readonly traced: ((taskId: string) => boolean) | undefined; readonly shared: ((taskId: string) => boolean) | undefined; readonly sessions: LeftRunning['sessions']; readonly restsOn: ((taskId: string, on: string) => boolean) | undefined; readonly parked: (workerId: string) => boolean; readonly close: (l: Leased) => void; /** Waits for that close. */ readonly closed: (l: Leased) => Promise<unknown>; /** Ends the open session its holder still runs for a task. */ readonly ends: (taskId: string) => Promise<void>; readonly bus: EventBus }): Mover => ({
   restsOn: (taskId, on) => o.restsOn?.(taskId, on) === true, say: (taskId, detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, { onPersistError: 'deliver' }); },
@@ -115,13 +137,13 @@ export const moverOf = (o: { readonly repo: string; readonly active: ReadonlySet
   closed: async (taskId) => { await Promise.all([...o.active, ...o.ending].filter((l) => l.taskId === taskId && hasLeft(l)).map(o.closed)); await o.ends(taskId); },
   open: () => {
     const opens = ownWorkOpens('worker', o.repo), stays = (taskId: string): boolean => opens && o.traced?.(taskId) === true;
-    return [...o.active, ...o.ending].flatMap((l) => {
+    return [...o.active, ...o.ending].filter(mayLeave).flatMap((l) => {
       const { taskId } = l;
-      if (l.leaves === undefined || hasLeft(l) || taskId === null || stays(taskId)) return [];
+      if (l.leaves === undefined || taskId === null || stays(taskId)) return [];
       const parked = o.parked(l.worker.id);
       l.leaves.abort(parked ? PARKED : undefined);
       if (!o.active.has(l)) return [];
-      if (!parked) o.close(l);
+      if (l.again !== undefined) l.again(); else if (!parked) o.close(l);
       return [{ taskId, ...(opens ? {} : { own: SET_OFF }), restsOn: (on: string) => o.restsOn?.(taskId, on) === true, say: (detail, how) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, how); } }];
     });
   },

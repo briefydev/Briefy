@@ -43,7 +43,9 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     kept.ends.push(news);
     return undefined;
   };
-  const callbacks = registerKeeper(o, { ...at.room, told: fromHolder });
+  /** The task goes on in the sandbox: this program takes nothing more. */
+  const left = (): boolean => at.room.open?.leaves?.aborted === true;
+  const callbacks = registerKeeper(o, { ...at.room, told: fromHolder }, () => opened.then(() => open));
   let size: Size = { cols: PTY.cols, rows: PTY.rows };
   /** A size asked for before the holder answered — a switch's carry (`rooms.ts relaunch`), a client's first — kept and
    *  sent once it has. Refused, the new program stayed at the default 78×40 under a smaller pane (task 187, 2026-10-14). */
@@ -85,6 +87,7 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     watch = moveAtIdle(holder, at.room.told);
     const read = metadata.parse(answer.value);
     live = read.live; size = read.size; open = read.open; attached = true;
+    at.room.open?.runs?.(open);
     // Said once: the holder's own account of the room carries its end too, where it had one by then.
     const ended = read.news.some((news) => news.kind === 'exit');
     for (const news of [...read.news, ...(ended ? [] : own.slice(0, 1))]) void heard(news);
@@ -129,7 +132,8 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     // The daemon goes; the holder keeps the room. Nothing is told the holder: it hears its owner leave when the link ends.
     release: async () => { await opened; live = false; watch?.stop(); callbacks.unregister(); },
     draft: async (value) => {
-      if (!live) return false;
+      await opened;
+      if (!live || left()) return false;
       watch?.typed();
       const answer = await call('draft', value);
       return answer.ok && answer.value === true;
@@ -137,7 +141,7 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     screen: {
       get size() { return early.size ?? size; }, live: () => live && (peer?.live() ?? true),
       frame: (since) => read('frame', frameResult, since), view: () => read('view', screenResult),
-      type: (bytes) => { if (live) { watch?.typed(); void where.then(({ holder }) => { tell(...keysFor(holder.protocol, bytes)); }); } },
+      type: (bytes) => { if (live && !left()) { watch?.typed(); void Promise.all([where, opened]).then(([{ holder }]) => { if (!left()) tell(...keysFor(holder.protocol, bytes)); }); } },
       resize: (next) => { if (!live) return false; if (!attached) { early.size = next; return true; } early.size = null; size = next; tell('resize', next); return true; },
     },
   };

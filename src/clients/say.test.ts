@@ -43,7 +43,7 @@ const daemonOf = (end: End, cards: Card[] = []) => {
   const answers: unknown[] = [];
   const closers = new Set<(reason: string) => void>();
   /** `why`: the daemon's sentence for a card that closed (`question.why`, `harness/ask.ts closedLine`). */
-  const state = { dead: false, refuse: '', why: ANSWERED };
+  const state: { dead: boolean; refuse: string; why: string; /** What an answer that was taken is answered with. */ took: true | string } = { dead: false, refuse: '', why: ANSWERED, took: true };
   const move = (patch: Partial<BoardRow>): void => {
     const row = rows.get('7');
     if (row !== undefined) rows.set('7', { ...row, ...patch });
@@ -106,7 +106,7 @@ const daemonOf = (end: End, cards: Card[] = []) => {
     answers.push(params);
     cards.splice(0);
     setTimeout(finish, 10);
-    return true;
+    return state.took;
   };
   /** An answer to a card that is no longer up is refused, as the daemon refuses it: in its own sentence. */
   const up = (params: unknown): boolean => typeof params === 'object' && params !== null && 'questionId' in params && cards.some((q) => q.questionId === params.questionId);
@@ -783,6 +783,14 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
     await ended(run);
     expect(d.answers).toMatchObject([{ questionId: 'q1', answer: 'push to my fork' }]);
     expect(drawn(io)).toContain('push to my fork');
+  });
+
+  it('at a terminal: text that went elsewhere than to the card is said as the daemon says it', async () => {
+    const { d, io, run } = await atTheCard();
+    d.state.took = '#7 is starting again in the sandbox with your text';
+    io.send('y');
+    await ended(run);
+    expect(drawn(io)).toContain(d.state.took);
   });
 
   it('at a terminal: ^C at the card leaves it open, hands the terminal back and exits 130', async () => {

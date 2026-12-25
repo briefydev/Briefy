@@ -119,6 +119,41 @@ describe('a session asked for with no sandbox', () => {
   });
 });
 
+/** Everything the daemon sends a session's program, once its task goes on in the sandbox. */
+describe('a session whose task goes on in the sandbox', () => {
+  const inputs = (): readonly unknown[] => holder.heard.filter((h) => ['keys', 'type', 'draft'].includes(h.method));
+  const KEYS = Buffer.from('ls\r'), DRAFT = { ask: 'go on', evidence: '' };
+  const session = (workerId: string): { readonly w: ReturnType<typeof opened>; readonly leaves: AbortController; readonly runs: boolean[] } => {
+    const leaves = new AbortController(), runs: boolean[] = [];
+    return { w: opened(workerId, undefined, undefined, { environment: undefined, leaves: leaves.signal, runs: (open) => { runs.push(open); } }), leaves, runs };
+  };
+  const runsOpen = async (): Promise<void> => { await looked(); holder.answer({ size: DEFAULT, live: true, news: [], open: true }); await looked(); };
+
+  it('is sent neither keys nor a draft, though it took both before', async () => {
+    const { w, leaves, runs } = session('room-left');
+    await runsOpen();
+    w.screen?.type(KEYS);
+    await w.draft?.(DRAFT);
+    await looked();
+    expect([runs, inputs().length]).toEqual([[true], 2]);
+    leaves.abort();
+    w.screen?.type(KEYS);
+    expect(await w.draft?.(DRAFT)).toBe(false);
+    await looked();
+    expect(inputs()).toHaveLength(2);
+  });
+
+  it('is not sent the keys and the draft that waited on the holder’s answer', async () => {
+    const { w, leaves } = session('room-early');
+    w.screen?.type(KEYS);
+    const drafted = w.draft?.(DRAFT);
+    leaves.abort();
+    await runsOpen();
+    expect(await drafted).toBe(false);
+    expect(inputs()).toEqual([]);
+  });
+});
+
 describe('a room’s terminal over the holder', () => {
   it('carries checked startup model settings through the holder’s parsed packet', async () => {
     const catalog = '{"models":[{"slug":"new-model","supports_reasoning_effort_updates":false}]}';

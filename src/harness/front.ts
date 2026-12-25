@@ -58,7 +58,7 @@ const sentLine = (run: string, request: RequestIdentity | undefined, turn: strin
 
 type FrontOption = { readonly id: string; readonly model: string; readonly mark: string; readonly short: string; readonly quota: Billing; readonly priced: boolean; readonly selected: boolean };
 
-export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 'traced' | 'shared' | 'restsOn' | 'ownContext'> & {
+export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 'traced' | 'shared' | 'restsOn' | 'ownContext' | 'terminalOf'> & {
   readonly candidate: string;
   readonly prefixHash: string; readonly help: CliCommands['help']; readonly cliMenu: CliCommands['menu'];
   /** `as: 'task'` files the line as a task with no model on the path, as the `+` dialog does whatever its words. It
@@ -323,7 +323,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       for (const { line, about, by } of how?.each ?? [{ line: input.slice(EVENT_PREFIX.length), about: undefined, by: undefined }]) told.lands({ lines: line.split('\n'), routine: how?.routine === true, about, by });
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
     },
-    asked: questions.ask, heard: mine.heard, traced: mine.traced, shared: mine.shared, restsOn: mine.restsOn, ownContext: mine.ownContext,
+    asked: questions.ask, heard: mine.heard, traced: mine.traced, shared: mine.shared, restsOn: mine.restsOn, terminalOf: mine.terminalOf, ownContext: mine.ownContext,
     help: slashes.help, cliMenu: slashes.menu,
     file: (line, said) => delegated(growingDoor(() => ({ ...o }), o.growth), line, said), again: taken.again,
     chooseRole: async (role, model) => {
