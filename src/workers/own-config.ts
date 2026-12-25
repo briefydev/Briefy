@@ -20,6 +20,7 @@ import { attempt, tryCatch, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { claudeHome } from '../providers/login-homes.js';
 import { configFile } from '../providers/claude-trust.js';
+import { permissionsFrom } from './claude-settings.js';
 
 export const CONFIG_DIR = '.claude';
 /** Your own CLI's config folder, found as the CLI finds it (`CLAUDE_CONFIG_DIR`, run on 2.1.325 and 2.1.357: moved, it reads
@@ -49,8 +50,12 @@ const objectOf = (read: Result<unknown, Error>): Record<string, unknown> | null 
 /** One setting of the developer's own, as their settings file has it, or undefined. */
 export const ownSetting = (key: string, from?: string): unknown => objectAt(join(ownFolder(from), SETTINGS))?.[key];
 
-/** The settings a terminal of the developer's own reads: all but `LEFT_OUT`. */
-const terminalSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => Object.fromEntries(Object.entries(own).filter(([key]) => !LEFT_OUT.has(key)));
+/** The settings a terminal of the developer's own reads: all but `LEFT_OUT`, each path rule with the paths it has in
+ *  `folder`, where they are kept. */
+const terminalSettings = (own: Readonly<Record<string, unknown>>, folder: string): Readonly<Record<string, unknown>> => ({
+  ...Object.fromEntries(Object.entries(own).filter(([key]) => !LEFT_OUT.has(key))),
+  ...(isObject(own['permissions']) ? { permissions: permissionsFrom(own['permissions'], folder) } : {}),
+});
 
 /** A file written for its owner alone: `wx` refuses one already there. */
 const ownerOnly = (path: string, text: string, flag: 'w' | 'wx'): void => { writeFileSync(path, text, { mode: OWNER_ONLY, flag }); };
@@ -87,7 +92,7 @@ export const seedOwnConfig = (home: string, from?: string, read = terminalSettin
   }
   const settings = objectAt(join(dir, SETTINGS));
   // Written for its owner alone: a developer's settings can carry an `env` of their own secrets.
-  if (settings !== null) ownerOnly(join(home, SETTINGS), JSON.stringify(read(settings)), 'w');
+  if (settings !== null) ownerOnly(join(home, SETTINGS), JSON.stringify(read(settings, dir)), 'w');
   const servers = objectAt(from === undefined ? configFile() : join(from, SERVERS_FILE))?.['mcpServers'];
   return isObject(servers) && Object.keys(servers).length > 0 ? servers : null;
 };
