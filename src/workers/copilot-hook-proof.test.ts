@@ -1,9 +1,7 @@
 // Briefy's hook in the real Copilot, given as a plugin folder on its command line.
 import { join } from 'node:path';
-import { describe } from 'vitest';
 import { COPILOT_DIALECT } from './copilot-room.js';
-import { hearsEachCall, PROOF_MS, STAND, type ProvenCli } from './hook-proof-fixture.js';
-import { onHost } from './jail-fixture.js';
+import { provesHook, STAND, type ProvenCli } from './hook-proof-fixture.js';
 
 /** CI reads this line and installs each as `copilot-<version>`: the oldest one that Briefy opens, and a later one. */
 const RELEASES = { cli: 'copilot', pkg: '@github/copilot', versions: ['1.0.89', '1.0.129'] } as const;
@@ -28,6 +26,4 @@ const COPILOT: ProvenCli = {
   }),
 };
 
-describe('Briefy’s hook in a Copilot session, loaded from a folder on its command line', () => {
-  for (const version of RELEASES.versions) onHost(`hears a shell command, an edit, a tool server’s call and a subagent’s before each runs, and its refusal stops each (${version})`, { timeout: PROOF_MS }, (ctx) => hearsEachCall(ctx, version, COPILOT));
-});
+provesHook('Briefy’s hook in a Copilot session, loaded from a folder on its command line', COPILOT, RELEASES.versions);

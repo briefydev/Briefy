@@ -1,9 +1,7 @@
 // Briefy's hook in the real Crush, in the config of a session's own home.
 import { join } from 'node:path';
-import { describe } from 'vitest';
 import { crushHome, roomArgs } from './crush-room.js';
-import { hearsEachCall, PROOF_MS, STAND, type ProvenCli } from './hook-proof-fixture.js';
-import { onHost } from './jail-fixture.js';
+import { provesHook, STAND, type ProvenCli } from './hook-proof-fixture.js';
 import { DECISION_DIALECT } from './room-home.js';
 
 /** CI reads this line and installs each as `crush-<version>`. */
@@ -37,6 +35,4 @@ const CRUSH: ProvenCli = {
   },
 };
 
-describe('Briefy’s hook in a Crush session, loaded from the config of its home', () => {
-  for (const version of RELEASES.versions) onHost(`hears a shell command, an edit, a tool server’s call and a subagent’s before each runs, and its refusal stops each (${version})`, { timeout: PROOF_MS }, (ctx) => hearsEachCall(ctx, version, CRUSH));
-});
+provesHook('Briefy’s hook in a Crush session, loaded from the config of its home', CRUSH, RELEASES.versions);

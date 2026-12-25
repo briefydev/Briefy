@@ -724,7 +724,7 @@ describe('the job that runs the real CLIs', () => {
       // One archive serves each CLI: a folder with a program of each name.
       const folder = join(bin, 'made', 'inside'), archive = join(bin, 'made.tar.gz');
       mkdirSync(folder, { recursive: true });
-      for (const cli of ['copilot', 'crush', 'kimi']) writeFileSync(join(folder, cli), '#!/bin/sh\n', { mode: 0o755 });
+      for (const cli of ['copilot', 'crush', 'kimi', 'pi']) writeFileSync(join(folder, cli), '#!/bin/sh\n', { mode: 0o755 });
       expect(spawnSync('tar', ['-czf', archive, '-C', join(bin, 'made'), 'inside']).status).toBe(0);
       const digest = named(createHash('sha256').update(readFileSync(archive)).digest('hex'));
       const node = spawnSync('node', ['-p', 'process.platform + "-" + process.arch'], { encoding: 'utf8' }).stdout.trim();

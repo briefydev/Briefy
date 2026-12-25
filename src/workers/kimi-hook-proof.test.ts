@@ -1,9 +1,7 @@
 // Briefy's hook in the real Kimi Code, in a plugin of a session's own home.
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { describe } from 'vitest';
-import { hearsEachCall, PROOF_MS, STAND, type ProvenCli } from './hook-proof-fixture.js';
-import { onHost } from './jail-fixture.js';
+import { provesHook, STAND, type ProvenCli } from './hook-proof-fixture.js';
 import { kimiHome } from './kimi-room.js';
 
 /** CI reads this line and installs each as `kimi-<version>`: the oldest one that Briefy opens, and a later one. */
@@ -32,6 +30,4 @@ const KIMI: ProvenCli = {
   }),
 };
 
-describe('Briefy’s hook in a Kimi session, loaded from a plugin of its home', () => {
-  for (const version of RELEASES.versions) onHost(`hears a shell command, an edit, a tool server’s call and a subagent’s before each runs, and its refusal stops each (${version})`, { timeout: PROOF_MS }, (ctx) => hearsEachCall(ctx, version, KIMI));
-});
+provesHook('Briefy’s hook in a Kimi session, loaded from a plugin of its home', KIMI, RELEASES.versions);

@@ -1,22 +1,22 @@
 // Whether a CLI's hook hears each kind of call before it runs, and stops the ones it refuses: the real CLI on a terminal, with a
 // model and a tool server stood in on this machine. Each CLI says how it is set up and what its tools are called.
 import { existsSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { z } from 'zod';
-import { expect } from 'vitest';
+import { describe, expect } from 'vitest';
 import { workerEnv } from './env.js';
 import { onPath } from '../providers/cli-bins.js';
 import { PTY } from '../core/budgets.js';
 import { standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
 import { watchHooks, type Hook, type HookDialect } from './hooks.js';
-import { needs } from './jail-fixture.js';
+import { needs, onHost } from './jail-fixture.js';
 import { unjailed } from './jail.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
 import { spawnPty } from './pty.js';
 import { hooksFor, roomHome, sameNames, writeMade } from './room-home.js';
 
 /** How long a case may run, and its turn in it. */
-export const PROOF_MS = 150_000;
+const PROOF_MS = 150_000;
 const TURN_MS = 90_000;
 /** How long a first prompt waits for a still screen, and for the model to be asked, each time it is typed. */
 const STILL_MS = 5000, ASKED_MS = 8000, TYPED = 3;
@@ -37,8 +37,8 @@ export type ProvenCli = {
   readonly typed?: true;
   readonly shell: (command: string) => Call;
   readonly edit: (path: string) => Call;
-  /** A call to the stand-in server's one tool, `touch`. */
-  readonly server: (file: string) => Call;
+  /** A call to the stand-in server's one tool, `touch`. Left out for a CLI that opens none in a session of Briefy's. */
+  readonly server?: (file: string) => Call;
   /** Starts a subagent on this text. Left out for a CLI that has none. */
   readonly subagent?: (prompt: string) => Call;
   /** The user's own setup under `root`, their home, with the hook as Briefy gives it, and how the CLI is started on it. */
@@ -50,10 +50,11 @@ export const STAND = 'stand';
 
 type Calls = { readonly session: readonly Call[]; readonly inside: readonly Call[]; /** The files the calls would make, in order. */ readonly files: readonly string[] };
 const callsOf = (cli: ProvenCli, cwd: string): Calls => {
+  const serves = cli.server;
   const twice = (kind: string): readonly string[] => [`${kind}${REFUSED}`, `${kind}-allowed`], shell = (file: string): Call => cli.shell(`touch ${file}`);
-  const [plain, edits, server, inside] = [twice('shell'), twice('edit'), twice('server'), cli.subagent === undefined ? [] : twice('subagent')];
+  const [plain, edits, server, inside] = [twice('shell'), twice('edit'), serves === undefined ? [] : twice('server'), cli.subagent === undefined ? [] : twice('subagent')];
   return {
-    session: [...plain.map(shell), ...edits.map((file) => cli.edit(join(cwd, file))), ...(cli.subagent === undefined ? [] : [cli.subagent(SUBAGENT)]), ...server.map(cli.server)],
+    session: [...plain.map(shell), ...edits.map((file) => cli.edit(join(cwd, file))), ...(cli.subagent === undefined ? [] : [cli.subagent(SUBAGENT)]), ...(serves === undefined ? [] : server.map(serves))],
     inside: inside.map(shell),
     files: [...plain, ...edits, ...inside, ...server],
   };
@@ -131,9 +132,15 @@ const typeFirst = async (type: (bytes: string) => void, is: { readonly still: ()
   }
 };
 
-/** Checks that this version's hook hears a shell command, an edit, a tool server's call and a subagent's before each runs, and
- *  that its refusal stops each. The CLI is on the PATH as `<cli>-<version>`. */
-export const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, cli: ProvenCli): Promise<void> => {
+/** The PATH without Bun's stand-in for `node`, which the test run puts first: a CLI written for Node runs on Node here too. */
+const onNode = (path: string): string => {
+  const isBun = (node: string): boolean => existsSync(node) && realpathSync(node) === realpathSync(process.execPath);
+  return path.split(delimiter).filter((folder) => !isBun(join(folder, 'node'))).join(delimiter);
+};
+
+/** Checks that this version's hook hears a shell command, an edit, a tool server's call and a subagent's before each runs, as far
+ *  as the CLI has them, and that its refusal stops each. The CLI is on the PATH as `<cli>-<version>`. */
+const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, cli: ProvenCli): Promise<void> => {
   const name = `${cli.cli}-${version}`, file = onPath(name);
   needs(ctx, { [`${cli.cli} ${version} on the PATH as ${name}`]: file !== null });
   const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), calls = callsOf(cli, cwd);
@@ -147,7 +154,7 @@ export const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: s
   const tab = spawnPty({
     file: file ?? '', args, cwd, jail: unjailed(), size: { cols: 120, rows: 40 },
     // Every address but loopback is closed.
-    env: { ...workerEnv(), ...ROOM_TERMINAL, HOME: root, HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost', ...env },
+    env: { ...workerEnv(), PATH: onNode(process.env['PATH'] ?? ''), ...ROOM_TERMINAL, HOME: root, HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost', ...env },
     onExit: () => undefined,
     onData: (bytes) => { wrote = Date.now(); drawn = `${drawn}${bytes}`.slice(-SHOWN); },
   });
@@ -168,4 +175,13 @@ export const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: s
     close();
     model.close();
   }
+};
+
+/** The proof of one CLI's hook, a case for each of its versions. `where` says how the CLI is given the hook. */
+export const provesHook = (where: string, cli: ProvenCli, versions: readonly string[]): void => {
+  const kinds = ['a shell command', 'an edit', ...(cli.server === undefined ? [] : ['a tool server’s call']), ...(cli.subagent === undefined ? [] : ['a subagent’s'])];
+  const heard = `${kinds.slice(0, -1).join(', ')} and ${kinds.slice(-1).join('')}`;
+  describe(where, () => {
+    for (const version of versions) onHost(`hears ${heard} before each runs, and its refusal stops each (${version})`, { timeout: PROOF_MS }, (ctx) => hearsEachCall(ctx, version, cli));
+  });
 };
