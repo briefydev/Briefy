@@ -374,6 +374,24 @@ describe('a freed slot, by rank', () => {
     await expect(wait).rejects.toThrow();
   });
 
+  it('asks where each waiting task would go a set number of times, however many wait, and writes no row while the limits stand', async () => {
+    const looked = async (count: number): Promise<{ readonly moved: number; readonly clock: number; readonly rows: readonly number[] }> => {
+      const rank = vi.fn<GateOptions['assign']['rank']>(() => [{ adapter: 'codex-native', model: null }]), { gate, slots, store } = oneSlot({ rank });
+      await slots.take('running', REPO);
+      const ids = Array.from({ length: count }, (_, i) => filedTask({ store }, `piece ${String(i)}`)), waits = ids.map((id) => gate.slotFor(asked(id)));
+      const written = vi.spyOn(store, 'updateTask');
+      const asks = (act: () => unknown): readonly [number, number] => { rank.mockClear(); written.mockClear(); act(); return [rank.mock.calls.length, written.mock.calls.length]; };
+      const [moved, rows] = asks(() => gate.hold(ids[0] ?? '', 'you paused it')), [clock, stood] = asks(slots.admit);
+      for (const id of ids) gate.cancel(id);
+      await Promise.allSettled(waits);
+      return { moved, clock, rows: [rows, stood] };
+    };
+    const [ten, twenty, thirty] = [await looked(10), await looked(20), await looked(30)];
+    expect([ten.rows, twenty.rows, thirty.rows]).toEqual([[10, 0], [20, 0], [30, 0]]);
+    // Ten more waiting cost the same whether ten or twenty waited before them.
+    expect([thirty.moved - twenty.moved, thirty.clock - twenty.clock]).toEqual([twenty.moved - ten.moved, twenty.clock - ten.clock]);
+  });
+
   it.each(['paused', 'blocked', 'done', 'failed', 'dropped', 'merged'])('does not reopen a waiter that changed to %s while restamping its siblings', async (state) => {
     const { gate, store, seen } = await held();
     const earlier = filedTask({ store }, 'fake earlier work');
