@@ -363,7 +363,7 @@ describe('a publish from the chat’s own shell', () => {
       for (const folder of folders) for (const line of [`mv ${folder} gone`, `rmdir ${folder}`, `perl -e 'rename "ready", "${folder}"'`]) await run(line);
       await run('mv lib gone');
       expect(['gone', 'ready/moved.txt', ...folders, 'lib/full/.git'].map((p) => existsSync(join(dir, p)))).toEqual([false, true, true, true, true]);
-      expect(await run('echo in > lib/empty/in.txt && echo beside > lib/beside.txt && cat lib/empty/in.txt lib/beside.txt')).toEqual({ ok: true, value: 'in\nbeside' });
+      expect(await run('echo in > lib/empty/in.txt && echo beside > lib/beside.txt && cat lib/empty/in.txt lib/beside.txt')).toEqual({ ok: true, value: 'in\nbeside\n^Z takes it back: 2 files kept as they were\nmade lib/beside.txt · 1 word\nmade lib/empty/in.txt · 1 word' });
     } finally { await endTurn(dir, 't1'); }
   }, 60_000);
 
