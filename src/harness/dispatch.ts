@@ -83,7 +83,8 @@ const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: str
   const now = Date.now(), covers = { repo: ctx.repo, tool: tool.name, target }, given = ctx.store.matchGrant({ ...covers, now });
   if (given.ok && given.value !== null) return 'y';
   const always = tool.alwaysSaid ?? 'always', answer = await asks(tool, input, ctx, ['allow', 'deny', always]);
-  if (answer !== always) return answer;
+  // The bare word typed at the card is that answer too.
+  if (answer !== always && answer !== 'always') return answer;
   ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });
   return 'always';
 };

@@ -94,6 +94,8 @@ const other = defineTool({
   always: (i) => (i.name.startsWith(SERVER_TOOL) ? i.name : null),
   handler: never,
 });
+/** …a server's, whose "always" says that it holds whatever the tool is given; */
+const serverTool: Tool = { ...other, alwaysSaid: 'always, for every call of this tool' };
 /** …and one of the harness's own it asks leave for: the dial decides it as it does a write. */
 const otherOwn: Tool = { ...other, permission: 'write' };
 
@@ -139,18 +141,15 @@ const inScratch = (path: string): boolean => {
 };
 /** A call's tool and the input its card reads. `covers`: what an "always" on its card covers in the person's own session,
  *  the exact command, file or call; null where each one is asked about: a publish, a secret, a deletion. */
-export type OwnDecided = { readonly tool: Tool; readonly input: unknown; readonly covers: string | null; /** It covers every call of the tool, whatever the call is given. */ readonly every?: true };
-const EVERY_CALL = 'always, for every call of this tool';
-type Always = { readonly alwaysOf: () => string | null; readonly alwaysSaid?: string };
-const NO_ALWAYS: Always = { alwaysOf: () => null };
+export type OwnDecided = { readonly tool: Tool; readonly input: unknown; readonly covers: string | null };
 /** What an "always" on this card is kept as, or null where it offers none: in the person's own session alone, and never
  *  while the turn plans. Kept apart from every other, so it answers for no sandboxed work, nor any of theirs for it. */
-export const alwaysYours = ({ covers, every }: Pick<OwnDecided, 'covers' | 'every'>, { asYou, tasks }: Pick<ToolContext, 'asYou' | 'tasks'>, { planning }: HarnessAsk): Always =>
-  asYou !== true || covers === null || planning !== undefined || tasks.profile() === 'plan' ? NO_ALWAYS : { alwaysOf: () => `as you: ${covers}`, ...(every === true ? { alwaysSaid: EVERY_CALL } : {}) };
+export const alwaysYours = ({ covers }: Pick<OwnDecided, 'covers'>, { asYou, tasks }: Pick<ToolContext, 'asYou' | 'tasks'>, { planning }: HarnessAsk): string | null =>
+  asYou !== true || covers === null || planning !== undefined || tasks.profile() === 'plan' ? null : `as you: ${covers}`;
 /** The harness's own reason over the card's question. A call it hands to the person takes no "always" but `always`. */
-export const askedBy = (tool: Tool, { reason, person }: HarnessAsk, always: Always): Tool => ({
+export const askedBy = (tool: Tool, { reason, person }: HarnessAsk, always: string | null): Tool => ({
   ...tool,
-  ...(person ? always : {}),
+  ...(person ? { alwaysOf: () => always } : {}),
   ...(reason === '' ? {} : { askedOf: async (input, place) => `${reason}\n${(await tool.askedOf?.(input, place)) ?? calledAs(tool.name, input)}` }),
 });
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
@@ -186,7 +185,8 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
       return why === null ? { tool: read, input: { path: call.path }, covers: resolve(cwd, call.path) } : { tool: readSecret, input: { path: resolve(cwd, call.path), why }, covers: null };
     }
     case 'other':
-      return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input }, ...(call.name.startsWith(SERVER_TOOL) ? { covers: call.name, every: true } : { covers: `${call.name} ${JSON.stringify(call.input ?? {})}` }) };
+      if (call.name.startsWith(SERVER_TOOL)) return { tool: serverTool, input: { name: call.name, input: call.input }, covers: call.name };
+      return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input }, covers: `${call.name} ${JSON.stringify(call.input ?? {})}` };
   }
 };
 

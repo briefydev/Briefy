@@ -1183,7 +1183,8 @@ sandbox too:
     command can write git's hooks and settings, and Briefy's own home, so Briefy cannot always tell what such a command
     does from what you do. Use another dial, or give the work to a worker, where that matters.
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without
-  asking, runs here without asking; what it asks leave for, your permission mode answers. The ones that may act later
+  asking, runs here without asking; what it asks leave for, your permission mode answers. An "always" on the card of
+  a tool of your own server holds for every call of that tool, and the answer says so. The ones that may act later
   or elsewhere, such as a schedule, a workflow or a message to another session, run only on a line you type at your own
   machine, never on a phone's, a script's or a turn the chat starts by itself. Its questions come up on Briefy's card,
   one at a time; the card takes one choice, and the chat is told so where a question allowed several. A question one of
