@@ -1,6 +1,7 @@
 // Briefy's plugin in an OpenCode or a Kilo tab, as each real CLI loads it on a terminal, with a model stood in on loopback.
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
 import { describe, expect, vi, type TestContext } from 'vitest';
 import { onPath } from '../providers/cli-bins.js';
@@ -42,6 +43,8 @@ const RUN_MS = 150_000;
 const TURN_MS = 90_000;
 const END_MS = 15_000;
 const SHOWN = 4000;
+/** How much of what was drawn is searched: a screen drawn whole is longer than what a failure prints. */
+const SEARCHED = 200_000;
 const RULE = 'not in this checkout, says the rule';
 const REFUSED = 'touch refused';
 const ALLOWED = 'touch allowed';
@@ -90,8 +93,10 @@ const placed = async () => {
 /** A CLI on a terminal, and the last it drew there. */
 const opened = (o: Pick<Parameters<typeof spawnPty>[0], 'file' | 'args' | 'cwd' | 'env' | 'jail'>) => {
   let drawn = '';
-  const tab = spawnPty({ ...o, size: { cols: 120, rows: 40 }, onData: (bytes) => { drawn = `${drawn}${bytes}`.slice(-SHOWN); }, onExit: () => undefined });
-  return { tab, drawn: () => drawn };
+  const tab = spawnPty({ ...o, size: { cols: 120, rows: 40 }, onData: (bytes) => { drawn = `${drawn}${bytes}`.slice(-SEARCHED); }, onExit: () => undefined });
+  // A cell that does not change is stepped over, so spaces are not to be counted on.
+  const bare = (text: string): string => stripVTControlCharacters(text).replaceAll(' ', '');
+  return { tab, drawn: () => drawn.slice(-SHOWN), draws: (text: string) => bare(drawn).includes(bare(text)) };
 };
 
 describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
@@ -155,7 +160,12 @@ const HTTPS = 443;
 const PLACEHOLDER = 'briefy-masked-no-key-of-anyone';
 const CATALOG = JSON.stringify({ data: [{ id: 'stand/model', name: 'stand', context_length: 100_000, isFree: true, supported_parameters: ['tools'] }] });
 type Call = { readonly host: string; readonly path: string; readonly login: string };
-type Tab = { readonly calls: readonly Call[]; /** The hosts off the sandbox's list that were asked about. */ readonly asked: readonly string[]; readonly drawn: () => string };
+type Tab = { readonly calls: readonly Call[]; /** The hosts off the sandbox's list that were asked about. */ readonly asked: readonly string[]; readonly drawn: () => string; readonly draws: (text: string) => boolean };
+/** A Kilo that signs in with an account cannot reach its account folder in the sandbox on macOS, and lists none of its
+ *  service's models there. */
+const MAC = process.platform === 'darwin';
+/** What Kilo answers a prompt with once its models are listed and none can take it. */
+const NO_MODEL = 'Connect a provider to send prompts';
 
 /** A sandboxed Kilo tab whose Kilo service is stood in for, until `over`. Of the hosts off the sandbox's list it reaches
  *  `reached` alone, and no connection leaves this machine. */
@@ -179,7 +189,7 @@ const kiloTab = async (ctx: TestContext, { version, reached }: { readonly versio
   const proxy = await egress.listening?.() ?? 0;
   const jail = jailFor({ backend: hostBackend(), worktree: cwd, home: root, writable: [], guarded: [], denied: [], vendor: [home], net: 'proxied', proxy, ...answersFor(home) });
   const watch = watchHooks(facts, () => Promise.resolve(null), 'pass');
-  const { tab, drawn } = opened({
+  const { tab, drawn, draws } = opened({
     file: file ?? '',
     args: roomArgs({ session: '', resume: false, first: 'go' }),
     cwd,
@@ -193,7 +203,7 @@ const kiloTab = async (ctx: TestContext, { version, reached }: { readonly versio
   });
   try {
     if (!tab.ok) throw new Error(tab.error);
-    const seen: Tab = { calls, asked, drawn }, came = await until(() => over(seen), TURN_MS);
+    const seen: Tab = { calls, asked, drawn, draws }, came = await until(() => over(seen), TURN_MS);
     expect(came, JSON.stringify({ calls, asked, drawn: drawn() })).toBe(true);
     return seen;
   } finally {
@@ -213,13 +223,14 @@ describe('a sandboxed Kilo tab with a key given to Briefy', () => {
   });
 
   for (const { version } of NEWER) {
-    onHost(`is asked about the address of its models, and has none of them where the answer is no (kilo ${version})`, { timeout: RUN_MS }, async (ctx) => {
-      const tab = await kiloTab(ctx, { version, reached: [] }, ({ asked }) => asked.includes(ACCOUNT_HOST));
-      expect(turnsOf(tab), tab.drawn()).toEqual([]);
+    onHost(`is asked about the address of its models but on macOS, and has none of them where the answer is no (kilo ${version})`, { timeout: RUN_MS }, async (ctx) => {
+      const tab = await kiloTab(ctx, { version, reached: [] }, (t) => (MAC ? t.draws(NO_MODEL) : t.asked.includes(ACCOUNT_HOST)));
+      expect({ turns: turnsOf(tab), asked: tab.asked.includes(ACCOUNT_HOST) }, tab.drawn()).toEqual({ turns: [], asked: !MAC });
     });
 
-    onHost(`asks its model without that key where the address is allowed (kilo ${version})`, { timeout: RUN_MS }, async (ctx) => {
-      const tab = await kiloTab(ctx, { version, reached: [ACCOUNT_HOST] }, (t) => turnsOf(t).length > 0);
+    onHost(`asks its model without that key where the address is allowed, and on macOS has none to ask (kilo ${version})`, { timeout: RUN_MS }, async (ctx) => {
+      const tab = await kiloTab(ctx, { version, reached: [ACCOUNT_HOST] }, (t) => (MAC ? t.draws(NO_MODEL) : turnsOf(t).length > 0));
+      if (MAC) expect({ turns: turnsOf(tab), asked: tab.asked.includes(ACCOUNT_HOST) }, tab.drawn()).toEqual({ turns: [], asked: false });
       for (const { host, login } of turnsOf(tab)) expect({ host, login }).toEqual({ host: ACCOUNT_HOST, login: 'Bearer anonymous' });
     });
   }
