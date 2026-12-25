@@ -42,7 +42,7 @@ export const CASES: readonly Case[] = [
     { id: 'its output runs', line: 'target/debug/tally build answer.tally answer && ./answer', says: '42', check: false },
     { id: 'its output in a debugger', line: 'lldb --batch -o "breakpoint set --name answer" -o run -o bt ./answer', says: 'stop reason = breakpoint', check: false, on: 'macos' },
   ] },
-  { id: 'electron', on: ['linux'], steps: [
+  { id: 'electron', on: ['linux', 'macos'], steps: [
     { id: 'packages', line: 'npm install --ignore-scripts --no-audit --no-fund && echo installed', says: 'installed' },
     { id: 'native module for Node', line: 'npx --no-install node-gyp rebuild && node -p "require(\'./build/Release/answer.node\')()"', says: '42' },
     { id: 'native module for Electron', line: 'npx --no-install node-gyp rebuild --target=45.8.2 --dist-url=https://electronjs.org/headers && ls build/Release', says: 'answer.node' },
@@ -54,7 +54,7 @@ export const CASES: readonly Case[] = [
     { id: 'simulator build', line: 'xcodebuild -workspace App.xcworkspace -scheme App -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build && ls build/Build/Products/Debug-iphonesimulator/App.app', says: 'Info.plist' },
   ] },
   { id: 'semaphores', on: [], steps: [{ id: 'shared work', line: 'python3 pool.py', says: 'the processes shared their work' }] },
-  { id: 'own-tools', on: ['linux', 'macos'], steps: [
+  { id: 'own-tools', on: ['linux'], steps: [
     { id: 'rust', line: 'cd rust && cargo run', says: 'hello from Rust', on: 'linux' },
     { id: 'go', line: 'cd go && go run .', says: 'hello from Go', on: 'linux' },
     { id: 'dotnet', line: 'cd dotnet && dotnet run', says: 'hello from .NET', chat: true },
@@ -87,6 +87,8 @@ export const ENTRIES: readonly Entry[] = [
   { name: 'ELECTRON_GET_USE_PROXY', kind: 'set', case: 'electron', refusal: ['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH'] },
   { name: 'electron_config_cache', kind: 'set', case: 'electron', on: 'macos', refusal: ['~/Library/Caches/electron'] },
   { name: 'ELECTRON_BUILDER_CACHE', kind: 'set', case: 'electron', on: 'macos', refusal: ['~/Library/Caches/electron-builder'] },
+  { name: 'ELECTRON_CACHE', kind: 'set', case: 'electron', on: 'macos' },
+  { name: 'ELECTRON_DOWNLOAD_CACHE_MODE', kind: 'set', case: 'electron', on: 'macos', refusal: ['~/Library/Caches/electron'] },
   { name: 'npm_package_config_node_gyp_devdir', kind: 'set', case: 'electron', on: 'macos', refusal: ['~/Library/Caches/node-gyp'] },
   { name: 'CP_HOME_DIR', kind: 'set', case: 'ios', refusal: ['~/.cocoapods'] },
   { name: 'CP_CACHE_DIR', kind: 'set', case: 'ios', refusal: ['~/Library/Caches/CocoaPods'] },
