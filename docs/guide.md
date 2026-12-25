@@ -393,7 +393,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   chat's edits are refused, and a command that may change something asks on a card that says plan mode is on. A card
   for a file says whether the chat's CLI changes, deletes or moves it, and where to if the CLI says. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. [Your own work with no
-  sandbox](#what-runs-with-no-sandbox-and-why) asks as at `manual` until you set the dial here yourself. Full-auto can
+  sandbox](#what-runs-with-no-sandbox-and-why) follows it too, and asks as at `manual` once another client moves the dial. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
   no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
   itself when its checks and review pass; until then finished work waits for your `/merge`. With `origin` on GitHub,
@@ -927,9 +927,9 @@ in the sandbox too:
   own; where you set one there, the answer says that it lasts only until the folder is next opened after a restart. A
   project Briefy makes for one of your lines takes a `sandbox` from the folder you typed it in, never a `no-sandbox`.
 - Where the settings file exists and cannot be read, your own work runs in the sandbox, and Briefy says so.
-- A line that runs as you follows the dial only where you last set it in Briefy's own terminal on this machine. In a
-  project where you have not, it asks as it does at manual, and each card says why: type `/mode full-auto` there once
-  to have your own lines act without asking. Your CLI's own check may still ask.
+- A line that runs as you follows the project's dial, which starts on full-auto; `/mode manual` there makes it ask. Once
+  another client moves the dial, or where the settings that hold it cannot be read, it asks as it does at manual, and each
+  card says why, until you set the dial again in Briefy's own terminal on this machine. Your CLI's own check may still ask.
 - `briefy doctor` says what the running Briefy holds, or what the settings file has where none runs, and which it read.
 - It does not change a chat on the installed Codex CLI, Cursor or Copilot, whose CLI runs its commands as you
   ([Safety](#safety)), nor a line you run yourself with `!`. The switch says so where you read or set it.
@@ -1421,9 +1421,9 @@ in the sandbox too:
   chat), a line you type in a terminal at this machine runs its commands outside the sandbox, with your logins, as that
   CLI does by itself. So does a turn the chat takes to go on with work, where all of that work leads back to such a
   line. Your dial sets the CLI's own permission mode: full-auto is its auto mode, auto-edits accepts edits, manual asks,
-  and plan plans. That is so once you set the dial in Briefy's own terminal on this machine, with `/mode` or ↵ on its
-  position, and it holds from your next line, not in the answer already running. A position set anywhere else, or never
-  set, counts as manual for this session (plan stays plan), and what is asked because of it says so. The same is true of
+  and plan plans. A position you set in Briefy's own terminal on this machine, with `/mode` or ↵ on it, holds from your
+  next line, not in the answer already running. One nobody has moved is full-auto. A position set anywhere else
+  counts as manual for this session (plan stays plan), and what is asked because of it says so. The same is true of
   full-auto set here and switched on from anywhere else. A project Briefy makes for a line you typed here counts as set
   here too; one made for anyone else's line does not. While the chat's newest turn ran as you, the status line shows the
   position that session reads, and that it runs as you. What the CLI's check asks about comes up on a card, on every
@@ -1460,9 +1460,9 @@ in the sandbox too:
     sandbox. A question of such a worker may be answered from anywhere: an answer that did not come from you at this
     machine moves the task to the sandbox, where the worker reads it. The chat that filed the task may answer the
     question first. Where that turn of the chat is not your own session's, its answer moves the task the same way.
-    What such a worker asks on its own is settled by the dial only where you last set it at a terminal on this machine,
-    with `/mode`, on the dial or on a plan's card: once another client moves it, or where nobody has set it yet, the
-    worker asks you and the card says why. An `always` you gave another worker does not answer for it. The sites it
+    What such a worker asks on its own is settled by the dial, until another client moves it: from then on the worker asks
+    you and the card says why, until you set the dial again at a terminal on this machine, with `/mode`, on the dial or on a
+    plan's card. An `always` you gave another worker does not answer for it. The sites it
     reaches are not asked about, as in a terminal; its start line says so. Plans, merges, pull requests and the spending
     limit follow the folder's dial, for this work as for any other.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
@@ -1673,10 +1673,10 @@ it there, the task runs in the sandbox and its row says why.
   permission mode does not decide its calls, full-auto declines these, and the worker is told why
 - a command Briefy could not read whole, on a native Codex worker. On an API key or a local model full-auto declines it
   instead, and tells the worker how to send it so that it can be read
-- whatever the agent's own CLI asks in the mode your dial sets; a tab asks in that CLI's own mode. The dial counts once
-  you have set it at this machine with `/mode`. Until then such work runs as at `manual`, so a task you leave alone
-  waits for you: type `/mode full-auto` once in the project, in Briefy's own terminal here, and your tasks there run
-  unattended. A mode set in 0.5.0 or before does not count
+- whatever the agent's own CLI asks in the mode your dial sets; a tab asks in that CLI's own mode. A project
+  starts on full-auto, where your tasks run unattended; a mode set before stays as it is. Once another client moves the
+  dial, such work runs as at `manual`, so a task you leave alone waits for you, until you set the dial again with `/mode`
+  in Briefy's own terminal here
 
 The repository's declared checks and the review hold this work as they hold all other work.
 

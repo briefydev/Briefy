@@ -114,8 +114,9 @@ const schema = z.object({
    *  as the default (`harness/modes.ts asProfile`). */
   dials: z.record(z.string(), z.string()).default({}),
   /** The dial by folder as the user last set it at this machine's own terminal, '' once another client moved it. It counts
-   *  only while it is the position in `dials`; one that cannot be read is none. */
-  dialsHere: z.record(z.string(), z.string().catch('')).catch({}).default({}),
+   *  only while it is the position in `dials`. Absent, the position stands as it is; one that cannot be read is '', and for
+   *  every folder where the field itself cannot (`core/profile.ts dialledHere`). */
+  dialsHere: z.record(z.string(), z.string().catch('')).catch({ [EVERY]: '' }).default({}),
   /** **The effort dial**, by folder like the dial above (the owner, 2026-09-25): `low` · `medium` · `high`, how fast
    *  work goes and what it buys (`harness/effort.ts`). Absent is `medium`; a word this build does not know is too. */
   efforts: z.record(z.string(), z.string()).default({}),
@@ -241,7 +242,7 @@ const DEFAULTS: Config = schema.parse({});
 /** The settings where the ones the user kept cannot be read: their own work stays in the sandbox, as they may have set. */
 const SANDBOXED: Settings = { [EVERY]: { ownWork: 'sandbox' } };
 /** What a file that exists and cannot be read answers; a missing one is a new home, and answers the defaults. */
-const UNREAD: Config = { ...DEFAULTS, prefer: SANDBOXED };
+const UNREAD: Config = { ...DEFAULTS, prefer: SANDBOXED, dialsHere: { [EVERY]: '' } };
 
 /** What a boot that must not touch the developer's file uses instead (evals, tests). */
 export const DEFAULT_CONFIG: Config = DEFAULTS;
@@ -292,7 +293,7 @@ const salvage = (value: Fields): Config => {
   const whole = schema.safeParse(fields);
   if (!whole.success) return UNREAD;
   const lost = new Set(Object.keys(value).filter((key) => !(key in fields)));
-  const config = lost.has('prefer') ? { ...whole.data, prefer: SANDBOXED } : whole.data;
+  const config = { ...whole.data, ...(lost.has('prefer') ? { prefer: SANDBOXED } : {}), ...(lost.has('dials') ? { dialsHere: { ...whole.data.dialsHere, [EVERY]: '' } } : {}) };
   unread.set(config, lost);
   return config;
 };

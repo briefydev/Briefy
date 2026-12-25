@@ -253,7 +253,7 @@ describe('what the first start says', () => {
     const home = await tempDir();
     // Told of the chat's lines alone, by an earlier version.
     await writeFile(join(home, 'own-work-told'), '');
-    expect(await sayOwnWorkOnce({ home })).toMatch(/^Your own work at this machine now runs as you.*no sandbox.*ask first until you set \/mode there once.*\/mode full-auto lets them run unattended.*filed before this start stays where it was.*\/settings own-work sandbox · not covered: a chat on the installed Codex CLI.*run as you\.$/u);
+    expect(await sayOwnWorkOnce({ home })).toMatch(/^Your own work at this machine now runs as you.*no sandbox.*run without asking\. \/mode manual.*makes them ask there.*filed before this start stays where it was.*\/settings own-work sandbox · not covered: a chat on the installed Codex CLI.*run as you\.$/u);
     expect(await sayOwnWorkOnce({ home })).toBeNull();
   });
 

@@ -90,7 +90,7 @@ export type StatusInput = {
   readonly day?: Extra['day'];
   /** The dial reads full-auto and it is not switched on here (`shadow.ts`): it merges nothing itself. */
   readonly shadowed?: boolean;
-  /** The position was not last set at the daemon's machine, so a turn that ran as you reads `ownDial`'s. */
+  /** The position was last moved from another client, so a turn that ran as you reads `ownDial`'s. */
   readonly elsewhere?: true | undefined;
   readonly live: LiveInput;
   readonly screen: Screen;

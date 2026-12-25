@@ -160,7 +160,7 @@ const keptFor = <T>(by: Readonly<Record<string, T>>, from: string | null, to: st
 export const carriedFrom = (typedIn: string, to: string, { own, atMachine }: { readonly own: boolean; readonly atMachine: boolean }) => (now: Config): Partial<Config> => {
   const from = atMachine ? typedIn : null;
   return {
-    dials: keptFor(now.dials, from, to), dialsHere: { ...keptFor(now.dialsHere, from, to), ...(own ? {} : { [to]: '' }) }, efforts: keptFor(now.efforts, from, to), workerModels: keptFor(now.workerModels, from, to),
+    dials: keptFor(now.dials, from, to), dialsHere: { ...keptFor(now.dialsHere, from, to), ...(own && atMachine ? {} : { [to]: '' }) }, efforts: keptFor(now.efforts, from, to), workerModels: keptFor(now.workerModels, from, to),
     roles: keptFor(now.roles, from, to), pins: keptFor(now.pins, from, to), sizes: keptFor(now.sizes, from, to),
     fullAuto: from !== null && now.fullAuto.includes(from) ? [...new Set([...now.fullAuto, to])] : now.fullAuto.filter((at) => at !== to),
   };
