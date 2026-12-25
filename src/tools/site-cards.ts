@@ -82,18 +82,15 @@ export const siteCards = (
     } finally { for (const site of sites) if (open.get(site) === card) open.delete(site); }
   };
   const granted = (ctx: ToolContext, at: Site): boolean => siteGranted(ctx.store, { repo: ctx.repo, ...at });
-  /** Each site's answer: yes where a grant came to cover it before its card went up, else off that card, or off one of its
-   *  own where the person asked for that. A site nothing waits on any more gets none. */
-  const answersOn = async (card: Card): Promise<Answers> => {
+  /** Each site's answer: yes at once where a grant came to cover it before its card went up, else off that card, or off
+   *  one of its own where the person asked for that. A site nothing waits on any more gets none. */
+  const answersOn = (card: Card): Answers => {
     const ctx = context(), answers = new Map<Wanted, Promise<string>>();
     if (ctx.turnId !== turn) return answers;
     for (const [site, wanted] of card.sites) if (granted(ctx, wanted.at)) { answers.set(wanted, Promise.resolve('y')); open.delete(site); card.sites.delete(site); }
     if (card.sites.size === 0) return answers;
-    const answer = await putUp(ctx, card);
-    for (const [site, wanted] of card.sites) {
-      if (answer !== EACH) answers.set(wanted, Promise.resolve(answer));
-      else if (wanted.waiting.size > 0) answers.set(wanted, putUp(ctx, cardFor(new Map([[site, wanted]]))));
-    }
+    const given = putUp(ctx, card), alone = (site: string, wanted: Wanted): Promise<string> | string => (wanted.waiting.size > 0 ? putUp(ctx, cardFor(new Map([[site, wanted]]))) : '');
+    for (const [site, wanted] of card.sites) answers.set(wanted, given.then((answer) => (answer === EACH ? alone(site, wanted) : answer)));
     return answers;
   };
   /** **One card for the sites asked for together**: it takes them for a moment, and until the cards before it are all
