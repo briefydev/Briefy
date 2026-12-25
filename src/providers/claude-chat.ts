@@ -39,8 +39,10 @@ const thinkingArguments = ({ thinks, effort }: ChatOptions): readonly string[] =
   return effort === 'none' || effort === 'minimal' ? ['--thinking', 'disabled'] : ['--thinking', 'adaptive', '--effort', effort];
 };
 /** The CLI's default tools for the whole harness, less what is held off; none for an aside. */
-const toolArguments = ({ harness }: ChatOptions): readonly string[] =>
-  harness === undefined ? ['--tools', ''] : ['--tools', 'default', '--disallowedTools', (harness.options.disallowedTools ?? []).join(',')];
+const toolArguments = ({ harness }: ChatOptions): readonly string[] => {
+  const off = harness?.options.disallowedTools ?? [];
+  return ['--tools', harness === undefined ? '' : 'default', ...(off.length === 0 ? [] : ['--disallowedTools', off.join(',')])];
+};
 /** The shell its commands run through, given as flag settings as well as in the environment, so both say the same. */
 const shellArguments = ({ env }: Shell): readonly string[] => (Object.keys(env).length === 0 ? [] : ['--settings', JSON.stringify({ env })]);
 /** The person's own launch: the dial's mode, and Briefy's own tools past the CLI's check, since each asks by itself. */

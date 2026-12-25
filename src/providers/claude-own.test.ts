@@ -708,6 +708,10 @@ describe('the launch the person’s own line gets', () => {
     expect((await harness.shell?.())?.said.split('\n').at(-1)).toBe('Of this git.');
   });
 
+  it('holds none of the CLI’s tools off', () => {
+    expect(harnessOf().harness.options.disallowedTools).toEqual([]);
+  });
+
   it('is refused by a door that has none, never opened in its place', () => {
     expect(() => wholeHarness(heardDoor().door, '', '/repo', 'yours')).toThrow('no launch outside the sandbox');
   });

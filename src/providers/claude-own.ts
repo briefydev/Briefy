@@ -43,7 +43,7 @@ import { OWN_SHELLS, whereCommandsRun, type AsYou, type HarnessAsk, type Launch,
  *  Its `Bash` runs each command in Briefy's sandbox (`sandboxed`); Briefy's shell is not given beside it, and Briefy's
  *  git is, for what the sandbox refuses: a push, a private fetch (`OWN_SHELLS`). */
 const OWN_TOOLS = { type: 'preset', preset: 'claude_code' } as const;
-/** Kept off: they work inside the CLI's own settings folder, which the chat's sandbox holds whole. */
+/** Kept off in the sandbox alone, which holds whole the settings folder of the CLI they work in. */
 const HELD_OFF: readonly string[] = ['EnterWorktree', 'ExitWorktree'];
 
 /** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
@@ -340,7 +340,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string, launch: 
     options: {
       systemPrompt: { type: 'preset', preset: 'claude_code', append: `${HARNESS}\n\n${prefix}` },
       tools: OWN_TOOLS,
-      disallowedTools: [...HELD_OFF],
+      disallowedTools: asYou === undefined ? [...HELD_OFF] : [],
       // The developer's own settings, skills, plugins and servers — never the repo's project or local ones.
       settingSources: ['user'],
       strictMcpConfig: false,

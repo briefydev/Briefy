@@ -1248,7 +1248,8 @@ sandbox too:
   is asked. While it is in its own plan mode it changes nothing in your project: Briefy's own tools hold to that mode
   too, handing out no work that changes files. A command that may change something asks first, on a card that says plan
   mode is on, and on full-auto it waits for the plan. Its finished plan comes up on a card, whole: go ahead, keep planning, or type what to change. Full-auto goes ahead with no card, and with your own
-  mode at plan it waits for you to change that. Its worktree tools are off.
+  mode at plan it waits for you to change that. Its worktree tools are off in the
+  sandbox, and on in the session that runs as you, where the CLI's own permission mode decides about them.
 - **A chat on your own Codex login, Cursor or Copilot runs its own shell.** Their CLI holds your own sign-in, which a
   sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;
   Briefy reads each one first and holds one that publishes, reads a secret or deletes past the project for your

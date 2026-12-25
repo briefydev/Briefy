@@ -751,6 +751,7 @@ describe('the installed CLI’s two sessions', () => {
     const after = (args: readonly string[], flag: string): string | undefined => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
     expect([after(yours.args, '--permission-mode'), after(yours.args, '--allowedTools')]).toEqual(['auto', 'mcp__briefy']);
     expect([box.args.includes('--permission-mode'), box.args.includes('--allowedTools')]).toEqual([false, false]);
+    expect([after(yours.args, '--tools'), yours.args.includes('--disallowedTools'), after(box.args, '--disallowedTools')]).toEqual(['default', false, 'EnterWorktree,ExitWorktree']);
     // Its commands go through no prefix: nothing of the sandbox is set on it.
     expect([yours.args.join(' ').includes('CLAUDE_CODE_SHELL_PREFIX'), box.args.join(' ').includes('CLAUDE_CODE_SHELL_PREFIX')]).toEqual([false, true]);
     await c.provider.close();
