@@ -4,7 +4,7 @@
 // public half is the Worker's `PASS_KEY`. Unset, as on `briefy relay` and on a relay you deploy yourself, nothing is
 // checked. WebCrypto alone, as in `core/seal.ts`, so the Worker runs it as bun does.
 import { z } from 'zod';
-import { attempt } from '../core/result.js';
+import { attempt, valueOr } from '../core/result.js';
 import { fromBase64Url } from '../core/seal.js';
 
 /** What a phone without a pass reads. */
@@ -26,8 +26,7 @@ const CACHE_MAX = 1_000;
 const verified = async (key: Promise<CryptoKey>, pass: string): Promise<Payload | null> => {
   const [payload = '', sig = '', ...rest] = pass.split('.');
   if (payload === '' || sig === '' || rest.length > 0) return null;
-  const read = attempt((): unknown => JSON.parse(new TextDecoder().decode(fromBase64Url(payload))));
-  const parsed = payloadSchema.safeParse(read.ok ? read.value : null);
+  const parsed = payloadSchema.safeParse(valueOr(attempt((): unknown => JSON.parse(new TextDecoder().decode(fromBase64Url(payload)))), null));
   const signature = attempt(() => fromBase64Url(sig));
   if (!parsed.success || !signature.ok) return null;
   const good = await key.then((k) => crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, signature.value, new TextEncoder().encode(payload))).catch(() => false);

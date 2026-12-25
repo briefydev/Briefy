@@ -45,6 +45,8 @@ describe('every command the pass keeps has a surface', () => {
     expect(surfaceOf('/repo archive old')).toBe('toast');
     expect(surfaceOf('/budget')).toBe('text');
     expect(surfaceOf('/budget 5')).toBe('toast');
+    // A kept memory opens its modal; a task's number is answered in words.
+    expect(['/why m3', '/why never push', '/why 3', '/why #3'].map(surfaceOf)).toEqual(['modal', 'modal', 'text', 'text']);
     // `/status` is a read whichever way it is typed: it carries the fleet and the six limits behind it (P14) and
     // now `/board`'s and `/cost`'s answers too, so a toast of it is not a toast. `/trace` and `/review` name a
     // pane §2 asks for and **nobody built** — quieting their text on the strength of the table would answer the

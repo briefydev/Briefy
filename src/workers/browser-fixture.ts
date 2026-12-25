@@ -47,4 +47,7 @@ export const eyeDriveFixture = (png: string): BrowserAccess => {
 };
 
 /** The goal seed of a browser host on `profile`'s dial: nothing remembered, looked at or spent, and flows of its own. */
-export const seedOn = (profile: ReturnType<GoalSeed['profile']> = 'manual'): GoalSeed => ({ profile: () => profile, memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined });
+export const seedOn = (profile: ReturnType<GoalSeed['profile']> = 'manual'): (() => GoalSeed) => {
+  const seed: GoalSeed = { profile: () => profile, memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined };
+  return () => seed;
+};

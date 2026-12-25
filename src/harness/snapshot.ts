@@ -14,7 +14,7 @@ import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { repoRoot } from '../core/repo.js';
 import { paths, writeOwnerOnly } from '../core/paths.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, valueOr, valuesOf, type Result } from '../core/result.js';
 import { realOf } from './git-programs.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { MAX_BYTES, MAX_ENTRIES } from './goal-external-files.js';
@@ -23,7 +23,7 @@ import { isCode } from '../core/changes.js';
 
 /** Where the files the chat changed are kept as they were, under Briefy's home: swept a week on (`earlier-life.ts`). */
 export const EDITS = 'edits';
-const editsDir = (): string => join(paths.home, EDITS);
+export const editsDir = (): string => join(paths.home, EDITS);
 
 /** The folders git ignores whole, by their paths in `root`: left out of a snapshot. An ignored file is kept. */
 const ignoredDirs = async (root: string): Promise<ReadonlySet<string>> => {
@@ -51,10 +51,7 @@ const kindOfMark = (mark: string): 'file' | 'dir' | 'link' | null => {
   const kind = mark.split(':')[0];
   return kind === 'file' || kind === 'dir' || kind === 'link' ? kind : null;
 };
-const lstatOr = async (path: string): Promise<Stats | null> => {
-  const s = await tryCatch(() => lstat(path));
-  return s.ok ? s.value : null;
-};
+const lstatOr = async (path: string): Promise<Stats | null> => valueOr(await tryCatch(() => lstat(path)), null);
 
 /** Every entry under `dir` (a path in `root`) but the git store and `skip`, with its mark — at most `cap`: null past
  *  it, or where a folder cannot be read. Links are entries, never walked into. */
@@ -89,8 +86,7 @@ const pastCap = (cap: { readonly entries: number; readonly bytes: number }): str
 
 /** **Sweep**: each snapshot older than a day, its copies and its manifest. A `^Z` after that says it is gone. */
 const sweepOld = async (now: number): Promise<void> => {
-  const names = await tryCatch(() => readdir(editsDir()));
-  for (const name of names.ok ? names.value : []) {
+  for (const name of valuesOf(await tryCatch(() => readdir(editsDir())))) {
     const id = name.replace(/\.json$/u, '');
     if (!ID.test(id)) continue;
     const s = await lstatOr(join(editsDir(), name));
@@ -163,7 +159,7 @@ const madeOf = (was: ReadonlyMap<string, string>, now: ReadonlyMap<string, strin
 /** **After the line ran**: what it changed, deleted or made, compared with the project kept. The copies of what it
  *  left alone go; a line that changed nothing keeps nothing. Said as `chat.ran`, so `^Z` reaches it. The count of
  *  entries changed, or 0. */
-export const settleSnap = async (snap: Snap, command: string, bus: EventBus, turnId: string): Promise<number> => {
+export const settleSnap = async (snap: Snap, command: string, { bus, turnId, asYou }: { readonly bus: EventBus; readonly turnId: string; /** The person's own session ran it. */ readonly asYou?: true | undefined }): Promise<number> => {
   // A folder git came to ignore whole while the line ran (an install's, a build's) is no change of the person's.
   const now = (await listed(snap.root, '', null, new Set([...snap.skip, ...(await ignoredDirs(snap.root))]))) ?? new Map<string, string>();
   const entries: Entry[] = [];
@@ -178,7 +174,7 @@ export const settleSnap = async (snap: Snap, command: string, bus: EventBus, tur
     return 0;
   }
   await writeOwnerOnly(manifestOf(snap.id), JSON.stringify({ root: snap.root, command, entries }));
-  bus.emit({ type: 'chat.ran', turnId, id: snap.id, command, root: snap.root, changed: entries.length, code: entries.some((e) => isCode(e.path)) });
+  bus.emit({ type: 'chat.ran', turnId, id: snap.id, command, root: snap.root, changed: entries.length, code: entries.some((e) => isCode(e.path)), ...(asYou === true ? { own: true } : {}) });
   return entries.length;
 };
 

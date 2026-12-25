@@ -9,7 +9,7 @@ import { RAW } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { askingPermits, createDispatcher, type Dispatcher } from '../harness/dispatch.js';
 import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
-import { branchesIn, remotePair, toolCtx, watchedCtx } from './fixture.js';
+import { branchesIn, remotePair, toolCtx, watchedCtx, went } from './fixture.js';
 import { createRegistry } from './registry.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
@@ -28,7 +28,9 @@ import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
+import { NO_CLIENT } from '../harness/ask.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
+import * as downloads from '../workers/cache-logins.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { chatPictures } from '../workers/scratch.js';
 import { workerWritesFor } from '../workers/worker-places.js';
@@ -42,7 +44,8 @@ const sandboxedRuns = (backend: ReturnType<typeof boundary.detectJailBackend> = 
   return vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
 };
 import * as snapshots from '../harness/snapshot.js';
-import type { Stamped } from '../core/events.js';
+import { createBus, type Stamped } from '../core/events.js';
+import { createAsker } from '../harness/ask.js';
 import { lastUndo } from '../core/undo.js';
 import { factOf } from '../ui/fact.js';
 import { createOwnDoor } from '../harness/own-door.js';
@@ -106,6 +109,15 @@ describe('the shell tool', () => {
     const failed = await shell.invoke({ command: 'echo nope >&2; exit 3' }, ctx);
     expect(failed.ok).toBe(false);
     expect(JSON.stringify(failed)).toContain('nope');
+  });
+
+  onHost('says on a line that failed what a folder that did not answer left closed', async () => {
+    const dir = await repo(), at = behindTheGate(dir, 'n', dialAt('auto-edits'));
+    vi.spyOn(downloads, 'cachesLate').mockReturnValue('your download folders are closed');
+    try {
+      const said = async (command: string): Promise<boolean> => JSON.stringify(await at.gate.call('c', 'shell', { command })).includes('your download folders are closed');
+      expect([await said('false'), await said('true')]).toEqual([true, false]);
+    } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 
   onHost('starts a command that keeps running, answers its pid at once, leaves it running, and stops it when asked', async () => {
@@ -174,6 +186,9 @@ describe('the shell tool', () => {
       expect(await shell.invoke({ command: 'npm test' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish', outside: true }, ctx)).toEqual({ ok: false, error: 'denied by user: shell' });
+      // A card nobody answered is no word of the user's.
+      const nobody = await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect(nobody.ok ? '' : nobody.error).toMatch(/^not allowed: shell\. Its card closed with/u);
       expect(await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve('y') })).toEqual({ ok: true, value: 'done' });
       // Outside it, what the reading finds is named first, as a line with no sandbox has it.
       expect(asked).toEqual([`It publishes; and ${OUTSIDE.charAt(0).toLowerCase()}${OUTSIDE.slice(1)}. Run “npm publish”?`]);
@@ -380,7 +395,8 @@ describe('a publish from the chat’s own shell', () => {
       // The CLI's settings folder, made empty where it was not there, is bound read-only.
       expect(args.some((a, at) => a === '--ro-bind' && args[at + 2] === join(dir, CONFIG_DIR))).toBe(true);
       // The folder its browser goals' pictures go to is there and bound, read-only, before any is taken.
-      expect(boundReadOnly(realpathSync(chatPictures()))).toBe(true);
+      const pictures = realpathSync(chatPictures());
+      expect(args.some((a, at) => a === '--ro-bind-try' && args[at + 1] === pictures && args[at + 2] === pictures)).toBe(true);
       expect(bare.ok ? bare.value.shut : bare.error).toBe('it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line');
       for (const box of [repo, bare]) if (box.ok) box.value.done();
     } finally { vi.restoreAllMocks(); }
@@ -512,6 +528,16 @@ describe('a publish from the chat’s own shell', () => {
     } finally { await endTurn(dir, 't1'); }
   }, 60_000);
 
+  inSandbox('takes a site’s card down with the line that wanted it, and says no answer came', async () => {
+    const dir = await folder(), at = behindTheGate(dir, 'n', dialAt('full-auto')), asker = createAsker(createBus());
+    Object.assign(at.ctx, { ask: asker.ask });
+    try {
+      const said = JSON.stringify(await at.gate.call('s', 'shell', { command: 'curl -s --max-time 2 https://example.invalid/; echo went on' }));
+      expect([asker.pending(), said.includes('went on')]).toEqual([[], true]);
+      expect(said).toContain('running it again asks again.');
+    } finally { await endTurn(dir, 't1'); }
+  }, 60_000);
+
   // The person's time on the card is not the command's: Briefy's limit stands still, and a limit of the command's own
   // that ran out meanwhile is told to the model, which said the site was down.
   inSandbox('does not count a wait on a site’s card against the command, and tells the model of the wait', async () => {
@@ -538,14 +564,72 @@ describe('a push in a line run as the person, decided as git starts it', () => {
     return { work, remote, asked, ctx: { ...toolCtx(work), ...dialAt('auto-edits'), ask: (text) => { asked.push(text); return Promise.resolve(answers.shift() ?? 'n'); } } };
   };
 
+  /** A program of that name in the project, which runs `script`. */
+  const program = (work: string, name: string, script: string): void => { writeFileSync(join(work, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 }); };
+
   it('asks at a push the line’s words do not show, and once at one they do', async () => {
     const { work, remote, asked, ctx } = await shipping(['n', 'y']);
     try {
       const refused = await shell.invoke({ command: './ship.sh' }, ctx);
       expect([refused.ok, branchesIn(remote)]).toEqual([false, '']);
+      expect(JSON.stringify(refused)).toContain('not pushed: the user said no');
+      const nobody = await shell.invoke({ command: './ship.sh' }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect([nobody.ok, branchesIn(remote), JSON.stringify(nobody).includes('not pushed: nobody said yes')]).toEqual([false, '', true]);
       expect(asked).toEqual([askedOf('./ship.sh', `it publishes: git sends HEAD to refs/heads/main to origin (${remote})`)]);
       expect((await shell.invoke({ command: 'git push -q origin HEAD:main' }, ctx)).ok).toBe(true);
       expect([asked.length, branchesIn(remote)]).toEqual([2, 'main']);
+    } finally { vi.restoreAllMocks(); await endTurn(work, 't1'); }
+  });
+
+  it('names a line run as the person no tool folder and no cache of Briefy’s', async () => {
+    const { work, ctx } = await shipping([]);
+    try {
+      const said = await shell.invoke({ command: 'printf "%s " "${GOPATH-unset}" "${CARGO_HOME-unset}" "${XDG_CACHE_HOME-unset}"' }, ctx);
+      expect(said.ok ? said.value : said.error).toMatch(/^unset unset unset/u);
+    } finally { vi.restoreAllMocks(); await endTurn(work, 't1'); }
+  });
+
+  it('does not run a coding CLI’s own push that nobody said yes to', async () => {
+    const { work, asked, ctx } = await shipping(['n']), command = 'qwen autofix-pr push 5';
+    try {
+      expect((await shell.invoke({ command }, ctx)).ok).toBe(false);
+      const nobody = await shell.invoke({ command }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect(nobody.ok ? '' : nobody.error).toMatch(/^not allowed: shell\. Its card closed with/u);
+      expect(asked).toEqual([`Briefy could not check these commits for secrets. It publishes. Run “${command}”?`]);
+    } finally { vi.restoreAllMocks(); await endTurn(work, 't1'); }
+  });
+
+  it('reads a push for secrets where the line’s one card names a coding CLI’s own push too', async () => {
+    const { work, remote, asked, ctx } = await shipping(['y', 'y']), value = 'kept-out-fixture-value-0123456789';
+    program(work, 'qwen', 'exit 0');
+    const command = 'git push -q origin HEAD:main && ./qwen autofix-pr push 5', card = `Briefy could not check these commits for secrets. It publishes. Run “${command}”?`;
+    try {
+      writeFileSync(join(work, 'notes.yml'), `note: ${value}\n`);
+      expect(await went(work, ['add', 'notes.yml'], {}) && await went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'Note it'], {})).toBe(true);
+      useKeptOut([{ said: 'the value of A_TOKEN', value }]);
+      const held = await shell.invoke({ command }, ctx);
+      expect([held.ok, branchesIn(remote)]).toEqual([false, '']);
+      useKeptOut([]);
+      expect((await shell.invoke({ command }, ctx)).ok).toBe(true);
+      expect([asked, branchesIn(remote)]).toEqual([[card, card], 'main']);
+    } finally { useKeptOut([]); vi.restoreAllMocks(); await endTurn(work, 't1'); }
+  });
+
+  it('takes a yes to a coding CLI’s post for that alone: a push its run makes asks by itself, and ^Z holds what it edits', async () => {
+    const { work, remote, asked, ctx } = await shipping(['y', 'n']);
+    program(work, 'copilot', 'echo edited > notes.md; ./ship.sh');
+    const command = './copilot -p hi --share-gist';
+    try {
+      const said = JSON.stringify(await shell.invoke({ command }, ctx));
+      expect(asked).toEqual([`It posts what others can read. Run “${command}”?`, askedOf(command, `it publishes: git sends HEAD to refs/heads/main to origin (${remote})`)]);
+      expect([branchesIn(remote), said.includes('^Z takes it back: 1 file kept as it was')]).toEqual(['', true]);
+    } finally { vi.restoreAllMocks(); await endTurn(work, 't1'); }
+  });
+
+  it('asks nothing at a push with nothing to send', async () => {
+    const { work, asked, ctx } = await shipping(['y']);
+    try {
+      expect([(await shell.invoke({ command: './ship.sh' }, ctx)).ok, (await shell.invoke({ command: './ship.sh' }, ctx)).ok, asked.length]).toEqual([true, true, 1]);
     } finally { vi.restoreAllMocks(); await endTurn(work, 't1'); }
   });
 
@@ -989,6 +1073,19 @@ describe('the turn’s own scratch folder', () => {
     symlinkSync(join(folder, 'deck.pdf'), join(dir, 'deck.pdf'));
     await endTurn(dir, 't1');
     expect([existsSync(folder), readFileSync(join(dir, 'deck.pdf'), 'utf8'), lstatSync(join(dir, 'deck.pdf')).isSymbolicLink()]).toEqual([false, 'pdf bytes', false]);
+  });
+
+  onHost('keeps a line from the folder of another chat’s turn, and hands it what an earlier line of its own left', async () => {
+    const [dir, elsewhere] = [await project(), await project()], theirs = await turnScratch(elsewhere, 't9');
+    if (theirs === null) throw new Error('no turn folder');
+    writeFileSync(join(theirs, 'a.txt'), 'theirs');
+    const at = watched(dir, 'auto-edits');
+    try {
+      expect(await at.gate.call('a', 'shell', { command: 'echo "echo mine" > "$TMPDIR/step.sh"' })).toMatchObject({ ok: true });
+      expect(await at.gate.call('b', 'shell', { command: 'sh "$TMPDIR/step.sh"' })).toEqual({ ok: true, value: 'mine' });
+      expect(await at.gate.call('c', 'shell', { command: `cat ${theirs}/a.txt` })).toMatchObject({ ok: false });
+      expect(readFileSync(join(theirs, 'a.txt'), 'utf8')).toBe('theirs');
+    } finally { await endTurn(dir, 't1'); await endTurn(elsewhere, 't9'); }
   });
 
   onHost('hands each turn its own folder as TMPDIR, and takes it away when the turn ends', async () => {

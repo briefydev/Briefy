@@ -75,4 +75,15 @@ describe("a managed round's clock", () => {
     // The round's clock ended the silence before the loop's own SILENT_MS wait ran out.
     expect(ranOut).toBe(0);
   });
+
+  it('waits past its clock for the first word of a server that may load the model first', async () => {
+    ranOut = 0;
+    const r = await asked({ ...managed(0), slowToStart: true });
+    expect([r.ok && r.value.text, ranOut]).toEqual(['changed', 1]);
+  });
+
+  it('starts at that first word: a server silent after it is still ended', async () => {
+    const r = await asked({ ...managed(0), slowToStart: true, async *stream(req, signal) { yield { type: 'delta', text: 'one word' }; yield* managed(0).stream(req, signal); } });
+    expect(r.ok ? '' : r.error).toContain('The operation timed out.');
+  });
 });

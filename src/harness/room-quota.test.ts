@@ -2,6 +2,7 @@
 // to hand the room to another CLI that can take it — its room opens here, it is signed in, the quota has nothing
 // against it — on your word, through the hand-over `/switch` makes.
 import { describe, expect, it, vi } from 'vitest';
+import { CUT_OFF, unlessCut, whyCut } from '../core/cut-off.js';
 import { createBus } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
 import { openStore } from '../memory/store.js';
@@ -29,7 +30,7 @@ const unanswered = (): { readonly asker: ReturnType<typeof createAsker>; readonl
 
 /** A room #3 on `from` at rest in a real checkout, the CLIs a room opens on here, and every card answered `answer`
  *  ('' leaves them up). What the rooms were asked to do is written to `calls`. */
-const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly AdapterId[]; readonly answer: string; readonly signedIn: readonly AdapterId[] }) => {
+const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly AdapterId[]; readonly answer: string; readonly signedIn: readonly AdapterId[]; readonly paid?: Readonly<Partial<Record<AdapterId, string>>> }) => {
   const { w } = await workedCheckout();
   const store = openStore(':memory:');
   if (!store.ok) throw store.error;
@@ -42,10 +43,10 @@ const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly A
   };
   const said: string[] = [];
   const rooms: Pick<Rooms, 'clis' | 'ledger' | 'said' | 'carry'> = {
-    clis: () => [o.from, ...o.clis].map((id) => ({ id, models: [] })),
+    clis: () => [o.from, ...o.clis].map((id) => ({ id, models: [], ...(o.paid?.[id] === undefined ? {} : { paid: o.paid[id] }) })),
     ledger: () => ok({ id: '3', ledger: turnLedger(w), state: 'idle', room: w, adapter: o.from }),
     said: () => null,
-    carry: (id, to) => did(`carry ${id} to ${to.adapter ?? ''}: ${to.first?.split('\n')[0] ?? ''} | ${to.handed?.typed.split('\n')[0] ?? ''}`, 'said' as const),
+    carry: (id, to) => unlessCut(to.off, () => did(`carry ${id} to ${to.adapter ?? ''}: ${to.first?.split('\n')[0] ?? ''} | ${to.handed?.typed.split('\n')[0] ?? ''}`, 'said' as const)),
   };
   const heard = roomRefusals({ bus, asker, store: store.value, quota, doorOf: (cli) => doorSigned({ signed: o.signedIn.includes(cli) }), rooms: () => rooms, say: (taskId, line) => said.push(`${taskId}: ${line}`) });
   return { heard, quota, bus, cards, calls, said, asker };
@@ -53,7 +54,7 @@ const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly A
 
 describe('a room whose CLI is out of quota', () => {
   it('is recorded where quota is read, and offered on one card to the signed-in CLIs with quota left, the most headroom first', async () => {
-    const r = await refusing({ from: 'codex', clis: ['raw-openai', 'gemini', 'raw-ollama'], answer: 'go on in raw-ollama', signedIn: ['raw-openai', 'raw-ollama'] });
+    const r = await refusing({ from: 'codex', clis: ['raw-openai', 'gemini', 'raw-ollama'], answer: 'go on in raw-ollama (this machine)', signedIn: ['raw-openai', 'raw-ollama'], paid: { 'raw-ollama': 'this machine' } });
     // The other API's vendor said no a moment ago: it has no quota to take the room on.
     r.bus.emit({ type: 'worker.quota', adapter: 'raw-openai', status: 'rejected', utilization: null, resetsAt: null, window: 'five_hour' });
     r.heard('3', 'codex', { kind: 'refused', words: WORDS });
@@ -63,9 +64,17 @@ describe('a room whose CLI is out of quota', () => {
       expect(r.calls).toHaveLength(1);
     });
     // Task row 113: the same agent goes on in the other CLI, in its own tab — nothing is closed, no new agent is filed.
-    expect(r.cards.map((c) => [c.text, c.options])).toEqual([[`#3's Codex is out of quota: ${WORDS}\ncarry it on in another CLI — the same agent, in its own tab, with your asks, the answers and the work`, ['go on in raw-ollama', 'not now']]]);
+    expect(r.cards.map((c) => [c.text, c.options])).toEqual([[`#3's Codex is out of quota: ${WORDS}\ncarry it on in another CLI — the same agent, in its own tab, with your asks, the answers and the work`, ['go on in raw-ollama (this machine)', 'not now']]]);
     // Task row 122: the CLI is handed the chat, and told to go on with the turn that was refused.
     expect(r.calls[0]).toMatch(/^carry 3 to raw-ollama: Go on from where it stopped\. \| You are taking over this work from Codex, in the checkout it worked in/u);
+  });
+
+  it('says beside each CLI what pays for it, also where that is not known', async () => {
+    const r = await refusing({ from: 'codex', clis: ['copilot', 'gemini'], answer: 'not now', signedIn: ['copilot', 'gemini'], paid: { copilot: 'the key you gave its agents', gemini: '' } });
+    r.heard('3', 'codex', { kind: 'refused', words: WORDS });
+    await vi.waitFor(() => { expect(r.cards).toHaveLength(1); });
+    expect([...(r.cards[0]?.options ?? [])].sort()).toEqual(['go on in Copilot (the key you gave its agents)', 'go on in Gemini (what pays is not known here)', 'not now']);
+    expect(r.calls).toEqual([]);
   });
 
   it('is left as it is on "not now", and says so on its row where no CLI can take it — with no card', async () => {
@@ -81,6 +90,20 @@ describe('a room whose CLI is out of quota', () => {
       expect(alone.said).toEqual([`3: Codex is out of quota: ${WORDS} — no other CLI signed in here has quota left to take it; + opens an agent on one of your API keys`]);
     });
     expect(alone.cards).toEqual([]);
+  });
+
+  it('is not switched for a phone that answered its card and was cut off before the switch', async () => {
+    const phone = new AbortController(), r = await refusing({ from: 'codex', clis: ['raw-ollama'], answer: '', signedIn: ['raw-ollama'] });
+    r.bus.subscribe((e) => {
+      if (e.type !== 'question.asked') return;
+      r.asker.answer(e.questionId, e.options[0] ?? '', undefined, { off: whyCut(phone.signal) });
+      phone.abort();
+    });
+    r.heard('3', 'codex', { kind: 'refused', words: WORDS });
+    await vi.waitFor(() => {
+      expect(r.said).toEqual([`3: ${CUT_OFF}`]);
+    });
+    expect(r.calls).toEqual([]);
   });
 
   it('takes its card down once its CLI is asked again, and hears its next answered turn as its quota back', async () => {

@@ -1,7 +1,7 @@
 // A native browser chat retains its request evidence after supervised execution ends.
 import { onAbort } from '../core/abort.js';
 import type { EventBus } from '../core/events.js';
-import { err, ok, toError, type Result } from '../core/result.js';
+import { err, ok, orThrow, toError, type Result } from '../core/result.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { bindFiledParent } from './accounting-parent.js';
@@ -9,7 +9,7 @@ import { requestTaskStop } from './task-stop.js';
 import { ownedTaskRun } from './work-owner.js';
 import { board } from './task-row.js';
 
-export type ChatTurn = { readonly turnId: string; readonly line?: string; readonly parentRequest?: RequestIdentity; readonly signal?: AbortSignal };
+export type ChatTurn = { readonly turnId: string; readonly callId?: string; readonly line?: string; readonly parentRequest?: RequestIdentity; readonly signal?: AbortSignal };
 type Context = { readonly store: Store; readonly repo: string; readonly bus: EventBus };
 const STOPPED = 'Browser chat turn was stopped.';
 
@@ -62,8 +62,7 @@ export const ownedChatBrowse = async <T>(o: Context, id: string, turn: ChatTurn,
   const stop = (reason: string): void => {
     if (stopState.failure !== null) throw new Error(stopState.failure);
     if (stopSaved) return;
-    const saved = stopped(o, made.value, reason);
-    if (!saved.ok) throw saved.error;
+    orThrow(stopped(o, made.value, reason));
     stopSaved = true;
   };
   const leave = onAbort(turn.signal, () => {

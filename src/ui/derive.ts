@@ -34,6 +34,7 @@ import { tabNamed } from './settings-rows.js';
 import { namedTask } from '../core/task-name.js';
 import type { Known } from '../core/commands.js';
 import { misfit } from '../core/router.js';
+import { rowsCalled } from '../providers/models.js';
 import { isUnknown } from '../core/schema.js';
 
 /** Nothing on screen moves by itself: the clock can stop (2.1d iv). Nothing is in progress — the one list of what is
@@ -70,13 +71,13 @@ export const uiMoved = (e: Stamped, asProfile: (word: string) => Profile | null)
   const moved = e.type === 'profile.changed' ? asProfile(e.profile) : null;
   if (moved !== null) return { profile: moved };
   if (e.type === 'room.away') return { away: { taskId: e.taskId, lines: e.lines } };
-  return e.type === 'shadow.changed' ? { shadow: { state: isUnknown(e.state) ? 'off' : e.state, line: e.line, mayConfirm: e.mayConfirm } } : null;
+  return e.type === 'shadow.changed' ? { shadow: { state: isUnknown(e.state) ? 'off' : e.state, line: e.line, mayConfirm: e.mayConfirm, elsewhere: e.elsewhere } } : null;
 };
 
 /** A repo nobody has said is in shadow. */
 const NOT_SHADOWED: Ui['shadow'] = { state: 'off', line: '', mayConfirm: false };
 
-export const initialUi = (props: { readonly profile: Profile; readonly fronts: FrontListResult | null; readonly mouse: boolean; readonly shadow?: Ui['shadow'] | undefined; readonly leave?: string | undefined }): Ui => ({ ...(props.leave === undefined ? {} : { leave: props.leave }), crewFilter: 'working', welcome: null, tour: null, focus: 'input', hover: null, dragging: null, grip: null, callFolds: {}, selecting: null, selection: null, timeline: null, motion: true, details: false, diffFolds: {}, repoAt: null, adding: false, tabs: [], pane: 'live', panes: { live: 0, owned: 0, rail: 0, repos: 0 }, answering: null, search: null, files: null, repoIndex: 0, replay: null, mouse: props.mouse, deck: false, dial: false, screen: null, surface: null, prefix: false, diffPin: 'auto', newTask: null, browse: null, modalScroll: 0, cardHidden: null, cockpitAt: { width: DEFAULT_WIDTH, repos: 0, workers: 0, dock: DOCK_DEFAULT, diff: null }, cockpit: openingCockpit, settings: null, marks: 'dots', rowMenu: null, scroll: 0, detail: false, selected: null, boardAt: null, tabBefore: null, attached: null, menuIndex: 0, profile: props.profile, shadow: props.shadow ?? NOT_SHADOWED, picking: props.fronts !== null && !props.fronts.chosen && props.fronts.fronts.length > 0, pick: -1, pickFor: 0, choice: 0, lastCtrlC: 0, ctrlCTurn: null, lastCtrlD: 0, lastEsc: 0, focused: true });
+export const initialUi = (props: { readonly profile: Profile; readonly fronts: FrontListResult | null; readonly mouse: boolean; readonly shadow?: Ui['shadow'] | undefined; readonly leave?: string | undefined }): Ui => ({ ...(props.leave === undefined ? {} : { leave: props.leave }), crewFilter: 'working', welcome: null, tour: null, focus: 'input', hover: null, dragging: null, grip: null, callFolds: {}, selecting: null, selection: null, timeline: null, motion: true, details: false, diffFolds: {}, repoAt: null, adding: false, tabs: [], pane: 'live', panes: { live: 0, owned: 0, rail: 0, repos: 0 }, answering: null, search: null, files: null, repoIndex: 0, replay: null, mouse: props.mouse, deck: false, dial: false, screen: null, surface: null, prefix: false, diffPin: 'auto', newTask: null, browse: null, modalScroll: 0, cardHidden: null, cockpitAt: { width: DEFAULT_WIDTH, repos: 0, workers: 0, dock: DOCK_DEFAULT, diff: null }, cockpit: openingCockpit, settings: null, marks: 'dots', rowMenu: null, detail: false, selected: null, boardAt: null, tabBefore: null, attached: null, menuIndex: 0, profile: props.profile, shadow: props.shadow ?? NOT_SHADOWED, picking: props.fronts !== null && !props.fronts.chosen && props.fronts.fronts.length > 0, pick: -1, pickFor: 0, choice: 0, lastCtrlC: 0, ctrlCTurn: null, lastCtrlD: 0, lastEsc: 0, focused: true });
 
 const filesPopup = (editor: Editor, menuIndex: number, files: readonly string[], complete: Complete): Popup => {
   const m = mentionAt(editor.text, editor.cursor);
@@ -336,8 +337,11 @@ const plainRoute = (text: string, c: LineContext): LineRoute | null => {
   return addressed(c) === null ? null : { go: 'tell', id: c.attached ?? '' };
 };
 
-/** The names the board's workers go by: what stands where a command takes a task (`core/commands.ts Known`). */
-const knownIn = (c: Pick<ScreenContext, 'rows'>): Known => ({ workers: () => c.rows.flatMap((r) => (r.name === undefined || r.name === '' ? [] : [r.name])) });
+/** The names the board's workers and the listed models go by, as the daemon reads a command's words (`core/commands.ts Known`). */
+export const knownIn = (c: { readonly rows: readonly { readonly name?: string }[]; readonly fronts: FrontListResult | null }): Known => ({
+  workers: () => c.rows.flatMap((r) => (r.name === undefined || r.name === '' ? [] : [r.name])),
+  models: (said) => rowsCalled(c.fronts?.fronts ?? [], said).length > 0,
+});
 
 /** A line for Briefy: a turn now, or queued behind the one in flight. */
 const sent = (c: Pick<LineContext, 'busy'>): LineRoute => (c.busy ? { go: 'queue', id: '' } : { go: 'turn', id: '' });
@@ -415,9 +419,9 @@ const SETTINGS_LINE = /^\/settings(?:\s+(?!\s)(.+))?$/u;
 const settingsOpened = (text: string): Partial<Ui> | null => {
   const word = SETTINGS_LINE.exec(text.trim())?.[1]?.trim();
   if (word === undefined) return SETTINGS_LINE.test(text.trim()) ? { settings: SETTINGS_OPEN } : null;
-  // The daemon's own words, said and never searched for: the plan-chat switch, the keep-or-move answer and a feature
+  // The daemon's own words, said and never searched for: the plan-chat switch, the user's own work's, the keep-or-move answer and a feature
   // turned on or off (`harness/settings-said.ts`, `core/features.ts`). A bare `chat` or `phone` is still a search.
-  if (word.startsWith('plan-chat ') || /^chat\s+(?:keep|move)$/u.test(word) || featureWord(word)) return null;
+  if (word.startsWith('plan-chat ') || word.startsWith('own-work ') || /^chat\s+(?:keep|move)$/u.test(word) || featureWord(word)) return null;
   const tab = tabNamed(word);
   return { settings: tab < 0 ? { ...SETTINGS_OPEN, search: word } : { ...SETTINGS_OPEN, tab } };
 };

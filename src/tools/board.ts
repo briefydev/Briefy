@@ -7,13 +7,13 @@ import { z } from 'zod';
 import { filesNamed } from '../core/changes.js';
 import { MENU_COMMANDS } from '../core/commands.js';
 import { fit, shownOf } from '../core/fit.js';
-import { plural, taskWord } from '../core/words.js';
+import { plural, stopResumes, taskWord } from '../core/words.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
 import { DONE_STATES, FAILED_STATES, TERMINAL } from '../harness/landing.js';
 import { newestVerdict, onBaseOf, verdictGate } from '../harness/nothing-ran.js';
-import { defineTool, toolOk } from './types.js';
+import { defineTool, toolOk, type TaskControls } from './types.js';
 import { paysFor } from '../providers/index.js';
-import { lifecycleState } from '../core/lifecycle.js';
+import { lifecycleState, standing } from '../core/lifecycle.js';
 import { madeLine } from '../core/made.js';
 import { madeOf } from '../harness/made-of.js';
 import { uncommittedFiles } from '../workers/worktree.js';
@@ -51,13 +51,23 @@ const goalSaid = (r: TaskRow): readonly string[] => (r.goalId === null ? [] : [`
 /** **What it made, and where the person has it** (`core/made.ts`): the chat read "no kept file" off a film it had kept. */
 const madeSaid = (made: string): readonly string[] => (made === '' ? [] : [`made: ${made}`]);
 
+/** What the board reads of the runner, beside the rows. */
+export type Runs = Pick<TaskControls, 'pausing'>;
+/** **A task's state, with the stop or pause its worker was asked for and has not reached**: the row alone says `running`
+ *  until then, and the chat said a task paused with its goal was still at work. */
+export const stateSaid = (r: TaskRow, runs: Runs): string => {
+  if (standing(r.state) !== 'moving') return taskWord(r);
+  if ((r.stopReason ?? '') !== '') return `${r.state}, asked to stop`;
+  return runs.pausing?.(r.id) === true ? `${r.state}, asked to pause at its next checkpoint` : r.state;
+};
+
 /** One task, one line: everything the front needs to speak about it without guessing. `gate`: it finished on a
  *  verdict that ran no check (row 41), or one the judge took over red checks — said beside its state, as its
  *  row says it, or the front read "done" as checked and said so when asked later. */
-const taskLine = (r: TaskRow, o: { readonly gate: string | null; readonly made: string; readonly whole?: boolean }): string =>
+const taskLine = (r: TaskRow, o: { readonly gate: string | null; readonly made: string; readonly whole?: boolean; readonly runs: Runs }): string =>
   [
     `#${r.id}`,
-    taskWord(r),
+    stateSaid(r, o.runs),
     ...(o.gate === null ? [] : [o.gate]),
     r.mode,
     r.adapter ?? 'no worker yet',
@@ -77,21 +87,21 @@ const goalLine = (g: GoalRow, { whole }: { readonly whole: boolean }): string =>
 const inPlay = (g: GoalRow): boolean => !lifecycleState('goal', g.state) || g.state === 'running' || g.state === 'awaiting' || g.state === 'planning';
 
 type Boards = Pick<Store, 'tasks' | 'goals' | 'events'>;
-const finishedLine = (store: Boards, r: TaskRow, { whole }: { readonly whole: boolean }): string =>
-  taskLine(r, { gate: DONE_STATES.has(r.state) ? verdictGate(newestVerdict(store, r.id), onBaseOf(store, r.id)) : null, made: DONE_STATES.has(r.state) ? madeLine(madeOf(store, r.id)) : '', whole });
+const finishedLine = (store: Boards, r: TaskRow, { whole, runs }: { readonly whole: boolean; readonly runs: Runs }): string =>
+  taskLine(r, { gate: DONE_STATES.has(r.state) ? verdictGate(newestVerdict(store, r.id), onBaseOf(store, r.id)) : null, made: DONE_STATES.has(r.state) ? madeLine(madeOf(store, r.id)) : '', whole, runs });
 
 /** One task or goal by its id, its texts whole: what a cut row's mark names. */
-const rowText = (store: Boards, id: string): string => {
+const rowText = (store: Boards, id: string, runs: Runs): string => {
   const rows = store.tasks(), goals = store.goals();
   if (!rows.ok) return rows.error.message;
   if (!goals.ok) return goals.error.message;
   const task = rows.value.find((r) => r.id === id), goal = goals.value.find((g) => g.id === id);
-  return task !== undefined ? finishedLine(store, task, { whole: true }) : goal !== undefined ? goalLine(goal, { whole: true }) : `no task or goal ${id} on this board`;
+  return task !== undefined ? finishedLine(store, task, { whole: true, runs }) : goal !== undefined ? goalLine(goal, { whole: true }) : `no task or goal ${id} on this board`;
 };
 
 /** The rows a repo's board holds, newest last: every task still in play, and the newest finished ones. `all`
  *  lists every row there is. Read as the sidebar reads it — the same store, the same scope (A8). */
-export const boardText = (store: Boards, o: { readonly all: boolean }): string => {
+export const boardText = (store: Boards, o: { readonly all: boolean; readonly runs?: Runs }): string => {
   const rows = store.tasks();
   if (!rows.ok) return rows.error.message;
   const goals = store.goals();
@@ -101,18 +111,19 @@ export const boardText = (store: Boards, o: { readonly all: boolean }): string =
   const hidden = rows.value.length - shown.length;
   const goalLines = (goals.ok ? goals.value : []).filter((g) => o.all || inPlay(g)).map((g) => goalLine(g, { whole: false }));
   return [
-    ...(shown.length === 0 ? ['no tasks on this board yet'] : shown.map((r) => finishedLine(store, r, { whole: false }))),
+    ...(shown.length === 0 ? ['no tasks on this board yet'] : shown.map((r) => finishedLine(store, r, { whole: false, runs: o.runs ?? {} }))),
     ...(hidden > 0 ? [`… ${String(hidden)} older finished task${hidden === 1 ? '' : 's'} not listed (all: true lists them)`] : []),
     ...(goalLines.length === 0 ? [] : ['goals:', ...goalLines]),
   ].join('\n');
 };
 
-/** The tasks and goals in play alone, '' where none is: what rides on a typed line. */
-export const liveText = (store: Boards): string => {
+/** The tasks and goals in play alone, '' where none is: what rides on a typed line. `brief`: the line of one said in
+ *  brief, null for one said in full. */
+export const liveText = (store: Boards, runs: Runs = {}, brief: (id: string) => string | null = () => null): string => {
   const rows = store.tasks(), goals = store.goals();
   return [
-    ...(rows.ok ? rows.value : []).filter((r) => !TERMINAL.has(r.state) && r.state !== 'dropped').map((r) => taskLine(r, { gate: null, made: '' })),
-    ...(goals.ok ? goals.value : []).filter(inPlay).map((g) => goalLine(g, { whole: false })),
+    ...(rows.ok ? rows.value : []).filter((r) => !TERMINAL.has(r.state) && r.state !== 'dropped').map((r) => brief(r.id) ?? taskLine(r, { gate: null, made: '', runs })),
+    ...(goals.ok ? goals.value : []).filter(inPlay).map((g) => brief(g.id) ?? goalLine(g, { whole: false })),
   ].join('\n');
 };
 
@@ -121,7 +132,7 @@ export const leftIn = async ({ id, worktree: at }: Pick<TaskRow, 'id' | 'worktre
   if (at === null || at === '' || !(await stat(at).then(() => true, () => false))) return [];
   const left = await uncommittedFiles(at);
   if (!left.ok) return [`#${id}: whether ${at} holds uncommitted work could not be read: ${left.error.message}`];
-  return left.value.length === 0 ? [] : [`#${id} left ${plural(left.value.length, 'changed file')} uncommitted, on no branch: ${filesNamed(left.value)} — kept in ${at} — /resume ${id} goes on from there`];
+  return left.value.length === 0 ? [] : [`#${id} left ${plural(left.value.length, 'changed file')} uncommitted, on no branch: ${filesNamed(left.value)} — kept in ${at} — ${stopResumes(id)} from there`];
 };
 
 /** **What a task that ended short left uncommitted**, read off its checkout now: its branch holds none of it, so a row
@@ -145,8 +156,8 @@ export const board = defineTool({
   // The model, the dial, the limits and the spend are `/status details`' own words: said here when asked, not on every line.
   handler: async (input, ctx) => {
     const id = input.id?.replace(/^#/u, ''), left = await leftText(ctx.store, id);
-    if (id !== undefined) return toolOk([rowText(ctx.store, id), ...left].join('\n'));
+    if (id !== undefined) return toolOk([rowText(ctx.store, id, ctx.tasks), ...left].join('\n'));
     const now = await ctx.command('/status details');
-    return toolOk([[boardText(ctx.store, { all: input.all }), ...left].join('\n'), now.ok ? now.value : now.error, TYPED].join('\n\n'));
+    return toolOk([[boardText(ctx.store, { all: input.all, runs: ctx.tasks }), ...left].join('\n'), now.ok ? now.value : now.error, TYPED].join('\n\n'));
   },
 });

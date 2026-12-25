@@ -7,8 +7,9 @@
 // between a check here and its use.
 import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, type Dirent, type Stats } from 'node:fs';
-import { lstat, lutimes, open, opendir, readdir, rename, rm, type FileHandle } from 'node:fs/promises';
+import { lstat, lutimes, open, opendir, readdir, realpath, rename, rm, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { removeTree } from '../core/files.js';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
@@ -20,6 +21,8 @@ export const WRITTEN_BYTES = 33_554_432;
 export const LOOK_NAMES = 4096;
 const PENDING = '.tmp';
 const PENDING_BYTES = 6;
+/** Who may read, write and run a file: never setuid, setgid or the sticky bit. */
+const PERMISSIONS = 0o777;
 
 /** The name a file is written under before it is renamed into place, so nobody reads half of it. */
 export const pendingOf = (path: string): string => `${path}.${randomBytes(PENDING_BYTES).toString('hex')}${PENDING}`;
@@ -50,7 +53,7 @@ const downTo = (dir: string, root: string | null = vendorOf(dir)): readonly stri
 };
 
 /** Opened never following a link, and never waiting on a pipe's other end. */
-const READING = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+export const READING = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const NOT_PLAIN = 'is not a plain file with one name';
 /** Whether an open file is a plain one with one name, and still what its folder holds under that name. */
 const plain = (stat: Stats): boolean => stat.isFile() && stat.nlink === 1;
@@ -81,13 +84,13 @@ export const openWritten = async (path: string): Promise<FileHandle> => {
 };
 
 /** One read whole; it fails as a read does where the file is missing, and where it is not a plain file or longer than
- *  `most`: only a CLI's own log is read at any length. */
+ *  `most`: only a CLI's own log is read at any length. One that grows meanwhile is read as long as it was. */
 export const wholeWritten = async (path: string, most: number = WRITTEN_BYTES): Promise<Buffer> => {
   const file = await openWritten(path);
   try {
     const { size } = await file.stat();
     if (size > most) throw new Error(`${path} is ${String(size)} bytes, and no more than ${String(most)} is read`);
-    return await file.readFile();
+    return await bytesOf(file, size);
   } finally {
     await file.close();
   }
@@ -152,8 +155,9 @@ export type JailWritten = {
   /** Its plain files `matches` names, oldest first; none while the folder is not one of its own. */
   readonly names: (matches: (name: string) => boolean) => Promise<readonly string[]>;
   readonly read: (name: string) => Promise<Result<ReadWritten, Error>>;
-  /** Written whole: to a new pending file, then renamed over the name. */
-  readonly write: (name: string, text: string | Uint8Array) => Promise<Result<void, Error>>;
+  /** Written whole: to a new pending file, then renamed over the name. `keepMode`: with the permissions of the plain file
+   *  that was there. */
+  readonly write: (name: string, text: string | Uint8Array, o?: { readonly keepMode?: true }) => Promise<Result<void, Error>>;
   readonly remove: (name: string) => Promise<void>;
   /** The file's times set to now; one that has gone is left gone. */
   readonly touch: (name: string) => Promise<void>;
@@ -217,12 +221,14 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
       await file.close();
     }
   });
-  const write: JailWritten['write'] = (name, text) => tryCatch(async () => {
+  const write: JailWritten['write'] = (name, text, o = {}) => tryCatch(async () => {
     await held();
+    const was = o.keepMode === true ? await tryCatch(() => lstat(at(name))) : null;
     const pending = pendingOf(at(name));
     const file = await open(pending, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW);
     try {
       await file.writeFile(text);
+      if (was?.ok === true && was.value.isFile()) await file.chmod(was.value.mode & PERMISSIONS);
     } finally {
       await file.close();
     }
@@ -255,6 +261,33 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
       return found.ok && found.value;
     },
   };
+};
+
+const OWN_FOLDER = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+const OWNER_ALL = 0o700;
+/** `dir` and each folder in it made its user's to change, never one a link leads to: the mode is set on the folder opened,
+ *  once that is the one the disk has at this very path, before its path is resolved and after. One that cannot be opened is
+ *  left as it is. */
+const madeWritable = async (dir: string): Promise<void> => {
+  const mine = await tryCatch(async () => {
+    const folder = await open(dir, OWN_FOLDER);
+    try {
+      const held = await folder.stat(), standing = async (): Promise<boolean> => { const there = await lstat(dir); return there.ino === held.ino && there.dev === held.dev; };
+      if (!(await standing()) || (await realpath(dir)) !== dir || !(await standing())) return false;
+      if ((held.mode & OWNER_ALL) !== OWNER_ALL) await folder.chmod(held.mode | OWNER_ALL);
+      return true;
+    } finally { await folder.close(); }
+  });
+  if (!mine.ok || !mine.value) return;
+  const inside = await tryCatch(() => readdir(dir, { withFileTypes: true }));
+  for (const entry of inside.ok ? inside.value : []) if (entry.isDirectory()) await madeWritable(join(dir, entry.name));
+};
+/** **What an earlier life left, removed though a folder in it is read-only**, as Go's module cache is: tried as it is, then
+ *  once more with its own folders writable. It rejects where something still stands. */
+export const removeLeft = async (path: string): Promise<void> => {
+  if ((await tryCatch(() => removeTree(path))).ok) return;
+  await madeWritable(join(await realpath(dirname(path)), basename(path)));
+  await removeTree(path);
 };
 
 /** A one-line file of the daemon's in a folder a jail writes, rewritten as its value moves: the newest is the one left. */

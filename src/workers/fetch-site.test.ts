@@ -29,6 +29,13 @@ describe("the Claude Code worker's own web fetch, asked as the proxy asks", () =
     ]);
   });
 
+  it('says that nobody answered, never that the site was refused', async () => {
+    const hook = forbidHook({ forbid: () => null, allowHost: () => Promise.resolve(null), workerId: 'w1' });
+    const said = JSON.stringify(await run(hook, call('WebFetch', { url: 'https://new.example.net/', prompt: 'read' })));
+    expect(said).toContain('nobody answered its card');
+    expect(said).not.toContain('refused on its card');
+  });
+
   it('asks nothing for this machine, another tool, a call with no URL, a rule that refuses first, or a hook with no policy', async () => {
     const allowHost = vi.fn(() => Promise.resolve(false));
     const hook = forbidHook({ forbid: (tool) => (tool === 'Bash' ? 'never push' : null), allowHost, workerId: 'w1' });
@@ -43,5 +50,15 @@ describe("the Claude Code worker's own web fetch, asked as the proxy asks", () =
     // The chat's own hook carries no policy: its fetch is yours, as before.
     expect(await run(forbidHook({ forbid: () => null }), call('WebFetch', { url: 'https://evil.example.net/', prompt: 'read' }))).toEqual({});
     expect(allowHost).toHaveBeenCalledTimes(0);
+  });
+
+  it('refuses a call whose rules cannot be read, says it may be tried again, and lets the next one go on', async () => {
+    let unread = true;
+    const hook = forbidHook({ forbid: () => { if (unread) throw new Error('unread'); return null; } });
+    const ls = call('Bash', { command: 'ls' });
+    expect(await run(hook, ls)).toEqual(denied('refused by Briefy: the rules could not be read for this call, so it did not run. Try it again.'));
+    unread = false;
+    expect(await run(hook, ls)).toEqual({});
+    expect(await run(forbidHook({ forbid: () => Promise.reject(new Error('unread')) }), ls)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
   });
 });

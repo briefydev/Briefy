@@ -1,10 +1,9 @@
 // Files inside one root (R3): resolve safely, read, list, search — shared by the front's read-only tools and
-// the raw worker's tools. Nothing here writes.
-import { readFile, realpath, rm } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+// the raw worker's tools. Nothing here writes, and `removeTree` alone removes.
+import { lstat, readFile, realpath, rm } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { cutAt, pageOf } from './fit.js';
-import { attempt, err, ok, toError, tryCatch, type Result } from './result.js';
-import { log } from './log.js';
+import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { git } from './git-output.js';
 import { walkFiles } from './walk.js';
 
@@ -23,6 +22,20 @@ export const inside = (root: string, path: string): Result<string, string> => {
   const full = resolve(root, path);
   const rel = relative(root, full);
   return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? ok(full) : err(`path leaves the repo: ${path}`);
+};
+
+/** Where Briefy may write `path` beneath `root`: null where a link, one that leads nowhere included, stands at the name or
+ *  at a folder above it, or where the path leaves the root. */
+export const placeInside = async (root: string, path: string): Promise<string | null> => {
+  const full = inside(root, path);
+  if (!full.ok || full.value === resolve(root)) return null;
+  let at = resolve(root);
+  for (const part of relative(at, full.value).split(sep)) {
+    at = join(at, part);
+    const got = await tryCatch(() => lstat(at));
+    if (got.ok ? got.value.isSymbolicLink() : !('code' in got.error) || got.error.code !== 'ENOENT') return null;
+  }
+  return at;
 };
 
 /** The real directory a path names when it is one under `root`, and '' when it is not — the same shape
@@ -184,9 +197,3 @@ export const searchFiles = async (root: string, pattern: string, scope: SearchSc
 const REMOVE_RETRIES = 5;
 const REMOVE_RETRY_MS = 50;
 export const removeTree = (path: string): Promise<void> => rm(path, { recursive: true, force: true, maxRetries: REMOVE_RETRIES, retryDelay: REMOVE_RETRY_MS });
-/** **A folder Briefy set aside, removed behind the work that set it aside.** Nobody waits for it, so it never rejects:
- *  one that cannot be removed stays, and the daemon's log names it and the reason. Its permissions are left as they are:
- *  a mode is changed by path, which could follow a link out of the folder. */
-export const removeBehind = (path: string): void => {
-  void removeTree(path).catch((e: unknown) => { attempt(() => { log(`could not remove ${path}, which Briefy had set aside: ${toError(e).message}`); }); });
-};

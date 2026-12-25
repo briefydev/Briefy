@@ -18,7 +18,7 @@ import { blockingIn, standingRow } from './severity.js';
 import { findingsOf, reviewOnRecord, runningReview } from './findings.js';
 import { madeDepthSaid } from '../core/made.js';
 import { madeOf } from './made-of.js';
-import { FILED_READ, filedEvent } from './filed-word.js';
+import { filedEvent } from '../memory/task-filing.js';
 import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
@@ -171,7 +171,7 @@ export const NOTHING_TO_READ: Readonly<Record<Exclude<Unread, 'waived' | 'off'>,
   unchanged: 'nothing read this: its branch changes no file',
   quiet: 'nothing read this: its branch changes no file a review reads',
   kind: 'nothing read this: no review reads work of its kind',
-  unread: 'review could not be read: it read nothing, and once more when asked again',
+  unread: 'not reviewed: its review gave no verdict, and none when asked again',
 };
 
 /** **What a branch no review found a change on holds over the branch it lands on**, read where the verifier reads it
@@ -190,12 +190,12 @@ export const unreadOn = async (d: Pick<WorkDeps, 'repo'>, row: TaskRow): Promise
 };
 
 /** **With nobody to ask, a review that gave no answer is filed again once**; with none again, the work ends unread, which
- *  full-auto takes with that note (`disposition.ts nobodyRead`). The same review's two endings count once. */
-export const readsAgain = (d: { readonly unattended: (() => boolean) | undefined; readonly rowOf: (id: string) => TaskRow | null; readonly start: (row: TaskRow) => unknown; readonly unread: (row: TaskRow) => void }): ((id: string, reviewTaskId: string) => void) => {
+ *  full-auto takes with that note (`disposition.ts nobodyRead`). Each finish has its own second ask, by the commit it finished on; the same review's two endings count once. */
+export const readsAgain = (d: { readonly finished: (id: string) => string; readonly unattended: (() => boolean) | undefined; readonly rowOf: (id: string) => TaskRow | null; readonly start: (row: TaskRow) => unknown; readonly unread: (row: TaskRow) => void }): ((id: string, reviewTaskId: string) => void) => {
   const first = new Map<string, string>();
   return (id, reviewTaskId) => {
-    const row = d.rowOf(id), was = first.get(id);
-    if (d.unattended?.() === true && row?.state === 'done' && (was !== reviewTaskId || was === '')) { if (was === undefined) { first.set(id, reviewTaskId); d.start(row); } else d.unread(row); }
+    const row = d.rowOf(id), at = `${id} ${d.finished(id)}`, was = first.get(at);
+    if (d.unattended?.() === true && row?.state === 'done' && (was !== reviewTaskId || was === '')) { if (was === undefined) { first.set(at, reviewTaskId); d.start(row); } else d.unread(row); }
   };
 };
 /** A finished task nothing will read (`review.ts unreviewed`): a waived review is said on the row, with the command that reads
@@ -236,7 +236,7 @@ const measuredDepth = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
 };
 
 /** The person asked for this work to be reviewed in depth when it was filed (`delegate` `review`): a session reads it. */
-const askedFull = (store: Store, taskId: string): boolean => filedEvent(store, taskId, FILED_READ)?.review === 'full';
+const askedFull = (store: Store, taskId: string): boolean => filedEvent(store, taskId)?.review === 'full';
 const ASKED_FULL = 'review: full · you asked for a full review — a reviewer’s session reads the branch';
 
 /** **How much review this finished change gets, said on its row.** A task that made a file (a film, a deck, a PDF) or

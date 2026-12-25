@@ -1,6 +1,7 @@
 // What a front is handed (`front.ts createFront`): out of `front.ts`, which is at its line cap. The attachment hands these
 // as live reads (`boot.ts`): what depends on the folder being a repo — its store, asker, offer, tasks — is read through
 // to the body it has now, so a folder grown into a repo answers through the same front (`attach-body.ts`).
+import type { AsPerson, Heard } from '../memory/work-origin.js';
 import type { FileIn } from './delegated.js';
 import type { ContextDeps } from './context-said.js';
 import type { EventBus } from '../core/events.js';
@@ -12,14 +13,14 @@ import type { Store } from '../memory/store.js';
 import type { AuthStatus, ConfiguredEndpoint } from '../providers/auth.js'; import type { Candidate } from '../providers/index.js';
 import type { KeyDoor } from './front-refit.js';
 import type { Registry } from '../tools/registry.js';
-import type { TaskControls, ToolContext } from '../tools/types.js';
+import type { TaskControls, ToolContext, UndoBy } from '../tools/types.js';
 import type { Asker } from './ask.js';
 import type { Offer } from './offer-init.js';
 import type { Elsewhere } from './repo-rows.js';
 import type { FleetStatus } from './limits.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { ChatTurn } from './chat-browse-owner.js';
-import type { ChatChoice } from './choices.js';
+import type { ChatChoice } from './choices.js'; import type { Off } from '../core/cut-off.js'; import type { MoveOpen, Mover } from '../workers/sandbox-move.js';
 
 /** A folder's growth into a repo, as the front waits on it (`boot.ts grow`): the one in flight, and the folder read again —
  *  joining the one in flight, where there is one. */
@@ -39,9 +40,14 @@ export type FrontOptions = {
   readonly asker: Asker;
   /** The offer to make this folder a repo — what `/init` runs, and what a task with no pool raises (§27.1 1.33). */
   readonly offer: Offer;
-  readonly tasks: TaskControls;
+  readonly tasks: TaskControls; /** Moves the workers open on work somebody else speaks to, in every attached repo (`workers/sandbox-move.ts`). */ readonly moves?: MoveOpen;
   /** A command the chat runs by itself on full-auto, on news nobody typed: its merge is an automatic one. */
-  readonly unasked?: boolean;
+  readonly unasked?: boolean; /** Why what this line asks for is not begun once its wait is over (`core/cut-off.ts`). */ readonly off?: Off | undefined;
+  /** What a command of anybody's but the person's here says to a task or a goal goes through (`memory/work-origin.ts`). */
+  readonly heard?: Heard;
+  /** On a turn of the person's own, how the work this command files says so. */
+  readonly asPerson?: AsPerson; /** Whether the command is the user's own, from their own terminal (`front-doors.ts`); absent is no. */ readonly setHere?: boolean;
+  /** Each repository's part of a move: this chat's is added. */ readonly movers?: Set<Mover>;
   /** The pooled continuation for a chat browser or phone goal, when workers are available. */
   readonly chatDrive?: ((turn: ChatTurn) => NonNullable<ToolContext['drive']>) | undefined;
   /** Prefix segments in their fixed order: profile, rules, project card (§3.2). */
@@ -80,5 +86,5 @@ export type FrontOptions = {
   /** The daemon's door into another folder (`boot.ts Shared.fileIn`): a line a project was made for is filed there. */
   readonly fileIn?: FileIn;
   /** `^Z`, as the key runs it (`undo-door.ts undoHandler`): the chat's `act undo`. Absent on a front no table serves. */
-  readonly undo?: ToolContext['undo'];
+  readonly undo?: (...asked: [...Parameters<NonNullable<ToolContext['undo']>>, by?: UndoBy]) => ReturnType<NonNullable<ToolContext['undo']>>;
 };

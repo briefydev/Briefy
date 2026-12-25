@@ -14,7 +14,7 @@ import type { Forbid } from './adapter.js';
 const SHELLS: ReadonlySet<string> = new Set(['Bash', 'bash', 'command']);
 
 /** The file tools that write, by each route's name, and the field that names the file. */
-const WRITES: Readonly<Record<string, string>> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path', write_file: 'path', edit_file: 'path' };
+const WRITES: ReadonlyMap<string, string> = new Map(Object.entries({ Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path', write_file: 'path', edit_file: 'path' }));
 
 /** The vendor's patch tool, whose `command` is the patch itself. */
 export const PATCH_TOOL = 'apply_patch';
@@ -37,13 +37,22 @@ export const commandOf = (tool: string, input: unknown): string | null => (SHELL
 
 /** The file a file tool writes, as the call names it; null for a call that writes no file of its own. */
 export const writtenBy = (tool: string, input: unknown): string | null => {
-  const name = WRITES[tool];
+  const name = WRITES.get(tool);
   return name === undefined ? null : fieldOf(input, name);
 };
 
-/** A patch's header lines, each naming one file it touches (`*** Move to:` names where an update moves its file). */
-const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gmu;
+/** A patch's header lines, blanks before them or not, each naming one file it touches (`*** Move to:` names where an update moves its file). */
+const PATCH_FILE = ['Add File', 'Update File', 'Delete File', 'Move to'] as const;
+const patchLines = (patch: string): readonly { readonly how: (typeof PATCH_FILE)[number]; readonly path: string }[] =>
+  patch.split('\n').flatMap((line) => PATCH_FILE.map((how) => ({ how, path: line.trim().startsWith(`*** ${how}: `) ? line.trim().slice(`*** ${how}: `.length).trim() : '' }))).filter(({ path }) => path !== '');
 
 /** Every file a patch writes, made absolute from `cwd`: empty where its text names none. */
 export const patchedFiles = (patch: string, cwd: string): readonly string[] =>
-  [...new Set([...patch.matchAll(PATCH_FILE)].map((m) => (m[1] ?? '').trim()).filter((p) => p !== '').map((p) => (isAbsolute(p) ? p : resolve(cwd, p))))];
+  [...new Set(patchLines(patch).map(({ path }) => (isAbsolute(path) ? path : resolve(cwd, path))))];
+
+/** A patch's files as its text names them: those it writes, and those that are gone after it, a moved file's old name too. */
+export const patchChanges = (patch: string): { readonly written: readonly string[]; readonly removed: readonly string[] } => {
+  const lines = patchLines(patch), removed = lines.filter(({ how }, i) => how === 'Delete File' || lines[i + 1]?.how === 'Move to');
+  const named = (some: typeof lines): readonly string[] => [...new Set(some.map(({ path }) => path))];
+  return { written: named(lines.filter((line) => !removed.includes(line))), removed: named(removed) };
+};

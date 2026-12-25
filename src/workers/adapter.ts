@@ -1,24 +1,15 @@
-import type { CliRelease } from '../providers/cli-news.js';
-import type { WorkerUsageLookup } from '../core/worker-usage.js';
+import type { CliRelease } from '../providers/cli-news.js'; import type { WorkerUsageLookup } from '../core/worker-usage.js';
 // Every model is a peer (R13): an adapter declares what it can do, then spawns workers that all speak this contract.
 import type { ContextServer } from './context-servers.js';
-import type { Size } from '../core/cell.js';
-import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
+import type { Size } from '../core/cell.js'; import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import type { Ground } from '../core/vt-talk.js';
-import type { EventBus, TestRun } from '../core/events.js';
-import type { Meter } from '../core/meter.js';
-import type { Cause, Fault } from '../core/fault.js';
-import type { Mode } from '../core/intent.js';
-import type { BrowserAccess } from './browser-tool.js';
-import type { Profile } from '../core/profile.js';
-import type { Result } from '../core/result.js';
+import type { EventBus, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
+import type { BrowserAccess } from './browser-tool.js'; import type { Profile } from '../core/profile.js'; import type { Result } from '../core/result.js';
 import { bareModel } from '../providers/models.js';
 import type { StreamEvent, Usage } from '../providers/types.js';
-import type { Jail, WorkerNetwork } from './jail.js';
-import type { ReportContext, WorkerOutput } from './report.js';
-import type { Render } from './render.js';
-import type { RoomState } from './room-signals.js';
-import type { ToolBridge } from '../providers/mcp-rpc.js';
+import type { Jail, WorkerNetwork } from './jail.js'; import type { CommandShell, LaunchAsYou } from './open-launch.js';
+import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js'; import type { CallSaid, HeldPush, RoomPush, SessionCall, SessionCalls, SessionReads } from './session-calls.js';
+import type { ToolBridge } from '../providers/mcp-rpc.js'; import type { OwnStart } from './own-start.js'; import type { TerminalEnvironment } from './terminal-env.js';
 
 export type AdapterId = 'claude-code' | 'claude-code-key' | 'codex' | 'codex-native' | 'raw-openai' | 'raw-anthropic' | 'raw-ollama' | RoomOnlyId | 'dry-run';
 
@@ -171,6 +162,8 @@ export const routeCan = (capability: Pick<Capability, 'controls'>, control: keyo
 export type TestedOn = { readonly cli: string; readonly oldest: string; readonly newest: string };
 /** A range as the docs' table and the start line print it: one version, or the oldest to the newest. */
 export const rangeOf = (t: TestedOn): string => (t.oldest === t.newest ? t.oldest : `${t.oldest} to ${t.newest}`);
+/** The CLI marked ✳: the name it runs under, and the package a runner such as `npx` starts it from. */
+export const MARKED_CLI = { program: 'claude', pkg: '@anthropic-ai/claude-code' };
 export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
   // The driver's floor, its recorded control family replayed in its tests (`claude-binary.ts OLDEST`), to the CLI the
   // 2026-11-15 bench ran this route on: 8 of 8 verified, 2.1.325 the only one its home's `cli-versions.json` asked.
@@ -210,6 +203,13 @@ export type Capability = {
    *  workers read AGENTS.md in their first call though the CLI had loaded it as CLAUDE.md. Absent: the brief names it. */
   readonly rulesLoaded?: true;
   readonly quota: 'plan' | 'api';
+  /** Its workers may run with no sandbox (`sandbox-for.ts`): nothing a command of theirs can reach is a credential Briefy
+   *  must keep from it, so it is no worse off than the vendor's plain CLI in the user's terminal. It names the
+   *  shell those commands run in, where git is asked whether it asks at a push. Absent, always sandboxed. */
+  readonly mayOpen?: CommandShell;
+  /** With no sandbox its CLI may decide its own asks, by its permission mode as the user has it: each request says whether
+   *  it does (`PermissionRequest.cliDecidesNow`). Absent where Briefy's dial is the one check a call meets. */
+  readonly cliDecides?: true;
   /** Measured boot, so the pool knows how far ahead to warm. */
   readonly bootMs: number;
   /** Who makes the model calls — the daemon, or the worker process itself (a vendor CLI): decides its network (jail). */
@@ -249,16 +249,28 @@ export type PermissionRequest = {
   /** The developer is at this worker's own terminal (task row 7): what would be a card of Briefy's is the vendor's
    *  own prompt, in the pane they are typing into, instead of a second ask beside it. Set by that terminal alone. */
   readonly present?: true;
+  /** The call it is asked for, only from an adapter that says each call's end (`SpawnOptions.asYou.ended`). Without one, its
+   *  worker is taken to have one call at a time. */
+  readonly callId?: string;
+  /** A digest of the call as it was made, where the rest holds less of it: two that are shown alike stay two. */
+  readonly exact?: string;
+  /** The CLI's own mode decides this call, which is then read as one of the chat's own session where the worker's CLI may
+   *  decide (`WorkerRef.cliDecides`). Absent where it does not, or nobody knows: Briefy then reads the whole of it. */
+  readonly cliDecidesNow?: true;
+  /** What a yes may last for where the CLI itself suggests it, each with what it covers in the words of the CLI's own rules:
+   *  until its session ends, or for the project, with the file that keeps it. */
+  readonly lasts?: { readonly session: string; readonly project?: string } | undefined;
 };
 
-/** edit: allow, but with the input the user rewrote on the card (`e`). deny-with-words: the user typed what to do
+/** session, project: allow, for as long as the request's `lasts` says. Only for a request that offers it.
+ *  edit: allow, but with the input the user rewrote on the card (`e`). deny-with-words: the user typed what to do
  *  instead, and those words are the reason the worker reads (R27); only the card's own answer, by its text or its key, allows or denies bare.
  *  refused: no developer was involved — a rule, a mode or an unanswered card refused it, and the rule's own
  *  words are what the worker is told. Every one of those used to arrive as the bare `deny` below, so a task the
  *  developer never saw read "denied by the user" and retried eight times against it (2026-09-03, task #40). */
 /** ask: the person at the vendor's own prompt decides — only ever answered for a request that was `present`, and
  *  only the terminal they are at can put that prompt in front of them. */
-export type Decision = 'allow' | 'deny' | 'always' | 'ask' | { readonly edit: unknown } | { readonly deny: string } | { readonly refused: string };
+export type Decision = 'allow' | 'deny' | 'always' | 'session' | 'project' | 'ask' | { readonly edit: unknown } | { readonly deny: string } | { readonly refused: string };
 
 /** Told for an `ask` that reached a path with no prompt of the vendor's to show: nothing runs that nobody allowed. */
 const NO_PROMPT = 'only the developer at the worker’s own terminal can answer this, and it was asked where there is none';
@@ -281,6 +293,8 @@ export type Forbid = (tool: string, input: unknown, id?: string) => string | nul
  *  answered yet — and the resume is what carries the answer, once, on the same session. */
 export const PARKED_CALL = 'this call is waiting for the developer: this session is being parked and will be resumed with their answer — stop here and do nothing else';
 
+/** Said where the person edited the command a call was shown as: the call itself takes no command. */
+export const SHOWN_AS_COMMAND = 'not run: it was shown as a command, and an edit of that command does not change this call. Make the call that is wanted instead.';
 /** A call whose card timed out, or whose last client went: nobody refused it (`permissions.ts`), and the worker chooses
  *  whether to ask again, go another way or report it. */
 export const UNANSWERED_CALL = 'nobody answered the card, so this was not run. It is not a refusal: you may make the call again when you need this step';
@@ -320,8 +334,12 @@ export type SpawnOptions = {
   /** Live admission for a CLI whose permission covers its whole session, not individual actions. */
   readonly nativeAssignment?: import('../core/native-assignment.js').NativeAssignmentRecorder;
   readonly sessionAuthority?: () => Result<void, string>;
+  /** Whether the task this worker is on now is the user's own work, typed at this machine. */
+  readonly typedHere?: () => boolean;
   /** A resident room asks its daemon for the current never-rule, failing closed while it is absent. */
   readonly judge?: (tool: string, input: unknown) => Promise<Result<string | null, string>>;
+  /** What Briefy says of a call of a session with no sandbox before its CLI's own check. */
+  readonly calls?: SessionCalls;
   readonly answerBrowser?: (ask: import('./browser-asks.js').BrowserAsk, signal?: AbortSignal) => Promise<string>;
   readonly allowHost?: import('./egress.js').EgressPolicy;
   /** The work a call started has ended where that call's own result cannot say so (P15): a sub-agent sent to the
@@ -337,6 +355,11 @@ export type SpawnOptions = {
   readonly kept?: KeptSession;
   /** The boundary every process this worker starts runs inside (M11-A): built per worktree by the pool. */
   readonly jail: Jail;
+  /** What an open worker is given in place of its sandbox. Absent on a sandboxed worker, and where `BRIEFY_JAIL=off` confines none. */
+  readonly asYou?: LaunchAsYou;
+  /** The environment of the terminal an open worker's task was typed in, for each process it starts (`terminal-env.ts terminalEnv`).
+   *  Absent on a sandboxed worker, and on an open one whose terminal's is no longer held. */
+  readonly terminal?: TerminalEnvironment | undefined;
   /** This worker's private vendor home — its login seeded in, nothing shared — or null for a worker with none. */
   readonly vendorHome: string | null;
   /** The loopback port this worker's own server listens on, free when the task's first worker was spawned
@@ -345,8 +368,14 @@ export type SpawnOptions = {
   /** The jail's egress proxy, as every process this worker starts is told it (`egress.ts`); absent where its web
    *  traffic goes out directly. */
   readonly egress?: Readonly<Record<string, string>>;
+  /** The environment this worker's processes start with in place of the daemon's own: an open session's. */
+  readonly environment?: TerminalEnvironment | undefined;
+  /** What git asks at a push with, laid over it, and the folder it writes the question in. */
+  readonly pushes?: Readonly<Record<string, string>> | undefined; readonly asksIn?: string | undefined;
   /** This leg's mark (`owned.ts legMark`), carried by every process it starts and ended with it; absent outside a pool. */
   readonly leg?: string;
+  /** The mark of an open session (`owned.ts sessionMark`), carried by every process it starts. */
+  readonly session?: string;
   /** The model this worker runs, when a role named one; absent means the adapter's own tier for the mode. */
   readonly model?: string;
   /** **Fast mode** (the effort dial at `low`, after the owner said yes once): the vendor serves this session at its
@@ -381,7 +410,9 @@ export type SessionInfo = { readonly id: string; readonly summary: string; reado
  *  code from a checkpoint: 1.7B of 2.66B tokens in two days went to resumed tasks. */
 export type KeptSession = { readonly home: string; readonly cwd: string; readonly session: string };
 
-export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode };
+/** `open`: this worker runs with no sandbox, as the user's own work does by their setting (`sandbox-for.ts`).
+ *  `cliDecides`: its CLI may decide its own asks (`Capability.cliDecides`); each request says whether it does. */
+export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true; readonly cliDecides?: true; /** An open one's: its git asks at a push from Briefy's hooks folder (`tools/push-hooks.ts`), where nothing can install a hook. */ readonly hooksFolder?: true };
 
 /** The status an API answers with when it takes no more requests for now, and the window a route it shut is named by. */
 const TOO_MANY_REQUESTS = 429;
@@ -427,7 +458,7 @@ export type WorkerEvent =
    *  `estimateUsd`: the turn so far at list price, where the path prices its requests as they go (a key worker,
    *  `claude-stream.ts`) — what the row says `≈` until the turn's `usage` gives the vendor's own figure. */
   | { readonly type: 'context'; readonly contextTokens: number; readonly model: string | null; readonly estimateUsd?: number }
-  | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string }
+  | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string; /** Every window the CLI listed beside it, for the usage card alone. */ readonly windows?: import('../core/meter.js').HeardWindow[] }
   | { readonly type: 'output'; readonly output: WorkerOutput; /** `final-message`: a terminal/raw final message, as opposed to SDK or report-tool output, which nothing reads. `prose`: a report written from a worker's words (`report.ts proseReport`), taken on work left to judge, or where the answer is the leg's product (`report.ts answersOnly`). */ readonly source?: 'final-message' | 'prose' }
   | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string; /** What failed, why and what to do now, where the worker knows (`core/fault.ts`). */ readonly fault?: Fault; /** What ended the turn, where its vendor said it as data. */ readonly cause?: Cause };
 
@@ -440,6 +471,8 @@ export type WorkerScreen = {
   /** The whole screen and its scrollback (`task.screen`). */
   readonly view: () => Promise<Result<ScreenView, string>>;
   readonly type: (bytes: Uint8Array) => void;
+  /** Whether it takes no keys as it starts again in the sandbox. */
+  readonly restarts?: () => boolean;
   /** The program still runs: keys reach it. A finished worker's screen is kept to look at (17.3), not to type into. */
   readonly live: () => boolean;
   /** The floor's live pane changed size (17.3): the terminal follows, the program is told (SIGWINCH). False when
@@ -459,6 +492,8 @@ export type SendOptions = { readonly invocation?: import('./worker-invocation.js
 
 export type Worker = {
   readonly id: string;
+  /** Whether a session runs with no sandbox, as its holder answered: false until it has. */
+  readonly open?: () => boolean;
   readonly capability: Capability;
   /** One turn: the brief (or a checkpoint request) in, events out; the last event is `output` or `error`. `signal`
    *  ends the vendor's turn, not only the read of it: the runner's next ask on the session is a checkpoint, and it
@@ -489,8 +524,8 @@ export type Worker = {
   readonly vendorWait?: () => { readonly model: string | null; readonly since: number } | null;
   /** Last startup step observed by this adapter; absence means diagnostics are unavailable. */
   readonly startup?: () => string | null;
-  /** The leg waits its turn on a local model another conversation holds (`providers/model-turns.ts`): it holds the
-   *  leg's clocks, as a card does, for a wait is not silence. */
+  /** The leg waits its turn on a local model another conversation holds, or that model's first word
+   *  (`providers/model-turns.ts`): it holds the leg's clocks, as a card does, for a wait is not silence. */
   readonly waitsTurn?: () => boolean;
   /** Native shutdown rejects if remote thread retirement cannot be confirmed. */
   close(): Promise<void>;
@@ -564,7 +599,7 @@ export type RoomNews =
 
 /** The CLI a room runs, as it was checked when the room opened: where it is, its version, and a note about that
  *  version for the room's first line ('' when there is nothing to say). */
-export type RoomCli = { readonly file: string; readonly version: string; readonly note: string; /** Checked startup catalog JSON, carried to the resident holder. */ readonly modelCatalog?: string | undefined };
+export type RoomCli = { readonly file: string; readonly version: string; readonly note: string; /** Checked startup catalog JSON, carried to the resident holder. */ readonly modelCatalog?: string | undefined; /** Why a session on this version of it is always in the sandbox. */ readonly boxed?: string | undefined };
 
 /** A room's session: the vendor session the room owns and whether it is reopened. `session` is preset for a CLI that
  *  takes an id up front and '' for one that names its own, which then says it (`RoomNews` `session`). `told` hears the
@@ -579,11 +614,15 @@ export type RoomCli = { readonly file: string; readonly version: string; readonl
  *  113), passed on a session taken up again too, over the ones it last ran on. `chat`: a switch's to a CLI that takes one
  *  (`RoomDoor` `chat`, task row 122) — the session `session` names begins on it, written in the CLI's own shape and
  *  taken up with its own resume. */
-export type RoomSpawn = { readonly session: string; readonly resume: boolean; readonly cli: RoomCli; readonly told: (news: RoomNews) => Promise<string | undefined> | undefined; /** Its CLI's own permission dialog, put as a card too (`hooks.ts PermissionAnswer`): your allow or deny, or null — not answered, or taken down — which leaves the dialog to the Mac alone. */ readonly permit?: RoomPermit; readonly token: string | null; readonly first?: string; readonly effort?: string; readonly memory?: string; readonly retune?: true; readonly chat?: RoomChat };
+export type RoomSpawn = { readonly session: string; readonly resume: boolean; readonly cli: RoomCli; readonly told: (news: RoomNews) => Promise<string | undefined> | undefined; /** Keeps the branch cut for it with its task, before its CLI starts: whether that was saved. */ readonly cut?: (branch: string) => boolean; /** Its CLI's own permission dialog, put as a card too (`hooks.ts PermissionAnswer`): your allow or deny, or null — not answered, or taken down — which leaves the dialog to the Mac alone. */ readonly permit?: RoomPermit; /** Asks about a push of a session with no sandbox: null lets it go, else why it did not. */ readonly push?: RoomPush<HeldPush>; /** Why Briefy asks about a call of such a session before its CLI's own permission mode decides it, or null. */ readonly asks?: (call: SessionCall) => Promise<CallSaid>; /** Puts such a call on Briefy's card, where its CLI keeps no record of its prompt: null lets it go. */ readonly card?: (call: SessionCall, signal?: AbortSignal) => Promise<CallSaid>; /** Asked for with no sandbox, in the environment of the terminal it was opened from where that is held. How it runs is `Worker.open`. */ readonly open?: OpenSession; /** Aborted once its task goes on in a program started after it: from then on nothing reaches the session or is done for it. */ readonly leaves?: AbortSignal; readonly token: string | null; readonly first?: string; readonly effort?: string; readonly memory?: string; readonly retune?: true; readonly chat?: RoomChat; /** What it starts with where it runs with no sandbox. */ readonly own?: OwnStart };
 
+/** `here`: only the terminal at this machine answers it, as the session runs there as the user. */
+export type RoomPermit = (req: PermissionRequest, signal: AbortSignal, o?: { readonly here?: true }) => Promise<'allow' | 'deny' | null>;
+/** `runs`: told, by its holder's answer, whether it runs open or was kept in the sandbox. `unsent`: told where no
+ *  program was started for it. `answered`: given, as it is asked for, what ends once either was told or neither can be. `joins`: a program that runs open now is taken up, and a new one is sandboxed. */
+type OpenSession = { readonly environment: TerminalEnvironment | undefined; readonly runs?: (open: boolean) => void; readonly unsent?: () => void; readonly answered?: (until: Promise<unknown>) => void; readonly joins?: boolean };
 /** A room's chat so far, as a switch carries it to another CLI (task row 122): each ask of yours with the answer it got —
  *  '' where none was kept — oldest first. */
-export type RoomPermit = (req: PermissionRequest, signal: AbortSignal) => Promise<'allow' | 'deny' | null>;
 export type RoomChat = readonly { readonly asked: string; readonly said: string }[];
 
 /** A conversation your own CLI kept, as `/drive <cli> resume` lists it (`own-chats.ts`). */
@@ -616,11 +655,15 @@ export type RoomDoor = {
   readonly resident?: true;
   /** Made ready before it opens, in the room's `home`, as its jail reads (`reads`): your skills, where they live. Returns
    *  what it left out, and why (`RoomNews` `setup`). */
-  readonly prepare?: (room: { readonly home: string; readonly reads: (path: string) => boolean }) => Promise<readonly string[]>;
+  readonly prepare?: (room: { readonly home: string; readonly cwd: string; /** The CLI. */ readonly file: string; /** What a program run in that home is held by. */ readonly jail: Pick<Jail, 'wrap'>; readonly reads: (path: string) => boolean; /** As `RoomSpawn.own`. */ readonly own?: OwnStart | undefined }) => Promise<readonly string[]>; /** Reads what a session in `checkout` starts with where it has no sandbox. Absent: this CLI's sessions always have one. */ readonly own?: (checkout: string) => Promise<OwnStart>;
   readonly ready: () => Promise<Result<RoomCli, string>>;
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;
   readonly open: (o: SpawnOptions, r: RoomSpawn) => Worker;
+  /** How the calls of a session with no sandbox are read. */
+  readonly reads?: SessionReads;
+  /** The key it runs on is swapped for a placeholder and put back by the proxy or forwarder its traffic goes through. */
+  readonly masks?: true;
   readonly login?: RoomLogin;
   /** How you sign this CLI in its vendor's own way (`RoomSignIn`). Absent: it runs on a key you gave its agents. */
   readonly signIn?: RoomSignIn;
@@ -687,6 +730,9 @@ export type WorkerAdapter = {
    *  skills where they live (`worker-setup.ts workerShares`), your Codex skills (`codex-skills.ts codexShares`). Absent
    *  for every other adapter. With no `home` named, each finds yours where your CLI does, moved or not. */
   readonly shares?: (home?: string) => Promise<readonly string[]>;
+  /** How its CLI's own sandbox may be on in a worker with none of Briefy's, as the row says it (`worker-git.ts pastSandbox`).
+   *  Absent where its CLI has none there. */
+  readonly ownSandbox?: () => Promise<string | undefined>;
   /** A stamp of the setup of yours its workers' homes are laid out from, for `cwd`: a warm spare whose stamp is not
    *  today's is respawned on its claim (`setup-stamp.ts`). Absent where a home is laid out from none. */
   readonly setup?: (cwd: string, home?: string) => Promise<string>;

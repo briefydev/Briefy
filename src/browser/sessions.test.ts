@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus, type Stamped } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
 import { openStore, type Store } from '../memory/store.js';
@@ -110,5 +110,48 @@ describe('the recorder (T7)', () => {
     expect(await recordSaid(['chrome://settings'], REPO)).toBe('browser: only http and https pages are read, not chrome:');
     expect(await recordSaid(['off'], REPO)).toBe('nothing was being recorded for this repo');
     store.close();
+  });
+});
+
+/** The extension's modules, which are typed by its own project (`extension/tsconfig.json`). */
+type Extension = {
+  readonly tabFor: (caller: string) => Promise<number>;
+  readonly watchOpened: (o: { readonly watched: () => boolean; readonly watch: () => void; readonly pushed: () => void }) => void;
+  readonly installRecording: (o: { readonly send: () => void }) => unknown;
+  readonly record: (call: Extract<Asked, { type: 'record' }>) => Promise<Answer>;
+};
+
+describe('the tabs the extension records by origin', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('are the user’s, and none that was opened from a tab of Briefy’s', async () => {
+    const [ours, theirs] = [1, 2], url = 'https://app.example/list', { origin } = new URL(url);
+    const ears: { readonly opened: ((d: { readonly sourceTabId: number; readonly tabId: number; readonly url: string }) => void)[]; readonly committed: ((d: { readonly frameId: number; readonly tabId: number; readonly url: string }) => void)[] } = { opened: [], committed: [] };
+    const deaf = { addListener: (): void => undefined }, open = [{ id: theirs, url }];
+    vi.stubGlobal('chrome', {
+      windows: { getLastFocused: () => Promise.resolve(null), create: () => Promise.resolve({ tabs: [{ id: ours }] }) },
+      tabs: { query: () => Promise.resolve(open), onRemoved: deaf },
+      runtime: { onMessage: deaf },
+      webNavigation: { onCreatedNavigationTarget: { addListener: (ear: (typeof ears.opened)[number]) => { ears.opened.push(ear); } }, onCommitted: { addListener: (ear: (typeof ears.committed)[number]) => { ears.committed.push(ear); } } },
+    });
+    const load = (name: string): Promise<Extension> => vi.importActual<Extension>(`../../extension/${name}.ts`);
+    const [tabs, opened, recording] = [await load('tabs'), await load('opened'), await load('recording')];
+    opened.watchOpened({ watched: () => false, watch: () => undefined, pushed: () => undefined });
+    recording.installRecording({ send: () => undefined });
+    expect(await tabs.tabFor('t1')).toBe(ours);
+    const opens = (sourceTabId: number, tabId: number): void => {
+      for (const ear of ears.opened) ear({ sourceTabId, tabId, url });
+      open.push({ id: tabId, url });
+    };
+    // One opened from Briefy's tab, and one opened from that; both open before the recorder is on.
+    opens(ours, 3);
+    opens(3, 4);
+    expect(await recording.record({ type: 'record', on: true, origin, shots: false })).toEqual({ of: 'record', tabs: 1 });
+    // And as each loads a page while it is on, beside one the user opened from their own.
+    opens(ours, 5);
+    opens(theirs, 6);
+    for (const { id } of open) for (const ear of ears.committed) ear({ frameId: 0, tabId: id, url });
+    // A word about a tab that is not recorded changes nothing, and answers with the count.
+    expect(await recording.record({ type: 'record', on: false, tabId: 99, shots: false })).toEqual({ of: 'record', tabs: 2 });
   });
 });

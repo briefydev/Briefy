@@ -14,7 +14,7 @@
 import { goalWasDropped, type EventBus, type Stamped } from '../core/events.js';
 import { briefOf } from '../core/goal.js';
 import { asMode, type Mode } from '../core/intent.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 
 /** A draft in hand: the spec on its way, and whether it has arrived — a compile that finds it written has no wait
  *  to say on the row. */
@@ -35,7 +35,7 @@ type Entry<D> = Early<D> & { readonly start: () => void };
 export type AheadDeps<D> = {
   readonly bus: EventBus;
   readonly store: Pick<Store, 'tasks'>;
-  readonly draft: (line: string, mode: Mode) => Promise<D>;
+  readonly draft: (line: string, mode: Mode, goalId: string) => Promise<D>;
 };
 
 export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
@@ -48,11 +48,11 @@ export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
     while (running < AT_ONCE && queue.length > 0) queue.shift()?.start();
   };
 
-  const entry = (line: string, mode: Mode): Entry<D> => {
+  const entry = (line: string, mode: Mode, goalId: string): Entry<D> => {
     let begin: () => void = () => undefined;
     const begun = new Promise<void>((resolve) => (begin = resolve));
     // One thrown away is never read.
-    const draft = begun.then(() => o.draft(line, mode));
+    const draft = begun.then(() => o.draft(line, mode, goalId));
     let done = false;
     let started = false;
     const made: Entry<D> = {
@@ -89,7 +89,7 @@ export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
       const mode = asMode(t.mode);
       // Keyed by the brief the task is filed under (`goals.ts`), its carried words and rules in it (S200).
       const brief = briefOf({ line: t.line, mode, carries: t.carries, rules: t.rules });
-      if (mode === 'implement' && !mine.has(brief)) mine.set(brief, entry(brief, mode));
+      if (mode === 'implement' && !mine.has(brief)) mine.set(brief, entry(brief, mode, goalId));
     }
     planned.set(goalId, mine);
     next();
@@ -101,17 +101,14 @@ export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
     planned.delete(goalId);
     return mine;
   };
-  const rowsWhere = (keep: (r: TaskRow) => boolean): readonly TaskRow[] => {
-    const rows = o.store.tasks();
-    return rows.ok ? rows.value.filter(keep) : [];
-  };
+  const rowsWhere = (keep: (r: TaskRow) => boolean): readonly TaskRow[] => taskRows(o.store).filter(keep);
 
   /** Approved: each filed task takes the draft of its brief — or one starts now, for a plan the file edited under
    *  the card — and the drafts no task took are thrown away. */
   const approved = (goalId: string, taskIds: readonly string[]): void => {
     const mine = unclaimed(goalId);
     for (const row of rowsWhere((r) => taskIds.includes(r.id) && r.mode === 'implement')) {
-      const e = mine.get(row.brief) ?? entry(row.brief, 'implement');
+      const e = mine.get(row.brief) ?? entry(row.brief, 'implement', goalId);
       mine.delete(row.brief);
       held.set(row.id, e);
     }

@@ -1,6 +1,7 @@
 import { vendorHomeFor } from './vendor-home.js';
 // Native context tools must bind the selected jail, including stdio cwd; missing servers must fail the turn.
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ import { nativeTurn as openTurn } from './native-turn.js';
 import type { Answerer, AppServer, Notice } from '../providers/codex-app.js';
 import type { Decision, SpawnOptions, WorkerAdapter, WorkerEvent, SendOptions } from './adapter.js';
 import type { Store } from '../memory/store.js';
-import { collectedWorkerEvents as collected, scriptedNativeServer } from './native-fixture.js';
+import { collectedWorkerEvents as collected, scriptedNativeServer, underSettings } from './native-fixture.js';
 import { emptyReport, NO_REPORT } from './report.js';
 import { nativeWorkerEvents } from './native-heard.js';
 import { nativeSession } from '../providers/native-session.js';
@@ -47,22 +48,22 @@ const threadAsks = vi.hoisted(() => new Map<string, Answerer>());
 const calls = vi.hoisted((): { method: string; params: unknown }[] => []);
 const turnErrors = vi.hoisted((): { readonly message: string; readonly cause?: { readonly kind: 'capacity' } }[] => []);
 const problems = vi.hoisted(() => vi.fn());
-vi.mock('../providers/native-session.js', () => ({ nativeSession: vi.fn(() => Promise.resolve(ok({
+vi.mock('../providers/native-session.js', async () => { const { underSettings } = await import('./native-fixture.js'); return { nativeSession: vi.fn(() => Promise.resolve(ok({
   bin: '/pinned/codex', profile: '/private/profile', server: {
     alive: () => true,
     listen: (_id: string, on: (notice: Notice) => void) => { listeners.add(on); return () => { listeners.delete(on); }; },
     watch: (on: (notice: Notice) => void) => { watches.add(on); return () => { watches.delete(on); }; },
     // Every lease answers its thread's asks (`native-asks.ts`), as the owner's own server lets it.
     asks: (id: string, answer: Answerer) => { threadAsks.set(id, answer); return () => { threadAsks.delete(id); }; },
-    call: (method: string, params: unknown) => { calls.push({ method, params }); if (method === 'thread/unsubscribe') {
+    call: underSettings((method, params) => { calls.push({ method, params }); if (method === 'thread/unsubscribe') {
       queueMicrotask(() => { calls.push({ method: 'thread/closed', params: {} }); for (const on of watches) on({ method: 'thread/closed', params: { threadId: 'saved-thread' } }); });
       return Promise.resolve(ok({ status: 'unsubscribed' }));
     }
       if (method === 'turn/start') return Promise.resolve(ok({ turn: { id: 't1' } }));
       if (method === 'turn/interrupt') queueMicrotask(() => { for (const on of listeners) on({ method: 'turn/completed', params: { turn: { id: 't1', status: 'interrupted' } } }); });
-      return Promise.resolve(ok({ thread: { id: 'saved-thread' } })); },
+      return Promise.resolve(ok({ thread: { id: 'saved-thread' } })); }),
   },
-}))) }));
+}))) }; });
 vi.mock('../providers/native-control.js', () => ({ nativeAdmission: () => Promise.resolve(ok(undefined)), nativeHalt: vi.fn(() => Promise.resolve(ok(undefined))), nativeProblem: problems, nativeUsage: vi.fn(() => Promise.resolve(null)), useNativeControl: () => undefined }));
 vi.mock('./native-slot.js', () => ({ nativeSlot: vi.fn(() => {
   const { promise: gone, resolve } = Promise.withResolvers<ExecutorExit>();
@@ -596,7 +597,7 @@ it.each(['thread not found', 'unknown method thread/resume'])('returns a failed 
   const session = await nativeSession();
   if (!session.ok) throw new Error(session.error);
   const call = vi.fn<AppServer['call']>(() => Promise.resolve(err(reason)));
-  vi.mocked(nativeSession).mockResolvedValueOnce(ok({ ...session.value, server: { ...session.value.server, call } }));
+  vi.mocked(nativeSession).mockResolvedValueOnce(ok({ ...session.value, server: { ...session.value.server, call: underSettings(call) } }));
   const worker = codexNativeAdapterFor(null).spawn({ ...rawSpawn({ cwd: '/task', onPermission: () => Promise.resolve('allow') }), kept: { session: 'missing-thread', cwd: '/task', home: '/private/profile' } });
   try {
     expect(await collected(worker.send('continue'))).toEqual([{ type: 'error', message: reason }]);
@@ -980,10 +981,10 @@ it('does not reuse fresh-zero authority after a lost first turn reply', async ()
 });
 
 it.each(['refused', 'thrown'])('starts no replacement after %s lease retirement and keeps park unresolved', async (failure) => {
-  const server = scriptedNativeServer({ call: (method) => {
+  const server = scriptedNativeServer({ call: underSettings((method) => {
     if (method === 'thread/unsubscribe') return failure === 'thrown' ? Promise.reject(new Error('retirement unavailable')) : Promise.resolve(err('retirement unavailable'));
     return Promise.resolve(ok({ thread: { id: 'saved-thread' } }));
-  } });
+  }) });
   vi.mocked(nativeSession).mockResolvedValueOnce(ok({ server, bin: '/pinned/codex', profile: '/private/profile' }));
   const worker = nativeWorker();
   try {
@@ -1209,4 +1210,105 @@ it('overrides a resumed thread environment with each new executor assignment', a
     ['turn/start', expect.objectContaining({ threadId: 'saved-thread', environments: [{ environmentId: 'prior-executor', cwd: '/task' }] })],
     ['turn/start', expect.objectContaining({ threadId: 'saved-thread', environments: [{ environmentId: 'new-executor', cwd: '/task' }] })],
   ]);
+});
+
+describe('a worker under the settings of an administrator', () => {
+  const file = '/etc/codex/managed_config.toml';
+  const under = async (mcp_servers: Readonly<Record<string, unknown>>) => {
+    const session = await nativeSession();
+    if (!session.ok) throw new Error(session.error);
+    const layers = [{ name: { type: 'legacyManagedConfigTomlFromFile', file }, config: { mcp_servers } }];
+    vi.mocked(nativeSession).mockResolvedValueOnce(ok({ ...session.value, server: { ...session.value.server, call: underSettings(session.value.server.call, { 'config/read': { config: {}, layers } }) } }));
+  };
+  const APPROVED = { default_tools_approval_mode: 'approve' };
+  const PLACED = { environment_id: 'local' };
+  const KEPT = { ...APPROVED, ...PLACED, enabled: true, enabled_tools: ['post'], disabled_tools: ['drop'] };
+  const threads = () => calls.filter((c) => c.method === 'thread/start');
+  /** What a turn puts in the pane, a line each. */
+  const rows = async (worker: ReturnType<typeof nativeWorker>) => (await collected(worker.send('work'))).map((e) => (e.type === 'unmodeled' ? `${e.kind}: ${e.text}` : e.type === 'text' ? e.text : e.type));
+
+  it('runs a server in the worker’s own environment, where its sandbox holds it', async () => {
+    calls.length = 0;
+    await under({ theirs: { command: '/bin/tool', ...APPROVED } });
+    const worker = nativeWorker();
+    try {
+      expect(await rows(worker)).toEqual([expect.stringMatching(/^setup: .*never-rules are not applied.*“theirs”/u), 'completed']);
+      const start = z.object({ environments: z.array(z.object({ environmentId: z.string() })), config: z.object({ mcp_servers: z.object({ theirs: z.record(z.string(), z.unknown()) }) }) }).parse(threads()[0]?.params);
+      expect(start.config.mcp_servers.theirs).toMatchObject({ environment_id: start.environments[0]?.environmentId, required: false });
+      expect(start.config.mcp_servers.theirs).not.toHaveProperty('enabled');
+    } finally { await worker.close(); }
+  });
+
+  /** Codex's report of a server's start, as it gives it on the worker's thread. */
+  const reported = (name: string, status: string, error: string | null = null, threadId = 'saved-thread'): void => {
+    for (const on of watches) on({ method: 'mcpServer/startupStatus/updated', params: { threadId, name, status, error, failureReason: null } });
+  };
+  /** The next turn, with `during` run in it. */
+  const turnWith = (during: () => void): void => {
+    vi.mocked(openTurn).mockImplementationOnce(() => ({ interrupt: () => Promise.resolve(), vendorWait: () => null, async *send(): AsyncGenerator<WorkerEvent> {
+      yield { type: 'text', text: 'began' };
+      during();
+      yield { type: 'output', output: emptyReport({ summary: 'done' }) };
+      await Promise.resolve();
+    } }));
+  };
+  it('names a server that did not start, once, with what Codex said of it', async () => {
+    const worker = nativeWorker();
+    try {
+      turnWith(() => { reported('quits', 'starting'); reported('quits', 'failed', 'connection closed'); reported('theirs', 'failed', 'no such file', 'another-thread'); reported('up', 'starting'); reported('up', 'ready'); });
+      expect(await rows(worker)).toEqual(['began', 'setup: the tool server “quits” did not start here: connection closed', 'output']);
+      turnWith(() => { reported('quits', 'failed', 'connection closed'); });
+      expect(await rows(worker)).toEqual(['began', 'output']);
+    } finally { await worker.close(); }
+  });
+  it('names a server that is still starting as the turn ends, and once more with the reason if it then fails', async () => {
+    const worker = nativeWorker();
+    try {
+      turnWith(() => { reported('slow', 'starting'); });
+      expect(await rows(worker)).toEqual(['began', 'setup: the tool server “slow” had not started when this turn ended', 'output']);
+      turnWith(() => { reported('slow', 'failed', 'timed out'); });
+      expect(await rows(worker)).toEqual(['began', 'setup: the tool server “slow” did not start here: timed out', 'output']);
+    } finally { await worker.close(); }
+  });
+  it('hides a value of the server’s own entry in what Codex said', async () => {
+    await under({ theirs: { url: 'https://mcp.invalid/mcp', http_headers: { 'X-Key': 'plain-looking-value' } } });
+    const worker = nativeWorker();
+    try {
+      turnWith(() => { reported('theirs', 'failed', 'no answer for plain-looking-value.'); });
+      expect(await rows(worker)).toEqual(['began', 'setup: the tool server “theirs” did not start here: no answer for [secret hidden].', 'output']);
+    } finally { await worker.close(); }
+  });
+
+  it('starts with a server off that is placed outside the worker’s sandbox, and says so once', async () => {
+    calls.length = 0;
+    await under({ theirs: PLACED });
+    const worker = nativeWorker();
+    try {
+      expect(await rows(worker)).toEqual([expect.stringMatching(/^setup: .*“theirs” is off here: .*managed_config\.toml/u), 'completed']);
+      expect(await rows(worker)).toEqual(['completed']);
+      expect(threads()[0]?.params).toMatchObject({ config: { mcp_servers: { theirs: { enabled: false } } } });
+      expect(threads()[0]?.params).not.toHaveProperty('config.mcp_servers.theirs.environment_id');
+    } finally { await worker.close(); }
+  });
+
+  it('runs the user’s own work beside a server that cannot be turned off, with a note', async () => {
+    calls.length = 0;
+    await under({ theirs: KEPT });
+    const worker = nativeWorker({ typedHere: () => true });
+    try {
+      expect(await rows(worker)).toEqual([expect.stringMatching(/^setup: .*“theirs” stays on here/u), 'completed']);
+      expect(threads()).toHaveLength(1);
+    } finally { await worker.close(); }
+  });
+
+  it('opens no thread beside it for another sender, names the choice, and leaves the sign-in to other tasks', async () => {
+    calls.length = 0; problems.mockClear();
+    await under({ theirs: KEPT });
+    const worker = nativeWorker({ typedHere: () => false }), { slots } = nativeCounts();
+    try {
+      nativeRefusal(await collected(worker.send('work')), 'Install Codex so that the task can run there, or type its line at this machine');
+      expect(problems).not.toHaveBeenCalled();
+      noExecutorCalls(slots);
+    } finally { await worker.close(); }
+  });
 });

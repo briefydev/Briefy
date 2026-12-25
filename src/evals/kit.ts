@@ -183,6 +183,9 @@ export const quietWorker = (): WorkerAdapter =>
       },
   );
 
+/** …whose adapter may run with no sandbox. */
+export const openableWorker = (): WorkerAdapter => { const quiet = quietWorker(); return { ...quiet, capability: { ...quiet.capability, mayOpen: '/bin/sh' } }; };
+
 /** A list of named checks, reported the same way everywhere: the failures by name, then the count. */
 export const reportChecks = (subject: string, checks: readonly (readonly [string, boolean])[]): { readonly ok: boolean; readonly passed: number } => {
   const failed = checks.filter(([, passed]) => !passed);
@@ -197,7 +200,7 @@ export const reportChecks = (subject: string, checks: readonly (readonly [string
 export const keyContext = (over: Partial<KeyContext> = {}): KeyContext => ({
   input: '',
   key: NO_KEYS,
-  ui: { welcome: null, tour: null, focus: 'input', dragging: null, grip: null, callFolds: {}, selecting: null, selection: null, timeline: null, motion: true, details: false, diffFolds: {}, repoAt: null, adding: false, tabs: [], pane: 'live', panes: { live: 0, owned: 0, rail: 0, repos: 0 }, answering: null, scroll: 0, hover: null, detail: false, selected: null, boardAt: null, tabBefore: null, attached: null, menuIndex: 0, profile: 'auto-edits', shadow: { state: 'off', line: '', mayConfirm: false }, picking: false, lastCtrlC: 0, ctrlCTurn: null, lastCtrlD: 0, lastEsc: 0, focused: true, mouse: true, deck: false, dial: false, screen: null, surface: null, prefix: false, diffPin: 'auto', newTask: null, browse: null, modalScroll: 0, cardHidden: null, cockpitAt: { width: 26, repos: 0, workers: 0, dock: 0, diff: null }, cockpit: emptyCockpit, settings: null, marks: 'dots', rowMenu: null, search: null, files: null, repoIndex: 0, replay: null, pick: -1, pickFor: 0, choice: 0 },
+  ui: { welcome: null, tour: null, focus: 'input', dragging: null, grip: null, callFolds: {}, selecting: null, selection: null, timeline: null, motion: true, details: false, diffFolds: {}, repoAt: null, adding: false, tabs: [], pane: 'live', panes: { live: 0, owned: 0, rail: 0, repos: 0 }, answering: null, hover: null, detail: false, selected: null, boardAt: null, tabBefore: null, attached: null, menuIndex: 0, profile: 'auto-edits', shadow: { state: 'off', line: '', mayConfirm: false }, picking: false, lastCtrlC: 0, ctrlCTurn: null, lastCtrlD: 0, lastEsc: 0, focused: true, mouse: true, deck: false, dial: false, screen: null, surface: null, prefix: false, diffPin: 'auto', newTask: null, browse: null, modalScroll: 0, cardHidden: null, cockpitAt: { width: 26, repos: 0, workers: 0, dock: 0, diff: null }, cockpit: emptyCockpit, settings: null, marks: 'dots', rowMenu: null, search: null, files: null, repoIndex: 0, replay: null, pick: -1, pickFor: 0, choice: 0 },
   focus: 'input',
   editor: emptyEditor(),
   popup: null,

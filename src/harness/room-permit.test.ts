@@ -30,6 +30,14 @@ describe('an agent’s permission dialog as a card', () => {
     expect(seen.find((e) => e.type === 'permission.decision')).toMatchObject({ decision: 'deny' });
   });
 
+  it('is only for this machine where the session that asks runs as the user', async () => {
+    const { asker, permit } = harness(), over = new AbortController();
+    const said = [permit(READ, over.signal, { here: true }), permit(READ, over.signal)];
+    expect(asker.pending().map((card) => card.here)).toEqual([true, undefined]);
+    over.abort();
+    expect(await Promise.all(said)).toEqual([null, null]);
+  });
+
   it('answered at the Mac first, its card comes down and settles nothing', async () => {
     const { asker, seen, permit } = harness();
     const mac = new AbortController();

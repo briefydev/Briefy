@@ -75,6 +75,7 @@ export const HELP = [
   'briefy mcp        Briefy as an MCP server on stdin/stdout, for any agent that speaks MCP: say, wait, board',
   'briefy login chatgpt [--sign-out]   Sign in with ChatGPT, once: Codex in Briefy runs on your plan through OpenAI\'s own consent (never Codex\'s own login file)',
   'briefy pair [url]    pair your iPhone: this Mac dials the relay Briefy hosts (or url), and a QR shows the link',
+  'briefy pair --new    cut off every phone paired before, pause the work they started, then pair again',
   'briefy relay [port]  run the relay on this machine, for a phone on the LAN (default port 4712)',
   'briefy keys       every key, what it does, and what your terminal sends',
   'briefy screens    every screen in the spec, drawn by the client (or one: briefy screens S2)',

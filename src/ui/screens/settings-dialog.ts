@@ -342,7 +342,7 @@ export const settingsIn = (f: FrameInput): SettingsInput => ({
   ui: f.ui,
   fronts: f.fronts,
   browser: f.conversation.screen.browser,
-  relay: f.conversation.screen.relay,
+  relay: f.conversation.screen.relay, phone: f.conversation.screen.phone,
   folder: f.repoPath === '' ? f.cwd : f.repoPath,
   now: f.conversation.now,
   still: motionHeldBy(process.env, f.glyphs),
@@ -351,6 +351,7 @@ export const settingsIn = (f: FrameInput): SettingsInput => ({
 /** The dialog as the K3 demo draws it — a folder on its defaults, nothing connected — typed once
  *  here beside the builder, so a golden and the frame it gates cannot come from two constructions (R7). */
 const DEMO_VIEW: SettingsView = {
+  ownWork: { held: null, sets: true, chat: '' },
   drives: [],
   effort: 'medium',
   review: 'on',
@@ -382,7 +383,7 @@ export const SETTINGS_DEMO: SettingsInput = {
   ui: { marks: 'dots', profile: 'auto-edits', shadow: { state: 'off', line: '', mayConfirm: false }, motion: true, details: false, mouse: true },
   fronts: null,
   browser: null,
-  relay: false,
+  relay: false, phone: false,
   folder: '/work/alpha',
   now: 0,
 };

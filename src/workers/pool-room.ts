@@ -11,7 +11,9 @@ import type { AdapterId, Forbid, RepoSay, RoomDoor, RoomSpawn, SpawnOptions, Wor
 import type { Egress } from './egress.js';
 import type { Jail, JailSpec, Net, WorkerNetwork } from './jail.js';
 import { jailSpecOf, netFor } from './jail.js';
+import type { SessionLaunch } from './sandbox-for.js';
 import { log } from '../core/log.js';
+import { opensNamed } from './named-folders.js';
 import { endLeg, endLegConfirmed, type Sweeper } from './owned.js';
 
 /** A leg's mark is minted where it is born, and read where it ends (`closeLeg`). */
@@ -21,12 +23,32 @@ import { heldIn } from './held-hooks.js';
 import { GUARD_NOTE, writeMade } from './room-home.js';
 import { setAsideIn, type SetAside } from './set-aside.js';
 import type { Worktree } from './worktree.js';
+import type { Compiled } from '../memory/compile.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { WorkerCleanupError } from './cleanup.js';
 import { writeTaskBrief } from './rules-files.js';
+import { freePort } from './env.js';
+import type { Left } from './session-left.js';
 
 /** The door the room opens through, checked by whoever asked (`RoomDoor.ready`), and the session it opens on. */
-export type RoomClaim = { readonly door: RoomDoor; readonly spawn: RoomSpawn };
+export type RoomClaim = { readonly door: RoomDoor; readonly spawn: RoomSpawn; /** Asked last before its program starts: false once its start is given up. */ readonly wanted?: () => boolean; /** Asked as its program starts: true where the words it was to start on are given up. */ readonly unsaid?: () => boolean };
+
+/** The last waits before each start: what the task left running with no sandbox is gone, and a room's start is still wanted.
+ *  `portFor`: a worker's port, asked for before them; where either is not so, the checkout stays the task's. `clearIf`: whether a
+ *  spare that `fits` may be handed over as it is. */
+export const lastWaits = (left: Pick<Left, 'before' | 'may'>, kept: Map<string, Worktree>): LastWaits => ({
+  portFor: async (taskId, worktree, { port, room } = {}) => {
+    const free = port ?? (await freePort()), clear = await left.before(taskId);
+    if (clear.ok && room?.wanted?.() !== false) return free;
+    kept.set(taskId, worktree);
+    throw new Error(clear.ok ? 'its start was given up' : clear.error);
+  },
+  clearIf: async ({ taskId, fits }) => (await left.before(taskId)).ok && !left.may(taskId) && fits(),
+});
+type LastWaits = {
+  readonly portFor: (taskId: string, worktree: Worktree, o?: { readonly port?: number | undefined; readonly room?: RoomClaim | undefined }) => Promise<number>;
+  readonly clearIf: (o: { readonly taskId: string; readonly fits: () => boolean }) => Promise<boolean>;
+};
 
 /** A room's worker id, which names its private home too (`vendor-home.ts`): the same after a crash or a restart. */
 export const roomWorkerId = (taskId: string): string => `room-${taskId}`;
@@ -48,10 +70,10 @@ export const workerIdOf = (s: { readonly room: RoomClaim | undefined; readonly t
 export const spareServes = (a: { readonly resume: string | undefined; readonly room: RoomClaim | undefined }): boolean => a.resume === undefined && a.room === undefined;
 
 /** Whether anyone can be asked about this pool's work: the runner's `nobodyAsked` (`never.ts nobodyAskedFor`). */
-type Asked = { readonly nobodyAsked?: (() => boolean) | undefined };
+type Asked = { readonly nobodyAsked?: ((by?: { readonly open?: boolean | undefined }) => boolean) | undefined; /** The start has no sandbox. */ readonly open?: boolean | undefined };
 
 /** The binary an adapter's workers spawn now (`Capability.bin`), '' for one that spawns no CLI. */
-const binOf = (adapter: WorkerAdapter, o: Asked = {}): string => adapter.capability.bin?.({ unattended: o.nobodyAsked?.() === true }) ?? '';
+const binOf = (adapter: WorkerAdapter, o: Asked = {}): string => adapter.capability.bin?.({ unattended: o.nobodyAsked?.(o) === true }) ?? '';
 
 /** **The binary a spawn runs, and the one it passed over** (2026-11-17): where nobody can be asked, a route may run
  *  another of its installed binaries than attended work would (`codex.ts`), and the start line says which and why
@@ -61,14 +83,17 @@ export const binsOf = (adapter: WorkerAdapter, o: Asked): { readonly bin: string
   return attended === bin ? { bin } : { bin, passedOver: attended };
 };
 
+/** What a rules file says of memory, as one key: a CLI may read the file as it starts. */
+export const rulesKey = ({ rules, feedback, card }: Compiled): string => JSON.stringify([rules, feedback, card]);
+
 /** **A spare kept as it is** only where it was spawned as the claim wants it: the same mode, the model where the claim
- *  names one, today's context servers and setup of yours (`setup-stamp.ts`), and the binary the last model refresh picked — a spare warmed at boot ran before
+ *  names one, open or in the sandbox as the claim's work runs, its goal's files folder, today's context servers, rules and setup of yours (`setup-stamp.ts`), the folders you name now (`named-folders.ts`), and the binary the last model refresh picked — a spare warmed at boot ran before
  *  it had (task row 63) — for whether anyone can be asked now. Anything else is respawned on the same checkout, still
  *  most of the boot saved. */
 export const spawnedAs = (
-  spare: { readonly mode: Mode; readonly model: string | null; readonly context?: string; readonly setup?: string; readonly bin?: string },
-  want: Asked & { readonly adapter: WorkerAdapter; readonly mode: Mode; readonly model: string | undefined; readonly context: string; readonly setup: string },
-): boolean => [spare.mode, spare.context, spare.setup, spare.bin].join('\n') === [want.mode, want.context, want.setup, binOf(want.adapter, want)].join('\n') && (want.model === undefined || spare.model === want.model);
+  spare: { readonly mode: Mode; readonly model: string | null; readonly context?: string; readonly rules?: string; readonly setup?: string; readonly bin?: string; readonly open?: true; readonly jail: Jail },
+  want: Asked & { readonly adapter: WorkerAdapter; readonly mode: Mode; readonly model: string | undefined; readonly context: string; readonly rules: string; readonly setup: string; readonly open: boolean; readonly goalFiles?: string },
+): boolean => [spare.mode, spare.open === true, spare.context, spare.rules, spare.setup, spare.bin].join('\n') === [want.mode, want.open, want.context, want.rules, want.setup, binOf(want.adapter, want)].join('\n') && (want.model === undefined || spare.model === want.model) && opensNamed(jailSpecOf(spare.jail)) && spare.jail.goalFiles === want.goalFiles;
 
 /** What a spawn is named beyond its checkout: the model the role chose, and the room it opens. */
 export const namedOf = (model: string | undefined, room: RoomClaim | undefined): { readonly model?: string; readonly room?: RoomClaim } => ({ ...(model === undefined ? {} : { model }), ...(room === undefined ? {} : { room }) });
@@ -82,12 +107,19 @@ export const taskReaderOf = (tasks: ReadonlyMap<string, { readonly taskId: strin
  *  opens to read alone, bubblewrap's too (task row 53); null for a worker and a door that shares none. */
 export const memoryOf = (room: RoomClaim | undefined, checkout: string): string | null => (room?.door.memory === undefined ? null : room.door.memory(checkout, room.spawn.cli));
 
+/** Whether a session's program runs with no sandbox, as its holder said. */
+export const openNow = (worker: Worker | null): Pick<WorkerRef, 'open'> => (worker?.open?.() === true ? { open: true } : {});
+
+/** What a room's program starts with: its first words too, but where they are not to be said any more. */
+const spawnNow = ({ spawn: { first, ...bare }, unsaid }: RoomClaim): RoomClaim['spawn'] => ({ ...bare, ...(first === undefined || unsaid?.() === true ? {} : { first }) });
+
 /** The worker a spawn makes: the room's terminal — told the folder of yours its jail opened — or the adapter's own. */
-export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, memory: string | null): Worker => {
+export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session, open }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open' | 'leaves'>; readonly open?: SessionLaunch | undefined }): Worker => {
   if (room === undefined) return adapter.spawn(options);
-  const spawn = memory === null ? room.spawn : { ...room.spawn, memory };
+  const { reads } = room.door, asked = session.open === undefined || reads === undefined ? {} : open?.session({ cwd: options.cwd, reads, permit: room.spawn.permit, told: room.spawn.told });
+  const spawn = { ...spawnNow(room), ...session, ...asked, ...(memory === null ? {} : { memory }) };
   const jail = jailSpecOf(options.jail);
-  return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail }) : room.door.open(options, spawn);
+  return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail, own: room.door.own }) : room.door.open(options, spawn);
 };
 
 /** A worker and the mark of the leg it runs (`owned.ts legMark`); none where the leg was not the pool's. `sweeper`: the
@@ -152,8 +184,9 @@ export const endAtClose = (l: Leg, keep: 'rooms' | 'nothing'): Promise<void> => 
 
 /** A worker's network. Where the pool has a proxy every worker's way out is that one, whoever makes its model calls: its
  *  commands install and fetch alike, and a site nobody allowed is one card. Without one only a CLI that calls its own
- *  vendor goes out directly; a worker whose calls the daemon makes stays closed (`jail.ts netFor`). */
-export const netOf = (egress: Egress | undefined, network: WorkerNetwork, mode: string): Net => throughEgress(egress, egress === undefined ? netFor(network, mode) : 'https');
+ *  vendor goes out directly; a worker whose calls the daemon makes stays closed (`jail.ts netFor`). An open worker goes out
+ *  as any program of the user's does. */
+export const netOf = (egress: Egress | undefined, network: WorkerNetwork, mode: string, open?: true): Net => open === true ? 'https' : throughEgress(egress, egress === undefined ? netFor(network, mode) : 'https');
 
 /** A worker's https, through the egress proxy where the pool has one (`egress.ts`): the jail then lets it reach only
  *  loopback, where the proxy is. A worker that reaches nothing, or only its own loopback, is left as it was. */

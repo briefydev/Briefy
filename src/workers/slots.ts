@@ -15,7 +15,7 @@ import { log } from '../core/log.js';
 import { daemonGit, movePin, slotPin, takenInBeforeRemoval, worktreesPruned } from './daemon-git.js';
 import { layOut } from './checkout-common.js';
 import { LOCKS, vacateInstalled } from './deps.js';
-import { advanceBranch } from './head.js';
+import { lastMove } from './head.js';
 import { cutBy } from './reap.js';
 import { BRANCH_NS, clearedFor, furnish, gitIn, pruneUp, removeWorktree, type Worktree } from './worktree.js';
 import { added, ONE_CORE } from './cut.js';
@@ -71,7 +71,7 @@ export const slotFrom = async (w: Worktree, path: string, rules: Compiled, said:
   const from = head.value.trim();
   if (!(await daemonGit(w.path, ['diff', '--quiet', from, '--', ...LOCKS])).ok) return err(new Error(LOCK_MOVED));
   const moved = await keptThrough([w.path], said, async () => {
-    await advanceBranch(w);
+    await lastMove(w, said);
     await clearedFor(w.repo, path);
     return gitIn(w.repo, ['worktree', 'move', w.path, path]);
   });
@@ -99,7 +99,8 @@ const freshGitDir = async (path: string, from: string): Promise<Result<unknown, 
   if (basename(dirname(at)) !== 'worktrees') return err(new Error(`its git dir is not a worktree’s: ${at}`));
   const names = await tryCatch(() => readdir(at));
   if (!names.ok) return names;
-  await Promise.all(names.value.filter((n) => !FRESH_GITDIR.has(n)).map((n) => rm(join(at, n), { recursive: true, force: true })));
+  const emptied = await tryCatch(() => Promise.all(names.value.filter((n) => !FRESH_GITDIR.has(n)).map((n) => rm(join(at, n), { recursive: true, force: true }))));
+  if (!emptied.ok) return emptied;
   const pin = slotPin(path);
   const laid = pin === undefined ? ok(undefined) : await layOut(pin);
   return laid.ok ? daemonGit(path, ['reset', '-q', from]) : laid;

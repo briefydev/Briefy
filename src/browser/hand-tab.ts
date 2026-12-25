@@ -7,7 +7,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Debug } from './hand-acts.js';
 import { runHand } from './hand-run.js';
 import { isHand, type HandStep } from './hand-steps.js';
-import { keepPicture } from './pixels.js';
+import { pictureInto } from './pixels.js';
 import { captureScreen } from './read.js';
 import type { Backend } from './backend.js';
 import type { Answer, Fact, Ref, Step } from './protocol.js';
@@ -52,10 +52,7 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
     },
     mac: MAC,
     picture: async (): Promise<Result<string, string>> => {
-      if (o.pictures === undefined) return err('this caller has no folder for a picture');
-      // A tab may miss one capture as it draws: asked once more, then the browser's own word stands.
-      const first = await captureScreen(o.link, o.tabId()), shot = first.ok ? first : await captureScreen(o.link, o.tabId());
-      const kept = shot.ok ? await keepPicture(shot.value, o.pictures) : shot;
+      const kept = await pictureInto(o.pictures, () => captureScreen(o.link, o.tabId()));
       if (kept.ok) o.keep(kept.value);
       return kept;
     },

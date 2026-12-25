@@ -74,7 +74,8 @@ export const turnWatch = (worker: Pick<Worker, 'vendorWait'>, limitMs: number, h
   const tools = new Set<string>();
   let timer: ReturnType<typeof setTimeout>;
   let quiet = false;
-  let last = Date.now();
+  /** When the turn last did anything; null while a hold stood at the last look. */
+  let last: number | null = Date.now();
   let retry: string | null = null;
   const arm = (ms: number): void => {
     clearTimeout(timer);
@@ -87,7 +88,9 @@ export const turnWatch = (worker: Pick<Worker, 'vendorWait'>, limitMs: number, h
   };
   const check = (): void => {
     const vendor = worker.vendorWait?.() ?? null;
-    if (held() || working(vendor)) { last = Date.now(); arm(limitMs); return; }
+    if (held() || working(vendor)) { last = null; arm(limitMs); return; }
+    // A hold ends between two looks: the silence after it runs from the look that finds it over, not from one made under it.
+    last ??= Date.now();
     tell(vendor);
     const left = limitMs - (Date.now() - last);
     if (left > 0) arm(left);
@@ -100,7 +103,7 @@ export const turnWatch = (worker: Pick<Worker, 'vendorWait'>, limitMs: number, h
       if (control.signal.aborted) return;
       if (event.type === 'retry') { retry = event.reason; return; }
       last = Date.now(); retry = null;
-      // A terminal or API worker names no call id and sends no result, so its call cannot hold the clock open.
+      // A terminal worker names no call id and sends no result, so its call cannot hold the clock open.
       if (event.type === 'tool' && event.id !== '') tools.add(event.id);
       if (event.type === 'result') tools.delete(event.id);
       arm(limitMs);

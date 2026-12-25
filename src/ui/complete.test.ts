@@ -73,6 +73,8 @@ describe('`/` previews and ranks (T19 row 3)', () => {
     expect(used[0]?.help).toBe('sonnet-5 · auto-edits · 2 running');
     const onRow = rankMenu(items, { recent: {}, now: NOW, preview: context({ selected: { taskId: '3', state: 'done' } }) });
     expect(onRow.slice(0, 2).map((i) => i.label)).toEqual(['/diff', '/merge']);
+    const at = (name: string): number => onRow.findIndex((i) => i.label === name);
+    expect(at('/why')).toBeLessThan(at('/memory'));
     expect(onRow.findIndex((i) => i.label === '/forget')).toBeGreaterThan(onRow.findIndex((i) => i.label === '/tell'));
     expect(onRow.find((i) => i.label === '/merge')?.help).toBe('Merge #3 into main');
     expect(onRow.find((i) => i.label === '/budget')?.help).toBe(items.find((i) => i.label === '/budget')?.help);

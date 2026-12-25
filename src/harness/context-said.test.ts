@@ -14,7 +14,18 @@ describe('/context', () => {
     await contextSaid(d, ['add', 'hosted', 'https://context.example/mcp']);
     await contextSaid(d, ['add', 'code', 'other', '--stdio']);
     expect(d.kept()).toEqual([{ name: 'hosted', command: [], url: 'https://context.example/mcp' }, { name: 'code', command: ['other', '--stdio'], url: '' }]);
-    expect(await contextSaid(d, [])).toBe('hosted → https://context.example/mcp\ncode → other --stdio');
+    expect((await contextSaid(d, [])).split('\n').map((line) => line.split(' · ')[0])).toEqual(['hosted → https://context.example/mcp', 'code → other --stdio']);
+  });
+
+  it('records a server added on the user’s own command as theirs, and one added again from elsewhere as not', async () => {
+    const d = deps(), added = async (from: ContextDeps): Promise<unknown> => { await contextSaid(from, ['add', 'code', 'index-server']); return d.kept().map((s) => s.here); };
+    expect([await added(d), await added({ ...d, here: true }), await added(d)]).toEqual([[undefined], [true], [undefined]]);
+  });
+
+  it('says which servers the user’s own work goes without, as one is added and in the list', async () => {
+    const d = deps(), without = 'not added by you at this machine';
+    const said = [await contextSaid(d, ['add', 'code', 'index-server']), await contextSaid({ ...d, here: true }, ['add', 'mine', 'own-index']), ...(await contextSaid(d, [])).split('\n')];
+    expect(said.map((line) => [line.split(' → ')[0], line.includes(without)])).toEqual([['code', true], ['mine', false], ['code', true], ['mine', false]]);
   });
 
   it('drops by name and says when there is none', async () => {

@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { gitSync as git, refStoreOf, workedCheckout as worked } from './fixture.js';
 import { refRootOf } from '../core/branch.js';
 import * as daemon from './daemon-git.js';
-import { advanceBranch, followHead } from './head.js';
+import { advanceBranch, awayOf, followHead, takenOver } from './head.js';
+import { pins } from './git-pins.js';
 import { gitDirsOf, removeWorktree, type Worktree } from './worktree.js';
-import { gitWritableOf } from './checkout-common.js';
+import { gitWritableOf, storeTo } from './checkout-common.js';
 
 /** What `followHead` polls, each by its path, told here that its file has moved: no test waits for a poll. */
 const polled = vi.hoisted(() => new Map<string, () => void>());
@@ -129,5 +130,167 @@ describe('a worker does not write the shared ref store', () => {
     expect(guarded).toContain(realpathSync(join(repo, '.git')));
     await removeWorktree(w);
     expect(git(repo, ['rev-parse', '--verify', w.branch]).length).toBe(40);
+  });
+});
+
+/** A checkout as a session with no sandbox has it: its git writes to the repository's store. `beside`: a branch of other work. */
+const freed = async (beside?: string): Promise<{ readonly repo: string; readonly w: Worktree }> => {
+  const made = await worked(), { gitdir, common } = await daemon.storeAt(made.w.path) ?? {};
+  if (gitdir === undefined || common === undefined) throw new Error('the checkout has no store of its own');
+  await storeTo({ gitdir, common }, 'yours');
+  if (beside !== undefined) git(made.repo, ['branch', beside, git(made.repo, ['commit-tree', '-m', 'other work', `${made.w.base}^{tree}`])]);
+  return made;
+};
+const STAYS = (w: Worktree): string => `this task’s branch ${w.branch} stays at its last commit, and \`git switch --detach ${w.branch}\` goes back to it`;
+
+describe('a checkout that goes to other work', () => {
+  it.each([['another branch', 'elsewhere', ['switch', '-q', 'elsewhere']], ['a commit of its own', 'commit ', ['checkout', '-q', '--detach', 'elsewhere']]] as const)(
+    'leaves the task’s branch at the last commit made before it went to %s, and says where it is', async (_what, named, go) => {
+      const { repo, w } = await freed('elsewhere');
+      // Both between two looks of the daemon's.
+      const work = commitIn(w, 'a.txt', 'work\n');
+      git(w.path, go);
+      expect(await advancedTo(repo, w)).toBe(work);
+      const away = await awayOf(w);
+      expect([away?.startsWith(`on ${named}`), away?.endsWith(STAYS(w))]).toEqual([true, true]);
+      commitIn(w, 'b.txt', 'other work\n');
+      expect(await advancedTo(repo, w)).toBe(work);
+      git(w.path, ['switch', '-q', '--detach', w.branch]);
+      expect([await awayOf(w), await advancedTo(repo, w)]).toEqual([null, work]);
+    });
+
+  it('has its branch go along to a branch that holds the task’s work, and with an amend or a rebase of it', async () => {
+    const { repo, w } = await freed();
+    commitIn(w, 'a.txt', 'work\n');
+    await advanceBranch(w);
+    git(w.path, ['switch', '-qc', 'mine']);
+    const more = commitIn(w, 'b.txt', 'more\n');
+    expect(await advancedTo(repo, w)).toBe(more);
+    git(w.path, ['commit', '-q', '--amend', '-m', 'said again']);
+    expect(await advancedTo(repo, w)).toBe(git(w.path, ['rev-parse', 'HEAD']));
+    git(w.path, ['rebase', '-q', '--onto', w.base, 'HEAD~1']);
+    expect(await advancedTo(repo, w)).toBe(git(w.path, ['rev-parse', 'HEAD']));
+    expect(await awayOf(w)).toBeNull();
+  });
+
+  it('goes along with an entry of git’s log that is no checkout, whatever its words say', async () => {
+    const { repo, w } = await freed('elsewhere');
+    commitIn(w, 'a.txt', 'work\n');
+    await advanceBranch(w);
+    git(w.path, ['update-ref', '--no-deref', '-m', 'another: checkout: moving from a to b', 'HEAD', 'elsewhere']);
+    expect([await advancedTo(repo, w), await awayOf(w)]).toEqual([git(repo, ['rev-parse', 'elsewhere']), null]);
+  });
+
+  it('is on no branch once a sandboxed program has it: no branch of the user’s moves, and commits made there are named', async () => {
+    const { repo, w } = await freed('elsewhere');
+    const work = commitIn(w, 'a.txt', 'work\n'), other = git(repo, ['rev-parse', 'elsewhere']);
+    git(w.path, ['switch', '-q', 'elsewhere']);
+    await daemon.asWorkers(w.path);
+    expect(git(w.path, ['branch', '--show-current'])).toBe('');
+    const stray = commitIn(w, 'b.txt', 'other work\n'), away = await awayOf(w);
+    expect([away?.startsWith(`on commit ${stray.slice(0, 12)}`), away?.endsWith(STAYS(w))]).toEqual([true, true]);
+    expect((await removeWorktree(w)).ok).toBe(true);
+    expect([w.branch, 'elsewhere', `refs/briefy/left/${w.branch}/${stray.slice(0, 12)}`].map((name) => git(repo, ['rev-parse', name]))).toEqual([work, other, stray]);
+  });
+
+  it.each([['a branch', ['switch', '-q', 'elsewhere']], ['a commit', ['checkout', '-q', '--detach', 'elsewhere']]] as const)('left on %s with nothing uncommitted, is on the task’s last commit again for a worker', async (_what, go) => {
+    const { repo, w } = await freed('elsewhere'), said: string[] = [];
+    const work = commitIn(w, 'a.txt', 'work\n');
+    git(w.path, go);
+    const other = commitIn(w, 'b.txt', 'other work\n'), onBranch = go[0] === 'switch';
+    await takenOver(w, (line) => { said.push(line); });
+    expect([git(w.path, ['rev-parse', 'HEAD']), git(w.path, ['branch', '--show-current']), await awayOf(w)]).toEqual([work, '', null]);
+    expect(git(repo, ['rev-parse', onBranch ? 'elsewhere' : `refs/briefy/left/${w.branch}/${other.slice(0, 12)}`])).toBe(other);
+    expect(said.at(-1)).toBe(`its checkout was on ${onBranch ? 'elsewhere' : `commit ${other.slice(0, 12)}`} with nothing uncommitted, and is on this task’s last commit again`);
+  });
+
+  it('left on other work with uncommitted changes, stays there for a worker, and says how to go back', async () => {
+    const { repo, w } = await freed('elsewhere'), said: string[] = [];
+    git(w.path, ['switch', '-q', 'elsewhere']);
+    writeFileSync(join(w.path, 'mine.txt'), 'mine\n');
+    await takenOver(w, (line) => { said.push(line); });
+    expect([git(w.path, ['rev-parse', 'HEAD']), readFileSync(join(w.path, 'mine.txt'), 'utf8')]).toEqual([git(repo, ['rev-parse', 'elsewhere']), 'mine\n']);
+    expect([said.length, said[0]?.startsWith('its checkout has uncommitted changes, so it is left on commit '), said[0]?.endsWith(STAYS(w))]).toEqual([1, true, true]);
+  });
+
+  it('commits on the task’s own branch in the sandbox after a switch to it, and the branch follows', async () => {
+    const { repo, w } = await freed();
+    git(w.path, ['switch', '-q', w.branch]);
+    await daemon.asWorkers(w.path);
+    const head = commitIn(w, 'a.txt', 'work\n');
+    expect([git(w.path, ['branch', '--show-current']), await advancedTo(repo, w)]).toEqual(['', head]);
+  });
+
+  it('says so once, and once more as it comes back', async () => {
+    const { w } = await freed('elsewhere'), heard: (string | null)[] = [];
+    git(w.path, ['switch', '-q', 'elsewhere']);
+    const follow = followHead(w, (away) => { heard.push(away); });
+    await vi.waitFor(() => { expect(heard).toEqual([`on elsewhere: ${STAYS(w)}`]); }, { timeout: 10_000 });
+    commitIn(w, 'b.txt', 'other work\n');
+    git(w.path, ['switch', '-q', '--detach', w.branch]);
+    await follow.stop();
+    expect(heard).toEqual([`on elsewhere: ${STAYS(w)}`, null]);
+  });
+
+  it('keeps a name for commits no branch holds when it is given back', async () => {
+    const { repo, w } = await freed(), said: string[] = [];
+    git(w.path, ['checkout', '-q', '--detach', git(repo, ['commit-tree', '-m', 'other work', `${w.base}^{tree}`])]);
+    const stray = commitIn(w, 'b.txt', 'other work\n'), name = `refs/briefy/left/${w.branch}/${stray.slice(0, 12)}`;
+    expect((await removeWorktree(w, { uncommitted: 'keep', said: (line) => { said.push(line); } })).ok).toBe(true);
+    expect([git(repo, ['rev-parse', name]), git(repo, ['rev-parse', w.branch])]).toEqual([stray, w.base]);
+    expect(said).toContain(`commits its checkout held on no branch are kept at ${name}`);
+  });
+
+  it('keeps a name for commits it made and left before it came back, and for no amended one', async () => {
+    const { repo, w } = await freed('elsewhere'), left = (): string => git(repo, ['for-each-ref', '--format=%(objectname)', `refs/briefy/left/${w.branch}`]);
+    git(w.path, ['checkout', '-q', '--detach', 'elsewhere']);
+    commitIn(w, 'b.txt', 'other work\n');
+    const stray = commitIn(w, 'c.txt', 'more of it\n');
+    git(w.path, ['switch', '-q', '--detach', w.branch]);
+    commitIn(w, 'a.txt', 'work\n');
+    git(w.path, ['commit', '-q', '--amend', '-m', 'the work']);
+    const work = git(w.path, ['rev-parse', 'HEAD']);
+    expect((await removeWorktree(w)).ok).toBe(true);
+    expect([left(), git(repo, ['rev-parse', w.branch])]).toEqual([stray, work]);
+  });
+
+  it('keeps a name for its last commit where the branch cannot be moved', async () => {
+    const { repo, w } = await freed(), work = commitIn(w, 'a.txt', 'work\n');
+    const lock = join(repo, '.git', 'refs', 'heads', `${w.branch}.lock`);
+    writeFileSync(lock, '');
+    await removeWorktree(w);
+    expect(git(repo, ['rev-parse', `refs/briefy/left/${w.branch}/${work.slice(0, 12)}`])).toBe(work);
+  });
+
+  it('has its branch follow an amend where git keeps no log of HEAD', async () => {
+    const { repo, w } = await freed(), { gitdir = '' } = await daemon.storeAt(w.path) ?? {};
+    git(repo, ['config', 'core.logAllRefUpdates', 'false']);
+    rmSync(join(gitdir, 'logs', 'HEAD'), { force: true });
+    commitIn(w, 'a.txt', 'work\n');
+    await advanceBranch(w);
+    git(w.path, ['commit', '-q', '--amend', '-m', 'the work']);
+    expect([await advancedTo(repo, w), await awayOf(w)]).toEqual([git(w.path, ['rev-parse', 'HEAD']), null]);
+  });
+});
+
+describe('the store a checkout’s git writes to', () => {
+  it('is the repository’s for a session with no sandbox, so a commit on any branch is read there at once', async () => {
+    const { repo, w } = await freed();
+    git(w.path, ['switch', '-qc', 'mine']);
+    const head = commitIn(w, 'a.txt', 'work\n');
+    expect([git(repo, ['rev-parse', 'mine']), git(repo, ['cat-file', '-t', head]), git(repo, ['fsck', '--connectivity-only', '--no-dangling'])]).toEqual([head, 'commit', '']);
+  });
+
+  it('stays so when the daemon starts again, and is the checkout’s own again for a worker, which reads every commit', async () => {
+    const { repo, w } = await freed(), first = commitIn(w, 'a.txt', 'work\n');
+    pins.delete(w.path);
+    expect((await daemon.pinFromRepo(w.path, repo)).ok).toBe(true);
+    const second = commitIn(w, 'b.txt', 'more\n');
+    expect(git(repo, ['cat-file', '-t', second])).toBe('commit');
+    await daemon.asWorkers(w.path);
+    const third = commitIn(w, 'c.txt', 'a worker’s\n');
+    expect(isAncestor(w.path, first, third)).toBe(true);
+    expect(() => git(repo, ['cat-file', '-t', third])).toThrow();
+    expect(await advancedTo(repo, w)).toBe(third);
   });
 });

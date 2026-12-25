@@ -186,16 +186,17 @@ const copyLoses: Loses = async (cwd, rest) => {
 const anyAt = async (cwd: string, word: string): Promise<boolean> => (await tryCatch(() => lstat(resolve(cwd, word)))).ok;
 const linkLoses: Loses = async (_cwd, rest) => rest.some((w) => /^-\w*f/u.test(w) || w === '--force') && anyAt(_cwd, operands(rest).at(-1) ?? '');
 /** Git's verbs that throw away work no commit holds: a plain agent loses it for good, and `^Z` brings it back here. */
-const GIT_LOSES: Readonly<Record<string, (args: readonly string[]) => boolean>> = {
+const GIT_LOSES: ReadonlyMap<string, (args: readonly string[]) => boolean> = new Map(Object.entries<(args: readonly string[]) => boolean>({
   clean: (args) => !args.some((w) => /^-\w*n/u.test(w) || w === '--dry-run'),
   reset: (args) => args.includes('--hard'),
   restore: (args) => !args.some((w) => w === '--staged' || w === '-S') || args.includes('--worktree'),
+  worktree: (args) => args[0] === 'remove' && args.some((w) => /^-\w*f/u.test(w) || w === '--force'),
   stash: (args) => args[0] === 'drop' || args[0] === 'clear',
   checkout: (args) => args.some((w) => ['--', '.', '-f', '--force'].includes(w)),
   switch: (args) => args.some((w) => ['-f', '--force', '--discard-changes'].includes(w)),
-};
+}));
 /** How each program that can replace a file does so, read off its own words. */
-const LOSES_BY: Readonly<Record<string, Loses>> = {
+const LOSES_BY: ReadonlyMap<string, Loses> = new Map(Object.entries<Loses>({
   find: (_cwd, rest) => rest.some((w) => /^-(?:delete|exec|execdir|ok|okdir)$/u.test(w)),
   perl: inPlace,
   sed: inPlace,
@@ -205,17 +206,17 @@ const LOSES_BY: Readonly<Record<string, Loses>> = {
   cp: copyLoses,
   mv: copyLoses,
   ln: linkLoses,
-  git: (_cwd, rest) => { const [verb = '', ...args] = rest.slice(gitVerbAt(['git', ...rest]) - 1); return GIT_LOSES[verb]?.(args) === true; },
+  git: (_cwd, rest) => { const [verb = '', ...args] = rest.slice(gitVerbAt(['git', ...rest]) - 1); return GIT_LOSES.get(verb)?.(args) === true; },
   dd: (_cwd, rest) => rest.some((w) => w.startsWith('of=')),
   unzip: (_cwd, rest) => rest.some((w) => /^-\w*o/u.test(w)),
-};
+}));
 /** Words that open a segment before its program: a loop's, a condition's, a wrapper that hands on a command — so
  *  `for f in *; do ffmpeg -y …` is read as the ffmpeg it runs. */
 const OPENING: ReadonlySet<string> = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', 'time', '{', '(', 'xargs', 'nohup', 'env']);
 export const segmentLoses = async (cwd: string, all: readonly string[]): Promise<boolean> => {
   if (all.some((w) => DELETES.has(programOf(w)))) return true;
   const words = all.slice(Math.max(0, all.findIndex((w) => !/^\w+=/u.test(w) && !OPENING.has(w))));
-  const loses = LOSES_BY[programOf(words[0] ?? '')];
+  const loses = LOSES_BY.get(programOf(words[0] ?? ''));
   return loses === undefined ? false : loses(cwd, words.slice(1));
 };
 /** The project's own check, after the chat's change: in the read-only jail, or `held`, a throwaway's own. */

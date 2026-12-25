@@ -1,22 +1,18 @@
-// **A switch keeps the agent** (task row 113; the owner, 2026-10-09: "we should start in the same tab without loosing any
-// context because thats like handoff to another model"). A switch to another CLI used to file a new agent and close the
-// old one as killed: its tab went blank and said `failed`, its row `stopped`, and the work went on under another number in
-// another tab. Now the agent stays itself — its number, tab, name, checkout, branch and turn ledger — and only its program
-// changes: the CLI before is let go with its checkout kept (`pool.park`), and the one chosen takes that checkout up
-// (`pool.ts checkoutFor`). Two CLIs never share a home (`room-homes.ts homeAside`). The same CLI on another model takes
-// its own session up again on it (`RoomSpawn.retune`). Another CLI is handed the chat (task row 122, `wayOf`). Split from
-// `rooms.ts` at its cap (R6).
+// **A switch keeps the agent**: its number, tab, name, checkout, branch and turn ledger. Only its program changes: the CLI
+// before is let go with its checkout kept (`pool.park`), and the one chosen takes that up (`pool.ts checkoutFor`). Two CLIs never
+// share a home (`workers/room-homes.ts homeAside`). The same CLI on another model takes its own session up again on it
+// (`RoomSpawn.retune`); another CLI is handed the chat (`wayOf`).
 import { randomUUID } from 'node:crypto';
 import type { AdapterId, RoomCli, RoomDoor, RoomSpawn } from '../workers/adapter.js';
-import type { Leased } from '../workers/pool.js';
+import type { Leased, Pool } from '../workers/pool.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { newer } from '../core/update-check.js';
-import { SWITCH_STEP, SWITCH_STEPS, switchingRow } from '../core/words.js';
+import { MAYBE_UNREAD, SWITCH_STEP, SWITCH_STEPS, switchingRow } from '../core/words.js';
 import { cliFace } from '../providers/index.js';
 import { carriedInto } from '../workers/room-home.js';
-import { homeAside, homeOf } from './room-homes.js';
+import { homeAside, homeBack, homeOf } from '../workers/room-homes.js'; import { hasLeft } from '../workers/sandbox-move.js';
 import { roomRefused } from './room-login.js';
 import { roomStarted, type Carried, type Carry, type Handed } from './rooms-api.js';
 import { board } from './task-row.js';
@@ -25,13 +21,17 @@ import { board } from './task-row.js';
 export type Target = Carry & { readonly adapter: AdapterId; readonly door: RoomDoor; readonly cli: RoomCli };
 
 /** What a carry changes of a room it holds: its CLI, and what the CLI before said, which the next one never said. */
-type Swapping = { adapter: AdapterId; door: RoomDoor; claimed: string; said: string };
+export type Swapping = { adapter: AdapterId; door: RoomDoor; claimed: string; said: string };
+
+/** A room between two programs: one it waits for, or, after a pause, none. */
+const betweenOf = (h: { readonly rests: number; readonly due: number }): string => (h.due === h.rests ? 'opening — switch it once it is up' : 'closing — switch it once it is closed');
 
 /** A switch's CLI found and checked while the room's own still runs — a CLI that cannot open here leaves the room as it
- *  was — or why it cannot take the room: none held here, one opening now, no such CLI, no key for one that runs on one. */
-export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; readonly doorOf: (cli: AdapterId) => RoomDoor | undefined }, at: { readonly taskId: string; readonly h: { readonly adapter: AdapterId; readonly phase: string } | undefined }, to: Carry): Promise<Result<Target, string>> => {
+ *  was — or why it cannot take the room: none held here, one opening now, no such CLI, no key for one that runs on one. One
+ *  starting again in the sandbox takes it: the switch waits for that (`rooms.ts reopen`). */
+export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; readonly doorOf: (cli: AdapterId) => RoomDoor | undefined }, at: { readonly taskId: string; readonly h: { readonly adapter: AdapterId; readonly phase: string; readonly lease: Pick<Leased, 'leaves'> | null; readonly rests: number; readonly due: number } | undefined }, to: Carry): Promise<Result<Target, string>> => {
   if (at.h === undefined) return err(`#${at.taskId} is not an agent here`);
-  if (at.h.phase === 'resuming' || at.h.phase === 'closing') return err(`#${at.taskId} is opening — switch it once it is up`);
+  if ((at.h.phase === 'resuming' || at.h.phase === 'closing') && (at.h.lease === null || !hasLeft(at.h.lease))) return err(`#${at.taskId} is ${betweenOf(at.h)}`);
   const adapter = to.adapter ?? at.h.adapter;
   const door = o.doorOf(adapter);
   if (door === undefined) return err(`${adapter} cannot be driven here`);
@@ -40,8 +40,33 @@ export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; read
   return checked.ok ? ok({ ...to, adapter, door, cli: checked.value }) : checked;
 };
 
+/** `first`: words its CLI takes as its next prompt; `sent`: some of them are the user's or another sender's, not Briefy's; `ours`:
+ *  its program's end is no death; `to`: a switch's; `rests`: the pauses the session had as it was asked for. */
+export type Reopening = { readonly first?: string | undefined; readonly sent?: true | undefined; readonly ours?: true; readonly to?: Target; readonly rests?: number | undefined };
+/** What a start is answered whose room was closed for good meanwhile. */
+export const closedMeanwhile = (taskId: string): Result<never, string> => err(`#${taskId} was closed while it opened`);
+
+/** The program before a start let go, its session made `ready` for the next, and what one without the sandbox left running waited
+ *  for: last, before the words of the start are taken, so all that is said meanwhile goes with it. An error where it is `over` too. */
+export const setAside = async <T>(pool: Pick<Pool, 'park' | 'left'>, { taskId, lease, over, ready }: { readonly taskId: string; readonly lease: Leased | null; readonly over: () => boolean; readonly ready: () => Promise<T> }): Promise<Result<T, string>> => {
+  if (lease !== null) await pool.park(lease);
+  if (over()) return closedMeanwhile(taskId);
+  const next = await ready(), clear = await pool.left.before(taskId);
+  if (!clear.ok) return clear;
+  return over() ? closedMeanwhile(taskId) : ok(next);
+};
+
+/** Words for a room that is already starting again go with that one. A switch waits for it, and so does what is asked for after a
+ *  pause gave it up. */
+export const withWords = (waiting: Reopening, next: Reopening): Reopening | null => {
+  if (next.to !== undefined || next.rests !== waiting.rests) return null;
+  const first = [waiting.first, next.first].filter((said) => said !== undefined).join('\n\n');
+  return { ...waiting, first: first === '' ? undefined : first, sent: waiting.sent ?? next.sent };
+};
+
 /** The words a CLI starts on, where there are any. */
 export const saying = (first: string | undefined): { readonly first?: string } => (first === undefined ? {} : { first });
+/** Words a program was started on that left as it started, said once: nothing tells whether it read them. */ export const sayUnread = (l: Leased, first: string | undefined, say: (line: string) => void): void => { if (first !== undefined && hasLeft(l)) say(`${MAYBE_UNREAD}: ${first}`); };
 
 /** **How the chat reaches the CLI a switch hands the room to** (task row 122): as the CLI's own session, where its door
  *  draws a chat written there (`RoomDoor` `chat`) and there is one; else unseen in the room's word; else — a room with no
@@ -97,6 +122,14 @@ export const carriedTo = async (o: Stepping, at: { readonly taskId: string; read
   o.store.updateTask(at.taskId, { room: session });
   stepped(o, at.taskId, SWITCH_STEPS, starting);
   return session;
+};
+
+/** A carry given up before its program was the room's: the room is on the CLI and the session it was on. */
+export const carriedBack = async (o: Pick<Stepping, 'store'>, at: { readonly taskId: string; readonly session: string }, h: Swapping, was: Swapping): Promise<void> => {
+  if (h.adapter === was.adapter) return;
+  await homeBack(at.taskId, { cli: was.adapter, other: h.adapter });
+  Object.assign(h, was);
+  o.store.updateTask(at.taskId, { room: at.session });
 };
 
 /** The carry landed: the row says the CLI and model it runs on now, and every client hears a start — its tab and row wear

@@ -5,7 +5,7 @@ import { UI } from '../../core/budgets.js';
 import { blankDraft, typingShell } from '../card-model.js';
 import { inviting } from '../derive.js';
 import { rangeOf, type Editor } from '../editor.js';
-import { c, partOf, row, type Cell, type Row, type RowHit } from '../paint/model.js';
+import { c, partOf, row, type Row, type RowHit } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import type { FrameInput } from './frame.js';
 import { composerBox, dockField, DOCK_ID, talkAside, talkCols, type Dock } from './cockpit-dock.js';
@@ -152,15 +152,37 @@ export const cutTop = (rows: readonly Row[], top: number): readonly Row[] => {
  *  nothing at all. The tail is not memoised with the transcript: it is the part that changes every frame.
  *  `width`: the dock's own, which the transcript is wrapped to — the tail was laid out to the whole screen's and
  *  cut by the dock, so a row that sets its end against the width lost it (the retry line's count, 2026-09-25). */
-const talkRowsOf = (f: FrameInput, width = f.conversation.width): readonly Row[] => {
+const wholeTalk = (f: FrameInput, width: number): readonly Row[] => {
   // A picture's rows are blank cells under it, and say something.
   const end = f.talk.findLastIndex((r) => r.hit?.kind === 'picture' || r.cells.some((cell) => cell.text.trim() !== '')) + 1;
   // The live edge keeps its rows whether or not anything is on them (A5): they are the dock's, not the transcript's.
-  const rows = [...(end > 0 ? f.talk.slice(0, end) : [row('base', [c('t4', 'nothing yet')])]), ...tailRows({ ...f.conversation, width })];
+  return [...(end > 0 ? f.talk.slice(0, end) : [row('base', [c('t4', 'nothing yet')])]), ...tailRows({ ...f.conversation, width })];
+};
+
+const talkRowsOf = (f: FrameInput, width = f.conversation.width): readonly Row[] => {
+  const rows = wholeTalk(f, width);
   return cutTop(rows, Math.max(0, rows.length - UI.streamLines));
 };
 
-export const talkOf = (f: FrameInput): readonly (readonly Cell[])[] => talkRowsOf(f).map((r) => r.cells);
+/** The rows the conversation has **ever** had: those it holds, the ones the dock cuts off its top among them, and those
+ *  that left with lines the room no longer keeps. At either cap the rows held stop counting what arrives. */
+export const talkEver = (f: FrameInput): number => wholeTalk(f, f.conversation.width).length + f.talkRetired;
+
+/** How many rows left the top of the conversation between two wraps of it: how far up its first line that both hold has
+ *  moved. Rows put in above that line count against it; a conversation that shares none was replaced, and lost none. */
+const rowsRetired = (was: readonly Row[], now: readonly Row[]): number => {
+  const stood = new Map(was.flatMap((r, i) => (r.line === undefined ? [] : [[r.line, i] as const])));
+  for (const [i, r] of now.entries()) {
+    const at = r.line === undefined ? undefined : stood.get(r.line);
+    if (at !== undefined) return at - i;
+  }
+  return 0;
+};
+
+/** The conversation as last wrapped, and how many rows had left its top by then. */
+export type Talk = { readonly value: readonly Row[]; readonly retired: number };
+/** A new wrap of it in place of `was`, the rows that left with the change counted. */
+export const rewrapped = <T extends Pick<Talk, 'value'>>(was: Talk, now: T): T & Talk => ({ ...now, retired: was.retired + rowsRetired(was.value, now.value) });
 
 /** What each row of the conversation stands for, where it stands for something (T19 rows 6–7): the `why` fold,
  *  a code block's caption, a task id — read by the pointer where the dock drew them, as a pane's rows are. */

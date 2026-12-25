@@ -1,10 +1,10 @@
 // How a finished branch lands (`merge-way.ts`), on a real repo: what the landing runs, not only what it lands. A
 // rebase replays in the task's own checkout (never in the developer's), and that checkout's `.git` is the worker's to
 // rewrite (§1.51).
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { mapErr, type Result } from '../core/result.js';
 import { decoyGit } from '../workers/fixture.js';
@@ -12,6 +12,7 @@ import { declarationText } from './checks.js';
 import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
 import { advanceBranch } from '../workers/head.js';
 import { droppedLine, fallbackOf, landingMessage, landWork, worded, type Gits, type Landable, type Landed } from './merge-way.js';
+import * as throwaway from './throwaway.js';
 import { git as inRepo, mergeTask, reclaim } from './results.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { board, commitMore, editNotes, git, keptNotes, landsByRebase, notedCheckout, readyTask } from './task-fixture.js';
@@ -73,21 +74,84 @@ describe('a rebase landing replays in the task’s checkout', () => {
   it('replays a task whose checkout was given back in a throwaway of its branch, and leaves none behind', async () => {
     const r = await readyTask({ before: landsByRebase() });
     expect(await reclaim(r.store, r.repo, { id: r.id, kind: 'task', worktree: r.path, branch: board(r.store, r.id)?.branch ?? null })).toBe('gone');
-    // A temp folder of this test's own: another test file of the same run cuts throwaways in the shared one meanwhile.
-    const own = mkdtempSync(join(tmpdir(), 'briefy-merge-way-'));
-    const shared = process.env['TMPDIR'];
-    process.env['TMPDIR'] = own;
-    const throwaways = (): readonly string[] => readdirSync(own).filter((name) => name.startsWith('briefy-checkout-'));
+    // Another test file of the same run cuts throwaways beside these: the ones cut here are read off the cuts themselves.
+    const made: string[] = [], real = throwaway.checkoutAt;
+    const cuts = vi.spyOn(throwaway, 'checkoutAt').mockImplementation(async (...args) => {
+      const out = await real(...args);
+      if (out.ok) made.push(dirname(out.value.dir));
+      return out;
+    });
     try {
       await mergedAfterMine(r);
       // Replayed, not merged: your branch is a line, the work on top of your own commit.
       expect(git(r.repo, ['log', '-2', '--format=%s']).split('\n')[1]).toBe('mine');
-      expect(throwaways()).toEqual([]);
+      expect([made.length > 0, made.filter((dir) => existsSync(dir))]).toEqual([true, []]);
     } finally {
-      if (shared === undefined) delete process.env['TMPDIR'];
-      else process.env['TMPDIR'] = shared;
-      rmSync(own, { recursive: true, force: true });
+      cuts.mockRestore();
     }
+  });
+});
+
+describe('a rebase landing and the give-back of the task’s checkout', () => {
+  /** Enough reads of the checkout for a give-back that waits for nothing to have come to `recycle`. */
+  const READS = 20;
+  /** A finished task you moved on from, its landing and its give-back, and the order they worked in its checkout in. */
+  const both = async () => {
+    const r = await readyTask({ before: landsByRebase() }), branch = board(r.store, r.id)?.branch ?? '', order: string[] = [];
+    commitMore(r.repo);
+    const reads = async (): Promise<void> => { for (let i = 0; i < READS; i += 1) await checkoutGit(r.path, ['status', '--porcelain']); };
+    return {
+      r, branch, order, reads,
+      back: (held: Promise<undefined> = Promise.resolve(undefined)) => reclaim(r.store, r.repo, { id: r.id, kind: 'task', worktree: r.path, branch }, { recycle: async () => { order.push('give-back'); await held; return false; } }),
+      land: (during: () => Promise<void>, forwarding: () => Promise<void> = () => Promise.resolve()) => landWork({ repo: async (cwd, args) => {
+        if (args.includes('--ff-only')) { await forwarding(); order.push('fast-forward'); }
+        return inRepo(cwd, args);
+      }, checkout: async (cwd, args) => {
+        const ran = await checkoutGit(cwd, args);
+        if (args[0] === 'rebase' && cwd === r.path) { await during(); order.push('replay'); }
+        return ran;
+      } }, r.repo, { branch, worktree: r.path, kind: 'task', label: '#1' }, { message: 'Add a file' }),
+    };
+  };
+  /** The work is in your branch and on its own, and its checkout is gone. */
+  const landed = ({ r, branch }: Awaited<ReturnType<typeof both>>): void => {
+    expect([existsSync(join(r.repo, 'WORK.md')), git(r.repo, ['rev-parse', branch]), existsSync(r.path)]).toEqual([true, git(r.repo, ['rev-parse', 'HEAD']), false]);
+  };
+
+  it('gives the checkout back only once the replay in it is over', async () => {
+    const b = await both(), given: ReturnType<typeof reclaim>[] = [];
+    const out = await b.land(async () => { given.push(b.back()); await b.reads(); });
+    expect(out.ok ? '' : out.error).toBe('');
+    expect(await Promise.all(given)).toEqual(['gone']);
+    expect(b.order.filter((step) => step !== 'fast-forward')).toEqual(['replay', 'give-back']);
+    landed(b);
+  });
+
+  it('replays in a throwaway where the give-back came first', async () => {
+    const b = await both(), held = Promise.withResolvers<undefined>(), given = b.back(held.promise);
+    const landing = b.land(() => Promise.resolve());
+    await b.reads();
+    held.resolve(undefined);
+    const [out, back] = await Promise.all([landing, given]);
+    expect([out.ok ? '' : out.error, back, b.order]).toEqual(['', 'gone', ['give-back', 'fast-forward']]);
+    landed(b);
+  });
+
+  it('gives the checkout back while your branch is still moving up to the replay', async () => {
+    const b = await both(), given: Awaited<ReturnType<typeof reclaim>>[] = [];
+    const out = await b.land(() => Promise.resolve(), async () => { given.push(await b.back()); });
+    expect([out.ok ? '' : out.error, given, b.order]).toEqual(['', ['gone'], ['replay', 'give-back', 'fast-forward']]);
+    landed(b);
+  });
+
+  it('lands the replay alone where a commit reaches the task’s branch after it', async () => {
+    const b = await both();
+    const out = await b.land(() => Promise.resolve(), () => {
+      git(b.r.repo, ['update-ref', `refs/heads/${b.branch}`, git(b.r.repo, ['commit-tree', `${b.branch}^{tree}`, '-p', b.branch, '-m', 'later']).trim()]);
+      return Promise.resolve();
+    });
+    expect(out.ok ? '' : out.error).toBe('');
+    expect(git(b.r.repo, ['rev-parse', 'HEAD'])).toBe(git(b.r.repo, ['rev-parse', `${b.branch}^`]));
   });
 });
 

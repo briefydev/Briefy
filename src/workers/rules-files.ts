@@ -5,11 +5,11 @@ import { constants, lstat, mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { hashOf } from '../core/prefix.js';
-import { refRootOf } from '../core/branch.js';
+import { statedType } from '../core/branch.js';
 import { BRIEFY_COAUTHOR } from './coauthor.js';
 import type { Compiled } from '../memory/compile.js';
 import { daemonGit, pinnedGitdir } from './daemon-git.js';
-import { recentSubjects, styleOf, UNKNOWN_STYLE, type SubjectStyle } from './subject-style.js';
+import { recentSubjects, styleOf, TYPES_SAID, UNKNOWN_STYLE, type SubjectStyle } from './subject-style.js';
 import { shortWritten, wholeWritten } from './jail-written.js';
 
 /** Written into every worktree at spawn — Briefy's own file, or Briefy's block in the repo's own — and never committed:
@@ -51,7 +51,7 @@ const orNone = (text: string): string => (text === '' ? '- (none yet)' : text);
 export type CommitRules = {
   readonly taskId: string;
   readonly brief: string;
-  /** The convention's word for the branch, as `core/branch.ts` gave it (`feat/…` → `feat`). */
+  /** The convention's word for the change, as the branch states it (`core/branch.ts statedType`); '' where it states none. */
   readonly type: string;
   readonly model: string;
   /** **Whether Briefy's lines go in at all**: only where the repo asked (`attribution` `briefy` or `model`). */
@@ -67,7 +67,7 @@ export type CommitRules = {
 /** The commit rules of one lease: the task and the brief its commits answer, and — only where the repo asked for it —
  *  the model, as the role named it or the adapter reported it. */
 export const commitRules = (o: { readonly taskId: string; readonly branch: string; readonly model: string; readonly commit: { readonly brief: string; readonly attribution: string; readonly coauthor?: boolean; readonly line?: string } | undefined; readonly driven?: true }): CommitRules | null =>
-  o.commit === undefined ? null : { taskId: o.taskId, brief: o.commit.brief, type: refRootOf(o.branch), model: o.commit.attribution === 'model' ? o.model : '', trailers: o.commit.attribution !== 'none', ...(o.commit.coauthor === true ? { coauthor: o.commit.line ?? BRIEFY_COAUTHOR } : {}), ...(o.driven === undefined ? {} : { driven: o.driven }) };
+  o.commit === undefined ? null : { taskId: o.taskId, brief: o.commit.brief, type: statedType(o.branch), model: o.commit.attribution === 'model' ? o.model : '', trailers: o.commit.attribution !== 'none', ...(o.commit.coauthor === true ? { coauthor: o.commit.line ?? BRIEFY_COAUTHOR } : {}), ...(o.driven === undefined ? {} : { driven: o.driven }) };
 
 /** Said before it can be found out the hard way (1.40). This checkout's HEAD is detached on purpose: the worker
  *  commits into its own git directory and Briefy moves the branch from outside, which is what keeps a worker out
@@ -82,10 +82,10 @@ export const commitRules = (o: { readonly taskId: string; readonly branch: strin
  *  The lock error every commit prints is said here once, so it does not read as a failed commit (`checkout-common.ts`). */
 const HANDS_OFF = [
   'Do not run `git switch`, `git checkout <branch>`, `git checkout -b`, `git branch` or `git push`: a switch is refused',
-  'before it runs, or else takes your commits off the task’s branch, and the sandbox refuses a new branch with git',
-  'complaining about a lock file, not about you. If you commit yourself, keep the HEAD you are on.',
-  'A commit here also prints `error: Unable to create \'…/packed-refs.lock\'`: the sandbox keeps git out of the',
-  'repository’s shared refs, and the commit has landed all the same. It is not a failure, and needs nothing from you.',
+  'before it runs, or else takes your commits off the task’s branch. If you commit yourself, keep the HEAD you are on.',
+  'If you run in Briefy’s sandbox, it keeps git out of the repository’s shared refs. A new branch is then refused with',
+  'git complaining about a lock file, not about you, and a commit also prints',
+  '`error: Unable to create \'…/packed-refs.lock\'` though it has landed. That is not a failure, and needs nothing from you.',
 ];
 const DETACHED = [
   '',
@@ -144,9 +144,9 @@ const trailersOf = (c: CommitRules): readonly string[] => {
   return ['End every commit message you write here with these trailers, last, one per line, exactly as they are:', '', ...lines.map((t) => `    ${t}`), ...(c.coauthor === undefined ? [] : COAUTHOR_TOO)];
 };
 
-/** The convention's word for this branch — or, in a room, the word for the change: a room opens before anything names
- *  its work, and its branch is named after it later, so the word cannot be known when this is written. */
-const typeSaid = (c: CommitRules): string => (c.driven === true ? '<feat|fix|refactor|docs|test|chore>' : c.type);
+/** The convention's word for this branch — or the words to pick from where it states none, as in a room, which opens before
+ *  anything names its work. */
+const typeSaid = (c: CommitRules): string => (c.driven === true || c.type === '' ? TYPES_SAID : c.type);
 
 /** The subject's form, only where the repo's own log keeps Conventional Commits (`subject-style.ts`): the report's
  *  `commit` is taken as the worker wrote it only where it reads so there (`harness/salvage.ts ownWording`). */

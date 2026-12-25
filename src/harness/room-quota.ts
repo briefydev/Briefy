@@ -5,17 +5,18 @@
 // signed in, with nothing in the quota against it, the most headroom first. You decide; the switch is `/switch`'s
 // (`room-handover.ts`) — the same agent, in its own tab (task row 113) — at the room's rest, which the refusal is. Your next prompt to the
 // room takes a card still up down — its CLI is at work again — and its next answered turn says its quota is back.
+import type { Asked } from '../core/cut-off.js';
 import type { EventBus } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import type { AdapterId, RoomDoor, RoomNews } from '../workers/adapter.js';
 import type { Asker } from './ask.js';
 import { lineOf } from './landing.js';
 import type { Quota } from './quota.js';
-import { cliFace } from '../providers/index.js';
+import { cliFace, paidSaid } from '../providers/index.js';
 import { USAGE_LIMIT } from '../providers/plan-limits.js';
 import { GO_ON, handOver } from './room-handover.js';
 import { roomRefused, roomSignIn } from './room-login.js';
-import type { Rooms } from './rooms-api.js';
+import type { RoomCliOffer, Rooms } from './rooms-api.js';
 
 /** What a refusal reaches: the bus the quota hears, the card, the logins its rooms were given, the quota, each CLI's
  *  door, the rooms themselves, and the room's row. */
@@ -33,7 +34,9 @@ export type RefusalDeps = {
 const OFFERED = 3;
 const WORDS_CHARS = 200;
 const NOT_NOW = 'not now';
-const to = (cli: AdapterId): string => `go on in ${cliFace(cli).name}`;
+type Taker = Pick<RoomCliOffer, 'id' | 'paid'>;
+/** An option says what pays: picking it starts the work there at once. */
+const to = ({ id, paid }: Taker): string => `go on in ${cliFace(id).name} (${paidSaid(paid)})`;
 /** The refused turn a card belongs to: the room's next prompt starts another, and takes it down. Its own key, not the
  *  task's — the room's checks take the task's cards down after every turn (`room-checks.ts`), this one among them. */
 const refusedTurn = (taskId: string): string => `#${taskId} refused`;
@@ -54,11 +57,11 @@ const fullness = (o: RefusalDeps, cli: AdapterId): number => {
 };
 
 /** The CLIs a room of `from` could be handed to: another CLI's room that opens here, signed in, not out of quota. */
-const takers = async (o: RefusalDeps, from: AdapterId): Promise<readonly AdapterId[]> => {
+const takers = async (o: RefusalDeps, from: AdapterId): Promise<readonly Taker[]> => {
   const out = o.quota.view();
-  const open = o.rooms().clis().map((c) => c.id).filter((id) => id !== from && out[id]?.status !== 'rejected');
-  const signed = await Promise.all(open.map(async (id) => ((await signedIn(o, id)) ? [id] : [])));
-  return signed.flat().sort((a, b) => fullness(o, a) - fullness(o, b));
+  const open = o.rooms().clis().filter(({ id }) => id !== from && out[id]?.status !== 'rejected');
+  const signed = await Promise.all(open.map(async (c) => ((await signedIn(o, c.id)) ? [c] : [])));
+  return signed.flat().sort((a, b) => fullness(o, a.id) - fullness(o, b.id));
 };
 
 /** The one card: the CLI's words, and the CLIs that can take the room; on your word, the hand-over. */
@@ -69,12 +72,13 @@ const offer = async (o: RefusalDeps, r: { readonly taskId: string; readonly from
     return;
   }
   const text = [`#${r.taskId}'s ${cliFace(r.from).name} is out of quota: ${lineOf(r.words, WORDS_CHARS)}`, 'carry it on in another CLI — the same agent, in its own tab, with your asks, the answers and the work'].join('\n');
-  const outcomes = { ...Object.fromEntries(clis.map((cli): readonly [string, string] => [to(cli), `#${r.taskId} goes on in ${cliFace(cli).name} from where it stopped`])), [NOT_NOW]: `#${r.taskId} stays as it is — switch it later from its row` };
-  const answer = await o.asker.ask(text, [...clis.map(to), NOT_NOW], { taskId: r.taskId, stopsWithTurn: refusedTurn(r.taskId), outcomes });
+  const outcomes = { ...Object.fromEntries(clis.map((cli): readonly [string, string] => [to(cli), `#${r.taskId} goes on in ${cliFace(cli.id).name} from where it stopped`])), [NOT_NOW]: `#${r.taskId} stays as it is — switch it later from its row` };
+  const by: Asked = {};
+  const answer = await o.asker.ask(text, [...clis.map(to), NOT_NOW], { taskId: r.taskId, stopsWithTurn: refusedTurn(r.taskId), outcomes, answeredOff: (off) => { by.off = off; } });
   const picked = clis.find((cli) => to(cli) === answer);
   if (picked === undefined) return;
   // Its last ask was cut short: the chat goes on in the CLI picked, and so does the work (task row 122).
-  const handed = await handOver(o.rooms(), r.taskId, { adapter: picked, note: GO_ON });
+  const handed = await handOver(o.rooms(), r.taskId, { adapter: picked.id, note: GO_ON }, by.off);
   if (!handed.ok) o.say(r.taskId, handed.error);
 };
 

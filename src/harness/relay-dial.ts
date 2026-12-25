@@ -32,7 +32,7 @@ export type DialInput = {
   readonly sealKey: string;
   readonly bus: EventBus;
   /** The daemon's own router: a phone's call runs exactly as a terminal's would, on the repo it names. */
-  readonly route: (method: string, params: unknown) => ((params: unknown) => Promise<Result<unknown, string>>) | null;
+  readonly route: (method: string, params: unknown) => ((params: unknown, cut?: AbortSignal) => Promise<Result<unknown, string>>) | null;
   readonly log: (line: string) => void;
   /** The clock a watch's lease is read on, and seqs begin from. */
   readonly now?: () => number;
@@ -44,11 +44,14 @@ export type DialInput = {
 
 export type Dial = {
   readonly stop: () => void;
+  /** Stopped for a phone that is cut off: its running turn stops, its waiting lines are not run. Resolves once its calls ended, or after `CUT_WAIT_MS`. */
+  readonly cut: () => Promise<void>;
   readonly connects: () => number;
   /** A phone watches (its lease holds) or a call of its runs: a client through the relay, which an idle daemon waits for (`idle.ts`). */
   readonly phone: () => boolean;
 };
 
+const CUT_WAIT_MS = 3_000;
 /** One log line of a kind per outage, not one per retry. */
 const QUIET_AFTER = 1;
 const OPEN = 1;
@@ -84,15 +87,15 @@ const liveKey = (e: Stamped, o: { readonly available: boolean }): string | null 
 /** What the daemon answers one call — the second half of the refusal: a relay that lied about what a phone may
  *  do still does not get it done here (E7r).
  *  `began`: some of it may have run, so it is never run again — false only for a refusal known to have done nothing. */
-export const runOf = async (i: Omit<DialInput, 'once'>, c: Omit<RelayCall, 'at'>): Promise<{ readonly answer: RelayAnswer; readonly began: boolean }> => {
+export const runOf = async (i: Omit<DialInput, 'once'>, c: Omit<RelayCall, 'at'>, cut?: AbortSignal): Promise<{ readonly answer: RelayAnswer; readonly began: boolean }> => {
   const refused = (error: string): { readonly answer: RelayAnswer; readonly began: boolean } => ({ answer: { id: c.id, error }, began: false });
   if (RELAY_NEVER.has(c.method) || !RELAY_METHODS.has(c.method)) return refused(`${c.method} is not something a phone may do`);
-  // A phone's turn is marked here, whatever it says of itself: the front runs it no `!` line and no command
-  // RELAY_COMMANDS leaves out (security pass 2026-09-25) — a method name was all this read, and `turn.run` is one.
-  const params = c.method === 'turn.run' && isObject(c.params) ? { ...c.params, door: 'remote' } : c.params;
+  // A phone's turn, and its answer to a card, is marked here, whatever it says of itself: the front runs it no `!`
+  // line and no command RELAY_COMMANDS leaves out (security pass 2026-09-25) — a method name was all this read, and `turn.run` is one.
+  const params = (c.method === 'turn.run' || c.method === 'question.answer') && isObject(c.params) ? { ...c.params, door: 'remote' } : c.params;
   const handler = i.route(c.method, params);
   if (handler === null) return refused(`unknown method: ${c.method}`);
-  const r = await handler(params).catch((cause: unknown) => ({ ok: false as const, error: cause instanceof Error ? cause.message : 'failed' }));
+  const r = await handler(params, cut).catch((cause: unknown) => ({ ok: false as const, error: cause instanceof Error ? cause.message : 'failed' }));
   // In a phone's words: the desk's keys are the terminal's (`phone-words.ts`).
   return r.ok ? { answer: { id: c.id, result: phoneWords(r.value) }, began: true } : { answer: { id: c.id, error: phoneLine(r.error) }, began: !neverBegan(r.error) };
 };
@@ -127,13 +130,13 @@ const againSaid = (seen: Exclude<ReturnType<typeof fresh>, { readonly state: 'ne
 /** A sealed call opened, checked, answered and sealed back. One that does not open, is older than RELAY.callMs, or
  *  whose id ran already is not run: a relay that keeps a box and sends it again gets nothing done twice, and a phone
  *  that sends a kept line again under its first id hears that it landed (`RAN_ALREADY`). */
-export const answerSealed = async (i: DialInput, ran: Once, c: SealedCall, now = Date.now()): Promise<SealedAnswer> => {
+export const answerSealed = async (i: DialInput & { readonly cut?: AbortSignal }, ran: Once, c: SealedCall, now = Date.now()): Promise<SealedAnswer> => {
   const call = await openCall(i, c);
   if (call === null) return { id: c.id, error: 'a call that did not open here: pair the phone again' };
   const seen = fresh(ran, call, now);
   let answer: RelayAnswer;
   if (seen.state === 'new') {
-    const run = await runOf(i, call);
+    const run = await runOf(i, call, i.cut);
     answer = run.answer;
     // A turn that ran its tools and then ended in an error — Esc at the Mac, a vendor's limit — is not a refusal: forgotten,
     // the phone's own resend ran the whole line twice (2026-11-24). Its words are kept, and a resend hears them.
@@ -150,7 +153,7 @@ export const startRelayDial = (i: DialInput): Dial => {
   /** This outage's troubles, counted by kind; a socket that opens ends it. */
   const troubles = new Map<Trouble, number>();
   let connects = 0;
-  let up = false;
+  let up = false, phone = false;
   let socket: WebSocket | null = null;
   // An event's seq is fixed as it happens, counted on from the clock at the dial's start: seqs keep rising across a
   // restart, so a relay that kept an earlier run's events never reads a new one as one it has.
@@ -158,7 +161,7 @@ export const startRelayDial = (i: DialInput): Dial => {
   let seq = clock();
   const ran = i.once;
   /** The calls this dial is running now: a client through the relay an idle daemon waits for (`idle.ts`). */
-  const running = new Set<string>();
+  const running = new Map<string, Promise<unknown>>(), cutting = new AbortController();
   /** The wire the relay said in its hello (step 6a), logged as it changes. A relay that says none is from before the
    *  wire and closes the socket on any message kind it does not know: a later part that sends a new kind up keeps
    *  this per socket and sends it only past what the relay names. */
@@ -168,11 +171,11 @@ export const startRelayDial = (i: DialInput): Dial => {
     toldWire = wire;
   };
   const reach = (state: 'up' | 'down'): void => {
-    const now = state === 'up';
-    if (now === up) return;
-    up = now;
-    relayReached({ up });
-    i.bus.emit({ type: 'relay.changed', up });
+    const now = { up: state === 'up', phone: state === 'up' && watched() };
+    if (now.up === up && now.phone === phone) return;
+    ({ up, phone } = now);
+    relayReached(now);
+    i.bus.emit({ type: 'relay.changed', ...now });
   };
   /** The last events, unsent until a phone watches; `sent` is the newest seq gone up in this watch. */
   const kept: { readonly seq: number; readonly e: Stamped }[] = [];
@@ -181,12 +184,19 @@ export const startRelayDial = (i: DialInput): Dial => {
   let sent = 0;
   /** Until when the last `watch on` holds: 0 when there is none, or an `off` came after it. */
   let watchedUntil = 0;
-  let flushing: ReturnType<typeof setTimeout> | null = null;
+  let flushing: ReturnType<typeof setTimeout> | null = null, lease: NodeJS.Timeout | undefined;
   /** One send after another: a replay sealed slowly must not land after the live batch behind it. */
   let sending: Promise<void> = Promise.resolve();
   const watched = (): boolean => clock() < watchedUntil;
   /** Read as a call: the compiler takes `live` for still true after an await, and `stop` may have run meanwhile. */
   const stopped = (): boolean => !live;
+
+  /** Whether a phone watches, said now — and, for one that goes without a word, once its lease is over. */
+  const sayPhone = ({ on }: { readonly on: boolean }): void => {
+    clearTimeout(lease);
+    if (up) reach('up');
+    if (on) lease = setTimeout(() => { if (up) reach('up'); }, RELAY.watchLeaseMs + RELAY.batchMs).unref();
+  };
 
   const note = (kind: Trouble, line: string): void => {
     const times = (troubles.get(kind) ?? 0) + 1;
@@ -227,6 +237,7 @@ export const startRelayDial = (i: DialInput): Dial => {
       pendingLive.clear();
     }
     watchedUntil = on ? clock() + RELAY.watchLeaseMs : 0;
+    sayPhone({ on });
     i.onWatch?.(watchedUntil);
     if (!on && flushing !== null) {
       clearTimeout(flushing);
@@ -237,9 +248,18 @@ export const startRelayDial = (i: DialInput): Dial => {
     flush({ replay: true });
   };
 
+  let saidUp = false;
+  /** Whether a phone reads it. That a phone came or went is none of its news: kept, it would push a line of the conversation out. */
+  const reads = (e: Stamped, key: string | null): boolean => {
+    if (e.type !== 'relay.changed') return key !== null || !LIVE_EVENTS.has(e.type);
+    const news = e.up !== saidUp;
+    saidUp = e.up;
+    return news;
+  };
+
   const off = i.bus.subscribe((e) => {
     const key = liveKey(e, { available: watched() && toldWire >= RELAY_LIVE_WIRE });
-    if (LIVE_EVENTS.has(e.type) && key === null) return;
+    if (!reads(e, key)) return;
     // Kept whether or not a phone watches: what happened before it opened is what it reads first.
     seq += 1;
     if (key !== null) {
@@ -260,8 +280,9 @@ export const startRelayDial = (i: DialInput): Dial => {
   /** One call, answered on its own. A call still in hand — a turn speaking, a merge waiting on its card — must not
    *  hold the next one, which may be the very answer that card is waiting for. */
   const answer = async (c: SealedCall): Promise<void> => {
-    running.add(c.id);
-    const sealed = await answerSealed(i, ran, c).finally(() => { running.delete(c.id); });
+    const answering = answerSealed({ ...i, cut: cutting.signal }, ran, c);
+    running.set(c.id, answering);
+    const sealed = await answering.finally(() => { running.delete(c.id); });
     if (!send({ t: 'answers', answers: [sealed] })) note('answers', 'answers not delivered');
   };
 
@@ -317,14 +338,21 @@ export const startRelayDial = (i: DialInput): Dial => {
   };
   void connect();
 
+  const stop = (): void => {
+    live = false;
+    off();
+    if (flushing !== null) clearTimeout(flushing);
+    clearTimeout(lease);
+    socket?.close();
+    // Said now, while the daemon's stop still holds the store open (`daemon.ts` stops the dial first).
+    reach('down');
+  };
   return {
-    stop: () => {
-      live = false;
-      off();
-      if (flushing !== null) clearTimeout(flushing);
-      socket?.close();
-      // Said now, while the daemon's stop still holds the store open (`daemon.ts` stops the dial first).
-      reach('down');
+    stop,
+    cut: async () => {
+      stop();
+      cutting.abort();
+      await Promise.race([Promise.allSettled(running.values()), new Promise((done) => { setTimeout(done, CUT_WAIT_MS).unref(); })]);
     },
     connects: () => connects,
     phone: () => watched() || running.size > 0,

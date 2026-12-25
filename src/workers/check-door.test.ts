@@ -1,16 +1,23 @@
 // A check's own door: the run reaches what it reached without it, and each host it was refused is kept.
+import { writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { homedir, networkInterfaces } from 'node:os';
+import { homedir, networkInterfaces, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runCheck } from '../harness/check-lane.js';
 import { freshStore } from '../harness/fixture.js';
 import { gateRecorder, greenGateAt, receipted, useReceipts } from '../harness/receipts.js';
 import { clean, command, type Check } from '../harness/verify.js';
 import { connectVia, unheardIn } from './mask-fixture.js';
 import { KILL } from '../core/budgets.js';
-import { atCheckDoor, checksReachBy, reachingAs, steadily, type CheckReach } from './check-door.js';
-import { listenLocal } from './env.js';
+import type { PushAsking } from './open-launch.js';
+import { directWatch } from './check-direct.js';
+import { atCheckDoor, checksReachBy, lookedInto, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
+import { checkEnv, listenLocal } from './env.js';
 import { gitSync, tempDir, tempRepo } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
+import type { Opened } from './sandbox-for.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 
 // Its doors are of the tests' own block, which no running daemon holds.
@@ -21,6 +28,11 @@ const at = vi.hoisted(() => ({ codeHost: 0, noDoor: false }));
 vi.mock('./code-host-door.js', async (real) => {
   const own = await real<typeof import('./code-host-door.js')>();
   return { ...own, codeHostDoor: (authority: Parameters<typeof own.codeHostDoor>[0]) => own.codeHostDoor(authority, ...(at.codeHost === 0 ? [] : [() => ({ host: '127.0.0.1', port: at.codeHost, secure: false })])) };
+});
+/** Each run's watch as it is, with how often it was asked what the run tried. */
+vi.mock('./check-direct.js', async (real) => {
+  const own = await real<typeof import('./check-direct.js')>();
+  return { ...own, directWatch: vi.fn((door: number) => { const watch = own.directWatch(door), kept = { ...watch, asked: 0, said: (ended: number, signal?: AbortSignal) => { kept.asked += 1; return watch.said(ended, signal); } }; return kept; }) };
 });
 vi.mock('./egress.js', async (real) => {
   const own = await real<typeof import('./egress.js')>();
@@ -70,6 +82,17 @@ describe('the door of one run of a check', () => {
       for (const done of off.splice(0)) done();
       expect((await both(run)).lines).toEqual(['403 ', '403 ']);
     } finally { server.close(); }
+  });
+
+  // A lease's jail hides the daemon's temp folder, and npm ends at once on a `cafile` it may not read.
+  onHost('gives a run in a lease’s sandbox the certificates it names, though they lie in a temp folder in the home', async () => {
+    policy(() => Promise.resolve(false));
+    const cwd = await tempDir(), beside = join(await tempDir(), 'beside');
+    writeFileSync(beside, 'held\n');
+    const jail = jailFor({ backend: hostBackend(), worktree: cwd, writable: [], guarded: [], vendor: [], net: 'local', doors: [], home: dirname(tmpdir()), denied: [], scratch: await tempDir() });
+    const read = jail.wrap('/bin/sh', ['-c', 'head -n 1 "$npm_config_cafile"; [ -r "${npm_config_cafile%pem}jks" ] && echo for Java; cat "$0"; true', beside]);
+    const ran = await reachingAs(REPO, '4', () => runCheck(cwd, read, { ms: 20_000 }));
+    expect(ran.stdout).toBe('-----BEGIN CERTIFICATE-----\nfor Java\n');
   });
 
   /** Whether a site is let through at the door of the run it is told about. */
@@ -173,6 +196,57 @@ describe('the door of one run of a check', () => {
     expect([jail, jail.forChecks(), unjailed().forChecks()].map((j) => j.wrap('/bin/true', []).through !== undefined)).toEqual([false, true, false]);
     expect(await atCheckDoor(COMMAND, (at, told) => Promise.resolve({ at, told }))).toEqual({ at: COMMAND, told: {} });
   });
+
+  it('runs a command whose work left for the sandbox while it waited as the sandbox has it', async () => {
+    const waited: Jailed = { ...COMMAND, opened: { terminal: terminalWith(), asYou: launchWith() }, now: () => COMMAND };
+    expect(await atCheckDoor(waited, (at) => Promise.resolve({ at }))).toEqual({ at: COMMAND });
+  });
+
+  /** An open command whose launch does `then`, and how many launches it has ended. */
+  const launching = (then: (asking: PushAsking) => void): { readonly opened: Opened; readonly ended: () => number } => {
+    let ended = 0;
+    return { ended: () => ended, opened: { terminal: terminalWith(), asYou: launchWith({ start: (_over, { asking } = {}) => { if (asking !== undefined) then(asking); return Promise.resolve({ env: {}, done: () => { ended += 1; } }); } }) } };
+  };
+
+  it('runs a command whose work left while its launch was made as the sandbox has it, and ends that launch', async () => {
+    let left = false;
+    const { opened, ended } = launching(() => { left = true; }), open: Jailed = { ...COMMAND, opened };
+    expect(await atCheckDoor({ ...open, now: () => (left ? COMMAND : open) }, (at, told) => Promise.resolve({ at, told }))).toEqual({ at: COMMAND, told: {} });
+    expect(ended()).toBe(1);
+  });
+
+  it('gives a run whose terminal is not known the variables every worker is given', async () => {
+    const given: unknown[] = [], asYou = launchWith({ start: (env) => { given.push(env); return Promise.resolve({ env: {}, done: () => undefined }); } });
+    await atCheckDoor({ ...COMMAND, opened: { terminal: undefined, asYou } }, () => Promise.resolve({}));
+    expect(given).toEqual([checkEnv()]);
+  });
+
+  it('refuses a push nobody answers once the time a check may wait is spent, and each later one', async () => {
+    const whole = KILL.checkCardMs, whys: string[] = [], asked: PushAsking[] = [], refuse = (why: string): void => { whys.push(why); };
+    const { opened } = launching((asking) => { asked.push(asking); asking.waits(new Promise(() => undefined), refuse); });
+    Object.assign(KILL, { checkCardMs: 1 });
+    try {
+      await atCheckDoor({ ...COMMAND, opened }, async (_at, _told, waited) => {
+        await vi.waitFor(() => { expect(whys).toHaveLength(1); });
+        asked[0]?.waits(new Promise(() => undefined), refuse);
+        await vi.waitFor(() => { expect(whys).toHaveLength(2); });
+        expect(waited()).toBe(1);
+        return {};
+      });
+      expect(new Set(whys)).toEqual(new Set(['nobody answered in the time a check may wait']));
+    } finally { Object.assign(KILL, { checkCardMs: whole }); }
+  });
+
+  it('starts each run apart from the worker’s own commands', async () => {
+    const apart: unknown[] = [];
+    await atCheckDoor({ ...COMMAND, opened: launching((asking) => { apart.push(asking.apart); }).opened }, () => Promise.resolve({}));
+    expect(apart).toEqual([true]);
+  });
+
+  it('says of a run whether a push of it was refused, so its red is given to no other', async () => {
+    const refusedIn = async (then: (asking: PushAsking) => void): Promise<boolean> => (await steadily('', () => atCheckDoor({ ...COMMAND, opened: launching(then).opened }, () => Promise.resolve({})))).refused;
+    expect([await refusedIn((asking) => { asking.refused?.(); }), await refusedIn(() => undefined)]).toEqual([true, false]);
+  });
 });
 
 describe('a check in its jail', () => {
@@ -181,6 +255,12 @@ describe('a check in its jail', () => {
     const dir = await tempDir();
     return command(dir, 'unit', checksJail(dir).wrap('/bin/sh', ['-c', line]));
   };
+
+  onHost('keeps the password of its proxy out of what it said, whatever it prints', async () => {
+    const said = await checked('echo "$HTTPS_PROXY"; echo "$JAVA_TOOL_OPTIONS" >&2; exit 1');
+    expect(said.evidence).toContain(':[secret hidden]@127.0.0.1');
+    expect(said.evidence).toContain('-Dhttps.proxyPassword=[secret hidden]');
+  });
 
   onHost('is red with the host it tried to reach, where its tool was refused one', async () => {
     const red = await checked('curl -sS --max-time 10 https://github.com/');
@@ -265,9 +345,27 @@ describe('a check in its jail', () => {
     } finally { Object.assign(KILL, { checkCardMs: whole }); }
   });
 
+  onHost('looks into a red run only once it has settled, and into none that was stopped', async () => {
+    const asked = (): unknown => vi.mocked(directWatch).mock.results.at(-1)?.value;
+    const red = await atCheckDoor(offered, () => Promise.resolve({ exit: 1 }));
+    expect(asked()).toMatchObject({ asked: 0 });
+    expect(await lookedInto(Promise.resolve(red))).toMatchObject({ exit: 1 });
+    expect(asked()).toMatchObject({ asked: 1 });
+    expect(await lookedInto(atCheckDoor(offered, () => Promise.resolve({ exit: null })), AbortSignal.abort())).toEqual({ exit: null });
+    expect(asked()).toMatchObject({ asked: 0 });
+  });
+
+  const RECORDED = { timeout: 40_000, interval: 500 } as const;
   onHost('reaches nothing around its door, and what it serves itself as before', async () => {
     const around = await checked('curl -sS --noproxy "*" --max-time 10 https://github.com/');
     expect([around.ok, around.refused]).toEqual([false, undefined]);
+    // The system log on macOS may hold a run's record only a moment after the run: asked until it does.
+    await vi.waitFor(async () => { expect(refusedSaid(await checked('curl -sS --noproxy "*" --max-time 10 https://github.com/'))).toContain('this check had no direct network here, only Briefy’s proxy, and '); }, RECORDED);
+    const words = process.platform === 'darwin' ? 'it tried to connect to another machine directly, on port 8080' : 'it tried to reach an address outside its own network directly';
+    await vi.waitFor(async () => { expect((await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/')).direct).toBe(words); }, RECORDED);
+    // Words alone are no try, and a green run says nothing of one.
+    expect((await checked('echo "could not connect to 192.0.2.7:8080"; exit 1')).direct).toBeUndefined();
+    expect((await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/; exit 0')).direct).toBeUndefined();
     if (process.platform !== 'darwin') return;
     const server = createServer((_req, res) => { res.end('mine'); }).unref();
     const port = await listenLocal(server);

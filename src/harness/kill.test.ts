@@ -6,9 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { adapterOf, observeMany, untilEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import type { Booted } from './boot.js';
 import type { Stamped } from '../core/events.js';
+import { KILL } from '../core/budgets.js';
 import { err, type Result } from '../core/result.js';
 import type { TaskRunner } from './tasks.js';
 import { SCRIPTED } from '../evals/scripted.js';
+import * as owned from '../workers/owned.js';
 import { WARMING } from '../workers/pool.js';
 import { isStartingRow } from '../core/words.js';
 import type { AdapterId, RouteControls } from '../workers/adapter.js';
@@ -70,6 +72,24 @@ describe('a task you killed', () => {
     // it says so, once, rather than starting, running, and being stopped a second time.
     expect(seen.filter((e) => e.type === 'task.started')).toHaveLength(0);
     expect(endings(seen)).toEqual(['killed by you: stopped while its worker was starting']);
+  });
+
+  it('gives up a start that waits for what a session of the task left running, and frees its slot', async () => {
+    const table = vi.spyOn(owned, 'sessionTable').mockResolvedValue(err('ps is gone')), { b, seen, runner } = await twoSilent();
+    try {
+      const filed = b.store.addTaskFrom({ kind: 'typed', ref: 't1' }, 'do a thing', 'implement');
+      if (!filed.ok) throw filed.error;
+      const id = filed.value, taken = (): number => b.front.settings.fleet().wip.taken;
+      expect([b.store.sessionOpens(id).ok, b.store.heardOthers(id).ok]).toEqual([true, true]);
+      const held = untilEvent(b, (e) => e.type === 'task.alert' && e.detail.endsWith('Briefy keeps trying')), running = runner.run(id, 'do a thing', 'implement');
+      await held;
+      expect([taken(), runner.kill(id).ok, (await running).ok, taken()]).toEqual([1, true, false, 0]);
+      const looks = table.mock.calls.length;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await vi.advanceTimersByTimeAsync(2 * KILL.leftoverRetryMs);
+      expect([table.mock.calls.length, board(b.store, id)]).toEqual([looks, expect.objectContaining({ state: 'failed' })]);
+      expect(seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual(['killed by you: stopped while its worker was starting']);
+    } finally { vi.useRealTimers(); table.mockRestore(); await b.stop(); }
   });
 
   it('says why the first model produced nothing, instead of only that it did — in our words on the row, the vendor\'s in the transcript', async () => {

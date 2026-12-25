@@ -6,13 +6,15 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { claudeBinaryDriver, claudeUserRefusal, installedWith } from './claude-binary.js';
 import { claudeControls } from './claude-controls.js';
 import { wholeHarness, type Shell } from './claude-own.js';
-import { trustedByCli } from './claude-trust.js';
-import { claudeWorkerQuery } from './claude-protocol.js';
+import { projectsRead } from './claude-trust.js';
+import { claudeWorkerQuery, type ClaudeQuery } from './claude-protocol.js';
+import { twoSeats, type Seat } from './two-sessions.js';
 import { StartRefused } from './claude-start.js';
+import { PERMISSION_MODE } from '../workers/claude-code.js';
 import { claudeSessionProvider, type SessionOptions } from './claude-session.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { mcpManifest, replyTo, type FrontTools, type Served } from './mcp-rpc.js';
-import type { CliTurnOptions, Dispatch, OpenedOn, Provider } from './types.js';
+import type { CliTurnOptions, Dispatch, Launch, OpenedOn, Provider } from './types.js';
 import { PLAN_CHAT_SETUP } from './logins.js';
 import { discovered } from './catalog.js';
 import { shortOf } from './models.js';
@@ -37,16 +39,21 @@ const thinkingArguments = ({ thinks, effort }: ChatOptions): readonly string[] =
   return effort === 'none' || effort === 'minimal' ? ['--thinking', 'disabled'] : ['--thinking', 'adaptive', '--effort', effort];
 };
 /** The CLI's default tools for the whole harness, less what is held off; none for an aside. */
-const toolArguments = ({ harness }: ChatOptions): readonly string[] =>
-  harness === undefined ? ['--tools', ''] : ['--tools', 'default', '--disallowedTools', (harness.options.disallowedTools ?? []).join(',')];
+const toolArguments = ({ harness }: ChatOptions): readonly string[] => {
+  const off = harness?.options.disallowedTools ?? [];
+  return ['--tools', harness === undefined ? '' : 'default', ...(off.length === 0 ? [] : ['--disallowedTools', off.join(',')])];
+};
 /** The shell its commands run through, given as flag settings as well as in the environment, so both say the same. */
 const shellArguments = ({ env }: Shell): readonly string[] => (Object.keys(env).length === 0 ? [] : ['--settings', JSON.stringify({ env })]);
+/** The person's own launch: the dial's mode, and Briefy's own tools past the CLI's check, since each asks by itself. */
+const modeArguments = ({ mode }: Shell): readonly string[] => (mode === undefined ? [] : ['--permission-mode', mode, '--allowedTools', 'mcp__briefy']);
 const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; readonly shell: Shell; readonly session: string | null }): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
   ...(o.on === undefined ? ['--no-session-persistence'] : []), ...(project.session === null ? [] : ['--resume', project.session]),
   '--setting-sources', [...(o.harness?.options.settingSources ?? []), ...(project.trusted ? ['project', 'local'] : [])].join(','),
   ...toolArguments(o),
+  ...modeArguments(project.shell),
   '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
   ...harnessArguments(o, project.shell.said),
   ...shellArguments(project.shell),
@@ -71,16 +78,28 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
     if (mine === null) return Promise.resolve(err(ENDED));
     return o.frontTools.tools(mine.owner).turn !== mine.turn ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
   };
-  const server = (mine: Lease | null, signal?: AbortSignal): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: (name, input) =>
-    signal?.aborted === true ? Promise.resolve(err(ENDED)) : call(mine, name, input),
-  });
+  const server = (mine: Lease | null, signal?: AbortSignal): Served => {
+    const over = (): boolean => signal?.aborted === true;
+    return { tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: async (name, input) => {
+      if (over()) return err(ENDED);
+      const r = await call(mine, name, input);
+      // Once it is cancelled its reply is never sent, so no news may ride on it.
+      return over() ? err(ENDED) : r;
+    } };
+  };
   return claudeWorkerQuery(inbox, (observer) => {
     const driver = claudeBinaryDriver({ ...(o.binary === undefined ? {} : { binary: o.binary }), cwd: o.cwd, ...savedOn(o), observer, controls: {
       ...claudeControls(o.harness?.options ?? {}),
       // Freeze at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
       mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => replyTo(server(lease, signal), message) } },
     } }, transport ?? installedWith(() => shell.env));
-    const ready = Promise.all([o.harness === undefined ? false : trustedByCli(o.cwd), o.harness?.shell?.() ?? NO_SHELL]).then(([trusted, started]) => { shell = started; return driver.open((session) => chatArguments(o, { trusted, shell: started, session })); });
+    const start = async (): ReturnType<typeof driver.open> => {
+      const projects = o.harness === undefined ? [] : await projectsRead(o.cwd);
+      const started = await o.harness?.shell?.(projects) ?? NO_SHELL;
+      shell = started;
+      return driver.open((session) => chatArguments(o, { trusted: projects.length > 0, shell: started, session }));
+    };
+    const ready = start();
     opening(ready);
     return {
       // The project's own settings where the user's own CLI already trusts this folder (`claude-trust.ts`); an aside reads none.
@@ -100,19 +119,21 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
 const NOT_FOUND: ReadonlySet<string | null> = new Set(['resume_target_not_found', null]);
 const lostBy = (cause: unknown): 'gone' | 'failed' => (cause instanceof StartRefused && NOT_FOUND.has(cause.reason) ? 'gone' : 'failed');
 
-export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provider => {
+const claudeChatSeat = (o: ChatOptions, transport?: Transport): Seat => {
+  let query: ClaudeQuery | null = null;
   let kept: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
-  const provider = claudeSessionProvider(o, (inbox) => chatQuery(o, inbox, transport, (started) => { kept = started.then(() => 'held', lostBy); }));
+  const provider = claudeSessionProvider(o, (inbox) => query = chatQuery(o, inbox, transport, (started) => { kept = started.then(() => 'held', lostBy); }));
   const saved = provider.saved === undefined || typeof o.on?.resume !== 'string' ? {} : { saved: { ...provider.saved, kept: () => kept } };
-  return { ...provider, ...saved, async *stream(req, signal) {
+  return { permits: async (mode) => (query?.permits === undefined ? 'it has not started' : query.permits(mode)), provider: { ...provider, ...saved, async *stream(req, signal) {
     if (o.planChat?.() === false) { yield { type: 'error', message: PLAN_CHAT_SETUP }; return; }
     const refused = claudeUserRefusal(req);
     if (refused !== null) { yield { type: 'error', message: refused }; return; }
     yield* provider.stream(req, signal);
   }, close: async () => {
     try { await provider.close(); } finally { o.harness?.done?.(); }
-  } };
+  } } };
 };
+export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provider => claudeChatSeat(o, transport).provider;
 
 /** **The installed CLI's own chat is not behind the plan-chat switch** (the owner, 2026-11-19). The switch dates from
  *  when chat ran on the plan login inside Briefy; this row starts the user's own CLI, which holds its login, as a task
@@ -121,16 +142,22 @@ export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provi
 const UNSWITCHED = (): boolean => true;
 
 /** Listing reads only the already-resolved installation cache; opening owns one persistent CLI session. */
-export const claudeBinaryCandidates = (ctx: CandidateContext): Candidate[] => {
+export const claudeBinaryCandidates = (ctx: CandidateContext, transport?: Transport): Candidate[] => {
   const binary = ctx.planBin?.();
   if (binary === undefined || binary === null) return [];
   // Its sign-in is the CLI's own command, as the plan rows' is (`index.ts`): without one, a signed-out CLI's card
   // could only say "sign in with its CLI" and name no command (2026-11-28).
   const row = { mark: '✳', effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, saves: 'claude', sealed: null, signIn: { command: 'claude', args: ['auth', 'login'] } } as const;
-  const open = (model: string) => (on?: OpenedOn): Provider => claudeChatProvider({
+  const seat = (model: string, on: OpenedOn | undefined, own = ctx.own, launch: Launch = 'sandbox'): Seat => claudeChatSeat({
     ...ctx, ...(on === undefined ? {} : { on }), planChat: UNSWITCHED, binary, model, effort: 'none', thinks: true,
-    ...(ctx.own === undefined ? {} : { harness: wholeHarness(ctx.own, ctx.prefix, ctx.cwd) }),
-  });
+    ...(own === undefined ? {} : { harness: wholeHarness(own, ctx.prefixFor?.(launch) ?? ctx.prefix, ctx.cwd, launch) }),
+  }, transport);
+  // The chat has two sessions of it, the person's own lines' and every other's; an aside is one, in the sandbox.
+  const open = (model: string) => (on?: OpenedOn): Provider => {
+    const { asYou, apart } = ctx.own ?? {};
+    if (on === undefined || asYou === undefined || apart === undefined) return seat(model, on).provider;
+    return twoSeats({ mode: () => PERMISSION_MODE[asYou.dial()], turn: asYou.turn, open: (launch, from, mine) => seat(model, from, apart(mine, launch), launch) }, on);
+  };
   // **A row for each model its sign-in lists** (the owner, 2026-11-23: "i cant see claude models to select"; Codex's
   // rows named eight, this CLI's one named none). The same installed CLI on the same login, told `--model`
   // (`chatArguments`). Only what the sign-in answered (`catalog.ts discovered`): before it has, the one row.

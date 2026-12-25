@@ -1,7 +1,7 @@
 // Test-only: a stand-in's port, and a room masked before it (keyless rooms, task row 26) — the lines every forwarder
 // test would otherwise write out (R7) — and a CONNECT sent to the jail's proxy, as its own tests and the egress
 // thread's send one (scale step 2).
-import { createServer, request, type RequestOptions } from 'node:http';
+import { createServer, request, type IncomingMessage, type RequestOptions } from 'node:http';
 import { connect, createServer as rawServer, type Server, type Socket } from 'node:net';
 import { listenLocal } from './env.js';
 import { createLoginMask } from './egress-link.js';
@@ -92,6 +92,31 @@ export const renewingLogin = (first: string): { readonly real: RealToken; readon
     revoked: (header) => [...gone].some((old) => header?.endsWith(old) === true),
     reads: () => reads,
   };
+};
+
+/** Two ends of a stand-in proxy's tunnel, each ending with the other. */
+export const joined = (upstream: Socket, client: Socket): void => {
+  for (const [end, other] of [[upstream, client], [client, upstream]] as const) end.on('error', () => undefined).once('close', () => { other.destroy(); });
+  upstream.pipe(client);
+  client.pipe(upstream);
+};
+/** A user's own HTTP proxy, reaching each address `to` names at a stand-in's port on loopback, and answering 407 for any
+ *  other: what it was asked, with the login it was asked with. */
+export const proxyStandIn = async (to: Readonly<Record<string, number>>): Promise<{ readonly port: number; readonly asked: string[] }> => {
+  const asked: string[] = [];
+  const said = (req: IncomingMessage): string => `${req.method ?? ''} ${req.url ?? ''} ${Buffer.from((req.headers['proxy-authorization'] ?? '').split(' ')[1] ?? '', 'base64').toString()}`.trim();
+  const server = createServer((req, res) => { asked.push(said(req)); req.resume(); res.end('by the proxy'); });
+  server.on('connect', (req: IncomingMessage, client: Socket) => {
+    asked.push(said(req));
+    const port = to[req.url ?? ''];
+    if (port === undefined) { client.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'); return; }
+    const upstream = connect(port, '127.0.0.1', () => {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      joined(upstream, client);
+    });
+    client.on('error', () => undefined);
+  });
+  return { port: await portOf(server), asked };
 };
 
 const OK = 200;

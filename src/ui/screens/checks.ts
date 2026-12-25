@@ -7,10 +7,11 @@ import type { Look } from '../caps.js';
 import { clipWords, takeCells } from '../paint/lay.js';
 import { c, widthOf, type Cell, type Ink, type Surface } from '../paint/model.js';
 import { surfaceSheen } from '../paint/paint.js';
-import { CHECK_MARK, checkStatus, type CheckStatus, type Verification, type VerifiedCheck } from '../verification.js';
+import { CHECK_MARK, checkStatus, redMergeOf, type CheckStatus, type Verification, type VerifiedCheck } from '../verification.js';
 import type { Canvas } from './canvas.js';
 import type { Rect } from './layout.js';
 import { wrapRuns } from './wrap.js';
+import { redSaid } from '../proved.js';
 
 export type ChecksPane = {
   readonly taskId: string;
@@ -111,8 +112,10 @@ const evidenceRows = (check: VerifiedCheck, width: number): readonly (readonly C
 
 const inspector = (draw: Draw, check: VerifiedCheck, box: { readonly y: number; readonly h: number; readonly w: number }): void => {
   if (box.h < MIN_INSPECTOR) return;
-  const lines = evidenceRows(check, Math.max(1, box.w - BODY - 1)).slice(-(box.h - BLANK_PADDING));
+  const all = evidenceRows(check, Math.max(1, box.w - BODY - 1)), lines = all.slice(-(box.h - BLANK_PADDING));
   draw.band(box.y, lines.length + BLANK_PADDING, 'inspect');
+  // The end is kept, where a failure is said. What is above it is counted in the blank row, which costs no line of it.
+  if (lines.length < all.length) draw.put(BODY, box.y, [regular('t4', `↑ ${String(all.length - lines.length)} more · enlarge window`)]);
   draw.put(GLYPH_AT, box.y + 1, [regular(INK[checkStatus(check)], MARK[checkStatus(check)])]);
   lines.forEach((line, i) => { draw.put(BODY, box.y + 1 + i, line); });
 };
@@ -121,15 +124,16 @@ const resultOf = (verdict: NonNullable<Verification['verdict']>): string => {
   const failed = verdict.checks.find((check) => checkStatus(check) === 'fail');
   if (failed !== undefined) return `failed at ${clean(failed.name)}`;
   if (!verdict.passed) return 'failed';
-  return verdict.ungated === true ? 'not run' : 'passed';
+  return verdict.ungated === true || verdict.checks.length === 0 ? 'no project check ran' : 'passed';
 };
 
 const contextOf = (v: ChecksPane): string => {
   const verdict = v.verification?.verdict;
   const unavailable = v.verification?.error === undefined ? '' : `checks unavailable · ${v.verification.error}`;
-  if (verdict === undefined || verdict === null) return unavailable || 'no verification recorded';
-  const context = `${resultOf(verdict)}${v.sha === undefined ? '' : ` · on ${v.sha}`}`;
-  return unavailable === '' ? context : `${context} · ${unavailable}`;
+  const red = redMergeOf(v.verification);
+  const merged = red === null ? '' : clean(redSaid(red));
+  const own = verdict === undefined || verdict === null ? '' : `${resultOf(verdict)}${red === null ? '' : ' on its branch'}${v.sha === undefined ? '' : ` · on ${v.sha}`}`;
+  return [merged, own, unavailable].filter((part) => part !== '').join(' · ') || 'no verification recorded';
 };
 
 const validRect = (canvas: Canvas, rect: Rect): boolean =>

@@ -1,31 +1,20 @@
-// **After the merge lands** (T72, T73): the two things that used to be nobody's job.
+// **The gate on the merged tree.** Every check a task's work had to pass, it passed on its own branch. A merge is where two
+// green branches become one tree that neither of them was, so the repo's own declared checks run on the commit the merge makes,
+// before the branch moves to it (`merge-into.ts gated`): a red one leaves the branch where it was, with the check's name and tail.
 //
-// **The gate on the merged tree.** Every check a task's work had to pass, it passed *on its own branch*. Nothing ran them
-// on the result — and a merge is where two green branches become one tree that neither of them was. Under full-auto
-// nobody is there to type `npm test` after a merge they never saw happen.
-//
-// So the repo's own declared checks run on the commit the merge makes, **before the branch moves to it**
-// (`merge-into.ts gated`): a red one leaves the branch where it was, and comes back as the check's name and tail.
-//
-// **Whose checks, and where they run.** The merged tree is the worker's code as much as the developer's — its
-// tests, its scripts, its `package.json`, its `.briefy.json` — and on full-auto nobody read it before this runs. So
-// the checks are the ones the developer's branch declared *before* the merge (its tip), never the ones the branch
-// brought — the promise `checks.ts` makes of every gate. And they run the way the task's own gate ran them: jailed, in a checkout of their own — a
-// throwaway one of the merge (`throwaway.ts`) — never as the developer in theirs, where a check could write their
-// hooks, their untracked files, anything they can. Localhost and no further (`local`, task row 102): a test may serve
-// on localhost (with no network a `listen` on 127.0.0.1 is refused, measured, and a good merge would be held back), and
-// nothing leaves the machine — not even a name looked up, which `loopback` let out. A check is capped by `KILL.verifyTimeoutMs` like every other, so a repo whose tests hang costs one
-// timeout and not the checkout's lock for ever.
-//
+// The merged tree is the worker's code as much as the developer's, so the checks are the ones the developer's branch declared
+// before the merge, never the ones the branch brought (`checks.ts`). They run as the task's own gate ran them, in a throwaway
+// checkout of the merge (`throwaway.ts`), never in the developer's: jailed, with localhost and no further, or as the work's own
+// workers ran where none of them had a sandbox (`workers/shared-checks.ts`). A check is capped by `KILL.verifyTimeoutMs`.
 import { plural } from '../core/words.js'; import { isLockFile, lockSaid } from '../core/changes.js';
-import { homedir } from 'node:os';
 import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
 import { ok, type Result } from '../core/result.js';
-import { detectedJail, detectJailBackend, type Jail } from '../workers/jail.js';
-import { gitWritableOf } from '../workers/checkout-common.js';
+import { checkJail } from '../workers/shared-checks.js';
 import { checkoutAt } from './throwaway.js';
 import { clean, command, touchedIn, type Check } from './verify.js';
 import { ownChangedAt, pinnedCheck } from '../workers/check-files.js';
+import { lacking, onPackages, stoodOn, type Packages, type Stood } from '../workers/check-packages.js';
+import { lackedIn, lackedShort } from '../workers/lacked-below.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor, type GateProof } from './receipts.js';
@@ -59,7 +48,7 @@ const fromSlot = (word: string): string => {
 /** `test ✓ · lint ✗ (exited 1, saying nothing)` — the same shape a task's row already wears for its checks (M11.4), so
  *  the merge's verdict reads like every other verdict in the product. **A red check carries its own last words**
  *  (task row 102): a goal's verdict said `test ✗` and nothing else, and the chat guessed a cause that was not it. */
-export const checksLine = (checks: readonly Check[]): string => checks.map(checkWords).join(' · ');
+export const checksLine = (checks: readonly Check[]): string => [...checks.map((c) => (lackedIn(c) ? `${c.name} △ (${c.evidence.split('\n')[0] ?? ''})` : checkWords(c))), ...new Set(checks.flatMap((c) => c.packages ?? []))].join(' · ');
 /** A verdict's line: refused by timeouts alone is unknown, never red, each such check marked ⧖ with the test files it reached. */
 export const verdictSaid = (v: { readonly passed: boolean; readonly checks: readonly Check[] }): { readonly passed: boolean; readonly words: string } => {
   if (v.passed || !timedOutOnly(v.checks)) return { passed: v.passed, words: checksLine(v.passed ? v.checks : v.checks.filter((c) => !c.ok)) };
@@ -73,6 +62,7 @@ export const verdictSaid = (v: { readonly passed: boolean; readonly checks: read
 const beside = (c: Check): string => { const said = refusedSaid(c); return said === '' ? '' : `${said}; `; };
 /** One check on the line. A flaky one says so, with what its red run said (task row 105). */
 const checkWords = (c: Check): string => {
+  if (lacking(c)) return `${c.name} not checked (${lastWords(c.evidence)})`;
   if (!c.ok) {
     const reached = c.timedOut === true ? c.evidence.split('\n').findLast((line) => line.startsWith('· reached test files: ')) : undefined;
     const failing = (c.failing ?? []).length === 0 ? '' : `failing test files: ${(c.failing ?? []).join(', ')}; `;
@@ -86,7 +76,7 @@ type Timed = (name: string, run: CheckRun) => void;
 
 /** Run the repo's declared checks on the merge, jailed in a checkout of its own. A merge that cannot be checked out
  *  or jailed is not vouched for: that is a red check, and the merge is held back rather than landing unchecked. */
-export const ranIn = (git: Git, repo: string, o: { readonly sha: string; readonly from: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed }): Promise<readonly Check[]> => mergeChecks(async () => {
+export const ranIn = (git: Git, repo: string, o: { readonly sha: string; readonly from: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed; /** The work's own checkout. */ readonly own?: string | null | undefined }): Promise<readonly Check[]> => mergeChecks(async () => {
   const { ran: first, scope } = await ranOnce(git, repo, o, { receipted: true });
   const red = new Set(first.filter((c) => !c.ok).map((c) => c.name));
   if (red.size === 0) return first;
@@ -103,21 +93,20 @@ const secondOf = (red: Check, next: Check | undefined): Check => {
   return next.ok ? flakyOf(red, next) : next;
 };
 
-const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readonly from: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed }, how: { readonly receipted?: true; readonly scope?: MergeScope | null }): Promise<{ readonly ran: readonly Check[]; readonly scope: MergeScope | null }> => {
-  const out = await checkoutAt(git, repo, o.sha);
+const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readonly from: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed; readonly own?: string | null | undefined }, how: { readonly receipted?: true; readonly scope?: MergeScope | null }): Promise<{ readonly ran: readonly Check[]; readonly scope: MergeScope | null }> => {
+  const out = await checkoutAt(git, repo, o.sha, { base: o.from, own: o.own, shared: true });
   if (!out.ok) return { ran: [{ name: 'checkout', ok: false, evidence: out.error }], scope: null };
   try {
-    const dir = out.value.dir;
-    const boundary = detectJailBackend();
-    if (!boundary.ok) return { ran: [{ name: 'jail', ok: false, evidence: boundary.error }], scope: null };
-    const where = { cwd: dir, boundary: { backend: boundary.value, net: 'local' as const }, tidy: () => clean(dir, undefined), checks: o.checks };
+    const { dir, has } = out.value, jail = checkJail(dir);
+    if (!jail.ok) return { ran: [{ name: 'jail', ok: false, evidence: jail.error }], scope: null };
+    const where = { cwd: dir, boundary: jail.value, tidy: () => clean(dir, undefined), checks: o.checks, packages: stoodOn(has) };
     const scope = how.scope === undefined ? await mergeScope(git, { ...where, sha: o.sha }) : how.scope;
     const keep = await gateRecorder({ ...where, kind: scope === null ? 'full' : 'merge', ...(scope === null ? {} : { baseline: scope }) });
-    const run = runnerIn(dir, { ...how, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) });
+    const run = runnerIn(dir, { ...how, packages: where.packages, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) }), lacked = await lackedShort({ repo, dir });
     // One after another, each in the time its repo gives it (`core/series.ts`): side by side, main read red on a loaded machine.
-    const ran = run.ok ? await inSeries(o.checks, async (c) => { const paths = await ownChangedAt(c, { cwd: repo, from: o.from, to: () => Promise.resolve(o.sha) }, () => touchedIn(repo, `${o.from}..${o.sha}`)); return paths?.length === 0 ? run.value(c) : pinnedWhole(git, c, { cwd: repo, ref: o.sha, from: o.from, paths, asLeft: () => run.value(c) }); }) : [{ name: 'jail', ok: false, evidence: run.error }];
-    const proof = how.receipted === true ? await keep(ran) : null;
-    return { ran: ran.map((c) => (proof?.proof === undefined ? c : { ...c, proof: proof.proof })), scope };
+    const ran = run.ok ? await inSeries(o.checks, async (c) => { const paths = await ownChangedAt(c, { cwd: repo, from: o.from, to: () => Promise.resolve(o.sha) }, () => touchedIn(repo, `${o.from}..${o.sha}`)); return paths?.length === 0 ? run.value(c) : pinnedWhole(git, c, { cwd: repo, own: o.own, ref: o.sha, from: o.from, paths, asLeft: () => run.value(c) }); }) : [{ name: 'jail', ok: false, evidence: run.error }];
+    const proof = how.receipted === true && ran.every((c) => c.packages === undefined) ? await keep(ran) : null;
+    return { ran: [...ran.map((c) => onPackages({ ...c, ...(proof?.proof === undefined ? {} : { proof: proof.proof }) }, has)), ...lacked], scope };
   } finally {
     await out.value.drop();
   }
@@ -137,19 +126,17 @@ export const gatedRecord = async (git: Git, repo: string, o: { readonly sha: str
   const tree = await git(repo, ['rev-parse', '--verify', '--quiet', `${o.sha}^{tree}`]);
   if (!tree.ok || !FULL_SHA.test(tree.value.trim())) return undefined;
   const proof = o.ran.find((c) => c.proof?.tree === tree.value.trim())?.proof;
-  return { sha: o.sha, tree: tree.value.trim(), contractAt: o.contractAt, checks: o.ran.map((c) => ({ name: c.name, verdict: 'pass' })), at: Date.now(), ...(proof === undefined ? {} : { proof: { ...proof, contractAt: o.contractAt } }) };
+  return { sha: o.sha, tree: tree.value.trim(), contractAt: o.contractAt, checks: o.ran.filter((c) => !lackedIn(c)).map((c) => ({ name: c.name, verdict: 'pass' })), at: Date.now(), ...(proof === undefined ? {} : { proof: { ...proof, contractAt: o.contractAt } }) };
 };
 
-/** A throwaway checkout's jail for a check: the checkout alone writable, localhost and none of Briefy's doors (`jail.ts forChecks`). */
-export const checkJail = (dir: string): Result<Jail, string> => detectedJail({ worktree: dir, ...gitWritableOf(dir), net: 'local', doors: [], home: homedir(), denied: [], vendor: [] });
 /** A check run in a throwaway checkout the way a task's gate runs it (`checkJail`). `whole`: each check's evidence is
  *  all it printed (`verify.ts command`). `receipted`: a check that passed this same request on this exact tree before is
  *  not run again (`receipts.ts`) — the merge's gate, where a red is run twice. */
-export const runnerIn = (dir: string, o: { readonly whole?: true; readonly receipted?: true; readonly scope?: MergeScope | null; readonly timed?: Timed } = {}): Result<(c: DeclaredCheck) => Promise<Check>, string> => {
+export const runnerIn = (dir: string, o: { readonly whole?: true; readonly receipted?: true; readonly packages?: Stood; readonly scope?: MergeScope | null; readonly timed?: Timed } = {}): Result<(c: DeclaredCheck) => Promise<Check>, string> => {
   const held = checkJail(dir);
   if (!held.ok) return held;
   const one = (c: DeclaredCheck, line = c.run, whole = o.whole === true): Promise<Check> => command(dir, c.name, held.value.wrap('/bin/sh', ['-c', line]), { ms: checkLimitMs(c), timed: (_stdout, run) => o.timed?.(c.name, run), ...(whole ? { whole: true } : {}) });
-  const receipt = receiptsFor({ cwd: dir, boundary: held.value, tidy: () => clean(dir, undefined) });
+  const receipt = receiptsFor({ cwd: dir, boundary: held.value, tidy: () => clean(dir, undefined), packages: o.packages });
   return ok(async (c) => {
     const scope = o.scope ?? null;
     if (scope !== null && !covered(c, scope.files)) return { name: c.name, ok: true, reused: true, evidence: `covered by green baseline ${scope.sha}` };
@@ -161,7 +148,11 @@ export const runnerIn = (dir: string, o: { readonly whole?: true; readonly recei
 };
 
 /** A check run as the work left it, then whole with its own files as `from` has them, in a throwaway of `ref` (`pinnedCheck`). */
-export const pinnedWhole = (git: Git, c: DeclaredCheck, o: Omit<Parameters<typeof pinnedCheck>[0], 'name' | 'cut'>): Promise<Check> => pinnedCheck({ ...o, name: c.name, cut: (sha) => checkoutAt(git, o.cwd, sha) }, async (dir) => { const run = runnerIn(dir, { whole: true }); return run.ok ? run.value(c) : { name: c.name, ok: false, evidence: run.error }; });
+export const pinnedWhole = (git: Git, c: DeclaredCheck, o: Omit<Parameters<typeof pinnedCheck>[0], 'name' | 'cut'> & { readonly own?: string | null | undefined }): Promise<Check> => {
+  const cuts = new Map<string, Packages>();
+  const cut = async (sha: string): ReturnType<typeof checkoutAt> => { const out = await checkoutAt(git, o.cwd, sha, { own: o.own, shared: true }); if (out.ok) cuts.set(out.value.dir, out.value.has); return out; };
+  return pinnedCheck<Check>({ ...o, name: c.name, cut }, async (dir) => { const run = runnerIn(dir, { whole: true }); return run.ok ? onPackages(await run.value(c), cuts.get(dir) ?? { said: '', without: false }) : { name: c.name, ok: false, evidence: run.error }; });
+};
 
 /** A merge runs no `wider` pass: a source with no test beside it runs the check whole. A reused request selects nothing. */
 const scopedIn = async (c: DeclaredCheck, o: { readonly dir: string; readonly files: readonly string[] | null; readonly one: (c: DeclaredCheck, line: string, whole?: boolean) => Promise<Check> }): Promise<Check> => {

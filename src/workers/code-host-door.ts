@@ -9,7 +9,7 @@
 // rides through: a token the worker found authenticates nothing here, a read included. The worker
 // trusts that authority through the bundle its environment names (`codeHostTrust`): the Mozilla roots Node carries,
 // and this one. `BRIEFY_CODE_HOST_DOOR=0` turns the door off: the hosts are tunnelled as before.
-import { readdir, rm, writeFile } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { request as plain } from 'node:http';
 import { request as secure } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -17,14 +17,17 @@ import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { answerInto } from './forward.js';
 import { tlsDoor, type Carry, type Entry } from './login-mask-tls.js';
+import { javaTold, javaTrust, javaTrusts } from './java-trust.js';
 import type { Upstream } from './login-mask.js';
 import { roomAuthority, type Authority, type Sealed } from './room-authority.js';
+import { trustBundles } from './scratch.js';
+import { writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { pidThere } from '../pid.js';
 
 /** The hosts a worker may read and never write, with every subdomain: where a planted token could publish. PyPI by
  *  the hosts it takes uploads on, so its reads stay tunnelled. */
-const CODE_HOSTS: readonly string[] = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.org', 'npmjs.com', 'yarnpkg.com', 'upload.pypi.org', 'test.pypi.org', 'crates.io', 'rubygems.org'];
+const CODE_HOSTS: readonly string[] = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.org', 'npmjs.com', 'yarnpkg.com', 'upload.pypi.org', 'test.pypi.org', 'crates.io', 'rubygems.org', 'plugins.gradle.org', 'plugins-artifacts.gradle.org'];
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 const FORBIDDEN = 403;
 /** The headers a login rides in, dropped from every call the door carries. */
@@ -61,9 +64,7 @@ const codeHostAuthority = (): Authority | null => {
 /** The same, as plain values for the egress thread. */
 export const codeHostSealed = (): Sealed | null => codeHostAuthority()?.sealed ?? null;
 
-/** Where the bundle is: under the temp dir every jail reads (the certificates are public). */
-const bundleFile = (): string => join(tmpdir(), `briefy-code-hosts-${String(process.pid)}.pem`);
-const BUNDLE = /^briefy-code-hosts-(\d+)\.pem$/u;
+const BUNDLE = /^briefy-code-hosts-(\d+)\.(?:pem|jks)$/u;
 /** **What a daemon that is gone left in temp** (the fourth 17-job matrix, 2026-12-01: a 182 KB bundle stayed after the
  *  daemon stopped): every bundle whose daemon no longer runs, removed. How many were. */
 export const sweepBundles = async (dir: string = tmpdir(), running: (pid: number) => boolean = pidThere): Promise<number> => {
@@ -80,19 +81,20 @@ export const codeHostReady = (): Promise<void> => {
   if (authority === null) return Promise.resolve();
   written ??= (async () => {
     await sweepBundles();
-    await writeFile(bundleFile(), [...rootCertificates, authority.pem].join('\n'));
+    const trusted = [...rootCertificates, authority.pem], { pem, java } = trustBundles();
+    await Promise.all([writeWhole(pem, trusted.join('\n')), writeWhole(java, javaTrust(trusted))]);
   })();
   return written;
 };
 /** **The daemon stops** (`daemon.ts shutdown`): its bundle goes with it. */
-export const dropCodeHostBundle = (): Promise<void> => rm(bundleFile(), { force: true });
-/** What a jailed process is told to trust: the roots Node carries and the door's authority, in one file. Empty with
- *  the door off. */
-export const codeHostTrust = (): Readonly<Record<string, string>> => {
-  if (codeHostAuthority() === null) return {};
+export const dropCodeHostBundle = async (): Promise<void> => { await Promise.all(Object.values(trustBundles()).map((file) => rm(file, { force: true }))); };
+/** What a jailed process is told, `told` (its proxy) and what to trust: the roots Node carries and the door's authority,
+ *  in one file. `told` alone with the door off. */
+export const codeHostTrust = (told: Readonly<Record<string, string>>): Readonly<Record<string, string>> => {
+  if (codeHostAuthority() === null) return told;
   void codeHostReady();
-  const bundle = bundleFile();
-  return { SSL_CERT_FILE: bundle, GIT_SSL_CAINFO: bundle, CURL_CA_BUNDLE: bundle, REQUESTS_CA_BUNDLE: bundle, NODE_EXTRA_CA_CERTS: bundle, npm_config_cafile: bundle, CARGO_HTTP_CAINFO: bundle };
+  const { pem, java } = trustBundles();
+  return { ...told, ...javaTold(told, javaTrusts(java)), SSL_CERT_FILE: pem, GIT_SSL_CAINFO: pem, CURL_CA_BUNDLE: pem, REQUESTS_CA_BUNDLE: pem, NODE_EXTRA_CA_CERTS: pem, npm_config_cafile: pem, CARGO_HTTP_CAINFO: pem };
 };
 
 /** `url` with no login in its query; as it came where it holds none. */
@@ -121,8 +123,10 @@ const carry: Carry = (req, res, to) => {
 
 /** Every code host, and every subdomain of one. */
 const HOSTS = new RegExp(`(?:^|\\.)(?:${CODE_HOSTS.map((d) => d.replaceAll('.', '\\.')).join('|')})$`, 'u');
+/** Whether `host` is one of them. */
+export const isCodeHost = (host: string): boolean => HOSTS.test(host);
 /** Whether `host` is a code host no door meets: with the door off, a call there is tunnelled unread. */
-export const unguardedCodeHost = (host: string): boolean => codeHostAuthority() === null && HOSTS.test(host);
+export const unguardedCodeHost = (host: string): boolean => codeHostAuthority() === null && isCodeHost(host);
 
 /** The door for a proxy: what takes a connection to a code host, or null for any other host. `reach` is where a
  *  host's calls go — the host itself; a stand-in in a test. */

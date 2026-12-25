@@ -5,12 +5,12 @@ import { rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
 import { homeUnusable, makeHome, paths, socketAnswers, socketTooLong } from './core/paths.js';
-import { homeSocketTooLong } from './workers/scratch.js'; import { nameFolders } from './workers/named-folders.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
+import { homeSocketTooLong } from './workers/scratch.js'; import { seeNamed } from './workers/named-folders.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
 import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
 import { attachRepo, bootShared } from './harness/boot.js';
-import { ownCheckLane } from './harness/check-lane.js'; import { heldIn, ON_YOUR_ANSWER } from './harness/held-work.js'; import { menuFor, openChats } from './harness/menu-bar.js'; import { stopHandler } from './harness/daemon-stop.js'; import { clearStopped, markStopped } from './core/stop-mark.js'; import { TERMINAL_CLIENT } from './core/hello.js';
+import { ownCheckLane } from './harness/check-lane.js'; import { heldIn, ON_YOUR_ANSWER } from './harness/held-work.js'; import { menuFor, openChats } from './clients/menu-bar.js'; import { stopHandler } from './harness/daemon-stop.js'; import { clearStopped, markStopped } from './core/stop-mark.js'; import { TERMINAL_CLIENT } from './core/hello.js';
 import { machineLoad, machineMemory } from './harness/pressure.js';
 import { asking, catalogPath, loadDiscovered, serveDiscovery } from './harness/discovery.js';
 import { loadPriced, pricesPath, pricing } from './harness/pricing.js';
@@ -18,28 +18,29 @@ import { fanOut, router, serve, watchLoop, type Route, type Wire } from './harne
 import { offersOf } from './harness/hello.js';
 import { onceIn, type Once } from './harness/once.js';
 import { cardsGrace } from './harness/cards-left.js';
-import { pruneWorktreeRoots } from './workers/worktree.js'; import { installsWith } from './workers/kept-install.js'; import { freshIn } from './harness/throwaway.js';
+import { pruneWorktreeRoots } from './workers/worktree.js'; import { withOrigin } from './workers/repo-origin.js'; import { installsWith } from './workers/kept-install.js'; import { freshIn } from './harness/throwaway.js';
 import { foldersNear } from './harness/folders.js'; import { projectRoutes } from './harness/project-create.js';
-import { closeRepos, createRepos } from './harness/repos.js';
+import { closeRepos, createRepos } from './harness/repos.js'; import type { Handler } from './harness/taking.js'; import { phoneCuts, RENEW } from './clients/phone-renew.js';
 import { goOnEverywhere } from './harness/restart.js';
 import { firstRun } from './harness/first-run.js';
 import { keepAwake, type Awake } from './harness/awake.js'; import { lidHold } from './harness/lid.js';
 import { keepUpMarks } from './harness/up-marks.js';
 import { saySwept, sweepGone, sweptLine } from './harness/gone.js';
-import { logRoomHomes } from './harness/room-homes.js';
+import { logRoomHomes } from './workers/room-homes.js';
 import { holdersAtBoot, keeperFiles, keeperRoots, type Holders } from './workers/keeper-identity.js';
 import { afterBoot, clearRunFiles, trimLogs } from './harness/earlier-life.js'; import { keepTrimming } from './harness/kept-retention.js';
 import { clearOldLogins } from './workers/login-sweep.js';
-import { sweepCliTemp } from './workers/cli-temp.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { dropCodeHostBundle } from './workers/code-host-door.js'; import { archiveLeftOpen } from './providers/codex-installed.js';
+import { sweepCliTemp } from './workers/cli-temp.js'; import { readyTurns } from './workers/jail-turn.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { dropCodeHostBundle } from './workers/code-host-door.js'; import { archiveLeftOpen } from './providers/codex-installed.js';
 import { setRightOnce } from './memory/old-lines.js'; import { sayMovedOnce, sayRulesToldOnce } from './memory/dialog-rules.js';
 import { dueWithin, schedulesKept } from './harness/every.js';
 import { startRelayDial } from './harness/relay-dial.js';
 import { watchRelay } from './harness/relay-keys.js';
-import type { Doors } from './core/sealed-tokens.js';
+import type { PhoneDoors } from './core/sealed-tokens.js';
 import { phoneReads, phoneRoute, startPhones, type PhoneReads } from './harness/relay-phones.js';
 import { onConfigNote, readConfig } from './core/config.js';
+import { sayOwnWorkOnce } from './core/own-work.js';
 import { exitCodeAtStop } from './harness/safe-update.js';
-import { importedBy } from './harness/portable.js';
+import { importedBy } from './memory/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
 import { phoneModels } from './harness/phone-models.js';
 import { log } from './core/log.js';
@@ -86,8 +87,7 @@ const STUCK_PROBE_MS = 1500;
 const repoPaths = (store: Store, c: Config): readonly string[] => {
   const [keys, tasks] = [store.repoKeys(), store.tasks()];
   return [
-    ...c.repos, ...c.archived, ...c.fullAuto,
-    ...Object.keys(c.roles), ...Object.keys(c.pins), ...c.schedules.map((s) => s.folder),
+    ...c.repos, ...c.archived, ...c.fullAuto, ...Object.keys(c.roles), ...Object.keys(c.pins), ...c.schedules.map((s) => s.folder),
     ...(keys.ok ? keys.value : []),
     ...(tasks.ok ? tasks.value.flatMap((t) => [t.repo ?? '', t.worktree ?? '']) : []),
   ];
@@ -105,7 +105,7 @@ type Started = { readonly route: Route; readonly onEvent: (l: (e: Stamped) => vo
  *  people's terminals are connected, what a stop says of them (`daemon-stop.ts`). */
 const start = async (standing: (folder: string) => number, windows: () => number): Promise<Result<Started, string>> => {
   // The person's environment as it started this daemon: a value of it no worker is given is a secret wherever it shows.
-  await Promise.all([makeHome(), learnKeptOut(), seeYours()]);
+  await Promise.all([makeHome(), learnKeptOut(), seeYours(), readyTurns()]);
   // What an earlier life left that this one makes again (row 86): an older Briefy's terminal FIFOs, launchers, sockets and door
   // tokens — before this life has made any, past the single-daemon guard — and logs grown past their cap.
   trimLogs([paths.log, paths.clientLog]);
@@ -135,7 +135,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   logTasks(bus, log);
   sayAside = (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
   // And the folders you named for workers to read, before any jail is built: one refused is said, and stays closed.
-  aside.forEach(sayAside); nameFolders((await readConfig(paths.config)).workerReads).forEach(noted);
+  aside.forEach(sayAside); await seeNamed();
   // Which of those values are settings: the chat model's kept answers and your word, then the names not yet answered asked.
   await judgeEnvNames({ store: shared.value.store, yours: async () => (await readConfig(paths.config)).envSecrets, said: (detail) => { log(detail); bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); } });
   // Cached lists and, on first native activation, its verified local catalog before any front attaches.
@@ -160,7 +160,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins earlier versions kept (task row 106), lines no agent can act on (task row 114) and rules that held
   // an act: each set right or named once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void archiveLeftOpen().catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
+  void archiveLeftOpen().catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store }), await sayOwnWorkOnce({ home: paths.home })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });
@@ -225,8 +225,8 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // found a value here, skipped `route` entirely, and was invoked as if it were a handler. The reply then
   // carried neither a result nor an error — a bare `{"id":N}`, which every client of this wire reads as a
   // *successful* call returning nothing (R25, R27).
-  const spanning = new Map<string, (params: unknown) => Result<unknown, string> | Promise<Result<unknown, string>>>([
-    ['repos.list', () => repos.rows()],
+  const spanning = new Map<string, (...asked: Parameters<Handler>) => Result<unknown, string> | Promise<Result<unknown, string>>>([
+    ['repos.list', () => withOrigin(repos.rows())],
     // …and, for a phone (2026-11-24), where a new project may go and the folder made there, added as `/repo add` adds one.
     ['folders.list', () => ok(foldersNear(known()))], ['daemon.held', () => ok(heldIn(repos.all()))], ['daemon.stop', stopHandler({ mark: () => markStopped(), windows })], ...projectRoutes({ known, adopt: (folder) => repos.attach(folder, { adopt: true }) }),
     // `briefy memory import` while the daemon runs (scale step 4, one writer; the owner 2026-10-22: "Through the daemon").
@@ -239,9 +239,9 @@ const start = async (standing: (folder: string) => number, windows: () => number
       models.ifStale(); priced.ifStale();
     }
     const answer = spanning.get(method);
-    return answer === undefined ? (welcome.routes.get(method) ?? route(method, params)) : (p) => Promise.resolve(answer(p));
+    return answer === undefined ? (welcome.routes.get(method) ?? route(method, params)) : (...asked) => Promise.resolve(answer(...asked));
   };
-  const commands = onceIn(shared.value.store); const dial = dialRelay(bus, phoneAttaches(withRepos, { rows: repos.rows, attach: repos.attach }), commands, { ...phoneReads({ store: shared.value.store, archived: () => shared.value.config().archived, cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()) }), doors: shared.value.store });
+  const commands = onceIn(shared.value.store), cuts = phoneCuts({ repos, store: shared.value.store, bus }); const dial = dialRelay(bus, cuts.route(phoneAttaches(withRepos, { rows: repos.rows, attach: repos.attach })), commands, { ...phoneReads({ store: shared.value.store, archived: () => shared.value.config().archived, cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()) }), doors: shared.value.store });
   // The paired Chrome's door (T3): listening from boot where a token is kept, so the extension is back on its own.
   // The side panel's seat (T10): a client of this daemon's own socket, opened when a panel says hello.
   // A Chrome of the daemon's own (T11): the fallback when no extension is on the socket, launched on the first
@@ -266,7 +266,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   startLearning({ config: shared.value.config, save: shared.value.save, store: shared.value.store, binary: findChrome, log });
   // The Slack door (plan step 2c): open where its tokens are kept and a folder was connected; nothing otherwise.
   void ensureSlack(slackDepsOf(shared.value.store, log));
-  spanning.set('browser.key', browser.key);
+  spanning.set('browser.key', browser.key); spanning.set(RENEW, cuts.renews(dial.renew));
   // `/browser pair` is the person naming this daemon: its host is registered whatever its home.
   spanning.set('browser.pair', async () => {
     await registerForThisMachine(paths.home, log, { asked: true });
@@ -314,7 +314,7 @@ const reapLeft = async (holders: Holders): Promise<void> => {
 
 /** The daemon dials its relay when the config names one (M14): out, never in — nothing here listens for a phone.
  *  The config is watched, so `briefy pair` connects a running daemon within seconds. */
-const dialRelay = (bus: EventBus, route: Route, once: Once, reads: PhoneReads & { readonly doors: Doors }): ReturnType<typeof watchRelay> =>
+const dialRelay = (bus: EventBus, route: Route, once: Once, reads: PhoneReads & { readonly doors: PhoneDoors }): ReturnType<typeof watchRelay> =>
   watchRelay({
     path: paths.config,
     doors: reads.doors,
@@ -323,7 +323,7 @@ const dialRelay = (bus: EventBus, route: Route, once: Once, reads: PhoneReads & 
     start: (relay) => {
       const phones = startPhones({ ...reads, bus, relay, path: paths.config, log });
       log(`relay: dialing ${relay.url} as ${relay.id}`); const dial = startRelayDial({ url: relay.url, id: relay.id, token: relay.daemonToken, phoneToken: relay.phoneToken, sealKey: relay.sealKey, bus, route: phoneRoute(phoneModels(route), paths.config), log, once, onWatch: phones.watch });
-      return { connects: dial.connects, phone: dial.phone, stop: () => { dial.stop(); phones.stop(); } };
+      return { connects: dial.connects, phone: dial.phone, stop: () => { dial.stop(); phones.stop(); }, cut: () => { phones.stop(); return dial.cut(); } };
     },
   });
 const RELAY_WATCH_MS = 5000;

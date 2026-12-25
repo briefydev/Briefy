@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import { PICTURE_ENDS } from '../core/files.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { imageParams, TASK_IMAGE_CHARS, type TaskImage } from '../core/rpc.js';
-import type { Store } from '../memory/store.js';
+import { taskRows, type Store } from '../memory/store.js';
 import { NOT_A_REPO } from './booted.js';
 import { pictureBytes } from './picture-file.js';
 import { kindOf, sizeOf, type Kind, type Size } from './picture-header.js';
@@ -168,8 +168,7 @@ const sentPicture = async (drops: string, path: string): Promise<string | null> 
 
 /** The task's checkout — null once it has been given back — and whether it is an agent's, or that there is no such task. */
 const checkoutOf = (store: ImageDeps['store'], taskId: string): Result<{ readonly checkout: string | null; readonly agent: boolean }, string> => {
-  const rows = store.tasks();
-  const row = rows.ok ? rows.value.find((r) => r.id === taskId) : undefined;
+  const row = taskRows(store).find((r) => r.id === taskId);
   if (row === undefined) return err(`no task #${taskId}`);
   return ok({ checkout: row.worktree === null || row.worktree === '' ? null : row.worktree, agent: row.room !== '' });
 };

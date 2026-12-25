@@ -6,6 +6,8 @@ import { briefLine, compileIntent, type Mode } from './intent.js';
 
 const plannedSchema = z.object({
   line: z.string().min(1),
+  /** A few words that tell this piece from the goal's others: the briefs often open alike. Absent, its row says its number. */
+  title: z.string().trim().min(1).optional().catch(undefined),
   mode: z.enum(['investigate', 'implement', 'review', 'browse', 'run']).default('implement'),
   /** Indexes into this same plan: the task starts when all of them have reported done. */
   depends_on: z.array(z.number().int().nonnegative()).default([]),
@@ -38,7 +40,9 @@ const plannedSchema = z.object({
 /** `notes`: what Briefy saw beside the plan, said on its card — never a reason to refuse it. */
 const planSchema = z.object({ tasks: z.array(plannedSchema), notes: z.array(z.string()).optional().catch(undefined),
   /** `full` where the person asked for the work to be reviewed in depth (`delegate` `review`): each part's review is a session. */
-  review: z.literal('full').optional().catch(undefined) });
+  review: z.literal('full').optional().catch(undefined),
+  /** `separate` where the person asked for separate commits (`delegate` `commits`): the goal lands them under its merge commit. */
+  commits: z.literal('separate').optional().catch(undefined) });
 
 export type Planned = z.infer<typeof plannedSchema>;
 export type Plan = z.infer<typeof planSchema>;

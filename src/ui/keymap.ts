@@ -62,7 +62,6 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   readonly keysOn?: KeysOf;
   /** Where that sheet stands: the places opened or shut, and how far it is scrolled (`screens/keys.ts KeysAt`). */
   readonly keysAt?: KeysAt;
-  readonly scroll: number;
   /** Where the pointer is: the screen row, and the column in that row's own columns. The row lights up there —
    *  on the floor only the region the pointer is in — so the mouse always has a visible target. In the cockpit
    *  (T18 row 4) it is set only over a row of a headless pane that stands for something — `pane` and `hit` say
@@ -95,7 +94,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
    *  lines and columns: drawn on the focus ground, copied by `y`, gone on Esc. */
   readonly selection: { readonly pane: string; readonly from: Spot; readonly to: Spot } | null;
   /** The timeline overlay (T18 row 6, `^A t`): which worker's turns it lists, and the turn the bar is on. */
-  readonly timeline: { readonly taskId: string; readonly at: number } | null;
+  readonly timeline: { readonly taskId: string; readonly at: number; /** `f` was pressed: ↵ forks from the turn, where it jumped to it. */ readonly fork?: true } | null;
   /** Motion on this client (T18 row 1): `/motion` turns the shimmer, the star and every flash off and on again
    *  without leaving the room. The environment's own switch (`BRIEFY_MOTION=off`) is read once at start. */
   readonly motion: boolean;
@@ -125,7 +124,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   /** **What the daemon says about full-auto here** (part E item 3, split 3), never computed on this side: the
    *  state, the one sentence about the run, and whether the switch may be taken yet. A client that worked the
    *  rate out for itself would be a second reading of the number the digest prints (R7). */
-  readonly shadow: { readonly state: 'off' | 'shadow' | 'live'; readonly line: string; readonly mayConfirm: boolean };
+  readonly shadow: { readonly state: 'off' | 'shadow' | 'live'; readonly line: string; readonly mayConfirm: boolean; /** The position was not last set at the daemon's machine. */ readonly elsewhere?: true | undefined };
   readonly picking: boolean;
   /** The row the picker's bar is on; −1 follows whichever row is chosen for the target. */
   readonly pick: number;
@@ -163,7 +162,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   readonly dial: boolean;
   /** The card of what an agent has left — its context and its plan's windows (task row 115): a click on the bar's gauge
    *  opens it on the task the bar was about (null: the chat's own model), Esc closes it. Absent or null is closed. */
-  readonly usage?: { readonly taskId: string | null; /** The page it is on; absent, the card itself. */ readonly page?: 'details' | 'workers' | 'chat'; /** This chat's every call is counted, once, not its newest at each turn. */ readonly all?: true } | null;
+  readonly usage?: { readonly taskId: string | null; /** The page it is on; absent, the card itself. */ readonly page?: 'details' | 'workers' | 'chat'; /** This chat's every call is counted, once, not its newest at each turn. */ readonly all?: true; /** `s` was pressed: ↵ asks for the full status. */ readonly status?: true } | null;
   /** What is open over the panes: a view an **event** built — `/why` (S3), a gate that refused (S2), a plan card
    *  (S6) — or one a **command** asked for (pass 4 §2: `/report`, `/memory`, `/checks`). Esc closes it. */
   readonly screen: Viewed | null;
@@ -215,7 +214,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
    *  the bar is on, what `/` has typed into its search (null when it is not searching), what is being typed into a row
    *  (null when nothing is) and the daemon's answer to the last one kept, on the row it was typed in (task row 127).
    *  Null when it is closed (§0's modal, §3's `s`). */
-  readonly settings: { readonly tab: number; readonly row: number; readonly search: string | null; readonly input: string | null; readonly said?: SettingsSaid; /** Each choice changed while the dialog is open, by row name — what it was and is: said once, as it closes. */ readonly set?: Readonly<Record<string, { readonly from: string; readonly to: string }>> } | null;
+  readonly settings: { readonly tab: number; readonly row: number; readonly search: string | null; readonly input: string | null; readonly said?: SettingsSaid; /** Each choice changed while the dialog is open, by row name — what it was and is: said once, as it closes. */ readonly set?: Readonly<Record<string, { readonly from: string; readonly to: string; /** It is this project's own (`ChoiceRow.here`). */ readonly here?: boolean }>> } | null;
   /** The menu a right click opened on a sidebar row (§3) or a board row (task row 74): where the pointer was, which
    *  row it was on, and what that row is. Nothing else on screen changes while it is up — a box where you clicked. */
   readonly rowMenu: RowMenuAt | null;
@@ -445,8 +444,7 @@ const killToEnd = (c: KeyContext): Command[] => {
 };
 
 /** PgUp, PgDn and `^End` in **the pane that has the keys** (§6: "Home, End, PageUp, PageDown work in every
- *  scrolling region"). They used to move `ui.scroll`, which the cockpit's panes do not read at all — so the two
- *  keys the keys sheet promises moved nothing on the only surface there is. */
+ *  scrolling region"). */
 const globalKey = (c: KeyContext): Command[] | null => {
   // The prefix is armed: this key is its suffix, whoever else wanted it.
   if (c.ui.prefix) return armed(c);

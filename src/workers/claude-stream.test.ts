@@ -182,7 +182,7 @@ describe('a headless turn, off the vendor’s own stream', () => {
     const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
     const known = (m: Record<string, unknown>): unknown => fromMessage(claudeSdkMessage({ uuid: '00000000-0000-0000-0000-000000000003', session_id: SESSION_ID, ...m }), marks).map((e) => [e.type, e.type === 'unmodeled' && e.known === true]);
     const status = { type: 'system', subtype: 'status' };
-    for (const m of [{ type: 'command_lifecycle', command_uuid: 'c', state: 'queued' }, { type: 'system', subtype: 'background_tasks_changed', tasks: [] }, { type: 'system', subtype: 'commands_changed', commands: [] }, { ...status, status: 'requesting' }, { ...status, status: null, permissionMode: 'plan' }]) {
+    for (const m of [{ type: 'command_lifecycle', command_uuid: 'c', state: 'queued' }, { type: 'system', subtype: 'background_tasks_changed', tasks: [] }, { type: 'system', subtype: 'commands_changed', commands: [] }, { type: 'system', subtype: 'vcs_state_changed' }, { ...status, status: 'requesting' }, { ...status, status: null, permissionMode: 'plan' }]) {
       expect(known(m)).toEqual([['unmodeled', true]]);
     }
     for (const m of [{ ...status, status: 'compacting' }, { ...status, status: 'resting' }, { ...status, status: null, permissionMode: 'plan', compact_result: 'failed' }, { type: 'brand_new' }]) {
@@ -659,6 +659,13 @@ describe('the vendor’s own rate-limit signal', () => {
     const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
     const shut: SDKMessage = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_791_277_200, rateLimitType: 'seven_day', utilization: 1 }, uuid: '00000000-0000-0000-0000-000000000000', session_id: SESSION_ID };
     expect(fromMessage(shut, marks)).toEqual([{ type: 'quota', status: 'rejected', utilization: 1, resetsAt: 1_791_277_200_000, window: 'seven_day' }]);
+  });
+
+  it('hands on every window listed beside it, as the chat’s own signal does', () => {
+    const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
+    const info = { status: 'allowed' as const, resetsAt: 1_791_277_200, rateLimitType: 'five_hour' as const, unifiedWindows: { seven_day: { status: 'allowed', utilization: 0.91, resetsAt: 1_791_277_200 } } };
+    const said: SDKMessage = { type: 'rate_limit_event', rate_limit_info: info, uuid: '00000000-0000-0000-0000-000000000000', session_id: SESSION_ID };
+    expect(fromMessage(said, marks)).toEqual([{ type: 'quota', status: 'allowed', utilization: null, resetsAt: 1_791_277_200_000, window: 'five_hour', windows: [{ window: 'seven_day', status: 'allowed', utilization: 0.91, resetsAt: 1_791_277_200_000 }] }]);
   });
 });
 

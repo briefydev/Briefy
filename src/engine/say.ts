@@ -43,35 +43,21 @@ export const createSay = (s: Session, painter: Painter) => (text: string, undo =
 
 export type Say = ReturnType<typeof createSay>;
 
-/** A command whose answer is a toast (pass 4 §2). `ui/state.ts` has already kept it out of the transcript; this
- *  is where it is actually said, and it is the other half of that decision — the two are one change and they
- *  read as one only when they name each other.
- *
- *  **An answer is quiet on the cockpit and loud in reader mode**, for one reason: `say`'s note is the
- *  transcript's copy and the corner is the cockpit's, and a screen reader has no corner — `reader.ts` draws
- *  linear text and no toasts at all, so quieting it there would answer `/pause` with silence. A *refusal* is
- *  quiet in both, because the transcript keeps that one for everybody now (row 7, below).
+/** A command whose answer is a toast, said in the corner. Always `quiet`: `ui/state.ts` keeps the line and its answer,
+ *  or its refusal, in the conversation for every client, a screen reader's too, so a note here would be a second copy.
  *
  *  It reads the reducer's own `quiet` rather than taking a second reading of `turn.started`: one owner decides
  *  which turns are corner turns (R7). And it runs **before** the reducers, because the reducer is what clears
- *  `quiet` — a turn that fails clears it on the very event the corner is supposed to say, and read afterwards
- *  the refusal was said nowhere at all (found by driving it, `outcomes.test.ts`). */
-export const cornerSaid = (s: Session, e: Stamped, o: { readonly say: Say; readonly reader: boolean }): void => {
+ *  `quiet` — a turn that fails clears it on the very event the corner is supposed to say. */
+export const cornerSaid = (s: Session, e: Stamped, say: Say): void => {
   if (e.type !== 'turn.delta' && e.type !== 'turn.error') return;
   const quiet = quietedTurn(s.state().screen, e.turnId);
   if (quiet === null) return;
-  const only = o.reader ? {} : { quiet: true as const };
-  // **A refusal is always said**, whatever the surface: a quiet turn that failed and said nothing anywhere is
-  // the worst of both. A successful answer reaches the corner only where the corner *is* the surface — for a
-  // pane, a modal or a card the surface carries it, and a toast beside it is the paragraph over again (E81).
-  //
-  // Quiet in **both** modes since 2026-09-22 row 7, which is the one line reader mode no longer needs to be
-  // loud for: the reducer keeps a refusal in the conversation now, for every client, so the note this would
-  // add is the same sentence a second time. The ok answer below is still the corner's alone, and so is still
-  // said aloud where there is no corner.
-  if (e.type === 'turn.error') o.say(e.moved === true ? e.message : `rejected: ${e.message}`, '', { quiet: true, fault: e.fault });
+  // **A refusal is always said**, whatever the surface. A successful answer reaches the corner only where the corner
+  // *is* the surface: a pane, a modal or a card carries its own.
+  if (e.type === 'turn.error') say(e.moved === true ? e.message : `rejected: ${e.message}`, '', { quiet: true, fault: e.fault });
   // …and a command still running when it answered (`TAKEN`, a merge taken for later) has done nothing `^Z` could take back.
-  else if (quiet.corner) o.say(e.text, e.text.endsWith(TAKEN) ? '' : quiet.undo, only);
+  else if (quiet.corner) say(e.text, e.text.endsWith(TAKEN) ? '' : quiet.undo, { quiet: true });
 };
 
 
@@ -118,8 +104,9 @@ const SHOWN: ReadonlySet<string> = new Set(['turn.run', 'profile.set', 'settings
 
 /** What the corner says for an ok: `said`, the caller's own line — a card's `allowed, and remembered`, spoken once
  *  the daemon has answered ok and not before, since said on the keypress it stood beside `rejected: no such
- *  question` for the same key (#79, 2026-09-20) — else a string the daemon answered with. */
-const spoken = (method: string, value: unknown, said: string | undefined): string | null => said ?? (typeof value === 'string' && value !== '' && !SHOWN.has(method) ? value : null);
+ *  question` for the same key (#79, 2026-09-20) — else a string the daemon answered with. A
+ *  card's answer that went elsewhere than to the card is said in the daemon's words, over the caller's. */
+const spoken = (method: string, value: unknown, said: string | undefined): string | null => (method === 'question.answer' && typeof value === 'string' ? value : said) ?? (typeof value === 'string' && value !== '' && !SHOWN.has(method) ? value : null);
 
 /** One call to the daemon, its answer said in the corner: the refusal alone when it refused. `refused` is the
  *  one caller that has something to undo when it did — the card a client closed on sending its answer (row 10) —

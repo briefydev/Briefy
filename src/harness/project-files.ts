@@ -19,7 +19,7 @@ import { copyCardId, COPY_THEM } from '../core/init-card.js';
 import { log } from '../core/log.js';
 import { FILES_FOLDER } from '../core/project-place.js';
 import { paths } from '../core/paths.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, valueOr, type Result } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';
 import { oneAtATime } from '../core/serialize.js';
 import { fileSize, plural } from '../core/words.js';
@@ -38,11 +38,7 @@ export type Placed = { readonly source: string; readonly at: string; readonly by
 /** Past this many names taken by other bytes (`a 2.mov` … ) a file is not given another. */
 const NAMES = 100;
 
-/** What is at a path, or null where nothing is. */
-const present = async (path: string): Promise<Stats | null> => {
-  const r = await tryCatch(() => stat(path));
-  return r.ok ? r.value : null;
-};
+const present = async (path: string): Promise<Stats | null> => valueOr(await tryCatch(() => stat(path)), null);
 
 /** Whether two files hold the same bytes, read side by side and stopped at the first difference. */
 const sameBytes = async (a: string, b: string): Promise<boolean> => {

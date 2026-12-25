@@ -12,6 +12,7 @@ import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { completionEvidence } from '../memory/task-completion.js';
 import { goalWork } from '../memory/short-jobs.js';
 import { isFrom } from '../memory/work-origin.js';
+import { label } from './landed.js';
 import { clip, DONE_STATES, idsOf, TERMINAL } from './landing.js';
 import { outOfCrew } from './crew.js';
 import { paneOf, runningReview } from './findings.js';
@@ -23,14 +24,15 @@ import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortHash } from './identity.js';
 import { unreadSaid } from './reviewed.js';
-import type { Profile } from '../core/profile.js';
+import type { Profile } from '../core/profile.js'; import type { Off } from '../core/cut-off.js';
+import { cutHeld } from '../memory/phone-cut.js';
 
 type Unfinished = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly report: string | null };
 type MergeRow = Unfinished & { readonly summary: string; readonly goalId?: string | null };
 type Requested = { readonly auto?: boolean; /** A take's notes, said on its merge line (`disposition.ts`). */ readonly note?: string };
 /** How a merge was asked for: `auto` by the disposition, unattended — with `dial`, its dial asked again before the branch
  *  moves (`dialStill`). */
-export type MergeBy = Requested & { readonly dial?: () => string | null };
+export type MergeBy = Requested & { readonly dial?: () => string | null; /** Why it is not begun, asked as its turn on the repo comes. */ readonly off?: Off | undefined };
 /** The disposition's merge (`pr-auto.ts`): publish or merge one row, the dial it was taken on read again by `by.dial`. */
 export type AutoMerge = (id: string, by?: Pick<MergeBy, 'dial' | 'note'>) => Promise<Result<string, string>>;
 
@@ -75,7 +77,7 @@ export const mergeWait = (store: Pick<Store, 'tasks' | 'task'>, row: MergeRow, b
   // A task out of the crew is work the goal waits on no longer (`crew.ts outOfCrew`, as `goals.ts` judges it): 2026-10-28,
   // g187's removed round-2 fix refused the owner's `/merge g187` as "awaiting; only finished work merges".
   if (row.state !== 'done' && carried.some((r) => !DONE_STATES.has(r.state) && !outOfCrew(r))) return unfinishedWhy(store, row);
-  return blockerOf(store, { id: row.id, label: row.kind === 'goal' ? `goal ${row.id}` : `task #${row.id}` }, { reviewing: by.reviewing, carried, owner: by.auto !== true });
+  return blockerOf(store, { id: row.id, label: label(row) }, { reviewing: by.reviewing, carried, owner: by.auto !== true });
 };
 /** What the owner's /merge says of what was still open on the work it lands — a review running, a fix on its way, a
  *  request changed after its checks: the merge is the owner's word, and goes on (2026-12-15). */
@@ -94,8 +96,33 @@ const steeredSince = (store: Pick<Store, 'task' | 'events' | 'findReceipt'>, row
   if (!read.ok) return `task #${row.id} did not merge: ${read.error.message}`;
   return read.value?.current === false ? `task #${row.id} did not merge: its request changed after its completion evidence was recorded; nothing landed — /resume ${row.id} has it verified again, then /merge ${row.id}` : null;
 };
+/** Work whose merge you undid, its own or work its branch carries, with nothing finished or merged on it since: only your
+ *  word lands or publishes it again. A history that cannot be read holds it as well. */
+export const takenBack = (store: Pick<Store, 'tasks' | 'task' | 'events'>, id: string): string | null => {
+  for (const of of [id, ...carriedBy(store, id).map((r) => r.id)]) {
+    const last = store.events(of, 1, ['task.done', 'task.reverted', 'task.merged']);
+    if (!last.ok) return last.error.message;
+    if (last.value[0]?.type === 'task.reverted') return of === id ? 'its merge was undone' : `it carries task #${of}, whose merge was undone`;
+  }
+  return null;
+};
+/** Why work a cut-off phone started, or that carries some, is not landed or published unasked (`cutHeld`). */
+export const cutHolds = (store: Parameters<typeof cutHeld>[0] & Pick<Store, 'tasks' | 'task'>, id: string): string | null => cutHeld(store, id, [taskIn(store, id)?.goalId ?? id, ...carriedBy(store, id).map((r) => r.id)]);
+/** Whether that holds `id` back, said where it does. */
+export const cutHeldSaid = (store: Parameters<typeof cutHolds>[0], id: string, say: (id: string, why: string) => void): boolean => {
+  const why = cutHolds(store, id);
+  if (why !== null) say(id, why);
+  return why !== null;
+};
 /** Everything on the board that refuses this merge before git is touched. */
-export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => mergeWait(store, row, by) ?? (by.auto === true ? steeredSince(store, row) : null);
+export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt' | 'recent' | 'prOf'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => {
+  const held = mergeWait(store, row, by);
+  if (held !== null || by.auto !== true) return held;
+  const undone = takenBack(store, row.id);
+  const cut = cutHolds(store, row.id);
+  if (undone === null && cut !== null) return `${label(row)} did not merge: ${cut}`;
+  return undone === null ? steeredSince(store, row) : `${label(row)} did not merge: ${undone} — /merge ${row.id} lands it again`;
+};
 
 /** The rows one row's branch carries besides its own work: the task a review's fix answers to (`review.ts fixesWhat` —
  *  a fix is cut from that task's branch, a still-stands fix from the fix before it), the work a conflict's fix brings in
@@ -230,7 +257,8 @@ export const askCarried = async (reviews: readonly CarriedReview[], asker: Stand
 const blockingNow = (rows: readonly CarriedReview[]): ReadonlySet<string> =>
   new Set(rows.flatMap((r) => blockingIn(r.findings).map((f) => `${r.id} ${JSON.stringify(f)}`)));
 
-const unreadNow = (rows: readonly CarriedReview[]): readonly string[] => rows.filter((r) => r.unread).map((r) => r.id);
+/** Each row not reviewed now that was not among `was`, with why. */
+const newlyUnread = (rows: readonly CarriedReview[], was: ReadonlySet<string>): readonly string[] => rows.filter((r) => r.unread && !was.has(r.id)).map((r) => `task #${r.id} is ${r.why ?? 'not reviewed'}`);
 
 /** **The work this merge checked is still the work there is** (front-door D30/D20): resumed, stopped or dropped while its
  *  gate ran, the row says what holds now — a merge of the generation it replaced would land stale work. */
@@ -267,18 +295,18 @@ type Reads = Pick<MergeBy, 'dial' | 'auto'> & { readonly before: readonly Carrie
  *  land meanwhile. Taken before anything is asked, it answers then with what holds the merge back now — a fix filed, a
  *  review started, or a must-fix found that was not standing when the merge was cleared. One dismissed is no news.
  *  `made` is the commit the merge is about to move the branch to, where it has one. */
-export const stillClear = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, reads: Reads, reviewing?: (taskId: string) => boolean): ((made?: string) => Promise<string | null>) => {
+export const stillClear = (store: Parameters<typeof cutHolds>[0], row: { readonly id: string; readonly label: string }, reads: Reads, reviewing?: (taskId: string) => boolean): ((made?: string) => Promise<string | null>) => {
   const before = blockingNow(reads.before);
-  const unread = new Set(unreadNow(reads.before));
+  const unread = new Set(reads.before.filter((r) => r.unread).map((r) => r.id));
   const began = taskIn(store, row.id)?.state;
-  return async (made) => {
+  const held = async (made: string | undefined): Promise<string | null> => {
     const moved = reads.dial?.() ?? movedOn(store, row, began);
     if (moved !== null) return moved;
-    const now = await reads.now();
-    const failed = unreadNow(now).find((id) => !unread.has(id));
-    if (failed !== undefined) return `task #${failed} is not reviewed — its review did not read the change while the merge was checked; /merge ${row.id} asks again`;
+    const now = await reads.now(), [failed] = newlyUnread(now, unread);
+    if (failed !== undefined) return `${failed}; that came while the merge was checked, and /merge ${row.id} asks again`;
     const on = [...blockingNow(now)].find((f) => !before.has(f))?.split(' ')[0];
     const whose = on === row.id ? 'it' : `task #${on ?? ''}, which it carries,`;
     return blockerOf(store, row, { reviewing, owner: reads.auto !== true }) ?? (on === undefined ? await tipMoved(row, reads.tip, made) : `a review of ${whose} found a must-fix while it was checked — /review ${on} reads it, and /merge ${row.id} asks again`);
   };
+  return async (made) => (await held(made)) ?? (reads.auto === true ? cutHolds(store, row.id) : null);
 };

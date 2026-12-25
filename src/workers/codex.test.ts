@@ -5,6 +5,7 @@ import type { ThreadEvent, ThreadOptions } from '@openai/codex-sdk';
 import type { SpawnOptions, Worker, WorkerEvent } from './adapter.js';
 import { codexAdapterFor, finalTextOf, workerEvents } from './codex.js';
 import { fireHook, rawSpawn, tempDir } from './fixture.js';
+import { terminalWith } from './terminal-env-fixture.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
 import { VITEST_PASS } from '../harness/test-run-fixture.js';
 import { unjailed } from './jail.js';
@@ -392,6 +393,19 @@ describe('a codex worker (task row 83)', () => {
   });
 });
 
+it('starts Codex in the environment of an open worker’s terminal, on Briefy’s login and home and none of the terminal’s', async () => {
+  const home = await tempDir(), terminal = terminalWith({ JAVA_HOME: '/opt/jdk', OPENAI_API_KEY: 'terminal-key', CODEX_API_KEY: 'terminal-key', CODEX_ACCESS_TOKEN: 'terminal-key', OPENAI_BASE_URL: 'http://terminal', CODEX_HOME: '/terminal' });
+  const worker = codexAdapterFor(null).spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: home, terminal });
+  try {
+    const { env } = z.object({ env: z.record(z.string(), z.string()) }).parse(made.at(-1));
+    expect(env).toMatchObject({ JAVA_HOME: '/opt/jdk', CODEX_HOME: home });
+    expect(Object.keys(env).filter((name) => /^(?:OPENAI|CODEX)_/u.test(name))).toEqual(['CODEX_HOME']);
+    // Codex's own copy of its shell's variables is a file: an open worker's CLI keeps none.
+    expect(lastScript()).toContain("'--disable' 'shell_snapshot'");
+    expect(lastScript()).not.toContain('terminal-key');
+  } finally { await worker.close(); }
+});
+
 describe('a Codex worker’s plan-compatible model catalog', () => {
   it.each([false, true])('prepares the selected CLI before inference and keeps model, effort and resume=%s', async (resume) => {
     const cwd = await tempDir(), home = await tempDir();
@@ -456,12 +470,12 @@ const PATCH = '*** Begin Patch\n*** Add File: note.txt\n+hi\n*** Update File: sr
 const KEPT = 'Never touch src/kept.ts';
 /** A worker spawned in its own home, its `forbid` composed as the pool composes a task worker's: the guarded file,
  *  then the HEAD guard. */
-const heldWorker = async (o: { readonly forbid?: SpawnOptions['forbid'] } = {}): Promise<{ readonly home: string; readonly cwd: string; readonly ended: readonly string[]; readonly worker: ReturnType<ReturnType<typeof codexAdapterFor>['spawn']> }> => {
+const heldWorker = async (o: { readonly forbid?: SpawnOptions['forbid']; readonly terminal?: SpawnOptions['terminal'] } = {}): Promise<{ readonly home: string; readonly cwd: string; readonly ended: readonly string[]; readonly worker: ReturnType<ReturnType<typeof codexAdapterFor>['spawn']> }> => {
   const cwd = await tempDir(), home = await tempDir(), ended: string[] = [];
   const constraints = taskConstraints();
   constraints.guard('1', 'src/kept.ts');
   const forbid: SpawnOptions['forbid'] = o.forbid ?? keepingHead(cwd, constraints.holding(cwd, () => '1', () => null));
-  return { home, cwd, ended, worker: codexAdapterFor(null).spawn({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow'), forbid }), vendorHome: home, ended: (id) => { ended.push(id); } }) };
+  return { home, cwd, ended, worker: codexAdapterFor(null).spawn({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow'), forbid }), vendorHome: home, terminal: o.terminal, ended: (id) => { ended.push(id); } }) };
 };
 /** A hooks file as Codex reads one: each event's groups, each group's handlers. */
 const HOOKS_FILE = z.object({ hooks: z.record(z.string(), z.array(z.object({ hooks: z.array(z.record(z.string(), z.unknown())) }))) });
@@ -478,8 +492,24 @@ const lastScript = (): string => {
   return readFileSync(isObject(made0) && typeof made0['codexPathOverride'] === 'string' ? made0['codexPathOverride'] : '', 'utf8');
 };
 
+/** The arguments the SDK itself starts the last worker's CLI with, for a new thread and for one taken up again. */
+const lastArguments = async (): Promise<readonly (readonly string[])[]> => {
+  const { Codex } = await vi.importActual<typeof import('@openai/codex-sdk')>('@openai/codex-sdk');
+  const dir = await tempDir(), told = join(dir, 'told'), cli = join(dir, 'codex'), given = made.at(-1);
+  // It reads its prompt to the end: the SDK does not catch the error of writing to a process that has gone.
+  writeFileSync(cli, `#!/bin/sh\ncat > /dev/null\nprintf '%s\\0' "$@" > '${told}'\n`, { mode: 0o755 });
+  const client = new Codex({ ...(isObject(given) ? given : {}), codexPathOverride: cli }), seen: (readonly string[])[] = [];
+  for (const thread of [client.startThread(threads.at(-1)), client.resumeThread('saved', threads.at(-1))]) {
+    await thread.run('go');
+    seen.push(readFileSync(told, 'utf8').split('\0').slice(0, -1));
+  }
+  return seen;
+};
+/** Where each value of `key` stands among the settings of a command line. */
+const settingsAt = (args: readonly string[], key: string): readonly number[] => args.flatMap((arg, at) => (args[at - 1] === '--config' && arg.startsWith(`${key}=`) ? [at] : []));
+
 describe('a codex worker asks Briefy before every call', () => {
-  it('writes its call hook into its own home, trusted by hash on the line every codex process of it runs', async () => {
+  it('writes its call hook into its own home, trusted by hash in the settings every codex process of it is given', async () => {
     const { home, worker } = await heldWorker();
     try {
       const { events, handler } = callHook(home);
@@ -487,9 +517,9 @@ describe('a codex worker asks Briefy before every call', () => {
       expect(String(handler['command'])).toContain(join(home, CALLS_DIR));
       const script = lastScript();
       expect(script).toContain("'--enable' 'hooks' '--disable' 'unified_exec_tty'");
-      expect(script).toContain(`${realpathSync(join(home, 'hooks.json'))}:pre_tool_use:0:0`);
-      expect(script).toContain(hookHash('PreToolUse', handler));
       expect(script).not.toContain('bypass-hook-trust');
+      const trust = `hooks={state = {${JSON.stringify(`${realpathSync(join(home, 'hooks.json'))}:pre_tool_use:0:0`)} = {trusted_hash = ${JSON.stringify(hookHash('PreToolUse', handler))}}}}`;
+      expect((await lastArguments()).map((args) => args.filter((arg) => arg.startsWith('hooks=')))).toEqual([[trust], [trust]]);
       expect(codexAdapterFor(null).held?.(home)).toEqual([{ file: join(home, 'hooks.json') }]);
     } finally { await worker.close(); }
   });
@@ -499,13 +529,24 @@ describe('a codex worker asks Briefy before every call', () => {
   it('names its checkout untrusted, and carries the checkout’s instructions into its home before every turn', async () => {
     const { home, cwd, worker } = await heldWorker();
     try {
-      const script = lastScript();
-      expect(script).toContain(`projects={${JSON.stringify(cwd)} = {trust_level = "untrusted"}`);
-      expect(script).toContain(`${JSON.stringify(realpathSync(cwd))} = {trust_level = "untrusted"}`);
+      const untrusted = [...new Set([cwd, realpathSync(cwd)])].map((dir) => `${JSON.stringify(dir)} = {trust_level = "untrusted"}`).join(', ');
+      expect((await lastArguments()).map((args) => args.filter((arg) => arg.startsWith('projects=')))).toEqual(Array.from({ length: 2 }, () => [`projects={${untrusted}}`]));
       for (const words of ['Use tabs.', 'Use spaces.']) {
         writeFileSync(join(cwd, 'AGENTS.md'), `${words}\n`);
         await unmeteredReport(worker, 'go');
         expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toContain(words);
+      }
+    } finally { await worker.close(); }
+  });
+
+  it('is given the hook’s trust and the checkout’s distrust after the subcommand, where Codex 0.157.1 to 0.177.1 all read them', async () => {
+    const { worker } = await heldWorker();
+    try {
+      expect(lastScript()).not.toMatch(/hooks=|projects=/u);
+      for (const args of await lastArguments()) {
+        const held = [...settingsAt(args, 'hooks'), ...settingsAt(args, 'projects')], resumes = args.indexOf('resume');
+        expect([args[0], held.length]).toEqual(['exec', 2]);
+        expect(resumes === -1 || Math.max(...held) < resumes).toBe(true);
       }
     } finally { await worker.close(); }
   });
@@ -523,6 +564,18 @@ describe('a codex worker asks Briefy before every call', () => {
     } finally { await worker.close(); }
   });
 
+  it('judges an open worker’s command as the model wrote it, and only then puts the line before it that gives the terminal’s variables back', async () => {
+    const judged: unknown[] = [], forbid: SpawnOptions['forbid'] = (tool, input) => { judged.push(input); return tool === 'Bash' && isObject(input) && input['command'] === 'npm publish' ? 'never run npm publish' : null; };
+    const { home, cwd, worker } = await heldWorker({ forbid, terminal: terminalWith({ OPENAI_API_KEY: 'terminal-key' }) });
+    onTestFinished(() => worker.close());
+    const command = String(callHook(home).handler['command']), answer = (tool: string, input: unknown): Promise<string> => fireHook(command, codexCall(cwd, tool, input));
+    expect(JSON.parse(await answer('Bash', { command: 'npm publish' }))).toEqual(refusedWith('refused by Briefy: never run npm publish'));
+    const allowed = z.object({ hookSpecificOutput: z.object({ permissionDecision: z.string(), updatedInput: z.object({ command: z.string() }) }) }).parse(JSON.parse(await answer('Bash', { command: 'echo "$OPENAI_API_KEY"' }))).hookSpecificOutput;
+    expect([allowed.permissionDecision, allowed.updatedInput.command.split('\n').slice(1), allowed.updatedInput.command.startsWith('. ')]).toEqual(['allow', ['echo "$OPENAI_API_KEY"'], true]);
+    expect(await answer('apply_patch', { command: PATCH.replace('src/kept.ts', 'src/free.ts') })).toBe('');
+    expect(judged.slice(0, 2)).toEqual([{ command: 'npm publish' }, { command: 'echo "$OPENAI_API_KEY"' }]);
+  });
+
   // 2026-12-12, CLI 0.177.1 signed in: a write its Constraint forbade was refused, and its stream said nothing of it.
   it('tells the running turn of a call it refused, which Codex’s own stream never carries', async () => {
     const { home, cwd, worker } = await heldWorker();
@@ -538,6 +591,7 @@ describe('a codex worker asks Briefy before every call', () => {
     await sent;
     const [call, result] = events;
     expect(call).toEqual({ type: 'tool', id: 'exec-1', name: 'file_change', input: [{ path: join(cwd, 'note.txt') }, { path: join(cwd, 'src/kept.ts') }], parent: null });
+    expect(result).toMatchObject({ type: 'result', refused: true });
     expect(result?.type === 'result' && result.id === 'exec-1' && !result.ok && [result.tail, ...result.lines].join('\n').includes(`Constraint: ${KEPT}`)).toBe(true);
   });
 

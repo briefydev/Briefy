@@ -5,7 +5,7 @@
 import { FRONT } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { toolText } from '../core/tool-text.js';
+import { beside, toolText } from '../core/tool-text.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { ToolCall } from '../providers/types.js';
 import type { Dispatcher } from './dispatch.js';
@@ -16,7 +16,7 @@ const STILL_WAITS: Came = ok('The user has a card for this call and has not answ
 
 export type HeldByCards = {
   readonly call: (call: ToolCall) => Promise<Came>;
-  /** What each call left behind came to, once each. */
+  /** What each call left behind came to, and the news beside the answers of the others, once each. */
   readonly since: () => readonly string[];
   /** Resolves once one of them has come to something: at once where none is out. */
   readonly next: () => Promise<void>;
@@ -46,10 +46,13 @@ export const heldByCards = (t: { readonly bus: EventBus; readonly dispatcher: Di
       const card = cardStands(t.bus, call.id);
       const result = t.dispatcher.call(call.id, call.name, call.input, t.parentRequest);
       const first = await Promise.race([result, card.stands]).finally(card.off);
-      if (first !== null) return first;
+      if (first !== null) {
+        came.push(...beside(first));
+        return first;
+      }
       const ended = (r: Came): void => {
         out.delete(call.id);
-        came.push(`${EVENT_PREFIX}the user answered the card your ${call.name} call waited on. It came to: ${r.ok ? toolText(r.value) : r.error}`);
+        came.push(`${EVENT_PREFIX}the card your ${call.name} call waited on has closed. The call came to: ${r.ok ? toolText(r.value) : r.error}`);
       };
       out.set(call.id, result.then(ended, (e: unknown) => { ended(err(e instanceof Error ? e.message : String(e))); }));
       return STILL_WAITS;

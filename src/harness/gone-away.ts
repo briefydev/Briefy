@@ -11,9 +11,9 @@ import { basename, join } from 'node:path';
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { asideFolder, underHome } from '../core/repo.js';
-import { attempt, tryCatch } from '../core/result.js';
+import { attempt, tryCatch, valueOr, valuesOf } from '../core/result.js';
 import { plural } from '../core/words.js';
-import { taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { goalRows, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { GoalRow } from '../memory/store-goals.js';
 import { TERMINAL } from './landing.js';
 import { writeOwnerOnly } from '../core/paths.js';
@@ -24,10 +24,7 @@ export type Away = { readonly repo: string; readonly goals: readonly string[]; r
 
 /** A goal still in play: anything a boot would resume or hold the machine awake for. */
 const OPEN_GOAL: ReadonlySet<string> = new Set(['planning', 'awaiting', 'running']);
-export const openGoals = (store: Pick<Store, 'goals'>): readonly GoalRow[] => {
-  const goals = store.goals();
-  return goals.ok ? goals.value.filter((g) => OPEN_GOAL.has(g.state)) : [];
-};
+export const openGoals = (store: Pick<Store, 'goals'>): readonly GoalRow[] => goalRows(store).filter((g) => OPEN_GOAL.has(g.state));
 export const openTasks = (store: Pick<Store, 'tasks'>): readonly TaskRow[] => taskRows(store).filter((t) => !TERMINAL.has(t.state) && t.state !== 'dropped');
 
 /** Whether rows under this key were set aside by Briefy. A mark that cannot be read is not a folder known to be gone. */
@@ -52,7 +49,7 @@ const awayLine = (a: Away, home: string): string => {
   return `${name} is not on this machine right now (${underHome(a.repo, home)}), so its open work waits, untouched: ${kept}. Put the folder back, or find where it moved to, and open briefy in it: the work carries on from there. If you removed it on purpose, /repo archive ${name} — the next start of Briefy then ends that work`;
 };
 
-/** A folder that looks deleted, and what Briefy still keeps of its finished work (`gone-left.ts`). `sure`: gone by your
+/** A folder that looks deleted, and what Briefy still keeps of its work (`gone-left.ts`). `sure`: gone by your
  *  own word, so it is asked about on a card instead of said here. */
 type Kept = { readonly repo: string; readonly sure: boolean; readonly items: readonly { readonly kind: string }[] };
 
@@ -61,18 +58,17 @@ const keptLine = (k: Kept, home: string): string => {
   const name = basename(k.repo) || k.repo;
   const files = k.items.filter((i) => i.kind === 'files').length;
   const what = [k.items.length === files ? '' : plural(k.items.length - files, 'checkout'), files === 0 ? '' : plural(files, 'goal folder')].filter((s) => s !== '').join(' and ');
-  return `${name} is no longer on this machine (${underHome(k.repo, home)}), and Briefy still keeps ${what} of its finished work under its own home, untouched: they may be the only copy. If the folder only moved, open briefy in it where it is now. If you deleted it on purpose, /repo archive ${name} — the next start of Briefy then asks whether to keep or delete them`;
+  return `${name} is no longer on this machine (${underHome(k.repo, home)}), and Briefy still keeps ${what} of its work under its own home, untouched: they may be the only copy. If the folder only moved, open briefy in it where it is now. If you deleted it on purpose, /repo archive ${name} — the next start of Briefy then asks whether to keep or delete them`;
 };
 
 /** The folders already said, so a later boot says none of them again while they are still away. */
 const SAID = 'folders-away';
 const saidBefore = async (file: string): Promise<readonly string[]> => {
   const read = await tryCatch(() => readFile(file, 'utf8'));
-  const parsed = attempt(() => z.array(z.string()).parse(JSON.parse(read.ok ? read.value : '[]')));
-  return parsed.ok ? parsed.value : [];
+  return valuesOf(attempt(() => z.array(z.string()).parse(JSON.parse(valueOr(read, '[]')))));
 };
 
-/** What the boot's sweep did, in the log; and each folder that is away, or looks deleted with finished work of its
+/** What the boot's sweep did, in the log; and each folder that is away, or looks deleted with work of its
  *  kept, said once — there and in the chat — until a boot finds it here again. */
 export const saySwept = async (o: { readonly home: string; readonly bus: Pick<EventBus, 'emit'>; readonly log: (line: string) => void; readonly line: string | null; readonly away: readonly Away[]; /** What folders that look deleted left (`gone.ts Swept`). */ readonly left?: readonly Kept[] }): Promise<void> => {
   if (o.line !== null) o.log(o.line);

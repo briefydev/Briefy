@@ -14,7 +14,7 @@ import { attempt } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { PTY, WORKER } from '../core/budgets.js';
 import { sleep } from '../core/time.js';
-import { answerJson, answersOf, hookSettings, roomHookCommand, roomHookSettings, watchHooks, writeWhole, type Hook, type HookAnswer, type HookDialect, type HookWatch } from './hooks.js';
+import { answerJson, answersOf, hookSettings, LONGEST_S, roomHookCommand, roomHookSettings, watchHooks, writeWhole, type Hook, type HookAnswer, type HookDialect, type HookWatch } from './hooks.js';
 import { ended, onHost, signalPid } from './jail-fixture.js';
 
 const WAIT_MS = 5000;
@@ -132,7 +132,7 @@ describe('the hooks channel', () => {
     const dir = join(await tempDir(), 'h');
     const settings = roomHookSettings(dir, { disableRemoteControl: true });
     const shape = z.object({ hooks: z.record(z.string(), z.array(z.object({ hooks: z.array(z.object({ async: z.boolean().optional(), timeout: z.number() })) }))) }).parse(JSON.parse(settings));
-    expect(Object.values(shape.hooks).flatMap((e) => e.flatMap((h) => h.hooks)).every((h) => h.async === undefined && h.timeout <= 5)).toBe(true);
+    expect(Object.values(shape.hooks).flatMap((e) => e.flatMap((h) => h.hooks)).every((h) => h.async === undefined)).toBe(true);
     const { seen, watch } = recording(dir, (h) => (h.hook_event_name === 'PreToolUse' && h.tool_name === 'Bash' ? { permissionDecision: 'ask', permissionDecisionReason: 'refused by Briefy: never push' } : null), 'pass');
     const call = { hook_event_name: 'PreToolUse', session_id: 's1', transcript_path: '/t', cwd: '/w', tool_use_id: 'u1' };
     expect(await fire(commandOf(settings, 'PreToolUse'), { ...call, tool_name: 'Read', tool_input: { file_path: 'a.ts' } })).toBe('');
@@ -146,13 +146,19 @@ describe('the hooks channel', () => {
     watch.close();
   });
 
+  it.each([['a tab', roomHookSettings], ['a worker', hookSettings]] as const)('the hook of a call in %s is ended by its own clock and by no limit of the CLI, and refuses the call where it fails', async (_where, written) => {
+    const { hooks } = z.object({ hooks: z.record(z.string(), z.array(z.object({ hooks: z.array(z.object({ timeout: z.number(), onFailure: z.string().optional() })) }))) }).parse(JSON.parse(written(join(await tempDir(), 'h'))));
+    const blocking = Object.entries(hooks).filter(([, entries]) => entries.some((e) => e.hooks.some((h) => h.onFailure === 'block' && h.timeout === LONGEST_S)));
+    expect(blocking.map(([event]) => event)).toEqual(['PreToolUse']);
+  });
+
   // Owner 2026-12-02, "in agent mode i dont get cards to approve in mobile": the dialog's hook waits for the card, and its
   // decision is the CLI's own shape for it (Claude Code 2.1.333 closed its dialog on it, measured).
   it('a room’s permission dialog that is a card waits for it and prints the CLI’s decision; nothing else waits longer', async () => {
     const { dir, settings } = await asking();
     const shape = settingsSchema.parse(JSON.parse(settings));
     expect(shape.hooks['PermissionRequest']?.[0]?.hooks[0]?.timeout).toBe(Math.ceil(WORKER.askTimeoutMs / 1000) + PTY.hookSlackS);
-    expect(Object.entries(shape.hooks).filter(([event]) => event !== 'PermissionRequest').every(([, e]) => e.every((h) => h.hooks.every((x) => x.timeout <= PTY.roomHookS)))).toBe(true);
+    expect(Object.entries(shape.hooks).filter(([event]) => event !== 'PermissionRequest' && event !== 'PreToolUse').every(([, e]) => e.every((h) => h.hooks.every((x) => x.timeout <= PTY.roomHookS)))).toBe(true);
     expect(settingsSchema.parse(JSON.parse(roomHookSettings(dir))).hooks['PermissionRequest']?.[0]?.hooks[0]?.timeout).toBe(PTY.roomHookS);
     const watch = watchHooks(dir, async (h) => {
       await sleep(300);
@@ -172,9 +178,9 @@ describe('the hooks channel', () => {
     const asked = new Promise<void>((resolve) => {
       heard = resolve;
     });
-    const watch = watchHooks(dir, (_h, _at, signal) => new Promise((resolve) => {
+    const watch = watchHooks(dir, (_h, _at, waiting) => new Promise((resolve) => {
       heard();
-      signal?.addEventListener('abort', () => {
+      waiting?.signal.addEventListener('abort', () => {
         state.stopped = true;
         resolve(null);
       });
@@ -226,7 +232,7 @@ describe('a hook whose CLI has gone', () => {
       });
     });
     await once(cli, 'exit');
-    // A live CLI ends it at `PTY.roomHookS`; gone, the loop ends itself two seconds after that.
+    // The hook's own clock ends it before `PTY.roomHookS`, whether or not its CLI is there.
     const gone = await goneWithin(hook, (PTY.roomHookS + 5) * 1000);
     if (!gone) attempt(() => signalPid(hook, 'SIGKILL'));
     expect(gone).toBe(true);

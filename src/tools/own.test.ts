@@ -4,15 +4,17 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import { askingPermits, PLANNED } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { gitIn } from '../workers/fixture.js';
+import * as folders from '../workers/named-folders.js';
 import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
 import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
+import type { FileDoing } from '../providers/types.js';
 import type { ToolContext } from './types.js';
 import { inFolder, ownTool } from './own.js';
 
@@ -58,11 +60,36 @@ describe('ownTool', () => {
     expect(outside.tool.askedOf?.(outside.input)).toBe('change /etc/hosts, outside this folder?');
   });
 
+  it.each<{ readonly does: FileDoing; readonly path: string; readonly says: string }>([
+    { does: 'delete', path: '/repo/src/a.ts', says: 'delete src/a.ts?' },
+    { does: 'delete', path: '/etc/hosts', says: 'delete /etc/hosts, outside this folder?' },
+    { does: { move: '/repo/a.ts', to: '/repo/src/b.ts' }, path: '/repo/a.ts', says: 'move a.ts to src/b.ts?' },
+    { does: { move: '/repo/a.ts', to: '/etc/b.ts' }, path: '/etc/b.ts', says: 'move a.ts to /etc/b.ts, outside this folder?' },
+    { does: { move: '/repo/a.ts', to: '/repo/b.ts', changed: true }, path: '/repo/a.ts', says: 'change a.ts and move it to b.ts?' },
+    { does: { move: '/repo/a.ts' }, path: '/repo/a.ts', says: 'move a.ts?' },
+  ])('says on its card what the call does to the file, asks as for a change of it, and offers no always: $says', async ({ does, path, says }) => {
+    const call = { kind: 'edit', path } as const, { tool, input, covers } = await ownTool({ ...call, does }, '/repo'), change = await ownTool(call, '/repo');
+    expect(await tool.askedOf?.(input)).toBe(says);
+    expect(tool).toBe(change.tool);
+    expect(await tool.permissionOf(input, { cwd: '/repo' })).toBe(await change.tool.permissionOf(change.input, { cwd: '/repo' }));
+    expect(covers).toBeNull();
+  });
+
   it('reads silently, but a secret store is a card on every dial', async () => {
     expect((await ownTool({ kind: 'read', path: '/repo/a.ts' }, '/repo')).tool.permission).toBe('read');
     const secret = await ownTool({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') }, '/repo');
     expect(secret.tool.permission).toBe('outward');
     expect(secret.tool.askedOf?.(secret.input)).toBe(`read ${join(homedir(), '.ssh', 'id_rsa')}? It holds secrets.`);
+  });
+
+  it('reads a dot folder the user named silently, but a key in it is a card, and so is a change there', async () => {
+    const named = vi.spyOn(folders, 'namedFolders').mockReturnValue([join(homedir(), '.kit')]);
+    try {
+      const asked = async (call: Parameters<typeof ownTool>[0]): Promise<string> => (await ownTool(call, '/repo')).tool.permission;
+      expect([await asked({ kind: 'read', path: join(homedir(), '.kit', 'data') }), await asked({ kind: 'read', path: join(homedir(), '.kit', 'id_rsa') }), await asked({ kind: 'read', path: join(homedir(), '.kits', 'data') })]).toEqual(['read', 'outward', 'outward']);
+      const change = await ownTool({ kind: 'edit', path: join(homedir(), '.kit', 'data') }, '/repo');
+      expect(await change.tool.permissionOf(change.input)).toBe('outward');
+    } finally { named.mockRestore(); }
   });
 
   it('cards any other tool with its name and what it was given', async () => {
@@ -72,6 +99,7 @@ describe('ownTool', () => {
     expect(tool.askedOf?.({ name: 'SendMessage', input: 'x'.repeat(170) })).toBe(`use SendMessage — ${'x'.repeat(160)}… (10 more characters)?`);
     // One name is one tool only where a server's name is in it: a harness's own call by a loose name offers no "always".
     expect([tool.alwaysOf?.(input), tool.alwaysOf?.({ name: 'stdin', input: {} })]).toEqual(['mcp__docs__create', null]);
+    expect(tool.alwaysSaid).toBe('always, for every call of this tool');
   });
 });
 

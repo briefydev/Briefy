@@ -1,10 +1,7 @@
-// A task's work **as it stands** (task row 112, 2026-10-09): the owner's #157, an agent room, built a list app of
-// five new files, and its diff pane said `no changes yet · watching` — the pane read the branch, and a room commits
-// nothing until its `/done` (`room-done.ts commitLeft`). Any CLI that does not commit as it goes left the pane blank.
-// While the work is still being made, what is shown of it is the checkout itself — committed or not, new files too —
-// as `/done` would commit it: never Briefy's own files, and Briefy's block kept out of a rules file the repo tracks.
-// Built in a copy of the checkout's own index, so your staging, your HEAD and your branch are never touched, and the
-// copy keeps git's look at every file, so only what changed is read again (~50 ms on 2,250 files).
+// A task's work **as it stands**. While it is still being made, what is shown of it is the checkout itself — committed or
+// not, new files too — as `/done` would commit it: never Briefy's own files, and Briefy's block kept out of a rules file
+// the repo tracks. Built in a copy of the checkout's own index, so your staging, your HEAD and your branch are never
+// touched, and the copy keeps git's look at every file, so only what changed is read again.
 import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { daemonGit, pinnedGitdir } from '../workers/daemon-git.js';
+import { awayOf } from '../workers/head.js';
 import { keepRulesOut } from '../workers/rules-files.js';
 import { ownPaths } from '../workers/worktree.js';
 
@@ -49,9 +47,7 @@ export const treeNow = async (at: string, own: readonly string[]): Promise<Resul
     const skip = takes?.ok === true ? takes.value.split('\0').filter((p) => p !== '') : [];
     const added = await inCheckout(at, ['add', '-A', '--', '.', ...skip.map((p) => `:(exclude,literal)${p}`)], index);
     if (!added.ok) return added;
-    // `--no-refresh` (git 2.36): the plain reset then looks at every file of the checkout to refresh an index that is
-    // thrown away below — 10.7 s on 1,000,000 files, 1.27 s against 0.12 s on 300,000 (2026-11-13, this machine).
-    // An older git refuses the flag, and is asked the old way.
+    // `--no-refresh`: the plain reset looks at every file, for an index that is thrown away below. Git before 2.36 refuses it.
     if (own.length > 0 && !(await inCheckout(at, ['reset', '-q', '--no-refresh', '--', ...own], index)).ok) await inCheckout(at, ['reset', '-q', '--', ...own], index);
     return await inCheckout(at, ['write-tree'], index);
   } finally {
@@ -71,9 +67,11 @@ const workNow = (at: string): Promise<Result<string, string>> =>
 const ON_BRANCH: ReadonlySet<string> = new Set(['done', 'merged']);
 
 /** The tree a task's work is shown as while it is still being made — a task's own checkout, there on disk — or null
- *  where its branch is the work: finished, given back, or a goal's, whose checkout is where its tasks are merged. */
-export const liveTree = async (row: { readonly kind: string; readonly state: string; readonly worktree: string | null }): Promise<string | null> => {
+ *  where its branch is the work: finished, given back, a checkout that is on other work, or a goal's, whose checkout is
+ *  where its tasks are merged. */
+export const liveTree = async (row: { readonly kind: string; readonly state: string; readonly worktree: string | null; readonly branch: string | null }): Promise<string | null> => {
   if (row.kind !== 'task' || ON_BRANCH.has(row.state) || row.worktree === null || row.worktree === '' || !existsSync(row.worktree)) return null;
+  if ((await awayOf({ path: row.worktree, branch: row.branch ?? '' })) !== null) return null;
   const tree = await workNow(row.worktree);
   return tree.ok && tree.value !== '' ? tree.value : null;
 };

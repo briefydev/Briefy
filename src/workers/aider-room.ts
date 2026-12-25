@@ -69,6 +69,7 @@ export const aiderRoom = roomDoor({
   args: (r, home) => roomArgs({ home, resume: r.resume }),
   titles: null,
   floor: 'deny',
+  toldOnResume: 'dropped',
   login: ANTHROPIC_KEY_LOGIN,
   masked: { masks, real: (key) => () => Promise.resolve(key) },
 });

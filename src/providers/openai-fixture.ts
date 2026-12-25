@@ -47,12 +47,13 @@ export const plansBack = (): void => {
 export const planRecord = (over: Partial<PlanRecord> = {}): PlanRecord => ({ email: 'you@example.com', subject: 'sub', client_id: 'oaiapp_x', ext_agent_host_id: 'urn:uuid:h', id_token: 'id.tok.en', access_token: 'at-1', refresh_token: 'rt-1', expires_at: Date.now() + AN_HOUR_MS, scopes: [PLAN_SCOPE], saved_at: '2026-10-09T00:00:00Z', ...over });
 
 /** The store's doors, as a map: sealed or not is the store's own business (`memory/store-secrets.ts`). */
-export const doorsMap = (kept: Readonly<Record<string, string>> = {}): { readonly doorOf: (n: string) => string | null; readonly hasDoor: (n: string) => boolean; readonly keepDoor: (n: string, t: string, at: number) => ReturnType<typeof ok<void>>; readonly forgetDoor: (n: string) => ReturnType<typeof ok<boolean>>; readonly left: Map<string, string> } => {
+export const doorsMap = (kept: Readonly<Record<string, string>> = {}): { readonly doorOf: (n: string) => string | null; readonly hasDoor: (n: string) => boolean; readonly cutLater: () => ReturnType<typeof ok<void>>; readonly keepDoor: (n: string, t: string, at: number) => ReturnType<typeof ok<void>>; readonly forgetDoor: (n: string) => ReturnType<typeof ok<boolean>>; readonly left: Map<string, string> } => {
   const left = new Map(Object.entries(kept));
   return {
     left,
     doorOf: (n) => left.get(n) ?? null,
     hasDoor: (n) => left.has(n),
+    cutLater: () => ok(undefined),
     keepDoor: (n, t) => {
       left.set(n, t);
       return ok(undefined);

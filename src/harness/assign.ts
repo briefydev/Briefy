@@ -4,6 +4,7 @@
 // the order the adapters were declared. Nothing is ever excluded: a demoted adapter still takes the task when
 // it is the only one that can. Pins, the model you chose and what this repo has measured all live in the role
 // table, so the reason on the row and `/models` cannot disagree — they did, for a day (plan.md 25.18).
+import { clearRole } from '../core/commands.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asAdapterId, identityOf, isRawAdapter, listOf, splitIdentity, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
@@ -14,6 +15,8 @@ import { LOST_BY, modelForRole, roleOfMode, roleRows, tableRows, workerModelOn, 
 import type { WorkerModel } from './worker-model.js';
 import type { Outcomes } from '../memory/task-state.js';
 import type { Store } from '../memory/store.js';
+import type { Heard } from '../memory/work-origin.js';
+import type { TaskControls } from '../tools/types.js';
 import { createTaskPins, savedRoute } from './task-routing.js';
 import { fitDiscovered } from './discovery.js';
 export type { Outcomes } from '../memory/task-state.js';
@@ -108,6 +111,9 @@ export type AssignOptions = RoleReads & {
 };
 
 const REPO = 'repo';
+/** A pin as its sender asks it: a task's is the CLI and model it starts on next, a direction to that task; the repo's is a setting. */
+export const pinHeard = (heard: Heard, tasks: Pick<TaskControls, 'pin'>): TaskControls['pin'] => (target, adapter) =>
+  (target === REPO ? tasks.pin(target, adapter) : heard(target, () => tasks.pin(target, adapter)));
 const BOOT_SCALE = 10_000;
 /** plan-only puts a paid path behind everything else that could run. */
 const PAID: Readonly<Record<Policy, number>> = { balanced: 0, fastest: 0, 'plan-only': 1 };
@@ -301,7 +307,7 @@ export const createAssign = (o: AssignOptions): Assign => {
       // A repo pin sits below a role choice (a task pin sits above both): say so, or the pin promises a start
       // the table refuses (R20 review).
       const chosen = o.chosen().worker ?? '';
-      return ok(id === null ? 'this repo is no longer pinned' : `this repo is pinned to ${adapter}${chosen === '' ? '' : ` — /role worker ${chosen} outranks it until /role worker clear`}`);
+      return ok(id === null ? 'this repo is no longer pinned' : `this repo is pinned to ${adapter}${chosen === '' ? '' : ` — /role worker ${chosen} outranks it until ${clearRole('worker')}`}`);
     },
     pins: () => ({ ...taskPins.all(), ...(repoPin === null ? {} : { [REPO]: repoPin }) }),
   };

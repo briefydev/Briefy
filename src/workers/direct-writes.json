@@ -1,13 +1,10 @@
 {
   "src/workers/cli-trace.ts": 1,
-  "src/workers/code-host-door.ts": 1,
   "src/workers/deps.ts": 1,
   "src/workers/dry-run.ts": 1,
   "src/workers/held-hooks.ts": 1,
-  "src/workers/jail-prefix.ts": 1,
   "src/workers/own-config.ts": 1,
   "src/workers/own-plugins.ts": 1,
-  "src/workers/raw-tools.ts": 1,
   "src/workers/room-home.ts": 1,
   "src/workers/rules-files.ts": 2,
   "src/workers/worker-setup.ts": 1

@@ -43,7 +43,7 @@ const leaseOf = (terminal: { open: boolean; live?: boolean }, parks: { n: number
 
 /** A worker's two channels over a person who answers each card when told to, and the resumes they are reopened by —
  *  each on the same worker id with the decisions it was handed, the way the pool's spawn does it. */
-const standing = () => {
+const standing = (ready = (): Promise<void> => Promise.resolve()) => {
   const lease = leaseOf({ open: false }, { n: 0 });
   const cards: string[] = [];
   const answers: ((d: Decision) => void)[] = [];
@@ -60,7 +60,7 @@ const standing = () => {
       return new Promise<string>((resolve) => replies.push(resolve));
     },
   };
-  const holds = createHolds({ afterMs: PARK_AFTER_MS, bus: createBus(), active: () => [lease], parkedOut: () => undefined, settle: () => undefined, busy: () => false, reopen: (l, _session, handed) => {
+  const holds = createHolds({ afterMs: PARK_AFTER_MS, bus: createBus(), active: () => [lease], parkedOut: () => undefined, settle: () => undefined, busy: () => false, ready, reopen: (l, _session, handed) => {
     decided.push(handed);
     channels = holds.channels('w-1', { decided: handed, ask });
     return l;
@@ -118,6 +118,14 @@ describe('a parked session', () => {
     expect(s.decided).toHaveLength(1);
     expect(resumed.ok ? resumed.value.said : '').toContain('`run: true` is allowed');
   });
+
+  it('is reopened only once what decides how it starts again has been said', async () => {
+    const said = Promise.withResolvers<undefined>(), s = standing(() => said.promise), parked = await s.held(CALL);
+    const resumed = parked.resume();
+    expect([await Promise.race([resumed, new Promise((done) => { setImmediate(done, 'waits'); })]), s.decided]).toEqual(['waits', []]);
+    said.resolve(undefined);
+    expect([(await resumed).ok, s.decided.length]).toEqual([true, 1]);
+  });
 });
 
 const OTHER = { ...CALL, input: { command: 'false' }, what: 'run: false' };
@@ -138,6 +146,15 @@ describe('an answer a resumed worker has not used yet', () => {
     expect(s.cards).toEqual([CALL.what, OTHER.what]);
     expect(await again).toBe('allow');
     expect([...(s.decided.at(-1)?.keys() ?? [])]).toHaveLength(2);
+  });
+
+  it('is no answer to a call that is shown alike and is another', async () => {
+    const s = standing(), one = { ...CALL, exact: 'one' };
+    await s.parkedOn(one);
+    void s.call({ ...one, exact: 'other' });
+    expect(s.cards).toEqual([CALL.what, CALL.what]);
+    expect(await s.call(one)).toBe('allow');
+    expect(s.cards).toHaveLength(2);
   });
 
   it('is dropped once the leg it was resumed for ends: the same call later is a card again (R20 pass 8)', async () => {
@@ -192,7 +209,7 @@ describe('a park its pool let go of', () => {
 describe('a worker that is not free to go', () => {
   /** Holds over one waiting card on `lease`, and whether it has been parked yet. */
   const waiting = (lease: Leased, busy: { on: boolean }) => {
-    const holds = createHolds({ afterMs: PARK_AFTER_MS, bus: createBus(), active: () => [lease], parkedOut: () => undefined, settle: () => undefined, busy: () => busy.on, reopen: (l) => l });
+    const holds = createHolds({ afterMs: PARK_AFTER_MS, bus: createBus(), active: () => [lease], parkedOut: () => undefined, settle: () => undefined, busy: () => busy.on, ready: () => Promise.resolve(), reopen: (l) => l });
     const channels = holds.channels('w-1', { ask: { onPermission: () => new Promise(() => undefined), onAsk: () => Promise.resolve('') } });
     void channels.onPermission(CALL);
     return holds;
@@ -233,7 +250,7 @@ describe('a worker that is not free to go', () => {
 const insideACall = () => {
   const parks = { n: 0 }, told: Decision[] = [], cards: ((d: Decision) => void)[] = [];
   const lease = leaseOf({ open: false }, parks);
-  const holds = createHolds({ afterMs: PARK_AFTER_MS, bus: createBus(), active: () => [lease], parkedOut: () => undefined, settle: () => undefined, busy: () => false, reopen: (l) => l });
+  const holds = createHolds({ afterMs: PARK_AFTER_MS, bus: createBus(), active: () => [lease], parkedOut: () => undefined, settle: () => undefined, busy: () => false, ready: () => Promise.resolve(), reopen: (l) => l });
   const { calling, onPermission } = holds.channels('w-1', { ask: { onPermission: () => new Promise<Decision>((resolve) => cards.push(resolve)), onAsk: () => Promise.resolve('') } });
   void calling(() => onPermission(CALL)).then((d) => told.push(d));
   return { parks, told, calling, onPermission, answer: (d: Decision): void => { cards[0]?.(d); } };

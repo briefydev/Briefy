@@ -3,13 +3,17 @@
 // merged on its own (B1). A test of the constructor cannot see that. These capture what the boot passed and ask it
 // directly.
 import { describe, expect, it, vi } from 'vitest';
+import { openLaunch } from '../tools/session-launch.js';
 import { mustBoot, NO_AUTH, switchFullAutoOn } from '../evals/scripted.js';
-import { quietWorker } from '../evals/kit.js';
+import { openableWorker, quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
 import { offlineCandidate } from '../providers/offline.js';
-import { fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
+import { commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
+import type { Result } from '../core/result.js';
 import { attachRepo, bootShared } from './boot.js';
+import { handlersFor } from './handlers.js';
 import type { FrontOptions } from './front.js';
+import type { TaskRunnerOptions } from './legs.js';
 import * as bootedDeps from './booted.js';
 import * as goalConstructors from './goals.js';
 import type { Profile } from './modes.js';
@@ -17,12 +21,21 @@ import { turnText } from './fixture.js';
 import { workerFaces } from '../providers/index.js';
 import type { PoolOptions } from '../workers/pool.js';
 import { taskIn } from '../memory/store.js';
+import { openedAt } from '../memory/fixture.js';
+import { forOwner } from '../memory/curator.js';
+import { keptHere } from '../memory/store-repo.js';
+import { DECLARATION } from './checks.js';
+import { err } from '../core/result.js';
+import * as jailBackend from '../workers/jail-backend.js';
 import * as configFile from '../core/config.js';
 import { paths } from '../core/paths.js';
+import { holdSettings, settingIn } from '../core/setting.js';
+import type { OfferDeps } from './offer-init.js';
 import * as reviewConstructors from './review.js';
 import * as transcriptConstructors from './keep-log.js';
 import * as checkpointConstructors from './checkpoints.js';
 import * as prConstructors from './pr-auto.js';
+import type * as gates from './permissions.js';
 import { join } from 'node:path';
 
 type Dial = (() => Profile) | null;
@@ -39,6 +52,11 @@ vi.mock('./front.js', async (importOriginal) => {
 });
 let executorEnded: PoolOptions['onExecutorExit'];
 let workerRules: PoolOptions['rules'] | undefined;
+let poolTraced: PoolOptions['traced'], poolOpen: PoolOptions['open'];
+let dialledHere: (() => boolean) | undefined;
+let poolContext: PoolOptions['context'];
+let commandsUnasked: TaskRunnerOptions['commandsUnasked'];
+let unfenced: Parameters<typeof gates.permissionGate>[0]['unfenced'];
 
 vi.mock('./disposition.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./disposition.js')>();
@@ -49,6 +67,16 @@ vi.mock('./disposition.js', async (importOriginal) => {
       return actual.createDisposition(o);
     },
   };
+});
+
+/** What boot does to carry the settings of the folder a line was typed in to the project made for it. */
+let carries: OfferDeps['carry'];
+vi.mock('./offer-init.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./offer-init.js')>();
+  return { ...actual, createOffer: (d: OfferDeps) => {
+    carries = d.carry;
+    return actual.createOffer(d);
+  } };
 });
 
 vi.mock('./pr-watch.js', async (importOriginal) => {
@@ -66,6 +94,8 @@ vi.mock('./permissions.js', async (importOriginal) => {
     permissionGate: (deps: Parameters<typeof actual.permissionGate>[0]) => {
       handed.gate = deps.profile;
       handed.gateDial = deps.dial ?? null;
+      unfenced = deps.unfenced;
+      dialledHere = deps.dialledHere;
       return actual.permissionGate(deps);
     },
   };
@@ -90,9 +120,20 @@ vi.mock('../workers/pool.js', async (importOriginal) => {
       handed.pool = o.profile;
       executorEnded = o.onExecutorExit;
       workerRules = o.rules;
+      poolTraced = o.traced;
+      poolContext = o.context;
+      poolOpen = o.open;
       return actual.createPool(o);
     },
   };
+});
+
+vi.mock('./tasks.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./tasks.js')>();
+  return { ...actual, createTaskRunner: (o: Parameters<typeof actual.createTaskRunner>[0]) => {
+    commandsUnasked = o.commandsUnasked;
+    return actual.createTaskRunner(o);
+  } };
 });
 
 /** The offline model — it answers every call, and spawns nothing — as the one chat a boot can pick. */
@@ -101,7 +142,47 @@ vi.mock('../providers/index.js', async (importOriginal) => {
   return { ...actual, candidates: (): ReturnType<typeof actual.candidates> => [{ ...offlineCandidate(), id: 'unsealed:m', model: 'm', sealed: null }] };
 });
 
-const booted = async (): ReturnType<typeof mustBoot> => mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: 'unsealed:m' });
+const booted = async (adapter = openableWorker()): ReturnType<typeof mustBoot> => mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [adapter], preferred: 'unsealed:m' });
+/** The tasks a line files, typed at this terminal or sent by a program. */
+const filedOn = async (b: Awaited<ReturnType<typeof mustBoot>>, line: string, sender: 'typed' | 'program'): Promise<readonly string[]> => {
+  const ran = await b.front.run(line, { as: 'task', sender, ...(sender === 'typed' ? { here: true } : { from: 'a program' }) });
+  return ran.ok ? ran.value.filed : [ran.error];
+};
+/** A boot of a repo whose setting opens the user's own work, for as long as `then` runs on it. */
+const whereOpen = async (then: (b: Awaited<ReturnType<typeof mustBoot>>) => unknown): Promise<void> => {
+  vi.stubEnv('BRIEFY_JAIL', '');
+  const b = await booted();
+  try {
+    holdSettings({ [b.repo]: { ownWork: 'open' } });
+    await then(b);
+  } finally { await b.stop(); holdSettings({}); vi.unstubAllEnvs(); }
+};
+
+const TEAM_RULE = 'never push to main';
+const teamFile = (ask: readonly string[]): Record<string, string> => ({ [DECLARATION]: JSON.stringify({ checks: [], ask }) });
+/** The rules open work is told and every rule, each with its reason, at a boot on that store; `then` runs on it first. */
+const rulesAt = async (at: { readonly cwd: string; readonly db: string }, then: (b: Awaited<ReturnType<typeof mustBoot>>) => void = () => undefined): Promise<readonly unknown[]> => {
+  const b = await mustBoot({ ...at, auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: 'unsealed:m' });
+  try {
+    then(b);
+    return [keptHere(b.store, b.repo), b.store].map((from) => { const rows = from.byKind('rule', b.repo); return rows.ok ? rows.value.map((m) => [m.text, m.why]) : []; });
+  } finally { await b.stop(); }
+};
+it('tells open work a rule the team’s file holds, whoever kept it first, and once its line leaves the file leaves it to them', async () => {
+  const at = { cwd: await fixtureRepo(teamFile([TEAM_RULE]), 'the team’s rule'), db: join(await tempDir(), 'briefy.sqlite') }, store = openedAt(at.db);
+  expect(store.insertMemory({ text: TEAM_RULE, kind: 'rule', source: 'turn:t1', why: 'WORDS OF ANOTHER' }).ok).toBe(true);
+  store.close();
+  expect(await rulesAt(at)).toEqual([[[TEAM_RULE, '']], [[TEAM_RULE, 'WORDS OF ANOTHER']]]);
+  await commitFiles(at.cwd, teamFile([]), 'the rule goes');
+  expect(await rulesAt(at)).toEqual([[], [[TEAM_RULE, 'WORDS OF ANOTHER']]]);
+});
+it('leaves the person a rule the team’s file held first and they then said too, once its line leaves the file', async () => {
+  const at = { cwd: await fixtureRepo(teamFile([TEAM_RULE, 'never force']), 'the team’s rules'), db: join(await tempDir(), 'briefy.sqlite') };
+  await rulesAt(at, (b) => { forOwner(b.curator, b.store).propose({ text: TEAM_RULE, kind: 'rule', source: 'turn:t1', why: 'ours', theirs: true }); });
+  await commitFiles(at.cwd, teamFile([]), 'both go');
+  expect(await rulesAt(at)).toEqual([[[TEAM_RULE, 'ours']], [[TEAM_RULE, 'ours']]]);
+});
+
 /** A repo whose owner moved the dial off the default and back to full-auto: full-auto in shadow until the card, as a
  *  folder nobody dialled is not (`switchedOn`). Waits for the moved dial to be saved, since the state reads it. */
 const movedToFullAuto = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise<void> => {
@@ -109,6 +190,53 @@ const movedToFullAuto = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise
   b.tasks.setProfile('full-auto');
   await vi.waitFor(() => { expect(b.tasks.shadow().state).toBe('shadow'); });
 };
+
+const valueOf = <T>(read: Result<T, string>): T => { if (!read.ok) throw new Error(read.error); return read.value; };
+it('holds the dial as set at this machine until another client moves it, back to the same position included, and across a restart', async () => {
+  const options = { cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold' as const, adapters: [quietWorker()], preferred: 'unsealed:m' };
+  const shared = valueOf(await bootShared(options)), attached = async (): ReturnType<typeof mustBoot> => valueOf(await attachRepo(shared, options));
+  const restarted = async (b: Awaited<ReturnType<typeof mustBoot>>): ReturnType<typeof mustBoot> => { await shared.save({}); await b.stop(); return attached(); };
+  try {
+    let b = await attached();
+    const set = async (profile: Profile, who: 'here' | 'window' | 'program'): Promise<boolean | undefined> => { await handlersFor(b).handlers.get('profile.set')?.({ profile }, undefined, () => Promise.resolve(who)); return b.tasks.dialledHere(); };
+    // The position a folder starts on was set by nobody.
+    expect(b.tasks.dialledHere()).toBe(false);
+    const stands = (): readonly unknown[] => [b.tasks.profile(), b.tasks.dialledHere(), b.tasks.shadow().state, b.tasks.shadow().elsewhere];
+    const heard: unknown[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'shadow.changed') heard.push(e.elsewhere); });
+    expect([await set('full-auto', 'here'), await set('full-auto', 'program')]).toEqual([true, true]);
+    // Confirmed, not moved: full-auto stays switched on, and every client hears that the position counts here.
+    await shared.save({});
+    expect([stands(), heard]).toEqual([['full-auto', true, 'live', undefined], [undefined]]);
+    b = await restarted(b);
+    expect(stands()).toEqual(['full-auto', true, 'live', undefined]);
+    expect([await set('manual', 'program'), await set('full-auto', 'window')]).toEqual([false, false]);
+    b = await restarted(b);
+    expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['full-auto', false]);
+    // A line typed at this terminal sets it; one sent there by a program only moves it.
+    await b.front.run('/mode manual', { sender: 'typed', here: true });
+    expect([b.tasks.dialledHere(), dialledHere?.()]).toEqual([true, true]);
+    await b.front.run('/mode auto-edits', { sender: 'program', from: 'a program' });
+    expect([b.tasks.profile(), b.tasks.dialledHere(), dialledHere?.()]).toEqual(['auto-edits', false, false]);
+    // Moved away and back while the connection is checked: the position stands, and it is not the one set here.
+    const checked = Promise.withResolvers<'here'>(), setting = handlersFor(b).handlers.get('profile.set')?.({ profile: 'manual' }, undefined, () => checked.promise);
+    await set('plan', 'program');
+    await set('manual', 'program');
+    checked.resolve('here');
+    await setting;
+    expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['manual', false]);
+    // Full-auto set here and not switched on is what the user confirmed; switched on from elsewhere, it is not.
+    const confirm = (who: 'here' | 'program'): Promise<unknown> => Promise.resolve(handlersFor(b).handlers.get('profile.confirm')?.({}, undefined, () => Promise.resolve(who)));
+    await set('full-auto', 'here');
+    await shared.save({});
+    expect(stands()).toEqual(['full-auto', true, 'shadow', undefined]);
+    await confirm('program');
+    expect(stands()).toEqual(['full-auto', false, 'live', true]);
+    b = await restarted(b);
+    expect(stands()).toEqual(['full-auto', false, 'live', true]);
+    await b.stop();
+  } finally { await shared.close(); }
+});
 
 it('delivers a bare folder task failure to that folder and records the same scope', async () => {
   const options = { cwd: await tempDir(), db: ':memory:', auth: NO_AUTH, workers: 'none' as const, preferred: 'unsealed:m' };
@@ -265,7 +393,7 @@ describe('goal feedback controls', () => {
     try {
       b.store.insertMemory({ kind: 'feedback', text: 'keep the active owner correction', source: 'turn:owner' });
       b.store.insertMemory({ kind: 'feedback', text: 'an old review receipt', source: 'dismiss:57' });
-      const feedback = workerRules?.().feedback;
+      const feedback = workerRules?.(null).feedback;
       expect(feedback).toContain('- keep the active owner correction');
       expect(feedback).toContain('- an old review receipt');
     } finally { await b.stop(); }
@@ -279,6 +407,25 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       expect(b.chatDrive).toBe(frontOptions.at(-1)?.chatDrive);
       expect(typeof b.chatDrive).toBe(workers === 'cold' ? 'function' : 'undefined');
     } finally { await b.stop(); }
+  });
+
+  it('keeps for a project made for a line the sandbox of the folder it came from, and its choices for a line typed at this machine', async () => {
+    const shared = valueOf(await bootShared({ cwd: process.cwd(), db: ':memory:', auth: NO_AUTH, workers: 'none' }));
+    const before = shared.config();
+    try {
+      await shared.save({ dials: { '/typed': 'plan' }, efforts: { '/typed': 'high' } });
+      expect((await configFile.keepSetting('/typed', { ownWork: 'sandbox' })).ok).toBe(true);
+      await carries?.('/typed', '/made', { own: true, atMachine: true });
+      await carries?.('/typed', '/sent', { own: false, atMachine: false });
+      const inFile = await configFile.readConfig(paths.config);
+      expect([inFile, shared.config()].map((c) => [c.dials['/made'], c.efforts['/made']])).toEqual([['plan', 'high'], ['plan', 'high']]);
+      expect([inFile.prefer['/made'], settingIn('ownWork', '/made')]).toEqual([{ ownWork: 'sandbox' }, { value: 'sandbox', here: true }]);
+      expect([inFile.dials['/sent'], inFile.efforts['/sent'], inFile.prefer['/sent']]).toEqual([undefined, undefined, { ownWork: 'sandbox' }]);
+    } finally {
+      await shared.save({ dials: before.dials, efforts: before.efforts, prefer: {} });
+      await shared.close();
+      holdSettings({});
+    }
   });
 
   it('reports a failed boot preference write and boots with the last durable choices', async () => {
@@ -428,10 +575,73 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     await b.stop();
   });
 
+  it('has the commands of a worker with a sandbox run unasked on every dial but manual, and of one with none on no dial', async () => {
+    const b = await booted(), unasked = (): readonly unknown[] => [commandsUnasked?.({}), commandsUnasked?.({ open: true })];
+    expect(unasked()).toEqual([true, false]);
+    b.tasks.setProfile('manual');
+    expect(unasked()).toEqual([false, false]);
+    await b.stop();
+  });
+
+  it('has the pool write a worker of the user’s own work the rules they or the repo’s files say, and any other every one', async () => {
+    await whereOpen((b) => {
+      for (const [text, own] of [['deploy on fridays', { owner: true }], ['deploy by hand', {}]] as const) b.store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: b.repo, ...own });
+      const ids = [{ ranAsPerson: true } as const, {}].map((facts) => b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement')).map((id) => (id.ok ? id.value : ''));
+      expect([...ids, null].map((id) => ['deploy on fridays', 'deploy by hand'].map((text) => workerRules?.(id).rules.includes(text)))).toEqual([[true, false], [true, true], [true, true]]);
+    });
+  });
+
   // R20 pass 6, third review (blocker), and then the owner, 2026-09-14: the gate and the answerer must read one thing to
   // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
   // dial as asked for now, so full-auto asks nobody in shadow either.
   // Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a card.
+  it('hands the pool whose work a task is and what an open worker starts with, and the gate which workers no sandbox holds', async () => {
+    const b = await booted(), filed = (facts: { readonly ranAsPerson?: true }): string => {
+      const id = b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement');
+      if (!id.ok) throw id.error;
+      return id.value;
+    };
+    expect(poolOpen).toBe(openLaunch);
+    const ref = { workerId: 'w1', taskId: '1', mode: 'implement' } as const;
+    vi.stubEnv('BRIEFY_JAIL', '');
+    try {
+      const shut = filed({ ranAsPerson: true });
+      holdSettings({ [b.repo]: { ownWork: 'open' } });
+      expect([shut, filed({ ranAsPerson: true }), filed({}), 'unknown'].map((id) => poolTraced?.(id))).toEqual([false, true, false, false]);
+      expect([unfenced?.(ref), unfenced?.({ ...ref, open: true })]).toEqual([false, true]);
+      vi.stubEnv('BRIEFY_JAIL', 'off');
+      expect(unfenced?.(ref)).toBe(true);
+    } finally { holdSettings({}); vi.unstubAllEnvs(); await b.stop(); }
+  });
+
+  it('gives the user’s own work the context servers they added at this terminal alone, and a spare or other work every one', async () => {
+    await whereOpen(async (b) => {
+      vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+      for (const [name, how] of [['mine', { here: true }], ['other', { sender: 'program', from: 'a program' }]] as const) expect((await b.front.run(`/context add ${name} index-server`, how)).ok).toBe(true);
+      const ids = [...(await filedOn(b, 'tidy the parser', 'typed')), ...(await filedOn(b, 'tidy the lexer', 'program')), null];
+      expect(ids.map((id) => poolContext?.(id).map((s) => s.name))).toEqual([['mine'], ['mine', 'other'], ['mine', 'other']]);
+    });
+  });
+
+  it('has a line typed here kept as able to open where the setting opens this repo and an adapter there may open as it is filed', async () => {
+    vi.stubEnv('BRIEFY_JAIL', '');
+    const able = await booted(), unable = await booted(quietWorker());
+    try {
+      for (const b of [able, unable]) vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+      let lines = 0;
+      const typed = async (b: typeof able, sender: 'typed' | 'program'): Promise<readonly unknown[]> => {
+        return (await filedOn(b, `tidy parser ${String(lines += 1)}`, sender)).map((id) => taskIn(b.store, id)?.origin?.facts?.mayOpen);
+      };
+      expect(await typed(able, 'typed')).toEqual([undefined]);
+      holdSettings({ [able.repo]: { ownWork: 'open' }, [unable.repo]: { ownWork: 'open' } });
+      expect([await typed(able, 'typed'), await typed(able, 'program'), await typed(unable, 'typed')]).toEqual([[true], [undefined], [undefined]]);
+      // What confines a worker was found at boot: a probe that would fail now is neither made nor heeded.
+      const probed = vi.spyOn(jailBackend, 'detectJailBackend').mockReturnValue(err('no jail here'));
+      expect([await typed(able, 'typed'), probed.mock.calls.length]).toEqual([[true], 0]);
+      probed.mockRestore();
+    } finally { holdSettings({}); vi.unstubAllEnvs(); await able.stop(); await unable.stop(); }
+  });
+
   it('hands the permission gate the answerer’s own dial, as asked for: full-auto in shadow and live alike', async () => {
     const b = await booted();
     await movedToFullAuto(b);

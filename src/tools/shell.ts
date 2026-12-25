@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { attempt, err, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
+import { cardRefused } from '../core/words.js';
 import { deskProgram, runShell, shellSaid, startShell, type ShellRun } from '../harness/shell.js';
 import { SEEN } from '../harness/show-file.js';
 import { measuring } from '../harness/made-here.js';
@@ -18,10 +19,10 @@ import { saidAsYou } from './as-you.js';
 import { commandClock, type CommandClock } from '../workers/command-clock.js';
 import { chatSandbox, type Sandbox } from './sandbox.js';
 import { siteCards } from './site-cards.js';
-import { PUBLISHING, UNREAD_LINE } from './hard-limit.js';
+import { coversPushes, UNREAD_LINE } from './hard-limit.js';
 import { pushAsks, pushSaid } from './push-ask.js';
 import { pushedSecret } from './push-secrets.js';
-import { askedOf, skipped, weighed, type Snap } from './weighed.js';
+import { askedOf, keptOnYes, skipped, weighed, type Snap } from './weighed.js';
 
 /** The command in backticks, alone on the line. */
 const TICKED = /^`+([^`]+)`+$/u;
@@ -57,11 +58,11 @@ export const shell = measuring(defineTool({
     const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}), ...(box === undefined ? {} : { jailed: true }) }, ctx);
     const no = await refusedAt(where, input.command, why, ctx);
     if (no !== null) { box?.done(); return err(no); }
-    const pushes = await pushesOf(where, input.command, why, ctx);
+    const copy = snap ?? await keptOnYes(why, undefined, ctx), pushes = await pushesOf(where, input.command, why, ctx);
     const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box?.storeShut), snap, input.command, ctx);
+    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box), copy, input.command, ctx);
   },
 }));
 
@@ -76,12 +77,12 @@ const LINE = 'line';
 type Where = { readonly sandbox: Sandbox; readonly asked: Asked } | { readonly outside: string } | { readonly open: string };
 const whereOf = async (input: { readonly command: string; readonly outside?: boolean | undefined }, ctx: ToolContext): Promise<Where> => {
   if (input.outside === true) return { outside: OUTSIDE };
-  const clock = commandClock(), cards = siteCards(() => ctx, () => [{ id: LINE, command: input.command }], clock.hold);
-  const sandbox = await chatSandbox(ctx.cwd, cards.reach);
+  const clock = commandClock(), cards = siteCards(() => ctx, () => [{ id: LINE, command: input.command }], { hold: clock.hold });
+  const turn = await tempOf(ctx), sandbox = await chatSandbox(ctx.cwd, cards.reach, turn === null ? {} : { turn: [turn] });
   saidAsYou(ctx, { jailed: sandbox.ok });
   if (!sandbox.ok) return { open: sandbox.error };
   const desk = deskProgram(input.command);
-  if (desk === undefined) return { sandbox: sandbox.value, asked: { clock, waited: () => cards.waited(LINE) } };
+  if (desk === undefined) return { sandbox: { ...sandbox.value, done: () => { sandbox.value.done(); cards.over(LINE); } }, asked: { clock, waited: () => cards.waited(LINE) } };
   sandbox.value.done();
   return { outside: `${OUTSIDE}: ${desk} reaches your desk, which the sandbox closes` };
 };
@@ -103,16 +104,22 @@ const noteOf = (where: Where | null): string | null => {
   const shut = boxOf(where)?.shut ?? null;
   return shut === null ? null : `Briefy’s sandbox kept this folder read-only: ${shut}. A change here runs with outside: true, on the user’s yes.`;
 };
-/** …and, on a line that failed, a git store the sandbox kept read-only (`Sandbox.storeShut`): what git wrote there failed. */
-const noted = (answer: Result<string, string>, note: string | null, storeShut?: string): Result<string, string> => {
-  const told = answer.ok || storeShut === undefined ? answer : err(`${answer.error}\nBriefy’s sandbox kept the git store read-only: ${storeShut}. Commit, stash, switch and the like with the git tool.`);
+/** …and, on a line that failed, what may have failed it: a git store the sandbox kept read-only (`Sandbox.storeShut`), and
+ *  what a folder that did not answer in time left closed (`Sandbox.late`). */
+const failedNotes = (box: Pick<Sandbox, 'storeShut' | 'late'> | undefined): readonly string[] => [
+  ...(box?.storeShut === undefined ? [] : [`Briefy’s sandbox kept the git store read-only: ${box.storeShut}. Commit, stash, switch and the like with the git tool.`]),
+  ...((box?.late ?? '') === '' ? [] : [box?.late ?? '']),
+];
+const noted = (answer: Result<string, string>, note: string | null, box?: Pick<Sandbox, 'storeShut' | 'late'>): Result<string, string> => {
+  const told = answer.ok ? answer : err([answer.error, ...failedNotes(box)].join('\n'));
   if (note === null) return told;
   return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };
+const noOf = (answer: string): string | null => (answer === 'y' ? null : cardRefused(answer, 'shell'));
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's
  *  no. A line outside the sandbox is a card on every dial. */
 const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
-  why === null ? null : skipped(why, ctx) ?? (await ctx.ask(atPlan(ctx, askedOf(command, why)), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
+  why === null ? null : skipped(why, ctx) ?? noOf(await ctx.ask(atPlan(ctx, askedOf(command, why)), ['y', 'n']));
 
 type Pushes = Awaited<ReturnType<typeof pushAsks>>;
 /** **A push from a line run as the person is decided as git starts it**, wherever in the line it is: a script's, an
@@ -122,9 +129,10 @@ const pushesOf = (where: Where | null, command: string, why: string | null, ctx:
   (where === null || 'sandbox' in where ? Promise.resolve(undefined) : pushAsks(async (push) => {
     const held = await pushedSecret(push);
     if (held !== null) return `not pushed: ${held}`;
-    if (why === PUBLISHING || why === UNREAD_LINE) return null;
-    return await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
-  }));
+    if (coversPushes(why) || why === UNREAD_LINE) return null;
+    const said = await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']);
+    return said === 'y' ? null : `not pushed: ${said === 'n' ? 'the user said no' : `nobody said yes, and its card closed with “${said}”`}`;
+  }, { folder: ctx.cwd }));
 /** What a run lets go of once it has ended: its sandbox, and its pushes' signal. */
 const release = async (box?: Sandbox, pushes?: Pushes): Promise<void> => { box?.done(); await pushes?.close(); };
 
@@ -231,7 +239,7 @@ const ran: Run = async (command, ctx, { box, asked, pushes, repos }) => {
 
 /** The project kept before the line, settled after it: the answer says what `^Z` takes back. */
 const kept = async (answer: Result<string, string>, snap: Snap | null, command: string, ctx: ToolContext): Promise<Result<string, string>> => {
-  const changed = snap === null ? 0 : await settleSnap(snap, command, ctx.bus, ctx.turnId);
+  const changed = snap === null ? 0 : await settleSnap(snap, command, ctx);
   if (changed === 0) return answer;
   const back = `\n^Z takes it back: ${changed === 1 ? '1 file kept as it was' : `${String(changed)} files kept as they were`}`;
   return answer.ok ? toolOk(`${answer.value}${back}`) : err(`${answer.error}${back}`);

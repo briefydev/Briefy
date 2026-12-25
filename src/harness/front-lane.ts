@@ -1,9 +1,11 @@
-// The front's one lane (§3): one turn at a time, in the order things happened. A typed line and the daemon's news
-// both take it; whichever is in flight finishes first, and nothing interleaves two turns on one session. A second line
-// waits here rather than being refused at the door.
+// The front's one lane (§3): one turn at a time, in the order things happened, but a turn Briefy starts by itself lets
+// every waiting line go first. Whichever is in flight finishes first, and nothing interleaves two turns on one session.
+// A second line waits here rather than being refused at the door.
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus, WaitingLine } from '../core/events.js';
 import { FRONT, LATENCY } from '../core/budgets.js';
+import type { Off } from '../core/cut-off.js';
+import { oneAtATime } from '../core/one-at-a-time.js';
 import { err, ok, type Result } from '../core/result.js';
 
 /** The tasks a line's turn set going, by id, in order: each it filed, and each it resumed, for a wait to wait on. */
@@ -12,7 +14,7 @@ export type Filed = (filed: readonly string[]) => Filing;
 
 /** Whoever sent a line, gone (`aborted`) or still there to read its answer — and, for a named line, told each task its turn
  *  sets going as it does (`filed`), so a Briefy that stops before the answer has left word of them (`turn-join.ts`). */
-export type Caller = Pick<AbortSignal, 'aborted'> & { readonly request?: RequestIdentity; readonly filed?: (ids: readonly string[]) => void };
+export type Caller = Pick<AbortSignal, 'aborted'> & { readonly request?: RequestIdentity; readonly filed?: (ids: readonly string[]) => void; /** Why the line is not run, whoever waits for it. */ readonly off?: Off | undefined };
 
 /** One of a turn's own acts — a filing, a resume — run under the line it answers (`Lane.own`). */
 export type Own = <T>(act: () => T) => T;
@@ -35,6 +37,8 @@ export const ownInto = (bus: EventBus, into: string[], told?: Caller['filed']): 
 type Lane = {
   /** A job, started once every job before it has ended. */
   readonly run: <T>(job: () => Promise<T>) => Promise<T>;
+  /** A turn Briefy starts by itself, run and named as a line's is, once no line waits for the lane. */
+  readonly byItself: <T>(turn: () => Promise<Result<T, string>>) => Promise<Result<T & Filing, string>>;
   /** A line's turn, run once its turn comes even if its caller has gone meanwhile: the answer lands in the chat.
    *  **It says what it set going**: what its own acts filed and resumed (`own`), which no other line's turn can
    *  reach — the lines before it have ended, the ones after it have not begun. */
@@ -76,13 +80,11 @@ export const endedOr = (ended: Promise<unknown>): Promise<void> =>
   });
 
 export const createLane = (bus: EventBus, filing: Filed = (filed) => ({ filed })): Lane => {
-  let lane: Promise<unknown> = Promise.resolve();
+  const turns = oneAtATime();
   /** What the line answering now has set going; null between lines, and while the daemon's news has the lane. */
   let open: string[] | null = null;
   /** …and who is told of each, where its caller asked to be. */
   let heard: Caller['filed'];
-  /** Jobs taken and not yet ended: a line taken while one is, waits. */
-  let ahead = 0;
   let waiting: readonly { readonly id: number; readonly line: WaitingLine }[] = [];
   let ids = 0;
   const lines = (): WaitingLine[] => waiting.map((w) => w.line);
@@ -90,15 +92,9 @@ export const createLane = (bus: EventBus, filing: Filed = (filed) => ({ filed })
     waiting = next;
     bus.emit({ type: 'front.waiting', lines: lines() });
   };
-  const run = <T>(job: () => Promise<T>): Promise<T> => {
-    ahead += 1;
-    const next = lane.then(job, job).finally(() => { ahead -= 1; });
-    lane = next.catch(() => undefined);
-    return next;
-  };
   /** The line on the waiting list while a job is ahead of it, off it when its turn comes. */
   const waitFor = <T>(said: Said | undefined, job: () => Promise<T>): (() => Promise<T>) => {
-    if (said === undefined || ahead === 0) return job;
+    if (said === undefined || !turns.busy()) return job;
     const id = (ids += 1);
     told([...waiting, { id, line: { input: said.input, ...(said.from === undefined ? {} : { from: said.from }), since: Date.now() } }]);
     return () => {
@@ -111,18 +107,22 @@ export const createLane = (bus: EventBus, filing: Filed = (filed) => ({ filed })
     const told = heard;
     return <T>(act: () => T): T => (into === null || into !== open ? act() : ownInto(bus, into, told)(act));
   };
+  const named = <T>(caller: Caller | undefined, turn: () => Promise<Result<T, string>>) => async (): Promise<Result<T & Filing, string>> => {
+    const filed: string[] = [];
+    open = filed;
+    heard = caller?.filed;
+    try {
+      const r = await turn();
+      return r.ok ? ok({ ...r.value, ...filing(filed) }) : r;
+    } finally {
+      open = null;
+      heard = undefined;
+    }
+  };
   const line = <T>(caller: Caller | undefined, turn: () => Promise<Result<T, string>>, said?: Said): Promise<Result<T & Filing, string>> =>
-    waiting.length >= FRONT.linesWaiting ? Promise.resolve(err(FULL)) : run(waitFor(said, async () => {
-      const filed: string[] = [];
-      open = filed;
-      heard = caller?.filed;
-      try {
-        const r = await turn();
-        return r.ok ? ok({ ...r.value, ...filing(filed) }) : r;
-      } finally {
-        open = null;
-        heard = undefined;
-      }
-    }));
-  return { run, line, own, waiting: lines, drained: () => endedOr(lane) };
+    waiting.length >= FRONT.linesWaiting ? Promise.resolve(err(FULL)) : turns.take('line', waitFor(said, named(caller, turn)));
+  return {
+    run: (job) => turns.take('between', job), byItself: (turn) => turns.take('briefy', named(undefined, turn)),
+    line, own, waiting: lines, drained: () => endedOr(turns.ended()),
+  };
 };

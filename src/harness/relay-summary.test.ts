@@ -47,6 +47,17 @@ it('says a goal’s tasks landed on its branch, each once, apart from what was m
   h.store.close();
 });
 
+it('counts a whole goal merged, apart from the tasks, and names its project', () => {
+  const h = recordedHarness();
+  const inShop = () => summaryOf(summaryEvents(h.store)(0).map((e) => ({ ...e, repo: '/work/shop' })));
+  h.bus.emit({ type: 'goal.merged', goalId: 'g1', branch: 'feat/checkout' });
+  expect(inShop()).toEqual({ headline: 'Today: 1 goal landed', lines: ['shop: 1 landed'] });
+  h.bus.emit({ type: 'goal.merged', goalId: 'g2', branch: 'feat/search' });
+  h.bus.emit({ type: 'task.merged', taskId: '1', branch: 'b', files: [], auto: false });
+  expect(inShop()).toEqual({ headline: 'Today: 1 landed · 2 goals landed', lines: ['shop: 3 landed'] });
+  h.store.close();
+});
+
 onHost('a phone names the time; the summary goes once at that time, sealed, and not again that day', async () => {
   const path = join(await mkdtemp(join(tmpdir(), 'summary-')), 'config.json');
   const sealKey = TEST_TOKENS.sealKey;

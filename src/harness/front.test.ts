@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus, LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
 import { formOf } from '../ui/forms.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
-import { createAsker, NO_CLIENT, WITHDRAWN } from './ask.js';
+import { createAsker, NO_CLIENT } from './ask.js';
 import { WORKER } from '../core/budgets.js';
 import { bootFront } from './boot.js';
 import { COMMANDS } from '../core/commands.js';
@@ -15,10 +15,13 @@ import { ROLE_LABEL } from '../core/roles.js';
 import { local } from './front-local.js';
 import { route } from '../core/router.js';
 import { forcedKind, isAction } from './front-actions.js';
+import { PHONE_FROM } from '../core/relay.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { createFront, type Front, type FrontOptions } from './front.js';
 import { bootHarness, recordedHarness, noTasks, turnText, reportDone } from './fixture.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import { chatChoice, liveConfig, roleChooser } from './choices.js';
+import { modelRowsText } from './front-self.js';
 import { DEFAULT_CONFIG, readConfig, writeConfig } from '../core/config.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { DEFAULT_THEME } from '../core/theme.js';
@@ -131,6 +134,14 @@ describe('the repo’s explicit CLI chat choice', () => {
     return { ...chat(settings, '/a'), requests, settings };
   };
 
+  /** A chat whose pins are heard, on settings that start empty. `over`: the task controls a case needs beside them. */
+  const pinning = (over: (settings: ReturnType<typeof liveConfig>) => Parameters<typeof chat>[3] = () => ({})) => {
+    const pin = vi.fn((target: string, to: string) => ok(`${target} is pinned to ${to}`));
+    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), requests: ChatRequest[] = [];
+    available(requests);
+    return { ...chat(settings, '/a', createRegistry([]), { pin, ...over(settings) }), pin, settings, requests };
+  };
+
   it.each(['read', 'write'] as const)('refuses direct model and tool dispatch when request intake cannot %s', async (failure) => {
     const { front, h, requests } = choosing(liveConfig({ ...DEFAULT_CONFIG, planChat: true }, () => Promise.resolve()));
     if (failure === 'read') vi.spyOn(h.store, 'findRequest').mockReturnValue(err(new Error('ledger unreadable')));
@@ -140,6 +151,61 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await front.run('add a README', { as: 'task', ref: 'failed-tool' }))).toContain('request intake failed');
     expect(requests).toHaveLength(0);
     expect(h.store.tasks()).toEqual(before);
+  });
+
+  it('takes the picker’s name for a row in /use and /role front, and /model says of it what /use does', async () => {
+    const { front, settings } = choosing();
+    const row = (id: string, name: string, quota: providers.Candidate['quota']): providers.Candidate => ({ ...offlineCandidate(), id, model: name, short: name, quota, open: () => model([]) });
+    const both = ['codex-thread:gpt-5.6-luna', 'openai-api:gpt-5.6-luna'] as const;
+    vi.mocked(providers.candidates).mockReturnValue([row('ollama:qwen3:8b', 'qwen3:8b', 'local'), row(both[0], 'gpt-5.6-luna', 'plan'), row(both[1], 'gpt-5.6-luna', 'api')]);
+    const asked = (word: string): string => modelRowsText({ tasks: noTasks }, front, word);
+    expect(asked('qwen3:8b')).toBe('/model only shows what answers · /use qwen3:8b changes the chat’s model');
+    for (const line of ['/use', '/role front']) {
+      const several = turnText(await front.run(`${line} gpt-5.6-luna`));
+      for (const id of both) expect(several, line).toContain(id);
+      expect(asked('gpt-5.6-luna'), line).toBe(several.trim());
+      expect(turnText(await front.run(`${line} qwen3:8b`)), line).toMatch(/^Chat model(?: is now|:) qwen3:8b · paid by this machine/u);
+      expect([front.candidate, settings.config().roles['/a']], line).toEqual(['ollama:qwen3:8b', { front: 'ollama:qwen3:8b' }]);
+    }
+  });
+
+  it('takes a shown name with a space in it wherever a model is typed, and leaves a sentence to the chat', async () => {
+    const { front, pin, settings, requests } = pinning();
+    const row = (id: string, name: string, short: string): providers.Candidate => ({ ...offlineCandidate(), id, model: name, short, quota: 'plan', open: () => model(requests) });
+    vi.mocked(providers.candidates).mockReturnValue([row('codex-thread:cli', 'default', 'Some CLI · installed CLI'), row('codex-thread:m-1', 'm-1', 'Model One'), row('ollama:opus', 'opus', 'opus'), row('ollama:clear', 'clear', 'clear')]);
+    expect(turnText(await front.run('/use Some CLI', { from: 'briefy say' }))).toContain('Chat model is now Some CLI');
+    expect(front.candidate).toBe('codex-thread:cli');
+    await front.run('/role worker Some CLI');
+    await front.run('/role reviewer Model One');
+    expect(settings.config().roles['/a']).toEqual({ front: 'codex-thread:cli', worker: 'codex', reviewer: 'codex:m-1' });
+    // A word the role already takes keeps its meaning over a row of the same name.
+    await front.run('/role worker opus');
+    await front.run('/role reviewer clear');
+    expect([settings.config().workerModels['/a'], settings.config().roles['/a']?.['reviewer']]).toEqual(['opus', undefined]);
+    for (const [line, to] of [['/pin repo Some CLI', 'codex'], ['/pin 4 Model One', 'codex:m-1'], ['/pin 4 codex-thread:m-1', 'codex:m-1'], ['/pin 4 turbo', 'turbo'], ['/pin 4', '']] as const) {
+      await front.run(line);
+      expect(pin.mock.lastCall?.[1], line).toBe(to);
+    }
+    expect(requests).toHaveLength(0);
+    await front.run('/use Some CLI for the next task');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('says what pays where a role or a pin lands on a key, and takes no key for a name another row shares', async () => {
+    const { front, pin, settings, requests } = pinning((settings) => ({ roles: () => roleRows({
+      chosen: settings.config().roles['/a'] ?? {}, taskPin: '', repoPin: '', measured: [],
+      adapters: [{ id: 'raw-openai', models: ['key-1', 'm-2'], billed: true }], fronts: [], front: '',
+    }) }));
+    const row = (id: string, short: string, quota: 'api' | 'plan'): providers.Candidate => ({ ...offlineCandidate(), id, model: short, short, quota, open: () => model(requests) });
+    vi.mocked(providers.candidates).mockReturnValue([row('openai-api:key-1', 'Key One', 'api'), row('acp:cursor:m-2', 'Both', 'plan'), row('openai-api:m-2', 'Both', 'api')]);
+    for (const role of ['worker', 'reviewer']) expect(turnText(await front.run(`/role ${role} Key One`))).toContain(`${role} is raw-openai:key-1 · paid by your API key`);
+    expect(turnText(await front.run('/pin 4 Key One'))).toContain('4 is pinned to raw-openai:key-1 · paid by your API key');
+    const saved = settings.config();
+    for (const command of ['/role worker', '/role reviewer', '/pin 4']) {
+      expect(turnText(await front.run(`${command} Both`)), command).toContain(`2 models are called Both: acp:cursor:m-2 (your plan, chat only), openai-api:m-2 (your API key) · ${command} <id> picks one`);
+    }
+    expect([settings.config(), pin.mock.calls.length]).toEqual([saved, 1]);
+    expect(requests).toHaveLength(0);
   });
 
   it('holds a line with an API key in it before it is stored, steered or sent, and sends it only on your word', async () => {
@@ -466,15 +532,17 @@ describe('the repo’s explicit CLI chat choice', () => {
     const card = async (): Promise<string> => { await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); }); return h.asker.pending()[0]?.questionId ?? ''; };
     const typed = front.run('pick one');
     const first = await card();
+    expect(h.asker.pending()[0]?.turnId).toBe('t1');
     expect(timed).not.toHaveBeenCalledWith(WORKER.askTimeoutMs);
     h.asker.answer(first, 'a');
     expect(turnText(await typed)).toBe('went on');
     const phoned = front.run('pick one', { door: 'remote' });
     await card();
+    expect(h.asker.pending()[0]?.turnId).toBe('t2');
     expect(timed).toHaveBeenCalledWith(WORKER.askTimeoutMs);
     clock.abort();
     expect(turnText(await phoned)).toBe('went on');
-    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ answer: WITHDRAWN })]]);
+    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ unanswered: 'the user has not answered: the card closed before they did.' })]]);
   });
 
   it('routes a scripted day without resolving or calling the supervisor', async () => {
@@ -650,6 +718,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     });
     expect(a.front.candidate).toBe('none:no-model');
     expect(turnText(await a.front.run('why is the sky blue', { toolOwner: 'cli-owner' }))).toBe('same bytes\n');
+    expect(a.h.seen.flatMap((e) => (e.type === 'front.selected' ? [[e.candidate, e.reason]] : []))).toEqual([['none:no-model', 'no chat model is chosen yet'], ['codex-native-thread:cli', 'chosen by the user']]);
     expect(turnText(await a.front.run('why is the sea blue', { toolOwner: 'cli-owner' }))).toBe('same bytes\n');
     expect(bindings).toHaveLength(2);
     for (const { turn, stranger } of bindings) {
@@ -744,6 +813,29 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await waiting)).toBe('Chat choice cancelled');
   });
 
+  it('ends a phone’s turn and runs none of its waiting lines once the phone is cut off, and no other line', async () => {
+    const a = choosing(), phone = new AbortController(), other = new AbortController(), by = { door: 'remote', from: PHONE_FROM, sender: 'phone', signal: phone.signal } as const;
+    const running = a.front.run('why is the sky blue', by);
+    await cardRaised(a);
+    const waiting = a.front.run('and the sea', by), typed = a.front.run('and the grass', { signal: other.signal });
+    other.abort();
+    expect(a.h.asker.pending()).toHaveLength(1);
+    const next = cardRaised(a);
+    phone.abort();
+    expect([turnText(await running), await waiting, await a.front.run('/status', by)]).toEqual(['Chat choice cancelled', err(CUT_OFF), err(CUT_OFF)]);
+    // The line typed at the Mac has its turn, and waits on a card of its own.
+    await next;
+    expect(a.front.cancel()).toBe(true);
+    expect(turnText(await typed)).toBe('Chat choice cancelled');
+  });
+
+  it('takes no /merge of a phone already cut off, and keeps none for the next daemon', async () => {
+    const a = choosing(), phone = new AbortController(), task = a.h.store.addTask('add it', 'implement'), keep = vi.spyOn(a.h.store, 'keepLater');
+    phone.abort();
+    expect(await a.front.run(`/merge ${task.ok ? task.value : ''}`, { door: 'remote', from: PHONE_FROM, sender: 'phone', signal: phone.signal })).toEqual(err(CUT_OFF));
+    expect(keep).not.toHaveBeenCalled();
+  });
+
   // The owner, 2026-11-30: a `+` box line files with no model turn, so Esc stopped nothing and the ⚠ card its folder's
   // setup raised stayed up. The line has its own stop: Esc reaches it, a move (`/clear`, the folder grown) never does.
   /** An offer whose card waits on the stop it was raised under, and every such stop it heard. */
@@ -765,6 +857,18 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect([front.cancel(undefined, 't9'), front.cancel(undefined, 't1'), heard[0]?.aborted]).toEqual([false, true, true]);
     expect(turnText(await filed)).toContain(CANCELLED);
     expect(front.cancel()).toBe(false);
+  });
+
+  it('tells the offer a line was typed at this machine only where its terminal was checked, for a + box line and a chat line’s filing', async () => {
+    const id = 'codex-native-thread:cli', heard: unknown[] = [];
+    callingOnce(id, 'delegate', { task: 'add a README', doneWhen: ['a README exists'], constraints: [], mode: 'implement', goal: false });
+    const offer: FrontOptions['offer'] = (_folder, by) => { heard.push(by?.atMachine); return Promise.resolve(err('not made')); };
+    const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '': { front: id } } }, () => Promise.resolve()), '', tools(), { more: { cwd: await tempDir(), offer } });
+    for (const by of [{ here: true }, { from: 'your phone' }, {}] as const) {
+      await front.run('add a README to this folder', { ...by, as: 'task' });
+      await front.run('add a README to this folder', by);
+    }
+    expect(heard).toEqual([true, true, undefined, undefined, undefined, undefined]);
   });
 
   // The walk of piece 10 (2026-11-30): a chat line's `delegate` raised the ⚠ card outside any stop, so Esc stopped the turn
@@ -810,7 +914,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '': { front: id } } }, () => Promise.resolve()), '', tools(), { more: { cwd: await tempDir(), offer } });
     await front.run('commit this work');
     const named: unknown = expect.any(String);
-    expect(heard).toEqual([{ why: 'git', callId: named }]);
+    expect(heard).toEqual([{ why: 'git', callId: named, turnId: 't1' }]);
   });
 
   it.each([

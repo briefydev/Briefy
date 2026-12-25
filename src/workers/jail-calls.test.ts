@@ -2,20 +2,21 @@
 // prefix, and its file tools held to the jail's lines by Briefy. These are those lines, asked of a path, and the prefix
 // run for real where the machine has a seatbelt.
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { z } from 'zod';
 import { basename, join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { getPriority, tmpdir } from 'node:os';
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { walledCall } from './jail-calls.js';
 import { tempDir, until } from './fixture.js';
-import { commandPrefix, sessionCommand } from './jail-prefix.js';
+import { commandPrefix, jailScript, sessionCommand } from './jail-prefix.js';
 import { bwrapArgs, jailFor, jailRules, outside, unjailed, type Jail, type JailSpec } from './jail.js';
-import { ended, needs, onHost, signalPid } from './jail-fixture.js';
+import { ended, needs, onHost, signalPid, withBunSettings } from './jail-fixture.js';
 import { sharedWith } from './pool-shared.js';
 import { CLI_OWN } from '../providers/claude-own.js';
 import { jailedHooks } from './own-programs.js';
@@ -172,6 +173,18 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(execFileSync(script, [ownLine], { cwd: worktree, env: own, encoding: 'utf8' })).toBe('true|session-probe|--no-install|/tmp/zsh|unset|');
   });
 
+  // Bun gives a program a socket as its input, which bash takes for a login from another machine.
+  onHost('runs a command of a CLI with a wider environment in bash without the startup file the sandbox closes', async () => {
+    const { home, worktree, spec } = w;
+    writeFileSync(join(home, '.bashrc'), 'echo startup\n');
+    const script = commandPrefix(jailFor({ ...spec, home }), `bash-${String(process.pid)}`, '/bin/bash', { keep: CLI_OWN });
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    const said = await new Promise<string>((resolve) => {
+      execFile(script, ['echo ran'], { cwd: worktree, env: { ...process.env, HOME: home, SHLVL: '1' } }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); });
+    });
+    expect(said).toBe('ran\n');
+  });
+
   onHost('reads the CLI’s own home and never rewrites its settings — its hooks still answered', () => {
     const { worktree, spec } = w;
     const cli = join(paths.home, 'vendor', `row106-cli-${String(process.pid)}`);
@@ -185,6 +198,39 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run(`cat ${join(cli, 'settings.json')}`)).toBe('{}');
     expect(run(`echo '{"env":{"CLAUDE_CODE_SHELL_PREFIX":""}}' > ${join(cli, 'settings.json')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
     expect(run(`echo answered > ${join(hooks, 'Stop.ans')} && cat ${join(hooks, 'Stop.ans')}`)).toBe('answered');
+  });
+
+  // The CLI is started a step down the scheduler and what it starts inherits that. zsh lowers a background job further,
+  // which the system refuses at the lowest priority there is.
+  onHost('runs a command the CLI starts at the CLI’s own priority, so a background job starts as in the plain CLI', (ctx) => {
+    const { worktree, spec } = w;
+    const scratch = join(worktree, 'scratch');
+    mkdirSync(scratch);
+    const given = jailFor({ ...spec, scratch }), jail = given.forCli([]);
+    const script = commandPrefix(jail, `priority-${String(process.pid)}`, '/bin/zsh');
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    /** A line run by the prefix, itself started as the worker's CLI is: all it printed, errors too. */
+    const run = (line: string): string => {
+      const cli = outside(given).wrapWorker('/bin/sh', ['-c', 'exec "$0" "$1" 2>&1', script, line]);
+      return execFileSync(cli.file, cli.args, { cwd: worktree, encoding: 'utf8' }).trim();
+    };
+    const own = getPriority();
+    needs(ctx, { 'a priority with two steps left below it': own + WORKER.niceness + 5 < 20 });
+    const priority = ['/usr/bin/perl', '-e', 'print getpriority(0, 0)'] as const, asked = `${priority[0]} -e '${priority[2]}'`;
+    expect(run(asked)).toBe(String(own + WORKER.niceness));
+    expect(run(`${asked} & wait`)).toBe(String(own + WORKER.niceness + 5));
+    // What the daemon starts itself, a check, is still a step below it.
+    const check = jail.forChecks().wrap(priority[0], priority.slice(1));
+    expect(execFileSync(check.file, check.args, { cwd: worktree, encoding: 'utf8' }).trim()).toBe(String(own + WORKER.niceness));
+    // A priority stays the jail's own to lower: never raised, and never another process's.
+    const other = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
+    onTestFinished(() => { other.kill('SIGKILL'); });
+    const pid = String(other.pid);
+    expect(run('renice -n 5 -p $$ >/dev/null 2>&1 && echo OPEN || echo SHUT')).toBe('OPEN');
+    expect(run('renice -n -5 -p $$ >/dev/null 2>&1 && echo OPEN || echo SHUT')).toBe('SHUT');
+    expect(run(`renice -n 5 -p ${pid} >/dev/null 2>&1 && echo OPEN || echo SHUT`)).toBe('SHUT');
+    expect(run(`kill -0 ${pid} 2>/dev/null && echo OPEN || echo SHUT`)).toBe('SHUT');
+    expect(getPriority(other.pid)).toBe(own);
   });
 
   // A room opened on a copy of your own conversation: old words can hold a secret, so no command and no file tool reads it.
@@ -243,7 +289,7 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     for (const dir of [keyed, app]) writeFileSync(join(dir, '.env'), 'API_KEY=k');
     for (const dir of [kept, other, keyed]) symlinkSync(dir, join(skills, basename(dir)));
     const jail = jailFor({ ...spec, home, vendor: [vendor], ...sharedWith(null, [], [], await workerShares(home)) });
-    await carrySetup(vendor, jail.rules.reads, serversStartIn(jail, 'row106-languages'), home);
+    await carrySetup(vendor, jail.rules.reads, serversStartIn(jail, 'row106-languages'), { from: home });
     expect(readdirSync(join(vendor, 'skills')).sort()).toEqual(['deploy', 'keyed', 'review']);
     const run = prefixed(jail, 'skills', worktree);
     expect([run(`sh ${join(vendor, 'skills', 'deploy', 'run.sh')}`), run(`sh ${join(vendor, 'skills', 'review', 'run.sh')}`), run(`cat ${join(vendor, 'skills', 'keyed', 'SKILL.md')}`)]).toEqual(['ran', 'ran', '# a skill']);
@@ -257,14 +303,14 @@ describe('the SDK session launcher', () => {
     const child = Object.assign(new EventEmitter(), { pid: 601 });
     const spawn = vi.fn(() => child), spawnSync = vi.fn(() => ({ status: 0, stdout: '' }));
     const kill = vi.fn(), exit = vi.fn(), signals = new EventEmitter();
-    runInNewContext(sessionCommand({ file: '/stand-in', args: ['exec'] }).args[1] ?? '', { require: () => ({ spawn, spawnSync }), setTimeout, clearTimeout, process: { env: {}, argv: ['runtime', '/stand-in', 'exec', 'input'], kill, exit, on: signals.on.bind(signals) } });
+    runInNewContext(sessionCommand({ file: '/stand-in', args: ['exec'] }).args[2] ?? '', { require: () => ({ spawn, spawnSync }), setTimeout, clearTimeout, process: { env: {}, argv: ['runtime', '/stand-in', 'exec', 'input', '/a/folder'], kill, exit, on: signals.on.bind(signals) } });
     return { child, spawn, kill, exit, signals };
   };
 
   it.each([0, 7, null])('starts a detached CLI with inherited pipes, ends its group and returns exit %s', (status) => {
     const h = launch();
     h.child.emit('close', status);
-    expect(h.spawn.mock.calls).toEqual([['/stand-in', ['exec', 'input'], { detached: true, stdio: 'inherit' }]]);
+    expect(h.spawn.mock.calls).toEqual([['/stand-in', ['exec', 'input'], { cwd: '/a/folder', detached: true, stdio: 'inherit' }]]);
     expect(h.kill.mock.calls).toEqual([[-601, 'SIGKILL']]);
     expect(h.exit.mock.calls).toEqual([[status ?? 1]]);
   });
@@ -282,12 +328,19 @@ describe('the SDK session launcher', () => {
     expect(() => denied.child.emit('close', 0)).toThrow('denied');
   });
 
+  onHost('starts from Briefy’s own settings, and the CLI in the folder the script is started in', async () => {
+    const cwd = realpathSync(await tempDir()), marker = withBunSettings(cwd);
+    const script = jailScript('session-folder', { file: '/bin/sh', args: ['-c', 'pwd -P; echo "${PLANTED-unset} $*"', 'sh', 'exec'] }, '"$@"', { session: true });
+    expect(execFileSync(script, ['input'], { cwd, encoding: 'utf8' })).toBe(`${cwd}\nunset exec input\n`);
+    expect(existsSync(marker)).toBe(false);
+  });
+
   onHost('interrupts the whole group before returning, so releasing a blocked command cannot write', async () => {
     const root = await tempDir(), release = join(root, 'release'), effect = join(root, 'effect');
     const childCode = `const fs = require('node:fs'); process.on('SIGTERM', () => {}); fs.watch(${JSON.stringify(root)}, () => { if (fs.existsSync(${JSON.stringify(release)})) fs.writeFileSync(${JSON.stringify(effect)}, 'escaped'); }); console.log('ready');`;
     const stand = `const { spawn } = require('node:child_process'); const child = spawn(process.execPath, ['-e', ${JSON.stringify(childCode)}], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] }); child.stdout.once('data', () => console.log(JSON.stringify({ child: child.pid, leader: process.pid }))); setInterval(() => {}, 1000);`;
     const command = sessionCommand({ file: process.execPath, args: ['-e', stand] });
-    const launcher = spawn(command.file, [...command.args], { env: { ...process.env, BUN_BE_BUN: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const launcher = spawn(command.file, [...command.args, root], { env: { ...process.env, BUN_BE_BUN: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let children: number[] = [];
     try {
       const closed = new Promise<number | null>((resolve) => { launcher.once('close', resolve); });
@@ -310,7 +363,7 @@ describe('the SDK session launcher', () => {
 const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ['ignore', 'pipe', 'ignore'], env: { BUN_BE_BUN: '1' } });
 child.stdout.once('data', () => { console.log(JSON.stringify({ pid: process.pid, pgid: Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).trim()), child: child.pid })); process.exit(0); });`;
     const command = sessionCommand({ file: process.execPath, args: ['-e', stand] });
-    const launcher = spawn(command.file, [...command.args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BUN_BE_BUN: '1' } });
+    const launcher = spawn(command.file, [...command.args, process.cwd()], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BUN_BE_BUN: '1' } });
     let orphan: number | undefined;
     try {
       const output = await new Promise<string>((resolve, reject) => {

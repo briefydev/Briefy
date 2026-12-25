@@ -13,7 +13,7 @@ import type { Store } from '../memory/store.js';
 import { leftSaid, numstatOf, quietIn, quietSaid } from '../core/changes.js';
 import { totalsOf } from '../ui/screens/diff.js';
 import { hunksOff, takeOff } from '../workers/diff-hub.js';
-import { advanceBranch } from '../workers/head.js';
+import { advanceBranch, awayOf } from '../workers/head.js';
 import { uncommittedWork } from '../workers/worktree.js';
 import { changedIn, pathsIn, pathsOf, within, type Changed } from './changes.js';
 import { baseOf, DIFF_MAX_CHARS, git, inCheckout, label, rangeOf, STAT_LINES, uncommittedIn, withBranch, withWork } from './results.js';
@@ -175,7 +175,6 @@ const leftLine = (left: string, row: Branched): readonly string[] => (left === '
 /** The diff of the task's work against the commit it started from, plus a stat header: its branch, or as it is shown. */
 export const diffOf = async (store: Store, repo: string, id: string, read: Read = 'branch'): Promise<Result<string, string>> => textOf(await diffRead(store, repo, id, read));
 
-/** A read as the text it carries. */
 const textOf = (read: Result<DiffRead, string>): Result<string, string> => (read.ok ? ok(read.value.text) : read);
 
 type Pane = { readonly files?: readonly Changed[]; readonly hunks: readonly Hunk[]; /** The lock files it changed, left out of `files` (`changes.ts quietIn`). */ readonly quiet?: readonly Changed[]; /** What its checkout holds and its branch does not, where the branch is what is shown. */ readonly uncommitted?: readonly string[] };
@@ -221,6 +220,8 @@ export const rejectHunk = (deps: { readonly store: Store; readonly bus: EventBus
   oneAtATime(`hunk:${repo}:${id}`, () => withWork(deps.store, id, async (row) => {
     const worktree = row.worktree;
     if (typeof worktree !== 'string' || worktree === '') return err(`${label(row)} has no checkout any more — /diff still reads its branch, but there is nothing to edit`);
+    const away = await awayOf({ path: worktree, branch: row.branch });
+    if (away !== null) return err(`nothing taken back: ${label(row)}'s checkout is ${away}`);
     // Read before the hunk goes: what is already uncommitted there is the worker's, never committed under your words.
     const left = await uncommittedWork(worktree);
     const taken = await toTakeBack(repo, row, want);

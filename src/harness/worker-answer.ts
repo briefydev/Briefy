@@ -4,7 +4,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { inputBasis } from './task-completion.js';
 // A structured answer from the existing task runner, in its normal pool, slot and checkpoint loop.
 // The caller owns the JSON schema and its retries; the worker's report carries those bytes in notes.
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, mapOk, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { filedAs } from '../memory/work-origin.js';
@@ -113,12 +113,11 @@ export const answerStart = (original: ShortJobRequest): { readonly brief: string
 /** Filed answers use their canonical request; direct runner answers keep their durable full prompt. */
 export const preparedAnswer = (store: Store, p: Progress): Progress => {
   const saved = store.transaction(() => attempt(() => {
-    const row = store.task(p.taskId);
-    if (!row.ok) throw row.error;
-    if (row.value === null) throw new Error(`no task #${p.taskId}`);
-    if (row.value.unreadableRequest === true) throw new Error('the saved answer request cannot be read; refusing its board label as a prompt');
-    const filed = [row.value.shortRequest, row.value.originalRequest, row.value.operation, row.value.targetId, row.value.fixId, row.value.evidence, row.value.inputState].some((field) => field !== undefined);
-    const line = filed ? answerStart(requestIn(row.value)).brief : row.value.brief;
+    const row = orThrow(store.task(p.taskId));
+    if (row === null) throw new Error(`no task #${p.taskId}`);
+    if (row.unreadableRequest === true) throw new Error('the saved answer request cannot be read; refusing its board label as a prompt');
+    const filed = [row.shortRequest, row.originalRequest, row.operation, row.targetId, row.fixId, row.evidence, row.inputState].some((field) => field !== undefined);
+    const line = filed ? answerStart(requestIn(row)).brief : row.brief;
     return { ...p, line, prepared: inputBasis(store, p.taskId), preparedLease: p.lease };
   }));
   if (!saved.ok) throw saved.error;
@@ -133,8 +132,7 @@ export const answerInput = (store: Store, p: Progress, queued: readonly string[]
 
 const runAnswer = async (runner: Pick<TaskRunner, 'run'>, f: FiledAnswer, assignmentReason?: string): Promise<Result<string, string>> => {
   const { brief, options } = answerStart(f.original);
-  const ran = await runner.run(f.taskId, brief, f.mode, { ...options, taskAt: f.taskAt, ...(f.rank === undefined ? {} : { rank: f.rank }), ...(assignmentReason === undefined ? {} : { assignmentReason }) });
-  return ran.ok ? ok(ran.value.notes ?? '') : ran;
+  return mapOk(await runner.run(f.taskId, brief, f.mode, { ...options, taskAt: f.taskAt, ...(f.rank === undefined ? {} : { rank: f.rank }), ...(assignmentReason === undefined ? {} : { assignmentReason }) }), (value) => value.notes ?? '');
 };
 
 /** The owner's choices for the roles that do code work: the front's chat model and the supervisor are not permission
@@ -201,8 +199,7 @@ const answerRequest = (prompt: string, at: AnswerAt): ShortJobRequest => ({
   inputState: { ...(at.from === undefined ? {} : { from: at.from }), ...(at.writers === undefined ? {} : { writers: [...at.writers] }) },
 });
 const answerModel = (o: Running, f: FiledAnswer): Result<string | undefined, string> => {
-  const pinned = f.mode === 'review' && o.reviewer !== undefined ? pinReviewer({ ...o.reviewer, store: o.store }, f.taskId, f.original.inputState.writers ?? []) : ok(null);
-  return pinned.ok ? ok(pinned.value === null ? undefined : reviewerExplanation(pinned.value)) : pinned;
+  return mapOk(f.mode === 'review' && o.reviewer !== undefined ? pinReviewer({ ...o.reviewer, store: o.store }, f.taskId, f.original.inputState.writers ?? []) : ok(null), (value) => value === null ? undefined : reviewerExplanation(value));
 };
 const runFiled = async (o: Running, f: FiledAnswer): Promise<Result<string, string>> => {
   const parent = accountingParent(o.store, f.original.repo ?? '', { taskId: f.taskId, taskAt: f.taskAt });
@@ -232,8 +229,7 @@ const bindAnswerRequest = (store: Store, child: { readonly id: string; readonly 
   const bound = bindFiledParent(store, { kind: 'task', id: child.id }, parent);
   if (!bound.ok || parent !== undefined) return bound;
   // Bind standalone legacy roots inside the same filing transaction.
-  const root = accountingParent(store, child.repo ?? '', { taskId: child.id });
-  return root.ok ? ok(undefined) : root;
+  return mapOk(accountingParent(store, child.repo ?? '', { taskId: child.id }), () => undefined);
 };
 const runRequested = async (o: Running, prompt: string, at: AnswerAt, prior: TaskRow | undefined): Promise<Result<string, string>> => {
   const original = prior === undefined ? answerRequest(prompt, at) : requestIn(prior);

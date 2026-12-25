@@ -3,7 +3,7 @@
 // exited 128 and took `npm ci` and `npm pack` down with it — and inside another repository it would have pointed
 // THAT repository's hooks at a folder it does not have.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect } from 'vitest';
@@ -33,6 +33,27 @@ const npm = (cwd: string, ...args: string[]): { readonly code: number | null; re
   const r = spawnSync('npm', args, { cwd, encoding: 'utf8', timeout: 60_000, env: { ...process.env, npm_config_update_notifier: 'false' } });
   return { code: r.status, said: `${r.stdout}${r.stderr}` };
 };
+
+/** The flags Briefy's launcher in `at` gives bun. */
+const ownSettings = (at: string): readonly string[] => ['--config', '--env-file'].map((flag) => `${flag}=${join(at, 'bin', 'bunfig.toml')}`);
+
+describe("a checkout's own settings for bun", () => {
+  onHost('are what its launcher starts the sources with', () => {
+    const dir = unpacked(realpathSync(fresh()));
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'src', 'cli.ts'), '');
+    writeFileSync(join(dir, 'bun'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+    const said = execFileSync('node', [join(dir, 'bin', 'briefy.js'), 'doctor'], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env['PATH'] ?? ''}` } });
+    expect(said.trim().split('\n')).toEqual([...ownSettings(dir), join(dir, 'bin', '..', 'src', 'cli.ts'), 'doctor']);
+  });
+
+  onHost('are what the sources start the daemon with', () => {
+    const file = join(fresh(), 'daemon.ts');
+    writeFileSync(file, `import { self } from '${join(root, 'src', 'core', 'runtime.ts')}';\nconsole.log(JSON.stringify(self('daemon').args));\n`);
+    const said = execFileSync(process.execPath, [...ownSettings(root), file], { encoding: 'utf8' });
+    expect(JSON.parse(said)).toEqual([...ownSettings(root), join(root, 'src', 'cli.ts'), 'daemon']);
+  });
+});
 
 describe('the package scripts', () => {
   onHost('npm pack works from a download with no .git', () => {

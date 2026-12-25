@@ -2,11 +2,11 @@
 // rounds and told it "This is your last round here". Each request is still held to its task's money room before it is
 // sent. A round that calls nothing and hands nothing back is told once to carry on; a second in a row ends the leg, its
 // words in prose taken as the report, so its work is kept and checked.
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RAW } from '../core/budgets.js';
-import { HAS_THE_MODEL, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { HAS_THE_MODEL, LOADS_FIRST, saidUntilFirst, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { CAPPED } from '../providers/models.js';
-import { standInProvider } from '../harness/request-fixture.js';
+import { commandsThenReport, standInProvider } from '../harness/request-fixture.js';
 import type { ChatRequest, Provider, StreamEvent, ToolCall } from '../providers/types.js';
 import type { AdapterId, Worker, WorkerEvent } from './adapter.js';
 import { commitAll, headSha, rawSpawn, tempDir, tempRepo, writeTree } from './fixture.js';
@@ -24,8 +24,8 @@ const workerOn = async (provider: Provider, o: { readonly id?: AdapterId; readon
 
 /** Words the round's output cap cut. */
 type Cut = { readonly cut: string };
-/** A leg of a model whose round `n` (from 1) does `said(n)`: what the leg ended on, and every request it was sent. */
-const legOf = async (said: (n: number) => ToolCall | string | Cut, tree?: { readonly path: string; readonly base: string }): Promise<{ readonly end: WorkerEvent | undefined; readonly sent: readonly ChatRequest[] }> => {
+/** A leg of a model whose round `n` (from 1) does `said(n)`: what the leg ended on, every request it was sent, and each call and result by its id. */
+const legOf = async (said: (n: number) => ToolCall | string | Cut, tree?: { readonly path: string; readonly base: string }): Promise<{ readonly end: WorkerEvent | undefined; readonly sent: readonly ChatRequest[]; readonly calls: readonly (readonly string[])[] }> => {
   const sent: ChatRequest[] = [];
   const provider = standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
     const now = said(sent.push(request)), words = typeof now === 'string' ? now : 'cut' in now ? now.cut : null;
@@ -34,9 +34,13 @@ const legOf = async (said: (n: number) => ToolCall | string | Cut, tree?: { read
   });
   const worker = await workerOn(provider, { cwd: tree?.path });
   let end: WorkerEvent | undefined;
+  const calls: string[][] = [];
   const events = tree === undefined ? worker.send('do a thing') : reportingEvents(worker, 'do a thing', { signal: new AbortController().signal, tree });
-  for await (const e of events) end = e;
-  return { end, sent };
+  for await (const e of events) {
+    end = e;
+    if (e.type === 'tool' || e.type === 'result') calls.push([e.type, e.id]);
+  }
+  return { end, sent, calls };
 };
 
 /** A report's notes, one paragraph each. */
@@ -48,6 +52,12 @@ it('runs past forty rounds, never told a last one, and what it hands back is its
   expect(leg.sent).toHaveLength(PAST_FORTY);
   expect(leg.sent.some((r) => JSON.stringify(r.messages).includes('last round'))).toBe(false);
   expect(leg.end).toMatchObject({ type: 'output', output: { kind: 'checkpoint', done: ['all of it'] } });
+});
+
+// A call with no id and no end could not hold the turn's silence clock, so a long build was ended with its worker.
+it('says each call by its id and its end, so a command still running is seen to run', async () => {
+  const leg = await legOf((n) => (n === 1 ? LISTS : { id: 'c2', name: 'report', input: emptyReport({ summary: 'did it' }) }));
+  expect(leg.calls).toEqual([['tool', 'c1'], ['result', 'c1'], ['tool', 'c2'], ['result', 'c2']]);
 });
 
 // A local model wrote its report as JSON in its answer, and the leg ended with no report.
@@ -128,6 +138,19 @@ it('asks the effort chosen for it from its next request, and none where nothing 
   await worker.tune?.({ effort: null });
   await leg();
   expect(sent.map((r) => ('effort' in r ? r.effort : 'its own'))).toEqual(['its own', 'high', 'its own']);
+});
+
+it('starts what an open worker’s commands run with at the first of them, again only where that failed, and ends it at the close', async () => {
+  const outputs: string[] = [], ECHO = 'echo "$MARK"';
+  const done = vi.fn(), start = vi.fn(() => Promise.resolve({ env: { MARK: 'open' }, done })).mockRejectedValueOnce(new Error('no folder for its asks'));
+  const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => commandsThenReport([ECHO, ECHO, ECHO], outputs) })
+    .spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), asYou: { start, first: () => Promise.resolve(false), asked: (_call, req) => Promise.resolve(req), ended: () => undefined } });
+  expect(start).not.toHaveBeenCalled();
+  for await (const e of worker.send('do a thing')) expect(e.type).not.toBe('error');
+  expect(outputs).toEqual(['not run: no folder for its asks', 'open', 'open']);
+  expect([start.mock.calls.length, done.mock.calls.length]).toEqual([2, 0]);
+  await worker.close();
+  expect(done).toHaveBeenCalledTimes(1);
 });
 
 const LOCAL = 'http://127.0.0.1:11434/v1';
@@ -216,4 +239,62 @@ it('gives the model back when a leg waiting for it is closed, so the next leg st
   expect((await next).at(-1)).toMatchObject({ type: 'output' });
   await first;
   expect(order).toEqual(['a', 'c']);
+});
+
+describe('a model server that says nothing while it loads', () => {
+  /** A leg on a server whose model says its first word once `answer` is called, and every event it said so far. */
+  const loading = async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const word = Promise.withResolvers<undefined>();
+    let requests = 0;
+    const worker = await workerOn({ ...standInProvider(async function* (_request, signal): AsyncGenerator<StreamEvent> {
+      requests += 1;
+      const cut = new Promise<true>((resolve) => { signal?.addEventListener('abort', () => { resolve(true); }, { once: true }); });
+      if (await Promise.race([word.promise, cut]) === true) { yield { type: 'error', message: 'Request was aborted.', dropped: true, cause: { kind: 'offline' } }; return; }
+      yield { type: 'tool_call', call: REPORTS };
+      yield { type: 'done', usage: USAGE, finish: 'tool', providerTtftMs: null };
+    }), slowToStart: true, local: { server: LOCAL, named: (model) => model, loaded: () => Promise.resolve(false) } });
+    const events: WorkerEvent[] = [];
+    const over = (async (): Promise<void> => { for await (const e of worker.send('do a thing')) events.push(e); })();
+    await vi.advanceTimersByTimeAsync(0);
+    return { worker, events, over, requests: () => requests, answer: () => { word.resolve(undefined); }, said: () => events.flatMap((e) => (e.type === 'retry' ? [e.reason] : [])) };
+  };
+
+  it('holds the leg on its one request however long it takes, saying what it waits on and for how long', async () => {
+    const l = await loading();
+    expect([l.worker.waitsTurn?.(), l.said()]).toEqual([true, []]);
+    await vi.advanceTimersByTimeAsync(RAW.wordWaitFirstMs);
+    expect(l.said()).toEqual([`${LOADS_FIRST} · 10 s so far`]);
+    await vi.advanceTimersByTimeAsync(RAW.wordWaitEveryMs * 20);
+    expect([l.said().length, l.said().at(-1)]).toEqual([21, `${LOADS_FIRST} · 20 min so far`]);
+    expect([l.worker.waitsTurn?.(), l.requests()]).toEqual([true, 1]);
+    l.answer();
+    await l.over;
+    expect([l.said().at(-1), l.events.filter((e) => e.type === 'retry' && e.again !== true).length, l.events.at(-1)?.type, l.worker.waitsTurn?.(), l.requests()]).toEqual([`${LOADS_FIRST} · its first word came after 20 min`, 1, 'output', false, 1]);
+  });
+
+  it('says nothing of a first word that comes at once', async () => {
+    const l = await loading();
+    l.answer();
+    await l.over;
+    expect([l.said(), l.events.at(-1)?.type]).toEqual([[], 'output']);
+  });
+
+  it('closes the request’s stream where the leg is left before its answer ends', async () => {
+    let closed = 0;
+    const stream = saidUntilFirst((async function* (): AsyncGenerator<StreamEvent> {
+      await Promise.resolve();
+      try { yield { type: 'delta', text: 'a' }; yield { type: 'delta', text: 'b' }; } finally { closed += 1; }
+    })(), Promise.resolve(null));
+    for await (const e of stream) { expect(e).toEqual({ type: 'delta', text: 'a' }); break; }
+    expect(closed).toBe(1);
+  });
+
+  it('ends at once on an interrupt, in its own words and not as a network that dropped', async () => {
+    const l = await loading();
+    await l.worker.interrupt();
+    await l.over;
+    expect([l.events, l.worker.waitsTurn?.()]).toEqual([[{ type: 'error', message: 'stopped while it waited for the model’s first word' }], false]);
+  });
 });

@@ -17,6 +17,7 @@ import { taskIn, taskRows, type Store } from '../memory/store.js';
 import { paneOf } from './findings.js';
 import { fixedIn } from './fix-line.js';
 import { blockingIn, blockingOf } from './severity.js';
+import { valuesOf } from '../core/result.js';
 
 /** One acceptance line the owner should not have to say twice: what it requires, where it came from, and what it
  *  is scoped to. `shall` is the SHALL half of an EARS line — `omissionsFor` supplies the WHEN. */
@@ -251,15 +252,13 @@ const undoneMerges = (tail: readonly Stamped[]): { readonly merged: number; read
  *  the gauge's ticks between them carry none. The events move into a finished task's tape; the ledger stays. */
 const weekTokens = (store: Pick<Store, 'usage' | 'tasks'>, repo: string, since: number): number => {
   const mine = new Set(taskRows(store).filter((t) => (t.repo ?? '') === repo).map((t) => t.id));
-  const rows = store.usage({ path: 'worker', since });
-  return (rows.ok ? rows.value : []).reduce((n, r) => (r.taskId !== null && mine.has(r.taskId) ? n + r.input + r.output : n), 0);
+  return valuesOf(store.usage({ path: 'worker', since })).reduce((n, r) => (r.taskId !== null && mine.has(r.taskId) ? n + r.input + r.output : n), 0);
 };
 
 /** **A week read as a week** (2026-09-25): the newest 2000 of these kinds, usage rows among them, was about twenty
  *  minutes of twenty workers — "this week" was the last twenty minutes. */
 export const loopNumbers = (store: Pick<Store, 'recent' | 'usage' | 'tasks'>, repo: string, now: number): LoopNumbers => {
-  const rows = store.recent(['task.verified', 'task.done', 'feedback.proposed', 'task.reviewed', 'task.merged', 'task.reverted'], WEEK_READ, repo, { at: now - WEEK_MS });
-  const tail = rows.ok ? rows.value : [];
+  const tail = valuesOf(store.recent(['task.verified', 'task.done', 'feedback.proposed', 'task.reviewed', 'task.merged', 'task.reverted'], WEEK_READ, repo, { at: now - WEEK_MS }));
   const verdicts = firstVerdicts(tail);
   const accepted = tail.filter((e) => e.type === 'task.done').length;
   const said = tail.filter((e) => e.type === 'feedback.proposed').length;

@@ -3,11 +3,14 @@
 // they already exist — the dial's (`harness/modes.ts DIAL_SAID`), the effort's (`harness/effort.ts EFFORT_SAID`),
 // the roles' (`core/roles.ts`: you say it, Briefy plans it, the worker builds, the
 // reviewer reads the diff) — so the dialog and the rest of Briefy never explain one thing two ways.
+import { wordOf } from '../core/schema.js';
 import { asProfile, DIAL_SAID, PROFILES } from '../harness/modes.js';
 import { DEFAULT_PROFILE } from '../harness/shadow.js';
 import { asEffort, EFFORT_SAID, EFFORTS, FAST_WORDS, fastWordOf, OWN_EFFORT, OWN_SAID } from '../harness/effort.js';
 import { asSuggestMode, DEFAULT_SUGGEST, SUGGEST_MODES, SUGGEST_SAID, suggestModeOf } from '../harness/suggest-mode.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
+import { notCovered } from '../core/own-work.js';
+import type { OwnWorkSet } from '../core/setting.js';
 import { SHOWN_ROLES, type Role } from '../core/roles.js';
 import { endpointOf } from '../core/commands.js';
 import { dialTo } from './keymap-cmd.js';
@@ -139,6 +142,43 @@ const review: ChoiceRow = {
   means: (word) => (word === 'on' ? 'on: every finished task that changed code gets a review' : 'off: no review · `/review <task>` asks for one'),
 };
 
+const setElsewhere = (s: SettingsInput): string => (s.view === null || s.view.ownWork.sets ? '' : 'set in Briefy’s own terminal on this machine');
+/** Strictest first: no single step goes past a looser value on its way to a stricter one. */
+const OWN_WORK = [{ word: 'sandbox', label: 'sandbox' }, { word: 'default', label: 'default' }, { word: 'no-sandbox', label: 'no sandbox' }] as const;
+const OWN_MEANS: Readonly<Record<string, string>> = {
+  default: 'default: chat lines run as you where its CLI can · tasks in the sandbox',
+  'no-sandbox': 'no sandbox: chat and tasks run as you, if the agent can',
+  sandbox: 'sandbox: your chat lines and tasks run in it',
+};
+const OWN_NAME = 'Your own work';
+const ownWorkHere = (s: SettingsInput): boolean => s.ui.settings?.set?.[OWN_NAME]?.here === true || s.view?.ownWork.held?.here === true;
+/** What each choice means for the chat and for tasks. A project that keeps its own sets that one, and its default is every project's. */
+const ownWorkMeans = (word: string, s: SettingsInput): string => {
+  if (setElsewhere(s) !== '') return `${OWN_WORK.find((x) => x.word === word)?.label ?? word}: ${setElsewhere(s)}`;
+  if (!ownWorkHere(s)) return OWN_MEANS[word] ?? '';
+  return word === 'default' ? 'default: this project follows what every project is set to' : `${OWN_MEANS[word] ?? ''} · this project`;
+};
+const ownWorkNow = (s: SettingsInput): string => {
+  const held = s.view?.ownWork.held ?? null;
+  if (s.view === null) return '';
+  return held === null || (ownWorkHere(s) && !held.here) ? 'default' : held.value === 'sandbox' ? 'sandbox' : held.value === 'open' ? 'no-sandbox' : wordOf(held.value);
+};
+const OWN_SETS: Readonly<Record<string, OwnWorkSet['own']>> = { sandbox: 'sandbox', 'no-sandbox': 'open' };
+const ownWork: ChoiceRow = {
+  kind: 'choice',
+  id: 'own-work',
+  name: OWN_NAME,
+  help: 'Whether what you type here runs as you, as in your own terminal.',
+  applies: 'sandbox: applies at once · no sandbox: to what starts next',
+  details: (s) => `A project can keep its own: /settings own-work sandbox here, typed in it, and default here drops it. Work from anywhere else always runs in the sandbox.\n\n${notCovered(s.view?.ownWork.chat)}`,
+  choices: OWN_WORK,
+  current: ownWorkNow,
+  choose: (word, s) => [{ type: 'call', method: 'ownwork.set', params: { own: OWN_SETS[word] ?? null, here: ownWorkHere(s) } }],
+  here: ownWorkHere,
+  means: ownWorkMeans,
+  held: setElsewhere,
+};
+
 const FAST_LABEL: Readonly<Record<string, string>> = { ask: 'ask', yes: 'on', no: 'off' };
 const FAST_MEANS: Readonly<Record<string, string>> = { ask: 'ask: a card asks the first time a project is set to low effort', yes: 'on: workers at low effort use it · billed to your usage credits', no: 'off: never used' };
 const fast: ChoiceRow = {
@@ -194,7 +234,7 @@ const work: Tab = {
   name: 'Work',
   groups: [
     { head: here, rows: [mode, publish, effort, prs, tasksHere] },
-    { head: everyProject, rows: [tasksAll, review, suggest, fast, goal, day] },
+    { head: everyProject, rows: [tasksAll, ownWork, review, suggest, fast, goal, day] },
   ],
 };
 

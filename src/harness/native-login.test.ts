@@ -1,6 +1,6 @@
 // The own-login user policy: advisory default, one remembered heads-up, explicit stops, honest ledger activity.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readdir, readFile, symlink, writeFile } from 'node:fs/promises';
@@ -108,19 +108,18 @@ describe('the native sign-in command for this Briefy home', () => {
     } finally { probe.mockRestore(); bin.mockRestore(); session.mockRestore(); }
   });
 
-  it('refuses unsafe profile configuration before vendor status can load it', async () => {
+  it('moves aside a config that could end the sign-in before vendor status can load it', async () => {
     const profile = await briefyCodexProfile();
     if (!profile.ok) throw new Error(profile.error);
     const file = join(profile.value, 'config.toml'), text = 'forced_login_method = "api"\n';
     await writeFile(file, text);
-    const probe = vi.spyOn(processes, 'execFile');
+    const bin = vi.spyOn(bins, 'onPath').mockReturnValue('/not-run'), held: boolean[] = [];
+    const probe = vi.spyOn(processes, 'execFile').mockImplementation(execFileReply(() => { held.push(existsSync(file)); return { code: 0, stderr: 'Logged in using ChatGPT' }; }));
     try {
-      const state = await nativeStatus();
-      expect(state.ok).toBe(false);
-      if (!state.ok) expect(state.error).toContain('unsupported setting “forced_login_method”');
-      expect(probe).not.toHaveBeenCalled();
-      expect(await readFile(file, 'utf8')).toBe(text);
-    } finally { probe.mockRestore(); }
+      expect(await nativeStatus()).toMatchObject({ ok: true, value: { ready: true } });
+      expect(held).toEqual([false]);
+      expect(await readFile(`${file}.set-aside`, 'utf8')).toBe(text);
+    } finally { probe.mockRestore(); bin.mockRestore(); }
   });
 
   it('shows and configures the same separate profile used by this home’s sessions', async () => {

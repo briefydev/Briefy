@@ -16,7 +16,7 @@ import { stderrOf } from '../core/git-output.js';
 import { within } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { BE_BUN } from '../core/runtime.js';
+import { codeOnRuntime } from '../core/runtime.js';
 import { coded } from './ignored-aside.js';
 import type { Jail } from './jail.js';
 import { MOST, namesOf } from './jail-paths.js';
@@ -37,13 +37,15 @@ const CLONE = `const { dlopen } = await import('bun:ffi');
 const lib = dlopen('/usr/lib/libSystem.B.dylib', { clonefile: { args: ['ptr', 'ptr', 'u32'], returns: 'i32' } });
 const [from, to] = process.argv.slice(1).map((p) => Buffer.from(p + '\\0'));
 process.exit(lib.symbols.clonefile(from, to, 0) === 0 ? 0 : 1);`;
-const cloned = async (from: string, to: string): Promise<boolean> =>
-  process.platform === 'darwin' && (await tryCatch(() => execOff(process.execPath, ['-e', CLONE, from, to], { env: { ...process.env, [BE_BUN]: '1' } }))).ok;
+const cloned = async (from: string, to: string): Promise<boolean> => {
+  const { file, args, env } = codeOnRuntime(CLONE, [from, to]);
+  return process.platform === 'darwin' && (await tryCatch(() => execOff(file, args, { env }))).ok;
+};
 
 /** Where no clone can be made (another volume, a file it cannot read), a copy that keeps links as links; it says why it
  *  failed. Elsewhere than macOS a filesystem that shares blocks shares them. */
 const COPY = process.platform === 'darwin' ? ['-a'] : ['-a', '--reflink=auto'];
-const copied = async (from: string, to: string): Promise<Result<void, string>> => {
+export const copied = async (from: string, to: string): Promise<Result<void, string>> => {
   if (await cloned(from, to)) return ok(undefined);
   const cleared = await dropTree(to);
   if (!cleared.ok) return err(cleared.error.message);
@@ -170,21 +172,28 @@ const unlocked = async (dir: string, how: { readonly below: boolean }): Promise<
   }
 };
 
+/** `gitdir`, a checkout's or a copy's of the pinned one, given that store's state as its own: what git writes from there, a
+ *  branch or a setting, stays in it. */
+export const ownState = async (gitdir: string, git: Pin): Promise<void> => {
+  const own = commonNamed(git) === git.gitdir ? gitdir : ownCommonOf(gitdir);
+  if (own !== gitdir) {
+    await ownLayout(gitdir, git.common);
+    await storeCopied(git.common, own);
+  }
+  for (const dir of new Set([gitdir, own])) await unlocked(dir, { below: false });
+  for (const name of ['refs', 'reftable']) await unlocked(join(own, name), { below: true });
+};
+
 /** The checkout's git dir copied beside the copy, laid out over the store Briefy pinned (`ownLayout`) with that store's
  *  state copied too, and the copy's `.git` naming it: what is written to either after the card reaches no git the run
  *  calls, and the worker's commits are read as they were at the card. A standalone git dir is a store itself. Each
  *  file is put in place of what the copy held there, never written through it. */
 const gitCopied = async (place: string, git: Pin): Promise<Result<void, string>> => {
-  const copy = gitCopyOf(place), own = commonNamed(git) === git.gitdir ? copy : ownCommonOf(copy);
+  const copy = gitCopyOf(place);
   const made = await copied(git.gitdir, copy);
   if (!made.ok) return made;
   const put = await tryCatch(async () => {
-    if (own !== copy) {
-      await ownLayout(copy, git.common);
-      await storeCopied(git.common, own);
-    }
-    for (const dir of new Set([copy, own])) await unlocked(dir, { below: false });
-    for (const name of ['refs', 'reftable']) await unlocked(join(own, name), { below: true });
+    await ownState(copy, git);
     await fileIn(join(place, GITFILE), `${GITDIR_LEAD}${copy}\n`);
   });
   return put.ok ? ok(undefined) : err(put.error.message);
@@ -208,7 +217,7 @@ export const dropCopy = async ({ place, temp }: Copy): Promise<Result<void, Erro
 
 /** A tree gone, folders a run left read-only (a Go module cache, a Bazel output) included: those are opened first,
  *  as `rm` cannot empty them. */
-const dropTree = async (at: string): Promise<Result<void, Error>> => {
+export const dropTree = async (at: string): Promise<Result<void, Error>> => {
   const gone = await tryCatch(() => rm(at, { recursive: true, force: true }));
   if (gone.ok) return gone;
   const opened = await tryCatch(() => openedBelow(at));

@@ -9,7 +9,7 @@ import type { Stamped } from './events.js';
 import { err, ok, type Result } from './result.js';
 
 export type Undo =
-  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string }
+  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** `says` for the person's own session, where it quotes a line or command that is not theirs (`saysTo`). */ readonly unquoted?: string }
   | { readonly kind: 'none'; readonly says: string };
 
 /** A repo's rows set aside because its folder turned out to hold a different repo (`renew.ts`): the inverse is
@@ -61,8 +61,11 @@ const lineInverse = (line: Line, lines: Lines, tasks: readonly string[]): Undo =
   const stops = tasks.length === 0 ? 'nothing was started' : `${named} ${tasks.length === 1 ? 'stops' : 'stop'}`;
   const made = lines.made.get(line.id);
   const born = lines.born.get(line.id);
-  return { kind: 'call', method: 'line.undo', params: { line: line.id, tasks: [...tasks], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }) }, says: `take back your line ${quoted(line.text)}: ${stops}`, confirm: `Take back your line ${quoted(line.text)}? ${stops}${backSaid(made, born, lines.copied.get(line.id))}.` };
+  return { kind: 'call', method: 'line.undo', params: { line: line.id, tasks: [...tasks], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }) }, says: `take back your line ${quoted(line.text)}: ${stops}`, unquoted: `take back a line not known to be the user’s own: ${stops}`, confirm: `Take back your line ${quoted(line.text)}? ${stops}${backSaid(made, born, lines.copied.get(line.id))}.` };
 };
+
+/** The tasks filed with a line's very words: an id alone does not say two lines are one. */
+const sameWords = (line: Line, lines: Lines): readonly string[] => (lines.tasks.get(line.id) ?? []).filter((id) => lines.of.get(id)?.text === line.text);
 
 const createdInverse = (e: Extract<Stamped, { type: 'task.created' }>, lines: Lines): Undo | null =>
   e.line === undefined ? forkInverse(e) : lineInverse(e.line, lines, lines.tasks.get(e.line.id) ?? [e.taskId]);
@@ -82,12 +85,12 @@ const taskInverse = (e: Stamped, lines: Lines): Undo | null => {
       method: 'task.revert',
       params: { taskId: e.taskId },
       says: `undo the merge of #${e.taskId}`,
-      confirm: `Undo the merge of #${e.taskId}? A revert commit is added to ${e.into ?? 'your branch'}; nothing is rewritten.`,
+      confirm: `Undo the merge of #${e.taskId}? What it landed is reverted on top of ${e.into ?? 'your branch'}; nothing is rewritten.`,
     };
   }
   if (e.type === 'task.failed' && e.message.startsWith('killed')) return killedInverse(e, lines);
   // Copies kept for a line whose work never started: the line is still its own `^Z` (a stop after the copy commit).
-  if (e.type === 'files.copied') return e.line === undefined ? null : lineInverse(e.line, lines, lines.tasks.get(e.line.id) ?? []);
+  if (e.type === 'files.copied') return e.line === undefined ? null : lineInverse(e.line, lines, sameWords(e.line, lines));
   return e.type === 'task.created' ? createdInverse(e, lines) : null;
 };
 
@@ -156,8 +159,24 @@ const backSays = (e: Extract<Stamped, { type: 'repo.left' }>): string => {
 const ranInverse = (e: Extract<Stamped, { type: 'chat.ran' }>): Undo => {
   const n = e.changed === 1 ? '1 file goes' : `${String(e.changed)} files go`;
   const says = `take back ${quoted(e.command)}: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran`;
-  return { kind: 'call', method: 'chat.unrun', params: { id: e.id }, says, confirm: `Take back ${quoted(e.command)}? ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran; anything changed in ${e.changed === 1 ? 'it' : 'them'} since is lost too.` };
+  return { kind: 'call', method: 'chat.unrun', params: { id: e.id }, says, ...(e.own === true ? {} : { unquoted: `take back a command not known to be the user’s own: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran` }), confirm: `Take back ${quoted(e.command)}? ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran; anything changed in ${e.changed === 1 ? 'it' : 'them'} since is lost too.` };
 };
+
+/** The curator is the only writer, so putting a memory back is proposing it again — with what it said. */
+const forgetInverse = (e: Extract<Stamped, { type: 'memory.forgotten' }>): Undo => ({
+  kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here, ...(e.owner === undefined ? {} : { owner: e.owner, kept: e.kept, ...(e.kept === 'before' ? { source: e.source } : {}) }) }, says: `remember "${e.text}" again`, confirm: '',
+  ...(e.owner === true ? {} : { unquoted: `remember m${String(e.id)} again, a line that is not the user’s own` }),
+});
+
+/** Whether everything the line an undo takes back filed is the person's own work, as the asker's `own` knows it. */
+const isOwn = (f: unknown): f is (id: string) => boolean => typeof f === 'function';
+const ownLine = (undo: Extract<Undo, { kind: 'call' }>, params: unknown): boolean => {
+  const own = typeof params === 'object' && params !== null && 'own' in params ? params.own : undefined, tasks: unknown = undo.params['tasks'];
+  return undo.method === 'line.undo' && isOwn(own) && Array.isArray(tasks) && tasks.length > 0 && tasks.every((id: unknown) => typeof id === 'string' && own(id));
+};
+/** What an undo says to the chat that asked: in the person's own session (`here`), a line or command not known to be theirs by a reference alone. */
+export const saysTo = async (undo: Undo, params: unknown, who: (() => Promise<string>) | undefined): Promise<string> =>
+  (undo.kind === 'call' && undo.unquoted !== undefined && !ownLine(undo, params) && await who?.() === 'here' ? undo.unquoted : undo.says);
 
 const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   if (e.type === 'repo.renewed') return renewInverse(e);
@@ -165,9 +184,8 @@ const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   if (e.type === 'chat.ran') return ranInverse(e);
   const task = taskInverse(e, lines);
   if (task !== null) return task;
-  // The curator is the only writer, so putting a memory back is proposing it again — with what it said.
   if (e.type === 'memory.forgotten') {
-    return { kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here }, says: `remember "${e.text}" again`, confirm: '' };
+    return forgetInverse(e);
   }
   // A project that left briefy (E7). The row and the chat leaving started again are the whole of what leaving did, so
   // putting both back is the whole of the inverse (task row 104) — and where `remove` also gave briefy's own checkouts

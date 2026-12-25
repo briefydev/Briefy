@@ -31,7 +31,7 @@ export type Repos = {
   /** The successor of an attachment being replaced right now — dropped as stale, the next one not yet booted —
    *  or `null` when nothing at this folder is in that window. `''` is the daemon's own folder, as for `of`. */
   readonly rebooting: (folder: string) => Promise<Result<Booted, string>> | null;
-  readonly all: () => readonly Booted[];
+  readonly all: () => readonly Booted[]; /** The folders whose attachment is on its way in or out now, each with its end: `all` names none of them. */ readonly moving: () => readonly { readonly at: string; readonly ends: Promise<unknown> }[];
   /** Stop a folder's attachment and forget it for good — the dry run's repo when it ends (task row 54): no call naming
    *  it boots it again, only an explicit attach. Nothing at that folder is a no-op. */
   readonly release: (folder: string) => Promise<void>;
@@ -91,7 +91,7 @@ export const createRepos = (o: ReposOptions): Repos => {
   if (o.shared.attached !== undefined) o.shared.attached.current = folders;
   // Two clients starting in the same repo at the same moment must wait on one attach, not race two pools.
   const inFlight = new Map<string, Promise<Result<Booted, string>>>();
-  const attaching = new Set<Promise<Result<Booted, string>>>();
+  const attaching = new Map<Promise<Result<Booted, string>>, string>();
   let halted = false;
   let shutdown: Promise<void> | undefined;
   // …and one stop: a stale attachment dropped while two clients ask for its folder is stopped once, and neither
@@ -370,7 +370,7 @@ export const createRepos = (o: ReposOptions): Repos => {
   const attach: Repos['attach'] = (cwd, a) => {
     if (halted) return Promise.resolve(err('the daemon is stopping'));
     const pending = attachOnce(cwd, a).finally(() => { attaching.delete(pending); });
-    attaching.add(pending);
+    attaching.set(pending, cwd);
     return pending;
   };
   // The daemon's door into any folder (`boot.ts Shared.fileIn`): its attachment's own filing, in the same call.
@@ -403,7 +403,7 @@ export const createRepos = (o: ReposOptions): Repos => {
     of: (repo) => attached.get(repo) ?? (repo === '' ? first : null),
     offer: o.shared.offer,
     prepare: o.shared.prepare,
-    all: () => [...attached.values()],
+    all: () => [...attached.values()], moving: () => [...[...attaching].map(([ends, at]) => ({ at, ends })), ...[...stopping].map(([at, { done: ends }]) => ({ at, ends }))],
     release,
     touch,
     rows: () => reposSummary(o.shared.store, { known: o.shared.config().repos, archived: o.shared.config().archived, attached: folders() }),
@@ -412,7 +412,7 @@ export const createRepos = (o: ReposOptions): Repos => {
       idle?.stop();
       cpu.stop();
       // An admitted boot or a retired front can still reach the shared store. Settle both before closing it.
-      const retired = await Promise.allSettled([...attaching, ...retiringFronts]);
+      const retired = await Promise.allSettled([...attaching.keys(), ...retiringFronts]);
       const stopped = await Promise.allSettled([...attached.values()].map((booted) => booted.stop()));
       attached.clear();
       const failures: unknown[] = [];

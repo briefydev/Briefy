@@ -51,6 +51,10 @@ export const soundSaid = (film: { readonly sound: boolean }): string => (film.so
  *  that attaches mid-park reads the restored row by them rather than by a reading of prose. */
 export const PARKED_ROW = 'waiting on you · parked';
 export const RESUMING_ROW = 'resuming';
+/** What a typed line waits for before its turn, on the status row: git runs one command at a time on a repository. */
+export const WAITS_FOR_GIT = 'waiting for git in this repository';
+/** Where the checkout stands, for a turn that went on without git's answer. */
+export const CHECKOUT_UNREAD = 'not read: git did not answer in time, so another git command may still be running here; read it before you say where it stands';
 /** **A task on its way to its worker** (row 59): its slot is taken, and its spec and its worker are being made. Every
  *  step's line opens with the one word, so the board, the crew and a client that attaches mid-start read the phase
  *  off the row by it. Until this the row said nothing for the 15 s a spec takes, and no worker row stood in the crew. */
@@ -122,7 +126,7 @@ export const roomHead = (lastAction: string): string => lastAction.split(' · ')
  *  failure. */
 export const KILLED_BY_YOU = 'killed by you';
 /** Why a call whose card was not a yes did not run: a person's no, or what the card closed with where nobody said no. */
-export const cardRefused = (tool: string, answer: string): string =>
+export const cardRefused = (answer: string, tool: string): string =>
   ['n', 'deny'].includes(answer) ? `denied by user: ${tool}` : `not allowed: ${tool}. Its card closed with “${answer}”`;
 /** **A stop Briefy made itself is never said as yours** (g305, 2026-12-04): an early review no longer wanted read
  *  "killed by you" on a run where the owner stopped nothing. Such a stop's reason opens with this, and so does the
@@ -133,6 +137,9 @@ export const stopWords = (reason: string | undefined, yours: string): string => 
 /** Where a verdict's must-fix go when the writer's own session takes them (`task.reviewed` `inSession`), as the news
  *  tells the front (`harness/front-wake.ts reviewedLine`); the room's row leaves it to the session's own line. */
 export const OWN_SESSION = 'its own session takes them';
+
+/** A merge the project's checks held back, in the words every surface says it with. */
+export const redSaid = (red: { readonly into: string; readonly checks: readonly string[] }): string => `${red.checks.join(', ')} red on the merge into ${red.into}`;
 
 /** What a command still running when it is answered says it is (`harness/front-actions.ts takenLine`): nothing it did
  *  yet can be taken back, so no corner offers `^Z` over it (`engine/say.ts cornerSaid`). */
@@ -150,9 +157,11 @@ export const stoppedBy = (message: string): string | null => {
   return why === undefined ? `by you${rest.replace(/^:\s*(stopped\b)?/u, ' ').trimEnd()}`.replace(/ {2,}/gu, ' ') : `by you — ${why.trimEnd()}`;
 };
 /** **A stop you made offers no resume** (the sixth walk, 2026-11-29: `/kill 23`, then a `Resume #23?` chip under the news
- *  of it): you ended it, so neither the news (`harness/front-wake.ts`) nor the chips (`ui/offer.ts`) name a next step.
- *  `/resume N`, typed, still takes it up. */
+ *  of it): you ended it, so neither the news as drawn (`harness/front-wake.ts`) nor the chips (`ui/offer.ts`) name a next
+ *  step. The box that asked said `/resume` takes it up (`stopResumes`), and the chat is told the same. */
 export const stoppedByYou = (message: string): boolean => stoppedBy(message) !== null;
+/** How stopped work is taken up again, one spelling for the stop box, the chat's news and what a stopped task left. */
+export const stopResumes = (taskId = ''): string => `/resume${taskId === '' ? '' : ` ${taskId}`} goes on`;
 /** **What the native Codex door says when new work is refused**: current action authority, the account's included usage, or
  *  a stop you set, or its login switched off — never a fault in the work. g185 (2026-10-28) was filed to find "the root
  *  cause" of two tasks that ended on the first. */
@@ -164,6 +173,15 @@ export const NATIVE_REFUSED = {
   reached: 'Your optional Codex stop at ',
   off: 'Briefy’s own Codex login is off. Enable it in Settings and restart Briefy, then retry.',
 } as const;
+/** What a call of a closed worker is told. */
+export const MOVED_CALL = 'this session was ended: the task goes on in the sandbox, in a new session — stop here and do nothing else';
+/** The row of a session that moved as it started on text the user sent; the text follows. */
+export const MAYBE_UNREAD = 'this may not have been read before the session moved to the sandbox, so send it again if you need to';
+/** What became of text sent to a session whose start was given up: no program had it, or one that was closed as it started. */
+export type TextFate = 'lost' | 'unread';
+const FATES: Readonly<Record<TextFate, string>> = { lost: 'was not delivered', unread: 'may not have been read' };
+/** That, on the row of the session, and on the row of its next start. */
+export const textRow = (fate: TextFate): string => `the text sent to it ${FATES[fate]}`, textBeforeRow = (fate: TextFate): string => `the text sent before ${FATES[fate]}`;
 /** An opted-in stop that has no weekly reading, with the vendor's reason when its read failed. Kept a refusal by its start. */
 export const nativeUnread = (reason: string | null): string => reason === null ? NATIVE_REFUSED.unread : `${NATIVE_REFUSED.unread} Codex said: ${reason}`;
 /** **How a failure opens when the fault is Briefy's own**: a brief its own code could not build, no worker's fault and
@@ -207,6 +225,8 @@ export const UNGATED = 'ungated — no checks ran';
  *  `.briefy.json` added beside the project's ran, and none of the project's did, so "no checks ran" stood beside a green
  *  `render-short`. Those prove the new work and never vouch for it (`harness/verify.ts gatedBy`). */
 export const UNGATED_OWN = 'ungated — none of the project’s checks ran';
+/** A finish of work that no check runs on, an investigation or a review: what its verdict holds is no pass. */
+export const NOT_CHECKED = 'not checked — no checks run on work of this kind';
 /** **A finish over red checks** (step 4, #179): the verifier refused, the judge took the report anyway (`recourse.ts`),
  *  and the row, the chat and the board said only `done`. Said beside the state wherever `UNGATED` is. */
 export const acceptedOverRed = (failing: readonly string[]): string => `accepted over red checks: ${failing.join(', ')}`;
@@ -275,7 +295,7 @@ const CONFLICT_SETTLED = `${CONFLICT_WORD} settled by `;
 const SETTLED_BY = ': ';
 export const conflictSettled = (by: string, answer: string): string => `${CONFLICT_SETTLED}${by}${SETTLED_BY}${answer}`;
 /** A permission card's answers, and the key that takes each on every surface that answers one (`ui/card-model.ts`). */
-export const PERMISSION_KEYS: Readonly<Record<string, string>> = { allow: 'y', always: 'a', deny: 'n' };
+export const PERMISSION_KEYS: Readonly<Record<string, string>> = { allow: 'y', session: 'r', project: 'a', always: 'a', deny: 'n' };
 /** **Which of a card's own answers a typed line is**: an option's exact text, or the key that takes it. Any other line
  *  is the person's own words and none of the card's answers, however much it reads like one. */
 export const optionSaid = (text: string, options: readonly string[], keys: Readonly<Record<string, string>> = {}): string | undefined => {

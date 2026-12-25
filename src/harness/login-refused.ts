@@ -2,7 +2,7 @@
 // three tasks failed the same way, each a fresh start the key could never pass). When its selected route is refused, the task pauses with the fix in its words — paste a working key, or sign in again — and
 // `/resume` takes it up. Nothing moves it to another way of paying by itself: plan or key is the owner's choice.
 import { createHash } from 'node:crypto';
-import { attempt, err, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, orThrow, tryCatch, type Result } from '../core/result.js';
 import type { Report } from '../workers/report.js';
 import { NO_WORKER, type Placement } from './assign.js';
 import type { Failed, Quota } from './quota.js';
@@ -16,6 +16,7 @@ import { holdsPlan, planStatus } from '../providers/chatgpt-plan.js';
 import { asAdapterId, type WorkerAdapter } from '../workers/adapter.js';
 import { roleOfMode } from './roles.js';
 import { waitFor } from '../core/wait.js';
+import { everyEvent } from '../memory/every-event.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { asMode, type Mode } from '../core/intent.js';
 import type { Stamped } from '../core/events.js';
@@ -95,19 +96,11 @@ const replayHold = (records: Map<string, HeldRoute>, candidates: ReadonlyMap<str
   if (row !== undefined && e.routeHold !== undefined) records.set(e.taskId, restoredRoute(e, row));
 };
 const recordedHolds = (store: Store): ReadonlyMap<string, HeldRoute> => {
-  const rows = store.tasks();
-  if (!rows.ok) throw rows.error;
-  const candidates = new Map(rows.value.filter((r) => r.state === 'paused' && r.room === '').map((r) => [r.id, r]));
-  const records = new Map<string, HeldRoute>(), pageSize = 2000;
-  let seq = 0;
-  while (candidates.size > 0) {
-    const page = store.recent(['task.alert', 'task.resumed', 'question.answered'], pageSize, undefined, { seq, order: 'oldest' });
-    if (!page.ok) throw page.error;
-    for (const e of page.value) replayHold(records, candidates, e);
-    const last = page.value.at(-1);
-    if (page.value.length < pageSize || last === undefined) break;
-    seq = last.seq + 1;
-  }
+  const rows = orThrow(store.tasks());
+  const candidates = new Map(rows.filter((r) => r.state === 'paused' && r.room === '').map((r) => [r.id, r]));
+  const records = new Map<string, HeldRoute>();
+  if (candidates.size === 0) return records;
+  orThrow(everyEvent(store, ['task.alert', 'task.resumed', 'question.answered'], {}, (e) => { replayHold(records, candidates, e); }));
   return records;
 };
 type HoldOptions = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'quota' | 'login' | 'loginEvents'> & {
@@ -172,20 +165,16 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
   };
   const stillHeld = (id: string, route: HeldRoute): boolean => {
     if (inactive(id) || held.get(id) !== route || !sameRoute(route.pick, o.current(id, route.mode))) return false;
-    const read = o.store.task(id);
-    if (!read.ok) throw read.error;
-    const state = read.value;
+    const state = orThrow(o.store.task(id));
     return state?.state === 'paused' && state.summary === route.outcome;
   };
   const needsHold = (route: HeldRoute, diagnostic: LoginRow | undefined): boolean =>
     diagnostic?.ready !== true || (route.quota && o.quota.load(route.pick.adapter) === Number.POSITIVE_INFINITY);
   const goalAllows = (id: string): boolean => {
-    const row = o.store.task(id);
-    if (!row.ok) throw row.error;
-    if (row.value?.goalId === null || row.value === null) return true;
-    const goal = o.store.goal(row.value.goalId);
-    if (!goal.ok) throw goal.error;
-    return goalShut(goal.value) === null && (goal.value === null || !pausedByOwner(goal.value));
+    const row = orThrow(o.store.task(id));
+    if (row?.goalId === null || row === null) return true;
+    const goal = orThrow(o.store.goal(row.goalId));
+    return goalShut(goal) === null && (goal === null || !pausedByOwner(goal));
   };
   const eligible = (id: string, route: HeldRoute): boolean => {
     if (stillHeld(id, route)) return goalAllows(id);

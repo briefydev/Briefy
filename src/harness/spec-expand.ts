@@ -6,13 +6,14 @@
 // invents is judged by regex, and the repo's own checks are the gate.
 import type { EventBus } from '../core/events.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
+import { orThrow } from '../core/result.js';
 import { contentWords } from '../core/tokens.js';
 import { taskIn, taskMemoryContext, type Store } from '../memory/store.js';
 import { declaredChecks } from './checks.js';
 import { workerCarried, workerFloor } from './spec-answered.js';
 import type { Acceptance, Spec } from './spec.js';
 import { carriedFor } from './learned.js';
-import { dismissed } from '../memory/kinds.js';
+import { dismissed } from '../memory/kinds.js'; import { keptHere, toldFor } from '../memory/store-repo.js';
 import { createAhead } from './spec-ahead.js';
 import { compiledSpec } from './spec-beside.js';
 import { waiting } from './legs.js';
@@ -20,11 +21,8 @@ import { TERMINAL } from './landing.js';
 import { SPEC_ROW, specPhased, type SpecPhase } from '../core/words.js';
 import { saysAssumed } from './openings.js';
 
-/** What the compile hands back: the brief a worker is started on, or — where the developer's own answer cannot be
- *  squared with a line of the spec — the one reason it must not be started at all (T58 row 2). `refused` is empty
- *  for every brief that may run, and the runner says the other kind on the row rather than building to a contract
- *  it already knows is wrong. */
-/** `closed`: the compile ended the row itself, so the runner says nothing more of it. */
+/** What the compile hands back: the brief a worker is started on, or in `refused` the one reason it must not be started,
+ *  which the runner says on the row: the user's own answer cannot be squared with a line of the spec. `closed`: the compile ended the row itself, so the runner says nothing more of it. */
 type Compiled = { readonly brief: string; readonly refused: string; readonly closed?: true };
 
 /** The compiler as the runner holds it: one task line in, the same line with its spec appended out. The spec
@@ -37,10 +35,8 @@ export type Compiler = (o: {
   readonly mode: Mode;
   readonly cwd: string;
   readonly base: string;
-  /** Why the task was stopped while this compile was away on its awaits — the supervisor's two calls and the card
-   *  — or nothing. Read before a card goes up and before the spec is written: a kill that landed in between has
-   *  closed the row already, so neither happens for it (the owner's task #2, 2026-09-16). Absent where nothing can
-   *  stop the task: an eval compiling a line on its own. */
+  /** Why the task was stopped while this compile was away on its awaits, or nothing: a stopped task gets no card and no
+   *  spec. Absent where nothing can stop the task: an eval compiling a line on its own. */
   readonly stopped?: () => string | undefined;
 }) => Promise<Compiled>;
 
@@ -49,29 +45,19 @@ export type CompilerDeps = {
   /** Where the compile says it is done: the row seeds the next client, the bus reaches the one that is open. */
   readonly bus: EventBus;
   readonly repo: string;
+  readonly ownContext?: (id: string) => boolean;
 };
 
 /** What the owner already said, ranked against *this* line — never the whole of memory poured into every task. A
  *  worker's lessons were handed here too until 2026-12-13: the repo's AGENTS.md and the worker CLI's memory hold them. */
-const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mode; readonly taskId?: string }, carried: readonly Acceptance[] = []): { readonly feedback: readonly string[] } => {
+const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mode; readonly taskId?: string; readonly goalId?: string }, carried: readonly Acceptance[] = []): { readonly feedback: readonly string[] } => {
   const words = contentWords(o.line);
-  const context = taskMemoryContext(d.store, d.repo, o.taskId);
-  const hits = d.store.recall(words.join(' '), RECALL, d.repo, { goalId: context.goalId ?? null });
-  if (!hits.ok) throw hits.error;
-  const found = hits.value;
-  // **The owner's standing corrections come first, by tag, not by wording** (part E item 2). `carriedFor` reads the
-  // mode a correction was filed under; the recall hits follow it, so an untagged or path-tagged `feedback` row
-  // reaches a brief by recall as it did. Without the first list a standing correction for every task of a mode
-  // could not be reached at all.
-  // **Only the owner's own words are acceptance** (row 5): a `feedback` row a worker wrote — a report's lesson
-  // curated under the wrong kind, a failure line — is a note like any lesson, never a SHALL the next task is
-  // judged by. `carriedFor` reads the kept rows, which the loop writes with `user` provenance on the owner's `y`.
-  // **Nor is a dismissal** (the owner's store, 2026-10-24): its reason is theirs, kept so the next review drops the
-  // finding (`dismiss.ts`), and #1499 and #1500 were judged by other tasks' dismissals as Omissions.
+  const context = taskMemoryContext(d.store, d.repo, o.taskId), id = o.taskId ?? o.goalId, told = id === undefined ? keptHere(d.store, d.repo) : toldFor(d, id);
+  const found = orThrow(told.recall(words.join(' '), RECALL, d.repo, { goalId: context.goalId ?? null }));
+  // Standing corrections are found by the mode they were filed under (`carriedFor`), ahead of what the wording recalls.
+  // Only the user's own words are acceptance: a worker's note is not, and neither is the reason of a dismissal.
   const theirs = (m: { readonly provenance: string; readonly source: string }): boolean => m.provenance === 'user' && !dismissed(m);
-  const kept = d.store.byKind('feedback', d.repo, context.goalId ?? null);
-  if (!kept.ok) throw kept.error;
-  const corrections = kept.value.filter(theirs);
+  const corrections = orThrow(told.byKind('feedback', d.repo, context.goalId ?? null)).filter(theirs);
   // A carried correction is still theirs even when the new task's wording no longer recalls it.
   const inherited = carried.length === 0 ? [] : corrections.filter((m) => carried.some((a) => a.shall === m.text)).map((m) => m.text);
   return { feedback: [...new Set([...carriedFor(corrections, o), ...found.filter((m) => m.kind === 'feedback' && theirs(m)).map((m) => m.text), ...inherited])] };
@@ -80,17 +66,14 @@ const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mo
 const RECALL = 8;
 
 /** A row a stop has already closed: a card a draft would raise for it stands for the whole of `WORKER.askTimeoutMs`. */
-const closed = (store: Store, taskId: string): boolean => {
-  const rows = store.tasks();
-  return rows.ok && rows.value.some((r) => r.id === taskId && TERMINAL.has(r.state));
-};
+const closed = (store: Store, taskId: string): boolean => TERMINAL.has(taskIn(store, taskId)?.state ?? '');
 
 /** What a line compiles to before a task is started on it (row 59): the spec. Nothing is written to a row here but
  *  what the compile's own `phase` says (S205) — a draft made while the plan card is read has none and may go with the
  *  card; the compile that takes it writes the row. */
 type Draft = { readonly spec: Spec };
 
-type DraftInput = { readonly line: string; readonly mode: Mode; readonly cwd: string; readonly base: string; readonly phase?: (p: SpecPhase) => void; readonly taskId?: string };
+type DraftInput = { readonly line: string; readonly mode: Mode; readonly cwd: string; readonly base: string; readonly phase?: (p: SpecPhase) => void; readonly taskId?: string; /** The goal a draft with no task yet is for. */ readonly goalId?: string };
 
 const draftSpec = async (d: CompilerDeps, o: DraftInput): Promise<Draft> => {
   const declared = await declaredChecks(o.cwd, o.base);
@@ -99,20 +82,16 @@ const draftSpec = async (d: CompilerDeps, o: DraftInput): Promise<Draft> => {
   return { spec: await workerFloor(input, o.phase) };
 };
 
-/** The row's line while its spec is written: the step — and what the filing assumed, kept after it (16.3, row 59).
- *  The assumption was the row's whole line, there so the developer reads it and corrects it; the step must not
- *  write over it. */
+/** The row's line while its spec is written: the step, and after it what the filing assumed, for the user to correct. */
 const specLine = (said: string): string => (!saysAssumed(said) ? SPEC_ROW : said.startsWith(SPEC_ROW) ? said : `${SPEC_ROW} · ${said}`);
 
-/** **Said on the row while the spec is written** (row 59): the 15 s the row said nothing for, with no worker in the
- *  crew. A draft already written is no wait, and says nothing. */
+/** **Said on the row while the spec is written.** A draft already written is no wait, and says nothing. */
 const writing = (d: CompilerDeps, taskId: string, early: { readonly done: () => boolean } | null): void => {
   if (early?.done() !== true) waiting(d, taskId, specLine(taskIn(d.store, taskId)?.lastAction ?? ''));
 };
 
-/** Each part of the spec, said on the row as it begins (S205) — never on a row a stop has closed. `sizing` follows
- *  the judge's await and `coverage` the expansion's, which are where `/kill` on a queued task lands (2026-09-16,
- *  #2): the part said after it wrote over the failed row's line and raised an alert after `task.failed`. */
+/** Each part of the spec, said on the row as it begins, and never on a row a stop has closed: a `/kill` of a queued task
+ *  lands while one is awaited. */
 const phased = (d: CompilerDeps, taskId: string, stopped: () => string | undefined): ((p: SpecPhase) => void) => (p) => {
   if (stopped() !== undefined || closed(d.store, taskId)) return;
   waiting(d, taskId, specPhased(specLine(taskIn(d.store, taskId)?.lastAction ?? ''), p));
@@ -121,7 +100,7 @@ const phased = (d: CompilerDeps, taskId: string, stopped: () => string | undefin
 export const createCompiler = (d: CompilerDeps): Compiler => {
   // Every task of a plan drafted while its card is read, all at once (`spec-ahead.ts`): a goal's own line, never
   // compiled again here, and the task that waited on another starts on a spec already written.
-  const ahead = createAhead<Draft>({ bus: d.bus, store: d.store, draft: (line, mode) => draftSpec(d, { line, mode, cwd: d.repo, base: '' }) });
+  const ahead = createAhead<Draft>({ bus: d.bus, store: d.store, draft: (line, mode, goalId) => draftSpec(d, { line, mode, goalId, cwd: d.repo, base: '' }) });
   return async (o) => {
     // A task's own validated spec is kept; one another task wrote is floored again for this one.
     const carried = workerCarried(d, o, (line, omissions) => ({ feedback: recalled(d, { ...o, line }, omissions).feedback }));

@@ -87,7 +87,7 @@ export const movesOf = (props: ClientProps, get: () => State, put: (next: State)
   return {
     reattach: (a, o = {}) => {
       const attached = { repo: a.repo, folder: a.folder ?? a.repo, candidate: a.candidate, adapters: a.adapters, terminals: a.terminals ?? [] };
-      moveTo({ attached, screen: { ...initial(a.candidate, a.asks), folder: attached.folder, relay: a.relay ?? false, browser: a.browser ?? null }, tree: restoreTree(a.board), watched: openedWatched(a.ready), profile: a.profile, shadow: a.shadow }, { fronts: a.fronts, sizes: a.sizes, ...(o.asked === undefined ? {} : { asked: o.asked }) });
+      moveTo({ attached, screen: { ...initial(a.candidate, a.asks), folder: attached.folder, relay: a.relay ?? false, phone: a.phone ?? false, browser: a.browser ?? null }, tree: restoreTree(a.board), watched: openedWatched(a.ready), profile: a.profile, shadow: a.shadow }, { fronts: a.fronts, sizes: a.sizes, ...(o.asked === undefined ? {} : { asked: o.asked }) });
     },
     // Every repo's cards are heard wherever this window stands, so the ones open now are the truth of what is open.
     restore: (folder) => {

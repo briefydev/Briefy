@@ -56,10 +56,14 @@ export const snapshotsInUse = async (): Promise<Result<readonly string[], string
 export const keeperFiles = (h: Holders): readonly string[] => h.pids.length === 0 && h.lost.length === 0 ? [] : ['bridge', 'jails', 'answers', 'tmp'];
 export const keeperRoots = (h: Holders): readonly number[] => h.pids;
 
+/** Whether a holder ended, and the programs of closed sessions one stays for (`keeper-stop.ts`): none where all ended. */
+export type HoldersStopped = { readonly ended: boolean; readonly left: readonly string[] | null };
+const stays = z.object({ left: z.array(z.string()) });
 /** `briefy stop`: every holder told, the current one and any older one still holding rooms. */
-export const stopKeeper = async (o: { readonly force: boolean }): Promise<Result<unknown, string>> => {
-  const answers = await Promise.all([PROTOCOL, ...OLDER].map((protocol) => contactKeeper(placeOf(protocol), 'stop', o)));
+export const stopKeeper = async (o: { readonly force: boolean }): Promise<Result<HoldersStopped, string>> => {
+  const answers = await Promise.all([PROTOCOL, ...OLDER].map((protocol) => contactKeeper(placeOf(protocol), 'stop', { ...o, leave: true })));
   const refused = answers.find((a) => !a.ok);
   if (refused !== undefined) return refused;
-  return ok(answers.some((a) => a.ok && a.value === 'stopped') ? 'stopped' : null);
+  const staying = answers.flatMap((a) => { const said = a.ok ? stays.safeParse(a.value) : null; return said?.success === true ? [said.data.left] : []; });
+  return ok({ ended: answers.some((a) => a.ok && a.value === 'stopped'), left: staying.length === 0 ? null : [...new Set(staying.flat())] });
 };

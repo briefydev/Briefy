@@ -7,10 +7,10 @@ import { otherCopy, runningFrom, runningVersion, upgradeWith } from './install.j
 import { newer } from '../core/update-check.js';
 import { runtimeName } from '../core/runtime.js';
 import { browserInstalled } from '../workers/browser.js';
-import { access, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { PUBLISHING_SAID, publishingDoor, readConfig, rolesIn, type Config } from '../core/config.js';
-import { NO_PUSH_SIGNAL, runsConfigHooks } from '../tools/push-ask.js';
+import { gitsUnasked, workersWay } from '../tools/push-ask.js';
 import { SQLITE_NAME } from '../memory/db.js';
 import { homeUnusable, paths, socketAnswers, socketTooLong } from '../core/paths.js';
 import { err, tryCatch, type Result } from '../core/result.js';
@@ -26,8 +26,9 @@ import { listed, loadCatalog } from '../providers/catalog.js';
 import { loadPrices } from '../providers/prices.js';
 import { catalogPath, loadDiscovered } from './discovery.js';
 import { pricesPath } from './pricing.js';
-import { detectJailBackend, refusedFolders } from '../workers/jail.js';
-import { workerGit } from '../workers/env.js';
+import { detectJailBackend, ledFolders, refusedFolders } from '../workers/jail.js';
+import { workerGit } from '../workers/worker-git.js';
+import { variablesCheck } from '../workers/variables-check.js';
 import { isOurDaemon, living } from '../pid.js';
 import { declaredChecks, LOOP_REMOVED } from './checks.js';
 import { countStalls, STALL_WINDOW_MS } from '../core/stalls.js';
@@ -36,6 +37,12 @@ import { capsLine, capsOf } from '../ui/caps.js';
 import { foldRow } from '../ui/markdown.js';
 import { FIRST_COMMIT_NEXT, folderState, repoRoot } from '../core/repo.js';
 import { placeSaid, STARTS_HERE } from '../core/refuse-init.js';
+import { addressesIn, otherHosts } from '../core/git-host.js';
+import { gh as ownGh, type Gh } from './gh.js';
+import { git } from './landed.js';
+import { ownWorkSaid } from '../core/own-work.js';
+import { askDaemon } from '../clients/ask-daemon.js';
+import { EVERY, ownWorkHeld, settingIn } from '../core/setting.js';
 import { repoKey, folderKey } from '../core/same-path.js';
 import { workerSetupCheck } from '../workers/worker-setup.js';
 import { assignmentInput, type Outcomes } from './assign.js';
@@ -199,11 +206,9 @@ export const loginsCheck = async (cwd: string = process.cwd()): Promise<Check> =
 };
 
 export const storeCheck = (where: Pick<typeof paths, 'home' | 'db'> = paths): Check => {
-  // A home that cannot be made or written has no store in it and never will: without this the row read as
-  // "none yet — the first run creates " (an empty BRIEFY_HOME) or as SQLite's own words (bugs #9).
+  // A home that cannot be made or written has no store in it and never will.
   if (homeUnusable(where.home) !== '') return { name: 'store', ok: false, detail: 'nowhere to keep it — the daemon line above says why' };
-  // No store file yet: SQLite's "unable to open database file" read as a broken install on a fresh clone (R27), and on
-  // a home made before the first run. The file is read, not its folder (the plan of 2026-12-12).
+  // The file is looked for, not its folder: a home can be made before the first run.
   if (!existsSync(where.db)) return { name: 'store', ok: true, detail: `none yet — the first run creates ${where.db}` };
   const store = openStore(where.db, undefined, { reading: true });
   if (!store.ok) return { name: 'store', ok: false, detail: store.error.message };
@@ -236,23 +241,24 @@ const publishCheck = async (cwd: string): Promise<Check> => { const root = await
   return { name: 'github', ok: true, detail: w === null ? 'not chosen — full-auto asks before its first push · /github pr|merge|local' : `${w}: ${PUBLISHING_SAID[w]} · /github changes it` }; };
 /** A git failure is said once; repository checks only run after the worker's executable has worked. */
 export const repositoryChecks = async (cwd: string): Promise<readonly Check[]> => {
-  const git = await workerGit(cwd);
-  const unasked = git.ok && !(await runsConfigHooks(git.value.file)) ? { more: [NO_PUSH_SIGNAL] } : {};
+  const git = await workerGit(cwd, workersWay);
+  const more = git.ok ? await gitsUnasked(git.value, cwd) : [], unasked = more.length === 0 ? {} : { more };
   return git.ok ? [{ name: 'git', ok: true, detail: `${git.value.file} · ${git.value.version}`, ...unasked }, await repoCheck(cwd, git.value.file), ...await checksCheck(cwd), await publishCheck(cwd)] : [{ name: 'git', ok: false, detail: git.error }];
 };
 
-const worktreesCheck = async (): Promise<Check> => {
-  const there = await tryCatch(() => access(paths.worktrees));
-  if (!there.ok) return { name: 'worktrees', ok: true, detail: 'none yet' };
-  const dirs = await tryCatch(() => readdir(paths.worktrees));
-  const count = dirs.ok ? dirs.value.length : 0;
-  return { name: 'worktrees', ok: true, detail: `${String(count)} repo${count === 1 ? '' : 's'} under ${paths.worktrees}` };
+export const worktreesCheck = async (at = paths.worktrees): Promise<Check> => {
+  const dirs = await tryCatch(() => readdir(at));
+  if (!dirs.ok) return { name: 'worktrees', ...('code' in dirs.error && dirs.error.code === 'ENOENT' ? { ok: true, detail: 'none yet' } : { ok: false, detail: `${at} could not be read: ${dirs.error.message}` }) };
+  const count = dirs.value.length;
+  return { name: 'worktrees', ok: true, detail: `${String(count)} repo${count === 1 ? '' : 's'} under ${at}` };
 };
 
-const prCheck = async (): Promise<Check> => {
-  const gh = await tryCatch(() => run('gh', ['--version']));
-  if (!gh.ok) return { name: 'gh', ok: true, detail: 'not installed — /pr needs it; everything else works without it' };
-  return { name: 'gh', ok: true, detail: gh.value.stdout.split('\n')[0] ?? 'installed' };
+/** The GitHub login, and why this repo's GitHub issues are not read, where its remotes are on hosts `gh` does not know. */
+export const prCheck = async (cwd: string, gh: Gh = ownGh): Promise<Check> => {
+  const version = await gh(cwd, ['--version']);
+  if (!version.ok) return { name: 'gh', ok: true, detail: 'not installed — /pr needs it; everything else works without it' };
+  const remotes = await git(cwd, ['remote', '-v']), others = remotes.ok ? await otherHosts((args) => gh(cwd, args), addressesIn(remotes.value)) : [];
+  return { name: 'gh', ok: true, detail: version.value.split('\n')[0] ?? 'installed', ...(others.length === 0 ? {} : { more: [`no GitHub issues are read for this repo: its remote is on ${others.join(', ')}, and gh is not signed in there`, `if that is GitHub Enterprise: gh auth login --hostname ${others[0] ?? ''}`] }) };
 };
 
 /** `briefy --host` reaches another machine's daemon through your own ssh (`host.ts`); `ssh -V` answers on stderr. */
@@ -264,11 +270,10 @@ const sshCheck = async (): Promise<Check> => {
 
 /** The settings that change how work runs. The chat is the models row's to say. */
 export const configCheck = async (): Promise<Check> => {
-  const config = await readConfig(paths.config), more = refusedFolders(config.workerReads);
-  return { name: 'settings', ok: more.length === 0, detail: `policy: ${config.policy} · review: ${config.review}${config.pin === '' ? '' : ` · pinned to ${config.pin}`}`, ...(more.length === 0 ? {} : { more }) };
+  const config = await readConfig(paths.config), refused = refusedFolders(config.workerReads), more = [...refused, ...ledFolders(config.workerReads)];
+  return { name: 'settings', ok: refused.length === 0, detail: `policy: ${config.policy} · review: ${config.review}${config.pin === '' ? '' : ` · pinned to ${config.pin}`}`, ...(more.length === 0 ? {} : { more }) };
 };
 
-/** The boundary every worker runs inside (M11-A): its absence is the one ✗ that means "no task can run here". */
 /** The daemon's browser: installed, or the one command that installs it. A machine without
  *  one still runs every task that needs no page; a brief that names one is refused at filing, not eleven minutes in. */
 const browserCheck = async (): Promise<Check> => {
@@ -279,6 +284,17 @@ const browserCheck = async (): Promise<Check> => {
 const jailCheck = (): Check => {
   const backend = detectJailBackend();
   return backend.ok ? { name: 'jail', ok: true, detail: backend.value === 'off' ? 'OFF — BRIEFY_JAIL=off: workers run unconfined' : `${backend.value} — every agent's commands run inside it (the CLI that reads your own login runs outside it, its file tools held to the same walls)` } : { name: 'jail', ok: false, detail: backend.error };
+};
+
+/** Where the user's own work runs: as the running daemon holds it, which may be what it could not save, else as the file has it. */
+export const ownWorkCheck = async (cwd: string, ask: typeof askDaemon = askDaemon): Promise<Check> => {
+  const root = await repoRoot(cwd);
+  const repo = root.ok ? repoKey(root.value) : EVERY;
+  const asked = await ask('ownwork.get', { repo });
+  const told = ownWorkHeld.safeParse(asked.ok ? asked.value : undefined);
+  if (told.success) return { name: 'own work', ok: true, detail: `${ownWorkSaid(told.data)} · as the running Briefy holds it` };
+  const { prefer } = await readConfig(paths.config);
+  return { name: 'own work', ok: true, detail: `${ownWorkSaid(settingIn('ownWork', repo, prefer))} · read from ${paths.config}: no running Briefy answered` };
 };
 
 /** The checks row where the folder has no commit yet. */
@@ -316,9 +332,8 @@ const terminalCheck = async (): Promise<Check> => {
   return { name: 'terminal', ok: true, detail: `${program} (${process.env['TERM'] ?? ''}) — ${answersLine(answers, caps)}`, more: [capsLine(caps)] };
 };
 
-/** **What Briefy holds now**: the daemon the pid file names
- *  (none where it names no number), what runs under it and every process Briefy marked, with their resident memory —
- *  so a person sees it without `ps`. Never a failure: a table it cannot read is said, the rest of the doctor stands. */
+/** **What Briefy holds now**: the daemon the pid file names (none where it names no number), what runs under it and every
+ *  process Briefy marked, with their resident memory. A table it cannot read is said, never a failure. */
 export const footprintCheck = async (table: () => Promise<Result<readonly Held[], string>> = heldTable, pidFile: string = paths.pid): Promise<Check> => {
   const named = Number((await readFile(pidFile, 'utf8').catch(() => '')).trim());
   const rows = await table();
@@ -328,7 +343,7 @@ export const footprintCheck = async (table: () => Promise<Result<readonly Held[]
 
 /** Every check, in the order a developer would ask them. */
 export const doctor = async (cwd: string): Promise<readonly Check[]> => {
-  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(), await sshCheck(), await configCheck()];
+  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await ownWorkCheck(cwd), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(cwd), await sshCheck(), await configCheck(), ...await variablesCheck()];
 };
 
 /** The mark, the name and the detail; then any `more`, indented to where the detail starts. */

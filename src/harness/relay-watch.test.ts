@@ -65,6 +65,19 @@ const dialedRelay = async (): Promise<{ readonly relay: Awaited<ReturnType<typeo
   return { relay, ...(await dialOn(relay.url)) };
 };
 
+describe('a phone at the other end', () => {
+  it('is said on the bus as it comes to watch, as it leaves, and by a dial that stops', async () => {
+    const relay = await recordingRelay(), bus = createBus(), heard: unknown[] = [];
+    bus.subscribe((e) => { if (e.type === 'relay.changed') heard.push([e.up, e.phone]); });
+    const dial = startRelayDial({ url: relay.url, id: 'mac', ...TEST_TOKENS, token: TEST_TOKENS.daemonToken, bus, route: () => null, log: () => undefined, once: commandMemory() });
+    await until(() => heard.length > 0, WAIT_MS);
+    for (const word of ['on', 'on', 'off', 'on'] as const) await told(relay, word);
+    dial.stop();
+    expect(heard).toEqual([[true, false], [true, true], [true, false], [true, true], [false, false]]);
+    await relay.close();
+  }, 15_000);
+});
+
 describe('the daemon, unwatched', () => {
   it('sends no event up, and still answers a call', async () => {
     const { relay, dial, bus } = await dialedRelay();

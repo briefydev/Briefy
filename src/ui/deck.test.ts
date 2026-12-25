@@ -115,7 +115,7 @@ describe('the deck', () => {
 const STATES = ['queued', 'running', 'blocked', 'paused', 'done', 'merged', 'failed', 'killed'] as const;
 type State = (typeof STATES)[number];
 /** Every command that takes a task, in registry order: a new one fails the first case until it has its rows here. */
-const TASK_COMMANDS = ['/diff', '/merge', '/into', '/pr', '/report', '/drop', '/resume', '/tell', '/pause', '/kill', '/first', '/trace', '/rename', '/switch', '/remove', '/dismiss'];
+const TASK_COMMANDS = ['/diff', '/merge', '/into', '/pr', '/report', '/drop', '/resume', '/tell', '/pause', '/kill', '/first', '/trace', '/rename', '/why', '/switch', '/remove', '/dismiss'];
 /** The rows a command with a board rule may be given, idle and waiting on you — written out, not read off
  *  DROP_RULES, since an oracle that walks the production table compares the code with itself. Every other task
  *  command offers every row: being unhelpful is fine, offering an illegal argument is not. */

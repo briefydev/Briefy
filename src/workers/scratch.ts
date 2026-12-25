@@ -2,15 +2,15 @@
 // never the checkout's: even a reviewer may write here without opening the files it is reviewing.
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
-import { chmod, mkdir, rm } from 'node:fs/promises';
+import { chmod, mkdir } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
-import { removeBehind } from '../core/files.js';
 import { attempt } from '../core/result.js';
 import { existing, notLink, real, realBeside, realFolders } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
-import type { Jail, Jailed } from './jail.js';
+import { outOfTheWay, removeBehind } from './left-behind.js';
+import type { Jail } from './jail.js';
 import { SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 
 const PRIVATE = 0o700;
@@ -39,7 +39,7 @@ export const makeGoalFiles = async (goalId: string, root: string = paths.goalFil
   await chmod(root, PRIVATE);
   await chmod(dir, PRIVATE);
 };
-export const dropGoalFiles = (goalId: string, root?: string): Promise<void> => rm(goalFilesOf(goalId, root), { recursive: true, force: true });
+export const dropGoalFiles = async (goalId: string, root?: string): Promise<void> => { await outOfTheWay(goalFilesOf(goalId, root), `goal-${goalId}`); };
 /** A task's goal files folder, by its id: null for a task of no goal (`goal-waits.ts goalFilesOfTask`). */
 export type GoalFiles = (taskId: string) => string | null;
 /** …as a worker's jail takes it (`jail.ts`: writable, and named in its environment). */
@@ -56,11 +56,15 @@ const toolHomeEnv = (home: string = toolHome()): Record<string, string> => ({
   GOPATH: join(home, 'go'), GOMODCACHE: join(home, 'go', 'pkg', 'mod'), GOCACHE: join(home, 'go-build'), CARGO_HOME: join(home, 'cargo'),
   PIP_CACHE_DIR: join(home, 'pip'), UV_CACHE_DIR: join(home, 'uv'), BUN_INSTALL_CACHE_DIR: join(home, 'bun'), YARN_GLOBAL_FOLDER: join(home, 'yarn'),
 });
+/** The names programs find their temporary folder by. */
+export const tempEnv = (dir: string): Readonly<Record<string, string>> => ({ TMPDIR: dir, TMP: dir, TEMP: dir });
+/** Whether there is a jail at all. Briefy's tool folders stand in for the person's, which a jail cannot write: with none, the person's are used. */
+const jailed = ({ backend }: Pick<Wrapped, 'backend'>): boolean => backend !== 'off';
 /** A jail that writes (a lease's scratch, or a goal branch's check that names a cache, `jail.ts jailForCheckout`) names
  *  the tool home too: the goal check runs offline, on what its tasks' runs left warm there. */
-export const scratchEnv = (scratch?: string, goalFiles?: string, cache?: string): Record<string, string> => ({
-  ...(scratch === undefined ? {} : { TMPDIR: scratch, TMP: scratch, TEMP: scratch, [SOCKET_SCRATCH]: scratch }),
-  ...(scratch === undefined && cache === undefined ? {} : toolHomeEnv()),
+export const scratchEnv = ({ backend, scratch, goalFiles, cache }: Pick<Wrapped, 'backend' | 'scratch' | 'goalFiles' | 'cache'>): Record<string, string> => ({
+  ...(scratch === undefined ? {} : { ...tempEnv(scratch), [SOCKET_SCRATCH]: scratch }),
+  ...(jailed({ backend }) && (scratch !== undefined || cache !== undefined) ? toolHomeEnv() : {}),
   ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }),
 });
 
@@ -70,7 +74,7 @@ export const NPM_CONTENT = join('.npm', '_cacache');
 export const PNPM_STORE = join('.local', 'share', 'pnpm', 'store');
 const npmHome = (): string => join(toolHome(), 'npm');
 /** Whether a jail writes the tool home: there is one, and it was given no `temps` of its own. */
-const ownsCaches = (s: Wrapped): boolean => s.temps === undefined && s.backend !== 'off';
+const ownsCaches = (s: Wrapped): boolean => s.temps === undefined && jailed(s);
 /** **The package managers' caches made ready for a jail**, before it is drawn: a jail opens only what is there. npm's cache
  *  folder is one of the tool home's, so what `npx` installs and npm's logs are the jails' own; the packages in it are a
  *  link to yours where you have any, and otherwise a folder npm makes there itself, which is then kept. pnpm's store is
@@ -135,16 +139,21 @@ const FRESH = [
   'XDG_CACHE_HOME=$p/cache; export XDG_CACHE_HOME; exec "$@"',
 ].join('\n');
 
+/** `wrap` around a command that `env` starts with these variables, or around the command alone where there are none. */
+const naming = (wrap: Jail['wrap'], set: readonly (readonly [string, string])[]): Jail['wrap'] =>
+  set.length === 0 ? wrap : (file, args) => wrap('/usr/bin/env', [...set.map(([k, v]) => `${k}=${v}`), file, ...args]);
+
 /** Wrapped commands include checks spawned by the daemon, whose own environment has another TMPDIR. A command, a check and
- *  a CLI spawned off a terminal take the jail's XDG cache; a CLI on one (`kept`) takes it where it names none. */
+ *  a CLI spawned off a terminal take the jail's XDG cache; a CLI on one (`kept`) takes it where it names none. With no jail
+ *  each keeps the person's, and what is installed there needs no naming. */
 export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: boolean }): Jail['wrap'] => {
+  if (!jailed(s)) return naming(wrap, Object.entries(scratchEnv(s)));
   const xdg = cacheHome(s), installed = installedCaches(s.home).flatMap((c) => (c.name === undefined ? [] : [[c.name, c.dir] as const]));
-  const set = [...installed, ...Object.entries(npmEnv(s)), ...Object.entries(scratchEnv(s.scratch, s.goalFiles, s.cache)), ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])].map(([k, v]) => `${k}=${v}`);
-  const named = (file: string, args: readonly string[]): Jailed => (set.length === 0 ? { file, args } : { file: '/usr/bin/env', args: [...set, file, ...args] });
-  const shell = (line: string, zero: string): Jail['wrap'] => (file, args) => { const n = named(file, args); return wrap('/bin/sh', ['-c', line, zero, n.file, ...n.args]); };
+  const set = [...installed, ...Object.entries(npmEnv(s)), ...Object.entries(scratchEnv(s)), ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])];
+  const shell = (line: string, zero: string): Jail['wrap'] => naming((file, args) => wrap('/bin/sh', ['-c', line, zero, file, ...args]), set);
   if (xdg === null) return shell(FRESH, o.kept ? 'kept' : 'own');
   if (o.kept) return shell(CACHE_DEFAULT, xdg);
-  return set.length === 0 ? wrap : (file, args) => { const n = named(file, args); return wrap(n.file, n.args); };
+  return naming(wrap, set);
 };
 
 /** **The pictures goals took of their pages, a folder for each asker** under Briefy's home, which is closed: a page may be
@@ -152,6 +161,14 @@ export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: bo
  *  A worker's is its checkout's, kept and dropped with its scratch: a warm spare's jail is drawn before it has a task. */
 export const CHECKOUT_PICTURES = join('shots', 'pages');
 export const picturesOf = (checkout: string): string => join(paths.home, CHECKOUT_PICTURES, scratchKey(checkout));
+/** The certificates a sandboxed command is told to trust (`code-host-door.ts codeHostTrust`): in the daemon's temp folder, which
+ *  a lease's jail hides, so each jail opens these files of it alone. Public, and named for this daemon. `java`: the same
+ *  certificates in the key store a JVM reads. */
+export const trustBundles = (): { readonly pem: string; readonly java: string } => {
+  const at = join(tmpdir(), `briefy-code-hosts-${String(process.pid)}`);
+  return { pem: `${at}.pem`, java: `${at}.jks` };
+};
+
 /** …and the chat's. */
 export const CHAT_PICTURES = join('shots', 'chat');
 export const chatPictures = (): string => join(paths.home, CHAT_PICTURES);
@@ -168,9 +185,9 @@ export const scratchKey = (checkout: string, chars: number = KEY_CHARS): string 
 
 /** A checkout's scratch taken off the disk, whoever made it — this daemon's pool or one that crashed (`drop-work.ts`). */
 export const dropScratch = async (checkout: string): Promise<void> => {
-  await rm(picturesOf(checkout), { recursive: true, force: true });
-  const at = attempt(() => scratchOf(checkout));
-  if (at.ok) await rm(at.value.dir, { recursive: true, force: true });
+  const key = scratchKey(checkout), at = attempt(() => scratchOf(checkout));
+  await outOfTheWay(picturesOf(checkout), `pages-${key}`);
+  if (at.ok) await outOfTheWay(at.value.dir, `scratch-${key}`);
 };
 
 /** Where a checkout's scratch goes, refused before anything is made when a socket in it would not fit. `leased` when it

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setEndpoints, type AuthStatus } from './auth.js';
-import { answersOnOf, candidates, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext } from './index.js';
+import { answersOnOf, asYouIn, candidates, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext } from './index.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { offlineCandidate } from './offline.js';
 import { readConfig } from '../core/config.js';
@@ -32,7 +32,8 @@ import { frameInput, frontList } from '../evals/frame-fixture.js';
 import { planFrame } from '../ui/screens/frame.js';
 import { compose, renderGrid } from '../engine/grid.js';
 import { THEMES } from '../core/theme.js';
-import { chooseFront, startingFront, nativePickerNotice } from './front.js';
+import { chooseFront, startingFront } from './front.js';
+import { nativePickerNotice } from './logins.js';
 import { tempDir } from '../workers/fixture.js';
 
 vi.mock('node:child_process', async (original) => ({ ...await original<typeof import('node:child_process')>(), spawn: vi.fn() }));
@@ -524,7 +525,7 @@ describe('installed ACP chat', () => {
     expect(forbid.mock.calls.map(([tool]) => tool)).toEqual(['shell', 'git']);
     forbid.mockReturnValueOnce('never read .env');
     expect(await allowed('e', 'briefy-shell', 'execute')).toEqual(no);
-    expect(said).toHaveBeenCalledExactlyOnceWith('e', 'never read .env', true);
+    expect(said).toHaveBeenCalledExactlyOnceWith('e', 'never read .env', true, true);
     expect([permit.mock.calls.length, seen.mock.calls.length]).toEqual([0, 1]);
     // Another server's tool, and a command that only bears the name, are asked of as before.
     expect([await allowed('c', 'other-git', 'other'), await allowed('d', 'briefy-git', 'execute', 'execute')]).toEqual([no, no]);
@@ -590,7 +591,9 @@ describe('installed ACP chat', () => {
     const prompt = await cli.prompts;
     const cases = [
       { kind: 'execute', rawInput: { command: 'pwd' }, expected: { kind: 'shell', command: 'pwd' } },
-      ...['edit', 'delete', 'move'].map((kind) => ({ kind, rawInput: { path: '/repo/a' }, expected: { kind: 'edit', path: '/repo/a' } })),
+      { kind: 'edit', rawInput: { path: '/repo/a' }, expected: { kind: 'edit', path: '/repo/a' } },
+      { kind: 'delete', rawInput: { path: '/repo/a' }, expected: { kind: 'edit', path: '/repo/a', does: 'delete' } },
+      { kind: 'move', rawInput: { path: '/repo/a' }, expected: { kind: 'edit', path: '/repo/a', does: { move: '/repo/a' } } },
       ...['read', 'search'].map((kind) => ({ kind, rawInput: { path: '/repo/a' }, expected: { kind: 'read', path: '/repo/a' } })),
       ...['think', 'fetch', 'switch_mode', 'other'].map((kind) => ({ kind, rawInput: {}, expected: { kind: 'other', name: 'native tool', input: {} } })),
       { kind: 'other', rawInput: { command: 'pwd', path: null }, expected: { kind: 'shell', command: 'pwd' } },
@@ -844,4 +847,10 @@ describe('native models beside installed chat', () => {
     expect(nativePickerNotice(auth({ nativeCodex: err('profile permission denied') }), { enabled: true }, [])).toBe('profile permission denied');
     expect(status.nativeCodex).toBeUndefined();
   });
+});
+
+it('names the CLI a chat runs its commands in as the user, where the switch for their own work does not reach it', () => {
+  expect(['codex-native-thread:cli', 'acp:cursor', 'acp:copilot:fast-1'].map(asYouIn)).toEqual(['the installed Codex CLI', 'Cursor', 'Copilot']);
+  // A named model on that login looks only, with Briefy's tools.
+  expect(['claude-binary:cli', 'codex-native-thread:gpt-b', 'codex-thread:gpt-b', 'openai-api:gpt-a', ''].map(asYouIn)).toEqual(['', '', '', '', '']);
 });

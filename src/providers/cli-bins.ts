@@ -24,10 +24,10 @@
 // changed since (`movedBins`), and the binary and its list land together again.
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createRequire } from 'node:module';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { paths, writeOwnerOnly } from '../core/paths.js';
@@ -67,12 +67,18 @@ const pathEntries = (name: string, env: NodeJS.ProcessEnv = process.env): string
 
 export const onPath = (name: string): string | null => pathEntries(name).find((file) => existsSync(file)) ?? null;
 
-/** Chat discovery never blocks the daemon loop, and only offers executable installed CLIs. */
-export const onPathAsync = async (name: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> => {
-  const files = pathEntries(name, env);
-  const executable = await Promise.all(files.map((file) => access(file, constants.X_OK).then(() => true, () => false)));
-  return files.find((_file, i) => executable[i]) ?? null;
+const executables = async (files: readonly string[]): Promise<readonly string[]> => {
+  const executable = await Promise.all(files.map((file) => access(file, constants.X_OK).then(async () => (await stat(file)).isFile()).catch(() => false)));
+  return files.filter((_file, i) => executable[i]);
 };
+/** Every executable `name` on the PATH, in its order. */
+export const everyOnPath = (name: string, env: NodeJS.ProcessEnv = process.env): Promise<readonly string[]> => executables(pathEntries(name, env));
+/** Chat discovery never blocks the daemon loop, and only offers executable installed CLIs. */
+export const onPathAsync = async (name: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> => (await everyOnPath(name, env))[0] ?? null;
+
+/** The file a command `name` typed in `cwd` runs: every entry of the PATH counts, one that is empty or relative from `cwd`. */
+export const commandIn = async (cwd: string, name: string, env: Readonly<Record<string, string>>): Promise<string | null> =>
+  (await executables((env['PATH'] ?? '').split(delimiter).map((dir) => resolve(cwd, dir, name))))[0] ?? null;
 
 /** Shared by front selection and worker boot; painting reads memory, and explicit retries can find a new install. */
 export const cliInstallation = (name = 'codex', lookup = onPathAsync): { readonly binary: () => string | null; readonly ready: (o?: { readonly enabled?: boolean }) => Promise<void> } => {

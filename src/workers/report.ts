@@ -1,11 +1,12 @@
 // A worker's durable output: reports and checkpoints.
 import { z } from 'zod';
 import { objectsIn, parsed as parseJson } from '../core/json.js';
-import { isObject, strictJsonSchema, toJsonSchema } from '../core/schema.js';
+import { forWord, isObject, strictJsonSchema, toJsonSchema } from '../core/schema.js';
 import { clipWords } from '../ui/paint/lay.js';
 import { keptWithCommits, workLeft } from './committed.js';
 import type { Worker, WorkerEvent, SendOptions } from './adapter.js';
 import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from './review-check.js';
+import { UNREACHED_SAID, unreachedSchema, withUnreached } from './report-missed.js';
 import { noted, required, salvaged } from './report-salvage.js';
 import type { Mode } from '../core/intent.js';
 import type { Result } from '../core/result.js';
@@ -61,6 +62,8 @@ export const reportSchema = z.object({
   findings: z.array(finding).default([]),
   /** What a reviewer could not read (`UNREAD_SAID`): a review with any is never counted as one (`harness/reviewed.ts`). */
   unread: z.array(z.string()).optional(),
+  /** What it could not do for a refused site alone (`UNREACHED_SAID`), as unread as the rest. */
+  unreached: z.array(unreachedSchema).optional(),
   session: z.boolean().optional(),
   /** Internal provenance survives storage; a defaulted or filtered list is not an explicit empty verdict. */
   findingsSourceValid: z.literal(false).optional(),
@@ -98,7 +101,7 @@ export const reportSchema = z.object({
    *  (`harness/salvage.ts ownWording`), and the repo's own commit-msg hook checks it where it always has, at the
    *  landing. Absent, empty or no message: the headline words the commit, as before. Optional for the reason `brief` is. */
   commit: z.string().optional(),
-  /** Internal provenance, never on the wire (`committed.ts`): the paths the worker named that its commits do not hold —
+  /** Internal provenance, never on the wire (`committed.ts`): the paths the worker named that its commits did not touch —
    *  said by the verifier's summary check, and counted as claimed on an empty branch (`verify.ts`). */
   unheld: z.array(z.string()).optional(),
 });
@@ -141,6 +144,7 @@ const wireSchema = z.object({
   done_when: z.array(criterion).nullish(),
   findings: z.array(finding).nullish(),
   unread: z.array(z.string()).nullish().describe(UNREAD_SAID),
+  unreached: z.array(unreachedSchema).nullish().describe(UNREACHED_SAID),
   session: z.boolean().nullish().describe(SESSION_SAID),
   brief: z.string().nullish(),
   goal: z.string().nullish(),
@@ -280,7 +284,7 @@ const defined = (o: Record<string, unknown>): Record<string, unknown> => Object.
 const KIND_SYNONYMS: Readonly<Record<string, string>> = { created: 'added', new: 'added', changed: 'modified', updated: 'modified', edited: 'modified', removed: 'deleted' };
 const withKinds = (value: unknown): unknown => {
   if (!isObject(value) || !Array.isArray(value['changes'])) return value;
-  return { ...value, changes: value['changes'].map((c: unknown) => (isObject(c) && typeof c['kind'] === 'string' ? { ...c, kind: KIND_SYNONYMS[c['kind']] ?? c['kind'] } : c)) };
+  return { ...value, changes: value['changes'].map((c: unknown) => (isObject(c) && typeof c['kind'] === 'string' ? { ...c, kind: forWord(KIND_SYNONYMS, c['kind'], c['kind']) } : c)) };
 };
 
 /** The same forgiveness for the reviewer's list, and for the same reason. `findings` is a *review's* shape, and the
@@ -384,7 +388,7 @@ const outputOf = (raw: unknown, context: ReportContext | undefined): WorkerOutpu
   const findingsValid = isObject(source) && Array.isArray(source['findings'])
     && source['findings'].every((item: unknown) => findingSchema.safeParse(item).success)
     && source['findingsSourceValid'] !== false;
-  const value: unknown = withFacts(withFindings(withKinds(source)));
+  const value: unknown = withFacts(withUnreached(withFindings(withKinds(source))));
   // The kind is decided before the schema salvages a field: only the context may supply it, never a dropped field.
   const wire = named(value) ? salvaged(wireSchema, value) : null;
   if (wire === null) return null;
@@ -477,7 +481,7 @@ export const CHECKPOINT_PROMPT = `Stop now and output kind "checkpoint" with eve
 export const FINDING_PLACED = 'Give each finding its file and line wherever one exists. Where the change does not do what the task asked, that is a finding too, at the changed line nearest to it. Only a finding no line fits has path "" and line 0: it is about the whole change.';
 
 export const REVIEW_PROMPT =
-  `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim, check} with the evidence in the claim, and each blocker or must-fix with its check {file, content, run}. ${FINDING_PLACED} unread lists ${UNREAD_SAID}: work nobody could read is said as not reviewed, never as clean. Summary is one sentence.`;
+  `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim, check} with the evidence in the claim, and each blocker or must-fix with its check {file, content, run}. ${FINDING_PLACED} unread lists ${UNREAD_SAID}; unreached lists ${UNREACHED_SAID}: work nobody could read is said as not reviewed, never as clean. Summary is one sentence.`;
 
 /** A checkpoint with nothing in it, and a report with nothing in it: the shapes callers fill one or two fields
  *  of (R7 — each literal had been written out by hand in the evals and the tests, so every new field on a
@@ -509,4 +513,4 @@ export const proseReport = (said: readonly string[]): Report | null => {
  *  cannot drift from the schema; `parseWorkerOutput` accepts both, which a test holds. */
 const REPORT_EXAMPLE: z.input<typeof reportSchema> = { kind: 'report', summary: 'one line saying what changed', changes: [{ path: 'src/a.ts', kind: 'modified', note: 'a few words' }], commit: COMMIT_SAID, brief: 'the brief id you were given', done_when: [{ criterion: '…', met: false, evidence: 'why it does not apply', applies: false }], needs_answer: [], open_questions: [], risks: [], decisions: ['…'], notes: 'your reasoning, for the trace', conflict: '', conflict_sides: [] };
 const CHECKPOINT_EXAMPLE: Checkpoint = { kind: 'checkpoint', goal: '…', done: ['…'], remaining: ['…'], decisions: [], files_touched: ['src/a.ts'], needs_answer: [], open_questions: [], failed_attempts: ['what did not work'], hypothesis: 'what to try next', done_when: [{ criterion: '…', met: false, evidence: '' }], found: [{ path: 'src/a.ts', line: 42, claim: 'what you established there' }] };
-export const outputShapesFor = (mode: Mode): string => `A report is ${JSON.stringify(mode === 'review' ? { ...REPORT_EXAMPLE, findings: [{ path: 'src/a.ts', line: 12, severity: 'must-fix', claim: 'what is wrong, with the evidence', check: REVIEW_CHECK_EXAMPLE }], unread: [] } : REPORT_EXAMPLE)}; a field your task names beyond these goes beside them; a checkpoint is exactly ${JSON.stringify(CHECKPOINT_EXAMPLE)} — in these types; a change's kind is one of added, modified, deleted; a done_when line that does not apply to this change is applies: false and met: false with why in evidence — never a tick${mode === 'review' ? '; each blocker or must-fix carries check: source {file, content, run} for Briefy to execute after its one fix round, a test that fails while the defect is there' : ''}.`;
+export const outputShapesFor = (mode: Mode): string => `A report is ${JSON.stringify(mode === 'review' ? { ...REPORT_EXAMPLE, findings: [{ path: 'src/a.ts', line: 12, severity: 'must-fix', claim: 'what is wrong, with the evidence', check: REVIEW_CHECK_EXAMPLE }], unread: [], unreached: [] } : REPORT_EXAMPLE)}; a field your task names beyond these goes beside them; a checkpoint is exactly ${JSON.stringify(CHECKPOINT_EXAMPLE)} — in these types; a change's kind is one of added, modified, deleted; a done_when line that does not apply to this change is applies: false and met: false with why in evidence — never a tick${mode === 'review' ? '; each blocker or must-fix carries check: source {file, content, run} for Briefy to execute after its one fix round, a test that fails while the defect is there' : ''}.`;

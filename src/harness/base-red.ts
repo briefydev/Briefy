@@ -75,18 +75,23 @@ const askable = async (row: TaskRow, red: readonly Check[]): Promise<{ readonly 
 /** The task's refused checks, read against the commit its diff starts at. */
 export const baseRedOn = (store: Pick<Store, 'tasks' | 'goal'>, runs: Runs = jailed): ReadBase => async (taskId, red) => {
   const row = taskRows(store).find((r) => r.id === taskId);
-  const ask = row === undefined ? null : await askable(row, red);
-  if (row === undefined || ask === null) return NONE;
+  return row === undefined ? NONE : reachingAs(row.repo ?? '', taskId, () => redOnBase(store, { runs, row, red }));
+};
+const redOnBase = async (store: Pick<Store, 'goal'>, { runs, row, red }: { readonly runs: Runs; readonly row: TaskRow; readonly red: readonly Check[] }): Promise<BaseRed> => {
+  const ask = await askable(row, red);
+  if (ask === null) return NONE;
   const { cwd } = ask;
   // Cut from the repo the task belongs to: a checkout under Briefy's home links packages the jail cannot read (S156).
-  const out = await checkoutAt(git, row.repo === null || row.repo === '' ? cwd : row.repo, ask.base);
+  const out = await checkoutAt(git, row.repo === null || row.repo === '' ? cwd : row.repo, ask.base, { shared: true });
   if (!out.ok) return NONE;
   try {
+    if (out.value.has.without) return NONE;
     const runner = runs(out.value.dir);
     if (!runner.ok) return NONE;
     const each = await inSeries(ask.asked, async ({ check, run }) => {
-      const ran = await tryCatch(() => reachingAs(row.repo ?? '', taskId, () => runner.value(run)));
-      const tests = ran.ok ? sameRed({ check, dir: cwd }, { check: ran.value, dir: out.value.dir }) : null;
+      const ran = await tryCatch(() => runner.value(run));
+      // Two runs are compared only where both had what the task's commands have, or neither had.
+      const tests = ran.ok && ran.value.open === check.open ? sameRed({ check, dir: cwd }, { check: ran.value, dir: out.value.dir }) : null;
       return tests === null ? [] : [{ name: check.name, run: run.run, tests }];
     });
     return { branch: landsOn(store, row), red: each.flat() };

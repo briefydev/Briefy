@@ -10,7 +10,8 @@
 // stand-in for the API on loopback, no model: the CLI read the note in the folder it was pointed at, inside the room's
 // jail as outside it, and a note it tried to save in a folder it could not write was refused with the session going on.
 import { existsSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { pinnedDirs } from './daemon-git.js';
 import { real } from './jail.js';
 import { ownFolder, ownSetting } from './own-config.js';
@@ -41,13 +42,24 @@ const mainCheckoutOf = (checkout: string): string | null => {
   const common = pinnedDirs(checkout)?.common;
   return common === undefined ? null : real(basename(common) === '.git' ? dirname(common) : common);
 };
+/** That checkout where it may be taken for a project: the user's home folder holds their own settings, and is none. */
+export const projectOf = (checkout: string): string | null => {
+  const main = mainCheckoutOf(checkout);
+  return main === real(homedir()) ? null : main;
+};
+
+const inHome = (path: string): string => (path.startsWith('~/') ? join(homedir(), path.slice('~/'.length)) : path);
+/** The folder the user's own CLI keeps its memory of the repository in, there or not: the one their settings name, else its usual place. */
+export const ownMemoryOf = (checkout: string, from?: string): string | null => {
+  const named = ownSetting('autoMemoryDirectory', from), at = typeof named === 'string' ? inHome(named) : '', main = mainCheckoutOf(checkout);
+  if (isAbsolute(at)) return at;
+  return main === null ? null : join(ownFolder(from), 'projects', projectKey(main), 'memory');
+};
 
 /** **The memory your own CLI keeps for the repo a checkout belongs to**, for a room to read. Null where you keep none
  *  for it yet — a room only reads, so nothing is made in your home — where Briefy holds no pin for the checkout, or where
  *  your settings keep your memory in a folder of their own: the room then keeps its own, as before. */
 export const sharedMemoryOf = (checkout: string, from?: string): string | null => {
-  const main = mainCheckoutOf(checkout);
-  if (main === null || ownSetting('autoMemoryDirectory', from) !== undefined) return null;
-  const memory = join(ownFolder(from), 'projects', projectKey(main), 'memory');
-  return existsSync(memory) ? memory : null;
+  const memory = ownSetting('autoMemoryDirectory', from) === undefined ? ownMemoryOf(checkout, from) : null;
+  return memory !== null && existsSync(memory) ? memory : null;
 };

@@ -13,11 +13,13 @@ import { err, ok } from '../core/result.js';
 import { hashOf } from '../core/prefix.js';
 import { bootFront } from './boot.js';
 import { NO_AUTH } from '../evals/scripted.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import { toolReq } from './fixture.js';
 import { rulingUnder } from './modes.js';
 import { worldChangeReach } from '../workers/describe.js';
 import * as checks from './checks.js';
 import { NONE_DECLARED } from '../core/prefer.js';
+import { holdSettings } from '../core/setting.js';
 import { PREPARING_ROW, PREPARING_SAID } from '../core/words.js';
 import { commitFiles, until } from '../workers/fixture.js';
 import { taskRows } from '../memory/store.js';
@@ -254,6 +256,13 @@ describe('a burst of filings', () => {
 // Walk 7: Esc while the folder became a repo said "Not finished: delegate — nothing came of it", and the filing then went
 // on and filed #7. A turn stopped while its line is still being read files nothing.
 describe('a filing whose turn was stopped', () => {
+  it('says that its phone was cut off, not that it was stopped, where both came, and files nothing', async () => {
+    const f = await repoFiling();
+    expect(await delegated({ ...f.o, stopped: () => true, off: () => CUT_OFF }, 'add a README', { person: true })).toBe(CUT_OFF);
+    expect(f.o.store.tasks()).toEqual(ok([]));
+    await f.stop();
+  });
+
   it('files nothing once the turn stops before its row is written, and says the call was cancelled', async () => {
     const f = await repoFiling();
     let stop = false;
@@ -272,6 +281,8 @@ describe('a filing whose turn was stopped', () => {
 // paid-per-call route keeps one start card. "done build yet" (meant "dont", 2026-10-13) is answered by `/kill`.
 describe('work the chat chose starts at once', () => {
   const said = { waits: true, spec: { doneWhen: ['arrow keys steer it'], constraints: ['plain JS, no build step'] } } as const;
+  /** How a task lands with nothing said about it. */
+  const SQUASHED = 'lands as one squashed commit (Briefy’s default)';
   /** The door with its first worker billing a key per call. */
   const billed = (o: Filing): Filing => ({ ...o, tasks: { ...o.tasks, billedStart: () => true } });
 
@@ -283,7 +294,7 @@ describe('work the chat chose starts at once', () => {
       acks.push(await delegated(f.o, brief, said));
     }
     expect([f.asked.length, f.started.length]).toEqual([0, 4]);
-    expect(acks.filter((ack, i) => ack.endsWith(` · /kill ${f.started[i] ?? ''} stops it\n${NONE_DECLARED}`))).toHaveLength(4);
+    expect(acks.filter((ack, i) => ack.endsWith(` · /kill ${f.started[i] ?? ''} stops it\n${SQUASHED}\n${NONE_DECLARED}`))).toHaveLength(4);
     await f.stop();
   });
 
@@ -299,6 +310,70 @@ describe('work the chat chose starts at once', () => {
     expect(await told('add a LICENSE', { person: true })).toBe(false);
     await commitFiles(f.o.repo, { [checks.DECLARATION]: checks.declarationText([{ name: 'test', run: 'true' }]) }, 'declare a check');
     expect(await told('add a CHANGELOG', said)).toBe(false);
+    await f.stop();
+  });
+
+  it('tells the chat how the work will land, as its landing decides it, and keeps the request on the task', async () => {
+    const f = await repoFiling();
+    onTestFinished(() => { holdSettings({}); });
+    const kept: (string | undefined)[] = [];
+    f.o.bus.subscribe((e) => { if (e.type === 'task.created') kept.push(e.commits); });
+    const lands = async (line: string, how: Partial<Said> = {}): Promise<readonly string[]> => (await delegated(f.o, line, { ...said, ...how })).split('\n').filter((l) => l.startsWith('lands '));
+    const asked = { commits: 'separate' } as const;
+    const apart = 'lands as separate commits under a merge commit';
+    const pieces: Plan = { tasks: [{ line: 'add the api', mode: 'implement', depends_on: [], adapter: null }, { line: 'add its page', mode: 'implement', depends_on: [0], adapter: null }] };
+    expect(await lands('add a README')).toEqual([SQUASHED]);
+    expect(await lands('add a LICENSE', asked)).toEqual([`${apart} (as the user asked)`]);
+    expect(kept).toEqual([undefined, 'separate']);
+    expect(await lands('add an api and its page', { plan: pieces })).toEqual([`${apart} (Briefy’s default)`]);
+    // Nothing of an investigation lands, and a line the person typed is told nothing.
+    expect(await lands('why is it slow', { ...asked, mode: 'investigate' })).toEqual([]);
+    expect(await lands('add a NOTICE', { waits: false })).toEqual([]);
+    holdSettings({ [f.o.repo]: { way: 'rebase' } });
+    // Rebase keeps the commits separate already, so the request leaves it in force.
+    const replayed = 'lands as separate commits replayed onto the branch, with no merge commit (the user’s Merge method setting; a pull request merged on GitHub does not use it)';
+    expect(await lands('add a CHANGELOG')).toEqual([replayed]);
+    expect(await lands('add a CONTRIBUTING', asked)).toEqual([replayed]);
+    holdSettings({ [f.o.repo]: { way: 'squash' } });
+    expect(await lands('add a CODEOWNERS', asked)).toEqual([`${apart} (as the user asked)`]);
+    await commitFiles(f.o.repo, { [checks.DECLARATION]: JSON.stringify({ checks: [], merge: 'squash' }) }, 'land by squash');
+    expect(await lands('add a SECURITY', asked)).toEqual(['lands as one squashed commit (set by `merge` in this repository’s .briefy.json) — this overrides the separate commits the user asked for']);
+    await f.stop();
+  });
+
+  it('says of a line filed before how that task lands, and that a request made only now was not applied to it', async () => {
+    const f = await repoFiling();
+    const again = async (line: string, how: Partial<Said> = {}): Promise<readonly string[]> => (await delegated(f.o, line, { ...said, ...how })).split('\n').slice(1);
+    const asked = { commits: 'separate' } as const;
+    const apart = 'lands as separate commits under a merge commit (as the user asked)';
+    await delegated(f.o, 'add a README', said);
+    await delegated(f.o, 'add a LICENSE', { ...said, ...asked });
+    expect(await again('add a README', asked)).toEqual(['#1 was filed without the separate commits asked for now', SQUASHED]);
+    expect(await again('add a README')).toEqual([SQUASHED]);
+    expect(await again('add a LICENSE', asked)).toEqual([apart]);
+    expect(await again('add a README', { ...asked, waits: false })).toEqual([]);
+    expect(f.started).toEqual(['1', '2']);
+    // Part of a goal, it lands as the goal does.
+    const goal = f.o.store.addGoal('write the docs');
+    if (!goal.ok) throw goal.error;
+    expect(f.o.store.updateTask('1', { goalId: goal.value }).ok).toBe(true);
+    expect(await again('add a README', asked)).toEqual(['lands as separate commits under a merge commit (Briefy’s default)']);
+    await f.stop();
+  });
+
+  it('says that the commits are kept where a request made before cannot be read', async () => {
+    const f = await repoFiling();
+    await delegated(f.o, 'add a README', said);
+    const store = { ...f.o.store, events: () => err(new Error('disk I/O error')) };
+    expect(await delegated({ ...f.o, store }, 'add a README', said)).toContain('\nlands as separate commits under a merge commit (Briefy’s choice) — whether separate commits were asked for could not be read (disk I/O error)');
+    await f.stop();
+  });
+
+  it('says that a pull request needs merge commits allowed where separate commits were asked for and origin is GitHub', async () => {
+    const f = await repoFiling();
+    execFileSync('git', ['-C', f.o.repo, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
+    expect(await delegated(f.o, 'add a README', { ...said, commits: 'separate' })).toContain('(as the user asked; a pull request needs merge commits allowed on GitHub)');
+    expect(await delegated(f.o, 'add a LICENSE', said)).not.toContain('pull request');
     await f.stop();
   });
 
@@ -319,7 +394,7 @@ describe('work the chat chose starts at once', () => {
     // One line on its start, naming no second way to start it; then that no check is declared here.
     const [first, ...rest] = ack.split('\n');
     expect(first).toMatch(/^→ implement #\d+ · waits for your start on its card$/u);
-    expect(rest).toEqual([NONE_DECLARED]);
+    expect(rest).toEqual([SQUASHED, NONE_DECLARED]);
     expect(f.asked.map((c) => c.options)).toEqual([['start', 'not yet']]);
     // Each item on its own line under its label (the owner, 2026-10-14: the `·`-joined card was one dense block).
     expect(f.asked[0]?.text.split('\n')).toEqual(['#1 runs on your API key, which is paid per call.', 'build a snake game in plain HTML and JS', 'Done when:', '· arrow keys steer it', 'Limits:', '· plain JS, no build step', 'Briefy’s chat wrote these, not you.', 'Start it?']);
@@ -384,18 +459,26 @@ describe('a line its delegate names a project for', () => {
     return folder;
   };
   /** A door in a repo, what its offer was asked, and what was filed elsewhere. */
-  const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly names: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
+  const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly owns: unknown[]; readonly names: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
     const f = await repoFiling();
-    const [offered, names, filed]: [unknown[], unknown[], string[]] = [[], [], []];
+    const [offered, owns, names, filed]: [unknown[], unknown[], unknown[], string[]] = [[], [], [], []];
     const offer: Offer = (_folder, by) => {
       offered.push(by?.anew);
+      owns.push(by?.own);
       names.push(by?.name);
       by?.made?.({ folder: '/Users/someone/Briefy/Rosie', place: 'Briefy › Rosie', takeBack: () => Promise.resolve('taken back') });
       return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Briefy › Rosie is a new project')) }));
     };
     const o: Filing = { ...f.o, offer, fileIn: (folder, line) => { filed.push(`${basename(folder)}: ${line}`); return Promise.resolve('→ implement #1 · /kill 1 stops it'); } };
-    return { o, offered, names, filed, stop: f.stop };
+    return { o, offered, owns, names, filed, stop: f.stop };
   };
+
+  it('says of a project made for a line whether the line is the user’s own', async () => {
+    const { o, owns, stop } = await named();
+    for (const facts of [{ ranAsPerson: true }, {}]) await delegated(o, 'cut a short', { person: true, project: 'new', origin: { kind: 'delegated', ref: 't1', facts } });
+    expect(owns).toEqual([true, undefined]);
+    await stop();
+  });
 
   it('files it in a project made before, from anywhere, and makes nothing', async () => {
     const { o, offered, filed, stop } = await named();

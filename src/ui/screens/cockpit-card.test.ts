@@ -160,6 +160,11 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     expect(said).not.toContain('space, then');
   });
 
+  it('says under the call why it is asked although the dial would allow it, and nothing where the dial has no say', () => {
+    const drawn = (why?: string): boolean => rowTexts(cockpitScreen(cockpitFrom({ ...asked(), question: { ...ASKING, text: 'run npm test?', detail: { who: 'w58', run: 'npm test', reach: 'shell in the worktree', reversible: false, ...(why === undefined ? {} : { why }) } } }))).some((row) => row.includes('asked because the dial'));
+    expect([drawn('asked because the dial was not last set at this machine'), drawn()]).toEqual([true, false]);
+  });
+
   // The owner, 2026-10-14 (replacing 2026-09-25's "the modal should be always centered of the briefy PTY screen"):
   // every card grows up out of the composer, as wide as it, a block of its own.
   it('stands where the composer stood: its columns, its foot, and the bar right under it', () => {
@@ -287,7 +292,7 @@ describe('esc hides a card; it never decides it', () => {
   });
 
   it('answers with a word in the corner, and lets the hidden card go', () => {
-    const commands = cardFocusKey({ ...context(), input: 'y' }) ?? [];
+    const commands = cardFocusKey({ ...context(), input: '1' }) ?? [];
     // The corner's word rides the call, said once the daemon answered ok — not on the key (#79, 2026-09-20).
     expect(commands).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'q1', answer: 'allow' }, said: '#58 · allowed once' });
     expect(commands.some((c) => c.type === 'say')).toBe(false);
@@ -330,11 +335,9 @@ describe('the verifier’s card (fix 5)', () => {
     expect(m?.keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↵ take', '↑↓ select', 'esc hide']);
   });
 
-  it('answers on its own letters', () => {
+  it('goes to each answer on its own letter, and answers nothing', () => {
     const c = keyContext({ question: VERIFY, focus: 'card' });
-    for (const [key, answer] of [['r', 'retry'], ['a', 'accept'], ['k', 'kill']] as const) {
-      expect(cardFocusKey({ ...c, input: key })).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'verify-58-0', answer }, said: `#58 · ${answer}` });
-    }
+    for (const [choice, key] of ['r', 'a', 'k'].entries()) expect(cardFocusKey({ ...c, input: key })).toEqual([{ type: 'patch', patch: { choice } }]);
   });
 });
 

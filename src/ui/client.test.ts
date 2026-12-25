@@ -203,7 +203,7 @@ describe('connect — the attached client’s front tools', () => {
     });
     try {
       st.client.attach('/attached');
-      expect(await st.client.call('front.tools', { action: 'list', owner })).toEqual(ok(front.tools(owner)));
+      expect(await st.client.call('front.tools', { action: 'list', owner })).toEqual(ok({ ...front.tools(owner), news: true }));
       const call = { action: 'call', owner, turn: front.tools(owner).turn, name: 'board', input: { repo: 'tool argument', answer: 'y' } };
       expect(await st.client.call('front.tools', call)).toEqual(ok({ rows: [] }));
       expect(received).toEqual([

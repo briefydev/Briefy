@@ -1,6 +1,7 @@
 // The daemon's reach into a folder a jail writes: what it takes for a file there, and what it leaves alone.
-import { describe, expect, it } from 'vitest';
-import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { appendFileSync, chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { lstat, open, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tempDir, until } from './fixture.js';
 import { paths } from '../core/paths.js';
@@ -8,6 +9,7 @@ import { jailWritten, lastWritten, lineWritten, LOOK_NAMES, wholeWritten, WRITTE
 import { saidInLog, workerFolders } from './jail-written-fixture.js';
 
 const any = (): boolean => true;
+const isHandle = (of: object | null): of is FileHandle => of !== null && 'stat' in of;
 
 /** A folder a jail writes, and a file of yours outside it holding `text`. */
 const withYours = async (text: string): Promise<{ readonly dir: string; readonly yours: string }> => {
@@ -58,6 +60,21 @@ describe('a folder a jail writes', () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
+  it('keeps the permissions of the plain file it goes over where asked, no special bit among them, and never a link’s', async () => {
+    const { dir, yours } = await withYours('kept'), into = jailWritten(dir);
+    for (const [name, mode] of [['run', 0o4755], ['shut', 0o600]] as const) {
+      writeFileSync(join(dir, name), 'was');
+      chmodSync(join(dir, name), mode);
+    }
+    chmodSync(yours, 0o700);
+    symlinkSync(yours, join(dir, 'link'));
+    for (const name of ['run', 'shut', 'link', 'new']) expect((await into.write(name, 'said', { keepMode: true })).ok).toBe(true);
+    const modes = await Promise.all(['run', 'shut', 'link', 'new'].map(async (name) => (await lstat(join(dir, name))).mode & 0o7777));
+    expect(modes.slice(0, 2)).toEqual([0o755, 0o600]);
+    // A link gives nothing: the file in its place is as a new one is.
+    expect([modes[2], (await lstat(yours)).mode & 0o7777]).toEqual([modes[3], 0o700]);
+  });
+
   it('does nothing at all in a folder that is a link, and says so once', async () => {
     const dir = join(await tempDir(), 'facts'), other = await tempDir();
     writeFileSync(join(other, 'theirs'), 'theirs');
@@ -102,6 +119,21 @@ describe('a file a worker can write, by its path', () => {
       symlinkSync(`${dir}.aside`, dir);
       expect([await readings(file), await writtenUnder(dir), writtenUnderSync(dir)]).toEqual([NONE, [], []]);
     } finally { rmSync(dirname(dir), { recursive: true }); }
+  });
+
+  it('is read as long as it was when it was measured, though it grows meanwhile', async () => {
+    const file = join(await tempDir(), 'grows');
+    writeFileSync(file, 'abc');
+    const opened = await open(file), handle = Reflect.getPrototypeOf(opened);
+    await opened.close();
+    if (!isHandle(handle)) throw new Error('an open file has no stat of its class');
+    const grown = vi.spyOn(handle, 'stat').mockImplementation(async () => {
+      const seen = await lstat(file);
+      appendFileSync(file, 'more');
+      return seen;
+    });
+    try { expect(String(await wholeWritten(file, 7))).toBe('abcmore'); } finally { grown.mockRestore(); }
+    expect(readFileSync(file, 'utf8')).toBe('abcmoremore');
   });
 
   it('is read under a second name where it is yours, in neither', async () => {

@@ -31,7 +31,7 @@ const CHECK_EVENTS: readonly Stamped[] = [1, 2].map((seq) => asStamped({
   type: 'task.verified', taskId: '44', passed: false, checks: [
     { name: 'typecheck', ok: true, evidence: 'no errors', rule: '' },
     { name: 'e2e', ok: false, evidence: '1 failed, 23 passed\nbrowser: chromium\n\n✗ opens the board\nexpected 201, got 500\nat board.test.ts:44', rule: '' },
-    { name: 'host', ok: true, evidence: `${RAN_NOTHING}: host only`, rule: '' },
+    { name: 'host', ok: true, ungated: true, evidence: `${RAN_NOTHING}: host only`, rule: '' },
   ],
 }, { seq, at: 1_234_567 + seq, repo: '/project' }));
 const heldChecks = (events: readonly Stamped[]): Verification => {
@@ -95,13 +95,13 @@ describe('the task Checks pane', () => {
     const passed = asStamped({ type: 'task.verified', taskId: '44', passed: true, checks: [{ name: 'lint', ok: true, evidence: '', rule: '' }] }, { seq: 3, at: 99 });
     const passRead = verificationRead(undefined, '44', [passed]);
     const held = passRead.ok ? passRead.value : undefined;
-    const gateRead = verificationRead(undefined, '44', [asStamped({ type: 'task.verified', taskId: '44', passed: true, ungated: true, checks: [{ name: 'gate', ok: true, evidence: `${RAN_NOTHING}: no tests`, rule: '' }] }, { seq: 4, at: 100 })]);
+    const gateRead = verificationRead(undefined, '44', [asStamped({ type: 'task.verified', taskId: '44', passed: true, ungated: true, checks: [{ name: 'gate', ok: true, ungated: true, evidence: `${RAN_NOTHING}: no tests`, rule: '' }] }, { seq: 4, at: 100 })]);
     const ungated = gateRead.ok ? gateRead.value : undefined;
     const cases: readonly [string, ChecksPane, readonly string[]][] = [
       ['selected pass', { ...CHECK_PANE, selected: 0 }, ['no errors']],
       ['selected not run', { ...CHECK_PANE, selected: 2 }, ['ran nothing: host only']],
       ['passed', { taskId: '44', ...(held === undefined ? {} : { verification: held }) }, ['passed', 'no evidence recorded']],
-      ['ungated', { taskId: '44', ...(ungated === undefined ? {} : { verification: ungated }) }, ['not run', '○ gate', 'ran nothing: no tests']],
+      ['ungated', { taskId: '44', ...(ungated === undefined ? {} : { verification: ungated }) }, ['no project check ran', '○ gate', 'ran nothing: no tests']],
       ['empty', { taskId: '44', verification: { verdict: null, seqs: [], loaded: true } }, ['no verification recorded', 'no checks recorded']],
       ['unavailable', { taskId: '44', verification: { verdict: null, seqs: [], error: 'history unavailable' } }, ['checks unavailable', 'history unavailable']],
     ];
@@ -120,15 +120,15 @@ describe('the task Checks pane', () => {
   it.each(THEMES.flatMap((theme) => [65, 34].map((width) => ({ theme, width }))))('draws inapplicable serialized checks as not run in $theme at $width', ({ theme, width }) => {
     const verification = heldChecks([asStamped({
       type: 'task.verified', taskId: '44', passed: true, ungated: true, checks: [
-        { name: 'lint', ok: true, evidence: 'not applicable — no changed .ts file to check; the merge gate runs `echo full`', rule: '' },
-        { name: 'test', ok: true, evidence: 'not applicable — no test of a changed .ts file to run; the merge gate runs `echo full`', rule: '' },
+        { name: 'lint', ok: true, ungated: true, evidence: 'not applicable — no changed .ts file to check; the merge gate runs `echo full`', rule: '' },
+        { name: 'test', ok: true, ungated: true, evidence: 'not applicable — no test of a changed .ts file to run; the merge gate runs `echo full`', rule: '' },
       ],
     }, { seq: 3, at: 100 })]);
     const look = { depth: 'truecolor', theme } as const;
     for (const selected of [0, 1]) {
       const grid = drawnChecks({ taskId: '44', verification, selected }, { width, look });
       const rows = interior(grid);
-      expect(rows[1]).toBe(' not run');
+      expect(rows[1]).toBe(' no project check ran');
       expect(rows[3]).toMatch(/^ ○ lint\s+not(?: applicable —)?…$/u);
       expect(rows[4]).toMatch(/^ ○ test\s+not(?: applicable —)?…$/u);
       for (const y of [4, 5]) {
@@ -142,18 +142,22 @@ describe('the task Checks pane', () => {
   });
 
   it.each([65, 34])('draws a check that only noted something with the note’s mark, never a pass, at %s', (width) => {
-    const checks = [{ name: 'committed', ok: true, evidence: 'clean', rule: '' }, { name: 'proven', ok: true, warning: true, evidence: 'warning: no declared check ran', rule: '' }];
+    const checks = [{ name: 'committed', ok: true, evidence: 'clean', rule: '' }, { name: 'project check', ok: true, warning: true, evidence: 'warning: no declared check ran', rule: '' }];
     const verification = heldChecks([asStamped({ type: 'task.verified', taskId: '44', passed: true, ungated: true, checks }, { seq: 3, at: 100 })]);
     const rows = interior(drawnChecks({ taskId: '44', verification, selected: 1 }, { width }));
     expect(rows.find((line) => line.includes('committed'))).toMatch(/^ ✓ committed/u);
-    expect(rows.find((line) => line.includes('proven'))).toMatch(/^ △ proven/u);
+    expect(rows.find((line) => line.includes('△ project'))).toMatch(/^ △ project check/u);
+    // Briefy's own rows ran and keep their marks under a head that speaks of the project's.
+    expect(rows).toContain(' no project check ran');
+    const none = heldChecks([asStamped({ type: 'task.verified', taskId: '44', passed: true, checks: [] }, { seq: 4, at: 101 })]);
+    expect(interior(drawnChecks({ taskId: '44', verification: none }, { width }))).toContain(' no project check ran');
     expect(rows.join('\n').replace(/\s+/gu, ' ')).toContain('△ warning: no declared check ran');
   });
 
   it.each([65, 34])('keeps a failed non-gate check ahead of an ungated verdict at %s', (width) => {
     const verification = heldChecks([asStamped({
       type: 'task.verified', taskId: '44', passed: false, ungated: true, checks: [
-        { name: 'gate', ok: true, evidence: `${RAN_NOTHING}: no tests`, rule: '' },
+        { name: 'gate', ok: true, ungated: true, evidence: `${RAN_NOTHING}: no tests`, rule: '' },
         { name: 'committed', ok: false, evidence: '✗ uncommitted files', rule: '' },
       ],
     }, { seq: 3, at: 100 })]);
@@ -267,6 +271,15 @@ describe('the report surface', () => {
     for (const trace of ['ℹ tests 318', 'Backoff is fixed', 'had no test at all']) expect(said).not.toContain(trace);
   });
 
+  it.each([120, 80, 50])('lists what every round did under the first one’s title, whole at %i columns', (width) => {
+    const rounds = ['Added a compiler for the query language', 'Declared the test command in the project’s own checks file', 'Kept the parser’s error positions'];
+    const rows = reportScreen({ ...REPORT, summary: rounds.join('\n') }, width).rows, said = text(rows).split('\n').map((line) => line.trim());
+    const from = said.findIndex((line) => line.startsWith('What it did')), listed = said.slice(from + 1, said.indexOf('', from + 1)).join(' ');
+    expect(listed).toBe(rounds.map((line) => `• ${line}`).join(' '));
+    expect(widest(rows)).toBeLessThanOrEqual(width);
+    expect(text(reportScreen({ ...REPORT, summary: 'Added a compiler' }, width).rows)).not.toContain('What it did');
+  });
+
   it('draws a story summary as its one headline row, with no second sentence and no hash', () => {
     const story = 'Added a retry to the upload in 3f9a2c1d. I started by reading the route, then wrote a test, then the fix.';
     const v = text(reportScreen({ ...REPORT, summary: story }).rows);
@@ -353,6 +366,10 @@ describe('the memory surface', () => {
     expect(first).toContain('turn:t1 (user)');
     expect(first).not.toContain('scan (scan)');
     expect(text(memoryScreen({ ...MEMORY, at: 1 }).rows)).toContain('scan (scan)');
+  });
+
+  it('says which lines the chat does not read while it runs as you', () => {
+    expect(text(memoryScreen({ ...MEMORY, notRead: ['not read while the chat runs as you: m2'] }).rows)).toContain('not read while the chat runs as you: m2');
   });
 
   it('keeps the bar inside the list however far past the end it is asked to go', () => {

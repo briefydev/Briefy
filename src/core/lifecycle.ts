@@ -11,7 +11,8 @@ export const LIFECYCLE = {
       running: ['queued', 'verifying', 'done', 'failed', 'paused', 'dropped', 'merged'],
       verifying: ['queued', 'running', 'done', 'failed', 'paused', 'merged'],
       paused: ['queued', 'failed', 'merged'],
-      blocked: ['queued', 'failed', 'merged'],
+      // The user pauses what waits behind a task too (clients/phone-renew.ts).
+      blocked: ['queued', 'failed', 'paused', 'merged'],
       // Explicit room carry reopens completed work; rooms.ts can close a completed room as failed.
       done: ['queued', 'running', 'failed', 'merged'],
       failed: ['queued', 'merged'],

@@ -1,4 +1,5 @@
 // One Provider contract for every model path (R13): raw APIs and plan-login sessions are peers.
+import type { Profile } from '../core/profile.js';
 import type { CliCommand } from '../core/cli-commands.js';
 import type { SearchAllowance } from './search.js';
 import { relative } from 'node:path';
@@ -10,6 +11,10 @@ import type { JsonSchema } from '../core/schema.js';
 import type { Jail } from '../workers/jail.js';
 
 type ProviderId = 'openai' | 'anthropic' | 'claude-session' | 'codex-thread' | 'codex-native-thread' | 'acp';
+
+/** **How the chat's CLI was started for a turn**: with its commands in Briefy's sandbox, or as the person (`yours`), for a
+ *  line they typed at this machine and the work it led to (`two-sessions.ts`). */
+export type Launch = 'sandbox' | 'yours';
 
 /** Outside CLI chats snapshot this capability at the start of each turn, then hand it to Briefy's private MCP
  *  bridge in a file. It is never a command argument, environment value, prompt or vendor credential. */
@@ -26,15 +31,21 @@ export type ToolSpec = { readonly name: string; readonly description: string; re
 /** What a vendor-managed tool loop needs to host our tools itself (MCP): the zod shape and a way back into our dispatcher. */
 export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape };
 
-export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<Result<unknown, string>>;
+/** `news`: Briefy's own words for the model, to go beside the answer in a block of their own (`core/tool-text.ts beside`). Read
+ *  only as the answer is handed back: reading it marks it said. */
+export type ToolAnswer = Result<unknown, string> & { readonly news?: () => string | undefined };
+export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<ToolAnswer>;
+
+/** A file deleted, or moved: from where, to where if its CLI says, and whether its text changes too. */
+export type FileDoing = 'delete' | { readonly move: string; readonly to?: string; readonly changed?: true };
 
 /** **One of the model's own tools, where its maker's harness runs it** (task row 99): the vendor's CLI reads, edits and
  *  runs commands itself, and Briefy only decides whether each call may run and shows it. Said the same way on every
  *  path: a read of a path, an edit of one, a command, or anything else by its name. */
 export type OwnCall =
-  | { readonly kind: 'read'; readonly path: string; /** The folder the harness keeps this session's own long tool outputs in: the model was given them once already. */ readonly saved?: string }
-  | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown }
-  | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true }
+  | { readonly kind: 'read'; readonly path: string; /** As a command's. */ readonly from?: string; /** The files a search of `path` is held to, each as its glob names it. */ readonly files?: readonly string[]; /** The folder the harness keeps this session's own long tool outputs in: the model was given them once already. */ readonly saved?: string }
+  | { readonly kind: 'edit'; readonly path: string; /** As a command's. */ readonly from?: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown; /** What the call does to the file where that is no change of its text. */ readonly does?: FileDoing }
+  | { readonly kind: 'shell'; readonly command: string; /** The folder it runs in, as the harness says it, where that is not the chat's own. */ readonly from?: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true; /** As a read's. */ readonly saved?: string; /** Run as the person, in the launch their own line gets, where the CLI's own permission mode decides it. */ readonly asYou?: true }
   | { readonly kind: 'other'; readonly name: string; readonly input: unknown; /** A tool of the harness's own that Briefy does not know as a look: the dial decides it where the harness asks leave for it, and it runs on a line the person typed alone. */ readonly unknown?: true };
 
 /** **A path as the chat pane shows it** (task row 99): from the folder where it is inside it, as Briefy's own tools
@@ -54,12 +65,14 @@ export const OWN_SHELLS: ReadonlySet<string> = new Set([...OWN_DOES, 'shell']);
 export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_SHELLS, 'git']);
 
 /** The sandbox a harness's own commands run in: the jail, what they alone are told (their proxy), and its end. `shut`:
- *  why the folder is read-only there, or null; `storeShut`: why its git store is, where the folder is written. */
-export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly storeShut?: string; readonly done: () => void };
+ *  why the folder is read-only there, or null; `storeShut`: why its git store is, where the folder is written; `late`: what a folder
+ *  that did not answer in time left closed, '' where none did. */
+export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly storeShut?: string; readonly late?: string; readonly done: () => void };
 /** What a harness that runs inside the sandbox whole needs there past its commands' own: `vendor`, its own home, written
  *  and pinned, as a worker's is, since the daemon writes in it by its path; `doors`, Briefy's ports it reaches (its login forwarder, its tool bridge); `reads`, files of Briefy's home it reads;
- *  `programs`, the folders its own programs lie in, read where that is a hidden folder (`~/.codex/packages`). */
-export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[] };
+ *  `programs`, the folders its own programs lie in, read where that is a hidden folder (`~/.codex/packages`). `turn`, for one line
+ *  of the chat's: the folder of its turn in temp (`harness/turn-scratch.ts`). */
+export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[]; readonly turn?: readonly string[] };
 
 /** What a harness's model is told of where its commands run: in Briefy's sandbox, or as the person where there is none.
  *  `commands`: what it calls them. */
@@ -74,6 +87,21 @@ export const whereCommandsRun = (box: Result<Pick<OwnSandbox, 'shut' | 'storeShu
 /** Why the harness itself asks leave for a call: its reason as its card says it, '' where it gave none. `person`: its own safety
  *  check hands the call to the person, so nothing but their answer on a card is a yes. */
 export type HarnessAsk = { readonly reason: string; readonly person: boolean; /** The harness is in its own plan mode: what the model reads where the call waits for the plan. */ readonly planning?: string };
+
+/** **The launch the person's own line gets** (`tools/own-launch.ts`): no sandbox, the CLI's own permission mode deciding. */
+export type AsYou = {
+  /** What the CLI is started with, read before it starts; it throws, with why, where git could not ask at a push.
+   *  `ownSandbox`: how the CLI's own sandbox may be on, which can keep git from it (`workers/worker-git.ts pastSandbox`); asked
+   *  only where git asks from a folder. */
+  readonly start: (ownSandbox: () => Promise<string | undefined>) => Promise<{ readonly env: Readonly<Record<string, string>>; /** What the model is told of the git it has. */ readonly said?: string; /** Where git writes its question at a push. */ readonly asksIn?: string; readonly done: () => void }>;
+  /** The dial as it stands, which sets the CLI's own permission mode. */
+  readonly dial: () => Profile;
+  /** The chat's turn as it stands, by its id. */
+  readonly turn: () => string;
+  /** Whether Briefy asks before the CLI's check sees this call; `drifted`: the CLI is in another mode than the dial's. A
+   *  command that may write has the project kept first, for `^Z`. */
+  readonly first: (id: string, call: OwnCall, drifted: boolean) => Promise<boolean>;
+};
 
 /** What a harness that runs its own tools reaches Briefy through (task row 99). */
 export type OwnDoor = {
@@ -90,17 +118,29 @@ export type OwnDoor = {
   readonly held?: (tool: string, input: unknown) => Promise<boolean>;
   /** A finished plan, put to the person: null to go ahead with it, else why not, in the words the model reads. */
   readonly plan?: (plan: string, file: string) => Promise<string | null>;
+  /** Whether the turn running now is a line the person typed at this machine, as the dial reads it. */
+  readonly typed?: () => boolean;
+  /** The launch the person's own line gets, where this door offers one. */
+  readonly asYou?: AsYou;
+  /** This door for one of the chat's two sessions: while the other's turn runs (`mine` false), its calls are nobody's. A
+   *  card the person's own session raises is theirs to answer, at this machine (`harness/ask.ts here`). */
+  readonly apart?: (mine: () => boolean, launch: Launch) => OwnDoor;
   /** Briefy's sandbox for the harness's own commands (`tools/sandbox.ts`), or why there is none on this machine. */
   readonly sandbox?: (also?: SandboxAlso) => Promise<Result<OwnSandbox, string>>;
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
    *  words (shell, read_file, edit, search), never the vendor's — and a file it edits is kept as it was, for `^Z`. */
   readonly seen: (id: string, call: OwnCall, shown: { readonly name: string; readonly input: unknown }) => void;
-  /** …and its answer: an edit that went through is one `^Z` can take back; one that failed leaves nothing to undo. */
-  readonly said: (id: string, output: unknown, failed: boolean) => void;
+  /** …and its answer: an edit that went through is one `^Z` can take back; one that failed leaves nothing to undo.
+   *  `refused`: the harness says it never ran, so its error is no run's failure. */
+  readonly said: (id: string, output: unknown, failed: boolean, refused?: boolean) => void;
   /** An edit that went through, measured (`harness/made-here.ts`): one line of facts for the model's answer, or null. */
   readonly measured?: (id: string) => Promise<string | null>;
   /** What a command's model is told of a card for a site that held it (`tools/site-cards.ts`), or null. */
   readonly waited?: (id: string) => string | null;
+  /** A command's harness moved it to the background by itself: it runs on past the answer that comes next. */
+  readonly left?: (id: string) => void;
+  /** A command left running past its answer has ended. */
+  readonly over?: (id: string) => void;
 };
 
 export type ToolCall = { readonly id: string; readonly name: string; readonly input: unknown };
@@ -149,6 +189,8 @@ export type ChatRequest = {
   /** How many of the oldest tool outputs the model is shown cleared (`workers/mask.ts` counts them, in steps so the
    *  cache holds). Read only by a path that `clearsOutputs`; every other is sent them masked already. */
   readonly clearOutputs?: number;
+  /** The launch this turn runs on, on a path that `sits`: absent, the sandbox. */
+  readonly launch?: Launch;
   /** The web searches the turn may make, on a path that bills each (`search.ts`); absent where none is asked for. */
   readonly search?: SearchAllowance;
 };
@@ -186,7 +228,7 @@ export type StreamEvent = (
   /** The vendor's request failed and it is trying again by itself (`retry.ts`) — news, never the turn's end.
    *  `attempt`/`of`: its own count, null where it waits for the network with no count; `inMs`: its wait, where said;
    *  `why`: the vendor's own words, where `reason` sums them up in one. */
-  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string; readonly cause?: Cause }
+  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string; readonly cause?: Cause; /** The wait said last, said again with how long it has lasted: the row's line moves, and nothing new is told. */ readonly again?: true }
   /** What the model says it is doing, which is not its answer (task row 81): a preamble its vendor marks as one ("I'll
    *  check the board first"). The status row's words, never the reply's. */
   | { readonly type: 'doing'; readonly text: string }
@@ -239,6 +281,9 @@ export type Provider = {
   /** **A model server on this machine** (`LocalServer`): where it sends, so conversations on one of its models take
    *  turns (`model-turns.ts`). Absent on a vendor's API and an endpoint of the developer's own. */
   readonly local?: LocalServer & { readonly server: string };
+  /** **No clock ends the wait for this path's first word**: a model server on this machine, `local` or at a loopback
+   *  address, says nothing while it loads the model and reads the prompt, however long that takes. */
+  readonly slowToStart?: true;
   /** The window its model server last said it runs a model at, read without asking, null until it has said one: the most
    *  one answer there may write (`models.ts roundRoom`). Absent on a vendor's API. */
   readonly windowSaid?: (model: string) => number | null;
@@ -250,6 +295,17 @@ export type Provider = {
   /** **The effort dial reaches the chat** (2026-09-25): a path whose session is fixed at creation takes a new level
    *  mid-session here. A path that is sent the effort on every request needs none of this and leaves it out. */
   readonly tune?: (effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max') => Promise<void>;
+  /** **Which launch the next turn runs on**, on a path that has two: `yours` only where the turn is the person's own
+   *  (`mine`) and the CLI took the dial's mode. `holds`: that launch's conversation holds its turns already. */
+  readonly sits?: (turn: { readonly mine: boolean; /** Why a turn the chat takes by itself is not, where something said to its work is. */ readonly why?: string | undefined }, signal: AbortSignal) => Promise<{ readonly launch: Launch; readonly holds: boolean }>;
+  /** …and the launch the turn running now was given: the sandbox where it was given none. */
+  readonly seat?: () => Launch;
+  /** …opened ahead of the first line: the person's own terminal is here. */
+  readonly expects?: () => void;
+  /** …and the person's own closed, with what it runs: their work goes on in the sandbox. */
+  readonly unseats?: () => Promise<void>;
+  /** …and each one's conversation, as a key: what one was told of the news, the other was not. */
+  readonly threadOf?: (launch: Launch | undefined) => object;
   /** Start what the first turn would wait on (task row 81): a path on a warm process boots it while nobody waits. */
   readonly warm?: () => void;
   /** A line for the turn in flight, taken into it where the path can (task row 81): true when the turn took it. */
@@ -264,9 +320,9 @@ export type Provider = {
   /** **What the model says when no line asked** — a command it left running has ended: the words of that turn, whole. */
   readonly speaks?: (listener: (words: string) => void) => void;
   /** **The conversation its CLI saved**, on a path opened to save one (`OpenedOn`): `named` hears its id as a turn first
-   *  says it, and again with the CLI's running totals once a turn is counted; `kept` is what became of the one it was opened on, absent where it was opened on none: `gone` only where the
+   *  says it, and again with the CLI's running totals once a turn is counted; `kept` is what became of the one it was opened on, absent where it was opened on none: `new` where it is said to have been opened on none, `gone` only where the
    *  CLI itself says it has it no longer, `failed` where the CLI did not start for any other reason. */
-  readonly saved?: { readonly named: (listener: (id: string, totals?: ModelTotals) => void) => void; readonly kept?: () => Promise<'held' | 'gone' | 'failed'> };
+  readonly saved?: { readonly named: (listener: (id: string, totals?: ModelTotals, /** Which session's it is, and the other's own, on a path that has two. */ of?: { readonly launch?: Launch; readonly other?: { readonly id: string; readonly totals?: ModelTotals | undefined } }) => void) => void; readonly kept?: () => Promise<'held' | 'gone' | 'failed' | 'new'>; /** Opens the sandbox's conversation again, on what it saved or on none (`blank`), and leaves the person's own as it is. */ readonly anew?: (o: { readonly blank: boolean }) => Promise<void> };
   close(): Promise<void>;
 };
 
@@ -276,7 +332,7 @@ export type LocalServer = { readonly named: (model: string) => string; readonly 
 
 /** What the chat opens a path that saves its conversation on: the id its CLI saved it under, null for a new one, and
  *  the running totals already counted of it, where they were kept: the CLI counts on from those. */
-export type OpenedOn = { readonly resume: string | null; readonly totals?: ModelTotals | undefined };
+export type OpenedOn = { readonly resume: string | null; readonly totals?: ModelTotals | undefined; /** The conversation of the person's own launch, which is another one. */ readonly yours?: { readonly resume: string; readonly totals?: ModelTotals | undefined } };
 
 /** **Why a path whose tools are fixed when it opens cannot take this request as asked**, or null when it can
  *  (R20 pass 6, B7; 27.1 row 1.50). A session or a thread takes its tools at creation, so a request can neither

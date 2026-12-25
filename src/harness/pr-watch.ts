@@ -7,11 +7,15 @@
 //
 // Full-auto does every step on its own and logs it; every other dial asks one card per step. The owner's own
 // words win over both, through the same judge every act of Briefy's goes through (P11).
+import { wayFor } from './merge-way.js';
+import { commitsSeparate } from '../memory/task-filing.js';
+import type { PublishingDoor } from '../core/config.js';
 import { reachingAs } from '../workers/check-door.js';
-import { declaredIdentity } from './checks.js'; import type { PublishingDoor } from '../core/config.js';
+import { AGAIN_MS } from '../workers/kept-install.js';
 import type { PrPatch } from '../memory/store-prs.js';
 import type { PrRow } from '../memory/store.js';
 import { mayBriefy, type OwnDeps } from './own-delivery.js';
+import { cutHolds } from './merge-wait.js';
 
 /** A yes to a merge that is read again just before it is sent. */
 type OwnPermission = { readonly current: () => Result<void, string> };
@@ -20,7 +24,7 @@ import { knowing, rememberCi, rowNow, stillReady, type Knowing, type PrKnownDeps
 import { fileFix } from './pr-fix.js';
 import { sayPr, sayPrState as savePrState } from './pr-open.js';
 import { readFailures, readPr, type PrView } from './pr-read.js';
-import { err, mapErr, toError, type Result } from '../core/result.js';
+import { err, mapErr, toError, valuesOf, type Result } from '../core/result.js'; import { CUT_OFF, unlessWhy, type Asked } from '../core/cut-off.js';
 import { publicationEvidence } from './pr-publication-evidence.js';
 import { dispatchMerge, reconcileMerge, type Merged, type MergeRefusal, type MergeStop } from './pr-merge.js';
 import { recordMergedPr } from './pr-merge-landed.js';
@@ -28,6 +32,7 @@ import { closedOutside, mergedOutside, readStopped, readsDue, readUnderCard, WAT
 import { gateMerge } from './pr-gate.js';
 import { git } from './results.js';
 import { viaQueue } from './merge-queue.js';
+import { isGoalId } from '../core/goal.js';
 import { taskIn } from '../memory/store.js';
 import { carriedTrailers } from './merge-into.js';
 import { shortened } from '../core/phrase.js';
@@ -37,7 +42,7 @@ import { log } from '../core/log.js';
 import { rowSaved } from './task-row.js';
 
 export type PrWatchDeps = PrKnownDeps & { readonly everyMs?: number; /** This folder's `/github` word; absent (a test's), full-auto merges as before. */ readonly publishing?: PublishingDoor };
-type Watching = PrWatchDeps & Knowing;
+type Watching = PrWatchDeps & Knowing & { /** Merges with no packages to check them on, as they were read, and when each is tried again: a restart tries at once. */ readonly unchecked: Map<string, { readonly at: string; readonly until: number }> };
 export type PrWatch = { /** A read/repair in flight or an open row queued for this watch's next tick. */ readonly owns: (workId: string) => boolean; /** Stop admission immediately, then settle the active tick and repair publications. */ readonly stop: () => Promise<void>; readonly drain: () => Promise<void>; /** One pass now — what the timer does, for a test or an eval. */ readonly tick: () => Promise<void> };
 
 const EVERY_MS = 30_000;
@@ -105,19 +110,16 @@ const rememberRead = (d: PrWatchDeps, pr: PrRow, view: Result<PrView, string>): 
 const sayPrState = (d: PrWatchDeps, pr: PrRow, patch: PrPatch, line: string): boolean =>
   rowSaved(d.bus, pr.workId, savePrState(d, pr, patch, line));
 
-/** A goal's task merges with a merge commit, never squashed (2026-09-25, one PR per task): the next task's branch
- *  was cut from the goal branch and carries this task's own commits, so a squash would show them again in its PR. */
-const wayOf = (d: PrWatchDeps, pr: PrRow): 'merge' | 'squash' => {
-  if (pr.workId.startsWith('g')) return 'merge';
-  return (taskIn(d.store, pr.workId)?.goalId ?? null) === null ? 'squash' : 'merge';
-};
-
 /** Nothing was sent: whatever stopped it is said, and the next read may try again. */
 const unsent = (said: string): Result<never, MergeRefusal> => err({ said, sent: false });
 
 /** GitHub's merge commit says what the PR changed and keeps the trailers of the exact head we merge. */
 const mergePr = async (d: PrWatchDeps, pr: PrRow, target: string, permission: OwnPermission): Promise<Result<string, MergeRefusal>> => {
-  const way = (await declaredIdentity(d.cwd)).merge ?? wayOf(d, pr);
+  const asked = commitsSeparate(d.store, pr.workId);
+  if (asked.unread !== undefined) sayPr(d, pr.workId, `${n(pr)}: ${asked.unread}`);
+  // A goal's task merges as its goal does, by a merge commit: the next task's branch carries this one's own commits, and a
+  // squash would show them again in its PR.
+  const way = await wayFor(d.cwd, { kind: isGoalId(pr.workId) || (taskIn(d.store, pr.workId)?.goalId ?? null) !== null ? 'goal' : 'task', ...asked }, { onGitHub: true });
   const args = ['pr', 'merge', String(pr.number), `--${way}`, '--match-head-commit', pr.pushed, '--repo', target];
   if (way !== 'merge') return checkedMerge(d, pr, permission, args);
   const [title, carried] = await Promise.all([
@@ -145,19 +147,26 @@ const repairRed = async (d: PrWatchDeps, pr: PrRow, checks: PrView['checks']): P
 };
 
 /** Green with its base: use the same bounded repair as GitHub's red checks. */
-const greenTogether = async (d: PrWatchDeps, pr: PrRow): Promise<boolean> => {
-  const red = await reachingAs(d.cwd, pr.workId, () => gateMerge(git, d.cwd, pr));
-  if (red.length === 0) return true;
-  await repairRed(d, pr, red);
-  return false;
+const greenTogether = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => {
+  const rows = await reachingAs(d.cwd, pr.workId, () => gateMerge(git, d.cwd, pr, taskIn(d.store, pr.workId)?.worktree));
+  const said = (state: 'pass' | 'pending'): string => rows.filter((c) => c.state === state).map((c) => `${c.name}: ${c.tail ?? ''}`).join(' · ');
+  if (said('pass') !== '') sayPr(d, pr.workId, `${n(pr)}: ${said('pass')} · ${pr.url}`);
+  await repairRed(d, pr, rows);
+  if (said('pending') !== '' && rows.every((c) => c.state !== 'fail')) {
+    // No repair gives it packages: tried again as the install is, or as it is read otherwise.
+    d.unchecked.set(pr.workId, { at: refusedMark(view), until: Date.now() + AGAIN_MS });
+    const told = waitsMark(pr.pushed, 'no packages'), seen = (rowNow(d, pr) ?? pr).seen;
+    sayPrState(d, pr, { state: 'waiting', fromStates: ['open', 'waiting'], seen: seen.includes(told) ? seen : [...seen, told] }, `${n(pr)} waits — ${said('pending')}. Install the project's packages in your main checkout, or check the network; Briefy tries again in ten minutes · ${pr.url}`);
+  }
+  return rows.every((c) => c.state === 'pass');
 };
 
 /** Never called green on nothing: a head no GitHub check ran on says so. */
 const standing = (view: PrView): string => (ranOn(view) > 0 ? 'is green on the commit Briefy pushed' : 'has no GitHub check');
 
-const mergeApproved = async (d: PrWatchDeps, pr: PrRow, o: { readonly automatic: boolean; readonly view: PrView }): Promise<boolean> => {
+const mergeApproved = async (d: PrWatchDeps, pr: PrRow, o: { readonly automatic: boolean; readonly view: PrView; readonly by: Asked }): Promise<boolean> => {
   if (o.automatic && (d.publishing === undefined || ((await d.publishing.now()) === 'merge' && ranOn(o.view) > 0))) return true;
-  const answer = o.automatic ? 'yours' : await d.asker.ask(`${n(pr)} ${standing(o.view)} — merge it on GitHub?`, ['merge', 'not now'], { taskId: pr.workId, kind: 'question' });
+  const answer = o.automatic ? 'yours' : await d.asker.ask(`${n(pr)} ${standing(o.view)} — merge it on GitHub?`, ['merge', 'not now'], { taskId: pr.workId, kind: 'question', answeredOff: (off) => { o.by.off = off; } });
   if (answer === 'merge') return true;
   sayPr(d, pr.workId, `${n(pr)} ${standing(o.view)} — merge it when you like · ${pr.url}`);
   return false;
@@ -182,20 +191,23 @@ const refusedMerge = (d: PrWatchDeps, pr: PrRow, at: { readonly view: PrView; re
 const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => {
   const stands = publicationEvidence(d.store, pr.workId, pr.pushed);
   if (!stands.ok) { sayPr(d, pr.workId, `${n(pr)}: ${stands.error.message}`); return false; }
-  const automatic = d.auto();
+  const waits = d.unchecked.get(pr.workId);
+  if (waits?.at === refusedMark(view) && Date.now() < waits.until) return false;
+  const automatic = d.auto(), who: Asked = {};
   // With the merge queue on, its branch moves only through the queue: a PR into it is never merged on GitHub, nor asked.
   if (await viaQueue(git, d.cwd, pr.base)) {
     return sayPrState(d, pr, { state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] }, `${n(pr)} ${standing(view)} — not merged: the merge queue is on, so ${pr.base} moves only through it · ${pr.url}`);
   }
-  if (!(await mergeApproved(d, pr, { automatic, view }))) return true;
+  if (!(await mergeApproved(d, pr, { automatic, view, by: who }))) return true;
   const by: Pick<OwnDeps, 'unattended'> = automatic ? { unattended: true } : {};
-  const allowed = mayBriefy(by, 'merge');
+  const mayMerge = (): Result<void, string> => unlessWhy(automatic ? cutHolds(d.store, pr.workId) : null, () => mayBriefy(by, 'merge'));
+  const allowed = mayMerge();
   if (!allowed.ok) {
     sayPr(d, pr.workId, `${n(pr)} ${standing(view)} — not merged: ${allowed.error} · ${pr.url}`);
     return true;
   }
-  const permission: OwnPermission = { current: () => (d.auto() === automatic ? mayBriefy(by, 'merge') : err('delivery authorization changed: the automation dial moved')) };
-  if (!(await greenTogether(d, pr))) return false;
+  const permission: OwnPermission = { current: () => (who.off?.() === CUT_OFF ? err(CUT_OFF) : d.auto() === automatic ? mayMerge() : err('delivery authorization changed: the automation dial moved')) };
+  if (!(await greenTogether(d, pr, view))) return false;
   return sendMerge(d, pr, permission);
 };
 
@@ -272,14 +284,11 @@ const actRead = async (d: Watching, pr: PrRow, view: Result<PrView, string>): Pr
 };
 
 export const createPrWatch = (given: PrWatchDeps): PrWatch => {
-  const d: Watching = { ...given, ...knowing(given) };
+  const d: Watching = { ...given, ...knowing(given), unchecked: new Map() };
   const said = (error: Error): void => { log(`PR watch (${d.repo}): ${error.message}`); };
   /** PRs with a read or a card in flight: the next tick reads of them only whether the card still stands. */
   const acts = createPrActs(d.asker, said);
-  const rows = (): readonly PrRow[] => {
-    const all = d.store.prsOf(d.repo);
-    return all.ok ? all.value : [];
-  };
+  const rows = (): readonly PrRow[] => valuesOf(d.store.prsOf(d.repo));
   const recovery = createPrRecovery({ ...d, rows });
   const one = async (w: Watching, pr: PrRow): Promise<void> => {
     const pending = await reconcileMerge(w, pr, (merged) => landed(w, pr, merged));

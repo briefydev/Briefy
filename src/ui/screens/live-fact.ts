@@ -96,6 +96,9 @@ type Asked = readonly { readonly taskId?: string; readonly text: string }[];
 
 type Input = { readonly tree: Tree; readonly watched: Watched; readonly now: number; readonly taskId: string; readonly questions?: Asked };
 
+/** The line of the wait a task is in, which stands over its worker's last words until the wait ends. */
+export const waitSaid = (t: Pick<TaskNode, 'wait' | 'lastAction'> | undefined): string | null => (t?.wait === undefined || t.lastAction === '' ? null : t.lastAction);
+
 /** Latest worker speech, including replayed prose, then the last call before it has spoken. */
 export const lastVerbOf = (watched: Pick<Watched, 'calls'>, taskId: string, spoken = ''): string | null => {
   if (spoken.trim() !== '') return spoken;
@@ -299,7 +302,7 @@ const verbOf = (i: Input): string => {
   if (card !== undefined) return `waiting on you · ${card.text}`;
   const stage = stageOf(i.tree, i.taskId);
   if (stage !== null) return stage;
-  const call = lastVerbOf(i.watched, i.taskId, lastWorkerOf(i.tree, i.taskId)?.now);
+  const call = waitSaid(i.tree.tasks[i.taskId]) ?? lastVerbOf(i.watched, i.taskId, lastWorkerOf(i.tree, i.taskId)?.now);
   return call === null ? WORKER : `${WORKER} · ${call}`;
 };
 

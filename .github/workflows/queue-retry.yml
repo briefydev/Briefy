@@ -1,0 +1,76 @@
+name: queue-retry
+# **The merge queue is tested in batches** (`ci.yml`, `concurrency`): queue builds run one at a time and only the newest
+# waiting one is kept, so the builds before it are cancelled and their pull requests wait on a later build's verdict.
+# This workflow starts a cancelled build again where no later build will speak for it:
+# - after a red build, every one left out, each by itself: a red build holds every pull request ahead of it and cannot
+#   say which one broke it, and the queue drops a pull request only on its own build;
+# - after any other build, and after a red one whose entry the queue no longer holds, the newest one left out, when no
+#   queue build is waiting or running: its pull requests would wait for nothing.
+# Only a first attempt whose queue branch still exists is started, so no build is started twice and none for an entry
+# the queue has rebuilt or landed. A build still going whose branch is gone is ended, so that its machines go to one that
+# decides something. It runs from main's copy of this file and checks out nothing.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+permissions: {}
+jobs:
+  retry:
+    if: github.event.workflow_run.event == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { actions: write, contents: read }
+    env:
+      GH_TOKEN: "${{ github.token }}"
+      CONCLUSION: "${{ github.event.workflow_run.conclusion }}"
+      BRANCH: "${{ github.event.workflow_run.head_branch }}"
+    steps:
+      - id: retry
+        run: |
+          set -euo pipefail
+          branches() { gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/gh-readonly-queue/" --paginate --jq '.[].ref | sub("^refs/heads/"; "")'; }
+          live=$(branches)
+          # A red build whose entry the queue still holds cannot say which pull request broke it: every build left out is needed.
+          all=no
+          if [ "$CONCLUSION" = failure ] && grep -qxF "$BRANCH" <<< "$live"; then all=yes; fi
+          # Otherwise the queue is about to change: it lands what a green build held, or rebuilds behind a red one's entry.
+          if [ "$all" = no ] && [ "$CONCLUSION" != cancelled ]; then sleep 60; fi
+          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --event merge_group --limit 200 --json databaseId,headBranch,attempt,status,conclusion,createdAt)
+          # Read after the builds: the branch of a build made in between would look gone.
+          live=$(branches)
+          busy=0
+          while read -r id branch; do
+            if [ -z "$id" ]; then continue; fi
+            if grep -qxF "$branch" <<< "$live"; then busy=$((busy + 1)); continue; fi
+            echo "ending: run $id, its branch is gone"
+            # A plain cancel leaves `landable`, which always runs, waiting for a machine, and the run in the queue's way until then.
+            gh run cancel "$id" --force -R "$GITHUB_REPOSITORY" || echo "::warning::run $id was not ended"
+          done <<< "$(jq -r '.[] | select(.status != "completed") | "\(.databaseId) \(.headBranch)"' <<< "$runs")"
+          # Newest first: the build of the last entry holds all the others.
+          left=$(jq -r 'sort_by(.createdAt) | reverse | .[] | select(.status == "completed" and .conclusion == "cancelled" and .attempt == 1) | "\(.databaseId) \(.headBranch)"' <<< "$runs")
+          waiting=""
+          while read -r id branch; do
+            if [ -n "$id" ] && grep -qxF "$branch" <<< "$live"; then waiting="$waiting $id"; fi
+          done <<< "$left"
+          if [ "$all" = yes ]; then
+            again="$waiting"
+          else
+            if [ "$busy" -gt 0 ]; then echo "$busy queue build(s) waiting or running"; exit 0; fi
+            again=$(awk '{print $1}' <<< "$waiting")
+          fi
+          if [ -z "${again// /}" ]; then echo "no build was left out"; exit 0; fi
+          # A refused start is asked again, and counts as done where another run of this job has started the build.
+          started() {
+            for _ in 1 2 3; do
+              if gh run rerun "$1" -R "$GITHUB_REPOSITORY"; then return 0; fi
+              if [ "$(gh run view "$1" -R "$GITHUB_REPOSITORY" --json attempt --jq .attempt)" -gt 1 ]; then return 0; fi
+              sleep 20
+            done
+            return 1
+          }
+          failed=0
+          for id in $again; do
+            echo "starting again: run $id"
+            if ! started "$id"; then echo "::error::run $id was not started again"; failed=1; fi
+          done
+          exit "$failed"

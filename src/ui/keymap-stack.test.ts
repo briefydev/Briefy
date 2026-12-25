@@ -129,7 +129,7 @@ describe('the + box over the composer takes its keys before the chords under it'
   });
 });
 
-/** A permission ask that arrives unasked: `y` `n` `a`, a digit and Enter are all answers to it. */
+/** A permission ask that arrives unasked: a digit and Enter answer it, `y` `n` `a` move its bar. */
 const PERMISSION: Question = { questionId: 'q-2', taskId: '1', text: 'run npm test?', options: ['allow', 'always', 'deny'], kind: 'permission' };
 /** One key with that card pending, through the session's own readings: which card is drawn here, and whose the keys are. */
 const arriving = (ui: Partial<KeyContext['ui']>, input: string, key: Partial<KeyContext['key']> = {}): Command[] => {
@@ -174,7 +174,8 @@ describe('a card that arrives while you type in a box you opened', () => {
     ['a form with nothing typed', { commandForm: formTyping('') }],
     ['no box', {}],
   ])('still answers over %s: a card outranks a dialog with no words in it', (_name, ui) => {
-    expect(arriving(ui, 'a')).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'q-2', answer: 'always' }, said: '#1 · allowed, and remembered' });
+    expect(arriving(ui, 'a')).toEqual([{ type: 'patch', patch: { choice: 1 } }]);
+    expect(arriving(ui, '2')).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'q-2', answer: 'always' }, said: '#1 · allowed, and remembered' });
   });
 });
 

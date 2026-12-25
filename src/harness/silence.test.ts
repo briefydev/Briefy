@@ -4,6 +4,7 @@ import { hasWorked, startupWatch, turnWatch } from './silence.js';
 import { WORKER } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { SCRIPTED } from '../evals/scripted.js';
+import { HAS_THE_MODEL, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { unjailed } from '../workers/jail.js';
 import type { Worker, WorkerEvent } from '../workers/adapter.js';
 import { emptyCheckpoint } from '../workers/report.js';
@@ -63,13 +64,25 @@ describe('the inactivity clock', () => {
     expect(() => turnWatch({}, limit, () => false, vi.fn())).toThrow('turn inactivity limit must be a positive safe integer');
   });
 
-  it('stops a worker that produces nothing at all', () => {
-    const quiet = turnWatch({}, BUDGET_MS, () => false, vi.fn());
-    vi.advanceTimersByTime(BUDGET_MS - 1);
+  /** Not cut a millisecond short of `ms` from now, and cut at it. */
+  const cutAt = (quiet: ReturnType<typeof turnWatch>, ms: number): void => {
+    vi.advanceTimersByTime(ms - 1);
     expect(quiet.fired()).toBe(false);
     vi.advanceTimersByTime(1);
     expect(quiet.fired()).toBe(true);
     expect(quiet.signal.aborted).toBe(true);
+  };
+  /** A watch held through several looks, its hold ended a millisecond before the next. */
+  const afterHold = (): ReturnType<typeof turnWatch> => {
+    let held = true;
+    const quiet = turnWatch({}, BUDGET_MS, () => held, vi.fn());
+    vi.advanceTimersByTime(LONG_TOOL_MS - 1);
+    held = false;
+    return quiet;
+  };
+
+  it('stops a worker that produces nothing at all', () => {
+    cutAt(turnWatch({}, BUDGET_MS, () => false, vi.fn()), BUDGET_MS);
   });
 
   it('keeps the first-event deadline even when adapter diagnostics throw', () => {
@@ -198,16 +211,41 @@ describe('the inactivity clock', () => {
     expect(say).toHaveBeenCalledWith('selected model', 'cannot connect');
   });
 
-  it.each(['tool', 'card'] as const)('holds for a running %s then bounds silence after it ends', (kind) => {
-    let held = kind === 'card';
-    const quiet = turnWatch({}, BUDGET_MS, () => held, vi.fn());
-    if (kind === 'tool') quiet.seen({ type: 'tool', id: 'call', name: 'Bash', input: {}, parent: null });
+  it('holds for a running tool then bounds silence after its result', () => {
+    const quiet = turnWatch({}, BUDGET_MS, () => false, vi.fn());
+    quiet.seen({ type: 'tool', id: 'call', name: 'Bash', input: {}, parent: null });
     vi.advanceTimersByTime(LONG_TOOL_MS);
     expect(quiet.fired()).toBe(false);
-    held = false;
-    if (kind === 'tool') quiet.seen({ type: 'result', id: 'call', tail: 'done', ok: true, lines: [] });
+    quiet.seen({ type: 'result', id: 'call', tail: 'done', ok: true, lines: [] });
+    cutAt(quiet, BUDGET_MS);
+  });
+
+  // A hold's end sends no event: counted from the look before, made a whole limit earlier, the worker was cut the
+  // moment its card was answered or its turn on the model came.
+  it('holds for a card, then gives a whole clock from the look that finds it answered', () => {
+    const quiet = afterHold();
+    vi.advanceTimersByTime(BUDGET_MS);
+    expect(quiet.fired()).toBe(false);
     vi.advanceTimersByTime(BUDGET_MS);
     expect(quiet.signal.aborted).toBe(true);
+  });
+
+  it('counts the silence of a hold that ended from the work that follows it', () => {
+    const quiet = afterHold();
+    quiet.seen({ type: 'text', text: 'on with it' });
+    cutAt(quiet, BUDGET_MS);
+  });
+
+  // The wait for a turn on the model is said as a retry: left standing, the next look said it as the vendor's.
+  it('says nothing of a wait that ended, though no word follows until the turn is cut', () => {
+    let held = true;
+    const say = vi.fn(), quiet = turnWatch({}, LONG_TOOL_MS, () => held, say);
+    quiet.seen({ type: 'retry', reason: WAITS_FOR_MODEL, attempt: null, of: null, inMs: null });
+    vi.advanceTimersByTime(BUDGET_MS);
+    held = false;
+    quiet.seen({ type: 'unmodeled', kind: 'model turn', text: HAS_THE_MODEL });
+    cutAt(quiet, LONG_TOOL_MS);
+    expect(say).not.toHaveBeenCalled();
   });
 
   // A terminal worker's hook names no call id and sends no result: held by it, a dead session was never replaced.

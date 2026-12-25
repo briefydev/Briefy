@@ -42,7 +42,7 @@ const cutAgain = async (o: Options, goalId: string, goal: Worktree): Promise<Wor
   // Asked first, every time: a cut of a name git does not have makes that branch, at HEAD (`worktree.ts checkoutAt`).
   const tip = await gitIn(goal.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${goal.branch}^{commit}`]);
   if (!tip.ok) throw stuck(goal, `its branch ${goal.branch} was not found in ${goal.repo}`);
-  const cut = await createWorktree(goal.repo, goal.branch, o.rules());
+  const cut = await createWorktree(goal.repo, goal.branch, o.rules(goalId));
   if (!cut.ok) throw stuck(goal, `git would not cut it again on ${goal.branch}: ${gitSaid(cut.error.message)}`);
   if (cut.value.path === goal.path) return goal;
   // Only where the folder is now: the base a cut reads for a branch taken up is its fork from HEAD today, not the goal's.

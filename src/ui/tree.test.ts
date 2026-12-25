@@ -337,6 +337,24 @@ describe('the row wears what the conversation no longer says (UITodo C, R29 live
     expect(t.tasks['12']?.lastAction).toBe('');
   });
 
+  it('says what went back once as that, and a refusal where any red of it is the project’s', () => {
+    const once = { name: 'committed', ok: false, evidence: 'uncommitted: ?? c.txt', rule: '', once: true as const }, red = { name: 'test', ok: false, evidence: '1 failed', rule: '' };
+    const worn = (checks: readonly (typeof once | typeof red)[]): string | undefined => reduceTree(
+      reduceTree(emptyTree(), { type: 'task.created', taskId: '12', brief: 'x', compiled: null, seq: 1, at, repo: '' }),
+      { type: 'task.verified', taskId: '12', passed: false, checks: [...checks], seq: 2, at, repo: '' },
+    ).tasks['12']?.lastAction;
+    expect([worn([once]), worn([once, red])]).toEqual(['went back once for committed', 'gate refused committed · test']);
+  });
+
+  it('draws the reason a verdict sent a task back for on its tasks row until something newer is said there', () => {
+    const row = (...events: readonly Stamped[]) => liveTasks({ tree: events.reduce(reduceTree, filedTree('12')), waiting: new Set(), stopping: new Set(), now: 20, selected: null, repo: 'r', adapters: [] })
+      .groups.flatMap((g) => g.tasks)[0]?.mid.map((cell) => [cell.ink, cell.text]);
+    const start: Stamped = { type: 'task.started', taskId: '12', workerId: 'w12', adapter: 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: '', light: false, seq: 1, at, repo: '' };
+    const verdict = (mark: { readonly once?: true }): Stamped => ({ type: 'task.verified', taskId: '12', passed: false, checks: [{ name: 'committed', ok: false, evidence: '', rule: '', ...mark }], seq: 2, at, repo: '' });
+    const later: Stamped = { type: 'task.alert', taskId: '12', kind: 'pr', detail: 'gate refused is only a phrase here', seq: 3, at, repo: '' };
+    expect([row(start, verdict({ once: true })), row(start, verdict({})), row(start, verdict({}), later)]).toEqual([[['warn', 'went back once for committed']], [['fail', 'gate refused committed']], [['t3', 'raw-openai']]]);
+  });
+
   it('lets the last alert go when the task finishes — a hold said after the finish stays (T66 row 3)', () => {
     let t = reduceTree(filedTree('4'), { type: 'task.started', taskId: '4', workerId: 'w4', adapter: 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: '', light: false, seq: 1, at, repo: '' });
     t = reduceTree(t, { type: 'task.alert', taskId: '4', kind: 'no-start', detail: 'tester: 1 file committed, failing — the builder may not touch it', seq: 2, at, repo: '' });
@@ -659,6 +677,17 @@ describe('a task.row', () => {
     expect(merged.tasks['7']).toMatchObject({ mergedAt: 1_000 });
     const renamed = reduceTree(merged, live({ ...boardRow(6, 'done'), state: 'merged', mergedAt: 1_000, updatedAt: 2_000, name: 'later name' }));
     expect(renamed.tasks['7']).toMatchObject({ mergedAt: 1_000, name: 'later name' });
+  });
+
+  it('moves the line of a wait the tree holds past its first dot, and no other line', () => {
+    const wait = 'qwen3: loading the model first';
+    const held = [
+      { type: 'task.created', taskId: '7', brief: 'b', compiled: null, seq: 1, at: 100, repo: '' },
+      { type: 'task.started', taskId: '7', workerId: 'w-7', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false, seq: 2, at: 200, repo: '' },
+      { type: 'task.alert', taskId: '7', kind: 'no-start', detail: `${wait} · 10 s so far`, seq: 3, at: 300, repo: '' },
+    ] satisfies readonly Stamped[];
+    const says = (lastAction: string): string | undefined => reduceTree(held.reduce<Tree>(reduceTree, emptyTree()), live({ ...boardRow(6, 'running'), lastAction })).tasks['7']?.lastAction;
+    expect([says(`${wait} · 3 min so far`), says('bash')]).toEqual([`${wait} · 3 min so far`, `${wait} · 10 s so far`]);
   });
 
   // One owner of the board (2026-12-09): a row guessed from an event stood `queued` with no clock, and nothing closed it.

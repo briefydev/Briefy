@@ -60,6 +60,8 @@ export type Report = {
   readonly lock?: string;
   readonly doneWhen: readonly Criterion[];
   readonly checks?: readonly VerifiedCheck[];
+  /** The merge its checks held back (`verification.ts redMergeSaid`), '' where none did. */
+  readonly redMerge?: string;
   /** **What the task made**, in the record's own lines (`core/made.ts madeLines`, read by `opened-wire.ts madeFor`): each
    *  file with Briefy's measures and copy, and the person's draft and final. Absent or empty where it made none. */
   readonly made?: readonly string[];
@@ -165,7 +167,7 @@ const provedRows = (k: Criterion, room: number): readonly Row[] => {
 };
 
 /** The checks' line as the board says it, where any check was recorded (`verification.ts checksSaid`). */
-const checkLines = (checks: readonly VerifiedCheck[]): readonly string[] => (checks.length === 0 ? [] : [checksSaid(checks)]);
+const checkLines = (checks: readonly VerifiedCheck[], redMerge = ''): readonly string[] => [...(redMerge === '' ? [] : [redMerge]), ...(checks.length === 0 ? [] : [checksSaid(checks)])];
 
 /** A line that opens on its own mark — a check's, a verdict's — wrapped in the body's column. */
 const plainRows = (text: string, room: number): readonly Row[] => block(text, { room, at: 0, ink: 't2' });
@@ -215,6 +217,13 @@ const usageAtEnd = (v: Report, room: number, o: { readonly full?: boolean }): re
   return rows.length === 0 ? [] : [row('base', [p(' ')]), ...rows];
 };
 
+/** A summary of several lines, whole, since the title says the first alone: a line for each round of a build
+ *  (`harness/readied.ts overRounds`), or whatever lines a review or a report written from git has. */
+const summaryRows = (summary: string, room: number): readonly Row[] => {
+  const lines = summary.split('\n').filter((line) => line.trim() !== '');
+  return lines.length <= 1 ? [] : lines.flatMap((line) => itemRows(line, room));
+};
+
 /** What changed, and under it the lock file the list leaves out. */
 const changedSection = (v: Report, room: number): readonly Row[] => {
   const lock = v.lock ?? '';
@@ -238,6 +247,7 @@ export const reportScreen = (v: Report, width?: number, o: { readonly full?: boo
       // and a review of the task is its own line because it is its own task with its own row and its own money.
       ...head('', v.cost.split, 't4', room),
       ...v.cost.reviews.flatMap((line) => head('', line, 't4', room)),
+      ...section('What it did', summaryRows(v.summary, room), room),
       ...section('What there is', (v.unreported ?? []).flatMap((line) => plainRows(line, room)), room),
       ...changedSection(v, room),
       // **A line that does not apply is not proved** (first-time walk, 2026-11-28): the worker lists only the lines it
@@ -249,7 +259,7 @@ export const reportScreen = (v: Report, width?: number, o: { readonly full?: boo
       // task's report showed usage and Changed alone while the board said `checks ✓ test 5 passed · ✓ 6 more in Checks`
       // and `no must-fix · 1 note`): the board's checks line, then the lists a proof run kept, then the verdict. A
       // note's own words are under Risks, with the rest of what the review found.
-      ...section('Checks', [...checkLines(v.checks ?? []), ...executionLines(v.checks ?? [])].flatMap((line) => plainRows(line, room)), room),
+      ...section('Checks', [...checkLines(v.checks ?? [], v.redMerge), ...executionLines(v.checks ?? [])].flatMap((line) => plainRows(line, room)), room),
       ...section('Kept', (v.made ?? []).flatMap((line) => plainRows(line, room)), room),
       ...section('Review', (v.review ?? '') === '' ? [] : plainRows(v.review ?? '', room), room),
       ...section('Needs you', v.needsAnswer.flatMap((q) => itemRows(q, room)), room),

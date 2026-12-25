@@ -13,7 +13,7 @@ import { KILL } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import type { Profile } from './modes.js';
 import { afterRow, STARTING_ROW } from '../core/words.js';
-import { parsePlan, type Plan } from '../core/goal.js';
+import { parsePlan, PLAN_ANSWERS, type Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
 import { goalIn, taskIn } from '../memory/store.js';
 import { emptyReport } from '../workers/report.js';
@@ -41,6 +41,20 @@ const WAIT = { timeout: 15_000 } as const;
 const CONFLICT_WAIT = { timeout: 1_500 } as const;
 
 const PLAN = '{"tasks":[{"line":"add the auth middleware","depends_on":[]},{"line":"add the login route","depends_on":[]},{"line":"review both","mode":"review","depends_on":[0,1]}]}';
+
+it('takes a plan approved at this machine as the dial set here, unless the dial was moved since the answer', async () => {
+  const set = async ({ movedSince }: { readonly movedSince: boolean }): Promise<readonly unknown[]> => {
+    const h = bootHarness(), marks: unknown[] = [], dial = { moves: 0 };
+    const s = goalRunnerOn(h, { plan: PLAN, answer: null, setProfile: (_p, by) => { marks.push(by?.here); }, dialMoves: () => dial.moves });
+    void s.goals.plan('split the parser');
+    await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); });
+    h.asker.answer(h.asker.pending()[0]?.questionId ?? '', PLAN_ANSWERS[0]?.answer ?? '', 'here');
+    if (movedSince) dial.moves += 1;
+    await vi.waitFor(() => { expect(marks).toHaveLength(1); });
+    return marks;
+  };
+  expect([await set({ movedSince: false }), await set({ movedSince: true })]).toEqual([[true], [false]]);
+});
 
 const runnerOn = (h: TestHarness, answer: string | null, profile?: Profile): GoalSession => goalRunnerOn(h, { plan: PLAN, answer, ...(profile === undefined ? {} : { profile }) });
 
@@ -394,7 +408,7 @@ describe('a goal task stopped by a conflict', () => {
       expect(s.h.seen.filter((event) => event.type === 'question.asked')).toHaveLength(1);
       // The task's run waits on the card, so stopping the task takes it down.
       const [card] = s.h.asker.waitedOn('1');
-      expect(card?.options).toEqual(choices);
+      expect(card).toMatchObject({ options: choices, toWorker: true });
       // Another owner decision arrived while the conflict card was up.
       s.h.store.updateGoal('g1', { owner: 'Keep the arithmetic helper small.' });
       const other = s.h.store.addGoal('A separate arithmetic goal', 'Use multiplication.');

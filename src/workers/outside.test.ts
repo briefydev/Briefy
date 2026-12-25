@@ -12,6 +12,7 @@ import { carryInstructions } from './codex-checkout.js';
 import { workerToolsFor } from './context-servers.js';
 import { isUnjailed, OUTSIDE_TOOL } from './describe.js';
 import { gitSync, NO_RULES, rawSpawn, refStoreOf, tempDir, tempRepo } from './fixture.js';
+import { terminalWith } from './terminal-env-fixture.js';
 import { jailFor, jailForCheckout, unjailed, type Jail } from './jail.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 import { nativeBrowser } from './native-browser.js';
@@ -37,7 +38,7 @@ describe('one command outside the sandbox', () => {
     const [req] = c.shown;
     expect([req?.tool, req?.input, req?.what, req !== undefined && isUnjailed(req)]).toEqual(['Bash', { command: 'swift build', cwd: dir }, 'run outside the sandbox: swift build', true]);
     // The card names the copy it would run in, and the copy is gone once it is answered.
-    expect(req?.blastRadius).toContain(`in ${copyPlaceOf(dir)}: a copy of ${dir} made as this card came up`);
+    expect(req?.blastRadius).toContain(`outside the sandbox, for up to 24 hours, in ${copyPlaceOf(dir)}: a copy of ${dir} made as this card came up`);
     expect(existsSync(copyPlaceOf(dir))).toBe(false);
   });
 
@@ -47,6 +48,13 @@ describe('one command outside the sandbox', () => {
     expect(await outsideIn(dir, channels('allow'), unjailed(), run)('swift build')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(dir)}, a copy of this folder\nBuild complete!`));
     const [cwd, command, jail, o] = run.mock.calls[0] ?? [];
     expect([cwd, command, jail?.backend, o?.ms]).toEqual([copyPlaceOf(dir), 'swift build', 'off', RAW.outsideMs]);
+    expect(RAW.outsideMs).toBe(86_400_000);
+  });
+
+  it('runs for an open worker in the environment of its terminal, with a temp folder of the run’s own', async () => {
+    const outside = outsideIn(await tempDir(), { ...channels('allow'), launch: () => ({ terminal: terminalWith({ JAVA_HOME: '/opt/jdk', TMPDIR: '/var/ann' }) }) }, unjailed());
+    const ran = await outside('echo "$JAVA_HOME $TMPDIR"');
+    expect(ran.ok && ran.value).toContain(`\n/opt/jdk ${join(paths.home, 'outside')}`);
   });
 
   it('asks again for the same line on an unchanged folder', async () => {

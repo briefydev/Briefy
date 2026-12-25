@@ -5,8 +5,8 @@
 //
 // It used to open for any reply at all (P6): the daemon's news, which the front turns into a sentence (T67), and
 // every `say()` — a chord that reached nothing, a notice — are replies to the room, so on a worker tab the strip
-// would have opened over the worker every time a task moved or a key said something. A quiet command's answer
-// goes to the corner and writes nothing into the conversation, so there is nothing for the strip to open onto.
+// would have opened over the worker every time a task moved or a key said something. A command the corner answers
+// opens nothing either: over a folded chat the corner says the whole answer, and the conversation keeps it for later.
 import { quietedTurn, type ClientAction, type Screen } from '../ui/state.js';
 import type { Ui } from '../ui/keymap.js';
 import { holdingKeys } from '../ui/breakpoint.js';
@@ -35,8 +35,8 @@ const turnRule = (): Unfold => {
     }
     const yours = o.room && !news.has(a.turnId);
     if (a.type === 'turn.error') news.delete(a.turnId);
-    // A refusal is kept in the conversation even for a quiet turn (`state.ts refused`); an answer is only there
-    // when the turn was not sent to the corner.
+    // A refusal opens the chat whatever answered it (`state.ts refused`). An answer with a surface of its own — the
+    // corner, a pane, a modal, a card — is read there, so it opens nothing.
     return yours && (a.type === 'turn.error' || quietedTurn(o.screen, a.turnId) === null);
   };
 };

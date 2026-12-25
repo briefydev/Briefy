@@ -5,18 +5,21 @@ import type { AppServer } from '../providers/codex-app.js';
 import type { NativeSession } from '../providers/native-session.js';
 import { nativeHalt } from '../providers/native-control.js';
 import { untrusted } from '../providers/codex-sealed.js';
+import { commandsUnasked, imposedOn, nativeUnder, type Table } from '../providers/codex-imposed.js';
+import { entriesHidden, namedAbove, serversFor, type ThreadServers } from '../providers/codex-servers.js';
 import { contextForCodex } from './context-servers.js';
 import { WORKER_WEB_SEARCH } from './codex.js';
 import { skillsSaid } from './native-skills.js';
 import { nativeSlot, type NativeSlot } from './native-slot.js';
 import { executorAuthorityRefusal } from './native-executor.js';
-import { nativeAsks } from './native-asks.js';
+import { nativeAsks, type Refusal } from './native-asks.js';
 import { nativeBrowser, type NativeBrowser } from './native-browser.js';
 import type { SpawnOptions } from './adapter.js';
 
 /** `unasked` stops answering the thread's asks (`native-asks.ts`): after it, every ask of the thread is refused.
- *  `takeRefusal` gives why a call was refused, once, by its item. */
-export type NativeLease = { readonly server: AppServer; readonly slot: NativeSlot; readonly id: string; readonly unasked: () => void; readonly takeRefusal: (item: string) => string | undefined; readonly browser?: NativeBrowser | undefined };
+ *  `takeRefusal` gives why a call was refused, once, by its item. `said`: what the computer's own Codex settings change
+ *  of the thread. `hidden`: Codex's words without the credentials of its tool servers. */
+export type NativeLease = { readonly server: AppServer; readonly slot: NativeSlot; readonly id: string; readonly unasked: () => void; readonly takeRefusal: (item: string) => Refusal | undefined; readonly browser?: NativeBrowser | undefined; readonly said: readonly string[]; readonly hidden: (said: string) => string };
 const CLOSE_MS = 10000;
 export const nativeIdOf = (value: unknown): string | null => isObject(value) && typeof value['id'] === 'string' ? value['id'] : null;
 
@@ -33,14 +36,34 @@ const toldOnce = async (o: SpawnOptions, browser: NativeBrowser | undefined): Pr
   return { ...(skills === '' ? {} : { developerInstructions: skills }), ...(browser === undefined ? {} : { dynamicTools: browser.declarations }) };
 };
 
+/** How a refusal of one sender's work opens: the sign-in itself serves every other task. */
+export const NOT_FOR_SENDER = 'Codex on Briefy’s own sign-in does not run this task.';
+
+type Under = { readonly servers: ThreadServers['servers']; /** Whether a setting above the thread's names the server: it is the computer's then. */ readonly computers: (name: string) => boolean; readonly config: Table; readonly said: readonly string[]; readonly hidden: (said: string) => string };
+/** The thread's part of the settings this computer sets for Codex. Its tool servers run in the worker's own environment. One
+ *  that can neither run there nor be off runs for the user's own work alone. */
+const underSettings = async (o: SpawnOptions, { server }: NativeSession): Promise<Result<Under, string>> => {
+  const read = await imposedOn(server, o.cwd);
+  if (!read.ok) return err(`Codex did not say which settings it runs under: ${read.error}`);
+  const { servers, said, kept } = serversFor(read.value, { inside: o.cwd });
+  if (kept.length > 0 && o.typedHere?.() !== true) return err(`${NOT_FOR_SENDER} ${kept.join('. ')}. Install Codex so that the task can run there, or type its line at this machine.`);
+  const [under, unasked] = await Promise.all([nativeUnder(server, o.cwd, read.value), commandsUnasked(read.value)]);
+  return ok({ servers, hidden: entriesHidden(read.value), computers: (name) => namedAbove(read.value, name), config: under.config, said: [...(unasked === null ? [] : [`your never-rules and the guard on this checkout’s branch are not applied to every command here: ${unasked}`]), ...said, ...kept, ...under.said] });
+};
+
 export const openNativeLease = async (o: SpawnOptions, sessionId: string | null, session: NativeSession): Promise<Result<NativeLease, string>> => {
+  const under = await underSettings(o, session);
+  if (!under.ok) return under;
   const slot = await nativeSlot(o, session);
   if (!slot.ok) return slot;
   const { server } = session;
   const browser = nativeBrowser(o, () => slot.value.alive() && server.alive());
   // Every action asks (`untrusted`), a context server's tools too (`prompt`), and Briefy answers each (`native-asks.ts`).
-  const mcp = Object.fromEntries(Object.entries(contextForCodex(o.context ?? [])).map(([name, config]) => [name, { ...config, ...('command' in config ? { cwd: o.cwd } : {}), required: true, environment_id: slot.value.environment.environmentId, default_tools_approval_mode: 'prompt' }]));
-  const settings = { cwd: o.cwd, approvalPolicy: 'untrusted', sandbox: 'danger-full-access', ...(o.model === undefined ? {} : { model: o.model }), config: { web_search: WORKER_WEB_SEARCH, project_doc_max_bytes: 0, mcp_servers: mcp, projects: untrusted(o.cwd) } };
+  const { environmentId: environment_id } = slot.value.environment;
+  const mcp = Object.fromEntries(Object.entries(contextForCodex(o.context ?? [])).filter(([name]) => !under.value.computers(name)).map(([name, config]) => [name, { ...config, ...('command' in config ? { cwd: o.cwd } : {}), required: true, environment_id, default_tools_approval_mode: 'prompt' }]));
+  // One that is off is given no place: Codex checks it as it does one that runs.
+  const servers = Object.fromEntries(Object.entries(under.value.servers).map(([name, config]) => [name, config['enabled'] === false ? config : { ...config, environment_id }]));
+  const settings = { cwd: o.cwd, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'danger-full-access', ...(o.model === undefined ? {} : { model: o.model }), config: { ...under.value.config, web_search: WORKER_WEB_SEARCH, project_doc_max_bytes: 0, mcp_servers: { ...servers, ...mcp }, projects: untrusted(o.cwd) } };
   const opened = sessionId === null
     ? await server.call('thread/start', { ...settings, allowProviderModelFallback: false, environments: [slot.value.environment], ...(await toldOnce(o, browser)) })
     : await server.call('thread/resume', { ...settings, threadId: sessionId, excludeTurns: true });
@@ -51,7 +74,7 @@ export const openNativeLease = async (o: SpawnOptions, sessionId: string | null,
     return err(refusal ?? (opened.ok ? 'Codex opened no worker thread. Restart Briefy and retry.' : opened.error));
   }
   // Answered from here, before any turn starts: a thread with no answer has every ask refused (`codex-app.ts`).
-  return ok({ server, slot: slot.value, id, ...nativeAsks(server, id, o, browser), browser });
+  return ok({ server, slot: slot.value, id, ...nativeAsks(server, id, o, browser), browser, said: under.value.said, hidden: under.value.hidden });
 };
 
 /** Keep exec-server and MCP pipes alive until native shutdown finishes, before releasing the environment slot. */

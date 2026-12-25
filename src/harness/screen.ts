@@ -78,9 +78,10 @@ export const screenControls = (screenOf: ScreenOf | null, noPool: string): Pick<
     const s = screenOf === null ? err(noPool) : screenOf(taskId);
     return s.ok ? s.value.frame(since) : s;
   },
-  keys: (taskId, bytes) => {
+  keys: (taskId, bytes, how) => {
     const s = alive(taskId, 'its screen stays, its keys are gone');
     if (!s.ok) return s;
+    if (how?.elsewhere === true && s.value.restarts?.() === true) return err(`#${taskId} is starting again in the sandbox: send that again in a moment`);
     s.value.type(bytes);
     // Nothing to say: a keystroke that echoed a line into the conversation was the first by-hand drive's noise.
     return ok('');

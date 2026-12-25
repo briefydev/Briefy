@@ -64,6 +64,17 @@ describe('the router', () => {
     toChat(['/tell limiter use the staging db', '/kill limiter']);
   });
 
+  it('reads a model’s shown name with a space in it as the command’s, and any other rest of the line as a sentence', () => {
+    const known = { workers: () => [], models: (said: string) => ['Some CLI', 'm-1 @ box'].includes(said) };
+    for (const line of ['/use Some CLI', '/use  Some   CLI', '/use m-1 @ box', '/role worker Some CLI', '/role front Some CLI', '/pin repo Some CLI', '/pin 4 Some CLI']) {
+      expect(route(line, known), line).toEqual({ kind: 'command', rule: 'slash' });
+      expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
+    }
+    for (const line of ['/use Some CLI for this', '/use Some CLIs', '/use some cli', '/use strict mode in all files', '/role of Some CLI', '/role worker Some CLI please', '/pin the Some CLI']) {
+      expect([route(line, known).kind, misfit(line, known)], line).toEqual(['chat', true]);
+    }
+  });
+
   it('says which lines name a command and read as something else, for the clients that open screens on commands', () => {
     expect(['/settings', '/merge 3', '/health is down', '/hlep', 'tell #3 go on', '/board', ''].filter((line) => misfit(line))).toEqual([]);
     expect(['/report on the outage', '/memory leak in the worker', '/trace shows nothing', '/status page is broken'].filter((line) => !misfit(line))).toEqual([]);

@@ -8,7 +8,7 @@
 import { yourDraft } from './card-line.js';
 import { describe, expect, it } from 'vitest';
 import type { FrontListResult } from '../core/rpc.js';
-import { agreed, askedFor, click, clickOn, findText as find, mount, settle, type Mounted } from './drive-fixture.js';
+import { agreed, askedFor, click, clickOn, findText as find, mount, needingYou, settle, type Mounted } from './drive-fixture.js';
 import { PLAN_ANSWERS } from '../core/goal.js';
 
 const ESC = String.fromCharCode(27);
@@ -63,11 +63,17 @@ describe('the permission card', () => {
     m.fake.emit(CARD);
     m.app.flush();
   };
+  /** The card is gone, its answers and its keys with it; what it asks is one row of the board. */
+  const putAway = (m: Mounted): void => {
+    for (const part of ['is asking', '1. ', 'esc hide']) expect(m.frame().join('\n')).not.toContain(part);
+    expect(needingYou(m)).toEqual(['◆ w1: run: rm -rf dist']);
+  };
 
   it('answers with the choice you clicked, exactly as pressing it does', () => {
     const byKey = mount();
     raise(byKey);
     byKey.term.feed('n');
+    byKey.term.feed('\r');
     byKey.app.flush();
 
     const byClick = mount();
@@ -86,7 +92,20 @@ describe('the permission card', () => {
     // Hidden, not answered: the card is the one thing on screen that arrived unasked, and a click in the wrong
     // place must never be able to decide it (the card's own Esc rule).
     expect(askedFor(m, 'question.answer')).toEqual([]);
-    expect(m.frame().join('\n')).not.toContain('rm -rf dist');
+    putAway(m);
+  });
+
+  it('shows on the board what a key card asks and none of the key, and a press outside the card gives the key up', () => {
+    const m = mount(), key = 'sk-half-typed';
+    m.fake.emit({ type: 'question.asked', questionId: 'k1', text: 'Paste your API key\nIt stays on this machine', options: [], kind: 'question', secret: true, seq: 1, at: 1 });
+    m.app.flush();
+    m.term.feed(key);
+    m.app.flush();
+    const shown = (): readonly unknown[] => ['•'.repeat(key.length), key].map((part) => m.frame().join('\n').includes(part));
+    expect([shown(), needingYou(m)]).toEqual([[true, false], ['◆ Paste your API key']]);
+    click(m, 2, 40);
+    expect([shown(), yourDraft(m.app.state()).text]).toEqual([[false, false], '']);
+    expect(askedFor(m, 'question.answer')).toEqual([expect.objectContaining({ questionId: 'k1', answer: '' })]);
   });
 
   describe('over a line you have begun', () => {
@@ -127,14 +146,14 @@ describe('the permission card', () => {
       clickOn(m, '1-4 take');
       expect(askedFor(m, 'question.answer')).toEqual([]);
       expect(m.app.state().editor.text).toBe('');
-      expect(m.app.state().ui.strayAt).toBeUndefined();
+      expect(m.app.state().ui.wordsOver).toBeUndefined();
       kept(m);
     });
 
     it('hides on two quick presses outside it, and never clears the line', () => {
       const m = drafted({});
       click(m, 2, 40);
-      expect(m.frame().join('\n')).not.toContain('rm -rf dist');
+      putAway(m);
       click(m, 2, 40);
       expect(askedFor(m, 'question.answer')).toEqual([]);
       kept(m);

@@ -24,12 +24,12 @@ export const phoneModels = (route: Route): Route => (method, params) => {
   const id = isObject(params) && typeof params['id'] === 'string' ? params['id'] : '';
   const pick = route(method, params), list = route('front.list', params);
   if (pick === null || id === '') return pick;
-  return async (p) => {
+  return async (p, ...caller) => {
     const listed = list === null ? err('the model list could not be read') : await list(p);
     if (!listed.ok) return listed;
     // Only a row the list shows: an id it does not name could be a key's route spelled another way.
     const paid = paidOf(listed.value, id);
     if (paid === null) return err('that model is not in the list this Mac shows');
-    return paid === KEY_BILLED ? err(notFromAPhone('choosing a model billed to an API key')) : pick(p);
+    return paid === KEY_BILLED ? err(notFromAPhone('choosing a model billed to an API key')) : pick(p, ...caller);
   };
 };

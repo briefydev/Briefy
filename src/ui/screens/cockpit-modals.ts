@@ -23,7 +23,7 @@ import { c, widthOf, type Cell } from '../paint/model.js';
 import { repoCalled } from '../repo-name.js';
 import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
-import { addressedCard, asRead, enterOff } from '../card-model.js';
+import { addressedCard, enterOff } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
@@ -133,14 +133,8 @@ const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListR
 const pickerChrome = (fronts: FrontListResult, role: Role, o: { readonly nested: boolean }): Pick<Modal, 'title' | 'description' | 'sections' | 'section' | 'keys'> => {
   const keys: readonly Key[] = [{ key: '↵', word: 'choose' }, { key: '/', word: 'search' }, { key: 'pgup/pgdn', word: 'page' }];
   if (o.nested) return { title: 'worker for new tasks', description: 'Choose a model on your plan or API key. This sets the worker for new tasks.', keys: [...keys, { key: 'esc', word: 'back' }] };
-  if (!fronts.chosen) return { title: 'welcome to briefy', description: WELCOME, keys: [...keys, keepOf(fronts)] };
+  if (!fronts.chosen) return { title: 'welcome to briefy', description: WELCOME, keys: [...keys, CLOSE] };
   return { title: `model for ${ROLE_LABEL[role]}`, sections: SHOWN_ROLES.map((r) => ROLE_LABEL[r]), section: SHOWN_ROLES.indexOf(role), keys: [...keys, { key: 'tab', word: 'role' }, CLOSE] };
-};
-
-/** Esc on the first start keeps the model already ticked (`keymap-screens.ts pickerEscape`): the legend names it. */
-const keepOf = (fronts: FrontListResult): Key => {
-  const ticked = fronts.fronts.find((x) => x.selected);
-  return ticked === undefined ? CLOSE : { key: 'esc', word: `keep ${rowName(ticked)}` };
 };
 
 /** The mode dial (⇧⇥): the four positions, with the one you are on marked. Arrows preview each choice; Enter applies it, so the
@@ -189,8 +183,7 @@ const cardModal = (f: FrameInput, o: Widths): Modal | null => {
 };
 
 /** The card for this question, laid out to `room` columns: the composer's own, which the tray is as wide as. */
-const cardAt = (f: FrameInput, given: Question, room: number): Modal => {
-  const q = asRead(f.ui, given);
+const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
   const { kind, mark, asks } = lookOf(q);
   const who = q.taskId === undefined ? 'briefy' : workLabel(q.taskId);
   if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${forRepo(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });
@@ -267,7 +260,7 @@ const moreOf = (f: FrameInput): string => {
  *  The shadow is pinned rather than scrolled (E77 `card-risk`): under the command at every scroll. */
 const aboutOf = (q: Question, room: number, o: { readonly whole: boolean }): { readonly about: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[] } => {
   const shadow = q.shadow === undefined ? [] : about(q.shadow, { room, ink: 'overlay1' }), change = changeOf(q.input, room, o);
-  if (q.detail !== undefined) return { about: [...about(q.detail.run, { room }), ...change], under: shadow };
+  if (q.detail !== undefined) return { about: [...about(q.detail.run, { room }), ...change], under: [...(q.detail.why === undefined ? [] : about(q.detail.why, { room, ink: 'overlay1' })), ...shadow] };
   return { about: [...(oneSentence(q.text, room) ? [] : about(q.text, { room })), ...change], under: shadow };
 };
 
@@ -370,7 +363,7 @@ type Widths = { readonly wide: number; readonly dock: number; readonly menuRoom:
  *  folds (R7), with the bar where the keys left it. */
 const timelineModal = (f: FrameInput, o: Widths): Modal | null => {
   const t = f.ui.timeline;
-  return t === null ? null : timelineDialog({ taskId: t.taskId, turns: turnLines(f.watched.calls[t.taskId] ?? []), at: t.at, wide: o.wide });
+  return t === null ? null : timelineDialog({ taskId: t.taskId, turns: turnLines(f.watched.calls[t.taskId] ?? []), at: t.at, wide: o.wide, fork: t.fork === true });
 };
 
 const BUILD: Readonly<Record<ModalId, (f: FrameInput, o: Widths) => Modal | null>> = {

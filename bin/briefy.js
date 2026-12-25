@@ -18,6 +18,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const source = join(here, '..', 'src', 'cli.ts');
 const built = join(here, '..', 'dist', 'briefy');
+/** Briefy starts from its own settings: files in the folder it is started in do not configure its runtime. One file of
+ *  comments is both kinds. `self` (`src/core/runtime.ts`) hands these flags on to what Briefy starts of itself. */
+const settings = join(here, 'bunfig.toml');
+const OWN = [`--config=${settings}`, `--env-file=${settings}`];
 const args = process.argv.slice(2);
 /** This machine as the platform packages name it (`scripts/packages.mjs`): `darwin-arm64`, `linux-x64`, … */
 const platform = `${process.platform}-${process.arch}`;
@@ -35,7 +39,7 @@ if (binary !== null) {
   } else {
     const bun = onPath('bun');
     if (bun === null) refuse(`briefy runs on bun, and there is no bun on the PATH.\nfix: install it (https://bun.sh) and run briefy again — or build this checkout's binary once: npm run build:binary`);
-    else run(bun, [source, ...args]);
+    else run(bun, [...OWN, source, ...args]);
   }
 } else {
   refuse(missing());

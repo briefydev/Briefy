@@ -6,8 +6,10 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { lastUndo } from '../core/undo.js';
 import { AS_YOU } from '../tools/as-you.js';
+import { CHECKED } from '../providers/two-sessions.js';
 import { watchedCtx } from '../tools/fixture.js';
-import type { Permits } from './dispatch.js';
+import type { ToolContext } from '../tools/types.js';
+import { askingPermits, type Permits } from './dispatch.js';
 import { createOwnDoor, putBack } from './own-door.js';
 import { factOf } from '../ui/fact.js';
 
@@ -25,6 +27,32 @@ const opened = (): ReturnType<typeof watchedCtx> & { readonly bus: EventBus; rea
 const of = <T extends Stamped['type']>(events: readonly Stamped[], type: T): Extract<Stamped, { type: T }>[] => events.filter((e): e is Extract<Stamped, { type: T }> => e.type === type);
 
 describe('createOwnDoor', () => {
+  it('takes a call of the session whose turn it is not as nobody’s', async () => {
+    const { ctx } = watchedCtx('own-door'), whose: unknown[] = [];
+    let mine = true;
+    const turn = { ...ctx, turnLine: 'go on' };
+    const door = createOwnDoor({ permits: (_tool, _input, on) => { whose.push([on.turnKind, on.turnLine, on.turnFrom]); return Promise.resolve('allow'); }, context: () => turn }).apart?.(() => mine, 'sandbox');
+    const call = { kind: 'edit', path: 'a.ts' } as const;
+    await door?.permit(call);
+    mine = false;
+    await door?.permit(call);
+    expect(whose).toEqual([['chat', 'go on', undefined], ['event', '', 'work an earlier line left running']]);
+  });
+
+  it('says a turn is typed for a line of the person’s at this machine, while that line stands', () => {
+    const { ctx } = watchedCtx('own-door');
+    const typed = (turn: Partial<ToolContext>) => createOwnDoor({ permits: askingPermits, context: () => ({ ...ctx, turnLine: 'go on', ...turn }) }).typed?.();
+    expect([typed({}), typed({ turnDoor: 'remote' }), typed({ turnFrom: 'a script' }), typed({ turnKind: 'event' }), typed({ turnLine: '' })]).toEqual([true, false, false, false, false]);
+  });
+
+  it('raises a card of the person’s own session as one for this machine, while its turn runs and after it, and no other’s', async () => {
+    const { ctx } = watchedCtx('own-door'), here: unknown[] = [];
+    const turn: ToolContext = { ...ctx, ask: (_text, _options, extra) => { here.push(extra?.here); return Promise.resolve('n'); } };
+    for (const [launch, mine] of [['yours', true], ['yours', false], ['sandbox', true]] as const)
+      await createOwnDoor({ permits: askingPermits, context: () => turn }).apart?.(() => mine, launch).permit({ kind: 'other', name: 'new', input: {} }, undefined, 'u1', { reason: 'why', person: true });
+    expect(here).toEqual([true, true, undefined]);
+  });
+
   it('puts each call to the dial as the tool it is, and hands back a refusal in its own words', async () => {
     const { door, decided } = opened();
     expect(await door.permit({ kind: 'shell', command: 'touch made.txt' })).toBe('denied by user: shell');
@@ -52,6 +80,12 @@ describe('createOwnDoor', () => {
     run('d');
     const rows = events.flatMap((e) => (e.type === 'tool.called' ? [e.callId] : e.type === 'turn.unmodeled' ? [e.kind] : []));
     expect(rows).toEqual(['r1', AS_YOU.kind, 'a', 'b', 'c', AS_YOU.kind, 'd']);
+  });
+
+  it('says once that what the person types runs as them, with the CLI’s own check deciding it', () => {
+    const { door, events } = opened();
+    for (const id of ['a', 'b']) door.seen(id, { kind: 'shell', command: 'npm test', asYou: true }, { name: 'shell', input: { command: 'npm test' } });
+    expect(of(events, 'turn.unmodeled').map((e) => e.text)).toEqual([CHECKED.text]);
   });
 
   it('shows a call and its answer as Briefy rows, keeps an edited file as the turn found it, and ^Z puts it back', () => {
@@ -107,6 +141,10 @@ describe('createOwnDoor', () => {
     door.said('u2', 'old_string not found', true);
     expect(of(events, 'chat.edited').map((e) => [e.path, e.kept])).toEqual([[made, null]]);
     expect(of(events, 'tool.result').at(-1)?.output).toEqual({ error: 'old_string not found' });
+    // …and one that never ran is marked, as the dispatcher marks its own.
+    door.seen('u3', { kind: 'shell', command: 'npm test; git push' }, { name: 'shell', input: { command: 'npm test; git push' } });
+    door.said('u3', 'denied by user: shell', true, true);
+    expect(of(events, 'tool.result').at(-1)?.output).toEqual({ error: 'denied by user: shell', refused: true });
     const undo = lastUndo(events);
     expect(undo).toMatchObject({ method: 'chat.unedit', says: 'remove notes.md, which the chat made' });
     putBack(undo.kind === 'call' ? undo.params : {}, bus);

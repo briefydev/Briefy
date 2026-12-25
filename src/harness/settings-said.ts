@@ -1,7 +1,5 @@
-// `/settings` and `/marks` as the daemon answers them (2026-10-01). On the cockpit `/settings` opens the dialog and
-// never reaches here (`ui/derive.ts HELD`); this is the same reading for a client that has no dialogs — the phone,
-// the relay, a script — so "what are my settings?" has an answer wherever it is asked. `/marks` is the one setting
-// the client used to hold alone: it is kept in the config now, like the theme beside it, and every client paints it.
+// `/settings` and `/marks` as the daemon answers them. On the cockpit `/settings` opens the dialog and never reaches here
+// (`ui/derive.ts HELD`); this is the same reading for a client that has no dialogs: the phone, the relay, a script.
 import { featureSaid, featuresSaid, readConfig, writeConfig } from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { basename } from 'node:path';
@@ -10,7 +8,10 @@ import type { SettingsView } from '../core/rpc.js';
 import { readSettings, type ViewDeps } from './settings-view.js';
 import { fastWordOf } from './effort.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { OWN_WORK_HERE, ownWorkAsked, ownWorkSaid, setOwnWork } from '../core/own-work.js';
+import { settingIn } from '../core/setting.js';
 import type { ChatChoice } from './choices.js';
+import { asYouIn } from '../providers/index.js';
 import { PLAN_CHAT_NAME } from '../providers/logins.js';
 import type { Front, FrontOptions } from './front.js';
 
@@ -27,11 +28,12 @@ const ruleOf = (v: SettingsView, kind: SettingsView['rules']['held'][number]['ki
 const rulesSaid = (v: SettingsView): string =>
   `rules · new memory ${v.rules.fresh === 'here' && v.rules.here ? 'stays in its project' : 'holds everywhere'} · co-author line ${ruleOf(v, 'coauthor') ?? 'off'} · merge into ${ruleOf(v, 'into') ?? 'your checkout’s branch'} · work lands ${ruleOf(v, 'way') ?? 'squashed, planned work by merge commit'}`;
 
-/** The groups a line each, in the dialog's own order and words: work, rules, limits, look, browser, doors, about. */
+/** The groups a line each, in the dialog's own order and words: work (the user's own on a line of its own), rules, limits, look, browser, doors, about. */
 type Now = { readonly folder: string; readonly mode: string; readonly theme: string };
 const LINES: readonly ((v: SettingsView, now: Now) => string)[] = [
   (_v, now) => `settings for ${named(now.folder)}`,
   (v, now) => `work · mode ${now.mode} · effort ${v.effort} · review finished work ${v.review} · next-line guess ${v.suggest} · review PRs here ${onOff(v, (x) => x.prReviews)} · fast mode ${fastWordOf(v.fast)}`,
+  (v) => `your own work · ${ownWorkSaid(v.ownWork.held, v.ownWork.chat)}`,
   rulesSaid,
   (v) => `models · ${PLAN_CHAT_NAME} ${onOff(v, (x) => x.planChat)} · /settings plan-chat on|off`,
   (v) => `limits · ${usd(v.limits.goalUsd)} per planned work · ${usd(v.limits.dayUsd)} a day · ${String(v.limits.workers)} tasks at once`,
@@ -56,14 +58,9 @@ export const planChatSaid = async (plan: ChatChoice['plan'], rest: readonly stri
   return kept.ok ? ok(`${PLAN_CHAT_NAME} ${word}`) : err(`${PLAN_CHAT_NAME} not kept — ${kept.error.message}`);
 };
 
-/** **The keep-or-move card's answer, said again** (2026-11-28): `/settings chat keep|move`, and bare, what it is now.
- *  The card asked once, "Briefy remembers this answer", and nothing changed it after: `keep` hid the installed CLIs
- *  for good and `move` the chat you had. It is the card's own two words, kept by its own setter, and your next line
- *  acts on it (`providers/front.ts cliChoice`).
- *
- *  **`keep` names the model and who is billed before it is kept, and keeps nothing where there is no such chat.** The
- *  card is drawn only for a chat that exists; the typed word is anyone's, and on a machine with a key it would have
- *  moved a chat that was never on that key onto it, under a sentence that named neither. */
+/** **The keep-or-move card's answer, said again**: `/settings chat keep|move`, and bare, what it is now. Your next line acts
+ *  on it (`providers/front.ts cliChoice`). `keep` names the model and who is billed before it is kept, and keeps nothing
+ *  where there is no such chat. */
 const CHAT_USAGE = 'usage: /settings chat keep|move';
 const CHAT_NOW: Readonly<Record<string, string>> = { keep: 'kept on your API or ChatGPT model', move: 'on an installed CLI' };
 const BILLED: Readonly<Record<Kept['quota'], string>> = { api: 'billed to your API key', plan: 'on your plan', local: 'on this machine, billed to nobody' };
@@ -91,9 +88,18 @@ export const chatSaid = async (chat: Pick<ChatChoice, 'answer' | 'save'> | undef
   return wordKept(chat, word.value, at.keeps);
 };
 
+/** `/settings own-work`: read for anyone, set only by the user's own line at their own terminal. */
+const ownWorkLine = (o: FrontOptions, chat: string, rest: readonly string[]): Promise<Result<string, string>> | Result<string, string> => {
+  const asked = ownWorkAsked(rest);
+  if (!asked.ok) return asked;
+  if (asked.value === null) return ok(ownWorkSaid(settingIn('ownWork', o.repo), chat));
+  return o.setHere === true ? setOwnWork({ ...o, moves: o.moves?.open, chat }, asked.value) : err(OWN_WORK_HERE);
+};
+
 const SWITCHES = ['plan-chat', 'chat'];
-export const settingsCommand = async (o: FrontOptions, front: Pick<Front, 'list' | 'keeps'>, rest: readonly string[]): Promise<string | Result<string, string>> => {
-  if (!SWITCHES.includes(rest[0] ?? '')) return (await featureSaid(rest)) ?? settingsSaid({ cwd: o.cwd, repo: o.repo, store: o.store, tasks: o.tasks, fleet: o.fleet }, { mode: o.tasks.profile(), theme: o.theme() });
+export const settingsCommand = async (o: FrontOptions, front: Pick<Front, 'list' | 'keeps' | 'candidate'>, rest: readonly string[]): Promise<string | Result<string, string>> => {
+  if (rest[0] === 'own-work') return ownWorkLine(o, asYouIn(front.candidate), rest.slice(1));
+  if (!SWITCHES.includes(rest[0] ?? '')) return (await featureSaid(rest)) ?? settingsSaid({ cwd: o.cwd, repo: o.repo, store: o.store, tasks: o.tasks, fleet: o.fleet, chat: asYouIn(front.candidate) }, { mode: o.tasks.profile(), theme: o.theme() });
   const saved = rest[0] === 'chat' ? await chatSaid(o.chat, rest.slice(1), { keeps: front.keeps }) : await planChatSaid(o.chat?.plan, rest.slice(1));
   // Either word changes which models the chat lists: every client's picker is told to read them again.
   if (saved.ok) o.bus.emit({ type: 'models.discovered', models: front.list().length, asked: new Date().toISOString() });

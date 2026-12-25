@@ -2,10 +2,11 @@
 // nobody's, and the daemon ended — at every start, until a good one was written.
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PHONE_OFF, readConfig, writeConfig } from '../core/config.js';
 import { createBus } from '../core/events.js';
+import { oneAtATime } from '../core/serialize.js';
 import { ok } from '../core/result.js';
 import { relayTokens } from '../core/sealed-tokens.js';
 import { doorsMap } from '../providers/openai-fixture.js';
@@ -91,7 +92,7 @@ describe('a relay kept by hand, or by an older Briefy', () => {
 
   it('is told as the file has it: a phone paired while the daemon runs, and one whose ticket is spent', async () => {
     const path = await configPath();
-    const watch = watchRelay({ path, log: () => undefined, doors: doorsMap(), everyMs: 20, start: () => ({ stop: () => undefined, connects: () => 0, phone: () => false }) });
+    const watch = watchRelay({ path, log: () => undefined, doors: doorsMap(), everyMs: 20, start: () => ({ stop: () => undefined, connects: () => 0, phone: () => false, cut: () => Promise.resolve() }) });
     const { relay } = await readConfig(path);
     await writeConfig(path, { relay: { ...relay, url: GOOD, pushTickets: ['ticket'] } });
     await expect.poll(() => watch.relay()).toMatchObject({ url: GOOD, pushTickets: ['ticket'] });
@@ -114,6 +115,70 @@ describe('keys made while a phone registers', () => {
   });
 });
 
+/** A dial that opens no socket, and says how it was ended. */
+const dialSaying = (say: (word: 'stop' | 'cut') => void): Dial => ({ stop: () => { say('stop'); }, cut: () => { say('cut'); return Promise.resolve(); }, connects: () => 0, phone: () => false });
+
+describe('a phone cut off while the daemon dials', () => {
+  it('is dialed on its old keys no more, though a look that began before is still under way', async () => {
+    const path = await configPath(), doors = doorsMap(), did: string[] = [];
+    const old = await relayKeys(path, doors, GOOD);
+    if (!old.ok) throw new Error(old.error);
+    // The first look waits for its turn on the config, which is held until the renewal has been asked for.
+    const held = Promise.withResolvers<undefined>(), turn = oneAtATime(`config:${resolve(path)}`, () => held.promise);
+    const start = (r: RelayConfig): Dial => {
+      const by = r.phoneToken === old.value.phoneToken ? 'old' : 'new';
+      did.push(`dial ${by}`);
+      return dialSaying((word) => { did.push(`${word} ${by}`); });
+    };
+    const watch = watchRelay({ start, everyMs: 60_000, doors, path, log: () => undefined });
+    await new Promise((done) => setTimeout(done, 50));
+    const renewing = watch.renew();
+    held.resolve(undefined);
+    await Promise.all([turn, renewing]);
+    expect(did.at(-1)).toBe('dial new');
+    expect(did.filter((d) => d === 'cut old')).toHaveLength(did.filter((d) => d === 'dial old').length);
+    watch.stop();
+  });
+
+  it('leaves no ticket of a registration that was under way at the cut', async () => {
+    const path = await configPath(), doors = doorsMap();
+    await relayKeys(path, doors, GOOD);
+    let dials = 0;
+    // Its write comes after the keys were replaced, as a call still running at the cut keeps its own.
+    const registers = async (): Promise<void> => {
+      const kept = await writeConfig(path, ({ relay }) => ({ relay: { ...relay, pushTickets: ['late'], activityTickets: ['late'] } }));
+      expect(kept.ok).toBe(true);
+    };
+    const watch = watchRelay({ path, log: () => undefined, doors, everyMs: 60_000, start: () => { dials += 1; return { ...dialSaying(() => undefined), cut: registers }; } });
+    await expect.poll(() => dials).toBe(1);
+    expect(await watch.renew()).toEqual(ok(''));
+    expect((await readConfig(path)).relay).toMatchObject({ pushTickets: [], activityTickets: [] });
+    watch.stop();
+  });
+
+  it('has its dial cut and one begun with the new keys, before the answer; an address changed only hangs up', async () => {
+    const path = await configPath(), doors = doorsMap(), did: string[] = [], keys: string[] = [];
+    await relayKeys(path, doors, GOOD);
+    const start = (r: RelayConfig): Dial => {
+      did.push(`dial ${r.url}`);
+      keys.push(r.phoneToken + r.sealKey);
+      return dialSaying((word) => { did.push(word); });
+    };
+    // One look at its start; every later one is the renewal's own.
+    const watch = watchRelay({ path, log: () => undefined, doors, everyMs: 60_000, start });
+    await expect.poll(() => did).toEqual([`dial ${GOOD}`]);
+    expect(await watch.renew()).toEqual(ok(''));
+    expect(did).toEqual([`dial ${GOOD}`, 'cut', `dial ${GOOD}`]);
+    expect(new Set(keys).size).toBe(2);
+    watch.stop();
+    const moved = watchRelay({ path, log: () => undefined, doors, everyMs: 20, start });
+    await expect.poll(() => did).toHaveLength(5);
+    await relayKeys(path, doors, 'https://other.example.com');
+    await expect.poll(() => did.slice(5)).toEqual(['stop', 'dial https://other.example.com']);
+    moved.stop();
+  });
+});
+
 // The person's switch (`/settings phone off`, `core/config.ts relayOf`), read at every look like the relay itself.
 describe('the phone link turned off', () => {
   it('hangs up, dials nothing and pairs no phone while off, and dials the kept relay again once on', async () => {
@@ -121,7 +186,7 @@ describe('the phone link turned off', () => {
     const dialed: string[] = [];
     let stops = 0;
     const doors = doorsMap();
-    const watch = watchRelay({ path, log: () => undefined, doors, everyMs: 20, start: (r) => { dialed.push(r.url); return { stop: () => { stops += 1; }, connects: () => 0, phone: () => false }; } });
+    const watch = watchRelay({ path, log: () => undefined, doors, everyMs: 20, start: (r) => { dialed.push(r.url); return { stop: () => { stops += 1; }, connects: () => 0, phone: () => false, cut: () => Promise.resolve() }; } });
     const made = await relayKeys(path, doors, GOOD);
     if (!made.ok) throw new Error(made.error);
     await expect.poll(() => dialed).toEqual([GOOD]);

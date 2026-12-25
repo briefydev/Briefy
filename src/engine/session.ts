@@ -18,7 +18,7 @@ import type { Client, connect, There, ReadClipboard } from '../ui/client.js';
 import { elsewhereOf, isYouLine, liveKeyOf, liveRowsOf, reviewingOf, transcriptLines, transcriptRows } from '../ui/conversation.js';
 import { welcomeShown } from '../ui/screens/welcome.js';
 import { outKeyOf } from '../ui/screens/call-rows.js';
-import { uiMoved, focusOf, idleOf, initialUi, placeholderOf, popupOf, waitingTasks } from '../ui/derive.js';
+import { uiMoved, focusOf, idleOf, initialUi, knownIn, placeholderOf, popupOf, waitingTasks } from '../ui/derive.js';
 import { usageSwitchAllowed } from '../ui/screens/usage-card.js';
 import type { StatusLine } from '../ui/status.js';
 import { emptyEditor, type Editor } from '../ui/editor.js';
@@ -37,6 +37,7 @@ import { askingWhy, type Review } from '../ui/review.js';
 import { planFrame, type FrameInput, type Painted } from '../ui/screens/frame.js';
 import { boardRegionOf, composerField, wordField, dialogColsAt, dockFieldOf, dockRowsIn, dockRowsOf, paneRoomsOf } from '../ui/screens/cockpit-live.js';
 import { talkCols, talkRowsAt } from '../ui/screens/cockpit-dock.js';
+import { rewrapped, type Talk } from '../ui/screens/cockpit-talk.js';
 import { titleOf } from '../ui/work-title.js';
 import { filesView } from '../ui/screens/live-extra.js';
 import { openedWatched, reduceWatched, type Watched } from '../ui/screens/live-worker.js';
@@ -151,9 +152,6 @@ export type Session = {
   readonly state: () => State;
   readonly derived: () => Derived;
   readonly targets: () => Targets;
-  /** How many wrapped rows the conversation is right now: what a scrolled view is anchored against, and the
-   *  upper bound the wheel stops at rather than running into blank above the first line. */
-  readonly talkRows: () => number;
   /** Something is on screen that moves by itself: the front working, a worker turning, a row breathing. `wakeAt`: when a client whose clock has stopped must draw again, for the next words a clock on screen reads (`living.ts clockKeyed next`). */
   readonly living: () => boolean; readonly wakeAt: () => number;
   readonly frame: () => FrameInput;
@@ -190,7 +188,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
   let st: State = {
     attached: { repo: props.repo, folder, candidate: props.candidate, adapters: props.adapters, terminals: props.terminals ?? [] },
     places: {},
-    screen: { ...initial(props.candidate, props.asks), folder, relay: props.relay ?? false, browser: props.browser ?? null },
+    screen: { ...initial(props.candidate, props.asks), folder, relay: props.relay ?? false, phone: props.phone ?? false, browser: props.browser ?? null },
     tree: restoreTree(props.board),
     watched: openedWatched(props.ready),
     editor: emptyEditor(), aside: null,
@@ -227,7 +225,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
   /** The conversation wrapped to the floor's live pane, memoised the same way the room's rows are: it is the
    *  same four hundred lines, and re-wrapping them inside every frame is what E36 measures. */
   let paneFor: { readonly screen: Screen; readonly width: number; readonly reveal: number; readonly flow: Motion['flow'] | null; readonly theme: Theme; readonly alive: boolean; readonly room: number; readonly live: string; readonly folds: Ui['callFolds']; readonly peeks: Extra['peeks']; readonly images: State['images'] } | null = null;
-  let paneTalk: { readonly value: readonly Row[]; readonly asked: number } = { value: [], asked: Infinity };
+  let paneTalk: Talk & { readonly asked: number } = { value: [], retired: 0, asked: Infinity };
   /** The dock's own field less the scrollbar's column (`talkCols`, task row 62): what the conversation is wrapped
    *  to (P6). It was the worker pane's width while the supervisor was a leaf of the tree, and that is a different
    *  rectangle. A row that ticks (C4) re-wraps it on the second its clock moves (`liveKeyOf`); nothing else does
@@ -238,12 +236,14 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     // **One question on screen** (walk 7, 2026-11-29: the mode dial stood over the chat with "Resume #10?" still drawn under
     // it): while the dial or the picker is up, the reply's offer waits under it unseen, and comes back as it closes.
     const offer = st.ui.dial || (st.ui.picking && st.extra.fronts !== null) ? [] : offers();
-    const shown = offerShown({ ui: st.ui, focus: d.focus, busy: st.screen.busy, popup: d.popup, chips: offer });
+    const shown = offerShown({ ui: st.ui, focus: d.focus, busy: st.screen.busy, popup: d.popup, chips: offer, editor: st.editor });
     // The chips are part of the key (T19 row 2): a task landing changes what the latest reply offers.
-    const next = { screen: st.screen, width: talkCols(dockFieldOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), reveal: st.motion.reveal, flow: flowOf(), theme: st.theme, alive: alive(), room: talkRowsAt(dockRowsOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), live: `${liveKeyOf({ lines: st.screen.lines, now: st.now, watched: st.watched, tree: st.tree })}|${outKeyOf(st.screen, st.now)}|${offer.map((chip) => chip.key + chip.line).join('|')}|${String(shown.on)}|${String(shown.letters)}|${welcome.key}`, folds: st.ui.callFolds, peeks: st.extra.peeks, images: st.images };
+    const next = { screen: st.screen, width: talkCols(dockFieldOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), reveal: st.motion.reveal, flow: flowOf(), theme: st.theme, alive: alive(), room: talkRowsAt(dockRowsOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), live: `${liveKeyOf({ lines: st.screen.lines, now: st.now, watched: st.watched, tree: st.tree })}|${outKeyOf(st.screen, st.now)}|${offer.map((chip) => chip.key + chip.line).join('|')}|${String(shown.on)}|${String(shown.letters)}|${String(shown.numbers)}|${welcome.key}`, folds: st.ui.callFolds, peeks: st.extra.peeks, images: st.images };
     if (!sameFields(paneFor, next)) {
+      // A room just moved to has no wrap of its own to compare with.
+      const was = paneFor === null ? { ...paneTalk, value: [] } : paneTalk;
       // A `path:line` links to the file only where the file is on this machine (`briefy --host`: it is not).
-      paneTalk = withDue(() => transcriptRows(st.screen, Math.max(1, next.width), welcome.lines, { look: look(), images: next.images, titled: (id) => titleOf(id, { tasks: st.tree.tasks, goals: st.screen.names }), reveal: st.motion.reveal, flow: next.flow, live: liveRowsOf({ ...st, questions: st.screen.questions }), ...(props.there === undefined ? { repoPath: st.attached.folder } : {}), offer, offerOn: shown.on, offerLetters: shown.letters, folds: st.ui.callFolds, peeks: st.extra.peeks, now: st.now, alive: next.alive, elsewhere: elsewhereOf(st.tree), reviewing: reviewingOf(st.tree), room: next.room }));
+      paneTalk = rewrapped(was, withDue(() => transcriptRows(st.screen, Math.max(1, next.width), welcome.lines, { look: look(), images: next.images, titled: (id) => titleOf(id, { tasks: st.tree.tasks, goals: st.screen.names }), reveal: st.motion.reveal, flow: next.flow, live: liveRowsOf({ ...st, questions: st.screen.questions }), ...(props.there === undefined ? { repoPath: st.attached.folder } : {}), offer, offerOn: shown.on, offerLetters: shown.letters, offerNumbers: shown.numbers, folds: st.ui.callFolds, peeks: st.extra.peeks, now: st.now, alive: next.alive, elsewhere: elsewhereOf(st.tree), reviewing: reviewingOf(st.tree), room: next.room })));
       paneFor = next;
     } else clockDue(paneTalk.asked);
     return paneTalk.value;
@@ -326,7 +326,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
    *  for it in the same pass and it walks the board and the conversation to answer (E36). */
   const derived = perState((): Derived => derivedOf());
   /** What the latest reply offers (T19 row 2): its chips, off the reply, the line that asked and the board. */
-  const offers = perState((): readonly Chip[] => latestOffer({ lines: st.screen.lines, tree: st.tree, selected: st.ui.selected, ...(st.ui.offerShut === undefined ? {} : { shut: st.ui.offerShut }), ...(st.watched.made === undefined ? {} : { made: st.watched.made }), ...(st.screen.heardFrom === undefined ? {} : { heardFrom: st.screen.heardFrom }) }));
+  const offers = perState((): readonly Chip[] => latestOffer({ known: knownIn({ rows: Object.values(st.tree.tasks), fronts: st.extra.fronts }), lines: st.screen.lines, tree: st.tree, selected: st.ui.selected, ...(st.ui.offerShut === undefined ? {} : { shut: st.ui.offerShut }), ...(st.watched.made === undefined ? {} : { made: st.watched.made }), ...(st.screen.heardFrom === undefined ? {} : { heardFrom: st.screen.heardFrom }) }));
   /** The guess at your next line (task row 96): what the composer draws dim, and what Tab takes and Enter sends. */
   const guess = perState((): string | null => ((d) => guessOf({ lines: st.screen.lines, guess: st.screen.guess, open: { draft: st.editor.text, focus: d.focus, attached: st.ui.attached, busy: st.screen.busy || st.extra.gone, popup: d.popup !== null, card: d.question !== null } }))(derived()));
   const frame = perState(() => frameOf());
@@ -350,9 +350,9 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       cwd: basename(st.attached.folder),
       repoPath: st.attached.folder, ...(props.there === undefined ? {} : { elsewhere: true }),
       live: liveInput(tick),
-      conversation: { screen: st.screen, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue, waiting: st.extra.waiting, sent: st.extra.sent, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden },
+      conversation: { screen: st.screen, loginPick: st.ui.loginPick, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue, waiting: st.extra.waiting, sent: st.extra.sent, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden },
       wrapped: d.wrapped,
-      talk: paneLines(welcomeNow(d), d),
+      talk: paneLines(welcomeNow(d), d), talkRetired: paneTalk.retired,
       ui: st.ui,
       editor: st.editor, ...besideLine(st),
       placeholder: placeholderOf(st.ui, { busy: st.screen.busy || st.extra.gone, focus: d.focus, asking: askingWhy(st.review), card: d.question }),
@@ -395,7 +395,6 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     repos: () => st.extra.repos,
     derived,
     targets,
-    talkRows: () => derived().wrapped.length,
     // Anything in progress (`live-fact.ts activitiesOf`): the one list, so a phase nobody wired still keeps the clock.
     living: () => alive() && !derived().idle, wakeAt: () => { plan(); return keyed.next(); },
     frame,
@@ -409,7 +408,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     // whole idle spell long — and `^C ^C` asked again where it should quit. Every double and chord reads `now` from here.
     keyContext: (input, key, named) => {
       const d = derived();
-      return { input, key, get usageSwitch() { return usageSwitchAllowed(frame()); }, named: named ?? '', ui: st.ui, focus: d.focus, editor: st.editor, popup: d.popup, question: d.question, questions: st.screen.questions, asks: asksOf(st), login: st.screen.login, busy: st.screen.busy, turn: st.screen.turn, rows: d.rows, adapters: st.attached.adapters, now: nowOf(props), searching: st.transcript.searching, queued: st.extra.queue.length, fronts: st.extra.fronts, files: d.files, attachedScreen: attachedScreen(), attachedKeys: st.ui.attached === null ? 0 : (st.extra.screens[st.ui.attached]?.keys.flags ?? 0), terminals: st.attached.terminals, cards: st.screen.questions.length, columns: drawCols(), get dialogCols() { return dialogColsAt(frame()); }, get wordCols() { return wordField(frame()); }, screenRows: st.size.rows, dock: dockRows(), get panes() { return rooms(); }, watched: st.watched, chips: offers(), guess: guess(), get board() { return board().rows; }, get boardAll() { return board().all; }, get boardPane() { return boardRegionOf(frame()); }, settings: { view: st.extra.settings, theme: st.theme, ui: st.ui, fronts: st.extra.fronts, browser: st.screen.browser, relay: st.screen.relay, folder: st.attached.folder, now: st.now } };
+      return { input, key, get usageSwitch() { return usageSwitchAllowed(frame()); }, named: named ?? '', ui: st.ui, focus: d.focus, editor: st.editor, popup: d.popup, question: d.question, questions: st.screen.questions, asks: asksOf(st), login: st.screen.login, busy: st.screen.busy, turn: st.screen.turn, rows: d.rows, adapters: st.attached.adapters, now: nowOf(props), searching: st.transcript.searching, queued: st.extra.queue.length, fronts: st.extra.fronts, files: d.files, attachedScreen: attachedScreen(), attachedKeys: st.ui.attached === null ? 0 : (st.extra.screens[st.ui.attached]?.keys.flags ?? 0), terminals: st.attached.terminals, cards: st.screen.questions.length, columns: drawCols(), get dialogCols() { return dialogColsAt(frame()); }, get wordCols() { return wordField(frame()); }, screenRows: st.size.rows, dock: dockRows(), get panes() { return rooms(); }, watched: st.watched, chips: offers(), guess: guess(), get board() { return board().rows; }, get boardAll() { return board().all; }, get boardPane() { return boardRegionOf(frame()); }, settings: { view: st.extra.settings, theme: st.theme, ui: st.ui, fronts: st.extra.fronts, browser: st.screen.browser, relay: st.screen.relay, phone: st.screen.phone, folder: st.attached.folder, now: st.now } };
     },
     event: (e, o = {}) => {
       // An event from another repo (17.1) reaches only what it is for: a card or a login to the room, the shared

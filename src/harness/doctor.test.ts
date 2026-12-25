@@ -3,18 +3,20 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
+import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, ownWorkCheck, prCheck, repositoryChecks, storeCheck, worktreesCheck } from './doctor.js';
+import { variablesCheck } from '../workers/variables-check.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
 import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT } from '../providers/logins.js';
 import { homedir } from 'node:os';
-import { err, ok } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
 import * as config from '../core/config.js';
 import * as auth from '../providers/auth.js';
 import { nativeSignIn } from '../providers/native-chat.js';
-import { tempDir, tempRepo } from '../workers/fixture.js';
+import { gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import type { Gh } from './gh.js';
 import type { Held } from '../workers/owned.js';
 import * as fs from 'node:fs';
 import * as stores from '../memory/store.js';
@@ -28,7 +30,7 @@ import { quoted } from '../core/shell.js';
 import * as routeTable from './roles.js';
 import * as bins from '../providers/cli-bins.js';
 import * as processes from 'node:child_process';
-import * as environment from '../workers/env.js';
+import * as environment from '../workers/worker-git.js';
 import * as pids from '../pid.js';
 import { openStore, SCHEMA_VERSION } from '../memory/store.js';
 
@@ -211,7 +213,7 @@ it.each([
   const cwd = await tempDir();
   const probe = vi.spyOn(environment, 'workerGit').mockResolvedValue({ ok: false, ...failure });
   const checks = await repositoryChecks(cwd);
-  expect(probe).toHaveBeenCalledExactlyOnceWith(cwd);
+  expect(probe).toHaveBeenCalledExactlyOnceWith(cwd, expect.any(Function));
   expect(checks).toEqual([{ name: 'git', ok: false, detail: failure.error }]);
   expect(doctorLines(checks)).toEqual([`✗ git        ${failure.error}`]);
 });
@@ -301,6 +303,53 @@ describe('the store line', () => {
   });
 });
 
+describe('the gh row', () => {
+  it('says whose host a repo’s issues are not read from, and the sign-in for it, and nothing of a repo on GitHub', async () => {
+    const repo = await tempRepo(), signed: string[] = [];
+    const gh: Gh = (_cwd, args) => Promise.resolve(ok(args[0] === '--version' ? 'gh version 2.96.0' : JSON.stringify({ hosts: Object.fromEntries(signed.map((host) => [host, []])) })));
+    const plain = { name: 'gh', ok: true, detail: 'gh version 2.96.0' };
+    expect(await prCheck(repo, gh)).toEqual(plain);
+    gitIn(repo, ['remote', 'add', 'origin', 'https://code.example.com/o/r.git']);
+    expect(await prCheck(repo, gh)).toEqual({ ...plain, more: ['no GitHub issues are read for this repo: its remote is on code.example.com, and gh is not signed in there', 'if that is GitHub Enterprise: gh auth login --hostname code.example.com'] });
+    signed.push('code.example.com');
+    expect(await prCheck(repo, gh)).toEqual(plain);
+  });
+});
+
+describe('the variables row', () => {
+  it('names each variable the chat model called a setting, and the line that overrules it; your own word is not listed', async () => {
+    const dir = await tempDir(), where = { db: join(dir, 'store.db'), config: join(dir, 'config.json') };
+    expect(await variablesCheck(where)).toEqual([]);
+    const store = openStore(where.db);
+    if (!store.ok) throw store.error;
+    store.value.judgeEnvName('DEPLOY_TOKEN', true);
+    store.value.close();
+    expect(await variablesCheck(where)).toEqual([]);
+    const again = openStore(where.db);
+    if (!again.ok) throw again.error;
+    for (const name of ['NODE_ENV', 'GOPROXY', 'APP_MODE']) again.value.judgeEnvName(name, false);
+    again.value.close();
+    await writeFile(where.config, JSON.stringify({ envSecrets: { APP_MODE: false } }));
+    expect(doctorLines(await variablesCheck(where))).toEqual([
+      '✓ variables  the chat model called these settings, not secrets: GOPROXY, NODE_ENV',
+      '             their values are no longer hidden, except a key Briefy holds or a credential in its vendor’s format',
+      `             to make one a secret, put "GOPROXY": true inside "envSecrets" in ${where.config} (add an "envSecrets": {} where there is none)`,
+    ]);
+  });
+});
+
+describe('the worktrees row', () => {
+  it('says none yet where the folder is missing, and that it could not be read where it is there and cannot be', async () => {
+    const dir = await tempDir(), file = join(dir, 'worktrees');
+    expect(await worktreesCheck(file)).toEqual({ name: 'worktrees', ok: true, detail: 'none yet' });
+    await writeFile(file, 'not a folder');
+    const unread = await worktreesCheck(file);
+    expect([unread.ok, unread.detail.startsWith(`${file} could not be read: `)]).toEqual([false, true]);
+    await mkdir(join(dir, 'held', 'shop'), { recursive: true });
+    expect(await worktreesCheck(join(dir, 'held'))).toMatchObject({ ok: true, detail: `1 repo under ${join(dir, 'held')}` });
+  });
+});
+
 describe('the footprint line', () => {
   it('names the daemon the pid file names, what runs under it and their memory, under the row', async () => {
     const pid = join(await tempDir(), 'daemon.pid');
@@ -340,7 +389,7 @@ describe('the doctor folded to a terminal', () => {
   });
 });
 
-it('names under the settings row each folder you named that workers cannot read', async () => {
+it('names under the settings row each folder you named that stays closed', async () => {
   const saved = vi.spyOn(config, 'readConfig').mockResolvedValue({ ...DEFAULT_CONFIG, workerReads: ['~/.ssh'] });
   try {
     const check = await configCheck();
@@ -349,4 +398,16 @@ it('names under the settings row each folder you named that workers cannot read'
     saved.mockResolvedValue(DEFAULT_CONFIG);
     expect(await configCheck()).toMatchObject({ ok: true });
   } finally { vi.restoreAllMocks(); }
+});
+
+it('says where the user’s own work runs as the running daemon holds it, else as the settings file has it, and which it read', async () => {
+  const cwd = await tempDir(), said = async (answer: Result<unknown, string>): Promise<string> => (await ownWorkCheck(cwd, () => Promise.resolve(answer))).detail, none = err('no daemon');
+  expect(await said(none)).toMatch(/^the default: chat lines you type at this machine run as you.* · read from .*no running Briefy answered$/u);
+  await config.writeConfig(paths.config, { prefer: { '': { ownWork: 'open' } } });
+  expect(await said(none)).toMatch(/^your chat lines and tasks run as you, with no sandbox/u);
+  expect(await said(ok({ value: 'sandbox', here: false }))).toMatch(/^your chat lines and tasks run in the sandbox, for every project.* · as the running Briefy holds it$/u);
+  expect(await said(ok(null))).toMatch(/^the default: .* · as the running Briefy holds it$/u);
+  // An answer it cannot read is none.
+  expect(await said(ok('unknown'))).toContain('· read from ');
+  await config.writeConfig(paths.config, { prefer: {} });
 });

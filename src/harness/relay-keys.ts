@@ -4,7 +4,7 @@
 import { featureOn, PHONE_OFF, readConfig, relayOf, writeConfig, type Config } from '../core/config.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { newSealKey } from '../core/seal.js';
-import { relayTokens, type Doors, type RelayKeys } from '../core/sealed-tokens.js';
+import { dropTickets, relayTokens, renewPhone, type Doors, type PhoneDoors, type RelayKeys } from '../core/sealed-tokens.js';
 import type { Dial } from './relay-dial.js';
 
 export type RelayConfig = Config['relay'] & RelayKeys;
@@ -59,11 +59,20 @@ export const relayKeys = async (path: string, doors: Doors, given?: string): Pro
  *  daemon dials it — no restart, no work paused. A relay taken out, or changed, is hung up on (and dialed anew).
  *  `relay`: what the file held at the last look, null before the first — a phone paired, or its ticket spent, since the
  *  daemon's own copy of the config was made is in it. */
-export const watchRelay = (o: { readonly path: string; readonly doors: Doors; readonly start: (relay: RelayConfig) => Dial; readonly everyMs: number; readonly log: (line: string) => void }): Pick<Dial, 'stop' | 'phone'> & { readonly relay: () => Config['relay'] | null } => {
+export const watchRelay = (o: { readonly path: string; readonly doors: PhoneDoors; readonly start: (relay: RelayConfig) => Dial; readonly everyMs: number; readonly log: (line: string) => void }): Pick<Dial, 'stop' | 'phone'> & { /** `renewPhone`, with the phone's dial cut and the new one begun at once. */ readonly renew: () => ReturnType<typeof renewPhone>; readonly relay: () => Config['relay'] | null } => {
   let dial: Dial | null = null;
   let held: Config['relay'] | null = null;
-  let seen = '';
-  const look = async (): Promise<void> => {
+  let seen = '', phoneKeys = '';
+  /** Keys replaced while it runs cut off the phone that holds the old ones; a relay moved or turned off only hangs up. */
+  let cutting: Promise<unknown> | undefined, looks = Promise.resolve();
+  const cut = (): void => { cutting = Promise.all([cutting, dial?.cut()]); };
+  const hangUp = (keys: RelayConfig | null): void => {
+    const [was, now] = [phoneKeys, keys === null ? phoneKeys : keys.phoneToken + keys.sealKey];
+    phoneKeys = now;
+    if (was !== '' && was !== now) cut();
+    else dial?.stop();
+  };
+  const looked = async (): Promise<void> => {
     const read = relayOf(await readConfig(o.path));
     // A relay named by hand, or by an older Briefy, gets the keys it lacks before it is dialed.
     const made = read.url === '' ? null : await relayKeys(o.path, o.doors);
@@ -74,10 +83,12 @@ export const watchRelay = (o: { readonly path: string; readonly doors: Doors; re
     const now = JSON.stringify({ ...held, pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 });
     if (now === seen) return;
     seen = now;
-    dial?.stop();
+    hangUp(keys);
     dial = keys === null ? null : o.start(keys);
     if (made?.ok === false) o.log(`relay: not dialed — ${made.error}`);
   };
+  /** One after another: a look that read the keys before they were replaced never dials after the one that follows it. */
+  const look = (): Promise<void> => { looks = looks.then(looked, looked); return looks; };
   void look();
   const timer = setInterval(() => void look(), o.everyMs);
   return {
@@ -86,6 +97,7 @@ export const watchRelay = (o: { readonly path: string; readonly doors: Doors; re
       dial?.stop();
     },
     phone: () => dial?.phone() ?? false,
+    renew: async () => { const renewed = await renewPhone(o.path, o.doors); if (renewed.ok) { cut(); dial = null; seen = phoneKeys = ''; } await look(); await cutting; return renewed.ok ? dropTickets(o.path, renewed.value) : renewed; },
     relay: () => held,
   };
 };

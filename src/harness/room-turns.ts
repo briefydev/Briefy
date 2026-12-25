@@ -7,6 +7,7 @@ import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { TaskControls } from '../tools/types.js';
 import { roomAdapterOf } from '../workers/adapter.js';
+import type { AsPerson } from '../memory/work-origin.js';
 import { ownPaths } from '../workers/worktree.js';
 import { changedIn, pathsOf, within } from './changes.js';
 import { lineOf } from './landing.js';
@@ -37,7 +38,6 @@ export const sizeBetween = async (repo: string, from: string, to: string): Promi
   return `+${String(added)} −${String(removed)} in ${String(files.value.length)} file${files.value.length === 1 ? '' : 's'}`;
 };
 
-/** What a turn changed. */
 const sizeOf = (room: Room, t: Turn): Promise<string> => (t.after === null ? Promise.resolve('not ended') : sizeBetween(room.repo, t.before, t.after));
 
 /** A prompt as its row says it: the CLI's own note — a background task of its own that ended — is said as that. */
@@ -84,15 +84,16 @@ const undone = async (l: Ledgered, n: number | null): Promise<Result<string, str
   return r.ok ? ok(`#${l.id} ${r.value}`) : err(`#${l.id}: ${r.error}`);
 };
 
-/** `/again`: a room on `cli` whose branch starts where the turn began, and whose CLI starts on the turn's prompt. */
-const tried = async (rooms: Rooms, cli: string, l: Ledgered, n: number | null): Promise<Result<string, string>> => {
+/** `/again`: a room on `cli` whose branch starts where the turn began, and whose CLI starts on the turn's prompt. That
+ *  prompt may be another sender's, so the new room is the person's only where the one it comes from is. */
+const tried = async (rooms: Rooms, { cli, asPerson }: { readonly cli: string; readonly asPerson: AsPerson | undefined }, l: Ledgered, n: number | null): Promise<Result<string, string>> => {
   const adapter = cli === '' ? null : roomAdapterOf(cli);
   if (adapter === null) return err(cli === '' ? 'again in which CLI? /again <cli> [task] [n]' : `no CLI called ${cli} — /again with its name as you type it`);
   const t = await turnIn(l, n);
   if (!t.ok) return t;
   const base = await againBase(l.room, t.value, await ownPaths(l.room.path));
   if (!base.ok) return err(`where turn ${String(t.value.n)} began could not be kept: ${base.error}`);
-  const opened = await rooms.open(adapter, { from: base.value, first: t.value.asked });
+  const opened = await rooms.open(adapter, { from: base.value, first: t.value.asked, asPerson: rooms.traced(l.id) ? asPerson : undefined });
   if (!opened.ok) return opened;
   return ok(`agent #${opened.value} runs #${l.id}'s turn ${String(t.value.n)} in ${cli} — ^A a on its row takes you in · /turns ${l.id} ${String(t.value.n)} and /turns ${opened.value} 1 compare the two`);
 };
@@ -116,6 +117,6 @@ export const turnControls = (rooms: Rooms | null, noPool: string): TurnControls 
     },
     turns: (taskId, turn) => on(taskId, turn, (_r, l, n) => (n === null ? listed(l) : diffed(l, n))),
     undo: (taskId, turn) => on(taskId, turn, (_r, l, n) => undone(l, n)),
-    again: (cli, taskId, turn) => on(taskId, turn, (r, l, n) => tried(r, cli, l, n)),
+    again: (cli, taskId, turn, asPerson) => on(taskId, turn, (r, l, n) => tried(r, { cli, asPerson }, l, n)),
   };
 };

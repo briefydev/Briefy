@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { asLimitPatch, type LimitPatch } from '../core/limits.js';
 import { KILL } from '../core/budgets.js';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import type { ProposalInput } from '../memory/kinds.js';
 import { DECLARATION, declarationOf, EMPTY_DECLARED, FILES, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, NONE_DECLARED, REUSE_HOURS_MAX, TESTS, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
 import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
@@ -107,7 +107,6 @@ export const scopedRun = (c: DeclaredCheck, changed: readonly string[] | null, e
   return files.length === 0 ? null : scopedWith(c.scoped, files);
 };
 
-/** A command and the files it was given. */
 export type Form = { readonly run: string; readonly files: readonly string[] };
 
 /** A check's scoped form with exactly these files in it, shell-quoted — the one place its words are written (R7). */
@@ -183,23 +182,18 @@ export const nameSaid = (name: string): string => {
 };
 
 /** **The checks a branch added of its own**, whatever its base declares (`verify.ts gateOf`), and the contract line's
- *  words for them: the first `ADDED_MAX` it declares (`ownAt`), each held to the longest time one of the project's own
- *  checks may run — its `minutes`, or the verifier's five where it gives none or the base declares none — so a worker's
- *  declaration never decides how long the gate holds the machine. The line says how many more were not run. None where
- *  the base's declaration does not read. They only add proof: what they say is the verdict's `own`, never among its
- *  `checks`, so they never vouch (`verify.ts Verification`). */
+ *  words for them: the first `ADDED_MAX` it declares (`ownAt`), each for the minutes it declares, as a project's check
+ *  is. `ADDED_MAX` bounds how many lanes they hold; a time longer than any the project gives its own is said on the
+ *  line, never cut. The line says how many more were not run. None where the base's declaration does not read. They
+ *  only add proof: what they say is the verdict's `own`, never among its `checks`, so they never vouch
+ *  (`verify.ts Verification`). */
 export const addedAt = async (cwd: string, o: { readonly declared: Declared; readonly base: string; readonly at: string | undefined }): Promise<{ readonly checks: readonly DeclaredCheck[]; readonly said: string }> => {
   if (!contractHolds(o.declared)) return { checks: [], said: '' };
-  const longest = o.declared.checks.length === 0 ? KILL.verifyTimeoutMs : Math.max(...o.declared.checks.map(checkLimitMs));
-  const { checks, more } = heldTo(await ownAt(cwd, { ...o, declared: o.declared.checks }), longest);
-  return { checks, said: checks.length === 0 ? '' : `${ADDED} ${checks.map((c) => nameSaid(c.name)).join(' · ')}, run as the task’s own: no gate until it lands${more}` };
-};
-
-/** The first `ADDED_MAX` checks a branch declares of its own, each held to `longest`, and the words for those left out. */
-const heldTo = (own: readonly DeclaredCheck[], longest: number): { readonly checks: readonly DeclaredCheck[]; readonly more: string } => {
-  const checks = own.slice(0, ADDED_MAX).map((c) => ({ ...c, minutes: Math.min(checkLimitMs(c), longest) / MS_PER_MINUTE }));
-  const left = own.length - checks.length;
-  return { checks, more: left === 0 ? '' : `; it declared ${String(left)} more, not run: a task adds ${String(ADDED_MAX)} checks at most` };
+  const own = await ownAt(cwd, { ...o, declared: o.declared.checks }), checks = own.slice(0, ADDED_MAX), left = own.length - checks.length;
+  const longest = Math.max(KILL.verifyTimeoutMs, ...o.declared.checks.map(checkLimitMs));
+  const named = checks.map((c) => `${nameSaid(c.name)}${checkLimitMs(c) > longest ? ` (may run ${String(c.minutes)} min)` : ''}`);
+  const more = left === 0 ? '' : `; it declared ${String(left)} more, not run: a task adds ${String(ADDED_MAX)} checks at most`;
+  return { checks, said: checks.length === 0 ? '' : `${ADDED} ${named.join(' · ')}, run as the task’s own: no gate until it lands${more}` };
 };
 
 const fromDeclaration = (text: string): Declared => {
@@ -216,12 +210,10 @@ export const declaredChecks = async (cwd: string, ref: string): Promise<Declared
   return shown.ok ? fromDeclaration(shown.value) : { checks: [], source: 'none', note: NONE_DECLARED };
 };
 
-/** **Where a task's checks are read** (2026-10-14): the tip of the branch it lands on, which its own branch cannot
- *  change either, so a checks change made there reaches the tasks already running — #192, #195 and #200, based before
- *  c2f284fa scoped the test check, still ran the full fifteen-minute suite read at their base. The base where no
- *  landing branch is named or that branch is not there. Where git failed it rejects in git's words: a failure read as
- *  the base would judge a task by checks its landing branch has since changed, and say nothing. Read through the
- *  pinned git (§1.51). */
+/** **Where a task's checks are read**: the tip of the branch it lands on, which its own branch cannot change either, so a
+ *  change to the checks there reaches the tasks already running. The base where no landing branch is named or there. Where
+ *  git failed it rejects in git's words: read as the base, a failure would judge the task by checks since changed, and
+ *  say nothing. */
 const checksAt = async (cwd: string, landsOn: string | null | undefined, base: string): Promise<string> => {
   const tip = await landingTip(cwd, landsOn);
   if (!tip.ok) throw new Error(`checks not read: ${tip.error}`);
@@ -237,15 +229,12 @@ export const taskChecks = async (lease: { readonly worktree: { readonly path: st
   return ref.ok ? ok({ ref: ref.value, checks: (await declaredChecks(lease.worktree.path, ref.value)).checks }) : err(ref.error.message);
 };
 
-/** Whether `ref` declares a check named `name`. */
 const declares = async (cwd: string, ref: string, name: string): Promise<boolean> => (await declaredChecks(cwd, ref)).checks.some((c) => c.name === name);
 
-/** **A check newer than the task's branch** (S109, 2026-10-15): the commit after `fork` and up to `at` — the landing tip
- *  its checks are read at — that added the `name` `at` declares: the oldest of the declaring commits running back from
- *  `at`, so a check added, dropped and added again is named by its last add. Null where the fork point declared it
- *  already or no commit between did. The screens check landed on main at 26f720e4; #253, forked before it, had no
- *  `screens:near` script, and `npm run -s` says nothing of a missing one, so it was refused as "screens exited 1, saying
- *  nothing". Where git failed, its words. */
+/** **A check newer than the task's branch**: the commit after `fork` and up to `at`, the landing tip its checks are read
+ *  at, that added the `name` `at` declares, so one dropped and added again is named by its last add. Null where the fork
+ *  point declared it already or no commit between did: a check the branch never had cannot run there, and its bare exit
+ *  code would not say why. Where git failed, its words. */
 const addedAfter = async (cwd: string, fork: string, at: string, name: string): Promise<Result<string | null, string>> => {
   if (fork === '' || fork === at || (await declares(cwd, fork, name))) return ok(null);
   const listed = await daemonGit(cwd, ['rev-list', `${fork}..${at}`, '--', DECLARATION]);
@@ -335,12 +324,10 @@ const tipsAt = async (cwd: string, branch: string): Promise<{ readonly here: str
 /** Every line of these lists, once — or null where any one of them was not read. */
 const together = (lists: readonly Listed[]): Listed => (lists.includes(null) ? null : [...new Set(lists.flatMap((l) => l ?? []))]);
 
-/** **The lines the team's file still holds, wherever the team holds it** (the independent read of 2026-11-25): HEAD's
- *  list, the list on the branch this repo lands on (`daemon-git.ts defaultBranch`) and the folder's own. HEAD alone is
- *  whatever is checked out — a branch cut before the team added a line, a bisect, a stopped rebase — and read alone it
- *  took a rule main still holds out of force. Null where any of the three was not read, or the landing branch is not
- *  here; where HEAD is at that branch's commit, its file is read once. `landsOn`: that branch, '' where HEAD's list
- *  was not read and nothing more was asked. */
+/** **The lines the team's file still holds, wherever the team holds it**: HEAD's list, the list on the branch this repo
+ *  lands on (`daemon-git.ts defaultBranch`) and the folder's own, for a branch cut before the team added a line does not
+ *  take it out of force. Null where any of the three was not read, or the landing branch is not here; where HEAD is at
+ *  that branch's commit, its file is read once. `landsOn`: that branch, '' where HEAD's list was not read. */
 const teamHolds = async (cwd: string, head: Listed): Promise<{ readonly listed: Listed; readonly landsOn: string }> => {
   if (head === null) return { listed: null, landsOn: '' };
   const landsOn = await defaultBranch(cwd);
@@ -350,11 +337,7 @@ const teamHolds = async (cwd: string, head: Listed): Promise<{ readonly listed: 
   return { listed: together([head, landing, await folderAsk(cwd)]), landsOn };
 };
 
-/** How a finished branch lands (§5, `core/prefer.ts MERGE_WAYS`). `squash` is what GitHub defaults to and what a task
- *  wants: one commit on the developer's branch saying what the task did. `merge` keeps every commit under a merge
- *  commit, which is what a *goal* wants — the goal stays one node with its tasks under it — so the default is per unit,
- *  not per repo. `rebase` replays the commits and leaves no merge commit at all. A word the repo declared, narrowed to
- *  the three; anything else is `null` and the caller's default stands. */
+/** The repo's `merge` as one of the three ways (`merge-way.ts wayFor`); any other word is `null`, as if none were declared. */
 const asMergeWay = (word: string): MergeWay | null => MERGE_WAYS.find((w) => w === word) ?? null;
 
 /** Whether a worker's commits carry lines of Briefy's. `none` is the default (task row 107, rooms too): a trailer nobody
@@ -378,12 +361,9 @@ export const declaredIdentity = async (cwd: string): Promise<{ readonly merge: M
   };
 };
 
-/** **Everything a repo declares about itself, in one read** (P14): how heavy a worker it wants (P16), the
- *  standing rules it ships (P11), and what it may run at once. The three used to be two `declaredAt` calls and
- *  would have been three — two git invocations each, on the boot path, all answering out of the same file. One
- *  read, so a malformed declaration cannot be read three ways and the boot pays for it once (R7, R1). */
-/** `listed` tells "read, and the team's file holds these lines" from "not read" (`teamHolds`): `ask`, HEAD's own, is
- *  empty for both, and a rule the file no longer holds goes only on the first (`attach-body.ts teamRulesAt`). */
+/** **Everything a repo declares about itself, in one read**, so a malformed declaration cannot be read two ways. `listed`
+ *  tells "read, and the team's file holds these lines" from "not read" (`teamHolds`): `ask`, HEAD's own, is empty for
+ *  both, and a rule the file no longer holds goes only on the first (`attach-body.ts teamRulesAt`). */
 export const declaredSelf = async (cwd: string): Promise<{ readonly policy: RepoPolicy; readonly ask: readonly string[]; readonly listed: readonly string[] | null; readonly landsOn: string; readonly limits: LimitPatch }> => {
   const { decl, listed } = await readAt(cwd, 'HEAD');
   return {
@@ -396,7 +376,7 @@ export const declaredSelf = async (cwd: string): Promise<{ readonly policy: Repo
 
 /** **A rule the repo ships is a rule of that repo alone**: proposed with `here`, so it is kept for the repo that
  *  committed it and told to no other repo's agents. */
-export const declaredRule = (text: string): ProposalInput => ({ text, kind: 'rule', tags: [], source: DECLARATION, provenance: 'user', confidence: 1, why: 'declared by this repo', here: true });
+export const declaredRule = (text: string): ProposalInput => ({ text, kind: 'rule', tags: [], source: DECLARATION, provenance: 'user', confidence: 1, why: 'declared by this repo', here: true, declared: true });
 
 const INDENT = 2;
 
@@ -424,9 +404,7 @@ export const commitOnly = async (cwd: string, paths: readonly string[], message:
   const git = async (args: readonly string[], of: readonly string[] = []): Promise<string> => {
     const input = of.join('\0');
     if (o.worker !== true && !(await workerTree(cwd))) return (await execOff('git', ['-C', cwd, ...args], { input })).stdout;
-    const r = await daemonGit(cwd, args, { input });
-    if (!r.ok) throw r.error;
-    return r.value;
+    return orThrow(await daemonGit(cwd, args, { input }));
   };
   const committed = await tryCatch(async () => {
     if (present.length > 0) await git(['--literal-pathspecs', 'add', '-A', ...(o.force === true ? ['-f'] : []), ...ON_STDIN], present);

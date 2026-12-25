@@ -1,10 +1,11 @@
-// A chat's browser goal, on a worker: it borrows a lease from the folder's own pool and the continuation the CLI
-// was given at spawn (`BrowserAccess`), while the chat call owns the result.
+// A chat's browser goal, on a leased worker and the continuation its CLI was given at spawn (`BrowserAccess`).
 import { randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
+import { freeWhileAsked } from '../core/card-slot.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Semaphore } from '../core/semaphore.js';
+import { takeAloud } from '../core/slot-wait.js';
 import { driveInSession, type DriveRoute, type WorkerDrive } from '../drive/worker.js';
 import type { Store } from '../memory/store.js';
 import { taskRequest } from '../memory/task-completion.js';
@@ -16,10 +17,12 @@ import type { Assign, Placement } from './assign.js';
 import { ownedChatBrowse, type ChatTurn } from './chat-browse-owner.js';
 import { nativeRequestAuthority } from './native-authority.js';
 import { legEffort, type Effort } from './effort.js';
+import type { Fleet } from './limits.js';
 
 export type BrowseWorkers = {
   readonly pool: Pick<Pool, 'acquire' | 'release'>;
-  readonly slots: Pick<Semaphore, 'take' | 'release' | 'cancel'>;
+  readonly slots: Pick<Semaphore, 'take' | 'release' | 'cancel' | 'stepAside' | 'stepBack' | 'state' | 'here' | 'positionOf' | 'blockedBy'>;
+  readonly limits: Pick<Fleet, 'holds' | 'slowed'>;
   readonly browsers: Pick<Browsers, 'accessFor' | 'close' | 'bind'>;
   readonly assign: Pick<Assign, 'rank'>;
   readonly adapters: () => readonly WorkerAdapter[];
@@ -27,8 +30,7 @@ export type BrowseWorkers = {
   readonly channels: (ref: WorkerRef) => Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 };
 
-/** Why this CLI cannot take a chat's browser goal, or null: only the MCP and file-relay task workers read the inline
- *  images and resume the drive. A room-only CLI belongs to its person; a raw tool loop can do neither. */
+/** Why this CLI cannot take a chat's browser goal, or null: it must read inline images and resume the drive. */
 export const browseRefusal = (c: Pick<Capability, 'id' | 'hostsTools' | 'roomOnly'>): string | null => {
   if (c.roomOnly === true) return `cannot browse in ${c.id}: this CLI is yours to drive in a room and cannot take a browser goal by itself`;
   return c.hostsTools === true || c.id === 'codex' || c.id === 'codex-native' ? null : `cannot browse in ${c.id}: its tool loop cannot receive screenshots and answer drive continuations; use a worker CLI with those tools`;
@@ -86,8 +88,7 @@ const releaseChat = async (o: BrowseWorkers, id: string, lease: Leased | null, p
       await o.browsers.close(id);
     } finally {
       if (lease !== null) {
-        // The side worker never had a task start, so no task's end retires it: it leaves the crew here, once, whatever
-        // ended it — one read `working` for ever (the owner, 2026-10-28).
+        // The side worker never had a task start, so no task's end retires it.
         try {
           await o.pool.release(lease);
         } finally {
@@ -142,33 +143,29 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
 };
 
 /** A chat goal borrows the browse pool and a worker's continuation while the chat call owns its result. */
-const runChat = async <T>(d: ChatDeps, o: BrowseWorkers, turn: ChatTurn,
-  work: (drive: WorkerDrive) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
+const runChat = async <T>({ d, o, turn, work }: Omit<ChatJob<T>, 'id' | 'pick'>, tell: (text: string) => void): Promise<Result<T, string>> => {
   if (chatStopped(turn)) return err(stopLine);
   const id = `chat-${randomUUID()}`;
   const pick = chatPick(o, id);
   if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
   const slot = `chat-browse:${id}`;
-  const stopWaiting = (): void => { o.slots.cancel(slot); };
-  turn.signal?.addEventListener('abort', stopWaiting, { once: true });
   try {
-    if (chatStopped(turn)) return err(stopLine);
-    await o.slots.take(slot, d.repo, 'review');
+    await takeAloud(o, { id: slot, group: d.repo, start: (turn.line ?? '') === '' ? pick : { ...pick, asked: true }, signal: turn.signal }, tell);
   } catch (error) {
     return err(chatStopped(turn) ? stopLine : `cannot start a chat drive: ${error instanceof Error ? error.message : String(error)}`);
-  } finally {
-    turn.signal?.removeEventListener('abort', stopWaiting);
   }
+  const unwatch = freeWhileAsked(o, slot, (card) => card.taskId === id || (card.callId !== undefined && card.callId === turn.callId));
   try {
     const run = () => chatOnLease({ d, o, turn, id, pick, work });
     return await (pick.adapter === 'codex-native' ? ownedChatBrowse({ ...d, bus: o.bus }, id, turn, run) : run());
   } finally {
+    unwatch();
     o.slots.release(d.repo, slot);
   }
 };
 
 export const chatBrowseOn = (d: ChatDeps, o: BrowseWorkers): ((turn: ChatTurn) => DriveRoute) =>
-  (turn) => (work) => runChat(d, o, turn, work);
+  (turn) => (work, tell = () => undefined, callId) => runChat({ d, o, turn: { ...turn, ...(callId === undefined ? {} : { callId }) }, work }, tell);
 
 export const chatBrowseOption = (d: ChatDeps, o?: BrowseWorkers): { readonly chatDrive?: (turn: ChatTurn) => DriveRoute } =>
   o === undefined ? {} : { chatDrive: chatBrowseOn(d, o) };

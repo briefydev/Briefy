@@ -1,9 +1,5 @@
-// How a finished branch lands, in the way the repo asked for (§5, `.briefy.json` `merge`) — and what landed.
-//
-// The default is per unit, not per repo. A **task** squashes: that is what GitHub defaults to, and one task is
-// one commit on the developer's branch saying what it did. A **goal** keeps `--no-ff`, so the goal stays one
-// node in the history with its tasks' commits under it, which is the whole shape `/merge <goal>` exists to
-// preserve. A repo that wants something else says so once, in a file its whole team shares.
+// How a finished branch lands (`wayFor`), and what landed. By default a **task** squashes: one commit saying what it did.
+// A **goal** keeps `--no-ff`, so it stays one node in the history with its tasks' commits under it.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -14,15 +10,19 @@ import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
 import { isGoalId } from '../core/goal.js';
 import { DECLARATION, declaredIdentity } from './checks.js';
+import { oneAtATime } from '../core/serialize.js';
+import { settingIn } from '../core/setting.js';
 import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
 import { settleDocs } from './docs-append.js';
+import { placeOfOrigin } from './lands-on.js';
+import type { Separate } from '../memory/task-filing.js';
 import { checkoutAt } from './throwaway.js';
 import { worktreesPruned } from '../workers/daemon-git.js';
 
 /** Enough of a row to land it: which branch, the checkout to replay in where it still has one, and what to call it
  *  in a sentence the developer reads. */
-export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string };
+export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string } & Partial<Separate>;
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 /** git in the developer's repo, and git in the task's own checkout — the worker's directory, whose git is the
@@ -35,19 +35,15 @@ export type Gits = { readonly repo: Git; readonly checkout: Git };
 const SUBJECT_COLS = 60;
 const SENTENCE_END = /(?<=[.!?])\s/;
 
-/** **A task's merge onto its goal's branch is titled apart from the commit it brings** (goal g306, 2026-12-04: `git log`
- *  read each part twice, its own commit and the `--no-ff` merge of it under the very same subject). The merge says it is
- *  one, in git's own word; the task's commit keeps its subject. */
+/** **A task's merge onto its goal's branch is titled apart from the commit it brings**: `git log` lists both, and under
+ *  one subject the part reads twice. The merge says it is one, in git's own word. */
 const MERGING = 'Merge: ';
 
 /** A landing's commit message — a `/merge`'s and a task's landing on its goal alike. **The subject says what changed, in
- *  words** (the owner, 2026-10-29: "the commits, PRs etc should look meaningfull instead of just g123"; it read
- *  `Merge goal g187: Fix the root cause of…`, three said `One task`): `summary`, the work's own (`workSubject`),
- *  else the first sentence of what it was asked, as written — a goal's is its ask — shortened to the 60 columns a hook
- *  holds it to (`core/phrase.ts shortened`, `hookWidth`), the whole line leading the body when it was cut (drive
- *  2026-09-22 row 17). A goal's body is what it landed (`landedList`). Which work it was is the trace on its last line
- *  (`Briefy-Task: <id>`), as a worker's own commits carry it: the goal check, the goal's base and the edits reader find a
- *  landing's task by it (`goal-check.ts`, `goal-base.ts`). */
+ *  words**: `summary`, the work's own (`workSubject`), else the first sentence of what it was asked, a goal's being its
+ *  ask, shortened to the columns a hook holds it to, the whole line leading the body where it was cut. A goal's body is
+ *  what it landed (`landedList`). The last line traces the work (`Briefy-Task: <id>`), as a worker's own commits do: the
+ *  goal check, the goal's base and the edits reader find a landing's task by it. */
 export const landingMessage = (id: string, brief: string, summary: string, merging = false): string => {
   const asked = (brief.split('\n')[0] ?? '').trim();
   const [first = '', ...rest] = isGoalId(id) ? [] : summary.trim().split('\n');
@@ -65,30 +61,28 @@ const subjectLine = (line: string, o: { readonly merging: boolean }): { readonly
   return { said, whole: said === `${lead}${line}` ? '' : line };
 };
 
-
 /** git, read: its output, or no word where it failed. */
 type Read = (args: readonly string[]) => Promise<{ readonly ok: true; readonly value: string } | { readonly ok: false }>;
 
 /** **A task's landing is titled by the work, never by a leg's story**: a report is a leg's account, git keeps the work.
  *  One commit of its own is the whole work, its subject the title. Of several none speaks for the rest: a landing given
- *  the task's `title` says it, over a list of them, as a squash keeps none; one given none says the first, oldest first.
+ *  the task's `title` says it, over a list of them; one given none says the first, oldest first.
  *  Its own: on its branch and on none of `past` (the branch it lands on, and where that lands) nor its base, so neither
- *  work it was cut from nor what a merge brought in titles it. Where that leaves none, an update's branch, the first it
+ *  work it was cut from nor what a merge brought in titles it. Where that leaves none, an update's branch, what it
  *  brings past `past`; '' where it brings none, so the landing says what the task was asked (`landingMessage`). */
-const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[], title: string): Promise<string> => {
+const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[], titled: (commits: readonly string[]) => string): Promise<string> => {
   const subjects = async (left: readonly string[]): Promise<readonly string[]> => {
     const own = await read(['log', '--no-merges', '--reverse', '--format=%s', row.branch, ...left.filter((ref) => ref !== '').map((ref) => `^${ref}`), '--']);
     return own.ok ? own.value.split('\n').map((s) => s.trim()).filter((s) => s !== '') : [];
   };
-  const own = await subjects([row.base ?? '', ...past]);
-  if (own.length > 1 && title !== '') return [title, ...own.map((s) => `- ${s}`)].join('\n');
-  return own[0] ?? (await subjects(past))[0] ?? '';
+  const own = await subjects([row.base ?? '', ...past]), brought = own.length > 0 ? own : await subjects(past);
+  const title = brought.length > 1 ? titled(brought) : '';
+  return title === '' ? brought[0] ?? '' : [title, ...brought.map((s) => `- ${s}`)].join('\n');
 };
 
-/** **What a goal landed, a line a task** (the third walk: a goal's merge body listed its reviews' verdicts — "…no defect is
- *  visible in the evidence shown" — beside its changes, read off the goal's summary of every step): each task's landing
- *  on the goal's branch since `from`, by its trace, in the order they first landed, under the subject it last landed with.
- *  Briefy's own steps that land nothing — reviews, the plan, the final check — are not in it. '' where none can be read. */
+/** **What a goal landed, a line a task**: each task's landing on the goal's branch since `from`, by its trace, in the
+ *  order they first landed, under the subject it last landed with. Briefy's own steps that land nothing — reviews, the
+ *  plan, the final check — are not in it. '' where none can be read. */
 const landedList = async (read: Read, from: string, branch: string): Promise<string> => {
   const log = await read(['log', '--first-parent', '--reverse', '--format=%s%x09%(trailers:key=Briefy-Task,valueonly,separator=%x20)', `${from}..${branch}`]);
   const byTask = new Map<string, string>();
@@ -104,18 +98,16 @@ const landedList = async (read: Read, from: string, branch: string): Promise<str
 /** A landing's message, its words read from git: a goal's ask over what it landed (`landedList`), a task's own work
  *  (`workSubject`, its `title`), else its ask. `onto`: the branch it lands on; `beyond`: the branch that one lands on, where
  *  it is a goal's — its commits are no task's own work either; `merging`: a task's `--no-ff` merge onto its goal's branch. */
-export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean; readonly title?: string } = {}): Promise<string> =>
-  landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? ''], at.title ?? ''), at.merging);
+export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean; readonly title?: (commits: readonly string[]) => string } = {}): Promise<string> =>
+  landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? ''], at.title ?? (() => '')), at.merging);
 
 /** The task a landing on a goal's branch landed: the one its trace names (`landingMessage`; `traced`, the trace's values),
  *  or, from before 2026-10-29, the one its subject named (`Land task #7 on goal/x: …`). */
 export const landedTaskOf = (subject: string, traced: string | undefined): string | undefined =>
   /^Land task #(\d+) on /u.exec(subject.trim())?.[1] ?? traced?.split(' ').find((id) => id !== '');
 
-/** **No line of a landing starts with `#`** (goals g197, g199, g205, 2026-10-29): a `#` line is a comment only in git's
- *  editor, so a commit-msg hook skips it, while a landing is committed with `-m`, which keeps it. A goal's summary starts
- *  "#2651 done: …", its hold line named the reviewer's vendor tool, the hook passed it unread, and only the push's whole
- *  reading refused it. Set in by one space, the line is judged as it lands. */
+/** **No line of a landing starts with `#`**: git's editor alone reads such a line as a comment, so a commit-msg hook skips
+ *  it while `-m` keeps it. Set in by one space, the line is judged as it lands. */
 const judged = (message: string): string => message.replace(/^#/gmu, ' #');
 
 /** Git's own width for a short subject, which the short form keeps to. */
@@ -228,15 +220,12 @@ export type Worded = { readonly message: string; readonly dropped: readonly stri
 /** No message the hook passes: the words why, and whether the hook was asked at all — false where it never ran. */
 type Unworded = { readonly said: string; readonly asked: boolean };
 
-/** The message a landing commits with: `message` where the repo's commit-msg hook passes it; else `message` whole with
- *  the IDs the branch's commits since `from` cite (`citedBy`, `withCited`) where the hook passes that — this repo's
- *  hook refuses a body that cites no rule ID (R20), and four task merges of 2026-10-22 lost every line but the subject
- *  to it — else the whole message of the commit it is titled by (`ownMessage`), else its short form (`fallbackOf`),
- *  then its verb and work number alone, where the hook passes that.
- *  The short form keeps Briefy's co-author line
- *  where the message carries it — the line as the repo's `identity` names it, the one the credit puts in (`credit.ts
- *  creditOf`) — and goes without it only where the hook refuses it with the line and takes it without: the hook has
- *  the last word on the line. Refused every way, it says the first refusal and the last, and nothing lands. */
+/** The message a landing commits with, the first of these the repo's commit-msg hook passes: `message` whole; with the IDs
+ *  the branch's commits since `from` cite (`citedBy`, `withCited`), for a hook that asks for them; the whole message of
+ *  the commit it is titled by (`ownMessage`); its short form (`fallbackOf`); its verb and work number alone.
+ *  The short form keeps the co-author line the message carries (`credit.ts creditOf`), and goes without it only where the
+ *  hook refuses it with the line and takes it without. Refused every way, it says the first refusal and the last, and
+ *  nothing lands. */
 export const worded = async (git: Git, repo: string, o: { readonly message: string; readonly from: string; readonly branch: string }): Promise<Result<Worded, Unworded>> => {
   const why = await hookRefusal(git, repo, o.message);
   if (!why.ok) return err({ said: why.error, asked: false });
@@ -279,10 +268,20 @@ export const droppedLine = (l: Pick<Worded, 'dropped' | 'why' | 'own'>): string 
  *  `git rebase` checks the branch out where it runs, and doing that in their tree would move them off their own
  *  branch to land somebody else's work. **One given back is replayed in a throwaway** cut from its branch (task row
  *  83): a task gives its checkout back the moment it ends (`reclaim.ts`), and the branch is all a replay
- *  reads. Cut by Briefy that moment, with every hook off, it is a tree no worker has written. */
+ *  reads. Cut by Briefy that moment, with every hook off, it is a tree no worker has written. The replay and the
+ *  give-back take turns at the checkout (`results.ts reclaim`): neither works in it under the other.
+ *  The fast-forward runs after that turn, so a slow `post-merge` hook of yours holds no give-back, and goes to the commit
+ *  the replay made, so work that reaches the task's branch in between is seen as moved (`merge-wait.ts tipMoved`). */
 const replay = async (git: Gits, repo: string, o: { readonly row: Landable; readonly keep: boolean }): Promise<Result<string, string>> => {
+  const tip = await replayed(git, repo, o);
+  return tip.ok ? git.repo(repo, ['merge', '--ff-only', tip.value.trim()]) : tip;
+};
+
+/** The task's branch replayed onto yours, as the commit it then ends on. */
+const replayed = async (git: Gits, repo: string, o: { readonly row: Landable; readonly keep: boolean }): Promise<Result<string, string>> => {
   const where = o.row.worktree ?? '';
-  if (where !== '' && existsSync(where)) return replayIn(git, repo, where, o);
+  const own = where === '' ? null : await oneAtATime(where, async () => (existsSync(where) ? replayIn(git, repo, where, o) : null));
+  if (own !== null) return own;
   await worktreesPruned(git.repo, repo); // A checkout gone from disk still holds its branch for git (`already checked out`).
   const cut = await checkoutAt(git.repo, repo, o.row.branch, { packages: false });
   if (!cut.ok) return err(`this repo asks for a rebase merge and ${o.row.label}'s checkout was given back; one could not be cut from ${o.row.branch} to replay in: ${cut.error}`);
@@ -299,17 +298,17 @@ const replayIn = async (git: Gits, repo: string, where: string, o: { readonly ro
   if (!onto.ok) return onto;
   // Briefy's block in a rules file the repo tracks is set aside for the replay and put back after it (`withRulesAside`,
   // row 53): git refused to replay onto a commit that changed that file.
-  const replayed = await withRulesAside(where, async () => {
+  const moved = await withRulesAside(where, async () => {
     const r = await git.checkout(where, ['rebase', onto.value.trim(), o.row.branch]);
     if (!r.ok) await git.checkout(where, ['rebase', '--abort']);
     return r;
   });
-  if (!replayed.ok) return err(replayed.error);
+  if (!moved.ok) return err(moved.error);
   // A replay has no commit of its own to put your declaration back into, so it is one more on the branch, made in
   // the task's checkout like the replay (no hook of that tree runs), before your branch moves up to it.
   const put = o.keep ? await putBack(git.checkout, where, onto.value.trim()) : ok('');
   const kept = put.ok && o.keep ? await git.checkout(where, ['commit', '-q', '-m', `Keep ${DECLARATION} as the branch it lands on has it`]) : put;
-  return kept.ok ? git.repo(repo, ['merge', '--ff-only', o.row.branch]) : kept;
+  return kept.ok ? git.repo(repo, ['rev-parse', '--verify', o.row.branch]) : kept;
 };
 
 /** The merge — or, stopped only on docs both sides added lines to, the same merge with both kept (`docs-append.ts`).
@@ -346,10 +345,28 @@ const reworded = async (git: Gits, repo: string, way: MergeWay, o: { readonly ro
   return again.ok ? asked : err(again.error);
 };
 
-/** **How this branch lands** (§5, task row 93): the team's word in `.briefy.json`, then your `way` setting, then the
- *  unit's own default: a task squashes, a goal keeps its merge commit. */
-export const wayFor = async (repo: string, row: Pick<Landable, 'kind'>, preferred: MergeWay | null): Promise<MergeWay> =>
-  (await declaredIdentity(repo)).merge ?? preferred ?? (row.kind === 'goal' ? 'merge' : 'squash');
+type Way = { readonly way: MergeWay; readonly by: 'repo' | 'asked' | 'unread' | 'setting' | 'default' };
+/** **How this branch lands, and what decides it**: the team's word in `.briefy.json`, then separate commits asked for this
+ *  work, then your `way` setting, then the unit's own default: a task squashes, a goal keeps its merge commit. A `rebase`
+ *  setting keeps the commits separate already, so it stands over the request. The setting is for merges made here, not on GitHub. */
+const decided = async (repo: string, row: Pick<Landable, 'kind' | keyof Separate>, o: { readonly onGitHub?: true } = {}): Promise<Way> => {
+  const { merge } = await declaredIdentity(repo);
+  if (merge !== null) return { way: merge, by: 'repo' };
+  const set = o.onGitHub === true ? null : settingIn('way', repo);
+  if (row.separate === true && set?.value !== 'rebase') return { way: 'merge', by: row.unread === undefined ? 'asked' : 'unread' };
+  return set === null ? { way: row.kind === 'goal' ? 'merge' : 'squash', by: 'default' } : { way: set.value, by: 'setting' };
+};
+export const wayFor = async (...at: Parameters<typeof decided>): Promise<MergeWay> => (await decided(...at)).way;
+
+const LANDS: Readonly<Record<MergeWay, string>> = { squash: 'as one squashed commit', merge: 'as separate commits under a merge commit', rebase: 'as separate commits replayed onto the branch, with no merge commit' };
+const DECIDED: Readonly<Record<Way['by'], string>> = { repo: `set by \`merge\` in this repository’s ${DECLARATION}`, asked: 'as the user asked', unread: 'Briefy’s choice', setting: 'the user’s Merge method setting; a pull request merged on GitHub does not use it', default: 'Briefy’s default' };
+/** How work will land, said as it is filed and decided as its landing decides it, an overridden request named. */
+export const landingSaid = async (repo: string, row: Pick<Landable, 'kind' | keyof Separate>): Promise<string> => {
+  const { way, by: decider } = await decided(repo, row);
+  const forPr = decider === 'asked' && (await placeOfOrigin(repo)) === 'github' ? '; a pull request needs merge commits allowed on GitHub' : '';
+  const overridden = row.separate === true && way === 'squash' ? ' — this overrides the separate commits the user asked for' : '';
+  return `lands ${LANDS[way]} (${DECIDED[decider]}${forPr})${row.unread === undefined ? overridden : ` — ${row.unread}`}`;
+};
 
 /** What landed: its paths, which way it moved the declaration, and — where yours was kept — the worker's own tip,
  *  whose version is then offered (`declared-offer.ts`); '' where nothing was kept. `dropped`, `why` and `own`: the lines the
@@ -360,9 +377,9 @@ export type Landed = { readonly files: readonly string[]; readonly moved: Ratche
  *  took: `ORIG_HEAD` is the commit the checkout was on for every one of the three — `HEAD^1` is a worker's commit
  *  after a rebase of more than one — which is what makes one reading serve them all. Read before the caller emits
  *  its event, so the event carries them too (R29). */
-export const landWork = async (git: Gits, repo: string, row: Landable, how: { readonly message: string; readonly preferred?: MergeWay | null }): Promise<Result<Landed, string>> => {
+export const landWork = async (git: Gits, repo: string, row: Landable, how: { readonly message: string; /** As it was decided for the repo itself, where `repo` is a trial of it. */ readonly way?: MergeWay }): Promise<Result<Landed, string>> => {
   const { message } = how;
-  const way = await wayFor(repo, row, how.preferred ?? null);
+  const way = how.way ?? await wayFor(repo, row);
   const moved = await movedBy(git.repo, repo, row.branch);
   const keep = loosens(moved);
   const theirs = keep ? await git.repo(repo, ['rev-parse', row.branch]) : ok('');

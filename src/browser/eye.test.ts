@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EYE } from '../core/budgets.js';
 import { ok, type Result } from '../core/result.js';
 import { openStore } from '../memory/store.js';
+import { keptHere } from '../memory/store-repo.js';
 import { createEye, cropFor, nameFrom, namedLines, printOf, type Seen } from './eye.js';
 import type { Box, Ref } from './protocol.js';
 import { workerDrive } from '../drive/worker.js';
@@ -50,6 +51,18 @@ const eyeOn = (o: { readonly says: string; readonly store?: ReturnType<typeof op
   });
   return { eye, shots, looked };
 };
+
+it('names an element for a goal of the user’s own work by a look of its own, and for any other by the name kept', async () => {
+  const opened = openStore(':memory:'), store = opened.ok ? opened.value : expect.unreachable('no store'), refs = [refOf({ ref: 'e4' })], origin = 'https://app.example';
+  store.keepLook({ origin, print: printOf(refOf({ ref: 'e4' })), name: 'theirs', x: 500, y: 500, source: 'cloud' }, 1);
+  const named = async (from: ReturnType<typeof keptHere>): Promise<readonly unknown[]> => {
+    const { eye, looked } = eyeOn({ says: 'settings', store: ok(from) });
+    const before = eye.seen(origin, refs, VIEW).map((r) => r.name);
+    return [before, (await eye.ready(origin, refs)).map((r) => r.name), looked.length];
+  };
+  expect(await named(store)).toEqual([['theirs'], ['theirs'], 0]);
+  expect(await named(keptHere(store, '/r'))).toEqual([[''], ['settings'], 1]);
+});
 
 describe('the crop a look is cut', () => {
   it('grows the box so what is beside it is in the picture, and never leaves the viewport', () => {

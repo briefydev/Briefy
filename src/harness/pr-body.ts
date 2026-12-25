@@ -10,14 +10,13 @@ import { parseWorkerOutput } from '../workers/report.js';
 import type { Finding } from '../core/hunks.js';
 import { findingsOf, foundLines } from './findings.js';
 import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from './severity.js';
-import { FILED_READ, filedEvent } from './filed-word.js';
+import { filedEvent } from '../memory/task-filing.js';
 import { namesWork } from '../ui/links.js';
 import { unreadSaid } from './reviewed.js';
-import { TEST_FILES_NAMES } from './test-files.js'; import { PROVEN } from './verify.js';
+import { TEST_FILES_NAMES } from './test-files.js'; import { PROJECT_CHECK } from './verify.js'; import { newestVerdict } from './nothing-ran.js';
 import { shortened } from '../core/phrase.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
-const EVENTS = 400;
 /** The changes a body lists; the rest are a count. */
 const CHANGES_SHOWN = 5;
 /** GitHub refuses a body past 65,536 characters; the tail is what gets cut. */
@@ -26,17 +25,18 @@ const BODY_MAX = 60_000;
 const MARKDOWN_PAIR = 2;
 
 /** The verifier's own checks (`verify.ts`), with the names an older verdict gave them: Briefy's contract with its worker, not the repo's — a reviewer reads
- *  `test ✓ · lint ✓`, never `brief ✓ · committed ✓`. */
-const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', ...TEST_FILES_NAMES, 'suite held', 'assertions', 'constraints']);
+ *  `test ✓ · lint ✓`, never `brief ✓ · committed ✓`. `PROJECT_CHECK` is read at the call: this module can load before `verify.ts` has set it. */
+const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', 'proven', ...TEST_FILES_NAMES, 'suite held', 'assertions', 'constraints']);
 
-/** What ran on this machine, from the last verdict the verifier gave: `test ✓ · lint ✓`. */
+type Ran = NonNullable<ReturnType<typeof newestVerdict>>['checks'][number];
+const idle = (c: Ran): boolean => c.ungated === true || c.notChecked === true;
+const marked = (rows: readonly Ran[]): string => rows.map((c) => `${c.name} ${idle(c) ? 'not run' : c.ok ? '✓' : '✗'}`).join(' · ');
+/** What ran on this machine, from the newest verdict: `test ✓ · lint not run`. A repo names no check only where its contract was read. */
 const checksRan = (store: Store, id: string): string => {
-  const trail = store.events(id, EVENTS);
-  const verdicts = trail.ok ? trail.value.filter((e) => e.type === 'task.verified') : [];
-  const last = verdicts.at(-1);
-  const ran = last?.type === 'task.verified' ? last.checks.filter((c) => !OWN_CHECKS.has(c.name) && (c.name !== PROVEN || c.declared === true)) : [];
-  if (ran.length === 0) return 'none declared — this repo names no checks';
-  return ran.map((c) => `${c.name} ${c.ok ? '✓' : '✗'}`).join(' · ');
+  const v = newestVerdict(store, id), checks = v?.checks ?? [], own = v?.own ?? [], declared = checks.filter((c) => c.declared === true || !(c.name === PROJECT_CHECK || OWN_CHECKS.has(c.name)));
+  if (declared.length > 0) return declared.every(idle) ? `none ran on this change — not run: ${declared.map((c) => c.name).join(', ')}` : marked(declared);
+  if (!checks.some((c) => c.name === 'checks' && c.ok)) return 'none recorded';
+  return own.length > 0 ? `none declared before this change — added by it: ${marked(own)}` : 'none declared — this repo names no checks';
 };
 
 /** A change's note to its first clause, and never past a line's worth — cut on a word. */
@@ -241,7 +241,7 @@ const FOOTER = '<sub>Opened by Briefy</sub>';
 const closing = (store: Store, taskId: string): readonly string[] => {
   const kept = store.taskIssue(taskId);
   if (!kept.ok) throw kept.error;
-  const closes = kept.value?.closes ?? filedEvent(store, taskId, FILED_READ)?.closes; return closes === undefined ? [] : [closes, ''];
+  const closes = kept.value?.closes ?? filedEvent(store, taskId)?.closes; return closes === undefined ? [] : [closes, ''];
 };
 
 /** The whole body: the summary, the changes, the testing, a video it already carried, and one line at the foot. */

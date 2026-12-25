@@ -1,15 +1,15 @@
 // Recording, on the worker's side (T7, D13): which origins and which tabs the recorder is in, put there when
 // the daemon says `record` — into every tab of the user's on the origin that is open now, and into every one
 // that commits there after — and taken out when it says so, when the tab closes, or when it leaves the origin.
-// Briefy's own tabs are never recorded by origin (a replay must not record itself); one is recorded by its id,
-// while a session is replayed in it. What the recorder in the page sends up — its batches, and `settled` after
+// Briefy's own tabs, and those opened from them, are never recorded by origin: a session is the user's own visit,
+// and a replay must not record itself. One is recorded by its id, while a session is replayed in it. What the recorder in the page sends up — its batches, and `settled` after
 // a click — goes to the daemon as `recorded` messages, and beside the recorder's own events go the tab's facts
 // as they are heard here, and a picture of the tab when pictures are wanted and the tab is the one on screen:
 // custom events under the tags the daemon reads (`src/browser/rrweb.ts`). Nothing here retypes the wire.
 import type { Answer, Call, Fact, FromExtension, Numbers } from '../src/browser/protocol.js';
 import { installRecord } from './content-record.js';
 import { inject, watch } from './pages.js';
-import { isMine } from './tabs.js';
+import { isBriefys } from './tabs.js';
 
 const TOP_FRAME = 0;
 const VENDOR = 'vendor/rrweb-record.min.js';
@@ -66,7 +66,7 @@ const stop = async (tabId: number): Promise<void> => {
   tabs.delete(tabId);
 };
 
-const tabsOn = async (origin: string): Promise<number[]> => (await chrome.tabs.query({})).flatMap((t) => (t.id !== undefined && !isMine(t.id) && originOf(t.url ?? '') === origin ? [t.id] : []));
+const tabsOn = async (origin: string): Promise<number[]> => (await chrome.tabs.query({})).flatMap((t) => (t.id !== undefined && !isBriefys(t.id) && originOf(t.url ?? '') === origin ? [t.id] : []));
 
 /** One tab, Briefy's own, recorded by its id while a session is replayed in it — or let go. */
 const byTab = async (tabId: number, o: { readonly on: boolean; readonly shots: boolean }): Promise<void> => {
@@ -115,7 +115,7 @@ const committed = (tabId: number, url: string): void => {
   const origin = originOf(url);
   if (r === undefined) {
     const on = origins.get(origin);
-    if (on === undefined || isMine(tabId)) return;
+    if (on === undefined || isBriefys(tabId)) return;
     tabs.set(tabId, { origin, shots: on.shots, own: false });
     void start(tabId);
     return;

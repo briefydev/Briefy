@@ -1,7 +1,7 @@
 // #180, #181 and #183 (2026-10-13): one API key the vendor refused, three tasks failed the same way. A refused login is
 // not the work failing: the task pauses with the fix in its words, and nothing moves it to another way of paying.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { err } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { faulted, withCause } from '../core/fault.js';
 import type { Failed } from './quota.js';
 import { plansBack, SPENT_PLAN } from '../providers/openai-fixture.js';
@@ -10,7 +10,7 @@ import { createRouteRefusals, noStart, refusedLogin, workerLoginCheck } from './
 import { mustBoot, NO_AUTH, observed, oneActAdapter, rowOf } from '../evals/kit.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { asAdapterId } from '../workers/adapter.js';
-import { announce } from './legs.js';
+import { announce, pausedOutcome } from './legs.js';
 import { NO_QUOTA, recordedHarness, settled } from './fixture.js';
 import type { Assign, Placement } from './assign.js';
 import { answerLease, answerRunner } from './model-fixture.js';
@@ -21,6 +21,9 @@ import { closeLeftCards } from './cards-left.js';
 import { afterRestart, goOn, queueAfterRestart } from './restart.js';
 import { ownerPaused } from './park.js';
 import { forRepo } from '../memory/store-repo.js';
+import { phoneCuts } from '../clients/phone-renew.js';
+import { BY_YOU } from '../tools/types.js';
+import { cutHolds } from './merge-wait.js';
 
 /** The CLI's own words for a key its vendor refused (task #180's row). */
 const REFUSED: Failed = { error: 'Invalid API key · Fix external API key', cause: { kind: 'login' } };
@@ -238,6 +241,33 @@ describe('worker admission uses the sign-in doctor', () => {
     await next.holds.recheck();
     expect(h.resume).toHaveBeenCalledExactlyOnceWith('1', expect.stringContaining('signed out'));
     expect(next.asker.pending()).toEqual([]);
+  });
+
+  it.each(['before its login is back', 'while its login is asked about', 'before a restart'])('starts and lands nothing of a cut-off phone’s held task, cut off %s, and starts the user’s own', async (when) => {
+    const h = holdsOn(), there = forRepo(h.store, '/work/closed'), slow = Promise.withResolvers<undefined>();
+    onTestFinished(h.close);
+    const [theirs = '', own = ''] = (['phone', 'typed'] as const).map((kind) => {
+      const filed = there.addTaskFrom({ kind, ref: 'l1' }, 'inspect the failure', 'investigate');
+      return filed.ok ? filed.value : '';
+    });
+    for (const id of [theirs, own]) await h.start(id, { adapter: 'codex', model: null });
+    const cut = () => phoneCuts({ repos: { all: () => [], moving: () => [] }, store: h.store, bus: h.bus }).renews(() => Promise.resolve(ok('')))({}, undefined, () => Promise.resolve('here'));
+    const asking = when === 'while its login is asked about';
+    if (!asking) expect((await cut()).ok).toBe(true);
+    h.ready.add('codex');
+    if (when === 'before a restart') await h.restored();
+    else {
+      h.login.mockClear();
+      if (asking) h.login.mockImplementationOnce(() => slow.promise.then(() => ({ ready: true, line: 'worker: selected route ready' })));
+      h.bus.emit({ type: 'settings.changed', what: 'login' });
+      await vi.waitFor(() => { expect(h.login).toHaveBeenCalled(); });
+      if (asking) expect((await cut()).ok).toBe(true);
+      slow.resolve(undefined);
+      await h.holds.recheck();
+    }
+    expect(h.resume.mock.calls.map(([id]) => id)).toEqual([own]);
+    expect(h.store.task(theirs)).toMatchObject({ ok: true, value: { state: 'paused', summary: pausedOutcome(BY_YOU) } });
+    expect([theirs, own].map((id) => cutHolds(h.store, id) !== null)).toEqual([true, false]);
   });
 
   it('reports unreadable recovery history without restoring a partial incident', async () => {

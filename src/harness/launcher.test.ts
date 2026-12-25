@@ -13,12 +13,11 @@ import { ended, onHost, signalPid } from '../workers/jail-fixture.js';
 const ROOT = join(import.meta.dirname, '..', '..');
 /** The checkout as the launcher sees it, less any `dist/briefy` a developer has built (T13): the binary would
  *  answer every case below itself, and these are the sources' cases. The sources and the modules are the real
- *  ones, linked in; the launcher and the manifest are copies. E106 drives the binary's own cases. */
+ *  ones, linked in; the launcher, its settings and the manifest are copies. E106 drives the binary's own cases. */
 const checkoutSansBinary = (): string => {
   const dir = mkdtempSync(join(tmpdir(), 'briefy-launcher-checkout-'));
   mkdirSync(join(dir, 'bin'));
-  copyFileSync(join(ROOT, 'bin', 'briefy.js'), join(dir, 'bin', 'briefy.js'));
-  copyFileSync(join(ROOT, 'package.json'), join(dir, 'package.json'));
+  for (const file of ['bin/briefy.js', 'bin/bunfig.toml', 'package.json']) copyFileSync(join(ROOT, file), join(dir, file));
   symlinkSync(join(ROOT, 'src'), join(dir, 'src'));
   symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'));
   return dir;

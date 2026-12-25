@@ -17,6 +17,7 @@ import { createBus, type Stamped } from '../core/events.js';
 import { everyLook } from './looks.js';
 import { refusal } from '../core/git-fixture.js';
 import { repoKey } from '../core/same-path.js';
+import { holdSettings } from '../core/setting.js';
 import { standUp } from '../evals/daemon-fixture.js';
 import { AT_WINDOW, births } from './fixture.js';
 import { SAMPLE_MS } from '../core/drift.js';
@@ -391,6 +392,18 @@ describe('a bare attachment re-reads its folder around every call', () => {
   });
 });
 
+it('says where the user’s own work runs as it holds it, of a project that is not attached too', async () => {
+  const stood = await standUp(repoKey(mkdtempSync(join(tmpdir(), 'briefy-serve-'))));
+  try {
+    holdSettings({ '': { ownWork: 'sandbox' }, '/work/app': { ownWork: 'open' } });
+    const { route } = router(stood.repos), held = (repo: string): unknown => route('ownwork.get', { repo })?.({ repo });
+    expect([await held('/work/app'), await held('/work/site')]).toEqual([ok({ value: 'open', here: true }), ok({ value: 'sandbox', here: false })]);
+  } finally {
+    holdSettings({});
+    await stood.close();
+  }
+});
+
 describe('who is on a connection', () => {
   it('is the hello’s client with what the daemon’s own check proved behind it, and never `here` on the hello alone', () => {
     const [terminal, panel, say] = [{ client: TERMINAL_CLIENT }, { client: PANEL_CLIENT }, { client: 'say' }];
@@ -412,6 +425,26 @@ describe('who is on a connection', () => {
     const hello = (client: string): Promise<string> => call('hello', { wire: 1, client, capabilities: [] });
     return { call, hello, close: closed };
   };
+  onHost('gives a call the environment of the terminal it came from, sent before its hello, and of no other connection', async () => {
+    const read: unknown[] = [], sent = { TYPED_IN: 'a terminal', EMPTY: '' };
+    const route: Route = (method) => (method === 'env.shell' ? () => Promise.resolve(ok(0)) : async (_params, _signal, _who, terminal) => { read.push((await terminal?.())?.variables()); return ok('read'); });
+    for (const [peer, client, env] of [['here', TERMINAL_CLIENT, sent], ['here', TERMINAL_CLIENT, { 'A=B': 'x' }], ['here', TERMINAL_CLIENT, undefined], ['unknown', TERMINAL_CLIENT, sent], ['child', TERMINAL_CLIENT, sent], ['here', 'say', sent], ['self', PANEL_CLIENT, sent], ['here', undefined, sent], [undefined, TERMINAL_CLIENT, sent]] as const) {
+      const { client: line, closed } = await served(route, { repo: '', ...(peer === undefined ? {} : { peer: () => Promise.resolve(peer) }) });
+      const call = (method: string, params: unknown): Promise<unknown> => new Promise((said) => { line.once('data', said); line.write(`${JSON.stringify({ id: 1, method, params })}\n`); });
+      if (env !== undefined) await call('env.shell', env);
+      if (client !== undefined) await call('hello', { wire: 1, client, capabilities: [] });
+      await call('turn.run', {});
+      await closed();
+    }
+    expect(read).toEqual([sent, ...Array.from({ length: 8 }, () => undefined)]);
+  });
+
+  /** …that said hello as `client`, where it is one that does. */
+  const greeted = async (stood: Awaited<ReturnType<typeof standUp>>, repo: string, { peer, client }: { readonly peer: Peer | undefined; readonly client: string | undefined }) => {
+    const c = await connected(stood, repo, peer);
+    if (client !== undefined) await c.hello(client);
+    return c;
+  };
 
   onHost('runs a `!` line from a terminal that said hello, in a folder that is no repo too, and none from a connection that did not', async () => {
     const bare = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-bare-')));
@@ -432,13 +465,31 @@ describe('who is on a connection', () => {
     }
   });
 
+  onHost('takes the answer to a card raised where the chat runs as the person from their terminal here alone, and it waits on', async () => {
+    const folder = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-here-')));
+    const stood = await standUp(folder);
+    try {
+      const answered = stood.shared.asker.ask('push?', ['y', 'n'], { here: true }), questionId = stood.shared.asker.pending()[0]?.questionId ?? '';
+      const waits: number[] = [];
+      for (const [peer, client] of [['unknown', TERMINAL_CLIENT], ['unknown', 'say'], [undefined, undefined], ['self', PANEL_CLIENT], ['here', TERMINAL_CLIENT]] as const) {
+        const c = await greeted(stood, folder, { peer, client });
+        const said = await c.call('question.answer', { questionId, answer: 'y' });
+        waits.push(stood.shared.asker.pending().length);
+        expect(said.includes('this card is for Briefy’s own terminal window on this machine'), `${String(peer)} ${String(client)}`).toBe(peer !== 'here');
+        await c.close();
+      }
+      expect([waits, await answered]).toEqual([[1, 1, 1, 1, 0], 'y']);
+    } finally {
+      await stood.close();
+    }
+  });
+
   onHost('takes a card’s answer from every connection but a process this daemon started', async () => {
     const folder = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-card-')));
     const stood = await standUp(folder);
     try {
       for (const [peer, client, takes] of [['child', TERMINAL_CLIENT, false], ['child', undefined, false], ['unknown', undefined, true], ['unknown', 'say', true], ['here', TERMINAL_CLIENT, true], ['self', PANEL_CLIENT, true], [undefined, undefined, true]] as const) {
-        const c = await connected(stood, folder, peer);
-        if (client !== undefined) await c.hello(client);
+        const c = await greeted(stood, folder, { peer, client });
         const answered = stood.shared.asker.ask('go on?', ['y', 'n']);
         const questionId = stood.shared.asker.pending()[0]?.questionId ?? '';
         const said = await c.call('question.answer', { questionId, answer: 'y' });

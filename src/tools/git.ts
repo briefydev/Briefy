@@ -4,21 +4,23 @@
 import { access, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { GIT_VALUES, gitReadActs, grepPager, spells } from '../harness/shell-line.js';
+import { gitReadActs, grepPager, spells } from '../harness/shell-line.js';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { quoted } from '../core/shell.js';
+import { cardRefused } from '../core/words.js';
 import { checkoutLine } from '../harness/checkout-now.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { settleSnap, takeSnap } from '../harness/snapshot.js';
 import { gh, type Gh } from '../harness/gh.js';
 import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
-import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
+import { NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
 import { gitPlaces } from './held-places.js';
+import { type Line, programSaid, settingSaid, unknownOption, verbOf } from './git-program-said.js';
 import { pushSaid } from './git-push-said.js';
-import { pushHeld } from './push-secrets.js';
+import { ended, heldAfterLfs, heldPush } from './push-secrets.js';
 
 const OUTPUT_CHARS = 12_000;
 
@@ -56,19 +58,6 @@ const ELSEWHERE = /^(?:-C|--git-dir(?:=.*)?|--work-tree(?:=.*)?)$/u;
 /** …or into a nested repo, whose config a shell line can write (`git-shut.ts NESTED`). */
 const elsewhere = (args: readonly string[]): boolean => args.some((a) => ELSEWHERE.test(a) || NESTED.test(a));
 const WRITES_A_FILE = /^(?:-o|--output(?:=.*)?)$/u;
-
-/** git's own options that only change how it looks. Any other before the verb — `-c`, `--config-env`, `--exec-path`,
- *  `--attr-source` — hands git a program or a place to find one: `-c core.fsmonitor=<cmd> status` runs <cmd>. */
-const LOOKS: ReadonlySet<string> = new Set(['--no-pager', '-P', '--no-replace-objects', '--no-optional-locks', '--no-lazy-fetch', '--no-advice', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs']);
-
-type Line = { readonly verb: string; readonly lead: readonly string[]; readonly rest: readonly string[] };
-
-/** The verb, past git's own leading options and the values the closed set says they take: `-c k=v push` is a push. */
-const verbOf = (args: readonly string[]): Line => {
-  let at = 0;
-  while (at < args.length && (args[at] ?? '').startsWith('-')) at += 1 + Number(GIT_VALUES.has(args[at] ?? ''));
-  return { verb: args[at] ?? '', lead: args.slice(0, at), rest: args.slice(at + 1) };
-};
 
 /** What one git line needs of the dial. Unknown verbs are writes: a verb this table has not read is not proven to
  *  only look, and the price of a card on `git gc` is one card. */
@@ -111,24 +100,38 @@ const configKey = (rest: readonly string[]): string => {
   }
   return (names[0] === 'set' ? names[1] : names[0]) ?? '';
 };
-const configSetsAProgram = (rest: readonly string[]): boolean =>
-  !listing('config', rest) && (rest.some((a) => CONFIG_ELSEWHERE.test(a)) || (!rest.some((a) => CONFIG_REMOVES.test(a)) && !PLAIN_KEY.test(configKey(rest))));
+/** The option or the key by which a `config` line sets what could name a program, '' where it names neither (`config -e`);
+ *  undefined where it sets none. */
+const configSetsAProgram = (rest: readonly string[]): string | undefined => {
+  if (listing('config', rest)) return undefined;
+  const key = configKey(rest);
+  return rest.find((a) => CONFIG_ELSEWHERE.test(a)) ?? (rest.some((a) => CONFIG_REMOVES.test(a)) || PLAIN_KEY.test(key) ? undefined : key);
+};
 
 /** **A line that hands git a program** (security pass 2026-09-25, measured on git 2.50): `grep -O<cmd>`, `rebase -x
  *  <cmd>`, `-c alias.x='!<cmd>' x`, or `config core.fsmonitor <cmd>` and then any `status` — Briefy's own included —
  *  runs <cmd> as the owner, unjailed, where a worker's runs in its jail. A card on every dial, as a push is: <cmd> can
  *  leave the machine, and full-auto was never consent to that (§13). Never a phone's, whose `!` line is refused for
- *  the same reason. Only look-only options may come before the verb: `-c`, `--config-env`, `--exec-path` name one. */
+ *  the same reason. Before the verb only look-only options and plain settings pass (`unknownOption`). */
 const PROGRAM_VERBS: ReadonlySet<string> = new Set(['difftool', 'mergetool', 'filter-branch']);
-const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => boolean> = new Map<string, (rest: readonly string[]) => boolean>([
-  ['grep', (rest) => rest.some(grepPager)],
-  ['rebase', (rest) => rest.some((a) => /^-[a-zA-Z]*x/u.test(a) || spells(a, '--exec', '--ex'))],
-  ['archive', (rest) => rest.some((a) => /^--(?:remote|exec)(?:=|$)/u.test(a))],
-  ['bisect', (rest) => rest[0] === 'run'],
-  ['submodule', (rest) => rest.includes('foreach')],
+/** By verb, the word of the line that does it; '' where the verb alone does. */
+const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => string | undefined> = new Map<string, (rest: readonly string[]) => string | undefined>([
+  ['grep', (rest) => rest.find(grepPager)],
+  ['rebase', (rest) => rest.find((a) => /^-[a-zA-Z]*x/u.test(a) || spells(a, '--exec', '--ex'))],
+  ['archive', (rest) => rest.find((a) => /^--(?:remote|exec)(?:=|$)/u.test(a))],
+  ['bisect', (rest) => (rest[0] === 'run' ? rest[0] : undefined)],
+  ['submodule', (rest) => rest.find((a) => a === 'foreach')],
   ['config', configSetsAProgram],
 ]);
-const handsAProgram = ({ verb, lead, rest }: Line): boolean => !lead.every((a) => LOOKS.has(a)) || PROGRAM_VERBS.has(verb) || (PROGRAM_FLAGS.get(verb)?.(rest) ?? false);
+/** **What in a line hands git a program**, as its card says it, or null where nothing does: one reading, so a line that is
+ *  asked about for this always says so. */
+const programIn = ({ verb, lead, rest }: Line): string | null => {
+  const option = unknownOption(lead, PLAIN_KEY);
+  if (option !== null) return settingSaid(option);
+  const word = PROGRAM_VERBS.has(verb) ? '' : PROGRAM_FLAGS.get(verb)?.(rest);
+  return word === undefined ? null : programSaid(verb, word);
+};
+const handsAProgram = (line: Line): boolean => programIn(line) !== null;
 
 /** A fetch that can take no branch of yours: git refuses one that would lose commits unless `+` forces it, and only a prune
  *  deletes those a `from:to` names. */
@@ -147,13 +150,16 @@ const bringsIn = ({ verb, lead, rest }: Line): boolean =>
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
 const INIT_ALONE = 'nothing ran: the steps chained after `git init` were the problem. Send `git init` alone first (this tool, no arguments, no other steps): it sets the repo up through briefy’s own card, with a first commit; then send the other steps';
 
+/** Verbs that are something else with no words after them. `init` is the offer's own card (`/init`, T32): a question with
+ *  its own consent, or the dial's word that nobody is asked, and never a permission card on top of it. `help` prints git's
+ *  usage; with a command it opens a manual, in a program the config names. */
+const ALONE: ReadonlyMap<string, Permission> = new Map([['init', 'ask'], ['help', 'read']]);
 export const gitPermission = (args: readonly string[]): Permission => {
   const line = verbOf(args);
   const { verb, rest } = line;
   if (leaves(verb, rest) || handsAProgram(line)) return 'outward';
-  // `git init`, alone, is the offer's own card (`/init`, T32): a question with its own consent — or the dial's
-  // word that nobody is asked — and never a permission card on top of it. With arguments it is an ordinary write.
-  if (verb === 'init' && rest.length === 0) return 'ask';
+  const alone = rest.length === 0 ? ALONE.get(verb) : undefined;
+  if (alone !== undefined) return alone;
   // A file named by `--output` is written whatever the verb: a stash's, a reflog's and a note's listings take log options.
   if (rest.some((a) => WRITES_A_FILE.test(a) || gitReadActs(verb, a))) return 'write';
   if (LISTS_UNLESS.has(verb)) return listsOnly(verb, rest) && listing(verb, rest) ? 'read' : 'write';
@@ -206,11 +212,12 @@ const prPush = (args: readonly string[]): string | null => {
 
 /** **The PR the line asked for, after its push** (`pr-open.ts pushOnly` says the same of a task's): where origin is a
  *  folder or a host that is no GitHub, the push alone and why there is no PR; on GitHub, the PR opened as the person. */
-const prAfter = async (o: { readonly repo: string; readonly branch: string; readonly gh: Gh }): Promise<string> => {
-  const plain = await notOnGithub(o.gh, o.repo);
+const prAfter = async (ctx: ToolContext, o: { readonly branch: string; readonly gh: Gh }): Promise<string> => {
+  const plain = await notOnGithub(o.gh, ctx.repo);
   if (plain !== null) return pushedOnly(o.branch, plain);
+  if (ended(ctx)) return `pushed ${o.branch} to origin — the pull request was not opened: the turn ended first`;
   // `--fill` reads the commits through a git gh starts, as the person: with the git tool's own settings (`git-shut.ts`).
-  const made = await o.gh(o.repo, ['pr', 'create', '--head', o.branch, '--fill'], { env: shutEnv() });
+  const made = await o.gh(ctx.repo, ['pr', 'create', '--head', o.branch, '--fill'], { env: shutEnv() });
   return made.ok ? `pushed ${o.branch} to origin and opened its pull request: ${made.value.trim()}` : `pushed ${o.branch} to origin — the pull request was not opened: ${made.error}`;
 };
 
@@ -253,15 +260,10 @@ const prTail = (input: Chain): string | null => {
 const RANK: readonly Permission[] = ['read', 'ask', 'write', 'outward'];
 const chainPermission = (input: Chain): Permission =>
   commandsIn(input).map(gitPermission).reduce((was, p) => (RANK.indexOf(p) > RANK.indexOf(was) ? p : was), 'read');
-/** Why the line, where it is a push, must not go (`push-secrets.ts`); null for any other line. */
-const heldPush = (repo: string, args: readonly string[]): Promise<string | null> => {
-  const line = verbOf(args);
-  return line.verb === 'push' ? pushHeld(repo, line) : Promise.resolve(null);
-};
 /** git as this tool runs it: a push only once what it would publish holds no secret. */
-const ranGit = async (repo: string, args: readonly string[]): ReturnType<typeof shutGit> => {
-  const held = await heldPush(repo, args);
-  return held === null ? shutGit(repo, args) : err(new Error(`not pushed: ${held}`));
+const ranGit = async (ctx: ToolContext, args: readonly string[]): ReturnType<typeof shutGit> => {
+  const held = await heldPush(ctx, verbOf(args));
+  return held === null ? shutGit(ctx.repo, args) : err(new Error(held));
 };
 /** The hooks git would have run for a verb, by its own names for them (`git help hooks`). */
 const HOOKS_OF: ReadonlyMap<string, readonly string[]> = new Map([
@@ -281,17 +283,17 @@ const hooksPassed = async (repo: string, args: readonly string[]): Promise<strin
   return found.length === 0 ? '' : `\nnot run: this repo’s own ${found.join(', ')} (in ${hooks}). No hook runs in this tool: run what it checks yourself, and do not say it passed`;
 };
 /** The commands run in order; the first that fails ends them. What each said, and whether all went through. */
-const ranInOrder = async (repo: string, commands: readonly (readonly string[])[]): Promise<{ readonly said: string; readonly ok: boolean }> => {
+const ranInOrder = async (ctx: ToolContext, commands: readonly (readonly string[])[]): Promise<{ readonly said: string; readonly ok: boolean }> => {
   const said: string[] = [];
   for (const args of commands) {
-    const ran = await ranGit(repo, args);
-    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { again: gitPermission(args) === 'read' })) : clip(ran.error.message)}${ran.ok ? await hooksPassed(repo, args) : ''}`);
+    const ran = await ranGit(ctx, args);
+    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { again: gitPermission(args) === 'read' })) : clip(ran.error.message)}${ran.ok ? await hooksPassed(ctx.repo, args) : ''}`);
     if (!ran.ok) return { said: [...said, 'stopped: the rest did not run'].join('\n'), ok: false };
   }
   return { said: said.join('\n'), ok: true };
 };
 /** The batch run in order, and the checkout after it read once. */
-const chainRan = async (repo: string, input: Chain): Promise<string> => `${(await ranInOrder(repo, commandsIn(input))).said}\n${await afterIt(repo)}`;
+const chainRan = async (ctx: ToolContext, input: Chain): Promise<string> => `${(await ranInOrder(ctx, commandsIn(input))).said}\n${await afterIt(ctx.repo)}`;
 
 /** What a line printed, from the character asked, one part at a time; `again`: a read, which may be run again for the rest. */
 const clip = (text: string, { from = 0, again = false }: { readonly from?: number | undefined; readonly again?: boolean } = {}): string => {
@@ -307,14 +309,12 @@ const afterIt = async (repo: string): Promise<string> => {
 };
 
 /** What one line said, and after a write the checkout as it stands; `more`, what follows a write that went through. */
-const ranSaid = async (repo: string, args: readonly string[], { more, from }: { readonly more?: () => Promise<string>; readonly from?: number | undefined } = {}): Promise<string> => {
+const ranSaid = async (ctx: ToolContext, args: readonly string[], { more, from }: { readonly more?: () => Promise<string>; readonly from?: number | undefined } = {}): Promise<string> => {
   // No hook runs here, git-lfs's pre-push among them: a repo's LFS files are sent first, or the push does not go. What
   // the push would publish is read for secrets before either.
-  const { verb, rest } = verbOf(args);
-  const held = await heldPush(repo, args);
-  if (held !== null) return `not pushed: ${held}`;
-  const lfs = await lfsFirst(repo, verb, rest);
-  if (lfs !== null) return lfs;
+  const { repo } = ctx;
+  const held = (await heldPush(ctx, verbOf(args))) ?? (await heldAfterLfs(ctx, verbOf(args)));
+  if (held !== null) return held;
   const ran = await shutGit(repo, args);
   const read = gitPermission(args) === 'read';
   const said = ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { from, again: read })) : clip(ran.error.message);
@@ -324,7 +324,7 @@ const ranSaid = async (repo: string, args: readonly string[], { more, from }: { 
 };
 /** A push with its PR, after its card: the push, then the PR or why there is none. */
 const pushedForPr = (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> =>
-  ranSaid(ctx.repo, args, { more: () => prAfter({ repo: ctx.repo, branch: o.branch, gh: o.gh }) });
+  ranSaid(ctx, args, { more: () => prAfter(ctx, o) });
 
 /** The verbs that can throw away work nobody committed. */
 const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'checkout-index', 'switch', 'rm', 'stash']);
@@ -347,10 +347,11 @@ const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd).then((kept) => (kept.ok ? kept.value : null));
   const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
-  if (unkept && nobodyAskedFor(ctx.tasks.profile()) && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
-  const said = await run();
-  const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
-  return toolOk(changed === 0 ? said : `${said}\n^Z takes it back: ${String(changed)} kept as they were`);
+  const said = unkept && nobodyAskedFor(ctx.tasks.profile()) ? await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n']) : 'y';
+  if (said !== 'y') return err(cardRefused(said, 'git'));
+  const ran = await run();
+  const changed = snap === null ? 0 : await settleSnap(snap, line, ctx);
+  return toolOk(changed === 0 ? ran : `${ran}\n^Z takes it back: ${String(changed)} kept as they were`);
 };
 
 /** **A config that reads a file a shell line writes is refused** before any git of this tool runs (`git-shut.ts`). */
@@ -361,12 +362,12 @@ const planted = async (ctx: ToolContext, commands: readonly (readonly string[])[
 /** A batch, ending in a push where it does: the rest first, the push only once all went through, with its PR where asked. */
 const batchRan = async (ctx: ToolContext, input: Chain, g: Gh): Promise<string> => {
   const branch = prTail(input);
-  if (branch === null) return chainRan(ctx.repo, input);
+  if (branch === null) return chainRan(ctx, input);
   const commands = commandsIn(input);
   const push = commands.at(-1) ?? [];
-  const first = await ranInOrder(ctx.repo, commands.slice(0, -1));
+  const first = await ranInOrder(ctx, commands.slice(0, -1));
   if (!first.ok) return `${first.said}\n${await afterIt(ctx.repo)}`;
-  const pushed = input.pr === true ? await pushedForPr(ctx, push, { branch, gh: g }) : await ranSaid(ctx.repo, push);
+  const pushed = input.pr === true ? await pushedForPr(ctx, push, { branch, gh: g }) : await ranSaid(ctx, push);
   return `${first.said}\n$ git ${push.join(' ')}\n${pushed}`;
 };
 
@@ -390,8 +391,10 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   // also judges the lines a model's own harness runs unjailed (`own.ts gitRead`), where no handler refuses anything.
   permissionOf: (input) => (commandsIn(input).some(elsewhere) ? 'read' : prTail(input) !== null ? gitPermission(commandsIn(input).at(-1) ?? []) : chainPermission(input)),
   // The line as it would be typed (task row 102): the card printed its JSON. A push says where it goes (`git-push-said.ts`).
+  // One that hands git a program says first what in it does, since the line alone can look like a local change.
   asked: (input, place) => {
-    const line = `run “${typedAs(input)}” in this checkout?`;
+    const why = commandsIn(input).map((args) => programIn(verbOf(args))).find((said) => said !== null) ?? null;
+    const line = `${why === null ? 'run' : `${why}. Run`} “${typedAs(input)}” in this checkout?`;
     const push = commandsIn(input).map(verbOf).find((l) => l.verb === 'push' && l.lead.length === 0);
     const asked = input.pr === true && push !== undefined ? line.replace(/\?$/u, ', then open a pull request for it?') : line;
     return push === undefined || place === undefined ? asked : pushSaid(place.repo, push.rest).then((said) => `${asked}${said}`);
@@ -410,7 +413,7 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
     // This repo, and only this repo: `-C ~/other` or `--git-dir` would make every reading above about the wrong store.
     const branch = prPush(input.args);
     if (branch !== null && input.pr === true) return planted(ctx, [], () => pushedForPr(ctx, input.args, { branch, gh: g }));
-    return planted(ctx, [input.args], () => ranSaid(ctx.repo, input.args, { from: input.from }));
+    return planted(ctx, [input.args], () => ranSaid(ctx, input.args, { from: input.from }));
   },
 }), undoable: (raw: unknown) => { const read = ARGS.safeParse(raw); return read.success && (chained(read.data) ? ownOrReads(read.data) : ownChange(read.data.args)); } });
 

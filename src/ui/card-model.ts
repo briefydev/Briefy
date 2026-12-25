@@ -2,6 +2,7 @@
 // read this, so a key the card shows is a key that works — and each kind asks the way it means (§4a S5, S6).
 import { PLAN_ANSWERS } from '../core/goal.js';
 import { GRANT_LASTS } from '../core/budgets.js';
+import { forWord } from '../core/schema.js';
 import { PERMISSION_KEYS } from '../core/words.js';
 import { holdingKeys } from './breakpoint.js';
 import type { Ui } from './keymap.js';
@@ -33,7 +34,7 @@ export type CardChoice = {
 };
 
 /** The one-word form of each permission answer, for the surfaces that have one line for all of them. */
-const PERMISSION_SHORT: Readonly<Record<string, string>> = { allow: 'once', always: 'always', deny: 'no' };
+const PERMISSION_SHORT: Readonly<Record<string, string>> = { allow: 'once', session: 'session', project: 'project', always: 'always', deny: 'no' };
 const LETTER_SHORT: Readonly<Record<string, string>> = { y: 'yes', n: 'no', R: 'reload' };
 /** The verifier's card (fix 5, `harness/recourse.ts`): its three answers by their own letter — `r` retry · `a`
  *  accept · `k` kill — the way a permission's are `y a n`. A digit still takes the row by its place. */
@@ -81,7 +82,7 @@ const EDIT_PLAN: CardChoice = { key: 'e', answer: '', label: 'edit the plan file
 
 /** A row reads as the sentence it is, not as a word beside a key: "Yes, once" rather than `y once`. The number
  *  is the key, and the consequence is a line under the row you are on — never a column beside every row. */
-const PERMISSION_LABELS: Readonly<Record<string, string>> = { allow: 'Yes, once', always: 'Yes, and remember this', deny: 'No, nothing runs' };
+const PERMISSION_LABELS: Readonly<Record<string, string>> = { allow: 'Yes, once', session: 'Yes, for the rest of its session', project: 'Yes, always in this project', always: 'Yes, and remember this', deny: 'No, nothing runs' };
 /** What `always` does, as the line under its row: a grant, scoped the way `harness/permissions.ts` scopes it —
  *  one repo, one exact target, `GRANT.ttlMs` — then the card comes back. The other two say what they do in
  *  their own label. Said here rather than by the daemon because the daemon's card names no consequence and the
@@ -101,16 +102,18 @@ const planApproval = (q: Question): boolean => q.kind === 'plan' && q.options.le
  *  that plans again, and the file `e` opens; the rest offer the generic `say` row when they take words at all. */
 const tail = (q: Question): readonly CardChoice[] => (planApproval(q) ? [CHANGE, EDIT_PLAN] : takesWords(q) ? [SAY] : []);
 
+/** What the card says an option does. */
+const costOf = (q: Question, o: string): string | undefined => forWord<string | undefined>(q.consequences ?? {}, o, undefined);
 /** An option's word or two for the key row: its letter's word, its plan answer's, or — for a letter with neither —
  *  what its card says it does. */
-const shortOf = (q: Question, o: string): string => LETTER_SHORT[o] ?? PLAN_SHORT[o] ?? (o.length === 1 ? q.consequences?.[o] : undefined) ?? o;
+const shortOf = (q: Question, o: string): string => forWord({ ...PLAN_SHORT, ...LETTER_SHORT }, o, (o.length === 1 ? costOf(q, o) : undefined) ?? o);
 /** An option's row: its sentence, and what it costs on the line under it. A letter with no sentence of its own reads as
  *  the key and what its card says it does, on the one row — `S starts Briefy again here` — where it read `1. S`, its
  *  words on the line under it (walk 2, 2026-11-28). */
 const rowOf = (q: Question, o: string): Pick<CardChoice, 'label' | 'cost'> => {
-  const cost = q.consequences?.[o];
-  if (LETTER_LABELS[o] === undefined && o.length === 1 && cost !== undefined) return { label: `${o} ${cost}` };
-  return { label: LETTER_LABELS[o] ?? o, ...(cost === undefined ? {} : { cost }) };
+  const cost = costOf(q, o);
+  if (!Object.hasOwn(LETTER_LABELS, o) && o.length === 1 && cost !== undefined) return { label: `${o} ${cost}` };
+  return { label: forWord(LETTER_LABELS, o, o), ...(cost === undefined ? {} : { cost }) };
 };
 
 /** The choices a card offers, in the order the arrows walk them. A free-text card offers the one row that opens
@@ -119,14 +122,15 @@ export const choicesFor = (q: Question): readonly CardChoice[] => {
   if (q.options.length === 0) return [ANSWER];
   if (q.kind === 'permission') {
     // The wire says allow · deny · always; the card reads allow · always · no (§4a S5) — one canonical order.
-    const order = ['allow', 'always', 'deny'].filter((o) => q.options.includes(o));
-    const named = [...order, ...q.options.filter((o) => !order.includes(o))].map((o) => ({ key: PERMISSION_KEYS[o] ?? '', answer: o, label: PERMISSION_LABELS[o] ?? o, short: PERMISSION_SHORT[o] ?? o, ...(PERMISSION_COST[o] === undefined ? {} : { cost: PERMISSION_COST[o] }) }));
+    const order = ['allow', 'session', 'project', 'always', 'deny'].filter((o) => q.options.includes(o));
+    const costs = { ...PERMISSION_COST, ...q.consequences };
+    const named = [...order, ...q.options.filter((o) => !order.includes(o))].map((o) => ({ key: PERMISSION_KEYS[o] ?? '', answer: o, label: PERMISSION_LABELS[o] ?? o, short: PERMISSION_SHORT[o] ?? o, ...(costs[o] === undefined ? {} : { cost: costs[o] }) }));
     return [...named, ...(takesWords(q) ? [REFUSE] : []), ...(q.input === undefined ? [] : shows(q))];
   }
   // A one-letter option is its own key (`y`/`n` confirmations) and reads as the word it stands for — `y yes
   // n no`, never `y y  n n` (the owner's screenshot); longer ones take their place's digit. A letter with no word of
   // its own here reads as what its card says it does: the stopped card's footer read `S S` (walk 2, 2026-11-28).
-  const named = q.options.map((o, i) => ({ key: o.length === 1 ? o : (VERB_KEYS[o] ?? String(i + 1)), answer: o, short: shortOf(q, o), ...rowOf(q, o) }));
+  const named = q.options.map((o, i) => ({ key: o.length === 1 ? o : forWord(VERB_KEYS, o, String(i + 1)), answer: o, short: shortOf(q, o), ...rowOf(q, o) }));
   // The `v` and `e` rows are a permission's. A question that carries its call's change (the chat's own edit,
   // `tools/types.ts shown`) draws it, and names `v` on the cut line only where there is more of it to show.
   return [...named, ...tail(q)];
@@ -186,9 +190,6 @@ export const cardHolds = (ui: Up, q: Question | null): q is Question => cardUp(u
  *  its field and nowhere else, and only Enter sends it. So has a hidden one, whose keys only bring it back. */
 export const cardTakes = (ui: Pick<Ui, 'cardKeys' | 'cardHidden'>, card: OnScreen): boolean =>
   ui.cardKeys === undefined || (card.question?.secret === true && !cardWaits(ui, card.question)) || (card.question !== null && ui.cardHidden === card.question.questionId) || (ui.cardKeys.id === cardIdOf(card) && ui.cardKeys.drawn && !ui.cardKeys.held);
-
-/** The card as it reads now: one whose words name a letter says another key while letters are off. */
-export const asRead = (ui: Pick<Ui, 'draftHeld'>, q: Question): Question => (ui.draftHeld === true && q.unlettered !== undefined ? { ...q, text: q.unlettered } : q);
 
 type Addressed = Pick<Ui, 'answering' | 'choice' | 'cardHidden' | 'cardKeys' | 'draftHeld' | 'rowLeft'>;
 

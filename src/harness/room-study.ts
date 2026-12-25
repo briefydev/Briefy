@@ -9,7 +9,7 @@ import { GRANT, ROOM_AUTONOMY } from '../core/budgets.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { deliveryText } from './delivery.js';
-import type { Asker } from './ask.js';
+import type { Asker } from './ask.js'; import { isOff, type Asked } from '../core/cut-off.js';
 
 /** The tool and target an earned auto-take is recorded under. */
 const TOOL = 'autonomy';
@@ -66,7 +66,7 @@ const earned = (d: Pick<Earned, 'store' | 'repo'>): boolean => {
 };
 
 /** Whether this change may be taken with nobody asked: earned, and small and clean. */
-export const takesItself = (d: Pick<Earned, 'store' | 'repo'>, blocking: number, lines: number): boolean => blocking === 0 && lines <= ROOM_AUTONOMY.smallLines && earned(d);
+export const takesItself = (d: Pick<Earned, 'store' | 'repo'> & Readonly<Asked>, blocking: number, lines: number): boolean => !isOff(d.off) && blocking === 0 && lines <= ROOM_AUTONOMY.smallLines && earned(d);
 
 /** A round closed: recorded, and on the streak's mark — not yet earned — the offer, once per streak. */
 export const roundClosed = async (d: Earned, round: { readonly taskId: string; readonly clean: boolean; readonly lines: number; readonly auto: boolean }): Promise<void> => {

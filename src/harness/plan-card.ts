@@ -6,7 +6,7 @@ import { goalApprovalBasis } from './goal-plan-filing.js';
 // plan itself is a document on disk, so `^G` can open it and what you saved is what runs.
 import type { EventBus, Stamped } from '../core/events.js';
 import { CONFLICT } from './conflict.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, orThrow, type Result } from '../core/result.js';
 import { PLAN_ANSWERS, planCard, type Plan, type PlanVerdict } from '../core/goal.js';
 import type { Profile } from './modes.js';
 import type { GoalRow, Store } from '../memory/store.js';
@@ -59,7 +59,7 @@ const VERDICTS: ReadonlyMap<string, PlanVerdict> = new Map(PLAN_ANSWERS.flatMap(
 const verdictOf = (answer: string): PlanVerdict | null => VERDICTS.get(answer.trim().toLowerCase()) ?? null;
 
 /** What an approved plan runs as, so the answer to the card is also the answer to "how much may it do". */
-export type Approved = { readonly plan: Plan; readonly profile: Profile; readonly acceptance?: { readonly expected: string; readonly plan: string } };
+export type Approved = { readonly plan: Plan; readonly profile: Profile; /** Answered at this machine's own terminal: the dial's moves by then (`TaskControls.dialMoves`), so a later one stands. */ readonly here?: number; readonly acceptance?: { readonly expected: string; readonly plan: string } };
 
 /** Puts the card up for `plan` and answers with what to run, or `null` once the goal is dropped and said. */
 type PlanCard = (goalId: string, line: string, plan: Plan, note: string) => Promise<Approved | null>;
@@ -71,6 +71,7 @@ type CardOptions = {
   /** The dial as asked for: at full-auto the card is not raised, and on any other dial it is, since approving runs
    *  the crew unattended. */
   readonly dial: () => Profile;
+  readonly dialMoves: () => number;
   readonly stopped?: () => boolean;
 };
 
@@ -82,9 +83,8 @@ const unattended = (o: CardOptions, goalId: string, plan: Plan, expected?: strin
 };
 
 const cardBasis = (o: CardOptions, goalId: string): string | undefined => {
-  const row = o.store.goal(goalId);
-  if (!row.ok) throw row.error;
-  return row.value === null ? undefined : goalApprovalBasis(o.store, row.value);
+  const row = orThrow(o.store.goal(goalId));
+  return row === null ? undefined : goalApprovalBasis(o.store, row);
 };
 const cardCurrent = (o: CardOptions, goalId: string, expected: string | undefined): boolean => cardBasis(o, goalId) === expected;
 const accepted = (plan: Plan, profile: Profile, expected: string | undefined): Approved => ({
@@ -175,13 +175,14 @@ const shownAgain = async (o: CardOptions, at: { readonly goalId: string; readonl
   return shown === null ? null : { plan: at.current, note: NOT_ONE_OF_THREE, basis: shown.expected };
 };
 
-const askPlanQuestion = async (o: CardSession, goalId: string, line: string, { plan, note }: { readonly plan: Plan; readonly note: string }): Promise<string> => {
-  if (stoppedPlan(o, goalId)) return WITHDRAWN;
+const askPlanQuestion = async (o: CardSession, goalId: string, line: string, { plan, note }: { readonly plan: Plan; readonly note: string }): Promise<{ readonly answer: string; readonly at: Pick<Approved, 'here'> }> => {
+  const at: { here?: number } = {};
+  if (stoppedPlan(o, goalId)) return { answer: WITHDRAWN, at };
   // What this will cost, before it starts, from what this repo has actually finished (§12 phase 3).
   const estimate = estimateLine(planEstimate(o, goalId, plan), WORKER.estimateWindowTokens);
   const id = cardId('plan');
   o.questions.add(id);
-  try { return await o.asker.ask(planCard(line, plan, { note, where: planPath(goalId, line), estimate }), CARD_OPTIONS, { id, input: plan, kind: 'plan', kept: true, goalId }); }
+  try { return { answer: await o.asker.ask(planCard(line, plan, { note, where: planPath(goalId, line), estimate }), CARD_OPTIONS, { id, input: plan, kind: 'plan', kept: true, goalId, answeredHere: () => { at.here = o.dialMoves(); } }), at }; }
   finally { o.questions.delete(id); }
 };
 
@@ -194,7 +195,7 @@ const askPlan = async (o: CardSession, goalId: string, line: string, { plan, not
     for (;;) {
       if (!cardCurrent(o, goalId, basis)) return null;
       const displayed = JSON.stringify(current);
-      const answer = await askPlanQuestion(o, goalId, line, { plan: current, note: hint });
+      const { answer, at } = await askPlanQuestion(o, goalId, line, { plan: current, note: hint });
       if (JSON.stringify(current) !== displayed || stale(o, goalId, basis)) return null;
       if (answer === NO_CLIENT) continue;
       const verdict = verdictOf(answer);
@@ -202,7 +203,7 @@ const askPlan = async (o: CardSession, goalId: string, line: string, { plan, not
       const filed = await fileWins(goalId, line, current);
       if (stale(o, goalId, basis)) return null;
       current = filed;
-      if (verdict !== null) return accepted(current, verdict, basis);
+      if (verdict !== null) return { ...accepted(current, verdict, basis), ...at };
       const next = await shownAgain(o, { goalId, line, current });
       if (next === null) return null;
       ({ plan: current, note: hint, basis } = next);

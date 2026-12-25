@@ -3,15 +3,20 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import { ok } from '../core/result.js';
-import type { KeeperOpen } from './keeper-wire.js';
-import { placeOf, PROTOCOL } from './keeper-place.js';
-import { keeperPeer } from './keeper-peer.js';
+import { self } from '../core/runtime.js';
+import type { KeeperSent } from './keeper-wire.js';
+import { claimOf, placeOf, PROTOCOL } from './keeper-place.js';
+import { keeperPeer, type KeeperPeer } from './keeper-peer.js';
+import type { SessionsHeld } from './keeper-start.js';
 import { workerEnv } from './env.js';
 import { signalPid } from './jail-fixture.js';
 
 const STOP_MS = 2_000;
 
-export const keeperOwner = (home: string, packets: readonly KeeperOpen[]): ChildProcess => {
+/** What a holder does itself for its open sessions, where a test is about none of it. */
+export const SESSIONS_HELD: SessionsHeld = { way: () => Promise.resolve(ok('config')), pushes: () => Promise.resolve({ env: {}, done: () => undefined }), weigh: () => () => Promise.resolve(null) };
+
+export const keeperOwner = (home: string, packets: readonly KeeperSent[]): ChildProcess => {
   const code = `
 import { residentWorker } from ${JSON.stringify(new URL('./keeper-client.ts', import.meta.url).pathname)};
 import { keeperRoom } from ${JSON.stringify(new URL('./keeper-packet.ts', import.meta.url).pathname)};
@@ -26,10 +31,10 @@ for (const value of packets) {
   const adapter = roomAdapters([]).find((a) => a.capability.id === s.adapter);
   const options = { ...s, jail: jailFor(s.jail), bus: createBus(), model: s.model ?? undefined, ground: s.ground ?? undefined,
     forbid: () => null, onPermission: () => Promise.resolve('deny'), onAsk: () => Promise.resolve('no'), vendorHome: s.vendorHome };
-  const worker = residentWorker(adapter, options, { room: keeperRoom(s.room, (news) => {
+  const worker = residentWorker(adapter, options, { room: { ...(s.open === null ? {} : { open: s.open }), ...keeperRoom(s.room, (news) => {
     if (news.kind === 'exit') process.stderr.write(news.said);
     if (news.kind === 'setup') process.stderr.write('told the daemon: ' + news.said);
-  }), jail: s.jail });
+  }) }, jail: s.jail, own: undefined });
   const answer = await worker.screen.view();
   if (!answer.ok) { process.stderr.write(answer.error); process.exit(1); }
 }
@@ -39,6 +44,22 @@ for (const value of packets) {
   return owner;
 };
 
+/** Briefy as a process of its own: this checkout, or the binary a run names. */
+export const runAs = (verb: 'keeper' | 'daemon'): { readonly file: string; readonly args: readonly string[] } => {
+  const command = self(verb);
+  const binary = process.env['BRIEFY_KEEPER_BINARY'];
+  return binary === undefined ? command : { file: binary, args: [verb] };
+};
+/** A claim on `home`'s holder, as `claim` says it — the daemon's, by default — and what the holder answered. */
+export const claimed = (home: string, forbidden: () => string | null, claim?: Readonly<Record<string, unknown>>): Promise<{ readonly peer: KeeperPeer; readonly ok: boolean }> => new Promise((resolve, reject) => {
+  const place = placeOf(PROTOCOL, home);
+  const socket = createConnection(place.socket);
+  socket.once('error', reject);
+  socket.once('connect', () => {
+    const peer = keeperPeer(socket, (method) => Promise.resolve(ok(method === 'token' ? { token: null, held: false, lapsed: false } : method === 'judge' ? forbidden() : null)), () => undefined);
+    void peer.call('claim', claim ?? claimOf(PROTOCOL, readFileSync(place.token, 'utf8'))).then((answer) => { resolve({ peer, ok: answer.ok }); });
+  });
+});
 const killPid = (pid: number): void => {
   if (pid === process.pid) return;
   try { signalPid(pid, 'SIGKILL'); } catch { /* It already ended or had no safe PID. */ }

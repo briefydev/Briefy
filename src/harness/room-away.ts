@@ -81,11 +81,11 @@ export const toldSaid = (taskId: string, door: Pick<RoomDoor, 'toldOnResume'>, w
   return ok(words === '' ? `#${taskId} takes Briefy's brief — your last ask, carried on — as its next prompt` : `#${taskId} takes your words as its next prompt — its CLI opens again ${where}`);
 };
 
-/** `/tell <room> [words]`: refused while its agent works or asks you — one driver at a time — then as `toldSaid` says,
+/** `/tell <room> [words]`: refused while its agent works or asks you — one driver at a time — and not while it is to start again; then as `toldSaid` says,
  *  and on its word `told` takes them up. Here from `rooms.ts`, at its cap (task row 113). */
-export const tellRoom = <H extends { readonly state: string; readonly door: Pick<RoomDoor, 'toldOnResume'> }>(h: H | undefined, taskId: string, words: string, told: (h: H) => void): Result<string, string> => {
+export const tellRoom = <H extends { readonly state: string; readonly moves?: boolean; readonly door: Pick<RoomDoor, 'toldOnResume'> }>(h: H | undefined, taskId: string, words: string, told: (h: H) => void): Result<string, string> => {
   if (h === undefined) return err(`#${taskId} is not an agent here`);
-  if (h.state === 'working' || h.state === 'needs you') return err(`#${taskId} is ${h.state} — one driver at a time: /tell it once its turn has ended`);
+  if (h.moves !== true && (h.state === 'working' || h.state === 'needs you')) return err(`#${taskId} is ${h.state} — one driver at a time: /tell it once its turn has ended`);
   const said = toldSaid(taskId, h.door, words.trim());
   if (said.ok) told(h);
   return said;

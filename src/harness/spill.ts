@@ -16,14 +16,14 @@
 import type { EventBus } from '../core/events.js';
 import { openPage } from '../core/open-page.js';
 import { localHour } from '../core/time.js';
-import { onPlanLimit, planTry, USAGE_LIMIT } from '../providers/plan-limits.js';
-import { API_USAGE_LIMIT } from '../providers/key-limits.js';
+import { onPlanLimit, planTold, planTry, USAGE_LIMIT } from '../providers/plan-limits.js';
+import { API_USAGE_LIMIT } from '../core/meter.js';
 import { apiLimits, workersOn, KEYS, onKeysChanged, planNameOf, spentSaid, type KeySpec } from '../providers/keys.js';
-import { NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
+import { NO_CLIENT, UNASKED, WITHDRAWN, type Asker, type SentBy } from './ask.js';
 import type { KeyDoor } from './key-door.js';
 
-/** The chat, as this reads it: what answers you now, every model it can run, and a line put to it as if you typed it. */
-type Chat = { readonly candidate: () => string; readonly list: () => readonly { readonly id: string; readonly model: string }[]; readonly say: (line: string) => void };
+/** The chat, as this reads it: what answers you now, every model it can run, and a line put to it as its sender's. */
+type Chat = { readonly candidate: () => string; readonly list: () => readonly { readonly id: string; readonly model: string }[]; readonly say: (line: string, by: SentBy) => void };
 
 export type SpillDeps = {
   readonly bus: Pick<EventBus, 'emit' | 'subscribe'>;
@@ -123,10 +123,10 @@ export const spill = (d: SpillDeps): { readonly stop: () => void } => {
   /** **Words you typed on a usage card reach Briefy** (the owner, 2026-10-17 22:01: "its reset now", just after pressing
    *  ChatGPT's one-time reset, was dropped): the plan tried once — its hold lifted, the words put to the chat — so an
    *  answer clears the limit as any call's does (`keys.ts heardBack`), and a refusal holds it again and asks afresh. */
-  const triedAgain = (spec: KeySpec, words: string): void => {
+  const triedAgain = (spec: KeySpec, words: string, by: SentBy): void => {
     usageCards.delete(usageCard(spec));
     planTry(spec.plan.adapter);
-    d.chat.say(words);
+    d.chat.say(words, by);
   };
 
   /** A plan's usage spent, by its vendor's word with no reset: its own page first, then your key until it answers again —
@@ -140,10 +140,11 @@ export const spill = (d: SpillDeps): { readonly stop: () => void } => {
     const onKey = `Use my ${spec.name}`;
     const s = spentSaid(spec, resetsAt);
     const options = [MANAGE, ...(to === undefined ? [] : [onKey]), 'Wait'];
-    const said = await d.asker.ask(`${s.what}\n${s.why} ${s.next}.`, options, { kind: 'question', stopsWithTurn: usageCard(spec) });
+    const sent: { by: SentBy } = { by: undefined };
+    const said = await d.asker.ask(`${s.what}\n${s.why} ${s.next}.`, options, { kind: 'question', stopsWithTurn: usageCard(spec), answeredBy: (by) => { sent.by = by; } });
     card.answered = true;
     if (typedOn(options, said)) {
-      triedAgain(spec, said);
+      triedAgain(spec, said, sent.by);
       return;
     }
     if (said === MANAGE) (d.open ?? openPage)(usage);
@@ -211,7 +212,7 @@ export const spill = (d: SpillDeps): { readonly stop: () => void } => {
     d.bus.emit({ type: 'worker.quota', ...l });
   });
   const unsubscribed = d.bus.subscribe((e) => {
-    if (e.type === 'worker.quota') heard(e);
+    if (e.type === 'worker.quota') { planTold(e, e.at); heard(e); }
     if (e.type === 'turn.error' || e.type === 'task.failed') failed(e.message);
   });
   for (const spec of KEYS) {

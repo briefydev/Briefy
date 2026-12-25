@@ -8,7 +8,7 @@
 import { causeIn, faulted } from '../core/fault.js';
 import { err, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
-import { NET, type Net } from './offline.js';
+import { NET, type Net } from './offline.js'; import { isOff, type Off } from '../core/cut-off.js';
 
 export const PR_WAITS = 'GitHub did not answer — the PR waits for the network and opens by itself when it is back';
 
@@ -31,13 +31,14 @@ export const afterRemote = async (r: Result<unknown, string>, host: string, net:
 
 /** The act again once its host answers, and again while the host is what fails it; what it says when it is made is
  *  its own. `say` is the row's line for an ending that is not. However long the network is gone, as a task waits
- *  (`offline.ts`): one probe every few seconds, shared by every PR that waits (`NET`). */
-export const whenGithubAnswers = (again: () => Promise<Result<string, string>>, say: (line: string) => void, at: { readonly host: string; readonly net?: Net | undefined }): void => {
+ *  (`offline.ts`): one probe every few seconds, shared by every PR that waits (`NET`). Once `off` gives a reason the wait
+ *  is over, and `again` says it. */
+export const whenGithubAnswers = (again: () => Promise<Result<string, string>>, say: (line: string) => void, at: { readonly host: string; readonly net?: Net | undefined; readonly off?: Off | undefined }): void => {
   const net = at.net ?? NET;
   const wait = async (): Promise<void> => {
     for (;;) {
       await sleep(net.everyMs);
-      if (!(await net.probe(at.host))) continue;
+      if (!isOff(at.off) && !(await net.probe(at.host))) continue;
       const r = await again();
       if (r.ok) return;
       if ((await afterRemote(r, at.host, net)) !== 'wait') {

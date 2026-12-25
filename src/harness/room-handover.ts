@@ -1,14 +1,10 @@
-// A switch on an agent (task row 50; in place since task row 113, the owner: "we should start in the same tab without
-// loosing any context because thats like handoff to another model"). The agent stays itself — its number, tab, name,
-// checkout, branch and turn ledger (`room-carry.ts`) — and only its CLI changes. Since task row 122 (the owner: "cant we
-// just switch model instantly in the same chat ?") the chat goes on in the new CLI: one that draws a chat written into its
-// own session file begins on the chat itself — what you asked, in order, each with the answer it got — and is told where
-// the work stands in the room's word, unseen (`workers/room-chat.ts`, `room-home.ts roomWord`); any other is told the
-// whole hand-over there; a room with no word of its own types it as its first words, as every switch did before. Your
-// line, where you gave one, is its first words. The same CLI on another model or effort takes its own session up again
-// on it, with nothing to hand over and nothing lost.
+// A switch on an agent. The agent stays itself — its number, tab, name, checkout, branch and turn ledger (`room-carry.ts`) —
+// and only its CLI changes. The chat goes on in the new CLI: one that draws a chat written into its own session file begins on
+// the chat itself and is told where the work stands in the room's word, unseen (`workers/room-chat.ts`, `room-home.ts
+// roomWord`); any other is told the whole hand-over there; a room with no word of its own types it as its first words. Your
+// line, where you gave one, is its first words. The same CLI on another model or effort takes its own session up again.
 import { fitted } from '../core/fit.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js'; import type { Off } from '../core/cut-off.js';
 import { cliFace } from '../providers/index.js';
 import { shortOf } from '../providers/models.js';
 import { ownPaths } from '../workers/worktree.js';
@@ -151,6 +147,7 @@ const carryOf = (l: Ledgered, to: SwitchOn, first: string | undefined, handed: H
   ...saying(first),
   ...(handed === undefined ? {} : { handed }),
   line: switchingRow(SWITCH_STEP.closing, `closing ${cliFace(l.adapter).name}`),
+  rests: l.rests,
 });
 
 /** The model and effort a switch chose, as the answer says them: `gpt-6.1-sol · high`, or nothing. */
@@ -168,7 +165,7 @@ const carriedWords = (l: Ledgered, to: SwitchOn, how: Carried): string => {
 };
 
 /** `s`, `/switch` or a quota card on an agent: the same agent goes on in the CLI, model and effort chosen — or why not. */
-export const handOver = async (rooms: Pick<Rooms, 'ledger' | 'said' | 'carry'>, taskId: string, to: SwitchOn): Promise<Result<string, string>> => {
+export const handOver = async (rooms: Pick<Rooms, 'ledger' | 'said' | 'carry'>, taskId: string, to: SwitchOn, off?: Off): Promise<Result<string, string>> => {
   const l = rooms.ledger(taskId);
   if (!l.ok) return l;
   const refused = refusedSwitch(l.value, to);
@@ -176,6 +173,6 @@ export const handOver = async (rooms: Pick<Rooms, 'ledger' | 'said' | 'carry'>, 
   const note = to.note?.trim() ?? '';
   // The same CLI keeps its session, so your line is all it is told; another is handed the chat too.
   const handed = to.adapter === l.value.adapter ? undefined : await handedFor(rooms, l.value, note);
-  const carried = await rooms.carry(l.value.id, carryOf(l.value, to, note === '' ? undefined : note, handed));
+  const carried = await rooms.carry(l.value.id, { ...carryOf(l.value, to, note === '' ? undefined : note, handed), off });
   return carried.ok ? ok(carriedWords(l.value, to, carried.value)) : carried;
 };

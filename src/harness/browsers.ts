@@ -5,17 +5,18 @@ import { replayFor } from '../browser/replay.js';
 import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
-import type { Profile } from '../core/profile.js';
+import { dialOf, type Profile } from '../core/profile.js';
+import { keptHere, toldFor } from '../memory/store-repo.js';
 import type { SpawnOptions, WorkerRef } from '../workers/adapter.js';
 import { taskShots } from '../workers/scratch.js';
-import { createBrowsers, type Browsers, type GoalSeed } from '../workers/browsers.js';
+import { createBrowsers, type Browsers, type BrowsersOptions } from '../workers/browsers.js';
 import type { WorkerDeps } from './booted.js';
 import { browseRun, serving } from './browse-run.js';
 import { deviceRun } from './device-run.js';
 import { leg, type Progress, type TaskRunnerOptions } from './legs.js';
 import { driveInSession, type DriveTurn } from '../drive/worker.js';
 import type { Check } from './verify.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, valueOr, type Result } from '../core/result.js';
 import type { BrowserAccess } from '../workers/browser-tool.js';
 import type { Alert } from './watch.js';
 
@@ -47,7 +48,7 @@ const browseTurn = (o: BrowseEnv, p: Progress, on: TurnChannels): Result<DriveTu
   });
 
 export const browseOnTask = (o: BrowseEnv, p: Progress, on: TurnChannels): (() => Promise<readonly Check[]>) =>
-  async () => await o.browse?.({ taskId: p.taskId, port: p.lease.port, brief: p.line, cwd: p.lease.worktree.path, mode: p.mode, drive: browseTurn(o, p, on) }) ?? [];
+  async () => await o.browse?.({ taskId: p.taskId, port: p.lease.port, brief: p.line, cwd: p.lease.worktree.path, mode: p.mode, open: p.lease.open, drive: browseTurn(o, p, on) }) ?? [];
 
 /** Whether a task's checks would look at anything: its worker left something answering on its port, or put an app on
  *  a phone. A look runs in the worker's own session (`checkedInWorker`), so a task with nothing to look at never asks
@@ -59,29 +60,22 @@ export const browseChecksOn = (browsers: Browsers, channelsFor: (ref: WorkerRef)
   async (p) => {
     const app = browsers.appOf(p.taskId);
     if (!(await looksAt(p, app))) return [];
-    const access = browsers.accessFor(() => p.taskId, channelsFor({ workerId: BROWSE_WORKER, taskId: p.taskId, mode: 'run' }), taskShots(p.taskId));
+    const run = p.open === true ? { open: true as const } : {}, access = browsers.accessFor(() => p.taskId, { ...channelsFor({ workerId: BROWSE_WORKER, taskId: p.taskId, mode: 'run', ...run }), ...run }, taskShots(p.taskId));
     const work = async (): Promise<readonly Check[]> =>
       [...(await browseRun({ goals: access.goals(), brief: p.brief, port: p.port, replay: (live) => replayFor(repo, live) })), ...(await deviceRun({ goals: access.device(), brief: p.brief, app }))];
     return checkedInWorker(access, work, p.drive);
   };
 
 /** The daemon's dial, memories, site modules, workflows and ledger: the model doors are each task's worker's. */
-const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator'>, profile: () => Profile): GoalSeed => ({
-  ...storeSeed(d.store, d.repo, Date.now()),
-  ...learnSeed(d.curator),
-  sites: sitesFor({ curator: d.curator }),
-  workflows: workflowsOn({ store: d.store, curator: d.curator }),
-  profile,
-  log,
-});
+const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator' | 'ownContext' | 'traced' | 'dialledHere'>, profile: () => Profile): NonNullable<BrowsersOptions['seed']> => {
+  const since = Date.now(), sites = sitesFor({ curator: d.curator });
+  return (taskId, { open }) => { const store = toldFor(d, taskId, open === true ? { open } : {}); return { ...storeSeed({ ...store, keepFlow: (f, at) => (d.traced(taskId) ? keptHere(d.store, d.repo) : d.store).keepFlow(f, at) }, d.repo, since), ...learnSeed(d.curator), sites, workflows: workflowsOn({ store, curator: d.curator }), profile: () => dialOf(profile(), { open, here: d.dialledHere() }), log }; };
+};
 
-export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator'>, profile: () => Profile): Browsers =>
+export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'ownContext' | 'traced' | 'dialledHere'>, profile: () => Profile): Browsers =>
   createBrowsers({
     bus: d.bus,
-    taskOf: (taskId) => {
-      const task = d.store.task(taskId);
-      return task.ok ? task.value : null;
-    },
+    taskOf: (taskId) => valueOr(d.store.task(taskId), null),
     shotsFor: (taskId) => { const dir = taskShots(taskId); mkdirSync(dir, { recursive: true }); return dir; },
     seed: seedOn(d, profile),
   });

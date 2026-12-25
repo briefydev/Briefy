@@ -1,7 +1,7 @@
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
 import { paths } from '../core/paths.js';
 import { gitSync as git, NO_RULES, tempRepo } from './fixture.js';
 import { daemonGit, pinnedDirs } from './daemon-git.js';
@@ -45,6 +45,25 @@ describe("a worker's own object store", () => {
     const packs = packsIn(store.shared);
     await daemonGit(wt, ['status', '--porcelain']);
     expect(packsIn(store.shared)).toEqual(packs);
+  });
+
+  onHost('gives each git that lists, packs and takes in the objects no key of the daemon’s, and git’s own settings from the environment', async () => {
+    const { repo, wt, asWorker, shared } = await workerCheckout();
+    asWorker(['commit', '-qm', 'inside', '--allow-empty']);
+    asWorker(['repack', '-qadl']);
+    const head = asWorker(['rev-parse', 'HEAD']), real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    // In the shared git folder, which the sandbox of these programs reads.
+    const bin = join(repo, '.git', 'stand-in'), steps = ['show-index', 'pack-objects', 'index-pack'];
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" $STOPS_AT "*) exit 9;; ${steps.map((step) => `*" ${step} "*`).join('|')}) [ -z "$OPENAI_API_KEY" ] || exit 9;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    for (const [name, value] of Object.entries({ PATH: `${bin}:${process.env['PATH'] ?? ''}`, OPENAI_API_KEY: 'sk-of-the-daemon', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.abbrev', GIT_CONFIG_VALUE_0: '12' })) vi.stubEnv(name, value);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const taken: boolean[] = [];
+    for (const step of [...steps, 'no step']) {
+      vi.stubEnv('STOPS_AT', step);
+      taken.push((await daemonGit(wt, ['rev-parse', 'HEAD'])).ok && shared(head));
+    }
+    expect(taken).toEqual([false, false, false, true]);
   });
 
   it('takes in what the own store packed, and lists only that store, never yours behind it', async () => {

@@ -63,7 +63,7 @@ type Opened = Omit<Listening, 'told'> & { readonly room: ReturnType<typeof roomT
 
 /** `left`: a hook request a program before this one left in the room's folder — or one the jail set back — a second
  *  before it starts. */
-const openRoom = async (o: { readonly resume: boolean; readonly left?: string }): Promise<Opened> => {
+const openRoom = async (o: { readonly resume: boolean; readonly left?: string } & Pick<RoomTerminal, 'calls'>): Promise<Opened> => {
   const dir = await tempDir();
   const facts = join(dir, 'facts');
   mkdirSync(facts);
@@ -89,6 +89,7 @@ const openRoom = async (o: { readonly resume: boolean; readonly left?: string })
     titles: ROOM_TITLES,
     floor: 'ask',
     refusal: ROOM_REFUSAL,
+    ...(o.calls === undefined ? {} : { calls: o.calls }),
   });
   if (room.screen === undefined) throw new Error('a room with no screen');
   return { news, heard, room, screen: room.screen, facts };
@@ -150,6 +151,16 @@ describe('a room’s capture replay', () => {
   });
 });
 
+/** What a tool call set back before the program started is answered. */
+const answerTo = async (call: object, o: Pick<RoomTerminal, 'calls'> = {}): Promise<unknown> => {
+  const { room, facts } = await openRoom({ resume: false, ...o, left: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'the-session', ...call }) });
+  const answer = join(answersOf(facts), 'PreToolUse.before.ans');
+  expect(await until(() => existsSync(answer), WAIT_MS)).toBe(true);
+  const said: unknown = JSON.parse(readFileSync(answer, 'utf8'));
+  await room.close();
+  return said;
+};
+
 describe('a room', () => {
   it('refuses to saturate production doors before attempting any bind', async () => {
     const listen = vi.spyOn(Server.prototype, 'listen').mockImplementation(() => { throw new Error('production bind attempted'); });
@@ -172,11 +183,15 @@ describe('a room', () => {
 
   // Task row 116: a file's time is the jail's to set, and a tool call set back before the program started went unjudged.
   it('judges a tool call however far back its file was set', async () => {
-    const { room, facts } = await openRoom({ resume: false, left: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'the-session', tool_name: 'Bash', tool_input: { command: 'git push' } }) });
-    const answer = join(answersOf(facts), 'PreToolUse.before.ans');
-    expect(await until(() => existsSync(answer), WAIT_MS)).toBe(true);
-    expect(JSON.parse(readFileSync(answer, 'utf8'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
-    await room.close();
+    expect(await answerTo({ tool_name: 'Bash', tool_input: { command: 'git push' } })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+  });
+
+  it.each([['is refused in the words given', { refused: 'open Briefy' }, { permissionDecision: 'deny', permissionDecisionReason: 'open Briefy' }],
+    ['is asked about by its CLI', { asks: 'it publishes' }, { permissionDecision: 'ask', permissionDecisionReason: 'Briefy asks first: it publishes' }]] as const)('with no sandbox, a call %s, and neither the sandbox’s paths nor its rule are read for it', async (_what, said, answered) => {
+    const heard: unknown[] = [], input = { file_path: '/etc/hosts', content: 'git push' };
+    const calls: RoomTerminal['calls'] = (call) => { heard.push(call); return Promise.resolve(said); };
+    expect(await answerTo({ tool_use_id: 'c-1', transcript_path: '/a/log', cwd: '/elsewhere', tool_name: 'Write', tool_input: input }, { calls })).toMatchObject({ hookSpecificOutput: answered });
+    expect(heard).toEqual([{ tool: 'Write', input, id: 'c-1', log: '/a/log', cwd: '/elsewhere' }]);
   });
 
   onHost('owns its session, and its row follows the hooks and the title through a turn', async () => {
@@ -225,6 +240,14 @@ describe('a room', () => {
     await new Promise((resolve) => setTimeout(resolve, PTY.draftWaitMs));
     expect(JSON.parse(readFileSync(log, 'utf8'))).toBe('x');
     await room.close();
+  });
+
+  onHost('drops a draft still waiting for a still screen once a close begins', async () => {
+    // It draws on after it is asked to stop, and keeps what it hears, until the close ends it for good.
+    const { room, log } = await bareRoom((heard) => `process.on('SIGTERM',()=>{});process.stdout.write('\\x1b[?2004h> ');process.stdin.setRawMode(true);const t=setInterval(()=>process.stdout.write('.'),40);setTimeout(()=>clearInterval(t),500);process.stdin.on('data',(d)=>{require('node:fs').writeFileSync(${heard},JSON.stringify(String(d)));});`);
+    expect(await until(() => room.draft?.({ ask: 'continue', evidence: '' }) === true, WAIT_MS)).toBe(true);
+    await room.close();
+    expect(existsSync(log)).toBe(false);
   });
 
   onHost('types a draft only once the screen is still: a CLI still redrawing does not get it mid-draw', async () => {

@@ -30,7 +30,8 @@ const targetOf = (pr: PrRow) => {
 /** `<head>:merge-sent:<ms>` on the row: a restart, a lost answer or a merge queue leaves it, and it is only read back for
  *  this long. Then the PR is read as any other, and GitHub answers a second send by what stands. */
 const SENT = ':merge-sent:', SENT_MS = 600_000;
-const sentAt = (pr: PrRow): number | null => { const mark = pr.seen.find((m) => m.startsWith(`${pr.pushed}${SENT}`)); return mark === undefined ? null : Number(mark.slice(`${pr.pushed}${SENT}`.length)); };
+/** When this head's merge was sent and not settled; null for none. */
+export const sentAt = (pr: PrRow): number | null => { const mark = pr.seen.find((m) => m.startsWith(`${pr.pushed}${SENT}`)); return mark === undefined ? null : Number(mark.slice(`${pr.pushed}${SENT}`.length)); };
 /** The row's one merge mark: `mark`, or none. */
 const marked = (d: Deps, pr: PrRow, mark: readonly string[]): Result<void, string> => {
   const now = d.store.prOf(pr.workId);

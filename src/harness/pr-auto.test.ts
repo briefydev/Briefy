@@ -11,12 +11,13 @@ import { approvedGoalDone } from './accepted-goal-fixture.js';
 import { createAsker, type Asker } from './ask.js';
 import { declarationText } from './checks.js';
 import { goalDisposition } from './dispose-goal.js';
-import { recording } from './fixture.js';
+import { markCutOff, recording } from './fixture.js';
 import type { Gh } from './gh.js';
 import type { Profile } from './modes.js';
 import { createPrRoad } from './pr-auto.js';
 import type { Publishing, PublishingDoor } from '../core/config.js';
 import { publicationService } from './pr-publication-fixture.js';
+import { mergeTask, revertMerge } from './results.js';
 import { answering, bareOrigin, git, readyTask } from './task-fixture.js';
 
 const GITHUB = 'https://github.com/owner/dashboard.git';
@@ -87,6 +88,26 @@ describe('the full-auto road', () => {
     try {
       expect((await road.merge(r.id, {})).ok).toBe(true);
       expect([asker.pending(), asked.some((a) => a.startsWith('pr create'))]).toEqual([[], true]);
+    } finally {
+      await road.stop();
+    }
+  });
+
+  it.each([
+    { what: 'whose merge you undid', says: (id: string) => `its merge was undone — /pr ${id} publishes it`, before: async (r: Awaited<ReturnType<typeof readyTask>>): Promise<void> => {
+      const own = { store: r.store, bus: createBus() };
+      expect([(await mergeTask(own, r.repo, r.id)).ok, (await revertMerge(own, r.repo, r.id)).ok]).toEqual([true, true]);
+    } },
+    { what: 'a cut-off phone started', says: (id: string) => `a phone that was cut off started it: /merge ${id} lands it, /pr ${id} opens a pull request`, before: (r: Awaited<ReturnType<typeof readyTask>>): Promise<void> => {
+      markCutOff(r.store, r.id);
+      return Promise.resolve();
+    } },
+  ])('publishes nothing $what', async ({ says, before }) => {
+    const { r, road, asked } = await onTheRoad(door('pr'));
+    try {
+      await before(r);
+      expect(await road.merge(r.id, {})).toEqual({ ok: false, error: `not published — ${says(r.id)}` });
+      expect(asked.filter((a) => a.startsWith('pr create'))).toEqual([]);
     } finally {
       await road.stop();
     }
@@ -169,15 +190,31 @@ describe('a finished goal whose words ask for a GitHub repo', () => {
   };
   const creates = (asked: readonly string[]): number => asked.filter((a) => a.startsWith('repo create ')).length;
 
-  it('raises no card, makes no repo and is not held for one: /publish makes it when asked', async () => {
-    const g = await finished();
+  /** The goal reported done to a daemon on full-auto, and what `then` reads before that daemon stops. */
+  const onReport = async (g: Awaited<ReturnType<typeof finished>>, then: (daemon: ReturnType<typeof g.boot>) => Promise<void>): Promise<void> => {
     const daemon = g.boot();
     try {
       reported(g, daemon.bus);
-      await vi.waitFor(() => { expect(g.summary() !== 'integrated' || goalIn(g.r.store, g.id)?.state !== 'done').toBe(true); }, 10_000);
-      expect([daemon.asker.pending(), creates(daemon.asked), g.summary().includes('waiting for the repo')]).toEqual([[], 0, false]);
+      await then(daemon);
     } finally {
       await daemon.stop();
     }
+  };
+
+  it('leaves a goal a cut-off phone started where it is, and says on its row what lands it', async () => {
+    const g = await finished();
+    markCutOff(g.r.store, g.id);
+    await onReport(g, async () => {
+      await vi.waitFor(() => { expect(g.summary()).toContain(`a phone that was cut off started it: /merge ${g.id} lands it`); }, 10_000);
+      g.unmoved();
+    });
+  });
+
+  it('raises no card, makes no repo and is not held for one: /publish makes it when asked', async () => {
+    const g = await finished();
+    await onReport(g, async (daemon) => {
+      await vi.waitFor(() => { expect(g.summary() !== 'integrated' || goalIn(g.r.store, g.id)?.state !== 'done').toBe(true); }, 10_000);
+      expect([daemon.asker.pending(), creates(daemon.asked), g.summary().includes('waiting for the repo')]).toEqual([[], 0, false]);
+    });
   });
 });

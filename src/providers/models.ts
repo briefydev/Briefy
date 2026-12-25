@@ -99,6 +99,22 @@ export const windowIn = (model: string | null): number | null => (model === null
 /** `claude-sonnet-5` → `sonnet-5`: the family is the mark's job, not the name's. */
 export const shortOf = (model: string): string => model.replace(/^claude-/u, '');
 
+/** What a row of the model list is named by, on either side of the wire. */
+type Shown = { readonly id: string; readonly model: string; readonly short: string };
+
+/** What a line or a card calls a row: its model — or, for an installed CLI on its own default, whose model is the word
+ *  `default`, the CLI by its row's first words (`<CLI> · installed CLI`). A lapsed login's card read "default's login
+ *  has expired", and a first pick "default answers you now" (2026-11-28). */
+export const calledOf = (c: Pick<Shown, 'model' | 'short'>): string => (c.model === 'default' ? (c.short.split(' · ')[0] ?? c.short) : c.model);
+
+/** The rows a typed word names: the one whose id it is, else every row shown by exactly that name — in the picker
+ *  (`short`) or in an answer (`calledOf`). More than one is for the person to choose between: they are paid for apart. */
+export const rowsCalled = <T extends Shown>(rows: readonly T[], word: string): readonly T[] => {
+  const exact = rows.find((c) => c.id === word);
+  if (exact !== undefined) return [exact];
+  return word === '' ? [] : rows.filter((c) => c.short === word || calledOf(c) === word);
+};
+
 /** A candidate's or a worker's identity (`<path>:<model>`) by its model's short name — what a card names a reviewer by,
  *  never the id it was picked by (task row 107). */
 export const shortOfIdentity = (id: string): string => shortOf(id.includes(':') ? id.slice(id.indexOf(':') + 1) : id);

@@ -24,7 +24,7 @@ import { isObject, toJsonSchema } from '../core/schema.js';
 import { attachFolder } from '../engine/attach.js';
 import { holderOf, type Holder } from '../engine/reconnect.js';
 import { failed, mcpSession, RPC, type Served } from '../providers/mcp-rpc.js';
-import { OWN_RUNS, type Dispatch, type ToolSpec } from '../providers/types.js';
+import { OWN_RUNS, type Dispatch, type ToolAnswer, type ToolSpec } from '../providers/types.js';
 import type { Client } from '../ui/client.js';
 import { runTurn } from '../ui/turn-wire.js';
 import { openAgain, sayJson, waitOn, type WaitBudget } from './wait.js';
@@ -177,6 +177,20 @@ const NO_TURN = 'no chat turn is running in this folder';
 /** An owner file names nobody between turns, or goes with its turn: a call that comes then belongs to none. */
 const lateSaid = (e: Error): string => ('code' in e && e.code === 'ENOENT' ? NO_TURN : e.message);
 
+const besideAnswer = z.object({ value: z.unknown().optional(), news: z.string().optional() });
+type Answered = z.infer<typeof besideAnswer>;
+/** A call of a turn's tool, asking for Briefy's news beside its answer where the daemon can say it. */
+const answered = async (c: Holder, { news }: { readonly news?: true | undefined }, call: Record<string, unknown>): Promise<Result<Answered, string>> => {
+  const r = await c.call('front.tools', { ...call, ...(news === undefined ? {} : { news }) });
+  if (!r.ok) return r;
+  return ok(news === undefined ? { value: r.value } : besideAnswer.parse(r.value));
+};
+const withNews = (r: Result<Answered, string>): ToolAnswer => {
+  if (!r.ok) return r;
+  const { value, news } = r.value;
+  return { ...ok(value), ...(news === undefined ? {} : { news: () => news }) };
+};
+
 export const served = async (d: McpDeps): Promise<Served> => {
   const projectFolder = d.cwd;
   // As on the existing HTTP bridge, the capability stays out of command lines and process environments.
@@ -216,9 +230,9 @@ export const served = async (d: McpDeps): Promise<Served> => {
         if (signal?.aborted === true) return err(CANCELLED);
         if (!current.ok) return current;
         if (current.value.turn === null) return err(NO_TURN);
-        return c.call('front.tools', { action: 'call', ...(owner === undefined ? {} : { owner }), turn: current.value.turn, name, input });
+        return answered(c, current.value, { action: 'call', ...(owner === undefined ? {} : { owner }), turn: current.value.turn, name, input });
       }));
-      return called.ok ? called.value : err(called.error.message);
+      return called.ok ? withNews(called.value) : err(called.error.message);
     },
   };
 };

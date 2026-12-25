@@ -25,13 +25,15 @@ const importsOf = (text: string): readonly Imported[] =>
     }),
   );
 
+/** `open`: it ran with no sandbox. `boxed`: why it ran in Briefy's, where work of its kind may run without one. */
+type RanIn = Pick<Check, 'open' | 'boxed'>;
 /** One test file's run on one checkout. `green` and `red` ran; `cases` is each failed case by its full name with the
  *  first error line under it, null where the runner names none (node's own runner). `unloaded`: the runner ran and the
  *  file never reached a case — a missing module, a syntax error, nothing counted. `unknown`: nothing can be said — it
  *  ran past its time, or no checkout or jail could be had. */
 export type FileRun =
-  | { readonly kind: 'green'; readonly ran: number }
-  | { readonly kind: 'red'; readonly ran: number; readonly cases: ReadonlyMap<string, string> | null }
+  | RanIn & { readonly kind: 'green'; readonly ran: number }
+  | RanIn & { readonly kind: 'red'; readonly ran: number; readonly cases: ReadonlyMap<string, string> | null }
   | { readonly kind: 'unloaded'; readonly why: string }
   | { readonly kind: 'unknown'; readonly why: string };
 
@@ -58,9 +60,10 @@ const neverRan = (said: string): string | null => {
 
 /** **One file's run, as the cross reads it** — the check that ran it with `whole` output (`merge-after.ts runnerIn`). */
 export const fileRunOf = (c: Check): FileRun => {
+  const ranIn: RanIn = { ...(c.open === true ? { open: true } : {}), ...(c.boxed === undefined ? {} : { boxed: c.boxed }) };
   if (c.timedOut === true) return { kind: 'unknown', why: 'it ran past its time' };
   const said = c.evidence;
-  if (c.ok) return ranNoTest(c) ? { kind: 'unloaded', why: 'it ran no test' } : { kind: 'green', ran: counted(said) };
+  if (c.ok) return ranNoTest(c) ? { kind: 'unloaded', why: 'it ran no test' } : { kind: 'green', ran: counted(said), ...ranIn };
   const why = neverRan(said);
   if (why !== null) return { kind: 'unloaded', why };
   // Each failed case by its full name with the first error under it (`own-cases.ts`).
@@ -68,7 +71,7 @@ export const fileRunOf = (c: Check): FileRun => {
   // A runner that names no case is read whole: a load error in its words is no failure of the code.
   const unloaded = cases.size === 0 ? said.split('\n').find((l) => UNLOADED.test(l)) : undefined;
   if (unloaded !== undefined) return { kind: 'unloaded', why: unloaded.trim() };
-  return { kind: 'red', ran: counted(said), cases: cases.size === 0 ? null : cases };
+  return { kind: 'red', ran: counted(said), cases: cases.size === 0 ? null : cases, ...ranIn };
 };
 
 /** The endings a relative import may be written without, or with the `.js` its `.ts` is imported by. */
@@ -123,6 +126,13 @@ export const standing = (base: FileRun, author: FileRun): { readonly unbound: tr
   return author.kind === 'red' && author.cases === null ? { why: RED_TOO } : null;
 };
 
+const isOpen = (run: FileRun): boolean => 'open' in run;
+/** Why a red here is no verdict where one of the two runs had a sandbox and the other had none, or null where they ran alike. */
+const apart = (here: FileRun, author: FileRun): string | null => {
+  if (isOpen(here) === isOpen(author)) return null;
+  const boxed = isOpen(here) ? author : here, why = 'boxed' in boxed ? boxed.boxed ?? '' : '';
+  return `one of the two runs was in Briefy’s sandbox and the other was not${why === '' ? '' : `: ${why}`}`;
+};
 /** Why one case red here is not counted, or null where it is: the file needs what this build has not got, the case
  *  never reached its code, or it is red for its author too — a case the jail refuses everywhere (`ps`, a socket). */
 const notCounted = (name: string, error: string, o: { readonly author: FileRun; readonly lacks: readonly string[] }): string | null => {
@@ -137,6 +147,7 @@ export const judged = (file: string, here: FileRun, o: { readonly author: FileRu
   if (here.kind === 'green') return { ran: here.ran, failed: [], unrun: [], unbound: [] };
   // A runner that names no case is one unit, its file: counted as one failure only where its author's run was green.
   const red = here.cases ?? new Map([[file, '']]);
-  const why = [...red].map(([name, error]) => ({ name, why: here.cases === null && o.author.kind !== 'green' ? RED_TOO : notCounted(name, error, o) }));
+  const unlike = apart(here, o.author);
+  const why = [...red].map(([name, error]) => ({ name, why: unlike ?? (here.cases === null && o.author.kind !== 'green' ? RED_TOO : notCounted(name, error, o)) }));
   return { ran: here.ran, failed: why.flatMap((c) => (c.why === null ? [c.name] : [])), unrun: why.flatMap((c) => (c.why === null ? [] : [{ name: c.name, why: c.why }])), unbound: [] };
 };

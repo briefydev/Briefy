@@ -11,12 +11,14 @@ import { emptyCockpit } from './cockpit-tree.js';
 import { TABS, tabNamed } from './settings-rows.js';
 import { changesSaid, pastedInto, SETTINGS_OPEN, settingsBack } from './settings-keys.js';
 import { found, rowsOf, shown, thirdLine, type SettingsInput } from './settings-model.js';
+import { pressFor } from './pointer-dialog.js';
 import { SETTINGS_DEMO, settingsDialog } from './screens/settings-dialog.js';
 import { widthOf } from './paint/model.js';
 import { inkOf } from './theme.js';
 import { wideIn } from './screens/cockpit-dialog.js';
 import { QUIET } from '../harness/settings-handlers.js';
 import { settingsSetParams, type SettingsKeep, type SettingsView } from '../core/rpc.js';
+import { ownWorkParams } from '../core/setting.js';
 import { PLAN_CHAT_NAME, PLAN_CHAT_SETUP } from '../providers/logins.js';
 import { stand } from '../engine/loop-fixture.js';
 import { compose, renderGrid } from '../engine/grid.js';
@@ -190,10 +192,68 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(press({ at: rowAt('look', 'motion'), key: { rightArrow: true }, s: still })).toEqual([]);
     const shownOf = (tab: string, id: string, s: SettingsInput): string => ((r) => (r !== undefined && r.kind !== 'choice' ? r.shown(s).text : ''))(row(tab, id));
     expect(shownOf('connections', 'phone', answered({ relay: true, off: ['phone'] }))).toBe('○ off');
+    expect([false, true].map((phone) => shownOf('connections', 'phone', { ...answered({ relay: true }), relay: true, phone }))).toEqual(['● answering', '● a phone is connected']);
     expect(shownOf('connections', 'linear', answered({ linear: { connected: true, team: '' } }))).toBe('● connected · no team');
     expect(shownOf('about', 'sandbox', { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, about: { ...SETTINGS_DEMO.view.about, jail: 'off' } } })).toBe('○ off · BRIEFY_JAIL=off was set when Briefy started');
     const door = row('connections', 'door');
     expect(door?.kind === 'choice' ? [door.current(SETTINGS_DEMO), door.choices[0]?.label, door.choose('auto', SETTINGS_DEMO)] : []).toEqual(['auto', 'automatic', [quietly('/browser always off')]]);
+  });
+
+  it('sets where your own work runs by its own call, for the project that keeps its own, and only in your own terminal', () => {
+    const at = rowAt('work', 'own-work'), held = (ownWork: Partial<SettingsView['ownWork']>): SettingsInput => answered({ ownWork: { held: null, sets: true, chat: '', ...ownWork } });
+    const sets = (params: { readonly own: string | null; readonly here: boolean }): Command => ({ type: 'call', method: 'ownwork.set', params });
+    const mine = held({ held: { value: 'sandbox', here: true } }), elsewhere = held({ held: { value: 'open', here: false }, sets: false });
+    // From the strictest on: one step never goes past a looser value to reach a stricter one.
+    expect(acts(press({ at, key: { rightArrow: true } }))).toEqual([sets({ own: 'open', here: false })]);
+    expect(acts(press({ at, key: { leftArrow: true } }))).toEqual([sets({ own: 'sandbox', here: false })]);
+    expect(acts(press({ at, key: { rightArrow: true }, s: mine }))).toEqual([sets({ own: null, here: true })]);
+    expect(acts(press({ at, key: { return: true }, s: held({ held: { value: 'open', here: true } }) }))).toEqual([sets({ own: 'sandbox', here: true })]);
+    expect(dialogText(SETTINGS_DEMO, at)).toContain('default: chat lines run as you where its CLI can · tasks in the sandbox');
+    expect(dialogText(mine, at)).toContain('sandbox: your chat lines and tasks run in it · this project');
+    expect(press({ at, key: { rightArrow: true }, s: elsewhere })).toEqual([]);
+    expect(dialogText(elsewhere, at)).toContain('no sandbox: set in Briefy’s own terminal on this machine');
+    const own = rowsOf(TABS[tabNamed('work')]).find((r) => r.id === 'own-work'), more = own?.kind === 'choice' && typeof own.details === 'function' ? own.details(held({ chat: 'Copilot' })) : '';
+    expect(more).toContain('this chat runs its commands as you in Copilot; the switch does not change that');
+  });
+
+  it('goes on setting this project’s own for as long as it is open, though the project keeps none after the first press', () => {
+    const at = rowAt('work', 'own-work'), every = (value: 'sandbox' | 'open' | null): SettingsView['ownWork']['held'] => (value === null ? null : { value, here: false });
+    const clicked = (open: Partial<At>, tab: string): Partial<At> => {
+      const base = keyContext(), c = keyContext({ ui: { ...base.ui, settings: { ...SETTINGS_OPEN, ...open } }, settings: SETTINGS_DEMO });
+      return pressFor(c, { id: 'settings', hit: { kind: 'section', index: tabNamed(tab) } }, { modal: null })?.set?.settings ?? {};
+    };
+    /** Each key pressed, or tab clicked, in the dialog the one before left, read with what the daemon then holds; `every`: what every project is set to. */
+    const pressed = (first: 'sandbox' | 'open', keys: readonly (Partial<KeyFlags> | string)[], all: 'sandbox' | 'open' | null): { readonly set: readonly Command[]; readonly said: readonly string[] } => {
+      let open: Partial<At> = at, own: 'sandbox' | 'open' | null = first;
+      const set: Command[] = [], said: string[] = [];
+      for (const key of keys) {
+        if (typeof key === 'string') { open = clicked(open, key); continue; }
+        const s = answered({ ownWork: { held: own === null ? every(all) : { value: own, here: true }, sets: true, chat: '' } }), now = { ...s, ui: { ...s.ui, settings: { ...SETTINGS_OPEN, ...open } } };
+        said.push(dialogText(now, open));
+        for (const c of press({ at: open, key, s: now })) {
+          if (c.type === 'patch' && 'settings' in c.patch) open = c.patch.settings ?? open;
+          else set.push(c);
+          if (c.type === 'call' && c.method === 'ownwork.set') own = ownWorkParams.parse(c.params).own;
+        }
+      }
+      return { set, said };
+    };
+    const here = (own: 'sandbox' | 'open' | null): Command => ({ type: 'call', method: 'ownwork.set', params: { own, here: true } });
+    const undone = pressed('open', [{ leftArrow: true }, { rightArrow: true }], null);
+    expect(undone.set).toEqual([here(null), here('open')]);
+    expect(undone.said[1]).toContain('default: this project follows what every project is set to');
+    const round = pressed('sandbox', [{ return: true }, { return: true }, { return: true }], 'open');
+    expect(round.set).toEqual([here(null), here('open'), here('sandbox')]);
+    expect(round.said[1]).toContain('default: this project follows what every project is set to');
+    expect(round.said[2]).toContain('· this project');
+    // Another tab clicked and this one again, then down to the row.
+    const back = pressed('sandbox', [{ return: true }, 'models', 'work', ...Array.from({ length: at.row }, () => ({ downArrow: true })), { return: true }], null);
+    expect(back.set).toEqual([here(null), here('open')]);
+  });
+
+  it('keeps what changed, and for which project, when a row is then typed in', () => {
+    const set = { 'Your own work': { from: 'sandbox', to: 'default', here: true } };
+    expect(press({ at: { ...TASKS_HERE, set }, key: { return: true } })).toEqual([settled({ ...TASKS_HERE, set, input: '' })]);
   });
 
   it('says once, as it closes, what changed — each row from where it was first, nothing for a row changed back', () => {
@@ -453,6 +513,7 @@ describe('/settings, typed', () => {
     expect(routeLine('/settings fast mode', ctx).opens).toEqual({ settings: { ...SETTINGS_OPEN, search: 'fast mode' } });
     expect(routeLine('/settings plan-chat on', ctx)).toEqual({ go: 'turn', id: '' });
     expect(routeLine('/settings plan-chat off', ctx)).toEqual({ go: 'turn', id: '' });
+    expect(routeLine('/settings own-work sandbox', ctx)).toEqual({ go: 'turn', id: '' });
     // The keep-or-move answer is the daemon's to keep too; a bare `chat` is still a word searched for.
     expect(['/settings chat keep', '/settings chat move'].map((line) => routeLine(line, ctx))).toEqual(Array(2).fill({ go: 'turn', id: '' }));
     expect(routeLine('/settings chat', ctx).opens).toEqual({ settings: { ...SETTINGS_OPEN, search: 'chat' } });

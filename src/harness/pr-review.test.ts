@@ -6,7 +6,9 @@ import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import type { Gh } from './gh.js';
 import type { StartTask } from '../tools/types.js';
-import { answering, bootHarness, recordedHarness } from './fixture.js';
+import { answering, bootHarness, markCutOff, recordedHarness } from './fixture.js';
+import { whyCut } from '../core/cut-off.js';
+import { cutOffAsPushReads } from './cut-off-fixture.js';
 import { bareOrigin } from './task-fixture.js';
 import { commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
 import { batches, createPrReviews, filesIn, githubReview, reviewPr, type Foreign } from './pr-review.js';
@@ -310,9 +312,15 @@ describe('a review in a repo whose team has talked back', () => {
 const cardsUp = (h: ReturnType<typeof bootHarness>): readonly string[] => h.asker.pending().map((q) => q.text);
 const FIX_CARD = 'Start a task on some-cli:model-w, then push its commits to teammate/x on origin?';
 
+/** Every card answered start by a phone. */
+const byPhoneYes = (h: ReturnType<typeof recordedHarness>): ReturnType<typeof recordedHarness> => {
+  h.bus.subscribe((e) => { if (e.type === 'question.asked') h.asker.answer(e.questionId, 'start', 'phone', { off: whyCut(undefined) }); });
+  return h;
+};
+
 /** A teammate's `@briefy fix` on their own branch, filed on its head and landed on the owner's one yes, the
  *  jail off as the fix lands where `jail` says so, and Briefy restarted while it runs where `restarted`: what it said on the PR, the branch's tip on origin, and the fix's row. */
-const fixLanded = async (o: { readonly jail?: 'off'; readonly restarted?: true } = {}) => {
+const fixLanded = async (o: { readonly jail?: 'off'; readonly restarted?: true; /** A phone gave the yes, cut off as the fix ran, where `cut`. */ readonly phone?: 'cut' | 'kept' | 'cut as its commits are read' } = {}) => {
   const repo = await fixtureRepo({ 'a.ts': 'const a = 1;\n' }, 'base');
   const origin = bareOrigin(repo);
   gitSync(repo, ['checkout', '-q', '-b', 'teammate/x']);
@@ -321,7 +329,7 @@ const fixLanded = async (o: { readonly jail?: 'off'; readonly restarted?: true }
   gitSync(repo, ['push', '-q', 'origin', 'teammate/x']);
   const said: string[] = [];
   const gh = askedOn(head, [{ id: 1, body: '@briefy fix please', assoc: 'OWNER' }], said);
-  const h = answering(recordedHarness(), 'start');
+  const h = o.phone === undefined ? answering(recordedHarness(), 'start') : byPhoneYes(recordedHarness());
   const started: { id: string; from: string }[] = [];
   const look = () => lookedTwice({ gh, cwd: repo, h, start: (id, _line, _mode, s) => started.push({ id, from: s?.from ?? '' }) });
   let reviews = await look();
@@ -336,6 +344,8 @@ const fixLanded = async (o: { readonly jail?: 'off'; readonly restarted?: true }
   gitSync(repo, ['checkout', '-q', '-b', 'fix/9', head]);
   await commitFiles(repo, { 'a.ts': 'const a = 3;\n' }, 'the fix');
   const fix = headSha(repo);
+  if (o.phone === 'cut') markCutOff(h.store, id);
+  if (o.phone === 'cut as its commits are read') cutOffAsPushReads(h.store, () => id);
   if (o.jail === 'off') vi.stubEnv('BRIEFY_JAIL', 'off');
   expect(fakeDone(h.store, id, { branch: 'fix/9', summary: 'a is 3', workerId: 'w', reviewOf: 'pr:9' }, h.bus).ok).toBe(true);
   // The answer waits on a real rev-parse and push, which a loaded check can hold past waitFor's 1 s default.
@@ -346,10 +356,10 @@ const fixLanded = async (o: { readonly jail?: 'off'; readonly restarted?: true }
 };
 
 /** Two looks on full-auto at an ask nobody has answered, its card left up; `look` is Briefy started again on the same store. */
-const askedFix = async (assoc = 'OWNER') => {
+const askedFix = async (assoc = 'OWNER', opens: () => Promise<unknown> = () => Promise.resolve()) => {
   const started: string[] = [], said: string[] = [], comments: Comment[] = [{ id: 1, body: '@briefy fix please', assoc }];
   const h = recordedHarness();
-  const gh: Gh = (cwd, args) => askedOn('feedbeef00', comments, said)(cwd, args);
+  const gh: Gh = async (cwd, args) => { if (args[1] === 'view') await opens(); return askedOn('feedbeef00', comments, said)(cwd, args); };
   const look = () => lookedTwice({ gh, cwd: '/r', h, start: (id) => started.push(id) });
   return { h, started, said, comments, look, reviews: await look() };
 };
@@ -385,6 +395,45 @@ describe('a teammate asking Briefy to fix their PR', () => {
     expect(row?.lastAction).toContain(`PR #9: fix #${row?.id ?? ''} did not push — ${reason}`);
     expect(said.at(-1)).toContain('was not pushed to `teammate/x`: the repo\'s owner holds it');
     expect(said.at(-1)).not.toContain(reason);
+  });
+
+  it.each(['kept', 'cut', 'cut as its commits are read'] as const)('keeps that a phone said yes, the fix still the review’s own, and pushes it unless that phone was cut off: %s', async (phone) => {
+    const { said, head, fix, tip, row } = await fixLanded({ phone });
+    expect(row?.origin).toMatchObject({ kind: 'pr-review', facts: { phone: true } });
+    expect([row?.reviewOf, tip]).toEqual(['pr:9', phone === 'kept' ? fix : head]);
+    if (phone !== 'kept') expect([row?.lastAction, said.at(-1)]).toEqual([expect.stringContaining('did not push — a phone that was cut off started it · stopped here, it is yours: push fix/9 to teammate/x on origin'), expect.stringContaining('was not pushed to `teammate/x`')]);
+  });
+
+  it('raises no second card for a comment while the yes to its first is acted on', async () => {
+    const slow = Promise.withResolvers<undefined>(), opens = vi.fn(() => slow.promise), s = await askedFix('OWNER', opens);
+    s.h.asker.answer(s.h.asker.pending()[0]?.questionId ?? '', 'start', 'phone', { off: whyCut(undefined) });
+    await vi.waitFor(() => { expect(opens).toHaveBeenCalled(); });
+    await s.reviews.tick();
+    expect(cardsUp(s.h)).toEqual([]);
+    slow.resolve(undefined);
+    await vi.waitFor(() => { expect(s.started).toHaveLength(1); });
+    await s.reviews.tick();
+    expect([s.started.length, s.h.seen.filter((e) => e.type === 'question.asked').length]).toEqual([1, 1]);
+    s.reviews.stop();
+  });
+
+  it('files nothing on the yes of a phone cut off before the task was filed, and asks again', async () => {
+    const s = await askedFix(), phone = new AbortController();
+    s.h.asker.answer(s.h.asker.pending()[0]?.questionId ?? '', 'start', 'phone', { off: whyCut(phone.signal) });
+    phone.abort();
+    await vi.waitFor(() => { expect(s.h.seen).toContainEqual(expect.objectContaining({ type: 'task.alert', detail: 'PR #9: the fix @them asked for has not started — the phone that said yes was cut off' })); });
+    await s.reviews.tick();
+    expect([s.started, cardsUp(s.h).length]).toEqual([[], 1]);
+    s.reviews.stop();
+  });
+
+  it('asks again after a restart where a phone’s yes had filed nothing', async () => {
+    const s = await askedFix(), id = s.h.asker.pending()[0]?.questionId ?? '';
+    s.reviews.stop();
+    s.h.bus.emit({ type: 'question.answered', questionId: id, answer: 'start', by: 'owner', phone: true });
+    const again = await s.look();
+    expect([s.started, cardsUp(s.h).length]).toEqual([[], 1]);
+    again.stop();
   });
 
   it('asks once before anything starts, on full-auto too, naming who asked, the PR, the model and the branch', async () => {

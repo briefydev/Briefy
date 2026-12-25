@@ -23,11 +23,14 @@ import { inForce } from './shadow.js';
 import { declaredChecks } from './checks.js';
 import { WAITS_FOR_START } from '../core/words.js';
 import { alreadyFiled, fileTask } from './identity.js';
+import { taskRows, taskIn, goalIn } from '../memory/store.js';
+import { commitsSeparate } from '../memory/task-filing.js';
+import { landingSaid, wayFor } from './merge-way.js';
 import { compileMemory } from '../memory/compile.js';
 import { dependencyGoal } from './goal-stack.js';
 import { ensureCommitIdentity, gitIn, IDENTITY_FAILED } from '../workers/worktree.js';
 import { preparing } from './preparing.js';
-import { CANCELLED } from './dispatch.js';
+import { CANCELLED } from './dispatch.js'; import type { Off } from '../core/cut-off.js';
 
 /** What filing needs of the front: the repo, its store and bus, the runner, the asker for a plan card, and the
  *  offer to make a bare folder a repo. */
@@ -36,7 +39,7 @@ export type Filing = {
   /** **The turn's stop** (`front-grow.ts growingDoor`): stopped before its row is written, the line is not filed and the
    *  call answers `tool call cancelled` — the "nothing came of it" its stop line says (walk 7: Esc while the folder became
    *  a repo said so, and the filing went on and filed #7). A copy-in a card went on with is the card's (`cards`). */
-  readonly stopped?: () => boolean;
+  readonly stopped?: () => boolean; /** Why it is not filed, a card's too. */ readonly off?: Off | undefined;
   readonly cwd: string;
   readonly repo: string;
   readonly store: Store;
@@ -76,10 +79,7 @@ type Fork = { readonly start: { readonly from?: string } };
 
 type Filed = { readonly id: string; readonly input: string; readonly line: string };
 
-const rowState = (o: Filing, id: string): string | undefined => {
-  const rows = o.store.tasks();
-  return rows.ok ? rows.value.find((r) => r.id === id)?.state : undefined;
-};
+const rowState = (o: Filing, id: string): string | undefined => taskRows(o.store).find((r) => r.id === id)?.state;
 
 /** **Money is yours**: work the chat chose, whose first worker bills a key per call, starts only from your answer below
  *  full-auto; everything else starts at once, its ack naming `/kill`. A stop withdraws the card, and a task stopped or
@@ -150,7 +150,7 @@ const SEND_AGAIN = 'this folder is a repo now — send the line again to file it
 const wordsOf = (input: string, said: Said): readonly string[] => (said.owner === undefined || said.owner === input ? [input] : [said.owner, input]);
 
 /** The call a card names, where its long copy says how far it is, and who sent the line when no terminal did. */
-const callOf = (said: Said): { readonly callId?: string; readonly progress?: (text: string) => void; readonly from?: string } => ({ ...(said.callId === undefined ? {} : { callId: said.callId }), ...(said.progress === undefined ? {} : { progress: said.progress }), ...(said.from === undefined ? {} : { from: said.from }) });
+const callOf = (said: Said): { readonly callId?: string; readonly progress?: (text: string) => void; readonly from?: string; readonly own?: true; readonly atMachine?: true } => ({ ...(said.origin.facts?.ranAsPerson === true ? { own: true } : {}), ...(said.callId === undefined ? {} : { callId: said.callId }), ...(said.progress === undefined ? {} : { progress: said.progress }), ...(said.from === undefined ? {} : { from: said.from }), ...(said.atMachine === true ? { atMachine: true } : {}) });
 
 /** What the offer for this folder settled on, or why it could not be raised. */
 const offerSettled = async (o: Filing, how: Parameters<Offer>[1]): Promise<Result<string, string>> => {
@@ -186,7 +186,7 @@ const filedThere = async (o: Filing, at: MadeAt, line: { readonly input: string;
  *  never waited on twice. Stopped meanwhile, nothing is filed: the call says it was cancelled. */
 const refiled = async (o: Filing, input: string, said: Said, { born }: Born): Promise<string> => {
   const moved = await (o.moved?.() ?? Promise.resolve(err(SEND_AGAIN)));
-  if (!moved.ok) return moved.error === CANCELLED ? CANCELLED : [born, moved.error].filter((line) => line !== '').join(' — ');
+  if (!moved.ok) return moved.error === CANCELLED ? o.off?.() ?? CANCELLED : [born, moved.error].filter((line) => line !== '').join(' — ');
   const ack = await delegated(moved.value, input, said);
   return born === '' ? ack : `${ack}\n${born}`;
 };
@@ -202,6 +202,8 @@ export type Said = {
   readonly issue?: IssueRef;
   /** The person asked for this work to be reviewed in depth (`delegate` `review`). */
   readonly review?: 'full';
+  /** The person asked for the work to land as separate commits (`delegate` `commits`). */
+  readonly commits?: 'separate';
   readonly mode?: Mode;
   /** The declared checks the work is to turn green, by name (`delegate` `checks`); a plan's are on its pieces. */
   readonly checks?: readonly string[];
@@ -229,6 +231,8 @@ export type Said = {
   /** Who sent that line when it was not a terminal's composer (`front-actions.ts lineFrom`: the phone, a script): no
    *  terminal moves into a project made for it, so the model is told the line was not sent again there. */
   readonly from?: string;
+  /** The user typed it at this machine: a project made for it keeps the settings of the folder it was typed in. */
+  readonly atMachine?: true;
   /** **Where the work belongs** (the delegate's `project`, piece 5 of the cards step): a project Briefy made, by name, or
    *  `new` for a project of its own — a line for another client typed in this one's folder — and `new: <name>` names its
    *  folder. Absent, it is filed here. */
@@ -294,8 +298,8 @@ const headOf = (repo: string): Promise<Result<string, Error>> => {
  *  2026-11-30), in a repo Briefy made, and committed — so the commit the task forks from has them, and the line and the
  *  brief name them by their place in the project, never where the originals live. In your own repo they are read where
  *  they are (`project-files.ts`). `carded`: the copy-in went ahead, so the rest of the filing is the copy's (`cards`). */
-type Taken = { readonly base: string; readonly input: string; readonly said: Said; readonly carded?: true; /** Said beside the ack. */ readonly note?: string };
-const copiedFor = async (o: Filing, input: string, said: Said): Promise<Result<Omit<Taken, 'base'>, string>> => {
+type Taken = { readonly input: string; readonly said: Said; readonly carded?: true };
+const copiedFor = async (o: Filing, input: string, said: Said): Promise<Result<Taken, string>> => {
   if (said.person !== true) return ok({ input, said });
   const words = wordsOf(input, said);
   const heard = { carded: false };
@@ -307,7 +311,7 @@ const copiedFor = async (o: Filing, input: string, said: Said): Promise<Result<O
 };
 
 /** The line and brief as the copy-in named them, its going ahead carried on. */
-const namedIn = (named: readonly string[], line: { readonly input: string; readonly said: Said; readonly words: number }, heard: { readonly carded: boolean }): Omit<Taken, 'base'> => {
+const namedIn = (named: readonly string[], line: { readonly input: string; readonly said: Said; readonly words: number }, heard: { readonly carded: boolean }): Taken => {
   const [owner = line.input, brief = owner] = named;
   const said = line.said.owner === undefined || line.said.owner === owner ? line.said : { ...line.said, owner };
   return { input: line.words === 1 ? owner : brief, said, ...(heard.carded ? { carded: true as const } : {}) };
@@ -318,90 +322,78 @@ const namedIn = (named: readonly string[], line: { readonly input: string; reado
 const cards = <T>(t: { readonly carded?: true }, work: () => T): T => (t.carded === true ? withoutCancellation(work) : work());
 
 /** Where a filing lands: its goal's branch, else HEAD. */
-const landsAt = (o: Filing, said: Said, head: string): string => {
-  const on = goalFor(o, said, { planned: isPlan(said) }), goal = on.ok && on.value !== null ? o.store.goal(on.value.goalId) : null;
-  return (goal?.ok === true ? goal.value?.branch : null) ?? head;
-};
+const landsAt = (o: Filing, on: string | null, head: string): string => (on === null ? null : goalIn(o.store, on)?.branch) ?? head;
 /** What refuses a check name the project does not declare where the work lands, or ''. */
-const unknownChecks = async (o: Filing, said: Said, head: string): Promise<string> => {
+const unknownChecks = async (o: Filing, said: Said, at: string): Promise<string> => {
   const asked = [said.checks, ...(said.plan?.tasks ?? []).map((t) => t.checks)].flatMap((names) => names ?? []);
   if (asked.length === 0) return '';
-  const { checks, note } = await declaredChecks(o.repo, landsAt(o, said, head)), names = checks.map((c) => c.name);
+  const { checks, note } = await declaredChecks(o.repo, at), names = checks.map((c) => c.name);
   const unknown = asked.filter((name) => !names.includes(name));
   return unknown.length === 0 ? '' : `not filed: no declared check is named ${unknown.join(', ')} — ${names.length === 0 ? note : `the declared checks are ${names.join(', ')}`}`;
 };
 
-/** What is said beside the ack, or '': a page no worker can be granted, and to the chat, that no declared check will gate
- *  the work. The row says that to the person, but only the ack reaches the chat, which tells them what the work lands on. */
-const noteOf = async (o: Filing, said: Said, head: string): Promise<string> => {
+/** Whether the chat is told how the work lands: only of work it chose, where a piece of it writes files. */
+const toldLanding = (said: Said): boolean => said.waits === true && (said.plan?.tasks.map((t) => t.mode) ?? [said.mode ?? 'implement']).includes('implement');
+
+/** What is said beside the ack, or '': a page no worker can be granted, and to the chat, how the work will land and that no
+ *  declared check will gate it. The row says that to the person, but only the ack reaches the chat, which tells them what the work lands on. */
+const noteOf = async (o: Filing, said: Said, on: string | null, at: string): Promise<string> => {
   if (said.mode === 'browse') return (await o.tasks.capabilities()).browser ? '' : NO_BROWSER_HERE;
-  const modes = said.plan?.tasks.map((t) => t.mode) ?? [said.mode ?? 'implement'];
-  if (said.waits !== true || !modes.includes('implement')) return '';
-  const { source, checks, note } = await declaredChecks(o.repo, landsAt(o, said, head));
-  return source === 'malformed' || checks.length > 0 ? '' : note;
+  if (!toldLanding(said)) return '';
+  // Joined to a goal, it lands as that goal does, whose other tasks may have asked for separate commits.
+  const asked = said.commits === 'separate' || on === null ? { separate: said.commits === 'separate' } : commitsSeparate(o.store, on);
+  const [lands, { source, checks, note }] = await Promise.all([landingSaid(o.repo, { kind: isPlan(said) || on !== null ? 'goal' : 'task', ...asked }), declaredChecks(o.repo, at)]);
+  return source === 'malformed' || checks.length > 0 ? lands : `${lands}\n${note}`;
 };
 
+/** What a filing reads before it writes anything: HEAD, the line read as an intent, the goal it joins, and what is said
+ *  beside the ack. */
+type Read = Taken & { readonly base: string; readonly intent: Intent; readonly on: string | null; readonly note: string };
 /** What has to hold before anything is planned or filed: a commit to fork from, a goal's branch as much as a task's, and
  *  check names the project declares. */
-const beforeFiling = async (o: Filing, input: string, said: Said): Promise<Result<Taken, string | Born>> => {
+const readFor = async (o: Filing, input: string, said: Said): Promise<Result<Read, string | Born>> => {
   if (o.repo === '') return err(await needsRepo(o, input, said));
   const first = await headOf(o.repo);
   if (!first.ok) return err(await needsRepo(o, input, said));
-  const unknown = await unknownChecks(o, said, first.value);
+  const on = goalFor(o, said);
+  if (!on.ok) return on;
+  const unknown = await unknownChecks(o, said, landsAt(o, on.value, first.value));
   if (unknown !== '') return err(unknown);
   const taken = await copiedFor(o, input, said);
   if (!taken.ok) return taken;
   // Files named by their copies were committed just now, or before: HEAD read again is the task's base.
   const head = taken.value.input === input && taken.value.said === said ? first : await cards(taken.value, () => headOf(o.repo));
   if (!head.ok) return err(head.error.message);
-  const note = await noteOf(o, said, head.value);
-  return ok({ base: head.value, ...taken.value, ...(note === '' ? {} : { note }) });
+  const note = await noteOf(o, said, on.value, landsAt(o, on.value, head.value));
+  return ok({ base: head.value, ...taken.value, intent: intentOf(taken.value.input, taken.value.said), on: on.value, note });
 };
 
-/** **A task whose work lives on an unmerged goal joins it** (`goal-stack.ts`, play-test 2026-09-30): named by the
- *  front, or found by a file the brief names that only that goal's branch holds. `null`: it is a task of its own. */
-/** The goal a task joins: only the one the chat named, itself or through the tasks it depends on. */
-type OnGoal = { readonly goalId: string };
-const goalFor = (o: Filing, said: Said, { planned }: { readonly planned: boolean }): Result<OnGoal | null, string> => {
-  if (planned) return (said.dependsOn ?? []).length > 0 ? err('not filed: depends_on belongs to a task on a shared goal branch; file this as one task on that goal') : ok(null);
+/** The unmerged goal a task joins (`goal-stack.ts`): only the one the chat named, itself or through the tasks it depends
+ *  on. `null`: it is a task of its own. */
+const goalFor = (o: Filing, said: Said): Result<string | null, string> => {
+  if (isPlan(said)) return (said.dependsOn ?? []).length > 0 ? err('not filed: depends_on belongs to a task on a shared goal branch; file this as one task on that goal') : ok(null);
   const after = dependencyGoal(o.store, said.onGoal, said.dependsOn ?? []);
   if (!after.ok) return err(`not filed: ${after.error}`);
-  return ok(after.value === undefined || after.value === '' ? null : { goalId: after.value });
+  return ok(after.value === undefined || after.value === '' ? null : after.value);
 };
-const onGoal = (o: Filing, on: OnGoal, intent: Intent, { dependsOn = [], origin, checks }: Said): string => {
-  const joined = o.tasks.join(on.goalId, briefLine(intent), intent.mode, { dependsOn, origin, ...(checks === undefined ? {} : { mustPass: checks }), ...(o.parentRequest === undefined ? {} : { parentRequest: o.parentRequest }) });
-  return joined.ok ? joined.value : `not filed: ${joined.error}`;
+const onGoal = (o: Filing, goalId: string, intent: Intent, { dependsOn = [], origin, checks, commits }: Said): string | (() => Promise<string>) => {
+  const joined = o.tasks.join(goalId, briefLine(intent), intent.mode, { dependsOn, origin, commits, ...(checks === undefined ? {} : { mustPass: checks }), ...(o.parentRequest === undefined ? {} : { parentRequest: o.parentRequest }) });
+  return joined.ok ? () => Promise.resolve(joined.value) : `not filed: ${joined.error}`;
 };
 
 /** Supplied fields join every goal, including a single-line ask, without rewriting layout or repeating passages. */
 const goalBrief = (words: string, spec: Said['spec']): string =>
   [words, ...(spec?.constraints ?? []).filter((c) => !words.includes(c)).map((c) => `Constraint: ${c}`), ...(spec?.doneWhen ?? []).filter((d) => !words.includes(d)).map((d) => `Done when: ${d}`)].join('\n');
 
-/** What a filing reads before it writes anything: HEAD, the line read as an intent, whether it is a plan, and the goal
- *  it joins. */
-type Read = Taken & { readonly plan: boolean; readonly intent: Intent; readonly on: OnGoal | null };
-const readFor = async (o: Filing, typed: string, saidTyped: Said): Promise<Result<Read, string | Born>> => {
-  const head = await beforeFiling(o, typed, saidTyped);
-  return head.ok ? cards(head.value, () => readOn(o, head.value)) : head;
-};
-const readOn = (o: Filing, taken: Taken): Result<Read, string> => {
-  const { input, said } = taken;
-  // The chat's pieces are a goal: its card decides (A1).
-  const plan = isPlan(said);
-  const intent = intentOf(input, said);
-  const on = goalFor(o, said, { planned: plan });
-  return on.ok ? ok({ ...taken, plan, intent, on: on.value }) : on;
-};
-
-/** What a lone task keeps of its filing beyond its words. */
-const keptWith = ({ issue, review, checks }: Said): Pick<Alone, 'issue' | 'review' | 'mustPass'> => ({ ...(issue === undefined ? {} : { issue }), ...(review === undefined ? {} : { review }), ...(checks === undefined ? {} : { mustPass: checks }) });
-/** The row it writes — a goal, a join, or a task — and, for a task, what follows its row: its setup. */
-const written = (o: Filing, r: Read): string | (() => Promise<string>) => {
+type Written = string | Promise<string> | (() => Promise<string>);
+/** The row it writes — a goal, a join, or a task — and what follows it: a task's setup, then its ack. Plain words where
+ *  nothing new was filed, so no note says how it lands. */
+const written = (o: Filing, r: Read): Written => {
   const { input, said } = r;
-  const goal = r.plan && said.plan !== undefined ? o.tasks.plan(goalBrief(input, said.spec), said.plan, said.owner, { origin: said.origin, ...(o.parentRequest === undefined ? {} : { parent: o.parentRequest }) }) : null;
-  if (goal !== null) return goal.ok ? goal.value.ack : goal.error;
-  const line = briefLine(r.intent);
-  return r.on === null ? fileAlone(o, { input, intent: r.intent, line, base: r.base, origin: said.origin, waits: said.waits === true, ...typedBy(input, said), ...(said.line === undefined ? {} : { sent: said.line }), ...keptWith(said) }) : onGoal(o, r.on, r.intent, said);
+  // The chat's pieces are a goal: its card decides (A1).
+  const goal = isPlan(said) && said.plan !== undefined ? o.tasks.plan(goalBrief(input, said.spec), said.plan, said.owner, { origin: said.origin, ...(o.parentRequest === undefined ? {} : { parent: o.parentRequest }) }) : null;
+  if (goal !== null) return goal.ok ? () => Promise.resolve(goal.value.ack) : goal.error;
+  return r.on === null ? fileAlone(o, r) : onGoal(o, r.on, r.intent, said);
 };
 
 /** **File one line as a task and say what happened, in the ack's own words** — its reads beside every other filing's.
@@ -417,51 +409,61 @@ export const delegated = async (o: Filing, input: string, said: Said): Promise<s
   const next = await oneAtATime(`filing:${o.repo === '' ? o.cwd : o.repo}`, async () => {
     const r = await read;
     if (!r.ok) return r.error;
+    // Asked before the stop, which a cut-off sets as well: the answer says why.
+    const off = o.off?.() ?? null; if (off !== null) return off;
     if (r.value.carded !== true && o.stopped?.() === true) return CANCELLED;
     // After a copy-in, the row and its setup are the card's too (`cards`).
-    const row = cards(r.value, () => written(o, r.value)), noted = (ack: string): string => (r.value.note === undefined ? ack : `${ack}\n${r.value.note}`);
-    return typeof row === 'string' ? noted(row) : (): Promise<string> => cards(r.value, row).then(noted);
+    const row = cards(r.value, () => written(o, r.value)), noted = (ack: string): string => (r.value.note === '' ? ack : `${ack}\n${r.value.note}`);
+    return typeof row === 'function' ? (): Promise<string> => cards(r.value, row).then(noted) : row;
   });
   // Out of the bare folder's slot before filing again: the repo's filings queue on their own.
   if (typeof next === 'object') return refiled(o, input, said, next);
   return typeof next === 'string' ? next : next();
 };
 
-/** A task of its own, cut from HEAD: the hash, the contract — its row now — then the fork plan mode or a start. */
-/** How a row is set up: `waits`, the chat chose it. */
-type How = { readonly waits: boolean };
 /** **The line the person typed, kept with the task the chat filed from it**: the chat's hand-over is its own reading, and
  *  a worker and its reviewer judge by the person's words. Only a person's line, and only where the brief is not it. */
 const typedBy = (input: string, said: Said): { readonly owner?: string } => {
   const typed = said.person === true ? (said.owner ?? '').trim() : '';
   return typed === '' || typed === input.trim() ? {} : { owner: typed };
 };
-type Alone = How & { readonly origin: Origin; readonly input: string; readonly intent: Intent; readonly line: string; readonly base: string; readonly owner?: string; readonly sent?: Said['line']; readonly issue?: IssueRef; readonly review?: 'full'; readonly mustPass?: readonly string[] };
-const fileAlone = (o: Filing, { input, intent, line, base, origin, owner, sent, issue, review, mustPass, ...how }: Alone): string | (() => Promise<string>) => {
+
+/** The task a line already is. The chat is told how that one lands, with its goal where it is part of one, and where that
+ *  squashes what this line asked to keep apart, that the request was not on it. */
+const filedBefore = async (o: Filing, said: Said, { id, hash }: { readonly id: string; readonly hash: string }): Promise<string> => {
+  const ack = alreadyFiled(id, hash);
+  if (!toldLanding(said)) return ack;
+  const goal = taskIn(o.store, id)?.goalId ?? null, kept = commitsSeparate(o.store, goal ?? id), row = { kind: goal === null ? 'task' : 'goal', ...kept } as const;
+  const lost = said.commits === 'separate' && !kept.separate && (await wayFor(o.repo, row)) === 'squash';
+  return `${ack}\n${lost ? `#${id} was filed without the separate commits asked for now\n` : ''}${await landingSaid(o.repo, row)}`;
+};
+/** A task of its own: its row, then its setup. */
+const fileAlone = (o: Filing, { input, said, intent, base }: Read): Written => {
+  const line = briefLine(intent), { origin, issue, checks: mustPass, line: sent, review, commits } = said;
   // What actually made this task, hashed: the same line on the same base *is* the task that already exists, and
   // filing it twice — a relay retry, a second client, a re-sent phone message — now costs nothing (§5).
   const compiled = compileMemory(o.store, o.repo);
   const filed = fileTask(o.store, { origin, repoRoot: o.repo, ...(o.parentRequest === undefined ? {} : { parentRequest: o.parentRequest }), base, brief: line, rulesHash: hashOf(compiled.rules), cardHash: hashOf(compiled.card), ...(issue === undefined ? {} : { issue }), ...(mustPass === undefined ? {} : { mustPass }) }, intent.mode);
   if (!filed.ok) return `could not file the task: ${filed.error.message}`;
-  if (filed.value.existing) return alreadyFiled(filed.value.id, filed.value.hash);
+  if (filed.value.existing) return filedBefore(o, said, filed.value);
   const id = filed.value.id;
-  o.bus.emit({ type: 'task.created', taskId: id, brief: line, ...(owner === undefined ? {} : { owner }), compiled: { task: intent.task, constraints: [...intent.constraints], doneWhen: [...intent.doneWhen], mode: intent.mode }, ...(sent === undefined ? {} : { line: sent }), ...(review === undefined ? {} : { review }) });
+  o.bus.emit({ type: 'task.created', taskId: id, brief: line, ...typedBy(input, said), compiled: { task: intent.task, constraints: [...intent.constraints], doneWhen: [...intent.doneWhen], mode: intent.mode }, ...(sent === undefined ? {} : { line: sent }), review, commits });
   return () => {
-    const setup = setUp(o, intent, { id, input, line }, how);
+    const setup = setUp(o, intent, { id, input, line }, said);
     return o.news === undefined ? setup.then((r) => (r.ok ? r.value : r.error)) : preparing({ store: o.store, bus: o.bus, news: o.news }, { id, ack: ackOf(intent, { said: input, id }) }, setup);
   };
 };
 
 /** A filed row's setup, and the one way it fails (front-door E1): a contract it cannot read, or a throw anywhere in it,
  *  parks the row — its brief kept — with the one command that starts it again; never a row left preparing for ever. */
-const setUp = async (o: Filing, intent: Intent, task: Filed, how: How): Promise<Result<string, string>> => {
-  const ran = await tryCatch(() => forked(o, intent, task, how));
+const setUp = async (o: Filing, intent: Intent, task: Filed, said: Said): Promise<Result<string, string>> => {
+  const ran = await tryCatch(() => forked(o, intent, task, said));
   return ran.ok ? ran.value : err(parked(o, intent, task, `not started — ${ran.error.message}, then \`/resume ${task.id}\``));
 };
 
 /** The contract read at its base, then the fork plan mode or a start: ok for a task started or carded, an error for one
  *  parked with what to fix. */
-const forked = async (o: Filing, intent: Intent, task: Filed, { waits }: How): Promise<Result<string, string>> => {
+const forked = async (o: Filing, intent: Intent, task: Filed, { waits }: Said): Promise<Result<string, string>> => {
   const contract = await contracted(o, task.id);
   if (!contract.ok) return err(parked(o, intent, task, `not started — ${contract.error}, then \`/resume ${task.id}\``));
   // The row's base was read before briefy committed the contract; the task forks from that commit, so the base
@@ -470,6 +472,6 @@ const forked = async (o: Filing, intent: Intent, task: Filed, { waits }: How): P
   const fork: Fork = { start: contract.value };
   // Work the chat chose on a key paid per call waits for your start on every dial but full-auto really on — shadow asks
   // too (cards2-8); all else starts.
-  const asks = waits && inForce(o.tasks.profile(), o.tasks.shadow().state) !== 'full-auto' && o.tasks.billedStart(intent.mode);
+  const asks = waits === true && inForce(o.tasks.profile(), o.tasks.shadow().state) !== 'full-auto' && o.tasks.billedStart(intent.mode);
   return ok(asks ? paidFork(o, intent, task, fork) : startFork(o, intent, task, fork));
 };

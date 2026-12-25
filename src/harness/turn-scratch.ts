@@ -2,26 +2,30 @@
 // CLI asked none). The chat picked fixed names in /tmp — `/tmp/dzpptx-build`, `/tmp/vcap_work` — so a later run reused
 // an earlier run's build script, a folder one line made was "outside this folder" to the next edit, and about twelve
 // folders were left loose in /tmp. Now a turn the person typed has one folder of its own under the system's temp folder,
-// named once per turn and handed to each shell line of the turn as TMPDIR (TMP,
-// TEMP, and LibreOffice's profile in it). What a line or an edit of the turn makes there, or anywhere in temp, is the
+// named once per turn, handed to each shell line of the turn as TMPDIR (TMP, TEMP, and LibreOffice's profile in it) and
+// open to those lines (`workers/jail-turn.ts`). What a line or an edit of the turn makes there, or anywhere in temp, is the
 // turn's own (`tools/shell.ts`, `own-door.ts`). The folder goes when the turn ends — kept only where the project holds a
-// link into it — and one left behind (a daemon that stopped mid-turn) is swept a day on, as the undo snapshots are.
+// link into it — and one left behind by a process that is gone is swept.
 import { randomUUID } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { cp, lstat, mkdir, readdir, readlink, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readlink, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { within } from '../core/files.js';
+import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
+import { pidThere } from '../pid.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
+import { newTurnFolder, readyTurns, turnsFolder, turnsStand, usersFolder } from '../workers/jail-turn.js';
 import { wholeWritten } from '../workers/jail-written.js';
+import { outOfTheWay, setAside } from '../workers/left-behind.js';
 
-/** The name every turn's folder starts with: what the sweep looks for, and nothing else. */
-const TURN_PREFIX = 'briefy-turn-';
 const DAY_MS = 86_400_000;
-/** Random characters in a turn's folder name. */
+/** Random characters in the name of a copy made beside a link. */
 const NAME_CHARS = 8;
 const PRIVATE = 0o700;
+/** How an earlier Briefy named a turn's folder, beside the others in the temp folder. */
+const EARLIER = 'briefy-turn-';
 /** How deep the project is read for a link into the folder, and the folders that are never the person's own. */
 const LINK_DEPTH = 2;
 const SKIPPED: ReadonlySet<string> = new Set(['.git', 'node_modules']);
@@ -29,7 +33,6 @@ const SKIPPED: ReadonlySet<string> = new Set(['.git', 'node_modules']);
 type Turn = { readonly turnId: string; readonly dir: string; readonly began: number };
 /** The turn now in each folder the chat serves: one at a time (`front-lane.ts`). */
 const turns = new Map<string, Turn>();
-
 
 type Link = { readonly link: string; readonly to: string };
 /** The link at `at`, where its target lies in `dir`. */
@@ -74,19 +77,30 @@ const leave = async (cwd: string, turn: Turn): Promise<void> => {
   await tryCatch(() => writeFile(join(turn.dir, KEPT), cwd));
 };
 
-/** A turn folder a day old that no project links into any more (`KEPT`). */
-const stale = async (at: string, now: number): Promise<boolean> => {
-  const s = await tryCatch(() => lstat(at));
-  if (!s.ok || !s.value.isDirectory() || now - s.value.mtimeMs < DAY_MS) return false;
+/** Whether no project links into a turn's folder any more (`KEPT`). */
+const unlinked = async (at: string): Promise<boolean> => {
   const from = await tryCatch(async () => String(await wholeWritten(join(at, KEPT))));
   return !from.ok || (await linksInto(from.value, onDiskSoFar(at))).length === 0;
 };
-/** Turn folders a day old, left by a daemon that stopped mid-turn: removed — but for one a project still links into. */
-const sweep = async (now = Date.now()): Promise<void> => {
-  const names = await tryCatch(() => readdir(tmpdir()));
-  for (const name of names.ok ? names.value : []) {
-    const at = join(tmpdir(), name);
-    if (name.startsWith(TURN_PREFIX) && await stale(at, now)) await rm(at, { recursive: true, force: true });
+/** Whether the process a turn's folder is named after (`newTurnFolder`) is gone. */
+const ended = (name: string): boolean => { const pid = Number(name.split('-')[0]); return Number.isInteger(pid) && pid > 0 && !pidThere(pid); };
+/** A real folder of the user's that nothing has touched for a day. */
+const dayOld = async (at: string): Promise<boolean> => { const there = await usersFolder(at); return there !== null && Date.now() - there.mtimeMs >= DAY_MS; };
+const entriesOf = async (dir: string): Promise<readonly string[]> => { const listed = await tryCatch(() => readdir(dir)); return listed.ok ? listed.value : []; };
+/** The folders the log has said are left, each once. */
+const saidLeft = new Set<string>();
+/** Turn folders whose process is gone, removed, and an earlier Briefy's a day old, which lie in the shared temp folder and
+ *  are only ever moved out of it. One a project still links into stays. */
+const sweep = async (): Promise<void> => {
+  const parent = turnsFolder(), temp = onDiskSoFar(tmpdir());
+  if (await readyTurns()) {
+    for (const name of (await entriesOf(parent)).filter(ended)) if (await unlinked(join(parent, name))) await outOfTheWay(join(parent, name), `turn-${name}`);
+  }
+  for (const at of (await entriesOf(temp)).filter((name) => name.startsWith(EARLIER)).map((name) => join(temp, name))) {
+    if (!(await dayOld(at)) || !(await unlinked(at))) continue;
+    const gone = await setAside(at, basename(at));
+    if (!gone.ok && !saidLeft.has(at)) log(`a turn's folder is left in the temp folder: ${gone.error.message}`);
+    if (!gone.ok) saidLeft.add(at);
   }
 };
 
@@ -97,18 +111,24 @@ export const turnFolder = (cwd: string, turnId: string): string => {
   if (was?.turnId === turnId) return was.dir;
   if (was !== undefined) void leave(cwd, was);
   void sweep();
-  const dir = join(onDiskSoFar(tmpdir()), `${TURN_PREFIX}${randomUUID().slice(0, NAME_CHARS)}`);
+  const dir = newTurnFolder();
   turns.set(cwd, { turnId, dir, began: Date.now() });
   return dir;
+};
+
+/** Said once in the log: why the lines of a turn have no folder of their own. */
+let said = false;
+const noFolder = (): void => {
+  if (!said) log(`the chat's turns have no temp folder of their own: none of the names Briefy tries in ${dirname(turnsFolder())}, from ${basename(turnsFolder())} on, could be used`);
+  said = true;
 };
 
 /** **The turn's folder, made**: private, and the turn's own — or null where it could not be made as one. */
 export const turnScratch = async (cwd: string, turnId: string): Promise<string | null> => {
   const dir = turnFolder(cwd, turnId);
+  if (!(await turnsStand(dir))) { noFolder(); return null; }
   const made = await tryCatch(() => mkdir(dir, { mode: PRIVATE }));
-  if (made.ok) return dir;
-  const there = await tryCatch(() => stat(dir));
-  return there.ok && there.value.isDirectory() && there.value.uid === process.getuid?.() ? dir : null;
+  return made.ok || (await usersFolder(dir)) !== null ? dir : null;
 };
 
 /** **When the turn began**: a file born since is one it made, and may change or delete as its own. */

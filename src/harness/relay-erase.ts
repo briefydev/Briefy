@@ -3,7 +3,7 @@
 // `ERASE_KEY`: `POST /erase/<daemon id>`, `authorization: Bearer <ERASE_KEY>`. Unset, as on `briefy relay` and on a relay
 // you deploy yourself, there is no such path. A Mac that still dials claims its id again: it is unpaired first.
 import { tokenHash } from '../core/relay.js';
-import { attempt } from '../core/result.js';
+import { attempt, valueOr } from '../core/result.js';
 
 /** The path the Worker sends its object, which no public path reaches: the Worker forwards relay paths alone. */
 export const ERASE = '/erase';
@@ -16,6 +16,5 @@ export const erasedId = async (secret: string | undefined, method: string, path:
   if (!authorization.startsWith('Bearer ')) return null;
   const bearer = authorization.slice('Bearer '.length);
   if ((await tokenHash(bearer)) !== (await tokenHash(secret))) return null;
-  const read = attempt(() => decodeURIComponent(id));
-  return read.ok ? read.value : null;
+  return valueOr(attempt(() => decodeURIComponent(id)), null);
 };

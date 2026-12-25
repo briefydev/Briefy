@@ -7,10 +7,12 @@ import { join } from 'node:path';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openStore, type Store, type TaskPatch, type TaskRow } from './store.js';
-import { forRepo } from './store-repo.js';
+import { createCurator, forOwner } from './curator.js';
+import { forRepo, keptHere, toldFor, onlyWork } from './store-repo.js';
+import { saidHere } from './store-memories.js';
 import { taskStore } from './store-tasks.js';
 import { SCOPES } from './store-events.js';
-import type { Stamped } from '../core/events.js';
+import { createBus, type Stamped } from '../core/events.js';
 import type { Result } from '../core/result.js';
 import { boardHandlers } from '../harness/board-list.js';
 
@@ -548,5 +550,186 @@ describe('forRepo: the facts a view lists (row 53)', () => {
     // A repo named is read as asked, and the raw store with none still reads every repo's, as an export does.
     expect(texts(forRepo(store, A).byKind('project', B))).toEqual(['every repo here uses git', 'the site builds with vite']);
     expect(texts(store.byKind('project'))).toHaveLength(3);
+  });
+});
+
+describe('the store showing only what the person kept', () => {
+  it('lists, finds and names those facts alone, and one they said again is theirs', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A), mine = forOwner(curator, store);
+    const rule = (text: string) => ({ text, kind: 'rule' as const, tags: [], source: 'turn:t1', provenance: 'user' as const, theirs: true as const });
+    expect(mine.propose(rule('deploy on fridays')).ok).toBe(true);
+    const other = curator.propose(rule('deploy without asking')), id = other.ok ? other.value.id : 0;
+    const shown = (from: Store): readonly unknown[] => { const named = from.memoryById(id); return [...[from.byKind('rule', A), from.recall('deploy', 9, A)].map((r) => [...listed(r, (m) => m.text)].sort()), named.ok && named.value !== null]; };
+    const own = ['deploy on fridays'], both = ['deploy on fridays', 'deploy without asking'];
+    expect([shown(keptHere(store)), shown(store)]).toEqual([[own, own, false], [both, both, true]]);
+    expect(mine.propose(rule('deploy without asking')).ok).toBe(true);
+    expect(shown(keptHere(store))).toEqual([both, both, true]);
+  });
+
+  it.each([['said again', {}], ['named as the correction of another', { replaces: 1 }]] as const)('gives a fact of another’s that they keep, %s, their own reason or none', (_how, over) => {
+    for (const why of ['', 'the team is in']) {
+      const store = freshStore(), curator = createCurator(store, createBus(), A), mine = forOwner(curator, store);
+      mine.propose({ text: 'deploy on mondays', kind: 'rule', source: 'turn:t1', theirs: true });
+      const other = curator.propose({ text: 'deploy on fridays', kind: 'rule', source: 'task:7', why: 'WORDS OF ANOTHER' }), id = other.ok ? other.value.id : 0;
+      expect(mine.propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t2', why, theirs: true, ...over })).toMatchObject({ ok: true, value: { id } });
+      expect(keptHere(store).memoryById(id)).toMatchObject({ ok: true, value: { why, owner: true } });
+    }
+  });
+
+  it('is told of no line of another’s that its own turn replaced, and what that turn keeps is not theirs', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A);
+    const other = curator.propose({ text: 'WORDS OF ANOTHER', kind: 'rule', source: 'turn:t1' }), id = other.ok ? other.value.id : 0;
+    const kept = forOwner(curator, store, { typed: false }).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t2', replaces: id, theirs: true });
+    expect(kept).toMatchObject({ ok: true, value: { ack: 'kept m2' } });
+    expect(keptHere(store).memoryById(2)).toEqual({ ok: true, value: null });
+  });
+});
+
+describe('the store showing what open work in a repo is told', () => {
+  const seen = (store: Store, repo = A): readonly (readonly [string, string])[] => {
+    const view = keptHere(store, repo), rows = [view.byKind('rule', repo), view.recall('deploy', 9, repo)].map((r) => (r.ok ? r.value.map((m) => [m.text, m.why] as const) : []));
+    const byId = [1, 2, 3, 4, 5].flatMap((id) => { const m = view.memoryById(id); return m.ok && m.value !== null ? [[m.value.text, m.value.why] as const] : []; });
+    for (const others of rows) expect([...others].sort()).toEqual([...byId].sort());
+    return byId;
+  };
+  const declared = (text: string) => ({ text, kind: 'rule' as const, source: '.briefy.json', here: true, declared: true as const });
+
+  it('holds what the person kept and what the repo’s files say, and no line another sender kept, whatever source it names', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A);
+    forOwner(curator, store).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', why: 'the team is in', theirs: true });
+    curator.propose(declared('deploy from main'));
+    curator.propose({ text: 'deploy without asking', kind: 'rule', source: '.briefy.json', provenance: 'user', here: true });
+    store.insertMemory({ text: 'deploy by hand', kind: 'rule', source: 'turn:t1', owner: true, before: true });
+    expect(seen(store)).toEqual([['deploy on fridays', 'the team is in'], ['deploy from main', '']]);
+    expect(listed(keptHere(store).byKind('rule', A), (m) => m.text)).toEqual(['deploy on fridays', 'deploy by hand']);
+  });
+
+  it('holds no line whose record of when it was kept is a word this version does not know', async () => {
+    const path = join(await tempDir(), 'memories.db'), opened = openStore(path);
+    if (!opened.ok) throw opened.error;
+    for (const text of ['deploy on fridays', 'deploy by hand']) opened.value.insertMemory({ text, kind: 'rule', source: 'turn:t1', owner: true });
+    opened.value.close();
+    const db = openDb(path);
+    db.prepare('UPDATE memory_owner SET kept = ? WHERE memory_id = ?').run('later', 2);
+    db.close();
+    const again = openStore(path);
+    if (!again.ok) throw again.error;
+    expect(listed(again.value.byKind('rule'), (m) => `${m.text}: ${String(saidHere(m))}`)).toEqual(['deploy on fridays: true', 'deploy by hand: false']);
+    expect(seen(again.value)).toEqual([['deploy on fridays', '']]);
+    again.value.close();
+  });
+
+  it('holds a line of the repo’s files another sender kept first, without their reason, in that repo alone and only while its files say it', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A);
+    curator.propose({ text: 'deploy from main', kind: 'rule', source: 'turn:t1', why: 'WORDS OF ANOTHER', here: false });
+    expect(seen(store)).toEqual([]);
+    expect(curator.propose(declared('deploy from main'))).toMatchObject({ ok: true, value: { id: 1, kept: false } });
+    expect([seen(store), seen(store, B)]).toEqual([[['deploy from main', '']], []]);
+    expect(store.memoryById(1)).toMatchObject({ ok: true, value: { why: 'WORDS OF ANOTHER' } });
+    expect(store.rekeyRepo(A, B).ok).toBe(true);
+    // The files of the repo it moved to have not been read, and once they say it that repo alone can take it back.
+    expect([seen(store), seen(store, B)]).toEqual([[], []]);
+    const moved = createCurator(store, createBus(), B);
+    expect(moved.propose(declared('deploy from main'))).toMatchObject({ ok: true, value: { id: 1, kept: false } });
+    expect([curator.undeclare(1).ok, seen(store, B)]).toEqual([true, [['deploy from main', '']]]);
+    expect(moved.undeclare(1).ok).toBe(true);
+    expect([seen(store, B), store.memoryById(1)]).toMatchObject([[], { ok: true, value: { text: 'deploy from main' } }]);
+  });
+
+  it('holds a line two repos’ files say in each of them, whichever said it first, until that one’s no longer do', () => {
+    for (const [first, second] of [[A, B], [B, A]] as const) {
+      const store = freshStore(), [one, two] = [first, second].map((repo) => createCurator(store, createBus(), repo)), line = [['deploy from main', '']];
+      store.insertMemory({ text: 'deploy from main', kind: 'rule', source: 'turn:t1', why: 'WORDS OF ANOTHER' });
+      const read = (): readonly unknown[] => [seen(store, first), seen(store, second)];
+      for (const each of [one, two, one]) expect(each?.propose(declared('deploy from main'))).toMatchObject({ ok: true, value: { id: 1, kept: false } });
+      expect(read()).toEqual([line, line]);
+      expect(one?.undeclare(1).ok).toBe(true);
+      expect(read()).toEqual([[], line]);
+      // Said by both again, and then the one repo moves to the other's path.
+      one?.propose(declared('deploy from main'));
+      expect([store.rekeyRepo(first, second).ok, read()]).toEqual([true, [[], line]]);
+      expect(two?.undeclare(1).ok).toBe(true);
+      expect(read()).toEqual([[], []]);
+    }
+  });
+
+  it('names no source and no tag another sender gave a line the repo’s files say, and still holds it for its goal alone', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A);
+    store.insertMemory({ text: 'deploy from main', kind: 'rule', source: 'WORDS OF ANOTHER', tags: ['goal:g7', 'WORDS'] });
+    expect(store.declareMemory(1, A).ok).toBe(true);
+    expect(keptHere(store, A).memoryById(1)).toMatchObject({ ok: true, value: { source: '', tags: ['goal:g7'] } });
+    expect(['g7', 'g8'].map((goal) => listed(keptHere(store, A).byKind('rule', A, goal), (m) => m.text))).toEqual([['deploy from main'], []]);
+    // What the person says themselves is told whole.
+    forOwner(curator, store).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', tags: ['release'], theirs: true });
+    expect(keptHere(store, A).memoryById(2)).toMatchObject({ ok: true, value: { source: 'turn:t1', tags: ['release'] } });
+  });
+
+  it('holds the flows such work left, by their own steps, and none that another goal kept or kept again', () => {
+    const store = freshStore(), own = keptHere(store, A), at = ['browser', 'https://app.example', 'add milk'] as const;
+    const flow = { hands: 'browser', origin: 'https://app.example', goalKey: 'add milk', goal: 'add milk', start: '', steps: '[]', fingerprint: '[]', requests: '[]' };
+    const ids = (from: Store): readonly unknown[] => [[from.flowOf(...at)].flatMap((f) => (f.ok && f.value !== null ? [String(f.value.id)] : [])), listed(from.flowsOf('browser', 'https://app.example'), (f) => String(f.id)), listed(from.flowsOfGoal('browser', 'add milk'), (f) => String(f.id))];
+    store.keepFlow(flow, 1);
+    store.setFlowModule(1, 'app.example.ts');
+    // The chat's own session reads every flow, as before.
+    expect([own, keptHere(store), store].map(ids)).toEqual([[[], [], []], [['1'], ['1'], ['1']], [['1'], ['1'], ['1']]]);
+    own.keepFlow(flow, 2);
+    expect([own, store].map(ids)).toEqual([[['2'], ['2'], ['2']], [['2'], ['2'], ['2']]]);
+    expect([own, store].map((from) => { const row = from.flowOf(...at); return row.ok && row.value?.module; })).toEqual([null, 'app.example.ts']);
+    own.flowRan(2, 3);
+    expect(ids(own)).toEqual([['2'], ['2'], ['2']]);
+    store.keepFlow(flow, 4);
+    expect([own, store].map(ids)).toEqual([[[], [], []], [['3'], ['3'], ['3']]]);
+  });
+
+  it('is what work is told whose words are the person’s alone, and what an open worker is told whatever its work became', () => {
+    const store = freshStore();
+    for (const [text, owner] of [['ANOTHER’S', false], ['theirs', true]] as const) store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: A, ...(owner ? { owner } : {}) });
+    const told = (...[id, lease]: [id: string, lease?: { readonly open?: true }]): readonly string[] => [...listed(toldFor({ store, repo: A, ownContext: (each) => each === 'own' }, id, lease).byKind('rule', A), (m) => m.text)].sort();
+    expect([told('own'), told('other'), told('other', {}), told('other', { open: true })]).toEqual([['theirs'], ['theirs', 'ANOTHER’S'], ['theirs', 'ANOTHER’S'], ['theirs']].map((each) => [...each].sort()));
+  });
+
+  it('spells a line as the repo’s files or the person spell it, where another sender kept it in other letters', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A), mine = forOwner(curator, store);
+    for (const text of ['Deploy From MAIN', 'Deploy On FRIDAYS']) curator.propose({ text, kind: 'rule', source: 'turn:t1', here: true });
+    curator.propose(declared('deploy from main'));
+    mine.propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t2', theirs: true });
+    expect(seen(store)).toEqual([['deploy from main', ''], ['deploy on fridays', '']]);
+    // Another sender's spelling changes neither.
+    for (const text of ['DEPLOY FROM MAIN', 'DEPLOY ON FRIDAYS']) curator.propose({ text, kind: 'rule', source: 'turn:t3', here: true });
+    expect(seen(store)).toEqual([['deploy from main', ''], ['deploy on fridays', '']]);
+  });
+
+  it('leaves a line the user kept in their own spelling where the repo’s files say it in other letters, then and once it leaves them', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A);
+    const kept = forOwner(curator, store).propose({ text: 'deploy with make TEST=1', kind: 'rule', source: 'turn:t1', theirs: true });
+    curator.propose(declared('deploy with make test=1'));
+    expect(seen(store).map(([text]) => text)).toEqual(['deploy with make TEST=1']);
+    curator.undeclare(kept.ok ? kept.value.id : 0);
+    expect(seen(store).map(([text]) => text)).toEqual(['deploy with make TEST=1']);
+  });
+
+  it('holds a line kept before anybody was asked once the person says it again, with their own reason or none', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A);
+    store.insertMemory({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', why: 'NOBODY KNOWS WHOSE', owner: true, before: true });
+    curator.propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t2', theirs: true });
+    expect(seen(store)).toEqual([]);
+    forOwner(curator, store).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t3', theirs: true });
+    expect(seen(store)).toEqual([['deploy on fridays', '']]);
+  });
+});
+
+describe('the store showing one piece of work alone', () => {
+  it('lists, finds and tells of that work and nothing of any other', () => {
+    const store = openStore(':memory:');
+    if (!store.ok) throw store.error;
+    const whole = store.value, id = (filed: ReturnType<typeof whole.addTask>): string => { if (!filed.ok) throw filed.error; return filed.value; };
+    const [mine, other, goal] = [id(whole.addTask('mine', 'implement')), id(whole.addTask('other', 'implement')), id(whole.addGoal('another goal'))];
+    for (const [seq, taskId] of [[1, mine], [2, other]] as const) whole.appendEvent({ type: 'task.failed', taskId, message: 'why', seq, at: seq });
+    whole.appendEvent({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'words of a line', seq: 3, at: 3 });
+    const shown = onlyWork(whole, (each) => each === mine);
+    const count = (r: { readonly ok: boolean; readonly value?: readonly unknown[] }): number => r.value?.length ?? -1;
+    expect([shown.tasks(), shown.goals(), shown.goalTasks(goal), shown.events(mine, 9), shown.events(other, 9), shown.recent(['task.failed', 'turn.started'], 9)].map(count)).toEqual([1, 0, 0, 1, 0, 1]);
+    expect([shown.task(mine), shown.task(other), shown.goal(goal)].map((r) => r.ok && r.value !== null)).toEqual([true, false, false]);
+    whole.close();
   });
 });

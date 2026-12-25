@@ -7,9 +7,9 @@
 // jail (`attach`), and Esc closes it again. That path is the terminal worker of 17.2 kept whole — its hooks,
 // its facts directory, its status line — because a developer typing in it is still inside Briefy's boundary.
 import { contextForClaude, OWN_SERVER, workerMcpBridge } from './context-servers.js';
-import { flagSettings, NO_SETUP, pluginDirs, settingsWith, workerArguments, type Setup } from './claude-arguments.js';
+import { effortFlag, flagSettings, NO_SETUP, permissionsOf, pluginDirs, settingsWith, workerArguments, type Setup } from './claude-arguments.js';
 import { textOnlyReach } from './claude-reach.js';
-import type { PermissionMode, Query, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
+import type { PermissionMode, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 import { WORKER } from '../core/budgets.js';
@@ -19,8 +19,9 @@ import { err, ok, tryCatch } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { isObject } from '../core/schema.js';
 import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, WorkerScreen } from './adapter.js';
-import { ASK_TOOL, forbidHook, refusalOf, permissionGate, sendOn, steerOn, type Session } from './claude-stream.js';
-import { spawnEnv } from './env.js';
+import { ASK_TOOL, forbidHook, refusalOf, sendOn, steerOn, type Session } from './claude-stream.js';
+import { spawnEnv } from './env.js'; import { openFirst, pathCarried } from './terminal-env.js'; import { claudeApart, CLAUDE_NAMES, flagLevel, typedLevel } from './claude-terminal.js';
+import { ownSandbox } from './claude-switches.js';
 import { hookSettings } from './hooks.js';
 import { plansFirst, PLAN_NAMED } from './claude-plan.js';
 import { killGroup, quoted } from '../core/shell.js';
@@ -35,10 +36,10 @@ import { OUTSIDE_SPEC, runOutside } from './outside.js'; import { workerOutputJs
 import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
-import { mcpConfigFile } from './own-config.js';
+import { mcpConfigFile, mcpFolder } from './own-config.js';
 import { ruledAgain } from './final-call.js';
-import { REWRITES, type Hooks } from './own-programs.js';
-import { carryRepo, carrySetup, projectSetup, setupStamp, stillAsks, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
+import { REWRITES, type Hooks } from './own-programs.js'; import { callsOf } from './claude-open.js';
+import { openRules } from './claude-local.js'; import { carryRepo, carrySetup, projectSetup, setupStamp, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
 import { nestedNotes } from './nested-notes.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
@@ -77,8 +78,9 @@ const capabilityOn = (id: 'claude-code' | 'claude-code-key', quota: 'plan' | 'ap
   quota,
   bootMs: 5000,
   network: 'self',
-  screen: 'stream',
-  attach: true,
+  screen: 'stream', attach: true,
+  // With no sandbox its own permission mode decides each call, and Briefy asks first at its hard limits (`claude-open.ts`).
+  mayOpen: '$SHELL', cliDecides: true,
   hostsTools: true,
   // Read when asked, not fixed at boot: the login's own catalog lands behind the boot (`catalog.ts`), and a model chosen
   // on the picker must be one this adapter declares, or the role row says it fell back. Each dated slot is the vendor's
@@ -128,10 +130,11 @@ const ASKS_DEVELOPER: ReadonlyMap<string, string> = new Map([
  *
  *  **Briefy stays the enforcer in every one of them**: on the attach terminal that is the hook, which sees every call.
  *  The word only stops the CLI showing a dial of its own that Briefy would overrule. The headless session is not
- *  started in these words — see `sdkMode`. */
+ *  started in these words where it is sandboxed — see `sdkMode`. */
 export const PERMISSION_MODE: Readonly<Record<Profile, string>> = { manual: 'manual', 'auto-edits': 'acceptEdits', plan: 'plan', 'full-auto': 'auto' };
 
-/** The mode the **SDK** session is started in: `default` on every position but plan. The flag's words above are for
+/** The mode a **sandboxed** headless session is started in: `default` on every position but plan (with no sandbox, the
+ *  dial's own: `claude-open.ts`). The flag's words above are for
  *  the terminal, whose hook sends every call to the gate whatever the mode; headless the gate is `canUseTool`, and
  *  a call the SDK's own mode approves never raises it. Probed live on 2026-09-13 on the real adapter, jailed:
  *
@@ -159,7 +162,7 @@ const statusLine = (facts: string): Readonly<Record<string, unknown>> => ({ type
  *  CLI's own switch (`sharedLogin`) points it at the login your own `claude` keeps — nothing of it copied, masked or read
  *  here. `commands`: its every command in the jail (`jail-prefix.ts`), the CLI itself outside it. `login`: on your key, the
  *  placeholder and the forwarder instead, and no sign-in of yours in reach (task row 126). */
-const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin()): Record<string, string> => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, CLAUDE_CONFIG_DIR: w.home, ...login, ...factsEnv(w.facts), ...w.commands });
+const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin(), started = spawnEnv(o, CLAUDE_NAMES)): Record<string, string> => ({ ...started, ...pathCarried(o, started), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, CLAUDE_CONFIG_DIR: w.home, ...login, ...factsEnv(w.facts), ...w.commands });
 
 /** The one process the SDK starts: the CLI itself outside the jail, so it reads its own login (task row 106), every
  *  command it runs inside it through its prefix (`cliEnv`). `started` hands the process back, so a park can wait for it
@@ -178,14 +181,6 @@ const ownSpawn =
   };
 
 const NOT_NAMED = 'the vendor has not named this session yet, so there is nothing on disk to resume';
-/** The level a flag setting names, as the SDK types it, and the levels it takes mid-session (`max` too: 0.3.289). */
-type Effort = NonNullable<Parameters<Query['applyFlagSettings']>[0]['effortLevel']>;
-const LEVELS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-/** The levels only another CLI names, each as the nearest this one has. */
-const NEAREST: ReadonlyMap<string | null, Effort> = new Map([['minimal', 'low'], ['ultra', 'max']]);
-/** A level the flag takes; for a word that is no level, null: the CLI's own. */
-const flagLevel = (effort: string | null): Effort | null => LEVELS.find((l) => l === effort) ?? NEAREST.get(effort) ?? null;
-
 /** A turn in flight, so a park interrupts only what is running and waits for it to end before the process goes. */
 const turns = (): { readonly track: (turn: AsyncGenerator<WorkerEvent>) => AsyncGenerator<WorkerEvent>; readonly over: () => Promise<void> | null } => {
   let running: Promise<void> | null = null;
@@ -223,9 +218,9 @@ async function* stoppedBy(turn: AsyncGenerator<WorkerEvent>, signal: AbortSignal
 /** The flags the attach terminal is started with: the same boundary the headless session runs inside, and the
  *  session to resume. Never a fresh conversation — a terminal that opens on a blank session is not this
  *  worker's terminal, it is a second worker loose in its worktree. */
-export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly session: string; readonly mcp: string | null; readonly wall?: readonly Readonly<Record<string, unknown>>[]; readonly plugins?: readonly string[]; readonly hooks?: Hooks }): readonly string[] => [
+export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly session: string; readonly mcp: string | null; readonly wall?: readonly Readonly<Record<string, unknown>>[]; readonly plugins?: readonly string[]; readonly hooks?: Hooks; readonly rules?: Setup['rules'] }): readonly string[] => [
   // The hooks handed on beside Briefy's, but those that may change a call: here nothing rules on it again (`final-call.ts`).
-  '--settings', hookSettings(facts, { disableRemoteControl: true, statusLine: statusLine(facts) }, at.wall, Object.fromEntries(Object.entries(at.hooks ?? {}).filter(([event]) => event !== REWRITES))),
+  '--settings', hookSettings(facts, { ...permissionsOf(at.rules), disableRemoteControl: true, statusLine: statusLine(facts) }, at.wall, Object.fromEntries(Object.entries(at.hooks ?? {}).filter(([event]) => event !== REWRITES))),
   '--permission-mode', PERMISSION_MODE[o.profile],
   // The developer's own settings, as the private home holds them (`worker-setup.ts`) — never the repo's project or
   // local ones (the security pass of 2026-09-25). Briefy's hooks and status line above are flag settings, which
@@ -235,7 +230,7 @@ export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly sessio
   // The servers and plugins the headless session opened with, and no others (`worker-setup.ts projectSetup`).
   '--strict-mcp-config',
   ...(at.mcp === null ? [] : ['--mcp-config', at.mcp]), ...pluginDirs(at.plugins ?? []),
-  ...(o.model === undefined ? [] : ['--model', o.model]),
+  ...(o.model === undefined ? [] : ['--model', o.model]), ...effortFlag(typedLevel(o)),
   '--resume', at.session,
 ];
 
@@ -253,7 +248,7 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     file: CLI,
     // The developer at their own CLI (task row 7), on what the headless session of this home opened with: their settings,
     // skills, plugins and servers, and the repo's where they trusted it, less what `worker-setup.ts` keeps out; and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
-    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: w.setup.servers.path, wall: wall.hooks, plugins: [...(o.packs ?? []), ...w.setup.plugins], hooks: w.setup.hooks }),
+    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: w.setup.servers.path, wall: wall.hooks, plugins: [...(o.packs ?? []), ...w.setup.plugins], hooks: w.setup.hooks, rules: w.setup.rules }),
     present: true,
     // What the CLI draws for on the attach terminal: its own colours at truecolor, its own key protocol.
     env: { ...cliEnv(o, w), ...ROOM_TERMINAL },
@@ -319,6 +314,8 @@ const projectSessions = async (dir: string) => {
 const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
   // Your hooks run in its jail, so the jail reads their scripts, and your skills, read where they live.
   capability: pay.capability, shares: workerShares, setup: setupStamp,
+  // A worker reads no project's settings for it.
+  ownSandbox: () => ownSandbox(),
   // Your own CLI in a room of its own (rooms P1b, task row 4): `claude-room.ts` — on your plan's sign-in alone.
   ...(pay.room ? { room: claudeRoom(CAPABILITY) } : {}),
   sessions: async (dir) => pay.capability.quota === 'plan'
@@ -330,13 +327,12 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // Every command this worker's CLI runs, in its jail, and its file tools held to the same lines (task row 106): written
     // once, read by the session and the terminal.
     const { home, facts, jail } = seededHome(o);
-    const commands = jailedCommands(jail, o.workerId);
+    const first = openFirst(o, CLAUDE_NAMES), commands = jailedCommands(jail, o.workerId, { first }, o.terminal);
     // `briefy browser do` from the attach terminal, or a shell the worker runs, lands its ask here (T5).
     const asks = watchAsks(facts, (ask, signal) => answerAsk(o.browser, ask, signal));
     const redial = lineWritten(join(facts, DIAL_FILE));
     let profile = o.profile;
-    const dial = (to: Profile): void => { profile = to; redial(dialLine(to)); };
-    dial(o.profile);
+    redial(dialLine(profile));
     // The two channels a person answers through, cuttable by a park (P15), and the process a park waits out.
     const held = cuttable(o);
     const login = pay.login(o.workerId);
@@ -347,9 +343,10 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // A plan login runs the installed CLI, own calls on or off: Anthropic allows no Agent SDK on it unless approved
     // (`providers/index.ts sessionCandidates`). Your key keeps the SDK.
     const binary = pay.capability.quota === 'plan';
-    let rewrites = false, setup = NO_SETUP;
-    const forbids = { ...o, jail }, { allowedTools } = contextForClaude(o.context ?? []), flags = flagSettings(o), notes = nestedNotes(o.cwd);
-    const gate = plansFirst(() => profile, permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, own: home }));
+    let rewrites = false, setup = NO_SETUP, ownEnv: Readonly<Record<string, string>> = {};
+    const forbids = { ...o, jail }, { allowedTools } = contextForClaude(o.context ?? []), flags = flagSettings(o), typed = typedLevel(o), notes = nestedNotes(o.cwd);
+    const calls = callsOf({ o, held, walls: { reporting: REPORTING_TOOLS, own: home }, boxed: sdkMode(o.profile), rewrites: () => rewrites, dial: () => profile, query: () => q });
+    const env = { ...cliEnv(o, { home, facts, commands }, login?.env ?? {}), ...HEADLESS_SHELL, ...NO_MEMORY, ...cacheLife(), ...CLIENT_APP };
     const options: SdkOptions = {
         ...claudeExecutable(),
         cwd: o.cwd,
@@ -375,17 +372,19 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // prompt-worthy, and `auto` is documented as answering prompts with the vendor's own classifier. So
         // anything that must see **every** call — the never-rules, and what a task has touched — belongs on the
         // hook or on the announced-call stream, never here.
-        permissionMode: sdkMode(o.profile),
-        canUseTool: ruledAgain(gate, { refuse: refusalOf(forbids), rewrites: () => rewrites, allowed: allowedTools }),
-        hooks: { PreToolUse: [{ hooks: [forbidHook(forbids), stillAsks(home, () => rewrites)] }], ...notes, PostToolUse: [...PLAN_NAMED, ...notes.PostToolUse ?? []] },
+        // With no sandbox the CLI's own mode does decide, and Briefy asks first at its hard limits (`claude-open.ts`).
+        permissionMode: calls.mode, ...(typed === null ? {} : { effort: typed }),
+        canUseTool: ruledAgain(plansFirst(() => profile, calls.gate), { refuse: refusalOf(forbids), rewrites: () => rewrites && !calls.decides(), allowed: allowedTools }),
+        hooks: { PreToolUse: [{ hooks: [forbidHook(forbids), calls.hook] }], ...notes, PostToolUse: [...PLAN_NAMED, ...notes.PostToolUse ?? []] },
         spawnClaudeCodeProcess: ownSpawn(o, (started) => { child = started; }, (ending) => { cleanup = Promise.all([cleanup, tryCatch(() => ending)]).then(([, killed]) => { if (!killed.ok) cleanupError ??= killed.error; }); }),
         // The role table is the only thing that names a model for a spawn (16.5b): absent means absent, and the
         // row says the table named nothing rather than a tier silently becoming the strongest one.
         outputFormat: { type: 'json_schema', schema: workerOutputJsonSchema },
         // Five minutes of cache: a worker's calls come seconds apart (row 79). The attach terminal keeps the CLI's hour.
         // And no memory of the CLI's own (decision 26): nothing a worker saves reaches a later task.
-        env: { ...cliEnv(o, { home, facts, commands }, login?.env ?? {}), ...HEADLESS_SHELL, ...NO_MEMORY, ...cacheLife(), ...CLIENT_APP },
-        // Your own settings, as a worker takes them, never the repo's (`worker-setup.ts`).
+        env,
+        // Your own settings, as a worker takes them, never the repo's, but its rules that narrow for one with no sandbox
+        // (`worker-setup.ts`).
         settingSources: ['user'],
         ...(o.textOnly === true ? textOnlyReach(o.model) : {}),
         additionalDirectories: [o.cwd],
@@ -398,16 +397,17 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
-    const opened = (): ClaudeQuery => { const on = { ...options, ...settingsWith(flags, setup.hooks) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
+    const opened = (): ClaudeQuery => { const on = { ...options, env: { ...env, ...ownEnv }, ...settingsWith(flags, setup) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
     // What your setup left out heads the first turn; a setup that failed fails that turn through the session instead.
-    const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads, serversStartIn(jail, o.workerId))), told = saidFirst(() => yours.then((mine) => mine.said, () => []));
+    const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads, serversStartIn(jail, o.workerId, first), { open: o.asYou !== undefined })), rules = o.asYou === undefined ? undefined : openRules(o.cwd), told = saidFirst(() => Promise.all([yours, rules]).then(([mine, held]) => [...claudeApart(o, env), ...mine.said, ...held?.said ?? []], () => []));
     // …and the servers its CLI starts itself, yours here, your plugins' and the context ones, in their file. A job answered
     // from its own text starts none, and no hook.
     const q = lazyClaudeQuery(async () => {
-      const [mine, project] = await Promise.all([yours, o.textOnly === true ? NO_PROJECT : projectSetup(o.cwd).then((found) => carryRepo(home, found))]);
+      const [mine, project, ofProject] = await Promise.all([yours, o.textOnly === true ? NO_PROJECT : projectSetup(o.cwd).then((found) => carryRepo(home, found)), rules]);
       rewrites = mine.rewrites === true;
+      [ownEnv] = await Promise.all([calls.env(env), mcpFolder()]);
       const plugins = [...(project.plugin === null ? [] : [project.plugin]), ...mine.plugins];
-      setup = o.textOnly === true ? { ...NO_SETUP, plugins } : { plugins, hooks: mine.hooks, servers: mcpConfigFile({ ...mine.servers, ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }) };
+      setup = o.textOnly === true ? { ...NO_SETUP, plugins } : { plugins, hooks: mine.hooks, rules: ofProject?.rules, servers: mcpConfigFile({ ...mine.servers, ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }) };
       return opened();
     });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
@@ -418,7 +418,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       session: () => session.sessionId,
       // The terminal reads your own `claude`'s login, at the moment it needs it — on your key too: a terminal is interactive
       // Claude Code, which a plan's API credit does not cover (`claude-key.ts`).
-      open: (spawned, id) => attachTerminal(spawned, { facts, home, sessionId: id, commands, jail, setup }),
+      open: (spawned, id) => attachTerminal(spawned, { facts, home, sessionId: id, commands: { ...commands, ...ownEnv }, jail, setup }),
     });
     const close = async (): Promise<void> => {
       const detached = at.detach();
@@ -427,7 +427,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       const closing = q.close();
       login?.forget();
       await closing;
-      await exited(child, WORKER.parkExitMs); await cleanup; const terminal = await detached; await setup.servers.remove(); if (!terminal.ok) throw new Error(terminal.error);
+      await exited(child, WORKER.parkExitMs); await cleanup; await calls.close(); const terminal = await detached; await setup.servers.remove(); if (!terminal.ok) throw new Error(terminal.error);
       if (cleanupError !== null) throw cleanupError;
     };
     // A stop cancels the lines steered into the send that no turn has begun (`steerOn`): none runs after it, and each
@@ -436,8 +436,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     return {
       id: o.workerId,
       capability: pay.capability,
-      send: (input, signal, report) => turn.track(stoppedBy(told(sendOn(session, input, signal, report)), signal, interrupt)),
-      dial, levelOf: flagLevel,
+      send: (input, signal, report) => turn.track(stoppedBy(told(calls.turn(sendOn(session, input, signal, report), signal)), signal, interrupt)),
+      dial: (to) => { profile = to; redial(dialLine(to)); calls.redial(); }, levelOf: flagLevel,
       interrupt, steer: (text, line) => steerOn(session, text, line),
       // Where this session is on disk, for the worker that takes it up after a stop (5a): its transcript is in this home.
       kept: () => (session.sessionId === '' ? null : { home, cwd: o.cwd, session: session.sessionId }),
@@ -445,7 +445,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       // The level the next turn thinks at, on this warm session: a flag setting, which the CLI applies mid-session
       // (streaming input) and which the prompt cache survives on Opus 5.5. Null clears it back to the vendor's own.
       tune: async ({ effort }) => {
-        await tryCatch(() => q.applyFlagSettings({ effortLevel: flagLevel(effort) }));
+        await tryCatch(() => q.applyFlagSettings({ effortLevel: flagLevel(effort) ?? typed }));
       },
       // Row 50: the model of the next call on this live session, measured at 0.9 s with every turn kept. A model the
       // bundled CLI does not know is refused here in its own words, and the switch rotates instead.

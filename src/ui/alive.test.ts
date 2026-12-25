@@ -101,7 +101,7 @@ describe('the local echo (C2)', () => {
   });
 
   it('never echoes a command whose answer has a surface of its own', () => {
-    expect(reduceClient(initial('front'), { type: 'local.echo', text: '/why 3' }).lines).toHaveLength(0);
+    expect(reduceClient(initial('front'), { type: 'local.echo', text: '/why m3' }).lines).toHaveLength(0);
   });
 
   // A line that waits in the daemon behind another client's turn (row 41): that turn's lines land under its echo, so

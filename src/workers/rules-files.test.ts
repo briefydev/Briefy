@@ -119,6 +119,9 @@ describe('what a worker is told to write into its commits', () => {
     const [kept, sentences, none] = await Promise.all([rulesWith(commit, conventional), rulesWith(commit, plain), rulesWith(commit)]);
     expect(kept).toContain('## Committing\nThis repo’s history writes Conventional Commits: word a commit’s subject `fix: <summary>`.\n');
     for (const rules of [sentences, none]) expect(rules).not.toContain('## Committing');
+    // A branch of no stated kind names no type, so the worker picks the one its change is.
+    const unstated = commitRules({ taskId: '58', branch: 'feat/x', model: '', commit: { brief: commit.brief, attribution: 'none' } });
+    expect(await rulesWith(unstated, conventional)).toContain('word a commit’s subject `<feat|fix|refactor|docs|test|chore>: <summary>`.\n');
     for (const rules of [kept, sentences, none]) {
       for (const habit of ['60 characters', 'imperative', 'a body when the change needs one', 'first letter', 'full stop']) expect(rules).not.toContain(habit);
     }
@@ -149,9 +152,10 @@ describe('what a worker is told to write into its commits', () => {
     expect(rules).toContain('git checkout -b');
     // And it says what to do instead, which is the half a refusal can never carry.
     expect(rules).toContain('If you commit yourself, keep the HEAD you are on.');
-    // And the one line every commit prints in the sandbox, said once, so it never reads as a commit that failed.
-    expect(rules).toContain("`error: Unable to create '…/packed-refs.lock'`: the sandbox keeps git out of the");
-    expect(rules).toContain('the commit has landed all the same. It is not a failure');
+    // And the one line every commit prints in the sandbox, said once, so it never reads as a commit that failed, and said
+    // as the sandbox's alone: a worker with none reads the same file.
+    expect(rules).toContain('If you run in Briefy’s sandbox, it keeps git out of the repository’s shared refs. A new branch is then refused');
+    expect(rules).toContain("`error: Unable to create '…/packed-refs.lock'` though it has landed. That is not a failure");
   });
 
   it('points a room’s CLI at the file Briefy keeps its branch and landing in, never a name that goes stale (task row 123)', async () => {

@@ -1,11 +1,16 @@
 // What the `+` form is offered (task row 64): each CLI by the name and mark the screen shows, and — in a folder that is
 // not a repo yet — the installed ones greyed, saying why, rather than nothing at all.
 import { leftOut } from '../core/left-out.js';
+import { ok } from '../core/result.js';
+import { asPersonFor } from '../memory/work-origin.js';
 import { describe, expect, it } from 'vitest';
 import { roomDoors } from '../workers/index.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
 import { greyedClis, NEEDS_GIT, roomControls } from './room-controls.js';
-import { offerOf } from './rooms-api.js';
+import { BACK } from './room-done.js';
+import type { RoomWay } from './room-login.js';
+import { offerOf, type Rooms } from './rooms-api.js';
+import { roomsOn } from './rooms-fixture.js';
 
 const door = (id: string): WorkerAdapter => {
   const found = roomDoors().find((a) => a.capability.id === id);
@@ -36,5 +41,29 @@ describe('a folder that is not a repo yet', () => {
     const greyed = greyedClis([door('codex')]);
     expect(await roomControls(null, 'this folder is not a git repo', () => greyed).roomClis?.()).toEqual(greyed);
     expect(await roomControls(null, 'workers are off', () => []).roomClis?.()).toEqual([]);
+  });
+});
+
+describe('an agent the person opens', () => {
+  it('is opened as theirs where they asked for it, also once its CLI is signed in from a card, and never on another caller’s call', async () => {
+    const h = await roomsOn(BACK), opened: boolean[] = [], signedIn: unknown[] = [];
+    let waits: RoomWay | null = null;
+    const rooms: Rooms = {
+      ...h.rooms, gate: () => Promise.resolve(ok(waits)),
+      device: async (_cli, _way, then) => { signedIn.push(await then()); return ok('sign in on the card'); },
+      open: (_cli, how) => { opened.push(how?.asPerson !== undefined); return Promise.resolve(ok('9')); },
+    };
+    const { room } = roomControls(rooms, 'no pool', () => []), asPerson = asPersonFor('here');
+    await room('codex', undefined, asPerson);
+    await room('codex', { hands: true }, asPerson);
+    waits = { login: 'signs-in', signIn: { command: 'codex', args: ['login'] } };
+    await room('codex', undefined, asPerson);
+    await room('codex', undefined, asPersonFor('program'));
+    waits = null;
+    await room('codex', undefined, asPersonFor('program'));
+    expect(opened).toEqual([true, true, true, false, false]);
+    // What the opening came to goes back to the sign-in, which says it.
+    expect(signedIn).toEqual([ok('9'), ok('9')]);
+    await h.close();
   });
 });

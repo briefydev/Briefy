@@ -15,7 +15,7 @@ import type { Compiled } from '../memory/compile.js';
 import { clearRulesFiles, keepRulesOut, rulesEditedIn, writeRulesFiles, type CommitRules } from './rules-files.js';
 import { freshenInstalled, installedIn, installInto, linkedIn, type Ignored, type Installed } from './deps.js';
 import { freshenedFor, providedFor } from './kept-install.js';
-import { advanceBranch } from './head.js';
+import { lastMove } from './head.js';
 import { excludeOwnFiles, OWN_FILES } from './own-files.js';
 import { daemonGit, pinCheckout, takenInBeforeRemoval, worktreesPruned } from './daemon-git.js';
 import { layOut } from './checkout-common.js';
@@ -25,7 +25,8 @@ import { namer, slotAt } from './slots.js';
 import { added, left, removed, takenBack } from './cut.js';
 import { cancellationSignal, withAbort } from '../core/abort.js';
 import { execOff } from './spawn-off.js';
-import { rulesFor, withUnfaithfulEdits } from './unfaithful.js';
+import { withUnfaithfulEdits } from './unfaithful.js';
+import { rulesWithLacked } from './lacked-below.js';
 import { emptyCliTemp } from './cli-temp.js';
 import { onDiskSoFar } from './jail-paths.js';
 import { recordAtCut } from './ignored-aside.js';
@@ -271,7 +272,7 @@ const ignoredIn = (repo: string): Ignored => async (name) => {
   return (await asked(name)) || asked(`${name}/`);
 };
 /** Where a repo's installs are kept, one per lockfile (`kept-install.ts`): under Briefy's home, named as its worktrees' root is. */
-const keptInstalls = (repo: string): string => join(paths.home, 'installs', basename(worktreeRoot(repo)));
+export const keptInstalls = (repo: string): string => join(paths.home, 'installs', basename(worktreeRoot(repo)));
 
 /** **A checkout's packages brought to its lockfile before its own checks** (`kept-install.ts freshenedFor`): the line
  *  the verdict says of it, '' where its lockfile is the one its packages were installed from. */
@@ -285,7 +286,7 @@ export const freshenInstalls = (w: { readonly repo: string; readonly path: strin
 export const furnish = async (repo: string, path: string, rules: Compiled, o: Pick<Cut, 'clone' | 'commit'>): Promise<Result<unknown, Error>> => {
   const ignored = ignoredIn(repo);
   const installed = await providedFor(gitIn, { repo, worktree: path, kept: keptInstalls(repo), ignored }, await installInto(repo, path, ignored, o));
-  const written = await writeRulesFiles(await rulesFor(rules, path, installed), path, basename(repo), o.commit ?? null);
+  const written = await writeRulesFiles(await rulesWithLacked({ repo, dir: path }, rules, installed), path, basename(repo), o.commit ?? null);
   // Briefy's files kept out of git, then what git ignores recorded as there from the cut, before any worker runs here.
   return written.ok ? excludeOwnFiles(path).then(() => recordAtCut(path)).then(() => written) : written;
 };
@@ -408,7 +409,7 @@ export const removeWorktree = async (w: Worktree, o: Uncommitted = { uncommitted
   // product reads. This is the ordering that makes that impossible, and it is here rather than in each caller
   // because every path that spends a checkout — a merge, a `/drop`, the boot sweep, the pool's own release —
   // comes through this one function.
-  await advanceBranch(w);
+  await lastMove(w, o.said);
   if (o.uncommitted === 'keep' && !(await clearedToGo(w.path))) return err(new Error(HOLDS_WORK));
   await takenInBeforeRemoval(w.path, w.repo);
   // The worktree knows its own repo; a caller without it (the results loop) passes the path alone.
@@ -477,7 +478,7 @@ export const renameBranch = async (w: Worktree, want: string, rules: Compiled, o
   const name = await namer(w);
   const named = o.fresh === true ? await untilFree(w.repo, want, name) : await renameOnto(w, want, o, name);
   if (!named.ok) return named;
-  const written = await writeRulesFiles(await rulesFor(rules, w.path, await claimedInstalled(w)), w.path, basename(w.repo), o.commit ?? null);
+  const written = await writeRulesIn(w, rules, o.commit);
   return written.ok ? ok({ ...w, branch: named.value }) : written;
 };
 
@@ -487,6 +488,9 @@ const claimedInstalled = async (w: Worktree): Promise<Installed> => {
   await freshenInstalled(w.repo, w.path);
   return providedFor(gitIn, { repo: w.repo, worktree: w.path, kept: keptInstalls(w.repo), ignored: ignoredIn(w.repo) }, await installedIn(w.path));
 };
+/** A new or claimed checkout's rules files, written from the rules as they are now. */
+export const writeRulesIn = async (w: Worktree, rules: Compiled, commit: CommitRules | null = null): Promise<Result<unknown, Error>> =>
+  writeRulesFiles(await rulesWithLacked({ repo: w.repo, dir: w.path }, rules, await claimedInstalled(w)), w.path, basename(w.repo), commit);
 
 /** This task's own branch from an earlier run: name the slot onto it, or take it up where it already exists. */
 const renameOnto = async (w: Worktree, branch: string, o: Cut, name: (branch: string) => Promise<Result<string, Error>>): Promise<Result<string, Error>> => {
@@ -552,7 +556,7 @@ export const rebaseWorktree = async (w: Worktree, want: string, rules: Compiled,
   // a tree without the work the branch was kept for.
   const onto = await daemonGit(w.path, ['checkout', '--detach', branch]);
   if (!onto.ok) return onto;
-  const written = await writeRulesFiles(await rulesFor(rules, w.path, await claimedInstalled(w)), w.path, basename(w.repo), o.commit ?? null);
+  const written = await writeRulesIn(w, rules, o.commit);
   if (!written.ok) return written;
   // The slot's own branch is noise once the task owns the checkout; a failure here leaves a stale branch, nothing more.
   if (w.branch !== '' && w.branch !== branch) await gitIn(w.repo, ['branch', '-D', w.branch]);

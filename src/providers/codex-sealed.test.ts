@@ -19,6 +19,7 @@ describe('a sealed codex thread turns off what the CLI has on', () => {
   it('turns off every feature listed on, keeps the wire’s two, and leaves the removed and the off alone', () => {
     const listing = ['apps  stable  true', 'shell_tool  stable  true', 'a_new_tool  under development  true', 'fast_mode  stable  true', 'enable_request_compression  stable  true', 'js_repl  removed  true', 'memories  stable  false', ''].join('\n');
     expect(featuresOff(listing)).toEqual({ apps: false, shell_tool: false, a_new_tool: false });
+    expect(featuresOff(listing, { named: 'all' })).toEqual({ apps: false, shell_tool: false, a_new_tool: false, memories: false });
   });
 
   it('names each configured MCP server off, sub-tables once, quoted names bare', () => {

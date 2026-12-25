@@ -3,8 +3,12 @@
 // everywhere; v15 stamps them once — with the single repo the store served, or with none when it served several
 // and nothing could honestly say whose they were — so nothing is shown to an attachment it has nothing to do
 // with, and nothing is guessed either (§13).
-import { ok, type Result } from '../core/result.js';
-import type { Store } from './store.js';
+import { mapOk, ok, type Result } from '../core/result.js';
+import type { Stamped } from '../core/events.js';
+import type { Memory, Store } from './store.js';
+import type { FlowRow } from './store-flows.js';
+import { saidHere } from './store-memories.js';
+import { filedWhere } from './work-origin.js';
 import type { GoalRow } from './store-goals.js';
 import type { TaskRow } from './store-tasks.js';
 import type { ShortJobRequest } from './short-jobs.js';
@@ -26,8 +30,10 @@ const own = <T extends { readonly repo: string | null }>(row: Result<T | null, E
  *
  *  **Events are read by `stamp`, the key the attachment's bus writes** (`boot.ts`: the folder, which is the repo
  *  where there is one). The bare view kept the raw `recent`, and `''` read as no filter, so a folder with no git
- *  opened on every repo's transcript (2026-09-21). One key for what the bus stamps and what the view replays (R7). */
-export const forRepo = (store: Store, repo: string, stamp: string = repo): Store => {
+ *  opened on every repo's transcript (2026-09-21). One key for what the bus stamps and what the view replays (R7).
+ *
+ *  `mayOpen`: whether the person's own work may open in this repo now, which each root filed here keeps. */
+export const forRepo = (store: Store, repo: string, stamp: string = repo, mayOpen?: () => boolean): Store => {
   // `from` passes through: a view that dropped it read "this week" as all time (found on the owner's store, 2026-09-25).
   const recent: Store['recent'] = (types, limit, _repo, from) => store.recent(types, limit, stamp, from);
   // **A memory list names its repo, or reads this one's** (row 53): this repo's facts and the global ones, so a rule
@@ -47,7 +53,7 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo): Store
   return {
     ...store,
     addTask: (brief, mode, request, replaces) => inRepo(store.addTask(brief, mode, mineOf(request), replaces)),
-    addTaskFrom: (origin, brief, mode, job = {}) => inRepo(store.addTaskFrom(origin, brief, mode, { ...job, request: mineOf(job.request) })),
+    addTaskFrom: (origin, brief, mode, job = {}) => inRepo(store.addTaskFrom(filedWhere(origin, mayOpen), brief, mode, { ...job, request: mineOf(job.request) })),
     addTasks: (jobs) => {
       const filed = store.addTasks(jobs.map((j) => ({ ...j, request: { ...j.request, repo } })));
       if (filed.ok) for (const id of filed.value) store.updateTask(id, { repo });
@@ -68,7 +74,7 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo): Store
     task: (id) => own(store.task(id), repo),
     goalTasks: (goalId) => mine(store.goalTasks(goalId), repo),
     taskCounts: () => store.taskCounts(repo),
-    addGoalFrom: (origin, line, owner) => goalInRepo(store.addGoalFrom(origin, line, owner)),
+    addGoalFrom: (origin, line, owner) => goalInRepo(store.addGoalFrom(filedWhere(origin, mayOpen), line, owner)),
     addGoal: (line, owner) => goalInRepo(store.addGoal(line, owner)),
     goals: (): Result<readonly GoalRow[], Error> => mine(store.goals(), repo),
     // One goal by its key, shown only where it is this repo's: the view `goals()` is, for one id.
@@ -76,4 +82,71 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo): Store
     recent,
     byKind,
   };
+};
+
+/** **The same store, showing only the work `of` says yes to**: its rows, and the events about it. What a turn the chat takes
+ *  by itself for the person reads (`harness/front.ts`), by whichever tool or command. */
+export const onlyWork = (store: Store, of: (id: string) => boolean): Store => {
+  const some = <T extends { readonly id: string }>(rows: Result<readonly T[], Error>): Result<readonly T[], Error> => (rows.ok ? ok(rows.value.filter((r) => of(r.id))) : rows);
+  const about = (e: Stamped): boolean => { const id = ('taskId' in e ? e.taskId : undefined) ?? ('goalId' in e ? e.goalId : undefined); return typeof id === 'string' && of(id); };
+  return {
+    ...store,
+    tasks: () => some(store.tasks()),
+    tasksIn: (repo, page) => { const read = store.tasksIn(repo, page); return read.ok ? ok({ ...read.value, rows: read.value.rows.filter((r) => of(r.id)) }) : read; },
+    goalTasks: (goalId) => some(store.goalTasks(goalId)),
+    goals: () => some(store.goals()),
+    task: (id) => (of(id) ? store.task(id) : ok(null)),
+    goal: (id) => (of(id) ? store.goal(id) : ok(null)),
+    goalDone: (goalId) => (of(goalId) ? store.goalDone(goalId) : ok(null)),
+    events: (id, ...how) => (of(id) ? store.events(id, ...how) : ok([])),
+    recent: (...asked) => { const read = store.recent(...asked); return read.ok ? ok(read.value.filter(about)) : read; },
+  };
+};
+
+const views = new WeakMap<Store, Map<string | undefined, Store>>();
+/** **The same store, showing only the memories the person kept** (`store-memories.ts Memory.owner`): all the chat reads of
+ *  them while it runs as the person. One view a store, so what is compiled from it is kept (`compile.ts`).
+ *
+ *  `openIn`: only what open work in that repo is told instead, which is what they kept since that was asked, and what the
+ *  repo's own files say. The reason, source and tags on a row the files alone say may be another sender's, so they are left out,
+ *  all but the goal it is for: that tag only narrows who is told the row. A browser or phone goal there runs the flows such work
+ *  left, by their own steps: a site's module is one file for everybody's. An element's kept name may be another sender's words,
+ *  so such a goal looks at the element again. */
+export const keptHere = (store: Store, openIn?: string): Store => {
+  const made = views.get(store) ?? new Map<string | undefined, Store>(), kept = made.get(openIn);
+  if (kept !== undefined) return kept;
+  const read = (m: Memory): readonly Memory[] => {
+    if (openIn === undefined || saidHere(m)) return m.owner === true ? [m] : [];
+    return m.declaredIn?.includes(openIn) === true ? [{ ...m, why: '', source: '', tags: m.tags.filter((tag) => tag.startsWith('goal:')) }] : [];
+  };
+  const ownFlow = (f: FlowRow): readonly FlowRow[] => (f.own ? [{ ...f, module: null }] : []);
+  const flows: Partial<Store> = openIn === undefined ? {} : {
+    keepFlow: (f, at) => store.keepFlow({ ...f, own: true }, at),
+    flowOf: (...asked) => mapOk(store.flowOf(...asked), (f) => (f === null ? null : ownFlow(f)[0] ?? null)),
+    flowsOf: (...asked) => mapOk(store.flowsOf(...asked), (rows) => rows.flatMap(ownFlow)),
+    flowsOfGoal: (...asked) => mapOk(store.flowsOfGoal(...asked), (rows) => rows.flatMap(ownFlow)),
+    looksOf: () => ok([]),
+  };
+  const view: Store = {
+    ...store, ...flows,
+    byKind: (...asked) => mapOk(store.byKind(...asked), (rows) => rows.flatMap(read)),
+    memoryById: (id) => mapOk(store.memoryById(id), (m) => (m === null ? null : read(m)[0] ?? null)),
+    recall: (query, limit, repo, scope) => mapOk(store.recall(query, limit, repo, { ...scope, ...(openIn === undefined ? { owner: true } : { openIn }) }), (rows) => rows.flatMap(read)),
+  };
+  views.set(store, made.set(openIn, view));
+  return view;
+};
+
+/** **The memories work is told**: those of `keptHere` for its repo where what it reads is the person's alone
+ *  (`work-origin.ts ownContext`), and every one the repo has for any other. `id`: a task or a goal. `lease`: the worker told,
+ *  which gets the first of them while it runs open, whatever its work has become. */
+export const toldFor = (o: { readonly store: Store; readonly repo: string; readonly ownContext?: ((id: string) => boolean) | undefined }, id: string, lease?: { readonly open?: true }): Store =>
+  lease?.open === true || o.ownContext?.(id) === true ? keptHere(o.store, o.repo) : o.store;
+
+/** **The memories a checkout's rules are written from**: every one only where work holds it and none of that work is the
+ *  user's own alone. */
+export const toldIn = (o: Parameters<typeof toldFor>[0], dir: string): Store => {
+  const tasks = o.store.tasks(), goals = o.store.goals();
+  const held = [...(tasks.ok ? tasks.value : []), ...(goals.ok ? goals.value : [])].filter((w) => w.worktree === dir);
+  return held.length > 0 && held.every(({ id }) => o.ownContext?.(id) !== true) ? o.store : keptHere(o.store, o.repo);
 };

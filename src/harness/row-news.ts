@@ -1,45 +1,65 @@
-// Every row change, said (scale step 6b, design §4.6 "every row change emits"): the store tells each write of a task's
-// row from the one place every write passes (`store-tasks.ts onRow`), and here it becomes one `task.row` on that repo's
-// bus — the row as the board answers it, its saved report's body never in it (`board.report` reads that). A step writes a row several times in one go (its action, its tokens, its
-// state), so the writes of one turn of the loop are said once each, after it: the newest row, never a write's own
-// stack. Live, as a worker's words are: a client that was away reads the board again, and only the connections that said they read rows hear these (`serve.ts forThisClient`).
+// Every row change, said: the store tells each write of a task's row from the one place every write passes
+// (`store-tasks.ts onRow`), and here it becomes one `task.row` on that repo's bus — the row as the board answers it, its saved
+// report's body never in it (`board.report` reads that). A step writes a row several times in one go, so the writes of one turn
+// of the loop are said once each, after it: the newest row. Live, as a worker's words are: a client that was away reads the board again, and only the connections that said they read rows hear these (`serve.ts forThisClient`).
 //
-// From the same place, each row's facts beside its words (board data, 2026-10-24): how much its work changed, counted
-// off git at a report or after its writes settle — never when a listing reads it — and how far its worker's plan has got. Both are written
-// on the row, so `board.list` and the `task.row` above read them off the kept row (`task-state.ts keep`): no body
-// parsed and no git asked, on a board of any length.
+// From the same place, each row's facts beside its words: how much its work changed, counted off git at a report or after its
+// writes settle, and how far its worker's plan has got. Both are written on the row, so no listing parses a body or asks git.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { resumeTaskRow } from './task-stop.js';
 import type { RowPlan } from '../core/board-row.js';
 import type { EventBus, Stamped } from '../core/events.js';
-import { tryCatch, type Result } from '../core/result.js';
+import { ok, tryCatch, type Result } from '../core/result.js';
+import { characters } from '../core/retained.js'; import { plural } from '../core/words.js';
 import { oneAtATime } from '../core/serialize.js';
-import { handedPlan, planned, type PlanItem, type Plans } from '../core/worker-plan.js';
+import { handedPlan, planCounts, planned, type Plans } from '../core/worker-plan.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { TaskPatch, TaskRow } from '../memory/store-tasks.js';
-import { boardRowOf } from './board-list.js';
+import { keptBefore, notTold } from '../memory/keep.js';
+import { countOf, unmarkedIn } from './import-said.js';
+import { liveBeside } from './brief.js';
+import { boardRowOf, hands } from './board-list.js';
 import { changeOf } from './branch-diff.js';
 import { parseCheckpoint, type TaskRunnerOptions } from './legs.js';
 import type { WorkerRef } from '../workers/adapter.js';
 import type { ExecutorExit } from '../workers/native-executor.js';
 
-/** What a row says while it is still waiting, said to both readers: the board seeds the next client to attach,
- *  the bus reaches the one already open (R16, R29). The gate learnt this about its own two waits — `queued`,
- *  then `starting`; this is the third, the boot a warm pool could not hide (P14), which wrote the row alone. The
- *  compile's spec and a goal's `after #N` say theirs through it too (row 59), so it asks only for the two readers. */
+/** What a row says while it is still waiting, said to both readers: the board seeds the next client to attach, and the bus
+ *  reaches the one already open. */
 export const waiting = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: EventBus }, taskId: string, line: string, more: { readonly wait?: Extract<Stamped, { type: 'task.alert' }>['wait'] | undefined; readonly why?: string | undefined; readonly dropped?: string | undefined; readonly routeHold?: Extract<Stamped, { type: 'task.alert' }>['routeHold'] } = {}): void => {
   o.store.updateTask(taskId, { lastAction: line });
   o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: line, ...(more.wait === undefined ? {} : { wait: more.wait }), ...(more.why === undefined ? {} : { why: more.why }), ...(more.dropped === undefined ? {} : { dropped: more.dropped }), ...(more.routeHold === undefined ? {} : { routeHold: more.routeHold }) });
 };
 
-/** **A resume taken is work about to start again, from that moment** (row 41): `queued`, as a filed task waits, with
- *  nothing said on the row yet — its stop is over — and the same said on the bus. It wrote nothing until a worker took
- *  it, a slot, a compile and a boot later, so the board, every client and the wait `briefy say --wait` and `briefy mcp`
- *  share read it as paused, or stranded, in between. */
+/** **A resume taken is work about to start again, from that moment**: `queued` on the row and on the bus, or the board and
+ *  every client that waits on it read it as paused until a worker takes it. */
 export const requeue = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, taskId: string, permittedStopRevision?: number, expectedRevision?: number): Result<void, Error> => resumeTaskRow(o, taskId, permittedStopRevision, expectedRevision);
 
 const bridgeEnd = (exit: ExecutorExit): string =>
   exit.bridge === undefined ? '' : ` · bridge closed by ${exit.bridge.by === 'server' ? 'Briefy' : 'the owner'} (${exit.bridge.code === null ? 'no code' : `code ${String(exit.bridge.code)}`})`;
+
+const NOT_TOLD = 'This work is not told of ';
+const saidLeftOut = (store: Store, taskId: string): boolean => {
+  const read = store.events(taskId, Number.MAX_SAFE_INTEGER, ['task.alert']);
+  return read.ok && read.value.some((e) => e.type === 'task.alert' && e.detail.startsWith(NOT_TOLD));
+};
+/** What this work is not told of, and what changes that; '' where it is told everything. */
+const leftOutOf = (o: Pick<TaskRunnerOptions, 'store' | 'repo' | 'traced' | 'config'>, row: TaskRow): string => {
+  const rows = notTold(o.store, o.repo, row.goalId), old = new Set(keptBefore(o.store, o.repo).map(({ id }) => id)), before = rows.filter(({ id }) => old.has(id)), servers = unmarkedIn(o.config?.().context);
+  const others = liveBeside(o.store, row.id, (id) => o.traced?.(id) !== true).map(({ id }) => `#${id}`);
+  const what = [...(rows.length === 0 ? [] : [`${plural(rows.length, 'line')} of memory not recorded as yours`]), ...(others.length === 0 ? [] : [`${others.join(', ')}, running beside it for others, which may change the same files`]), ...(servers.length === 0 ? [] : [`${countOf({ rows: [], servers })} not recorded as added by you`])];
+  const then = [...(before.length + servers.length === 0 ? [] : [`\`/import\` at this machine’s own terminal makes ${countOf({ rows: before, servers })} of these yours`]), ...(rows.length === before.length ? [] : ['a line you say at this machine is used'])];
+  return [...(what.length === 0 ? [] : [what.join(', nor of ')]), ...(then.length === 0 ? [] : [then.join('; ')])].join('. ');
+};
+/** What the user's own work is not told, said once for a task, or for all of a goal's; a review is told by the work it reads. */
+export const sayLeftOut = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'repo' | 'ownContext' | 'traced' | 'config'>, taskId: string): void => {
+  const row = o.ownContext?.(taskId) === true ? taskIn(o.store, taskId) : undefined;
+  if (row?.reviewOf !== null) return;
+  const beside = row.goalId === null ? ok([row]) : o.store.goalTasks(row.goalId), left = leftOutOf(o, row);
+  if (left === '' || (beside.ok ? beside.value : [row]).some(({ id }) => saidLeftOut(o.store, id))) return;
+  o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: `${NOT_TOLD}${left}` });
+};
 
 /** Ends Briefy or the owner asked for: a parked lease, the owner's end, its own caller. Kept on the row only, never a
  *  chat line: every parked worker ends this way, minutes after its task is done (never noisier). */
@@ -64,10 +84,27 @@ const rowTold = (bus: EventBus, row: TaskRow): void => {
 };
 
 /** A row said again though nothing on it was written: its review has let go of it, after the verdict's own write
- *  (`review-flight.ts`), and a wait on the task reads the board on it (`review-out.ts`). */
+ *  (`review-flight.ts`), and a wait on the task reads the board on it (`review-out.ts`); or Briefy took it in hand or let
+ *  go of it (`holding`). Only a finished row shows either. */
 export const rowAgain = (store: Store, bus: EventBus, taskId: string): void => {
   const row = taskIn(store, taskId);
-  if (row !== undefined) rowTold(bus, row);
+  if (row?.state === 'done') rowTold(bus, row);
+};
+
+type Said = { readonly store: Store; readonly bus: EventBus };
+/** The run of `holding` under way here: the key its tasks are held by, its own, so two runs on one task hold it apart. */
+const run = new AsyncLocalStorage<object>();
+/** Lets go of these before their run is over, and says each row nothing holds any more. */
+export const letGo = (o: Said, ids: readonly string[], key: unknown = run.getStore()): void => {
+  for (const id of ids.filter((held) => hands.drop(held, key))) rowAgain(o.store, o.bus, id);
+};
+/** Holds these finished tasks in Briefy's hands for as long as `work` runs, however it ends. */
+export const holding = async <T>(o: Said, ids: readonly string[], work: () => Promise<T>): Promise<T> => {
+  const key = {};
+  try {
+    for (const id of ids.filter((free) => hands.take(free, key))) rowAgain(o.store, o.bus, id);
+    return await run.run(key, work);
+  } finally { letGo(o, ids, key); }
 };
 
 /** Says each changed row once per turn of the loop while `on` holds; returns the store listener's removal. */
@@ -87,14 +124,11 @@ export const rowNews = (store: Pick<Store, 'onRow'>, bus: EventBus, on: () => bo
   });
 };
 
-/** A plan as its board row counts it: the steps done of all it holds. */
-const planOf = (items: readonly PlanItem[]): RowPlan => ({ done: items.filter((item) => item.state === 'done').length, total: items.length });
-
 /** The plan a saved checkpoint hands the next leg, as the worker's pane takes it (`live-worker.ts`): null where it
  *  names no step. */
 const checkpointPlan = (checkpoint: string | null): RowPlan | null => {
   const cp = parseCheckpoint(checkpoint);
-  const plan = cp === null ? null : planOf(handedPlan(cp.done, cp.remaining));
+  const plan = cp === null ? null : planCounts(handedPlan(cp.done, cp.remaining));
   return plan !== null && plan.total > 0 ? plan : null;
 };
 
@@ -111,15 +145,6 @@ const countable = (row: TaskRow | undefined, at: CountAt): boolean => row?.repo 
 const moved = (patch: TaskPatch): boolean => [patch.ownerRevision, patch.ownerToken, patch.repo, patch.state, patch.branch, patch.base, patch.landsOn, patch.worktree, patch.report].some((field) => field !== undefined && field !== null);
 
 const ownerExpected = (row: TaskRow): Pick<TaskPatch, 'expectedOwnerRevision' | 'expectedOwnerToken'> => ({ expectedOwnerRevision: row.ownerRevision ?? 0, expectedOwnerToken: row.ownerToken ?? '' });
-
-/** Counts retained text, not elapsed time. */
-const characters = (value: unknown): number => {
-  if (typeof value === 'string') return value.length;
-  if (value instanceof Map || value instanceof Set) return characters([...value]);
-  if (Array.isArray(value)) return value.reduce<number>((n, field: unknown) => n + characters(field), 0);
-  if (typeof value !== 'object' || value === null) return 0;
-  return Object.entries(value).reduce((n, [key, field]) => n + key.length + characters(field), 0);
-};
 
 /** Counts reports once per turn and writes once per quiet moment. Only running tasks keep worker state; reporting
  *  tickets live until their read finishes. Pending moments hold ids and flags, never rows or report bodies. */
@@ -254,7 +279,7 @@ export const rowFacts = (store: Store, bus: EventBus): (() => void) & { readonly
     const items = next?.[e.taskId]?.items ?? [];
     if (next === null || (items.length === 0 && live.plans[e.taskId] === undefined)) return;
     live.plans = next;
-    keepPlan(e.taskId, planOf(items));
+    keepPlan(e.taskId, planCounts(items));
   };
   const offPlan = bus.subscribe((e) => {
     if (e.type === 'worker.tool') listOn(e);

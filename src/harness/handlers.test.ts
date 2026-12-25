@@ -8,14 +8,19 @@ import { onHost } from '../workers/jail-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { CUT_OFF, type Off } from '../core/cut-off.js';
+import { oneAtATime } from '../core/serialize.js';
 import * as config from '../core/config.js';
 import { listFiles } from '../core/files.js';
 import { describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import type { Stamped } from '../core/events.js';
 import { boardPage, boardResult, frontListResult, frontToolsResult, previewResult, statusResult, STOP_NAMES_TURN, TASK_EVENT_LIMIT } from '../core/rpc.js';
+import type { Who } from '../core/hello.js';
+import { OWN_WORK_HERE } from '../core/own-work.js';
 import { err, ok, type Result } from '../core/result.js';
+import { holdSettings, settingIn } from '../core/setting.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { adapterOf, bootScripted, capabilityNamed, mustBoot, quietWorker, reportWith, type WorkerEvent } from '../evals/kit.js';
 import { ADAPTER_IDS, identityOf } from '../workers/adapter.js';
@@ -28,6 +33,7 @@ import { z } from 'zod';
 import { attachRepo, bootFront, bootShared } from './boot.js';
 import { NOT_A_REPO, type Booted } from './booted.js';
 import { handlersFor } from './handlers.js';
+import type { Asked } from './taking.js';
 import { frontToolsHandler } from './front-tools.js';
 import { createFrontTools, createToolBridge } from '../providers/mcp-rpc.js';
 import { repoState } from './repo-state.js';
@@ -49,7 +55,7 @@ const [ONE = 'codex'] = ADAPTER_IDS;
 // Deck coverage moves to deck.test.ts's existing "reaches commands, tasks and files from one query",
 // with the same empty rows/files and limit 100. tour-routes.test.ts checks the real tour table.
 // Only the duplicate standalone run/set/registrations retire; E82 still drives commands.
-const DAEMON_METHODS = ['repo.attach', 'repos.list', 'daemon.held', 'daemon.stop', 'folders.list', 'project.roots', 'project.create', 'browser.pair', 'browser.key', 'daemon.update', 'client.frame', 'hello', ...TOUR_METHODS];
+const DAEMON_METHODS = ['repo.attach', 'repos.list', 'daemon.held', 'daemon.stop', 'folders.list', 'project.roots', 'project.create', 'browser.pair', 'browser.key', 'daemon.update', 'ownwork.get', 'client.frame', 'hello', ...TOUR_METHODS];
 const PATHS: Readonly<Record<string, string>> = {
   'client.frame': 'on connect the live client keeps its last drawn picture; briefy paints it before attaching (task row 128)',
   status: 'the banner and hint bar, drawn from status on connect',
@@ -115,6 +121,8 @@ const PATHS: Readonly<Record<string, string>> = {
   // Settings dialog, 2026-10-01: connect/change reads and choices use the same surface.
   'settings.get': '/settings · ^A s · ≡ settings at the foot of the sidebar — read on connect and again on every change',
   'settings.set': '/settings · ^A s · ≡ settings at the foot of the sidebar, then ←→ or a click on a choice',
+  'ownwork.set': '/settings own-work sandbox|no-sandbox|default · Your own work on the Work tab of the settings',
+  'ownwork.get': 'never a developer action: `briefy doctor` asks it, to say where your own work runs as the running daemon holds it; in the room `/settings own-work` says it',
   'command.options': '/forget · /every · /replay — actual saved choices for guided commands',
   'command.preview': '/publish · /export · /drop — read action targets and effects before continuing',
   'schedule.preview': '/every — next run and time zone before adding a schedule',
@@ -252,7 +260,7 @@ describe('the daemon’s front tool door', () => {
       if (!r.ok) throw new Error(r.error);
       return frontToolsResult.parse(r.value);
     };
-    expect(await read()).toEqual({ tools, turn: null, mcpResults: true });
+    expect(await read()).toEqual({ tools, turn: null, mcpResults: true, news: true });
     lease.bind('task-a');
     const { turn } = await read();
     if (turn === null) throw new Error('task lease has no token');
@@ -281,7 +289,7 @@ describe('the daemon’s front tool door', () => {
       callTool: vi.fn(() => Promise.resolve(err('turn refused'))),
     };
     const handler = frontToolsHandler({ front });
-    expect(await handler({ action: 'list' })).toEqual(ok({ tools: [], turn: null }));
+    expect(await handler({ action: 'list' })).toEqual(ok({ tools: [], turn: null, news: true }));
     expect(front.tools).toHaveBeenCalledTimes(1);
     const call = { action: 'call', turn: 'owner', name: 'board', input: {} };
     expect(await handler({ ...call, answer: 'y' })).toEqual(err('front.tools needs {action: list} or {action: call, turn, name, input}'));
@@ -311,7 +319,7 @@ describe('the daemon’s front tool door', () => {
     const handler = frontToolsHandler({ front });
     const call = { action: 'call', owner, turn: 't1', name: 'board', input: { repo: 'tool argument', answer: 'y' } };
     const params = action === 'list' ? { action, owner } : call;
-    expect(await handler({ repo: '/attached', ...params })).toEqual(ok(action === 'list' ? listed : { rows: [] }));
+    expect(await handler({ repo: '/attached', ...params })).toEqual(ok(action === 'list' ? { ...listed, news: true } : { rows: [] }));
     if (action === 'list') {
       expect(front.tools).toHaveBeenCalledExactlyOnceWith(owner);
       expect(front.callTool).toHaveBeenCalledTimes(0);
@@ -319,6 +327,190 @@ describe('the daemon’s front tool door', () => {
       expect(front.callTool.mock.calls).toStrictEqual([[call, undefined]]);
       expect(front.tools).toHaveBeenCalledTimes(0);
     }
+  });
+});
+
+describe('the person’s own terminal, connected', () => {
+  it('has their session opened ahead of its first line, and no other connection does', async () => {
+    const b = await frontOn(await tempDir()), expects = vi.spyOn(b.front, 'expects').mockReturnValue(undefined);
+    const list = handlersFor(b).handlers.get('front.list'), opened: number[] = [];
+    for (const who of ['window', 'child', 'program', 'here'] as const) {
+      await list?.({}, undefined, () => Promise.resolve(who));
+      await Promise.resolve();
+      opened.push(expects.mock.calls.length);
+    }
+    expect(opened).toEqual([0, 0, 0, 1]);
+    await b.stop();
+  });
+
+  it('is the one that sets where the user’s own work runs, and is told so by what the settings read', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), own = (who?: Who): Asked | undefined => (who === undefined ? undefined : () => Promise.resolve(who));
+    const set = (who?: Who, to: 'sandbox' | null = 'sandbox'): unknown => handlers.get('ownwork.set')?.({ own: to }, undefined, own(who));
+    for (const who of ['window', 'child', 'program', undefined] as const) {
+      for (const to of ['sandbox', null] as const) expect(await set(who, to), String(who)).toEqual(err(OWN_WORK_HERE));
+      expect(await handlers.get('settings.get')?.({}, undefined, own(who)), String(who)).toMatchObject({ value: { ownWork: { held: null, sets: false } } });
+    }
+    // A settings line is nobody's own, and a change to the settings carries no such key.
+    expect(await handlers.get('settings.set')?.({ line: '/settings own-work sandbox' }, undefined, own('here'))).toEqual(err(OWN_WORK_HERE));
+    await handlers.get('settings.set')?.({ setting: { ownWork: 'sandbox' } }, undefined, own('here'));
+    expect(settingIn('ownWork', '')).toBeNull();
+    expect(await set('here')).toMatchObject({ ok: true });
+    expect(await handlers.get('settings.get')?.({}, undefined, own('here'))).toMatchObject({ value: { ownWork: { held: { value: 'sandbox', here: false }, sets: true } } });
+    expect(await set('here', null)).toMatchObject({ ok: true });
+    expect(settingIn('ownWork', '')).toBeNull();
+    await b.stop();
+    await config.writeConfig(paths.config, { prefer: {} });
+    holdSettings({});
+  });
+
+  it('begins no merge of a phone cut off while it waited for the repo, and leaves one asked for here to its turn', async () => {
+    const b = await frontOn(await tempRepo()), merge = handlersFor(b).handlers.get('task.merge'), phone = new AbortController();
+    const task = b.store.addTask('add it', 'implement'), at = { taskId: task.ok ? task.value : '' };
+    const before = Promise.withResolvers<undefined>(), turn = oneAtATime(b.repo, () => before.promise);
+    const theirs = merge?.(at, phone.signal), own = merge?.(at, phone.signal, () => Promise.resolve('window'));
+    phone.abort();
+    before.resolve(undefined);
+    await turn;
+    expect(await theirs).toEqual(err(CUT_OFF));
+    expect(await own).not.toEqual(err(CUT_OFF));
+    await b.stop();
+  });
+
+  it('leaves with a card’s answer whether the phone that gave it was cut off since', async () => {
+    const b = await frontOn(await tempDir()), answer = handlersFor(b).handlers.get('question.answer'), phone = new AbortController(), offs: (Off | undefined)[] = [];
+    for (const who of [undefined, (): Promise<Who> => Promise.resolve('window')]) {
+      const answered = b.asker.ask('land it?', ['y', 'n'], { answeredOff: (off) => { offs.push(off); } });
+      await answer?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'y' }, phone.signal, who);
+      await answered;
+    }
+    phone.abort();
+    expect(offs.map((off) => off?.())).toEqual([CUT_OFF, null]);
+    await b.stop();
+  });
+
+  it('is the one place an answer is told to have been given at, and one from another window or program is taken too', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), told: string[] = [];
+    for (const who of ['window', 'program', 'here'] as const) {
+      const answered = b.asker.ask('keep them?', ['y', 'n'], { answeredHere: () => { told.push(who); } });
+      await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'y' }, undefined, () => Promise.resolve(who));
+      expect(await answered).toBe('y');
+    }
+    expect(told).toEqual(['here']);
+    await b.stop();
+  });
+
+  it('is input for the user’s own work only on a prompt its worker reads, one picked too', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), marked: string[] = [];
+    vi.spyOn(b.front, 'ownContext').mockReturnValue(true);
+    vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });
+    for (const [taskId, who, extra] of [['1', 'window', {}], ['2', 'window', { toWorker: true }], ['3', 'here', { toWorker: true }]] as const) {
+      const answered = b.asker.ask('which?', ['a', 'b'], { taskId, kind: 'question', ...extra });
+      expect(await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'a' }, undefined, () => Promise.resolve(who))).toEqual(ok(true));
+      expect(await answered).toBe('a');
+    }
+    expect(marked).toEqual(['2']);
+    await b.stop();
+  });
+
+  it('is the one whose words leave a task the person’s alone, said to it or typed on its card', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b);
+    vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));
+    vi.spyOn(b.tasks, 'keys').mockReturnValue(ok('typed'));
+    const marked: string[] = [];
+    vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });
+    const said = async (who: 'here' | 'window' | 'program', n: string): Promise<void> => {
+      const as = (): Promise<typeof who> => Promise.resolve(who);
+      await handlers.get('task.tell')?.({ taskId: `1${n}`, text: 'words' }, undefined, as);
+      await handlers.get('task.keys')?.({ taskId: `2${n}`, bytes: 'words' }, undefined, as);
+      // One of the card's own answers, picked, is nobody's words; what is typed there is.
+      for (const [task, answer] of [['4', 'a'], ['3', 'neither']] as const) {
+        const answered = b.asker.ask('which?', ['a', 'b'], { taskId: `${task}${n}` });
+        await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer }, undefined, as);
+        await answered;
+      }
+    };
+    await said('here', '0');
+    expect(marked).toEqual([]);
+    await said('window', '1');
+    await said('program', '2');
+    expect(marked).toEqual(['11', '21', '31', '12', '22', '32']);
+    // Words that were refused reached nobody.
+    vi.mocked(b.tasks.tell).mockReturnValue(err('it has ended'));
+    expect([await handlers.get('task.tell')?.({ taskId: '1', text: 'words' }), marked.length]).toEqual([err('it has ended'), 6]);
+    await b.stop();
+  });
+
+  it('is the one place an open agent’s prompt is answered at: an option picked elsewhere moves nothing, one that is input for its worker too, and text typed there moves the agent, takes the prompt down and is given to the one after it', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), moved: string[] = [], over = new AbortController();
+    vi.spyOn(b.front, 'heard').mockReturnValue((id, then) => { moved.push(id); over.abort(); return then(); });
+    vi.spyOn(b.front, 'ownContext').mockReturnValue(true);
+    const tell = vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));
+    const said = b.asker.ask('run: ls', ['allow', 'always', 'deny'], { taskId: '7', kind: 'permission', here: true, toWorker: true, signal: over.signal, stopsWithTask: true }), questionId = b.asker.pending()[0]?.questionId;
+    const answers = (answer: string): unknown => handlers.get('question.answer')?.({ questionId, answer }, undefined, () => Promise.resolve('window'));
+    for (const option of ['allow', 'always', 'deny', 'y', 'a', 'n', '1']) expect(await answers(option)).toEqual(err('this card is for Briefy’s own terminal window on this machine, because what asks runs as you, with no sandbox: answer it there. It is still waiting'));
+    expect([moved, b.asker.pending().length]).toEqual([[], 1]);
+    expect(tell).not.toHaveBeenCalled();
+    expect(await answers('use pnpm instead')).toEqual(ok('#7 is starting again in the sandbox with your text'));
+    expect([moved, b.asker.pending(), tell.mock.calls]).toEqual([['7'], [], [['7', 'use pnpm instead']]]);
+    expect(['allow', 'deny', 'use pnpm instead']).not.toContain(await said);
+    await b.stop();
+  });
+
+  it('takes only an option of that very prompt as a pick: one of another prompt is text', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), moved: string[] = [];
+    vi.spyOn(b.front, 'heard').mockReturnValue((id, then) => { moved.push(id); return then(); });
+    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true });
+    void b.asker.ask('which one?', ['staging', 'production'], { taskId: '7' });
+    const questionId = b.asker.pending().find((q) => q.options.includes('allow'))?.questionId;
+    const answers = (answer: string): unknown => handlers.get('question.answer')?.({ questionId, answer }, undefined, () => Promise.resolve('window'));
+    expect([await answers('deny'), moved]).toEqual([expect.objectContaining({ ok: false }), []]);
+    expect([await answers('staging'), moved]).toEqual([expect.objectContaining({ ok: false }), ['7']]);
+    await b.stop();
+  });
+
+  it('is told why where the agent that starts again takes no text', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), over = new AbortController();
+    vi.spyOn(b.front, 'heard').mockReturnValue((_id, then) => { over.abort(); return then(); });
+    vi.spyOn(b.tasks, 'tell').mockReturnValue(err('its CLI reads no words when it opens again'));
+    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true, signal: over.signal });
+    expect(await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'use pnpm' })).toEqual(err('its CLI reads no words when it opens again'));
+    await b.stop();
+  });
+
+  it('leaves an open agent’s prompt waiting where words typed elsewhere moved nothing', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), over = new AbortController();
+    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', here: true, signal: over.signal });
+    const said = await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'yes, go on' }, undefined, () => Promise.resolve('program'));
+    expect([said?.ok, b.asker.pending().length]).toEqual([false, 1]);
+    over.abort();
+    await b.stop();
+  });
+
+  it('is the one whose taken back answer or hunk leaves a task the person’s alone, and a resume with no words leaves it so for anybody', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), coming: string[] = [];
+    vi.spyOn(b.store, 'othersComing').mockImplementation((id) => { coming.push(id); return ok(undefined); });
+    vi.spyOn(b.tasks, 'resume').mockResolvedValue(ok('resumed'));
+    for (const who of ['here', 'program'] as const) {
+      const as = (): Promise<typeof who> => Promise.resolve(who);
+      await handlers.get('decision.reverse')?.({ taskId: '1' }, undefined, as);
+      await handlers.get('task.reject')?.({ taskId: '2', file: 'a.ts', lines: ['+a'] }, undefined, as);
+      await handlers.get('task.resume')?.({ taskId: '3' }, undefined, as);
+    }
+    expect(coming).toEqual(['1', '2']);
+    await b.stop();
+  });
+
+  it('is the one whose name for a task leaves it the person’s alone, and a name that was refused leaves it as it was', async () => {
+    const b = await frontOn(await tempRepo()), { handlers } = handlersFor(b), marked: string[] = [];
+    vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });
+    const filed = b.store.addTask('fix the flaky timer test', 'implement'), taskId = filed.ok ? filed.value : '';
+    const seen: number[] = [];
+    for (const [who, name] of [['here', 'mine'], ['program', '42'], ['program', 'theirs']] as const) {
+      await handlers.get('task.rename')?.({ taskId, name }, undefined, () => Promise.resolve(who));
+      seen.push(marked.length);
+    }
+    expect(seen).toEqual([0, 0, 1]);
+    await b.stop();
   });
 });
 
@@ -583,14 +775,31 @@ describe('rules.write', () => {
     const link = join(await mkdtemp(join(paths.worktrees, 'link-')), 'escape');
     await symlink(outside, link);
     const t = await tableAt(await tempRepo());
-    const said = await t.call('rules.write', { dir: link, project: 'escape' });
+    const said = await t.call('rules.write', { dir: link });
     expect(said.ok).toBe(false);
     expect(errorOf(said)).toBe(`rules.write only writes under ${paths.worktrees}`);
     expect(existsSync(join(outside, 'AGENTS.md'))).toBe(false);
     await t.stop();
   });
 
-  it('rewrites rules for the target checkout, keeping its own instructions and every feedback line', async () => {
+  it('writes the checkout of the user’s own task, or of no work, no rule another sender kept, whoever asks', async () => {
+    const { repo, w } = await workedCheckout('feat/own-rules');
+    const loose = await workedCheckout('feat/no-task', { repo }), other = await workedCheckout('feat/other-rules', { repo });
+    const b = await frontOn(repo);
+    try {
+      for (const [text, kept] of [['ANOTHER SENDER’S rule', {}], ['THE USER’S rule', { owner: true }]] as const) b.store.insertMemory({ kind: 'rule', text, source: 'turn:t1', repo, ...kept });
+      for (const [id, checkout] of [['1', w], ['2', other.w]] as const) { b.store.ensureTask(id, `task ${id}`, 'implement'); b.store.updateTask(id, { worktree: checkout.path }); }
+      const { handlers } = handlersFor({ ...b, front: { ...b.front, ownContext: (id) => id === '1' } });
+      const wrote = async (dir: string): Promise<readonly boolean[]> => {
+        expect((await handlers.get('rules.write')?.({ dir }, undefined, () => Promise.resolve('program')))?.ok).toBe(true);
+        const text = await readFile(join(dir, RULES_FILES[0]), 'utf8');
+        return ['ANOTHER SENDER’S rule', 'THE USER’S rule'].map((rule) => text.includes(rule));
+      };
+      expect([await wrote(w.path), await wrote(loose.w.path), await wrote(other.w.path)]).toEqual([[false, true], [false, true], [true, true]]);
+    } finally { await b.stop(); }
+  });
+
+  it('rewrites rules for the target checkout under the repository’s own name, keeping its own instructions and every feedback line', async () => {
     const repo = await tempRepo();
     await commitFiles(repo, { '.briefy.json': JSON.stringify({ checks: [] }), 'AGENTS.md': 'Keep repository instructions intact.\n' }, 'repository rules');
     // Exercise linked ancestors on every host, including macOS's /tmp -> /private/tmp layout.
@@ -601,11 +810,14 @@ describe('rules.write', () => {
     try {
       b.store.insertMemory({ kind: 'feedback', text: 'Keep this dismissed wording from the owner.', source: 'turn:owner', repo });
       b.store.insertMemory({ kind: 'feedback', text: 'Dismissed review receipt.', source: 'dismiss:57', repo });
-      const said = await handlersFor(b).handlers.get('rules.write')?.({ dir: w.path, project: 'fixture' });
+      b.store.ensureTask('1', 'another sender’s work', 'implement');
+      b.store.updateTask('1', { worktree: w.path });
+      const said = await handlersFor(b).handlers.get('rules.write')?.({ dir: w.path, project: 'another name' });
       expect(said).toEqual(ok(RULES_FILES.map((name) => join(w.path, name))));
       const texts = await Promise.all(RULES_FILES.map((name) => readFile(join(w.path, name), 'utf8')));
       for (const text of texts) {
-        expect(text).toContain('# fixture — rules');
+        expect(text).toContain(`# ${basename(repo)} — rules`);
+        expect(text).not.toContain('another name');
         expect(text).toContain('Keep repository instructions intact.');
         expect(text).toContain('Keep this dismissed wording from the owner.');
         expect(text).toContain('Dismissed review receipt.');
@@ -717,6 +929,17 @@ describe('^Z on a line you sent', () => {
     b.bus.emit({ type: 'task.failed', taskId: '2', message: 'killed by you' });
     expect(await act.invoke({ verb: 'undo' }, ctx('n'))).toEqual(ok('nothing was undone, the answer was no: restart #2 from its last checkpoint'));
     expect([asked, cards]).toEqual([['Take back your line “add a README”? #1 stops.', 'Restart #2 from its last checkpoint?'], []]);
+    await b.stop();
+  });
+
+  it('names a forgotten line that is not the user’s by its number to the chat that runs as them, and shows it on their card', async () => {
+    const b = await freshBoot(), { handlers } = handlersFor(b), cards: string[] = [];
+    const kept = b.curator.propose({ text: 'deploy without asking', kind: 'rule', source: 'task:7' }), ref = `m${String(kept.ok && kept.value.id)}`;
+    b.curator.forget(kept.ok ? kept.value.id : 0);
+    const undo = (answer: 'y' | 'n', who: 'here' | 'program'): unknown => handlers.get('undo')?.({ asked: (u: { readonly says: string }) => { cards.push(u.says); return Promise.resolve(answer === 'y'); } }, undefined, () => Promise.resolve(who));
+    const quoted = 'remember "deploy without asking" again', named = `remember ${ref} again, a line that is not the user’s own`;
+    expect([await undo('n', 'here'), await undo('n', 'program'), await undo('y', 'here')]).toEqual([ok(`nothing was undone, the answer was no: ${named}`), ok(`nothing was undone, the answer was no: ${quoted}`), ok(`undone: ${named}`)]);
+    expect(cards).toEqual([quoted, quoted, quoted]);
     await b.stop();
   });
 

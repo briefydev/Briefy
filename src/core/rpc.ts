@@ -1,5 +1,6 @@
 // The daemon's wire format (R25): one JSON object per line. Requests carry an id; events carry none.
 import { z } from 'zod';
+import { keptWhen } from '../memory/kinds.js';
 import { HOST, MEMORY } from './budgets.js';
 import { DEFAULT_THEME } from './theme.js';
 import { asTracking } from './vt-talk.js';
@@ -8,7 +9,7 @@ import { heardLimitSchema, nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
 import { eachOf, exactEnum, wireEnum } from './schema.js';
-import { settingPatchSchema } from './setting.js';
+import { ownWorkView, rulesView, settingPatchSchema } from './setting.js';
 import { MADE_TYPES } from './made.js';
 import { updateShown } from './update-check.js';
 
@@ -97,6 +98,8 @@ const pieces = (): { readonly take: (chunk: string) => string[]; readonly size: 
  *  rather than send the line again (`ui/turn-wire.ts`). */
 const TOOL_OWNER_CHARS = 32;
 const toolOwner = z.string().min(TOOL_OWNER_CHARS);
+/** How a daemon too old to know a method answers it (`harness/serve.ts`). */
+export const UNKNOWN_METHOD = 'unknown method';
 /** `turn.cancel`: the turn the person saw, by id (front-door E2). One that names none is refused, never taken as "whatever
  *  answers now": on 2026-10-27 ten such stops each took the line that had just begun. */
 export const cancelParams = z.object({ turnId: z.string().min(1) });
@@ -108,14 +111,15 @@ export const joinParams = z.object({ ref: z.string().min(1) });
  *  turn's token or call its tools. Arguments reach the tool's own validator unchanged. */
 export const frontToolsParams = z.discriminatedUnion('action', [
   z.object({ repo: z.string().optional(), action: z.literal('list'), owner: toolOwner.optional() }).strict(),
-  z.object({ repo: z.string().optional(), action: z.literal('call'), owner: toolOwner.optional(), turn: z.string().min(1), name: z.string().min(1), input: z.unknown() }).strict(),
+  z.object({ repo: z.string().optional(), action: z.literal('call'), owner: toolOwner.optional(), turn: z.string().min(1), name: z.string().min(1), input: z.unknown(), /** The caller reads `{value, news}`. */ news: z.literal(true).optional() }).strict(),
 ]);
 export const frontToolsResult = z.object({
   tools: z.array(z.object({ name: z.string(), description: z.string(), inputSchema: z.record(z.string(), z.unknown()) })),
   turn: z.string().nullable(),
   mcpResults: z.literal(true).optional(),
+  /** A call that asks for `news` gets `{value, news}`; an older daemon refuses the word. */ news: z.literal(true).optional(),
 });
-export type FrontToolsCall = Omit<Extract<z.infer<typeof frontToolsParams>, { action: 'call' }>, 'repo'>;
+export type FrontToolsCall = Omit<Extract<z.infer<typeof frontToolsParams>, { action: 'call' }>, 'repo' | 'news'>;
 /** What `turn.join` answers for a ref its daemon never took, or let go: a daemon started since, or a line never read. */
 export const LINE_UNKNOWN = 'no line by that name here — the daemon that took it has gone since, or never read it';
 /** Those of a line's tasks a wait is on, where they are several (`harness/turn-filed.ts`). */
@@ -130,13 +134,14 @@ export const requestRow = z.object({ ref: z.string(), input: z.string(), at: z.n
 export type RequestRow = z.infer<typeof requestRow>;
 /** A card, by the id it was asked with: what `question.why` reads, and what `question.answer` answers. */
 export const cardParams = z.object({ questionId: z.string() });
-export const answerParams = cardParams.extend({ answer: z.string() });
-export const rulesParams = z.object({ dir: z.string().min(1), project: z.string().min(1) });
+/** `via` and `door`: where the answer was given, as a line says it (`turnParams`). */
+export const answerParams = cardParams.extend({ answer: z.string(), via: turnParams.shape.via, door: turnParams.shape.door });
+export const rulesParams = z.object({ dir: z.string().min(1) });
 
-const pendingQuestion = z.object({ questionId: z.string(), /** When it was raised; absent from an older daemon. */ at: z.number().optional(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), /** The chat's call it asks for: a card about another folder is still that chat's. */ callId: z.string().optional(), kind: wireEnum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean() }).optional() });
+const pendingQuestion = z.object({ questionId: z.string(), /** When it was raised; absent from an older daemon. */ at: z.number().optional(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), /** The chat's call it asks for: a card about another folder is still that chat's. */ callId: z.string().optional(), /** The chat's turn it was raised in. */ turnId: z.string().optional(), kind: wireEnum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean(), why: z.string().optional() }).optional() });
 /** Where a repo stands with full-auto (part E item 3, split 3), as `status` says it on attach and `shadow.changed`
  *  says it after: the dial dialog's rate and whether the switch may be taken. */
-const shadowStatus = z.object({ state: exactEnum(['off', 'shadow', 'live']).catch('off'), line: z.string().default(''), mayConfirm: z.boolean().default(false) });
+const shadowStatus = z.object({ state: exactEnum(['off', 'shadow', 'live']).catch('off'), line: z.string().default(''), mayConfirm: z.boolean().default(false), /** The position was not last set at this machine: work with no sandbox reads it as `core/profile.ts ownDial` does. */ elsewhere: z.literal(true).optional() });
 /** What the cockpit keeps of its edges (T20): the sidebar's columns, the dock's rows, the diff pane's columns. One
  *  shape for the config file, `cockpit.sizes` (which writes it) and `status` (which answers it), so no reader
  *  can want a field the writer never sends (R29). A field left out is that edge at its default. */
@@ -167,12 +172,12 @@ export const chatUsageParams = z.object({ all: z.boolean().optional() });
  *  `newest`: how many calls were counted, where older ones were left out. */
 export const chatUsageResult = z.object({ rows: z.array(chatModelRow).nullable(), newest: z.number().nullable() });
 export type ChatUsageResult = z.infer<typeof chatUsageResult>;
-export const statusResult = z.object({ build: z.string().optional(), /** The money billed in the last 24 hours, null where the ledger could not be read, and its ceiling; absent from an older daemon. */ day: z.object({ spentUsd: z.number().nonnegative().nullable(), ceilingUsd: z.number().positive() }).optional(), candidate: z.string(), prefixHash: z.string(), busy: z.boolean(), /** When this daemon's process started: a turn begun before it is one a stop cut short, and one begun since is another attachment's to finish (2026-09-26). 0 from an older daemon. */ bootAt: z.number().default(0), pending: eachOf(pendingQuestion), /** The lines waiting for the conversation's turn (front-door E2); none from an older daemon. */ waiting: eachOf(waitingLine).default([]), quota: z.record(z.string(), z.unknown()).default({}), card: z.string().default(''), adapters: z.array(z.string()).default([]), /** The adapters whose workers run on a real terminal (M17 17.2): `a` on one of their tasks takes raw keys. */ terminals: z.array(z.string()).default([]), /** The theme every client paints in (M17 17.0); a word, read by `themeOf`. */ theme: z.string().default(DEFAULT_THEME), /** The daemon's relay answers (M14): the floor's strip says `phone ✓` (17.3). */ relay: z.boolean().default(false), /** This repo's effort dial (`effort.ts`: low, medium, high), so a phone shows the level it would turn. Absent on an older daemon. */ effort: z.string().optional(), /** Read on attach: before this the dialog waited on an event to learn a repo was in shadow, and could not confirm until one came (R20 pass 6, filed). */ shadow: shadowStatus.default({ state: 'off', line: '', mayConfirm: false }), /** The cockpit's edges as this folder last kept them (T20); absent on a daemon that never kept any. */ sizes: cockpitSizes.optional().catch(undefined), /** The paired Chrome (T3): the sidebar's `browser` row on attach, `browser.changed` after. Absent on a daemon that has no link — an eval's, or one older than the row — and then no row is drawn. */ browser: browserState.optional(), /** This repo's goals done and waiting on your merge (`goal-report.ts readyGoals`): the board's needs-you rows on attach, however long ago `goal.done` was said. None from an older daemon. */ ready: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Every goal of this repo by its ask (`goal-report.ts goalAsks`): what a goal and its own steps are titled by, however long ago it was planned. None from an older daemon. */ asks: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Where this copy's update stands: the status line's pill, null for none or from an older daemon. */ update: updateShown.nullable().catch(null) });
+export const statusResult = z.object({ build: z.string().optional(), /** The money billed in the last 24 hours, null where the ledger could not be read, and its ceiling; absent from an older daemon. */ day: z.object({ spentUsd: z.number().nonnegative().nullable(), ceilingUsd: z.number().positive() }).optional(), candidate: z.string(), prefixHash: z.string(), busy: z.boolean(), /** When this daemon's process started: a turn begun before it is one a stop cut short, and one begun since is another attachment's to finish (2026-09-26). 0 from an older daemon. */ bootAt: z.number().default(0), pending: eachOf(pendingQuestion), /** The lines waiting for the conversation's turn (front-door E2); none from an older daemon. */ waiting: eachOf(waitingLine).default([]), quota: z.record(z.string(), z.unknown()).default({}), card: z.string().default(''), adapters: z.array(z.string()).default([]), /** The adapters whose workers run on a real terminal (M17 17.2): `a` on one of their tasks takes raw keys. */ terminals: z.array(z.string()).default([]), /** The theme every client paints in (M17 17.0); a word, read by `themeOf`. */ theme: z.string().default(DEFAULT_THEME), /** The daemon's relay answers (M14): the floor's strip says `phone ✓` (17.3). */ relay: z.boolean().default(false), /** A phone watches through it now. */ phone: z.boolean().default(false), /** This repo's effort dial (`effort.ts`: low, medium, high), so a phone shows the level it would turn. Absent on an older daemon. */ effort: z.string().optional(), /** Read on attach: before this the dialog waited on an event to learn a repo was in shadow, and could not confirm until one came (R20 pass 6, filed). */ shadow: shadowStatus.default({ state: 'off', line: '', mayConfirm: false }), /** The cockpit's edges as this folder last kept them (T20); absent on a daemon that never kept any. */ sizes: cockpitSizes.optional().catch(undefined), /** The paired Chrome (T3): the sidebar's `browser` row on attach, `browser.changed` after. Absent on a daemon that has no link — an eval's, or one older than the row — and then no row is drawn. */ browser: browserState.optional(), /** This repo's goals done and waiting on your merge (`goal-report.ts readyGoals`): the board's needs-you rows on attach, however long ago `goal.done` was said. None from an older daemon. */ ready: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Every goal of this repo by its ask (`goal-report.ts goalAsks`): what a goal and its own steps are titled by, however long ago it was planned. None from an older daemon. */ asks: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Where this copy's update stands: the status line's pill, null for none or from an older daemon. */ update: updateShown.nullable().catch(null) });
 export type StatusResult = z.infer<typeof statusResult>;
 /** What `browser.pair` answers (T33): the human line — the state, or the one load step. `browser.key` answers the
  *  host with `protocol.ts fromHost`; `clients/browser-host.ts` reads it there. */
 export const pairingResult = z.string();
-export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional() });
+export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional(), /** Briefy selects it, not the user. */ unasked: z.boolean().optional() });
 /** `priced`: in the R23 table; a row a sign-in offers beyond it says "price unknown" on an API key (2026-09-16).
  *  `local`: a model on this machine, $0 (D18) — a client older than the word reads the row as unknown, not as paid. */
 const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: exactEnum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** That plan's windows as the chat's CLI last said them; absent before it says one, and from an older daemon. */ heard: eachOf(heardLimitSchema).optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: exactEnum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A model server's window as it says it: Ollama's as it will serve the model, a server of yours (`/model add`) as its own doors say; null where the server names none, absent for any other row. */ window: z.number().nullable().optional() });
@@ -406,7 +411,7 @@ export type ProjectCreated = { readonly repo: string; readonly name: string };
 /** `repos.list`: every repo this daemon has run a task for **whose folder is still there**, with its columns
  *  counted (13.8). A folder that is gone is not a place you can go, so it is not a row (§P4); `/repo` lists
  *  those under their own heading. */
-const repoSummary = z.object({ repo: z.string(), name: z.string(), attached: z.boolean(), tasks: z.number(), counts: z.record(z.string(), z.number()), /** The branch its checkout is on: the rail's second line for a repo row (31.2). Empty when HEAD is detached or unreadable. */ branch: z.string().default(''), /** The folder the repo sits in, home-shortened (`~/Desktop`) — what the second line adds when two repos share a name (§P4). */ parent: z.string().default(''), /** What git makes of the folder (§4b): a repo with commits, one `git init` has made and nothing committed in, or one git has never seen. The row's second line says each in its own words rather than calling all three `no git`. */ git: wireEnum(['repo', 'unborn', 'none', 'unknown']).default('repo'), /** How the folder's own process is, where it runs in one (`harness/repo-hosts.ts`): `failed` once it stopped past its restarts. Absent for a folder the daemon runs itself. */ host: wireEnum(['starting', 'up', 'restarting', 'failed', 'stopped']).optional() });
+const repoSummary = z.object({ repo: z.string(), name: z.string(), attached: z.boolean(), tasks: z.number(), counts: z.record(z.string(), z.number()), /** The branch its checkout is on: the rail's second line for a repo row (31.2). Empty when HEAD is detached or unreadable. */ branch: z.string().default(''), /** The folder the repo sits in, home-shortened (`~/Desktop`) — what the second line adds when two repos share a name (§P4). */ parent: z.string().default(''), /** What git makes of the folder (§4b): a repo with commits, one `git init` has made and nothing committed in, or one git has never seen. The row's second line says each in its own words rather than calling all three `no git`. */ git: wireEnum(['repo', 'unborn', 'none', 'unknown']).default('repo'), /** Whether the repo has a remote named origin: read for an attached repo, absent for any other and from an older daemon. */ origin: z.boolean().optional(), /** How the folder's own process is, where it runs in one (`harness/repo-hosts.ts`): `failed` once it stopped past its restarts. Absent for a folder the daemon runs itself. */ host: wireEnum(['starting', 'up', 'restarting', 'failed', 'stopped']).optional() });
 export const reposResult = z.array(repoSummary);
 /** `daemon.held`: each task holding a worker or a program on this daemon now — what a stop would cut (`harness/held-work.ts`).
  *  `since`: when its worker took it, where the runner knows. */
@@ -444,7 +449,7 @@ export const foldersResult = z.array(folder);
 export type FolderWire = z.infer<typeof folder>;
 export type RepoSummaryWire = z.infer<typeof repoSummary>;
 /** Putting a forgotten memory back: the words it said and the kind it was (§12 phase 4). */
-export const restoreParams = z.object({ text: z.string().min(1).max(MEMORY.textMax), kind: z.string().default(''), here: z.boolean().default(false) });
+export const restoreParams = z.object({ text: z.string().min(1).max(MEMORY.textMax), kind: z.string().default(''), here: z.boolean().default(false), owner: z.literal(true).optional(), kept: keptWhen.optional(), source: z.string().default('undo') });
 export const forgetParams = z.object({ id: z.number().int().positive() });
 
 /** The one repo a call is about, by its path — `repo.restore`, which `^Z` reaches after a project has left (E7).
@@ -499,17 +504,10 @@ export const settingsView = z.object({
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
   keys: eachOf(keyRow).optional(),
-  /** **Your settings that set how Briefy works** (`core/setting.ts`): where a new rule holds, and each setting in force
-   *  with where it holds. A daemon that
-   *  predates them says nothing, which reads as no rule. */
-  rules: z
-    .object({
-      fresh: exactEnum(['here', 'everywhere']).catch('everywhere'),
-      held: eachOf(z.object({ kind: exactEnum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), where: exactEnum(['here', 'everywhere']) })),
-      /** Whether this folder can keep a rule for itself (task row 97): a folder git has never seen keeps every rule everywhere. */
-      here: z.boolean().default(true),
-    })
-    .default({ fresh: 'everywhere', held: [], here: true }),
+  /** **Your settings that set how Briefy works** (`core/setting.ts`): the rules in force, and where the user's own work runs.
+   *  A daemon that predates either says nothing, which reads as no rule and the default. */
+  rules: rulesView,
+  ownWork: ownWorkView,
   /** Each CLI you can drive here, by name, and where it stands on a login (sign in on the fly): information only — the
    *  `+` form signs it in as it opens. */
   drives: eachOf(z.object({ name: z.string(), login: exactEnum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),

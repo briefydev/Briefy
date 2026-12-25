@@ -4,16 +4,16 @@ import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 // A plan-login session takes its tools at creation, not per request (R20 pass 6, B7). The SDK is replaced by a
 // session that records how it was opened and answers each message it is sent, so what reaches the CLI is a fact
 // read back rather than a flag trusted.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sleep } from '../core/time.js';
 import { collectText } from './stream.js';
 import type { AuthStatus } from './auth.js';
 import { candidates, type Candidate, type CandidateContext } from './index.js';
 import { UNREACHABLE } from './retry.js';
-import type { ChatRequest, ManagedTool, StreamEvent } from './types.js';
+import type { AsYou, ChatRequest, ManagedTool, OwnDoor, StreamEvent } from './types.js';
 import { channel } from '../core/channel.js';
 import { claudeBinaryDriver } from './claude-binary.js';
-import { claudeChatProvider } from './claude-chat.js';
+import { claudeBinaryCandidates, claudeChatProvider } from './claude-chat.js';
 import { watchedStart } from './claude-start.js';
 import { overAt, type Steered } from './claude-steered.js';
 import { wholeHarness } from './claude-own.js';
@@ -26,11 +26,15 @@ import * as binaryLookup from './cli-bins.js';
 import * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { unjailed } from '../workers/jail.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CLI_TEMP_ENV } from '../workers/cli-temp.js';
+import { tempDir } from '../workers/fixture.js';
+import { CONFIG_DIR } from '../workers/own-config.js';
+import { toolCtx } from '../tools/fixture.js';
+import { ownLaunch } from '../tools/own-launch.js';
 
 vi.mock('node:child_process', async (load) => ({ ...await load<typeof import('node:child_process')>() }));
 
@@ -106,6 +110,7 @@ async function* named(): AsyncGenerator<Record<string, unknown>> {
 async function* unread(): AsyncGenerator<Record<string, unknown>> {
   yield { type: 'system', subtype: 'status', status: 'requesting' };
   yield { type: 'system', subtype: 'status', status: null, permissionMode: 'plan' };
+  yield { type: 'system', subtype: 'vcs_state_changed' };
   yield { type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: 'u1', decision_reason_type: 'classifier', decision_reason: 'It deletes.', message: 'Permission for this action was denied.' };
   yield { type: 'system', subtype: 'status', status: 'resting' };
   yield { type: 'system', subtype: 'status', status: null };
@@ -407,7 +412,7 @@ describe('a request the CLI tries again', () => {
 
 // The plan's wave 6: the session that closed says so where it reads the close — its fault beside its own words.
 describe('output the chat does not model', () => {
-  it('says each message and block of it plainly, by its kind, but a request going out, which only shows the CLI is alive, and its mode', async () => {
+  it('says each message and block of it plainly, by its kind, but a request going out, which only shows the CLI is alive, its mode, and its note of the git state', async () => {
     const seen = await saidTo('UNREAD', (ev) => (ev.type === 'unmodeled' ? `${ev.kind}: ${ev.text}` : ev.type));
     expect(seen).toEqual([
       'alive',
@@ -482,11 +487,11 @@ const binaryFixture = (heldControls: readonly string[] = []) => {
       const send = vi.fn<(text: string) => void>((text) => {
         traffic.sent.push(text);
         written.push(text);
-        const m = z.object({ type: z.string(), request_id: z.string().optional(), request: z.object({ subtype: z.string() }).optional() }).parse(JSON.parse(text));
+        const m = z.object({ type: z.string(), request_id: z.string().optional(), request: z.object({ subtype: z.string(), mode: z.string().optional() }).optional() }).parse(JSON.parse(text));
         if (m.type === 'user') user.resolve(undefined);
         if (m.type === 'control_request' && m.request_id !== undefined && m.request !== undefined) {
           controls.push({ request_id: m.request_id, request: m.request });
-          if (!heldControls.includes(m.request.subtype)) emit({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+          if (!heldControls.includes(m.request.subtype)) emit({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.mode === undefined ? {} : { mode: m.request.mode } } });
         }
       });
       openedRun.push({ args, bin, cwd, send, stop, emit, finish, user: user.promise, controls, written });
@@ -714,6 +719,83 @@ describe('a start watched for its reason', () => {
     for await (const line of watched.process.lines) read.push(line);
     expect(read).toEqual(lines);
     expect(watched.because(new Error('ended'))).toMatchObject({ message: 'ended', reason: 'resume_target_not_found' });
+  });
+});
+
+// The installed CLI's own row, whose chat has a session for the person's own lines beside the sandboxed one.
+describe('the installed CLI’s two sessions', () => {
+  type Whose = 'mine' | 'theirs';
+  const opened = (tools: ManagedTool[] = [], { cwd = ctx.cwd, start = () => Promise.resolve({ env: {}, done: () => undefined }) }: { readonly cwd?: string; readonly start?: AsYou['start'] } = {}) => {
+    const fixture = binaryFixture(), { door } = heardDoor();
+    let turn: { readonly id: string; readonly owner: string } = { id: 't0', owner: 'o0' }, n = 0;
+    const nobodys: string[] = [], dispatched: string[] = [];
+    const own: OwnDoor = {
+      ...door, sandbox: () => Promise.resolve(ok({ jail: unjailed(), env: {}, shut: null, done: () => undefined })),
+      asYou: { start, dial: () => 'full-auto', turn: () => turn.id, first: () => Promise.resolve(false) },
+      apart: (mine) => ({ ...own, permit: (call) => { if (!mine()) nobodys.push(call.kind); return Promise.resolve('no'); } }),
+    };
+    const dispatch = (name: string): Promise<ReturnType<typeof ok<string>>> => { dispatched.push(name); return Promise.resolve(ok('ran')); };
+    const frontTools = createFrontTools({ tools, dispatch, folder: ctx.cwd, turn: () => turn });
+    const row = claudeBinaryCandidates({ ...ctx, cwd, tools, dispatch, frontTools, toolOwner: () => turn.owner, planBin: () => '/installed/claude', own }, fixture.transport)[0];
+    const provider = row?.open({ resume: null });
+    if (provider === undefined) throw new Error('no row for the installed CLI');
+    /** A line begun: what its turn yields, once it has ended. */
+    const begun = async (whose: Whose): Promise<{ readonly events: Promise<StreamEvent[]> }> => {
+      turn = { id: `t${String(n += 1)}`, owner: `o${String(n)}` };
+      const sat = await provider.sits?.({ mine: whose === 'mine' }, new AbortController().signal);
+      return { events: binaryEvents(provider.stream({ ...asked('auto'), ...sat })) };
+    };
+    return { fixture, provider, begun, nobodys, dispatched };
+  };
+
+  it('starts the person’s with the CLI’s own mode and Briefy’s tools past its check, and the other as before', async () => {
+    const c = opened(), box = await c.fixture.spawned();
+    const sat = c.provider.sits?.({ mine: true }, new AbortController().signal), yours = await c.fixture.spawned();
+    expect(await sat).toEqual({ launch: 'yours', holds: false });
+    const after = (args: readonly string[], flag: string): string | undefined => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+    expect([after(yours.args, '--permission-mode'), after(yours.args, '--allowedTools')]).toEqual(['auto', 'mcp__briefy']);
+    expect([box.args.includes('--permission-mode'), box.args.includes('--allowedTools')]).toEqual([false, false]);
+    expect([after(yours.args, '--tools'), yours.args.includes('--disallowedTools'), after(box.args, '--disallowedTools')]).toEqual(['default', false, 'EnterWorktree,ExitWorktree']);
+    // Its commands go through no prefix: nothing of the sandbox is set on it.
+    expect([yours.args.join(' ').includes('CLAUDE_CODE_SHELL_PREFIX'), box.args.join(' ').includes('CLAUDE_CODE_SHELL_PREFIX')]).toEqual([false, true]);
+    await c.provider.close();
+  });
+
+  it('runs a typed line in the sandbox, saying why, where git asks from a hooks folder and the settings of a project the user trusts switch the CLI’s own sandbox on', async () => {
+    const home = await tempDir(), project = await tempDir(), { start } = ownLaunch({ context: () => toolCtx(project), commands: { first: () => Promise.resolve(false), pushNamed: () => Promise.resolve(false) }, asks: () => Promise.resolve(ok('folder')) });
+    vi.stubEnv('CLAUDE_CONFIG_DIR', home);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    mkdirSync(join(project, CONFIG_DIR));
+    writeFileSync(join(project, CONFIG_DIR, 'settings.json'), '{"sandbox":{"enabled":true}}');
+    const typed = async ({ trusted }: { readonly trusted: boolean }): Promise<unknown> => {
+      writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { [project]: { hasTrustDialogAccepted: trusted } } }));
+      const c = opened([], { cwd: project, start }), sat = await c.provider.sits?.({ mine: true }, new AbortController().signal);
+      const first: unknown = sat?.launch === 'sandbox' ? (await c.provider.stream({ ...asked('auto'), ...sat })[Symbol.asyncIterator]().next()).value : null;
+      await c.provider.close();
+      return [sat?.launch, first];
+    };
+    expect(await typed({ trusted: false })).toEqual(['yours', null]);
+    expect(await typed({ trusted: true })).toEqual(['sandbox', { type: 'unmodeled', kind: 'sandbox', text: expect.stringMatching(/^This turn runs in Briefy’s sandbox: .* the CLI’s own sandbox, on by the setting sandbox\.enabled, may keep git from reading/u) as string }]);
+  });
+
+  it('starts nothing and stops nothing for another sender’s line, and takes a call the person’s session still makes then as nobody’s, on both doors', async () => {
+    const task: ManagedTool = { name: 'board', description: 'd', inputSchema: { type: 'object', properties: {} }, shape: {} };
+    const c = opened([task]), box = await c.fixture.spawned();
+    const starting = c.begun('mine'), yours = await c.fixture.spawned(), mine = await starting;
+    await yours.user;
+    yours.emit(binaryResult());
+    await mine.events;
+    const theirs = await c.begun('theirs');
+    await box.user;
+    // Work the person's line left running calls while the other's turn runs.
+    expect(await binaryControl(yours, 'late-1', { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'touch a' }, tool_use_id: 'u9' })).toMatchObject({ response: { behavior: 'deny' } });
+    expect(c.nobodys).toEqual(['shell']);
+    expect(JSON.stringify(await binaryControl(yours, 'late-2', chatMcp('tools/call', { name: 'board', arguments: {} })))).toContain('"isError":true');
+    expect(c.dispatched).toEqual([]);
+    box.emit(binaryResult());
+    expect((await theirs.events).at(-1)).toMatchObject({ type: 'done' });
+    expect([vi.mocked(c.fixture.transport.start).mock.calls.length, yours.stop.mock.calls.length, box.stop.mock.calls.length]).toEqual([2, 0, 0]);
+    await c.provider.close();
   });
 });
 

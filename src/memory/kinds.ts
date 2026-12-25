@@ -69,6 +69,14 @@ export const SCOPED_KINDS: ReadonlySet<MemoryKind> = new Set(['project', 'decisi
 export const provenance = z.enum(['user', 'chat', 'worker', 'scan', 'curator']);
 export type Provenance = z.infer<typeof provenance>;
 
+/** When the person kept a fact of theirs: `here` since they were asked who keeps one, `before` that. */
+export const keptWhen = z.enum(['here', 'before']);
+type Whose = { readonly owner?: true | undefined; readonly before?: true | undefined };
+/** Whose a row is as an event says it once the row is gone… */
+export const whoseSaid = (m: Whose): { readonly owner?: true; readonly kept?: z.infer<typeof keptWhen> } => (m.owner === true ? { owner: true, kept: m.before === true ? 'before' : 'here' } : {});
+/** …and as the row put back has it. An event written before `kept` was cannot say, so that row is `before`. */
+export const whoseRead = (e: { readonly owner?: true | undefined; readonly kept?: z.infer<typeof keptWhen> | undefined }): Whose => (e.owner === true ? { owner: true, ...(e.kept === 'here' ? {} : { before: true }) } : {});
+
 export const proposalSchema = z.object({
   text: z.string().min(1),
   kind: memoryKind.default('feedback'),
@@ -85,16 +93,26 @@ export const proposalSchema = z.object({
    *  repo's own files. False: where its kind puts it (`SCOPED_KINDS`) — a row put back where it was. Left out: a new
    *  line, which the person's `fresh` setting places (`curator.ts placed`), whoever proposed it. */
   here: z.boolean().optional(),
+  /** The person kept it, in a turn or a command of theirs at this machine's own terminal (`store-memories.ts Memory.owner`).
+   *  Set by `curator.ts forOwner` alone. */
+  owner: z.literal(true).optional(),
+  /** …and had kept it before that was asked: a row put back as it was, by the undo of a `/forget` alone. */
+  before: z.literal(true).optional(),
+  /** The curator's own repo says it in its files (`store-memories.ts Memory.declaredIn`): set by Briefy's readers of them alone. */
+  declared: z.literal(true).optional(),
 });
 /** A proposal as the curator files it: its place decided. */
 export type Proposal = z.infer<typeof proposalSchema> & { readonly here: boolean };
-/** What callers pass: every field beyond the text may be left to its default. */
-export type ProposalInput = z.input<typeof proposalSchema>;
+/** What callers pass: every field beyond the text may be left to its default. `theirs`: the caller carries what the person had
+ *  kept, so it is their own where their session keeps it (`curator.ts forOwner`); left out, it never is. */
+export type ProposalInput = z.input<typeof proposalSchema> & { readonly theirs?: true };
 
 /** What the source of a dismissal's reason opens with, before its task. The row is `user` feedback because the owner
  *  said it, and it is the next review's to read: never a correction a later task is judged by (`spec-expand.ts
  *  recalled`), never an answer to a worker (`answers.ts`), and below what the owner said themselves (`compile.ts`). */
 export const DISMISS = 'dismiss:';
+/** What the source of a line learned on a pull request opens with, whoever approved it. */
+export const GITHUB = 'github:';
 export const dismissed = (m: { readonly source: string }): boolean => m.source.startsWith(DISMISS);
 
 /** What the source of a fact `/import` kept opens with, before the file it was read from (task row 52): the room says

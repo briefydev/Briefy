@@ -43,7 +43,7 @@ const daemonOf = (end: End, cards: Card[] = []) => {
   const answers: unknown[] = [];
   const closers = new Set<(reason: string) => void>();
   /** `why`: the daemon's sentence for a card that closed (`question.why`, `harness/ask.ts closedLine`). */
-  const state = { dead: false, refuse: '', why: ANSWERED };
+  const state: { dead: boolean; refuse: string; why: string; /** What an answer that was taken is answered with. */ took: true | string } = { dead: false, refuse: '', why: ANSWERED, took: true };
   const move = (patch: Partial<BoardRow>): void => {
     const row = rows.get('7');
     if (row !== undefined) rows.set('7', { ...row, ...patch });
@@ -106,7 +106,7 @@ const daemonOf = (end: End, cards: Card[] = []) => {
     answers.push(params);
     cards.splice(0);
     setTimeout(finish, 10);
-    return true;
+    return state.took;
   };
   /** An answer to a card that is no longer up is refused, as the daemon refuses it: in its own sentence. */
   const up = (params: unknown): boolean => typeof params === 'object' && params !== null && 'questionId' in params && cards.some((q) => q.questionId === params.questionId);
@@ -687,7 +687,10 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
         if (method === 'turn.run') {
           d.bus.emit({ type: 'front.waiting', lines: [{ input: 'how is it', since: 0 }] });
           d.bus.emit({ type: 'front.waiting', lines: [{ input: 'how is it', from: 'briefy say', since: 0 }] });
+          d.bus.emit({ type: 'turn.doing', turnId: 'other', text: 'waiting for git', before: true });
           d.bus.emit({ type: 'turn.started', turnId: 'other', kind: 'chat', input: 'another line' });
+          d.bus.emit({ type: 'front.waiting', lines: [] });
+          d.bus.emit({ type: 'turn.doing', turnId: 't1', text: 'waiting for git here', before: true });
           d.bus.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'how is it' });
           d.bus.emit({ type: 'turn.doing', turnId: 'other', text: 'elsewhere' });
           d.bus.emit({ type: 'turn.doing', turnId: 't1', text: 'I’ll check the board' });
@@ -699,7 +702,7 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
       };
       return (await said(d, 'how is it', { ...o, connect: () => Promise.resolve(ok({ ...d.client, call })) })).out;
     };
-    expect(await heard({ tty: tty() })).toEqual([`! … ${LINE_SENT}`, `! … ${LINE_WAITS}`, '! … Briefy has your line and is on it', '! … I’ll check the board', '! … thinking', 'you said how is it']);
+    expect(await heard({ tty: tty() })).toEqual([`! … ${LINE_SENT}`, `! … ${LINE_WAITS}`, '! … waiting for git here', '! … Briefy has your line and is on it', '! … I’ll check the board', '! … thinking', 'you said how is it']);
     expect(await heard({})).toEqual(['you said how is it']);
   });
 
@@ -780,6 +783,14 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
     await ended(run);
     expect(d.answers).toMatchObject([{ questionId: 'q1', answer: 'push to my fork' }]);
     expect(drawn(io)).toContain('push to my fork');
+  });
+
+  it('at a terminal: text that went elsewhere than to the card is said as the daemon says it', async () => {
+    const { d, io, run } = await atTheCard();
+    d.state.took = '#7 is starting again in the sandbox with your text';
+    io.send('y');
+    await ended(run);
+    expect(drawn(io)).toContain(d.state.took);
   });
 
   it('at a terminal: ^C at the card leaves it open, hands the terminal back and exits 130', async () => {

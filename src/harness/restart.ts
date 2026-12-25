@@ -21,12 +21,13 @@ import { lifecycleState, type Lifecycle } from '../core/lifecycle.js';
 import { pinFromRepo } from '../workers/daemon-git.js';
 import type { Pool } from '../workers/pool.js';
 import { fenceIn, THIS_FENCE, type Fence } from '../workers/owned.js';
-import { taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
+import { everyEvent } from '../memory/every-event.js';
+import { goalRows, taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
 import { pausedOutcome, requeue } from './legs.js';
 import { notResumed, shutFor } from './goal-waits.js';
 import type { Pause } from './park.js';
 import { quotaWaiting, windowUntil } from './quota.js';
-import { attempt, err, type Result } from '../core/result.js';
+import { attempt, err, valuesOf, type Result } from '../core/result.js';
 import { RESTARTED } from './ask.js';
 import { decisionsLeft, leftWhy } from './cards-left.js';
 import type { TaskRunner } from './tasks.js';
@@ -141,19 +142,8 @@ const cardAsks = (store: Store, id: string): ReadonlyMap<string, number> | null 
 };
 
 /** Delete only ordinary answers. A restart answer leaves its card held until the task is resumed. */
-const discardAnswers = (store: Store, asked: Map<string, string>, earliest: number): boolean => {
-  const readSize = 2000;
-  let seq = earliest;
-  for (;;) {
-    const read = store.recent(['question.answered'], readSize, undefined, { seq, order: 'oldest' });
-    if (!read.ok) return false;
-    for (const e of read.value) if (e.type === 'question.answered' && e.answer !== RESTARTED) asked.delete(e.questionId);
-    const last = read.value.at(-1);
-    if (read.value.length < readSize || last === undefined) break;
-    seq = last.seq + 1;
-  }
-  return true;
-};
+const discardAnswers = (store: Store, asked: Map<string, string>, seq: number): boolean =>
+  everyEvent(store, ['question.answered'], { from: { seq } }, (e) => { if (e.type === 'question.answered' && e.answer !== RESTARTED) asked.delete(e.questionId); }).ok;
 
 const cardHolds = (store: Store, rows: readonly TaskRow[]): ReadonlySet<string> => {
   const onPerson = new Set<string>();
@@ -181,7 +171,6 @@ const placeOf = (r: TaskRow): number | null => {
 };
 
 const wasFirst = (r: Pick<TaskRow, 'lastAction'>): boolean => r.lastAction.startsWith(`${QUEUED}put first by you · `);
-const QUEUE_READ = 2000;
 type QueueJoin = { readonly seq: number; readonly first: boolean };
 
 const recordJoin = (joined: Map<string, QueueJoin>, e: Stamped): void => {
@@ -197,16 +186,8 @@ const recordJoin = (joined: Map<string, QueueJoin>, e: Stamped): void => {
 const queueJoins = (store: Store, rows: readonly TaskRow[]): ReadonlyMap<string, QueueJoin> => {
   const joined = new Map<string, QueueJoin>();
   const at = rows.reduce((oldest, r) => Math.min(oldest, r.at), Number.MAX_SAFE_INTEGER);
-  let seq = 0;
-  for (;;) {
-    const read = store.recent(['task.alert', 'task.resumed'], QUEUE_READ, undefined, { at, seq, order: 'oldest' });
-    // A failed page must not mix a partial history with the filing-order fallback.
-    if (!read.ok) return new Map();
-    for (const e of read.value) recordJoin(joined, e);
-    const last = read.value.at(-1);
-    if (read.value.length < QUEUE_READ || last === undefined) return joined;
-    seq = last.seq + 1;
-  }
+  // A failed page must not mix a partial history with the filing-order fallback.
+  return everyEvent(store, ['task.alert', 'task.resumed'], { from: { at } }, (e) => { recordJoin(joined, e); }).ok ? joined : new Map();
 };
 
 const inQueueOrder = (store: Store, rows: TaskRow[]): readonly TaskRow[] => {
@@ -264,10 +245,8 @@ const reportUnknownStates = (store: Store, bus: EventBus, repo: string, rows: re
     if (!lifecycleState(kind, state)) rowSaved(bus, id, err(new Error(`invalid recorded ${kind} state: ${state}`)));
   };
   for (const row of rows) report('task', row.id, row.state);
-  const goals = store.goals();
-  if (goals.ok) for (const row of goals.value) report('goal', row.id, row.state);
-  const prs = store.prsOf(repo);
-  if (prs.ok) for (const row of prs.value) report('pr', row.workId, row.state);
+  for (const row of goalRows(store)) report('goal', row.id, row.state);
+  for (const row of valuesOf(store.prsOf(repo))) report('pr', row.workId, row.state);
 }; const userStopped = (row: TaskRow | null | undefined): boolean => (row?.stopReason ?? '') !== '';
 /** What the boot found, and the tasks a restart only interrupted, which are what may go on
  *  by themselves (`boot.ts`, on the one dial on which Briefy acts unasked). */
@@ -388,8 +367,7 @@ const forUpdate = (store: Store): readonly TaskRow[] => {
 /** The repos an update paused work in, or a command answered as taken was left in (`front-actions.ts createLater`): each
  *  attaches so its own boot's `goOn` takes that work up — nobody need walk in for it. */
 const updatedRepos = (store: Store): readonly string[] => {
-  const kept = store.laterRepos();
-  return [...new Set([...forUpdate(store).flatMap((r) => (r.repo === null || r.repo === '' ? [] : [r.repo])), ...(kept.ok ? kept.value : [])])];
+  return [...new Set([...forUpdate(store).flatMap((r) => (r.repo === null || r.repo === '' ? [] : [r.repo])), ...valuesOf(store.laterRepos())])];
 };
 
 type Attaching = { readonly of: (repo: string) => unknown; readonly attach: (repo: string) => Promise<Result<unknown, string>> };

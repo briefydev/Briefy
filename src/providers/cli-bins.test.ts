@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import * as install from '../harness/install.js';
 import { EMPTY_CATALOG, setCatalog, type Catalog } from './catalog.js';
-import { claudeExecutable, cliVersion, codexBinary, movedBins, newerOf, onPathAsync, versionIn } from './cli-bins.js';
+import { claudeExecutable, cliVersion, codexBinary, commandIn, movedBins, newerOf, onPathAsync, versionIn } from './cli-bins.js';
 import { stampOf } from './file-stamp.js';
 
 // Where it really is: a package is found by its real path, and the two are compared as text.
@@ -59,6 +59,14 @@ it('finds only executable installed CLIs asynchronously, in PATH order', async (
   expect(await onPathAsync('not-executable')).toBeNull();
   vi.stubEnv('PATH', join(dir, 'absent'));
   expect(await onPathAsync('newer', { PATH: dir })).toBe(NEWER);
+});
+
+it('finds the file a command typed in a folder runs: by every PATH entry, an empty or relative one from that folder, and never a folder of its name', async () => {
+  const at = join(dir, 'typed'), held = join(at, 'held'), put = (file: string): string => { writeFileSync(file, '', { mode: 0o755 }); return file; };
+  mkdirSync(join(held, 'tool'), { recursive: true });
+  mkdirSync(join(at, 'node_modules', '.bin'), { recursive: true });
+  const [here, bin] = [put(join(at, 'tool')), put(join(at, 'node_modules', '.bin', 'tool'))];
+  expect(await Promise.all([`:${dir}`, 'node_modules/.bin', `${held}:node_modules/.bin`, held].map((PATH) => commandIn(at, 'tool', { PATH })))).toEqual([here, bin, bin, null]);
 });
 
 describe('a CLI’s version', () => {

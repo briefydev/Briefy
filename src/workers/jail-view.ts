@@ -11,8 +11,8 @@ import { placeHomes, writtenRoots } from './worker-places.js';
 /** The words each option of a jail's bubblewrap prefix (`jail.ts bwrapArgs`) takes after it. */
 const TAKES: Readonly<Record<string, number>> = {
   '--die-with-parent': 0, '--new-session': 0, '--unshare-pid': 0, '--unshare-ipc': 0, '--unshare-net': 0,
-  '--dev': 1, '--proc': 1, '--tmpfs': 1,
-  '--bind': 2, '--ro-bind': 2, '--symlink': 2, '--chmod': 2, '--setenv': 2,
+  '--dev': 1, '--proc': 1, '--tmpfs': 1, '--dir': 1, '--remount-ro': 1,
+  '--bind': 2, '--ro-bind': 2, '--ro-bind-try': 2, '--symlink': 2, '--chmod': 2, '--setenv': 2,
 };
 const END = '--';
 /** The words after a bind's option: where from, then where to. */

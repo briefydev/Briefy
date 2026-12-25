@@ -25,7 +25,7 @@ export const remember = defineTool({
   name: 'remember',
   description: `Keep a fact so no session has to be told it again. kind: ${kinds}. For an instruction or reference that belongs to one goal, use kind task or reference and onGoal: that goal's plan, implement, fix and review tasks receive it, regardless of topic; unrelated tasks do not. It holds in this project unless settings say every project. A rule is told, as written, to every worker and chat there; nothing enforces it. A decision is the choice in text ("<X> over <Y>") and its reason in why ("<Z> on <metric>, <N> runs (<E-n or source>, <date>)"): its numbers are what stop it being flipped later. A choice with no reason is a project fact. Keep a defect the developer found in work that passed its checks: once you know why the tests missed it, file the case they must cover as a project fact ("coupon tests stack three types out of engine order") — every later tester reads it. NOT for: a question (answer it) · a task (delegate it) · what this turn's state already says · a passing detail of one turn.`,
   // A model names the goal, as `delegate` does; its stored repo decides where the memory is kept.
-  schema: proposalSchema.omit({ source: true, here: true, provenance: true }).extend({
+  schema: proposalSchema.omit({ source: true, here: true, provenance: true, owner: true, before: true, declared: true }).extend({
     kind: filedKind.default('feedback'),
     replaces: z.string().refine((ref) => memoryIdOf(ref) !== null, 'the number of a kept line, as m17').optional().describe('the kept line this one corrects, as m17: that line goes and this one takes its place. Without it both stand, however alike. A rule’s number stands beside it in your rules; recall finds any other’s id'),
     why: z.string().default('').describe('a decision’s reason, with its numbers; left out for any other kind'),
@@ -39,6 +39,6 @@ export const remember = defineTool({
     if (unreasoned(input)) return Promise.resolve(err(NO_REASON));
     const tags = tagsOf(input, ctx), corrects = replaces === undefined ? null : memoryIdOf(replaces);
     if (!tags.ok) return Promise.resolve(tags);
-    return Promise.resolve(toolOk(keep(ctx.curator, { ...input, tags: tags.value, ...(input.onGoal === undefined ? {} : { here: true }), source: `turn:${ctx.turnId}`, provenance: 'chat', ...(corrects === null ? {} : { replaces: corrects }) })));
+    return Promise.resolve(toolOk(keep(ctx.curator, { ...input, tags: tags.value, ...(input.onGoal === undefined ? {} : { here: true }), source: `turn:${ctx.turnId}`, provenance: 'chat', theirs: true, ...(corrects === null ? {} : { replaces: corrects }) })));
   },
 });

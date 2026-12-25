@@ -8,8 +8,8 @@ import type { Store } from '../memory/store.js';
 import type { AdapterId, RoomDoor } from '../workers/adapter.js';
 import type { Asker } from './ask.js';
 import type { RoomCliOffer, Rooms } from './rooms-api.js';
-import { asRefusal, deviceSignIn, type DeviceDeps } from './room-device-login.js';
-import { cliFace } from '../providers/index.js';
+import { asRefusal, deviceSignIn, type DeviceDeps, type Opens } from './room-device-login.js';
+import { AGENTS_KEY, cliFace, paysFor, YOUR_KEY } from '../providers/index.js';
 import { sharedKeyFor } from '../providers/keys.js';
 import { onPlanOf, planElsewhere } from '../providers/logins.js';
 
@@ -23,6 +23,10 @@ const roomToken = (store: Pick<Store, 'doorOf'>, cli: AdapterId): string | null 
  *  reads under the same variable (task row 109, `providers/keys.ts sharedKeyFor`) — one key pasted once, every agent that
  *  takes it. A room still holds only a stand-in for it (`login-mask.ts`). */
 export const roomKey = (store: Pick<Store, 'doorOf'>, door: RoomDoor | undefined, cli: AdapterId): string | null => roomToken(store, cli) ?? (door?.login === undefined ? null : sharedKeyFor(door.login.env));
+
+/** What pays for a room of this CLI, by the login it opens on: a key comes before a plan, as in `roomKey`. */
+export const roomPays = (store: Pick<Store, 'doorOf'>, door: RoomDoor | undefined, cli: AdapterId): string =>
+  door?.login === undefined || roomKey(store, door, cli) === null ? paysFor(cli) : roomToken(store, cli) === null ? YOUR_KEY : AGENTS_KEY;
 
 /** Whether this CLI signs in its vendor's own way and has not: what a room is told and the form offers a sign-in for. */
 const unsigned = async (door: RoomDoor | undefined): Promise<boolean> => door?.signedIn !== undefined && !(await door.signedIn());
@@ -100,7 +104,7 @@ export const roomLogins = (
 /** An opening from a client with no terminal to hand a login to (the phone, `briefy say`): a CLI that signs in by a
  *  device grant signs in from a card (`room-device-login.ts`), and the room opens once it has; any other way is said,
  *  and nothing opens. Always a refusal: nothing is open yet. */
-const signInElsewhere = async (o: DeviceDeps, r: { readonly door: RoomDoor | undefined; readonly cli: AdapterId; readonly way: RoomWay }, then: () => void): Promise<Result<string, string>> => {
+const signInElsewhere = async (o: DeviceDeps, r: { readonly door: RoomDoor | undefined; readonly cli: AdapterId; readonly way: RoomWay }, then: Opens): Promise<Result<string, string>> => {
   const { name } = cliFace(r.cli);
   if (r.way.login === 'key') return err(`${name} runs on a key here — /drive login ${r.cli} asks for it on a card, or + in Briefy takes it`);
   const program = r.door?.signIn;

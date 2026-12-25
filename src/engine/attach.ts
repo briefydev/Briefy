@@ -45,6 +45,8 @@ export type Attachment = {
   readonly terminals?: readonly string[];
   /** The daemon's relay answers when this client attached: the strip's `phone ✓` until `relay.changed` says otherwise. */
   readonly relay?: boolean;
+  /** …and whether a phone watches through it. */
+  readonly phone?: boolean;
   readonly pending: readonly Question[];
   /** The lines waiting for the conversation's turn, as `status` said them (front-door E2); absent where a fixture did not say. */
   readonly waiting?: StatusResult['waiting'];
@@ -222,10 +224,11 @@ export const placeUi = (opening: Ui['cockpit'], place: Place | undefined, kept: 
   place === undefined ? { cockpit: cockpitKept(opening, kept, tree), selected: null, boardAt: null, commandReads: {} } : { cockpit: place.cockpit, selected: place.selected, boardAt: place.boardAt, commandReads: place.commandReads ?? {} };
 
 /** Whose a pending card is: the task it belongs to, and the goal a plan card is of. */
-const cardOwner = (q: StatusResult['pending'][number]): Pick<Question, 'taskId' | 'goalId' | 'callId'> => ({
+const cardOwner = (q: StatusResult['pending'][number]): Pick<Question, 'taskId' | 'goalId' | 'callId' | 'turnId'> => ({
   ...(q.taskId === undefined || q.taskId === '' ? {} : { taskId: q.taskId }),
   ...(q.goalId === undefined || q.goalId === '' ? {} : { goalId: q.goalId }),
   ...(q.callId === undefined ? {} : { callId: q.callId }),
+  ...(q.turnId === undefined ? {} : { turnId: q.turnId }),
 });
 
 /** A pending card as the room keeps it, under the repo the daemon says it is for: `status` lists every repo's cards. */
@@ -430,7 +433,7 @@ export const daySaid = (a: Pick<Attachment, 'day'>): Pick<Extra, 'day'> => (a.da
 
 /** What `status` says of the repo just attached, or — where it did not answer — what the attach itself said, and
  *  nothing for what only `status` knows. */
-export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'pending' | 'waiting' | 'day' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
+export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'phone' | 'pending' | 'waiting' | 'day' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
   s.ok
-    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, pending: s.value.pending.map((q) => questionOf(q)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
+    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, phone: s.value.phone, pending: s.value.pending.map((q) => questionOf(q)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
     : { candidate: attached.candidate, adapters: attached.adapters, terminals: attached.terminals, relay: false, pending: [], statusLost: { error: s.error, at: now } };

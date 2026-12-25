@@ -6,7 +6,7 @@ import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { slowTail } from '../harness/speed-fixture.js';
 import { tempDir } from './fixture.js';
-import { lastChosen, lastEffort, parseAssistant, tailLog, type LogRecord } from './session-log.js';
+import { callRuns, lastChosen, lastEffort, parseAssistant, tailLog, type LogRecord } from './session-log.js';
 
 const record = (text: string, over: Record<string, unknown> = {}): string =>
   JSON.stringify({ type: 'assistant', message: { model: 'm-1', usage: { input_tokens: 2, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 }, content: [{ type: 'text', text }, { type: 'tool_use', name: 'Read', input: {} }] }, ...over });
@@ -17,6 +17,24 @@ describe('the session log', () => {
     expect(parseAssistant(record('sub', { isSidechain: true }))?.main).toBe(false);
     expect(parseAssistant(JSON.stringify({ type: 'user', message: {} }))).toBeNull();
     expect(parseAssistant('not json')).toBeNull();
+  });
+
+  it('tells a call that was allowed and runs from one whose prompt is up, that was refused or is over, and says no where it cannot tell', async () => {
+    const path = join(await tempDir(), 'session.jsonl'), block = (type: string, block: object): string => `${JSON.stringify({ type, message: { content: [block] } })}\n`;
+    expect(await callRuns(path, 'c-1')).toBe(false);
+    await appendFile(path, block('assistant', { type: 'tool_use', id: 'c-1', name: 'Bash', input: {} }));
+    expect(await callRuns(path, 'c-1')).toBe(false);
+    await appendFile(path, `${JSON.stringify({ type: 'call-started', toolUseId: 'c-1', name: 'Bash', input: {} })}\n`);
+    // Text that quotes the call's id is no result of it.
+    await appendFile(path, `${JSON.stringify({ type: 'user', message: { content: 'what is c-1?' } })}\n`);
+    expect([await callRuns(path, 'c-1'), await callRuns(path, 'c-2'), await callRuns(path, '')]).toEqual([true, false, false]);
+    await appendFile(path, block('user', { type: 'tool_result', tool_use_id: 'c-1', is_error: true }));
+    expect(await callRuns(path, 'c-1')).toBe(false);
+    await appendFile(path, block('assistant', { type: 'tool_use', id: 'c-2', name: 'Bash', input: { command: '{"type":"call-started","toolUseId":"c-2"}' } }));
+    expect(await callRuns(path, 'c-2')).toBe(false);
+    // The record may come before the call's own.
+    await appendFile(path, `${JSON.stringify({ type: 'call-started', toolUseId: 'c-3' })}\n${block('assistant', { type: 'tool_use', id: 'c-3', name: 'Bash', input: {} })}`);
+    expect(await callRuns(path, 'c-3')).toBe(true);
   });
 
   it('reads the effort the session last ran at, a subagent’s aside, a line with none and a missing file aside', async () => {

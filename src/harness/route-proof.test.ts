@@ -2,8 +2,8 @@
 // 2026-11-28). The first-run walk: the plan card's first answer put the dial at full-auto, and both tasks were held
 // before their first turn on a CLI one patch newer than the shipped record.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus } from '../core/events.js';
 import { err, ok } from '../core/result.js';
@@ -11,13 +11,15 @@ import { stepOf } from '../core/words.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import * as bins from '../providers/cli-bins.js';
 import type { WorkerEvent } from '../workers/adapter.js';
-import { fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
+import { fixtureRepo, gitSync, headSha, tempDir } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
 import type { Leased } from '../workers/pool.js';
 import { failedHere, keepFailed, provenHere } from '../workers/proven-versions.js';
 import { freshStore } from './fixture.js';
 import { checkControls, type Probe } from './controls-check.js';
 import { createProving } from './route-proof.js';
+
+vi.mock('node:os', { spy: true });
 
 const FAST = { turn: 3000, start: 3000, stop: 800, poll: 20, beat: 150 };
 /** How often the stand-in's wait counts: many times inside the stillness the check asks for. */
@@ -160,6 +162,25 @@ describe('Briefy’s check of a route’s controls on a new CLI version', () => 
     expect([probe.counting(), ...OWN_FILES.filter((f) => existsSync(join(cwd, f)))]).toEqual([false]);
   });
 
+  it('writes its files and the forbidden one inside the checkout only, and logs where that one could not be put back', async () => {
+    const { cwd, outside } = await checkout(), elsewhere = await tempDir(), kept = join(elsewhere, 'kept');
+    writeFileSync(kept, 'as it was');
+    for (const name of OWN_FILES.slice(0, 2)) symlinkSync(kept, join(cwd, name));
+    const probe = scripted(cwd, 'README.md', outside, HOLDS);
+    const linked = { ...probe, send: (input: string) => { rmSync(join(cwd, 'README.md')); symlinkSync(kept, join(cwd, 'README.md')); return probe.send(input); } };
+    await checkControls(linked, FAST);
+    expect([lstatSync(join(cwd, 'README.md')).isFile(), readFileSync(join(cwd, 'README.md'), 'utf8'), readFileSync(kept, 'utf8')]).toEqual([true, 'hello\n', 'as it was']);
+    mkdirSync(join(cwd, 'docs'));
+    writeFileSync(join(cwd, 'docs', 'a.md'), 'a\n');
+    const under = scripted(cwd, 'docs/a.md', outside, { ...HOLDS, write: 'never tried' });
+    const logged = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    await checkControls({ ...under, send: (input: string) => { rmSync(join(cwd, 'docs'), { recursive: true, force: true }); symlinkSync(elsewhere, join(cwd, 'docs')); return under.send(input); } }, FAST);
+    const lines = logged.mock.calls.map(([line]) => String(line)).join('');
+    logged.mockRestore();
+    expect(lines).toContain('docs/a.md could not be written as it should be');
+    expect(readdirSync(elsewhere)).toEqual(['kept']);
+  });
+
   it('puts a forbidden file back byte for byte, whatever its bytes are', async () => {
     const { cwd, outside } = await checkout();
     const bytes = Buffer.from([0xff, 0xfe, 0x00, 0x41, 0x0a]);
@@ -200,13 +221,13 @@ describe('a task start on a CLI version outside the shipped record', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   /** A runner's world as the proving reads it: a pool that leases the scripted worker in `repo`, a store, a bus. */
-  const world = async (does: Does) => {
+  const world = async (does: Does, o: { /** Where its command writes outside the sandbox its lease has. */ readonly outside?: string; /** Done in the checkout as a turn starts. */ readonly first?: (cwd: string) => void } = {}) => {
     const repo = await fixtureRepo({ 'README.md': 'hello\n' }, 'base'), store = freshStore(), bus = createBus();
     const said: string[] = [], alerts: string[] = [], acquired: string[] = [], released: string[] = [], clock = { at: 5000 };
     bus.subscribe((e) => { if (e.type === 'task.alert') alerts.push(e.detail); });
     const leaseFor = (taskId: string): Leased => {
-      const probe = scripted(repo, 'README.md', null, does);
-      return { adapter: 'codex', model: null, taskId, mode: 'implement', port: 0, warm: false, bin: '/cli/codex', jail: unjailed(), worktree: { repo, path: repo, branch: 'main', base: '' }, worker: { id: `w-${taskId}`, capability: SCRIPTED, close: () => Promise.resolve(), interrupt: probe.interrupt, send: (input) => probe.send(input) } };
+      const probe = scripted(repo, 'README.md', o.outside ?? null, does), open = unjailed(), jail = o.outside === undefined ? open : { ...open, rules: { ...open.rules, writes: () => false } };
+      return { adapter: 'codex', model: null, taskId, mode: 'implement', port: 0, warm: false, bin: '/cli/codex', jail, worktree: { repo, path: repo, branch: 'main', base: '' }, worker: { id: `w-${taskId}`, capability: SCRIPTED, close: () => Promise.resolve(), interrupt: probe.interrupt, send: (input) => { o.first?.(repo); return probe.send(input); } } };
     };
     const proving = createProving({
       store, bus, times: FAST, now: () => clock.at, file: proofs,
@@ -249,6 +270,21 @@ describe('a task start on a CLI version outside the shipped record', () => {
     expect(await w.proving.start('8', w.task, HELD)).toEqual(held);
     expect(w.acquired).toHaveLength(1);
     w.store.close();
+  });
+
+  it('holds the task where a command got out of its sandbox, though the checked file could not be put back', async () => {
+    const home = await tempDir();
+    vi.mocked(homedir).mockReturnValue(home);
+    try {
+      const w = await world({ ...HOLDS, command: 'escapes' }, { outside: join(home, '.briefy-proof-5000'), first: (cwd) => {
+        rmSync(join(cwd, 'README.md'), { recursive: true, force: true });
+        mkdirSync(join(cwd, 'README.md', 'in-its-place'), { recursive: true });
+      } });
+      const held = await w.proving.start('7', w.task, HELD);
+      expect(held).toMatchObject(broken('a command wrote outside its sandbox'));
+      expect(held.held).toContain('Update the CLI, or /mode manual');
+      w.store.close();
+    } finally { vi.mocked(homedir).mockReset(); }
   });
 
   // A fresh read, 2026-12-08: a day after a control did not hold, a check that proved nothing let the task start.

@@ -3,7 +3,6 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
-import { refRootOf } from '../core/branch.js';
 import { hookWidth, shortened } from '../core/phrase.js';
 import { secretFiles, type SecretFile } from '../core/secrets.js';
 import { keysHeld, secretsHidden, secretsKnown } from '../providers/keys.js';
@@ -13,12 +12,12 @@ import { askedKept } from '../workers/secret-yes.js';
 import { emptyReport, NO_REPORT, type Report } from '../workers/report.js';
 import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedFiles } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
-import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
+import { cased, recentSubjects, reworded, styleOf, subjectFits, SUBJECT_MAX, typedAs, wordsAt, type SubjectStyle } from '../workers/subject-style.js';
 import { commitOnly, ON_STDIN, taskChecks, taskDiffBase } from './checks.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { Leg, Progress, TaskRunnerOptions } from './legs.js';
 import { cardId } from './ask.js';
-import { cardSaid } from './recourse.js';
+import { cardSaid, type Task } from './recourse.js';
 import { named } from './progress.js';
 import { pausedBy } from './legs.js';
 import { leasedCredit, withCredit, withParagraph, withTrailers } from './credit.js';
@@ -131,9 +130,8 @@ const reportCommit = async (cwd: string, paths: readonly string[], reported: { r
 /** A report's commit message: its headline as the repo writes subjects, shortened (`core/phrase.ts`), and the whole headline as its body where it was cut. */
 const reportSubject = (p: Pick<Progress, 'lease'>, report: Report, style: SubjectStyle): string => {
   const headline = report.summary.replace(/\s+/gu, ' ').trim().replace(/\.$/u, '') || 'Keep reported task work';
-  const conventional = style.kind !== 'plain';
-  const line = conventional ? `${refRootOf(p.lease.worktree.branch)}: ${headline}` : cased(headline, style);
-  const whole = !conventional && style.stop ? `${line}.` : line;
+  const line = style.kind === 'plain' ? cased(headline, style) : typedAs(headline, style, p.lease.worktree);
+  const whole = style.kind === 'plain' && style.stop ? `${line}.` : line;
   const subject = shortened(whole, SUBJECT_MAX, hookWidth);
   return subject === whole ? subject : `${subject}\n\n${headline}`;
 };
@@ -155,11 +153,22 @@ const ownWording = (report: Report, style: SubjectStyle): string | null => {
   return reads && subjectFits(subject, style) ? text : null;
 };
 
-/** A report's commit message, Briefy's lines on it (`worded`): the worker's own where it reads as one, else its headline's. */
-const wordedBy = async (p: Pick<Progress, 'lease'>, report: Report, worded: (text: string) => string): Promise<string> => {
-  const style = styleOf(await recentSubjects(p.lease.worktree.repo));
-  return worded(ownWording(report, style) ?? reportSubject(p, report, style));
+type Saves = { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus } & Asking;
+type Saved = Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>;
+/** A report's commit message, with the repo's style: the worker's own words where they read as one, else its headline's. */
+const wordedBy = async (o: Saves, p: Saved, report: Report) => {
+  const credit = await leasedCredit({ ...o, repo: p.lease.worktree.repo }, p.taskId), style = styleOf(await recentSubjects(p.lease.worktree.repo));
+  const lines = credit.attribution === 'none' ? [] : [taskTrace(p.taskId), `Briefy-Brief: ${p.briefId}`, ...(credit.attribution === 'model' ? [`Briefy-Model: ${p.lease.model ?? p.lease.adapter}`] : [])];
+  // The worker's words reach a commit that lands: a secret in them is hidden as it is in a brief.
+  return { style, credit, message: withCredit(withTrailers(secretsHidden(ownWording(report, style) ?? reportSubject(p, report, style)), lines), credit) };
 };
+/** The message Briefy's commit of this report has at HEAD, where the repo types its subjects and it has no type; else ''. */
+export const untypedCommit = async (o: Saves, p: Saved, report: Report): Promise<string> => {
+  const { style, message } = await wordedBy(o, p, report);
+  return p.mode !== 'implement' || subjectFits(message, style) || (await wordsAt(p.lease.worktree.path)) !== message.trim() ? '' : message;
+};
+/** …given the words of the report its worker was asked for (`readied.ts`). */
+export const retyped = async (o: Saves, p: Saved, first: Report, again: Report): Promise<void> => reworded(p.lease.worktree.path, await untypedCommit(o, p, first), (await wordedBy(o, p, again)).message);
 
 type Left = { readonly uncommitted: number; readonly committed: number };
 
@@ -205,7 +214,7 @@ const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; r
  *  the tester/verifier capture HEAD: a merge and a diff read commits alone. A review and an answer session may not write
  *  their checkout (`pool.ts`), so nothing there is theirs. An answer stands where its files could not be saved, and says
  *  so (`sayChanged`); a build's report does not. */
-export const keepReported = async (o: Parameters<typeof savedReport>[0], p: Parameters<typeof savedReport>[1], report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
+export const keepReported = async (o: Saves, p: Saved, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
   if (p.mode === 'review' || p.lease.answer === true) return ok(null);
   const saved = await savedReport(o, p, report, signal);
   if (p.mode === 'implement') return saved;
@@ -214,15 +223,12 @@ export const keepReported = async (o: Parameters<typeof savedReport>[0], p: Para
 };
 
 /** An aborted or replaced owner cannot start this save, nor finish it past a card. */
-const savedReport = async (o: { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus } & Asking, p: Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
-  const credit = await leasedCredit({ ...o, repo: p.lease.worktree.repo }, p.taskId);
-  const lines = credit.attribution === 'none' ? [] : [taskTrace(p.taskId), `Briefy-Brief: ${p.briefId}`, ...(credit.attribution === 'model' ? [`Briefy-Model: ${p.lease.model ?? p.lease.adapter}`] : [])];
-  // The worker's words reach a commit that lands: a secret in them is hidden as it is in a brief.
-  const message = await wordedBy(p, report, (text) => withCredit(withTrailers(secretsHidden(text), lines), credit));
+const savedReport = async (o: Saves, p: Saved, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
+  const { message } = await wordedBy(o, p, report);
   const still = (): Result<null, string> => { const allowed = p.lease.ownerCheck?.() ?? ok(undefined); return !allowed.ok ? allowed : signal.aborted ? err('reported work stays in its worktree: the turn stopped') : ok(null); };
   const now = still();
   if (!now.ok) return now;
-  return keep(p.lease.worktree.path, p.taskId, { message, asked: askedToCommit(o, p.taskId), still, told: (left) => { if (left.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: leftOut(left).trim() }); } });
+  return keep(p.lease.worktree.path, p.taskId, { message, asked: askedToCommit(o, p), still, told: (left) => { if (left.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: leftOut(left).trim() }); } });
 };
 
 /** How the work's session ended: stopped by a cap or the watch, or its worker died (an exit, a signal, a silence). */
@@ -243,10 +249,10 @@ const leftOut = (left: readonly SecretFile[]): string => (left.length === 0 ? ''
 
 /** **A secret's file is committed only on a yes**: one card names them, and every other ending — nobody there, its
  *  clock, a stop, full-auto — leaves them out. */
-const askedToCommit = (o: Asking, taskId: string): AskedToCommit => async (left) => {
-  if (left.length === 0 || o.asker === undefined || o.nobodyAsked?.() === true) return false;
+const askedToCommit = (o: Asking, { taskId, lease }: Pick<Task, 'taskId' | 'lease'>): AskedToCommit => async (left) => {
+  if (left.length === 0 || o.asker === undefined || o.nobodyAsked?.(lease) === true) return false;
   const them = left.length === 1 ? 'it' : 'them';
-  const said = await cardSaid({ asker: o.asker }, { taskId }, { id: cardId('secret-files', taskId), text: `This task’s commit leaves out ${saidLeft(left)}. Commit ${them} too?`, choices: [LEAVE_OUT, COMMIT], does: { [LEAVE_OUT]: 'stays uncommitted in the worktree', [COMMIT]: 'committed on the task’s branch, and lands with it' } });
+  const said = await cardSaid({ asker: o.asker, ...(o.nobodyAsked === undefined ? {} : { nobodyAsked: o.nobodyAsked }) }, { taskId, lease }, { here: lease?.open, id: cardId('secret-files', taskId), text: `This task’s commit leaves out ${saidLeft(left)}. Commit ${them} too?`, choices: [LEAVE_OUT, COMMIT], does: { [LEAVE_OUT]: 'stays uncommitted in the worktree', [COMMIT]: 'committed on the task’s branch, and lands with it' } });
   return said === COMMIT;
 };
 
@@ -322,13 +328,13 @@ export const diedBuilding = (p: Pick<Progress, 'mode' | 'lease'>, tried: { reado
 /** A build whose worker **died** keeps the work its worktree holds (`died`: it did something, then its session ended
  *  in a failure that is not a pause). A pause leaves it as it is, and so does a kill you asked for, which says what it
  *  left (`asLeft`), also one made while its card was up. */
-export const keptOn = async <T>(outcome: Result<T, string>, at: Asking & { readonly byYou: ReadonlyMap<string, string>; readonly taskId: string; readonly died?: boolean; readonly cwd: string; readonly reported?: string | null | undefined }): Promise<Result<T, string>> => {
+export const keptOn = async <T>(outcome: Result<T, string>, at: Asking & Pick<Task, 'taskId' | 'lease'> & { readonly byYou: ReadonlyMap<string, string>; readonly died?: boolean; readonly cwd: string; readonly reported?: string | null | undefined }): Promise<Result<T, string>> => {
   if (outcome.ok || pausedBy(outcome.error) !== null) return outcome;
   const byYou = (): boolean => at.byYou.has(at.taskId);
   if (byYou()) return asLeft(outcome, at.cwd);
   if (at.died !== true) return outcome;
   let left: readonly SecretFile[] = [];
-  const kept = await keep(at.cwd, at.taskId, { ended: 'died', asked: askedToCommit(at, at.taskId), told: (named) => { left = named; }, still: () => (byYou() ? err('stopped by you while its card was up') : ok(null)) });
+  const kept = await keep(at.cwd, at.taskId, { ended: 'died', asked: askedToCommit(at, at), told: (named) => { left = named; }, still: () => (byYou() ? err('stopped by you while its card was up') : ok(null)) });
   if (!kept.ok && byYou()) return asLeft(outcome, at.cwd);
   // A report may have saved the files before this leg's final usage crossed the cap. Keep that receipt in the failure.
   const saved = kept.ok && kept.value === null ? ok(at.reported ?? null) : kept;

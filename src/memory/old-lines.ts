@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { markTaken } from '../core/paths.js';
+import { whoseSaid } from './kinds.js';
 import type { Memory, Store } from './store.js';
 
 /** The mark that this home was set right, so it is done and said once. */
@@ -37,7 +38,7 @@ export const setRightOnce = async (o: { readonly home: string; readonly store: M
   if (existsSync(join(o.home, MARK))) return null;
   const lessons = briefysLessons(o.store);
   for (const m of lessons) {
-    if (o.store.deleteMemory(m.id).ok) o.bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, quiet: true });
+    if (o.store.deleteMemory(m.id).ok) o.bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, source: m.source, ...whoseSaid(m), quiet: true });
   }
   await markTaken(join(o.home, MARK));
   return lessons.length === 0 ? null : `Your memory, set right once: removed ${quoted(lessons)}, kept off Briefy's own checks, which no agent could act on — every worker is now told what those checks ask.`;

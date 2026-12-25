@@ -3,7 +3,8 @@
 // tools — the whole list at once (`TodoWrite`) or a task at a time (`TaskCreate`, `TaskUpdate`, read in 2.1.308) — and
 // none of those calls is a row of the timeline, as none is in the reference CLI's transcript. A worker that keeps no
 // list hands one on at its leg's end: the checkpoint's done and remaining steps (S265) stand in until it does.
-import { isObject } from './schema.js';
+import { forWord, isObject } from './schema.js';
+import type { RowPlan } from './board-row.js';
 import type { Stamped } from './events.js';
 
 export type PlanItem = { readonly text: string; readonly state: 'done' | 'doing' | 'todo'; /** The words while it is done, `Running tests`. */ readonly doing?: string };
@@ -21,7 +22,7 @@ const isPlanTool = (name: string): boolean => PLAN_TOOLS.has(name);
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const STATES: Readonly<Record<string, PlanItem['state']>> = { completed: 'done', in_progress: 'doing', pending: 'todo' };
-const stateOf = (v: unknown): PlanItem['state'] => STATES[text(v)] ?? 'todo';
+const stateOf = (v: unknown): PlanItem['state'] => forWord(STATES, text(v), 'todo');
 
 const itemOf = (o: Readonly<Record<string, unknown>>, words: string): PlanItem | null => {
   const said = text(o[words]);
@@ -60,6 +61,9 @@ export const handedPlan = (done: readonly string[], remaining: readonly string[]
   ...done.map((t): PlanItem => ({ text: t, state: 'done' })),
   ...remaining.map((t, i): PlanItem => ({ text: t, state: i === 0 ? 'doing' : 'todo' })),
 ];
+
+/** A plan as its row counts it: the steps done of all it holds. */
+export const planCounts = (items: readonly PlanItem[]): RowPlan => ({ done: items.filter((item) => item.state === 'done').length, total: items.length });
 
 /** The step the plan goes on to: the first not yet begun. */
 export const nextOf = (plan: Plan | undefined): string | null => plan?.items.find((item) => item.state === 'todo')?.text ?? null;

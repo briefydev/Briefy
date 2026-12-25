@@ -6,10 +6,9 @@
 // Two things fall out of the same table: a defensible default for the budget ceiling, and the outcome record
 // that lets assignment learn which model is good at which work here. The estimates improve with use, which is
 // the only thing in the product that compounds.
-import type { Result } from '../core/result.js';
 import type { Plan } from '../core/goal.js';
 import { ESTIMATE } from '../core/budgets.js';
-import type { TaskRow } from '../memory/store.js';
+import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 
 const MS_PER_MINUTE = 60_000;
 const { enoughSamples: ENOUGH, unknownTaskMs: UNKNOWN_MS } = ESTIMATE;
@@ -56,9 +55,8 @@ const longestChain = (plan: Plan, msOf: (index: number) => number): number => {
 /** A plan's estimate from the tasks this store has finished — the repo's own history (the store holds every repo's: the
  *  card says "in this repo"), never a goal's own tasks. The one estimate a plan has: the plan's card and its dialog
  *  read it alike (the first-time walk, 2026-11-28: "~2 min · 2%" on one, "~1 min · ~10%" on the other, two row sets). */
-export const estimateFromStore = (store: { readonly tasks: () => Result<readonly TaskRow[], Error> }, plan: Plan, repo?: string | null): Estimate => {
-  const done = store.tasks();
-  return estimatePlan(plan, done.ok ? done.value.filter((t) => t.goalId === null && (repo === undefined || t.repo === repo)) : []);
+export const estimateFromStore = (store: Pick<Store, 'tasks'>, plan: Plan, repo?: string | null): Estimate => {
+  return estimatePlan(plan, taskRows(store).filter((t) => t.goalId === null && (repo === undefined || t.repo === repo)));
 };
 
 export const estimatePlan = (plan: Plan, rows: readonly TaskRow[]): Estimate => {

@@ -1,18 +1,17 @@
-// A room's `/done` (rooms P1b, task row 4; the reference's "proof-carrying branch"): done means the repo's own checks
-// passed and another model read the change — what the agent said it did never counts on its own (a false "done" in
-// 22.6% of agent sessions, the reference's E). What the room left uncommitted is committed where its HEAD is, with the
-// trailers a worker writes; its branch is moved there; the checks run inside the room's own jail; the review is the
-// one every task gets, on a model that did not write the change (`review.ts`); and the ready card puts what the CLI
-// claimed beside what was verified — the blockers first with their file and line, the size of the change, and what
-// was not checked. Nothing is taken unless you take it, whatever the dial: the room is yours.
+// A room's `/done`: the repo's own checks passed and another model read the change. What the room left uncommitted is committed
+// where its HEAD is and its branch moved there; the checks run inside the room's own jail; the review is the one every task
+// gets (`review.ts`); and the ready card puts what the CLI claimed beside what was verified. Nothing is taken unless you take it.
 import { CHECK_MARK, checkStatus } from '../core/check-mark.js';
 import type { CompletionRef } from '../core/completion.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js'; import { claimAt } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import { commitsSeparate } from '../memory/task-filing.js';
+import type { Origin } from '../memory/work-origin.js'; import type { Asked } from '../core/cut-off.js';
+import type { RoomOpen } from './rooms-api.js';
 import { reachingAs } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { advanceBranch } from '../workers/head.js';
+import { advanceBranch, awayOf } from '../workers/head.js';
 import { keepRulesOut } from '../workers/rules-files.js';
 import { ownPaths, uncommittedWork } from '../workers/worktree.js';
 import type { Leased } from '../workers/pool.js';
@@ -34,7 +33,7 @@ import { verifyWorktree, type Check } from './verify.js';
 import { plural, unmarked } from '../core/words.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { landsWord } from './lands-on.js';
-import { remotesOf } from './checkout-now.js';
+import { remotesOf } from '../workers/repo-origin.js';
 import { beforeCompletion, completionRevision, recordCompletion } from './task-completion.js';
 import { moveTask, rowSaved } from './task-row.js';
 import { saveDraft } from './kept-saved.js';
@@ -66,16 +65,21 @@ const git = async (cwd: string, args: readonly string[]): Promise<Result<string,
   return r.ok ? ok(r.value) : err(r.error.message);
 };
 
-/** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. */
-export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string): Result<string, string> => {
+/** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. `of`: the work it
+ *  carries on, whose separate commits stay asked for. `opened`: by whom, the person or a phone. */
+export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction' | 'events' | 'task' | 'goalTasks'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string, of?: Pick<TaskRow, 'id'>, opened?: Pick<RoomOpen, 'asPerson' | 'byPhone' | 'off'>): Result<string, string> => {
+  const off = opened?.off?.() ?? null, origin: Origin = { kind: 'room', ref: '' }; if (off !== null) return err(off);
   const filed = d.store.transaction(() => {
-    const added = d.store.addTaskFrom({ kind: 'room', ref: '' }, brief, 'implement');
+    const added = d.store.addTaskFrom((opened?.byPhone ?? opened?.asPerson)?.(origin) ?? origin, brief, 'implement');
     if (!added.ok) return added;
     const stamped = d.store.updateTask(added.value, { repo: d.repo });
     return stamped.ok ? added : stamped;
   });
-  if (filed.ok) d.bus.forRepo(d.repo).emit({ type: 'task.created', taskId: filed.value, brief, compiled: null });
-  return filed.ok ? ok(filed.value) : err(filed.error.message);
+  if (!filed.ok) return err(filed.error.message);
+  const asked = of === undefined ? { separate: false } : commitsSeparate(d.store, of.id), bus = d.bus.forRepo(d.repo);
+  bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...(asked.separate ? { commits: 'separate' as const } : {}) });
+  if (asked.unread !== undefined) bus.emit({ type: 'task.alert', taskId: filed.value, kind: 'room', detail: asked.unread });
+  return filed;
 };
 
 const oneLine = (text: string): string => lineOf(text, LINE_CHARS);
@@ -136,6 +140,9 @@ const currentRoom = async (l: Leased, completion: CompletionRef | undefined): Pr
 /** Commit what is left, move the branch, and run the repo's checks on it in the room's own jail. What the CLI claimed
  *  is read once the work is committed: a turn's end shows on its title before its last hook says what it did. */
 const checkRoom = async (o: Pick<DoneDeps, 'store' | 'say'>, l: Leased, row: TaskRow, claimed: () => string): Promise<Result<Checked, string>> => {
+  // What is checked is what lands: the branch's own commits, never those of other work the checkout is on.
+  const away = await awayOf(l.worktree);
+  if (away !== null) return err(`nothing checked: the agent is ${away} — then /done`);
   const left = await commitLeft(l, row, o.store);
   if (!left.ok) return err(`what the CLI left could not be committed: ${left.error}`);
   if (left.value !== '') o.say(row.id, `committed what the CLI left ${left.value}`);
@@ -163,7 +170,7 @@ const verifyRoom = async (store: Store, l: Leased, row: TaskRow, work: { readonl
   const before = await beforeCompletion(store, row.id, l.worktree.path);
   if (!before.ok) return before;
   if (before.value.row.workerId !== l.worker.id) return err('the room no longer owns this task');
-  const v = await reachingAs(l.worktree.repo, row.id, () => verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail }));
+  const v = await reachingAs(l.worktree.repo, row.id, () => verifyWorktree({ cwd: l.worktree.path, branch: l.worktree.branch, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail }));
   if (!v.passed) return ok({ passed: false, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed });
   const completion = await recordCompletion({ store, cwd: l.worktree.path, at: before.value }, report, v);
   return completion.ok ? ok({ passed: true, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed, completion: completion.value }) : completion;
@@ -223,26 +230,26 @@ export const roomDone = async (d: DoneDeps, l: Leased, row: TaskRow, o: { readon
 };
 
 /** The card, and what its answer does: the work taken into your branch — the room closes with it — out as a pull
- *  request, or left where it is, the room yours again. `close` lets the room go once its work has landed. */
-export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked: Checked; readonly read: Read }, close: () => Promise<void>): Promise<void> => {
-  const { checked: c, read: r } = v;
+ *  request, or left where it is, the room yours again. `v.off`: of who asked for `/done`; cut off, nothing is taken without the card. `close` lets the room go once its work has landed. */
+export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked: Checked; readonly read: Read } & Readonly<Asked>, close: () => Promise<void>): Promise<void> => {
+  const { checked: c, read: r } = v, by: Asked = {};
   const blocking = 'none' in r ? 0 : blockingIn(r.findings).length;
   const lines = c.changed.reduce((n, f) => n + f.added + f.removed, 0);
   /** The round is recorded as its work lands; the offer it may earn waits on its own card, never holding the room. */
   const closed = (round: { readonly clean: boolean; readonly auto: boolean }): void => {
     void roundClosed(d, { taskId: row.id, lines, ...round });
   };
-  const take = async (by: 'itself' | 'card'): Promise<void> => {
-    const merged = await mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id, { auto: by === 'itself' });
+  const take = async (how: 'itself' | 'card'): Promise<void> => {
+    const merged = await mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id, { auto: how === 'itself', off: how === 'itself' ? v.off : by.off });
     d.say(row.id, merged.ok ? merged.value : merged.error);
     // **A take that did not land is news** (task row 102): it went to this row alone, under a card that had said "taken
     // into your branch" — the chat, the board and the owner all heard the work had landed. Said as every hold is.
     if (!merged.ok) d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'no-take', detail: `not taken — ${merged.error}` });
-    closed({ clean: merged.ok && blocking === 0, auto: by === 'itself' });
+    closed({ clean: merged.ok && blocking === 0, auto: how === 'itself' });
     if (merged.ok) await close();
   };
   // Earned (`room-study.ts`): a small clean change is taken with nobody asked, and says so on its row.
-  if (takesItself(d, blocking, lines)) {
+  if (takesItself({ ...d, off: v.off }, blocking, lines)) {
     d.say(row.id, `clean and small (${String(lines)} lines) — taking it by itself, as you granted`);
     await take('itself');
     return;
@@ -251,14 +258,14 @@ export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked
   d.say(row.id, `ready — ${blocking === 0 ? 'nothing blocks' : `${String(blocking)} blocking`} · /merge ${row.id} lands it on ${landsWord(row.landsOn)}${origin ? `, /pr ${row.id} opens a PR` : ''}`);
   // What an answer makes true, said once it is taken — so never a merge or a push before it ran (task row 102): the card
   // said "taken into your branch" while the merge it started conflicted and was undone. Their ends are said after them.
-  const answer = await d.asker.ask(readyText(row, c, r), [TAKE, ...(origin ? [PUBLISH] : []), BACK], { taskId: row.id, outcomes: { [TAKE]: `taking it into ${landsWord(row.landsOn)} — said here once it lands`, [PUBLISH]: 'pushing it and opening a pull request — said here once it is up', [BACK]: 'the agent is yours again' } });
+  const answer = await d.asker.ask(readyText(row, c, r), [TAKE, ...(origin ? [PUBLISH] : []), BACK], { taskId: row.id, answeredOff: (off) => { by.off = off; }, outcomes: { [TAKE]: `taking it into ${landsWord(row.landsOn)} — said here once it lands`, [PUBLISH]: 'pushing it and opening a pull request — said here once it is up', [BACK]: 'the agent is yours again' } });
   if (answer === TAKE) {
     await take('card');
     return;
   }
   closed({ clean: false, auto: false });
   if (answer === PUBLISH) {
-    const opened = await prTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id);
+    const opened = await prTask({ store: d.store, bus: d.bus, asker: d.asker, off: by.off }, d.repo, row.id);
     d.say(row.id, opened.ok ? opened.value : opened.error);
     if (!opened.ok) d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'no-take', detail: `not published — ${opened.error}` });
   }
