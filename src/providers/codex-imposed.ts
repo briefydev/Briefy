@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
+import { absent } from './native-files.js';
 
 const TABLE = z.record(z.string(), z.unknown());
 /** The servers are read closely, so that each can be named and asked about. */
@@ -89,7 +90,6 @@ const ruleFolders = ({ layers, above }: ConfigLayers): readonly string[] => {
   return [...new Set([SYSTEM, ...system, ...project])].map((folder) => join(folder, 'rules'));
 };
 
-const absent = (cause: unknown): boolean => isObject(cause) && cause['code'] === 'ENOENT';
 const rulesIn = async (folder: string): Promise<string | null> => {
   const found = await tryCatch(() => readdir(folder));
   if (!found.ok) return absent(found.error) ? null : `Briefy could not read the command rules in ${folder}`;

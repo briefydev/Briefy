@@ -879,6 +879,10 @@ version outside its route's range, or one that does not say its version:
 The native Codex session runs one pinned build and no other. Its server takes control only from the Briefy that started
 it: a second Briefy running on the same sign-in is refused, and says which one holds it.
 
+The native Codex sign-in has a Codex home of its own. Settings in that home's `config.toml` stay, and Briefy's
+own come before them. What nothing can come before, such as a rule for commands, another address for the sign-in or a file
+Codex cannot load, is moved to a `.set-aside` name in the same folder and said once.
+
 | Route | Tested on |
 | --- | --- |
 | Codex worker | 0.157.1 to 0.177.1 |

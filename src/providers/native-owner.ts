@@ -152,7 +152,7 @@ const launchNative = (spec: NativeSpec, generation: string, fd: number) => tryCa
     await clearOld(spec.profile);
     const url = `ws://127.0.0.1:${String(await freePort())}`;
     const owner = thisOwner();
-    const child = spawn(spec.bin, ['app-server', '--strict-config', '--listen', url, '--ws-auth', 'capability-token', '--ws-token-sha256', createHash('sha256').update(token).digest('hex'), ...configFlags(spec.config)], {
+    const child = spawn(spec.bin, ['app-server', '--listen', url, '--ws-auth', 'capability-token', '--ws-token-sha256', createHash('sha256').update(token).digest('hex'), ...configFlags(spec.config)], {
       detached: true, cwd: spec.profile, stdio: ['ignore', 'ignore', 'ignore', fd],
       env: { HOME: process.env['HOME'] ?? spec.profile, USER: process.env['USER'] ?? '', PATH: process.env['PATH'] ?? '/usr/bin:/bin', LANG: 'en_US.UTF-8', CODEX_HOME: spec.profile, CODEX_EXEC_SERVER_URL: 'none', BRIEFY_OWNER: markOf(owner), [BORN]: '1' },
     });

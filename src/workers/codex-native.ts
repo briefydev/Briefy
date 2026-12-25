@@ -9,6 +9,7 @@ import { NOT_FOR_SENDER, openNativeLease, retireNativeLease, type NativeLease } 
 import { nativeTurn, type NativeTurn } from './native-turn.js';
 import { nativeMeter, type NativeMeter } from './native-meter.js';
 import { nativeAdmission, nativeProblem, nativeUsage } from '../providers/native-control.js';
+import { movedAside } from '../providers/native-profile.js';
 import { nativeWeeklyQuota } from '../providers/native-limits.js';
 import { codexAdapterFor, codexApproval } from './codex.js';
 import { codexSetup, codexShares } from './codex-skills.js';
@@ -85,7 +86,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
     let closing: Promise<void> | null = null;
     let starting: Promise<Result<NativeLease, string>> | null = null;
     let consent: Promise<string | null> | null = null;
-    const told = saidFirst(() => Promise.resolve(lease?.said ?? []));
+    const told = saidFirst(() => Promise.resolve([...movedAside(), ...(lease?.said ?? [])]));
     let startup = 'worker created; permission not yet requested';
     let facts: ReturnType<typeof watchAsks> | null = null;
     const starts = serverStarts();
