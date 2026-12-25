@@ -407,16 +407,18 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     } finally { await b.stop(); }
   });
 
-  it('keeps for a project made for a line both the sandbox and the choices of the folder it was typed in', async () => {
+  it('keeps for a project made for a line the sandbox of the folder it came from, and its choices for a line typed at this machine', async () => {
     const shared = valueOf(await bootShared({ cwd: process.cwd(), db: ':memory:', auth: NO_AUTH, workers: 'none' }));
     const before = shared.config();
     try {
       await shared.save({ dials: { '/typed': 'plan' }, efforts: { '/typed': 'high' } });
       expect((await configFile.keepSetting('/typed', { ownWork: 'sandbox' })).ok).toBe(true);
-      await carries?.('/typed', '/made', { own: true });
+      await carries?.('/typed', '/made', { own: true, atMachine: true });
+      await carries?.('/typed', '/sent', { own: false, atMachine: false });
       const inFile = await configFile.readConfig(paths.config);
       expect([inFile, shared.config()].map((c) => [c.dials['/made'], c.efforts['/made']])).toEqual([['plan', 'high'], ['plan', 'high']]);
       expect([inFile.prefer['/made'], settingIn('ownWork', '/made')]).toEqual([{ ownWork: 'sandbox' }, { value: 'sandbox', here: true }]);
+      expect([inFile.dials['/sent'], inFile.efforts['/sent'], inFile.prefer['/sent']]).toEqual([undefined, undefined, { ownWork: 'sandbox' }]);
     } finally {
       await shared.save({ dials: before.dials, efforts: before.efforts, prefer: {} });
       await shared.close();

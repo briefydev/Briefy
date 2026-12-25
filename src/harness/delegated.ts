@@ -153,7 +153,7 @@ const SEND_AGAIN = 'this folder is a repo now — send the line again to file it
 const wordsOf = (input: string, said: Said): readonly string[] => (said.owner === undefined || said.owner === input ? [input] : [said.owner, input]);
 
 /** The call a card names, where its long copy says how far it is, and who sent the line when no terminal did. */
-const callOf = (said: Said): { readonly callId?: string; readonly progress?: (text: string) => void; readonly from?: string; readonly own?: true } => ({ ...(said.origin.facts?.ranAsPerson === true ? { own: true } : {}), ...(said.callId === undefined ? {} : { callId: said.callId }), ...(said.progress === undefined ? {} : { progress: said.progress }), ...(said.from === undefined ? {} : { from: said.from }) });
+const callOf = (said: Said): { readonly callId?: string; readonly progress?: (text: string) => void; readonly from?: string; readonly own?: true; readonly atMachine?: true } => ({ ...(said.origin.facts?.ranAsPerson === true ? { own: true } : {}), ...(said.callId === undefined ? {} : { callId: said.callId }), ...(said.progress === undefined ? {} : { progress: said.progress }), ...(said.from === undefined ? {} : { from: said.from }), ...(said.atMachine === true ? { atMachine: true } : {}) });
 
 /** What the offer for this folder settled on, or why it could not be raised. */
 const offerSettled = async (o: Filing, how: Parameters<Offer>[1]): Promise<Result<string, string>> => {
@@ -234,6 +234,8 @@ export type Said = {
   /** Who sent that line when it was not a terminal's composer (`front-actions.ts lineFrom`: the phone, a script): no
    *  terminal moves into a project made for it, so the model is told the line was not sent again there. */
   readonly from?: string;
+  /** The user typed it at this machine: a project made for it keeps the settings of the folder it was typed in. */
+  readonly atMachine?: true;
   /** **Where the work belongs** (the delegate's `project`, piece 5 of the cards step): a project Briefy made, by name, or
    *  `new` for a project of its own — a line for another client typed in this one's folder — and `new: <name>` names its
    *  folder. Absent, it is filed here. */

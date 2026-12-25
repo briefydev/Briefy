@@ -146,23 +146,25 @@ export const sizeKeeper = (shared: Keyed, folder: string): SizeKeeper => ({
 });
 
 /** One folder's entry of a per-folder record, given to another folder as it is — or taken off it where the first has none. */
-const keptFor = <T>(by: Readonly<Record<string, T>>, from: string, to: string): Record<string, T> => {
+const keptFor = <T>(by: Readonly<Record<string, T>>, from: string | null, to: string): Record<string, T> => {
   const rest = Object.fromEntries(Object.entries(by).filter(([at]) => at !== to));
-  const said = by[from];
+  const said = from === null ? undefined : by[from];
   return said === undefined ? rest : { ...rest, [to]: said };
 };
 
-/** **A project Briefy makes for a line keeps the settings of the folder the line was typed in.** Every choice kept by
- *  folder goes with it (the user's own work's is `core/own-work.ts carrySandbox`): the dial and whether full-auto is switched
- *  on, the effort, the worker model, Briefy's own calls, each role's model (the chat's CLI among them), the pin, and the
- *  cockpit's edges. Not the folder's ties outside — a Linear team, PR reviews, a schedule — which would act twice. Built
- *  from the durable config when its turn comes (`ConfigPatch`), so a dial moved a moment before is the one carried. That
- *  it was set at this machine goes with it only for the user's `own` line. */
-export const carriedFrom = (from: string, to: string, { own }: { readonly own: boolean }) => (now: Config): Partial<Config> => ({
-  dials: keptFor(now.dials, from, to), dialsHere: { ...keptFor(now.dialsHere, from, to), ...(own ? {} : { [to]: '' }) }, efforts: keptFor(now.efforts, from, to), workerModels: keptFor(now.workerModels, from, to),
-  roles: keptFor(now.roles, from, to), pins: keptFor(now.pins, from, to), sizes: keptFor(now.sizes, from, to),
-  fullAuto: now.fullAuto.includes(from) ? [...new Set([...now.fullAuto, to])] : now.fullAuto.filter((at) => at !== to),
-});
+/** A project Briefy makes for a line the user typed at this machine keeps every choice kept for that folder, but not
+ *  its ties outside (a Linear team, PR reviews, a schedule), which would act twice; that the dial was set here goes with it
+ *  only for the user's `own` line. For any other line it keeps none, not even one a folder gone from its path had. The user's
+ *  own work's is `core/own-work.ts carrySandbox`. Built from the durable config when its turn comes (`ConfigPatch`), so a dial
+ *  moved a moment before is carried. */
+export const carriedFrom = (typedIn: string, to: string, { own, atMachine }: { readonly own: boolean; readonly atMachine: boolean }) => (now: Config): Partial<Config> => {
+  const from = atMachine ? typedIn : null;
+  return {
+    dials: keptFor(now.dials, from, to), dialsHere: { ...keptFor(now.dialsHere, from, to), ...(own ? {} : { [to]: '' }) }, efforts: keptFor(now.efforts, from, to), workerModels: keptFor(now.workerModels, from, to),
+    roles: keptFor(now.roles, from, to), pins: keptFor(now.pins, from, to), sizes: keptFor(now.sizes, from, to),
+    fullAuto: from !== null && now.fullAuto.includes(from) ? [...new Set([...now.fullAuto, to])] : now.fullAuto.filter((at) => at !== to),
+  };
+};
 
 /** An adapter chosen without a model: what the worker model's line picks the model on. */
 const bare = (chosen: string): boolean => chosen !== '' && splitIdentity(chosen).model === '';
