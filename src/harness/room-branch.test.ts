@@ -7,11 +7,13 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { untitled } from '../core/task-name.js';
-import { gitSync, until } from '../workers/fixture.js';
+import { commitFiles, gitSync, until } from '../workers/fixture.js';
 import { BRANCH_FILE } from '../workers/rules-files.js';
+import { diffOf } from './branch-diff.js';
 import { BACK } from './room-done.js';
 import { handingOver, oneRoom, opened, outOfQuota, roomsOn, toldIn, typed, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
-import { onHost } from '../workers/jail-fixture.js';
+import { needs, onHost } from '../workers/jail-fixture.js';
+import { pushWay } from '../tools/push-ask.js';
 
 /** Whether the repo has this branch. */
 const has = (h: Held, branch: string): boolean => attempt(() => gitSync(h.repo, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`])).ok;
@@ -119,6 +121,36 @@ describe('a room’s branch (task row 92)', () => {
 
   // Task row 113: a switch carries the same agent on, so it keeps its own title and branch — and the hand-over, its next
   // prompt, never names one that had none.
+  onHost('stays on its work while the checkout is on another branch: the row says so, /done checks nothing, and the diff is the branch’s', async () => {
+    const h = await roomsOn(BACK), id = await opened(h), at = h.row(id).worktree ?? '', branch = h.row(id).branch ?? '';
+    gitSync(h.repo, ['branch', 'elsewhere', gitSync(h.repo, ['commit-tree', '-m', 'other work', 'HEAD^{tree}'])]);
+    const work = committed(h, id, 'work.txt');
+    gitSync(at, ['switch', '-q', 'elsewhere']);
+    const other = committed(h, id, 'other.txt');
+    expect(await until(() => h.row(id).lastAction.includes(`on elsewhere: this task’s branch ${branch} stays`), WAIT_MS)).toBe(true);
+    const done = await h.rooms.done(id), diff = await diffOf(h.store, h.repo, id, 'shown');
+    expect([done.ok, done.ok ? '' : done.error.startsWith('nothing checked: the agent is on elsewhere:')]).toEqual([false, true]);
+    expect([diff.ok && diff.value.includes('work.txt'), diff.ok && diff.value.includes('other.txt')]).toEqual([true, false]);
+    expect([branch, 'elsewhere'].map((name) => gitSync(h.repo, ['rev-parse', name]))).toEqual([work, other]);
+    await h.close();
+  });
+
+  onHost('is not done where a commit hook takes its checkout to other work', async (ctx) => {
+    // Briefy’s own commit runs no hook of a hooks folder.
+    needs(ctx, { 'a git that runs hooks set in config': (await pushWay('git', process.env, ['config'])).ok });
+    const h = await roomsOn(BACK), id = await opened(h), at = h.row(id).worktree ?? '';
+    gitSync(h.repo, ['switch', '-qc', 'elsewhere']);
+    await commitFiles(h.repo, { 'other.txt': 'other\n' }, 'other work');
+    gitSync(h.repo, ['switch', '-q', 'main']);
+    committed(h, id, 'mine.txt');
+    writeFileSync(join(at, 'left.txt'), 'left\n');
+    for (const [key, value] of [['event', 'post-commit'], ['command', 'git switch -q elsewhere']] as const) gitSync(h.repo, ['config', `hook.moves.${key}`, value]);
+    const done = await h.rooms.done(id);
+    expect(gitSync(at, ['branch', '--show-current'])).toBe('elsewhere');
+    expect(done.ok ? '' : done.error).toContain('✗ committed — what is checked is not what lands: the checkout is on elsewhere:');
+    await h.close();
+  });
+
   onHost('is never titled by a hand-over: a switch keeps the agent’s own title and branch, or leaves it waiting for yours', async () => {
     const h = await handingOver();
     const switched = async (id: string): Promise<void> => {

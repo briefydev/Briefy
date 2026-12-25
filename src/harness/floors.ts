@@ -22,7 +22,7 @@ export type Floor = { readonly kind: 'money'; readonly would: string; readonly l
 export const PARK_MS = WORKER.askTimeoutMs;
 
 const USD_DECIMALS = 2;
-const usd = (n: number): string => `$${n.toFixed(USD_DECIMALS)}`;
+export const usd = (n: number): string => `$${n.toFixed(USD_DECIMALS)}`;
 
 /** The ceiling a goal may spend: the owner's setting (`/budget`), else the default. The day's ceiling is not this one:
  *  it bounds a different window. */

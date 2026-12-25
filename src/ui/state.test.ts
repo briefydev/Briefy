@@ -238,12 +238,12 @@ describe('screen reducer', () => {
     s = reduce(s, { type: 'question.answered', questionId: id, answer: 'allow', seq: 3, at: 0, repo: '' });
     expect(s.questions).toHaveLength(0);
   });
-  it('offers the answers the gate asked with, whichever event arrives first: no always where none was offered', () => {
+  it('offers the answers the gate asked with, and what each covers, whichever event arrives first: no always where none was offered', () => {
     const request: Stamped = { type: 'permission.request', requestId: 'p-1', taskId: '4', workerId: 'w1', tool: 'Bash', what: 'run outside the sandbox: swift build', blastRadius: 'runs as you, outside the sandbox, in /w', reversible: false, input: {}, seq: 1, at: 0, repo: '' };
-    const question: Stamped = { type: 'question.asked', questionId: 'p-1', text: 'w1: run outside the sandbox: swift build', options: ['allow', 'deny'], seq: 2, at: 0, repo: '' };
+    const question: Stamped = { type: 'question.asked', questionId: 'p-1', text: 'w1: run outside the sandbox: swift build', options: ['allow', 'session', 'deny'], consequences: { session: 'Bash(swift build:*)' }, seq: 2, at: 0, repo: '' };
     for (const order of [[request, question], [question, request]]) {
       const s = order.reduce((at, e) => reduce(at, e), initial('x'));
-      expect([s.questions.length, s.questions[0]?.options, s.questions[0]?.text.includes('runs as you')]).toEqual([1, ['allow', 'deny'], true]);
+      expect([s.questions.length, s.questions[0]?.options, s.questions[0]?.consequences, s.questions[0]?.text.includes('runs as you')]).toEqual([1, ['allow', 'session', 'deny'], { session: 'Bash(swift build:*)' }, true]);
     }
   });
   it('draws a refusal nobody was asked about as a pair, and nothing for one the user just answered', () => {

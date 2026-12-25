@@ -321,6 +321,12 @@ describe('a wider pass’s related tests', () => {
     ]);
   });
 
+  it('leaves the cases on real CLIs out of the suite and of each shard, and runs them where they are named', async () => {
+    const proof = 'src/workers/some-hook-proof.test.ts', then = async (cwd: string): Promise<void> => { await commitFiles(cwd, { [proof]: '' }, 'a case on a real CLI'); };
+    const cases: readonly (readonly [readonly string[], readonly string[]])[] = [[[], ['--exclude', proof]], [['--shard=2/4'], ['--shard=2/4', '--exclude', proof]], [[proof], [proof]]];
+    for (const [args, run] of cases) expect((await related([...args], { verb: 'suite', then })).runs, args.join(' ')).toEqual([run]);
+  });
+
   it('hands vitest the files themselves where no test reaches them, so it says it found none', async () => {
     const { out, ran } = await related(['src/lone.ts']);
     expect(ran).toEqual(['src/lone.ts']);

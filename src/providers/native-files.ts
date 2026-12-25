@@ -3,9 +3,13 @@ import { open, rename, unlink, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { OWNER_ONLY } from '../core/paths.js';
+import { isObject } from '../core/schema.js';
 
 const OTHER_ACCESS = 0o077;
 const MAX_TEXT_BYTES = 8_388_608;
+
+/** Whether a file operation failed because nothing is there. */
+export const absent = (cause: unknown): boolean => isObject(cause) && cause['code'] === 'ENOENT';
 
 /** Configuration/control metadata only. A descriptor pins the checked file; no symlink is followed. */
 export const readNativeFile = async (file: string, o: { readonly ownerOnly: boolean } = { ownerOnly: true }): Promise<string> => {

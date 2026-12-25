@@ -11,6 +11,7 @@
 import { codeHostReady, codeHostSealed, codeHostTrust } from './code-host-door.js';
 import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
+import { passEnded, passGiven } from '../core/secrets.js';
 import { onKeysChanged } from '../providers/keys.js';
 import { egressEngine, type FromEngine, type ToEngine, type WireProfile } from './egress-engine.js';
 import { newPassword, NO_PASSWORD, proxyEnv, type Egress, type EgressPolicy, type EgressRules } from './egress.js';
@@ -258,21 +259,24 @@ export const egressThrough = (policy: EgressPolicy, rules: EgressRules): Egress 
     pins: () => pins(p),
     env: (workerId) => {
       const port = p.own.get(workerId) ?? p.port;
-      if (!rules.tokens) return { ...proxyEnv(workerId, NO_PASSWORD, port), ...codeHostTrust() };
+      if (!rules.tokens) return codeHostTrust(proxyEnv(workerId, NO_PASSWORD, port));
       const had = p.passwords.get(workerId);
       const password = had ?? newPassword();
       if (had === undefined) {
         p.passwords.set(workerId, password);
+        passGiven(password);
         engine()({ t: 'admit', id, workerId, password });
       }
-      return { ...proxyEnv(workerId, password, port), ...codeHostTrust() };
+      return codeHostTrust(proxyEnv(workerId, password, port));
     },
     release: (workerId) => {
       if (!p.own.delete(workerId) && !p.passwords.has(workerId)) return;
+      passEnded(p.passwords.get(workerId));
       p.passwords.delete(workerId);
       engine()({ t: 'release', id, owner: workerId });
     },
     close: () => {
+      for (const password of p.passwords.values()) passEnded(password);
       proxies.delete(id);
       listening.delete(id);
       engine()({ t: 'close', id });

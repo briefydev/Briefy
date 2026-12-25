@@ -7,6 +7,7 @@
 // The pool's other promise is to a task that outlives the daemon running it: its checkout is on disk after the
 // restart, and both halves of getting it back — not deleting it, and handing it to the worker that resumes —
 // are gated below (bugs ledger: "interrupted by a daemon restart may still not resume", 2026-09-05).
+import * as wayOut from './way-out.js';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -16,37 +17,44 @@ import { KILL, WORKER } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { headOf } from '../core/repo.js';
 import { createSemaphore } from '../core/semaphore.js';
-import { commitFiles, fixtureRepo, gitSync, tempDir, tempRepo, until } from './fixture.js';
+import { commitFiles, fixtureRepo, gitIn, gitSync, tempDir, tempRepo, until } from './fixture.js';
+import { terminalWith } from './terminal-env-fixture.js';
 import { createBrowsers } from './browsers.js';
 import { createPool, type Leased, type Pool, type PoolOptions } from './pool.js';
 import { createWarmth, type Warmth } from './warmth.js';
 import { adapterOf, capabilityNamed } from '../evals/kit.js';
-import type { AdapterId, Decision, SpawnOptions, WorkerEvent, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { AdapterId, Decision, RoomSpawn, SpawnOptions, Worker, WorkerEvent, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { CommandShell } from './open-launch.js';
 import { holdSettings } from '../core/setting.js';
-import { MOVED_CALL, moveAll, type Mover } from './sandbox-move.js';
+import { moveAll, type Mover } from './sandbox-move.js';
 import { ownWorkIn } from '../memory/store-goals.js';
 import { OWNER } from './owner-mark.js';
 import { HEAD_REFUSAL } from './head-guard.js';
 import type { Worktree } from './worktree.js';
 import type { Asker } from '../harness/ask.js';
+import { runCheck } from '../harness/check-lane.js';
+import { useKeptOut } from '../core/secrets.js';
 import { egressPolicy } from '../harness/egress-policy.js';
 import type { Profile } from '../harness/modes.js';
 import { seedStore } from '../memory/fixture.js';
 import { runCommand } from './raw-tools.js';
+import { openLaunch } from '../tools/session-launch.js';
 import { ended, hostBackend, onHost, signalPid } from './jail-fixture.js';
 import { pinnedDirs } from './daemon-git.js';
 import { picturesOf } from './scratch.js';
-import { jailSpecOf, real, type JailBackend } from './jail.js';
+import { jailSpecOf, real, type Jail, type JailBackend } from './jail.js';
 import { paths, socketTooLong } from '../core/paths.js';
-import { spawnEnv } from './env.js';
-import * as environment from './env.js';
+import { spawnEnv, workerEnv } from './env.js';
+import * as environment from './worker-git.js';
 import * as homes from './agent-homes.js';
 import * as config from '../core/config.js';
 import { seeNamed } from './named-folders.js';
 import * as unreached from './unreached.js';
-import { err, ok, tryCatch } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { MOVED_CALL } from '../core/words.js';
 import { standInDoor } from './room-fixture.js';
 import * as owned from './owned.js';
+import * as keeper from './keeper-client.js';
 import { SOCKET_SCRATCH } from './jail-backend.js';
 import { TASK_BRIEF_FILE } from './rules-files.js';
 import { createEgress } from './egress.js';
@@ -70,7 +78,7 @@ const withHomeScratch = async (run: () => Promise<void>): Promise<void> => {
 
 /** A pool over one scripted adapter, recording the model every spawn was given. `on` puts a second pool over a
  *  repo the first one already used, which is the only way to write down what a daemon restart does to it. */
-type Spawned = { readonly id: string; readonly home: string | null; readonly model: string | null; readonly profile: string; readonly context: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly toolOwner: string | undefined; readonly forbid: SpawnOptions['forbid']; readonly textOnly: true | undefined; readonly asks: SpawnOptions['onPermission'] };
+type Spawned = { readonly id: string; readonly home: string | null; readonly model: string | null; readonly profile: string; readonly context: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly toolOwner: string | undefined; readonly forbid: SpawnOptions['forbid']; readonly textOnly: true | undefined; readonly asks: SpawnOptions['onPermission']; readonly asYou: SpawnOptions['asYou']; readonly allowHost: SpawnOptions['allowHost']; /** Whether it is offered a run outside the sandbox. */ readonly outside: boolean };
 const envOf = (spawned: readonly Spawned[], id: string): Spawned['env'] => {
   const seen = spawned.findLast((s) => s.id === id);
   if (seen === undefined) throw new Error(`no spawn for ${id}`);
@@ -102,7 +110,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
+type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held' | 'started' | 'ranSandboxed'>> & { /** What every card is answered; a yes where unsaid. */ readonly answer?: Decision; readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'terminalOf' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -125,11 +133,21 @@ afterEach(async () => {
   stands.clear();
 });
 
-const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> => ({
+const sharedOf = (o: Daemonish): Pick<PoolOptions, 'shared' | 'sessions' | 'held'> => ({ ...(o.held === undefined ? {} : { held: o.held }), ...(o.shared === undefined ? {} : { shared: o.shared }), ...(o.sessions === undefined ? {} : { sessions: o.sessions }) });
+/** What tells the pool whose work a task is, and what it does with the user's own. */
+const whoseOf = (o: Daemonish): Pick<PoolOptions, 'traced' | 'terminalOf' | 'shared' | 'sessions' | 'held' | 'started' | 'ranSandboxed' | 'restsOn' | 'movers' | 'open' | 'dialledHere'> => ({
+  ...(o.started === undefined ? {} : { started: o.started }),
+  ...(o.ranSandboxed === undefined ? {} : { ranSandboxed: o.ranSandboxed }),
   dialledHere: () => o.dialledHere?.() === true,
+  ...sharedOf(o),
   ...(o.movers === undefined ? {} : { movers: o.movers }),
+  ...(o.open === undefined ? {} : { open: o.open }),
   ...(o.traced === undefined ? {} : { traced: o.traced }),
+  ...(o.terminalOf === undefined ? {} : { terminalOf: o.terminalOf }),
   ...(o.restsOn === undefined ? {} : { restsOn: o.restsOn }),
+});
+const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | keyof ReturnType<typeof whoseOf>> => ({
+  ...whoseOf(o),
   ...(o.onGone === undefined ? {} : { onGone: o.onGone }),
   ...(o.egress === undefined ? {} : { egress: o.egress }),
   ...(o.fence === undefined ? {} : { fence: o.fence }),
@@ -140,9 +158,11 @@ const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | '
 
 const repoForPool = async (repo: string | undefined): Promise<string> => repo ?? await tempRepo();
 
-const adaptersForPool = (adapter: WorkerAdapter, alsoNative: true | undefined): readonly WorkerAdapter[] => {
-  const capability = { ...adapter.capability, id: 'codex-native' as const };
-  return alsoNative === true ? [adapter, { ...adapter, capability, spawn: (o) => ({ ...adapter.spawn(o), capability }) }] : [adapter];
+/** Another CLI of the stand: the native one, or one that may open and runs its commands in this shell. */
+type Also = { readonly alsoNative?: true; readonly alsoOpens?: CommandShell };
+const adaptersForPool = (adapter: WorkerAdapter, { alsoNative, alsoOpens }: Also): readonly WorkerAdapter[] => {
+  const also = [...(alsoNative === true ? [{ ...adapter.capability, id: 'codex-native' as const }] : []), ...(alsoOpens === undefined ? [] : [{ ...adapter.capability, id: 'claude-code' as const, mayOpen: alsoOpens }])];
+  return [adapter, ...also.map((capability): WorkerAdapter => ({ ...adapter, capability, spawn: (o) => ({ ...adapter.spawn(o), capability }) }))];
 };
 
 /** What a stand's adapter says of itself: the scripted one's own, with what the test gives it. */
@@ -150,7 +170,7 @@ const capabilityFor = (o: Pick<WorkerAdapter['capability'], 'roomOnly' | 'mayOpe
   ...capabilityNamed(o.adapter ?? 'codex', 'plan', [MODEL, OTHER]), ...(o.roomOnly === undefined ? {} : { roomOnly: o.roomOnly }), ...(o.mayOpen === undefined ? {} : { mayOpen: o.mayOpen }), ...(o.bin === undefined ? {} : { bin: o.bin }),
 });
 
-const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly rules?: (taskId: string | null) => string; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
+const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly goalFiles?: PoolOptions['goalFiles']; readonly rules?: (taskId: string | null) => string; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Also & Daemonish): Promise<PoolStand> => {
   const spawned: Spawned[] = [];
   const askedBy: WorkerRef[] = [];
   const told: string[] = [];
@@ -164,7 +184,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
   bus.subscribe((e) => events.push(e));
   const scripted = adapterOf((s) => {
     const lease = s.toolBridge?.register([{ name: 'browser', description: 'Task browser', inputSchema: { type: 'object' } }], () => Promise.resolve(ok('task browser')));
-    spawned.push({ id: s.workerId, home: s.vendorHome, model: s.model ?? null, profile: s.profile, context: (s.context ?? []).map((c) => c.name), env: spawnEnv(s), toolOwner: lease?.owner, forbid: s.forbid, textOnly: s.textOnly, asks: s.onPermission });
+    spawned.push({ id: s.workerId, home: s.vendorHome, model: s.model ?? null, profile: s.profile, context: (s.context ?? []).map((c) => c.name), env: spawnEnv(s), toolOwner: lease?.owner, forbid: s.forbid, textOnly: s.textOnly, asks: s.onPermission, asYou: s.asYou, allowHost: s.allowHost, outside: s.browser?.outside !== undefined });
     // This pool test never runs a turn: the worker only has to exist, be identifiable and be closable.
     return async function* send(): AsyncGenerator<WorkerEvent> {
       await Promise.resolve();
@@ -188,14 +208,14 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
   };
   const pool = createPool({
     repo: await repoForPool(o.on),
-    adapters: adaptersForPool(adapter, o.alsoNative),
+    adapters: adaptersForPool(adapter, o),
     browsers: createBrowsers({ taskOf: () => null, shotsFor: () => '', installed: () => Promise.resolve(false) }),
     rules: (taskId) => ({ rules: o.rules?.(taskId) ?? '', card: '', feedback: '', profile: '', settings: '', dropped: {} }),
     profile: () => o.profile ?? 'auto-edits',
     size: o.size ?? (() => 1),
     fanOut: () => KILL.fanOut,
     bus,
-    onPermission: (ref) => { askedBy.push(ref); return o.decision ?? Promise.resolve('allow' as const); },
+    onPermission: (ref) => { askedBy.push(ref); return o.decision ?? Promise.resolve(o.answer ?? 'allow'); },
     onAsk: () => Promise.resolve(''),
     forbid: () => null,
     ephemeral: o.ephemeral !== false,
@@ -203,6 +223,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
     jail: o.jail ?? 'off',
     spareModel: o.spareModel,
     ...(o.context === undefined ? {} : { context: o.context }),
+    ...(o.goalFiles === undefined ? {} : { goalFiles: o.goalFiles }),
     warmth: o.warmth ?? createWarmth({ idleMs: WORKER.idleSpareMs }),
     weigh: o.weigh ?? { afterMs: WORKER.weighAfterMs, into: () => undefined },
     fleet: createSemaphore({ all: () => KILL.wipLimit, here: () => KILL.wipLimit }),
@@ -726,6 +747,23 @@ describe('the warm pool', () => {
     await pool.close();
   });
 
+  it('starts a goal’s task on a spare’s checkout with its goal’s files folder, and gives a task of no goal the spare as it is', async () => {
+    let size = 1;
+    const files = await tempDir(), { pool, spawned } = await poolOn({ spareModel: () => MODEL, size: () => size, goalFiles: (taskId) => (taskId === '2' ? files : null) });
+    const claimed = async (taskId: string) => {
+      size = 1;
+      await pool.warm();
+      size = 0;
+      const spare = spawned.at(-1), before = spawned.length, got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/goal-files-${taskId}` });
+      const worker = spawned.find((one) => got.ok && one.id === got.value.worker.id);
+      return { spawns: spawned.length - before, folder: worker?.env['BRIEFY_GOAL_FILES'], onItsCheckout: worker?.env['TMPDIR'] === spare?.env['TMPDIR'] };
+    };
+    try {
+      expect(await claimed('1')).toEqual({ spawns: 0, folder: undefined, onItsCheckout: true });
+      expect(await claimed('2')).toEqual({ spawns: 1, folder: files, onItsCheckout: true });
+    } finally { await pool.close(); }
+  });
+
   it('gives a task its own context servers, and respawns a spare warmed with others', async () => {
     const [code, theirs] = [{ name: 'code', command: ['index-server'], url: '' }, { name: 'theirs', command: ['own-index'], url: '', here: true as const }];
     const { pool, spawned } = await poolOn({ spareModel: () => MODEL, context: (taskId) => (taskId === '1' ? [theirs] : [code, theirs]) });
@@ -810,12 +848,16 @@ describe('the warm pool', () => {
 describe('whose work a worker runs', () => {
   afterEach(() => { holdSettings({}); });
   const OWN = '1';
+  /** What an open worker starts with, on a git taken to ask at a push. */
+  const OPEN: NonNullable<PoolOptions['open']> = { ...openLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) };
   const LOOK = { tool: 'Bash', input: { command: 'ls' }, what: 'run: ls', blastRadius: 'the worktree', reversible: true };
+  /** The terminal every line was typed in. */
+  const HELD = 'only-the-terminal-holds-this', TERMINAL = terminalWith({ DEPLOY_TOKEN: HELD, JAVA_HOME: '/opt/jdk' });
   /** A repo whose user opens their own work, and a pool over it that knows task 1 as theirs. */
   const ownOn = async (o: Omit<Parameters<typeof poolOn>[0], 'spareModel' | 'on'> = {}) => {
     const repo = await tempRepo();
     holdSettings({ [repo]: { ownWork: 'open' } });
-    return { repo, ...await poolOn({ spareModel: () => MODEL, on: repo, jail: 'seatbelt', mayOpen: true, traced: (id) => id === OWN, ...o }) };
+    return { repo, ...await poolOn({ spareModel: () => MODEL, on: repo, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN, traced: (id) => id === OWN, terminalOf: () => TERMINAL, ...o }) };
   };
   const start = async (pool: Pool, taskId: string, more: Partial<Parameters<Pool['acquire']>[0]> = {}): Promise<Leased> => {
     const got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/own-${taskId}`, ...more });
@@ -824,11 +866,12 @@ describe('whose work a worker runs', () => {
   };
   const kind = (l: Leased): readonly [JailBackend, boolean] => [l.jail.backend, l.open === true];
 
-  it('opens the user’s own work alone, and tells the gate which of its workers is open', async () => {
+  it('opens the user’s own work alone, offers a run outside to the other alone, and tells the gate which of its workers is open', async () => {
     const { pool, spawned, askedBy } = await ownOn();
     try {
       const leases = [await start(pool, OWN), await start(pool, '2')];
       expect(leases.map(kind)).toEqual([['off', true], ['seatbelt', false]]);
+      expect(leases.map((l) => spawned.find((s) => s.id === l.worker.id)?.outside)).toEqual([false, true]);
       for (const l of leases) await spawned.find((s) => s.id === l.worker.id)?.asks(LOOK);
       expect(askedBy.map((ref) => [ref.taskId, ref.open])).toEqual([[OWN, true], ['2', undefined]]);
     } finally { await pool.close(); }
@@ -849,10 +892,12 @@ describe('whose work a worker runs', () => {
 
   it.each([[true, 2], [false, 1]] as const)('asks again for a call answered while its worker was parked in the sandbox, where the one after it is open: %s', async (opened, times) => {
     let own = false;
-    const decision = Promise.withResolvers<Decision>(), { pool, spawned, askedBy } = await ownOn({ traced: () => own, size: () => 0, parkAfterMs: 0, decision: decision.promise });
+    const decision = Promise.withResolvers<Decision>(), { pool, spawned, askedBy } = await ownOn({ traced: (id) => own || id === '2', size: () => 0, parkAfterMs: 0, decision: decision.promise });
     try {
+      // A task that comes back goes by the last reading of git, which one that opened has made.
+      await start(pool, '2');
       const lease = await start(pool, OWN);
-      void spawned[0]?.asks(LOOK);
+      void spawned.at(-1)?.asks(LOOK);
       expect(await until(() => pool.parked(lease) !== null, 5_000)).toBe(true);
       const parked = pool.parked(lease);
       decision.resolve('allow');
@@ -870,7 +915,7 @@ describe('whose work a worker runs', () => {
     execFileSync('git', ['init', '-q', empty]);
     writeFileSync(join(empty, 'notes.md'), 'mine\n');
     holdSettings({ [empty]: { ownWork: 'open' } });
-    const { pool, askedBy } = await poolOn({ spareModel: () => MODEL, on: empty, jail: 'seatbelt', mayOpen: true, traced: (id) => id === OWN, size: () => 0 });
+    const { pool, askedBy } = await poolOn({ spareModel: () => MODEL, on: empty, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN, traced: (id) => id === OWN, size: () => 0 });
     try {
       await start(pool, taskId);
       expect(askedBy.map((ref) => [ref.workerId, ref.open])).toEqual([['briefy', open]]);
@@ -878,7 +923,7 @@ describe('whose work a worker runs', () => {
   });
 
   it('opens nothing where the pool is told of nobody’s work, or the user has not opened theirs', async () => {
-    const untold = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', mayOpen: true }), unset = await ownOn();
+    const untold = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', mayOpen: '/bin/sh', open: OPEN }), unset = await ownOn();
     try {
       holdSettings({ '': { ownWork: 'open' } });
       expect(kind(await start(untold.pool, OWN))).toEqual(['seatbelt', false]);
@@ -903,12 +948,41 @@ describe('whose work a worker runs', () => {
   });
 
   it('sandboxes a worker whose adapter does not say it may open, a review and an answer, though the work is the user’s own', async () => {
-    const held = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', traced: () => true }), { pool } = await ownOn({ traced: () => true });
+    const held = await poolOn({ spareModel: () => MODEL, jail: 'seatbelt', open: OPEN, traced: () => true }), { pool } = await ownOn({ traced: () => true });
     try {
       holdSettings({ '': { ownWork: 'open' } });
       const leases = [await start(held.pool, OWN), await start(pool, OWN, { mode: 'review' }), await start(pool, '2', { mode: 'investigate', answer: true }), await start(pool, '3', { mode: 'investigate' })];
       expect(leases.map(kind)).toEqual([['seatbelt', false], ['seatbelt', false], ['seatbelt', false], ['off', true]]);
     } finally { await held.pool.close(); await pool.close(); }
+  });
+
+  it.each([['before its checkout is cut', 0], ['as its worker is about to start', 1]] as const)('starts no worker beside what a session of its task left running with no sandbox, found %s, and starts it in that checkout once it is gone', async (_when, unseen) => {
+    const held: string[] = []; let looks = 0, left: Result<readonly owned.Held[], string> = err('ps is gone');
+    const table = vi.spyOn(owned, 'sessionTable').mockImplementation(() => Promise.resolve(left));
+    const { pool, spawned } = await poolOn({ spareModel: () => null, size: () => 0, held: (id, line) => { held.push(`${id} ${line}`); }, shared: () => true, restsOn: (id, on) => id === on, sessions: { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => ok(new Set(looks++ < unseen ? [] : ['1'])) } });
+    try {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+      const starts = pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/one' });
+      expect(await until(() => held.length === 1, 10_000)).toBe(true);
+      expect([held, spawned.length]).toEqual([[expect.stringMatching(/^1 .*ps is gone; the work starts once it is gone, and Briefy keeps trying$/u)], 0]);
+      left = ok([]);
+      vi.advanceTimersByTime(KILL.leftoverRetryMs);
+      const got = await starts;
+      expect(got.ok && got.value.worktree.branch).toBe('feat/one');
+      expect(spawned).toHaveLength(1);
+    } finally { vi.useRealTimers(); table.mockRestore(); await pool.close(); }
+  });
+
+  it('decides how a task that takes a warm checkout starts only after the wait before it, and keeps nothing of it sandboxed until then', async () => {
+    let looks = 0;
+    const kept: unknown[] = [], sessions = { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => { looks += 1; return ok(new Set<string>()); } };
+    // Its row counts as sandboxed until the look that ends the wait at the warm checkout: the first is before the claim.
+    const { pool } = await ownOn({ sessions, shared: () => true, restsOn: (id, on) => id === on, ranSandboxed: () => looks < 2, started: (taskId, as) => { kept.push([taskId, as]); } });
+    try {
+      await pool.warm();
+      expect(kind(await start(pool, OWN))).toEqual(['off', true]);
+      expect(kept).toEqual([[OWN, 'open']]);
+    } finally { await pool.close(); }
   });
 
   it('asks again whose work it is at each start of a task', async () => {
@@ -929,7 +1003,7 @@ describe('whose work a worker runs', () => {
       const checks = gone.jail.forChecks(), before = checks.backend;
       expect(alive()).toBe(3);
       own.delete(OWN);
-      expect(moveAll(movers)(OWN, (id) => `#${id} moved`)).toEqual([OWN]);
+      expect(moveAll(movers).open(OWN, (id) => `#${id} moved`)).toEqual([OWN]);
       expect([asks(gone), asks(other), asks(kept)].map((s) => s?.forbid('Bash', { command: 'ls' }))).toEqual([MOVED_CALL, null, null]);
       expect([await asks(gone)?.asks(LOOK), askedBy]).toEqual([{ refused: MOVED_CALL }, []]);
       expect([before, checks.backend, kept.jail.forChecks().backend]).toEqual(['off', 'seatbelt', 'off']);
@@ -941,10 +1015,162 @@ describe('whose work a worker runs', () => {
     expect(movers.size).toBe(0);
   });
 
+  it('runs the checks of an open worker with the terminal’s environment, and with a check’s own once its work is no longer the user’s own', async () => {
+    const own = new Set([OWN]), movers = new Set<Mover>(), { pool } = await ownOn({ movers, traced: (id) => own.has(id), restsOn: () => true });
+    try {
+      const l = await start(pool, OWN), other = await start(pool, '2'), checks = l.jail.forChecks(), given = (jail: Jail) => [jail.opened?.terminal, jail.wrap('/bin/true', []).opened?.terminal];
+      expect([given(checks), given(other.jail.forChecks())]).toEqual([[TERMINAL, TERMINAL], [undefined, undefined]]);
+      const ran = await runCheck(l.worktree.path, checks.wrap('/bin/sh', ['-c', 'echo "$JAVA_HOME $CI"']), { ms: 60_000 });
+      expect(ran.stdout).toBe('/opt/jdk 1\n');
+      const waiting = checks.wrap('/bin/true', []);
+      own.clear();
+      moveAll(movers).open(OWN, () => 'moved');
+      expect([given(checks), waiting.opened?.terminal, waiting.now?.().opened]).toEqual([[undefined, undefined], TERMINAL, undefined]);
+    } finally { await pool.close(); }
+  });
+
+  it('counts a session and its checks as sandboxed until its holder has answered, and lets both run open once it says so', async () => {
+    let open = false;
+    const kept: unknown[] = [], asks: SpawnOptions['onPermission'][] = [], rooms: RoomSpawn[] = [], capability = capabilityNamed('codex', 'plan', [MODEL]);
+    const scripted = adapterOf(() => async function* (): AsyncGenerator<WorkerEvent> { await Promise.resolve(); }, capability);
+    const opens = (s: SpawnOptions, room: RoomSpawn): Worker => { asks.push(s.onPermission); rooms.push(room); return { ...scripted.spawn(s), open: () => open }; };
+    const holder = vi.spyOn(keeper, 'residentWorker').mockImplementation((_adapter, s, at) => opens(s, at.room));
+    const door = { ...standInDoor(await tempDir(), capability), resident: true as const, own: () => Promise.reject(new Error('its holder reads this')), open: opens };
+    const { pool, askedBy } = await ownOn({ size: () => 0, started: (taskId, as) => { kept.push([taskId, as]); }, sessions: { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => ok(new Set()) } });
+    try {
+      const l = await start(pool, OWN, { room: { door, spawn: { session: 'room-session', resume: false, cli: { file: '/stand-in', version: '1', note: '' }, told: () => undefined, token: null } } });
+      const checks = l.jail.forChecks(), waiting = checks.wrap('/bin/sh', ['-c', 'echo "$JAVA_HOME"']), given = () => [checks.backend, checks.opened?.terminal, waiting.now?.().opened?.terminal];
+      await asks[0]?.(LOOK);
+      expect([given(), waiting.opened, askedBy.map((ref) => ref.open), kept]).toEqual([['seatbelt', undefined, undefined], undefined, [undefined], []]);
+      open = true;
+      rooms[0]?.open?.runs?.(true);
+      await asks[0]?.(LOOK);
+      expect([given(), askedBy.map((ref) => ref.open), kept, l.leaves?.signal.aborted]).toEqual([['off', TERMINAL, TERMINAL], [undefined, true], [[OWN, 'open']], false]);
+      expect((await runCheck(l.worktree.path, waiting, { ms: 60_000 })).stdout).toBe('/opt/jdk\n');
+    } finally { await pool.close(); holder.mockRestore(); }
+  });
+
+  it.each([['allow', 0, 'main'], ['deny', 1, '']] as const)('asks at a push a check of an open worker makes, as that worker’s: %s', async (answer, exit, branches) => {
+    const { pool, askedBy } = await ownOn({ answer }), remote = await tempDir();
+    gitIn(remote, ['init', '-q', '--bare']);
+    try {
+      const own = await start(pool, OWN), push = `git push ${JSON.stringify(remote)} HEAD:refs/heads/main`;
+      const ran = await runCheck(own.worktree.path, own.jail.forChecks().wrap('/bin/sh', ['-c', push]), { ms: 60_000 });
+      expect([ran.exit, askedBy.map((ref) => [ref.taskId, ref.open])]).toEqual([exit, [[OWN, true]]]);
+      expect(gitIn(remote, ['branch', '--format=%(refname:short)'])).toBe(branches);
+    } finally { await pool.close(); }
+  });
+
+  it('keeps no secret of the terminal that a check of an open worker prints', async () => {
+    const { pool } = await ownOn();
+    useKeptOut([{ said: 'the value of DEPLOY_TOKEN', value: HELD }]);
+    try {
+      const own = await start(pool, OWN), ran = await runCheck(own.worktree.path, own.jail.forChecks().wrap('/bin/sh', ['-c', 'echo "$DEPLOY_TOKEN"; echo "$DEPLOY_TOKEN" >&2']), { ms: 60_000 });
+      expect([ran.stdout, ran.stderr]).toEqual(['[secret hidden]\n', '[secret hidden]\n']);
+    } finally { useKeptOut([]); await pool.close(); }
+  });
+
   it('is not open for any of it where BRIEFY_JAIL=off runs every worker unconfined', async () => {
-    const { pool } = await ownOn({ jail: 'off' });
+    const { pool, spawned } = await ownOn({ jail: 'off' });
     try {
       expect([kind(await start(pool, OWN)), kind(await start(pool, '2'))]).toEqual([['off', false], ['off', false]]);
+      expect(spawned.filter((s) => s.asYou !== undefined)).toEqual([]);
+    } finally { await pool.close(); }
+  });
+
+  it('has a push an open worker’s script makes asked of the gate as that worker’s, and gives a sandboxed one no such launch', async () => {
+    const { pool, spawned, askedBy } = await ownOn();
+    const remote = await tempDir();
+    gitIn(remote, ['init', '-q', '--bare']);
+    try {
+      const [own, other] = [await start(pool, OWN), await start(pool, '2')];
+      const of = (l: Leased): Spawned | undefined => spawned.find((s) => s.id === l.worker.id);
+      expect(of(other)?.asYou).toBeUndefined();
+      const begun = await of(own)?.asYou?.start({});
+      if (begun === undefined) throw new Error('the open worker was given no launch');
+      writeFileSync(join(own.worktree.path, 'ship.sh'), `git push ${JSON.stringify(remote)} HEAD:refs/heads/main\n`);
+      const ran = await runCommand(own.worktree.path, 'sh ship.sh', own.jail, { env: { ...envOf(spawned, own.worker.id), ...begun.env } });
+      begun.done();
+      expect([ran.ok, askedBy.map((ref) => [ref.taskId, ref.open])]).toEqual([true, [[OWN, true]]]);
+      expect(gitIn(remote, ['branch', '--format=%(refname:short)'])).toBe('main');
+    } finally { await pool.close(); }
+  });
+
+  onHost('sends a sandboxed worker through the proxy, and an open one past it with no host asked about', async () => {
+    const proxy = createEgress(() => Promise.resolve(false));
+    await proxy.listening?.();
+    const { pool, spawned } = await ownOn({ egress: proxy });
+    try {
+      const leases = [await start(pool, OWN), await start(pool, '2')];
+      const given = leases.map((l) => { const s = spawned.find((each) => each.id === l.worker.id); return [l.jail.net, Object.keys(s?.env ?? {}).filter((name) => /proxy/iu.test(name)).length > 0, s?.allowHost !== undefined]; });
+      expect(given).toEqual([['https', false, false], ['proxied', true, true]]);
+    } finally { await pool.close(); proxy.close?.(); }
+  });
+
+  const notesIn = (events: readonly Stamped[]): (readonly [string, string])[] => events.flatMap((e) => (e.type === 'task.alert' ? [[e.taskId, e.detail] as const] : []));
+
+  it('keeps the user’s own work in the sandbox where git asks at no push, and says so once on its row', async () => {
+    const { pool, spawned, events } = await ownOn({ open: { ...OPEN, way: () => Promise.resolve(err('this git asks at no push')) } });
+    try {
+      await pool.warm();
+      const first = await start(pool, OWN);
+      // The spare is taken as it is: no spawn of its own carries the note.
+      expect([first.worker.id, ...kind(first)]).toEqual([spawned[0]?.id, 'seatbelt', false]);
+      const next = await pool.rotate(first, null);
+      expect(next.ok && kind(next.value)).toEqual(['seatbelt', false]);
+      expect(spawned.filter((s) => s.asYou !== undefined)).toEqual([]);
+      expect(notesIn(events)).toEqual([[OWN, 'This task runs in Briefy’s sandbox: this git asks at no push']]);
+    } finally { await pool.close(); }
+  });
+
+  it('says on its row why a task begun before the user opened their work rotates into the sandbox, and opens its next claim', async () => {
+    const { repo, pool, events } = await ownOn();
+    try {
+      holdSettings({});
+      const first = await start(pool, OWN);
+      expect(notesIn(events)).toEqual([]);
+      holdSettings({ [repo]: { ownWork: 'open' } });
+      const next = await pool.rotate(first, null);
+      if (!next.ok) throw new Error(next.error);
+      expect(kind(next.value)).toEqual(['seatbelt', false]);
+      expect(notesIn(events)).toEqual([[OWN, expect.stringContaining('is read as a task starts')]]);
+      await pool.park(next.value);
+      expect(kind(await start(pool, OWN))).toEqual(['off', true]);
+    } finally { await pool.close(); }
+  });
+
+  it('reads git in the shell of the CLI an open worker is switched to, before the next one starts', async () => {
+    const asked: string[] = [], open: typeof OPEN = { ...OPEN, way: (_git, { each }) => { asked.push(...each.map(({ shell }) => shell)); return Promise.resolve(ok('config')); } };
+    const { pool, events } = await ownOn({ alsoOpens: '$SHELL', open });
+    try {
+      const first = await start(pool, OWN), before = [...new Set(asked)], next = await pool.rotate(first, 'claude-code');
+      if (!next.ok) throw new Error(next.error);
+      expect([before, new Set(asked), kind(first), kind(next.value), notesIn(events)]).toEqual([['/bin/sh'], new Set(['/bin/sh', '$SHELL']), ['off', true], ['off', true], []]);
+    } finally { await pool.close(); }
+  });
+
+  it('starts an open worker, and the next one of its task, in the environment of the terminal, which no event and no sandboxed worker holds', async () => {
+    const { pool, spawned, events } = await ownOn();
+    try {
+      const own = await start(pool, OWN), other = await start(pool, '2'), next = await pool.rotate(own, null);
+      if (!next.ok) throw new Error(next.error);
+      const held = [own, next.value].map((l) => { const { DEPLOY_TOKEN, JAVA_HOME, PATH } = envOf(spawned, l.worker.id); return [DEPLOY_TOKEN, JAVA_HOME, PATH]; });
+      expect(held).toEqual(Array(2).fill([HELD, '/opt/jdk', process.env['PATH']]));
+      expect(JSON.stringify(envOf(spawned, other.worker.id))).not.toContain(HELD);
+      expect(notesIn(events)).toEqual([]);
+      expect(JSON.stringify([events, own.jail.wrapWorker('/bin/true', []), own.context])).not.toContain(HELD);
+    } finally { await pool.close(); }
+  });
+
+  it('opens the user’s work without the terminal’s environment where none is held, with a worker’s own, and says so once on its row', async () => {
+    const { pool, spawned, events } = await ownOn({ terminalOf: () => undefined });
+    try {
+      const own = await start(pool, OWN), next = await pool.rotate(own, null);
+      if (!next.ok) throw new Error(next.error);
+      expect([kind(own), kind(next.value)]).toEqual([['off', true], ['off', true]]);
+      expect(envOf(spawned, own.worker.id)).toMatchObject(Object.fromEntries(Object.entries(workerEnv()).filter(([name]) => ['HOME', 'USER', 'LANG'].includes(name))));
+      expect(envOf(spawned, own.worker.id)).not.toHaveProperty('JAVA_HOME');
+      expect(notesIn(events)).toEqual([[OWN, expect.stringContaining('The environment of the terminal this task was typed in is not available')]]);
     } finally { await pool.close(); }
   });
 
@@ -1428,6 +1654,19 @@ describe('the pool releases its network listeners', () => {
       await expectFreed(ports);
     } finally { proxy.close?.(); }
   };
+
+  it('puts what a look at its sandbox’s way out found on the task’s row, waits for none, and ends it as the pool closes', async () => {
+    const looks = vi.spyOn(wayOut, 'seeWayOut').mockImplementation(({ say }) => { say('its sandbox has no network'); return new Promise(() => undefined); });
+    try {
+      const stand = await poolOn({ spareModel: () => null });
+      expect((await stand.pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', model: MODEL, branch: 'feat/no-network' })).ok).toBe(true);
+      expect(stand.events).toContainEqual(expect.objectContaining({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'its sandbox has no network' }));
+      const signal = looks.mock.calls[0]?.[0].signal;
+      expect(signal?.aborted).toBe(false);
+      await stand.pool.close();
+      expect(signal?.aborted).toBe(true);
+    } finally { looks.mockRestore(); }
+  });
 
   onHost('releases replaced and discarded spares once, and every proxy listener at shutdown', () => closingProxy(async (proxy) => {
     const released = vi.spyOn(proxy, 'release');

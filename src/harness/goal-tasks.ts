@@ -4,7 +4,7 @@
 // whose branch is in the goal branch went with it. One that never landed — a conflict nobody resolved — stays
 // `done`. An enclosing landing commits its own rows and event with these tasks, after all git reads settle.
 // Carried tasks have no task.merged event: only the whole goal landed, so no child gets an undo or a learned rule.
-import { ok, type Result } from '../core/result.js';
+import { ok, orThrow, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { fixesIn } from './fix-line.js';
@@ -45,10 +45,9 @@ const markCarried = (store: TaskStore, row: TaskRow, goal: Goal): Result<void, E
 };
 
 export const goalTasksMerged = async (store: TaskStore, git: Git, repo: string, goal: Goal): Promise<readonly string[]> => {
-  const rows = store.tasks();
-  if (!rows.ok) throw rows.error;
+  const rows = orThrow(store.tasks());
   const went: TaskRow[] = [];
-  for (const row of rows.value) {
+  for (const row of rows) {
     if (eligible(row, goal) && await carriedIn(git, repo, goal, row)) went.push(row);
   }
   const saved = store.transaction(() => {

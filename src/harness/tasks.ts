@@ -3,7 +3,7 @@
 // watcher can rotate a task (E13); WIP is limited; a task resumes from its last checkpoint by id (E11).
 import { reachingAs } from '../workers/check-door.js';
 import { cleanupHeld, cleanupHold, WorkerCleanupError } from '../workers/cleanup.js'; import { asMode, type Mode } from '../core/intent.js'; import { NO_WORKER, type AssignTask, type Placement } from './assign.js';
-import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
+import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import type { Off } from '../core/cut-off.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
 import { firstUngated } from '../memory/first-ungated.js'; import { toldFor } from '../memory/store-repo.js';
 import type { AdapterId, SteeredLine, WorkerScreen } from '../workers/adapter.js'; import { attachControls, keptScreens, screenOfLease } from './screen.js'; import { handoff } from '../workers/handoff.js';
@@ -50,7 +50,7 @@ type RunOptions = Reopen & { readonly taskAt?: number; readonly stopRevision?: n
 export type TaskRunner = Pick<TaskControls, 'tell' | 'pause' | 'kill' | 'first' | 'hold' | 'attach' | 'detach'> & Required<Pick<TaskControls, 'leaveForUpdate'>> & Pick<ReturnType<typeof createLeaving>, 'stop'> & {
   readonly run: (taskId: string, line: string, mode: Mode, options?: RunOptions) => Promise<Result<Report, string>>;
   /** Move a running task to another model (`task-switch.ts`): live on its session where it can, else at its checkpoint. */
-  readonly switch: (taskId: string, to: SwitchOn) => Promise<Result<string, string>>;
+  readonly switch: (taskId: string, to: SwitchOn, off?: Off) => Promise<Result<string, string>>;
   /** Continue a task that is not running from its last checkpoint on the board — `carry`, told to it beside that. */
   readonly resume: (taskId: string, carry?: string, rank?: Rank, permittedStopRevision?: number) => Promise<Result<Report, string>>;
   /** Whether that task could be resumed at all, answered before anything starts: a caller that cannot wait for
@@ -199,7 +199,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // The gate on screen (fix 5): the row says which checks are running while they run. Only implement mode runs any. The
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? ready.checks.checks.map((c) => c.name) : [] });
-    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => reachingAs(p.lease.worktree.repo, p.taskId, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, mustPass: rowOf(p.taskId)?.mustPass, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) })));
+    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => reachingAs(p.lease.worktree.repo, p.taskId, () => verifyWorktree({ cwd: p.lease.worktree.path, branch: p.lease.worktree.branch, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, mustPass: rowOf(p.taskId)?.mustPass, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) })));
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v, claimedBy(ready.report)), ...firstUngated(o.store, { repo: o.repo, taskId: p.taskId }, { passed: v.passed, ...verifiedRows(v) }) }); const report = overRounds(p.mode, ready.report, l.refused);
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
@@ -493,7 +493,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
       const row = rowOf(taskId);
       if (!row) return err(`no task #${taskId}`);
       if (endedForStop(row.state) && !failedTaskStop(o.store, taskId)) return err(`task #${taskId} is already ${taskWord(row)} — nothing to stop; remove it from the crew to clear its row`);
-      const reason = door === undefined ? 'stopped from the board' : door.startsWith(STOPPED_BY_BRIEFY) ? door : `stopped with ${door}`; const saved = requestTaskStop(options, row, reason); userKills.set(taskId, reason);
+      const reason = door === undefined ? 'stopped from the board' : door.startsWith(STOPPED_BY_BRIEFY) ? door : `stopped with ${door}`; const saved = requestTaskStop(options, row, reason); userKills.set(taskId, reason); o.pool.left.letBe(taskId);
       return finishTaskStop(saved, () => stopNow(taskId, row.state, true), [() => { gate.cancel(taskId); }, () => { parking.wake(taskId, 'stopped'); }, () => { holds.cut(taskId, 'hard'); }]);
     },
     switch: switcher.switch, first: gate.first, hold: gate.hold,

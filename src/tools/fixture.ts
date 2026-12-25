@@ -1,6 +1,6 @@
 // Test-only: a ToolContext every tool test needs (R7: one place for the boilerplate).
 import { execFile } from 'node:child_process';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
@@ -37,6 +37,8 @@ export const remotePair = async (): Promise<{ readonly work: string; readonly re
   gitIn(work, ['remote', 'add', 'origin', remote]);
   return { work, remote };
 };
+/** The lines written to `log`, none where nothing was. */
+export const saidIn = (log: string): readonly string[] => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l !== '') : []);
 /** The branches a repo holds, one a line. */
 export const branchesIn = (repo: string): string => gitIn(repo, ['branch', '--format=%(refname:short)']);
 /** Whether git, run with `env` added, ended well. */

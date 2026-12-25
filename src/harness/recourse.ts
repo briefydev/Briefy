@@ -28,6 +28,7 @@ export type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'
 const whyAsked = (o: Pick<Deps, 'nobodyAsked'>, p: Pick<Task, 'lease'>): string => (o.nobodyAsked?.() === true && !o.nobodyAsked(p.lease) ? `\n${NOT_DIALLED_HERE}` : '');
 import { claimedBy, refusedBy, verifierPrompt, withRefused, type Check, type Verification } from './verify.js';
 import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED } from '../core/words.js';
+import { lateAlone } from './verify-scope.js';
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
@@ -55,20 +56,18 @@ const CARD_TAIL = 10;
 const tailOf = (text: string): string => text.trim().split('\n').slice(-CARD_TAIL).join('\n');
 
 const names = (v: Verification): readonly string[] => v.checks.filter((c) => !c.ok).map((c) => c.name);
-/** A check that only ran past its time: killed at its cap before it named a failing file. One that named some failed. */
-const onlyLate = (c: Check): boolean => c.timedOut === true && (c.failing ?? []).length === 0;
 const CUT = 'its run was stopped at its time limit';
 const CUT_PART = `${CUT} and not all of it ran`;
 /** A check that ran past its time, by name, with the files it named as failing before it was cut. */
-const lateWords = (c: Check): string => (onlyLate(c) ? c.name : `${c.name} (${CUT_PART}; it named ${(c.failing ?? []).join(', ')} as failing)`);
+const lateWords = (c: Check): string => (lateAlone(c) ? c.name : `${c.name} (${CUT_PART}; it named ${(c.failing ?? []).join(', ')} as failing)`);
 /** The same for a verdict: its checks, its card, and what a retry is told. Only where none named a failure did nothing fail. */
 const lateSaid = (v: Verification): { readonly late: string; readonly text: string; readonly again: string } => {
   const red = v.checks.filter((c) => !c.ok), late = red.map(lateWords).join(', ');
-  const [text, again] = red.every(onlyLate) ? [' — not failed; nothing failed', 'nothing failed: '] : ['', ''];
+  const [text, again] = red.every(lateAlone) ? [' — not failed; nothing failed', 'nothing failed: '] : ['', ''];
   return { late, text: `\`${late}\` timed out${text}`, again: `${again}${late} timed out at its cap; report again as it stands so the checks run again` };
 };
 /** Refused by timeouts alone: the verdict says so, or every red check only ran past its time. */
-const lateOnly = (v: Verification): boolean => v.timedOut === true || (names(v).length > 0 && v.checks.every((c) => c.ok || onlyLate(c)));
+const lateOnly = (v: Verification): boolean => v.timedOut === true || (names(v).length > 0 && v.checks.every((c) => c.ok || lateAlone(c)));
 
 /** One card raised for a task, and what came back: a choice, the owner's own words, or why nobody answered. The wait
  *  is the one every card has (`WORKER.askTimeoutMs`); past it the card is withdrawn. Shared by the verifier's
@@ -250,7 +249,7 @@ const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]
  *  (`base-red.ts`). */
 const answered = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonly at: Round; readonly l: Refusals }): Promise<Next> => {
   const reds = refused.v.checks.filter((c) => !c.ok);
-  const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !onlyLate(c)));
+  const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !lateAlone(c)));
   const { red, unasked } = await setApart(o, p, l, before.red);
   if (red.length === 0) return judged(o, p, refused, at);
   const apart = new Set(red.map((r) => r.name)), tests = red.reduce((n, r) => n + r.tests, 0);

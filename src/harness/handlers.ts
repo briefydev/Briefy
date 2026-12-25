@@ -1,8 +1,8 @@
 // What a client may ask of one repo (R25): every task, goal, memory and rules call, bound to one attachment. The
 // daemon owns the socket and the routing; this file owns the answers.
 import { nativePickerNotice } from '../providers/logins.js';
-import { whyOf } from './why.js';
-import { relayUp } from './relay-reach.js';
+import { whyOf } from './why.js'; import { callCut, type Off } from '../core/cut-off.js';
+import { relayReach } from './relay-reach.js';
 import { DECLARATION, declaredChecks, declaredPolicy } from './checks.js';
 import { grantState } from '../memory/grants.js';
 import { basename, join } from 'node:path';
@@ -51,7 +51,7 @@ import { roleSet } from './role-command.js';
 import { browserLink } from '../clients/browser.js'; import { updatePill } from '../clients/update-pill.js';
 import { prTask } from './pr-open.js';
 import { settingsHandlers } from './settings-handlers.js';
-import { closedLine } from './ask.js';
+import { answersCard, closedLine, type SentBy } from './ask.js';
 import { steerHandler } from './front-steer.js';
 import { roomHandlers } from './room-handlers.js';
 import { taking, type Asked, type Handler } from './taking.js';
@@ -80,8 +80,16 @@ const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged',
 const named = (p: z.infer<typeof turnParams>): boolean => p.door === 'remote' || p.via !== undefined;
 /** A line as its client sent it, and who that is. */
 const lineSaid = (p: z.infer<typeof turnParams>, who: Who | undefined): Parameters<Booted['front']['run']>[1] => ({ ...lineFrom(p, who), sender: lineSender(p, who), ...(p.ref === undefined ? {} : { ref: p.ref }), ...(p.kind === undefined ? {} : { as: p.kind }), ...(p.context === undefined ? {} : { context: p.context }), ...(p.door === undefined ? {} : { door: p.door }), ...(p.toolOwner === undefined ? {} : { toolOwner: p.toolOwner }) });
-/** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is. */
-const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, answer: string, { own }: { readonly own: boolean }): boolean => card?.options.includes(answer) === true && !(card.toWorker === true && own);
+/** Words typed on a card, as the line they are of whoever sent them. `cut`: over once the phone that sent them is cut off. */
+const saidOn = async ({ answer, via, door }: z.infer<typeof answerParams>, by: Who | undefined, { typedIn, cut }: { readonly typedIn: Parameters<Handler>[3]; readonly cut: AbortSignal | undefined }): Promise<SentBy> => {
+  const line = { input: answer, via, door }, sender = named(line) ? undefined : by;
+  return { ...lineSaid(line, sender), terminal: sender === 'here' ? await typedIn?.() : undefined, ...(cut === undefined ? {} : { signal: cut }) };
+};
+/** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is, but where
+ *  only this machine's terminal answers the card: elsewhere it is refused, and moves nothing. An option another sender picks on a
+ *  permission prompt carries none of their words, so it is no input to the task. */
+const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, answer: string, { own }: { readonly own: boolean }): boolean =>
+  card !== undefined && (card.kind === 'permission' ? answersCard(card, answer) : card.options.includes(answer)) && !(card.toWorker === true && own && card.here !== true);
 /** Each attachment's lines in flight, whichever of its tables took them. */
 const lines = new WeakMap<Booted, { n: number }>();
 
@@ -97,7 +105,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // Whose words these are: the person's own at a terminal the daemon checked, else somebody else's.
   const heardFrom = async (who: Asked | undefined): Promise<Heard> => { const by = await who?.(); return by === 'here' ? asItIs : front.heard(by ?? 'phone'); };
   const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]]);
-  handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayUp(), effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
+  handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayReach().up, phone: relayReach().phone, effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
   // **A second line waits its turn**: the front's lane answers them one at a time, in the order they came. Refused only past
   // `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`); an action never waits, so none is refused. A client says that refusal itself (`saidOnTheBus`).
   handlers.set('turn.run', async (params, signal, asked, typedIn) => {
@@ -149,7 +157,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('task.detach', taking(taskParams, 'task.detach needs {taskId}', (p) => b.tasks.detach(p.taskId)));
   // The agents' calls — `task.room`, `room.clis`, `room.signed`, `task.offers`, `task.switch`, `task.rename` — are
   // `room-handlers.ts`'s (task row 113).
-  handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', async (p, who) => (await heardFrom(who))(p.taskId, () => b.tasks.keys(p.taskId, keysIn(p)))));
+  handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', async (p, who) => { const elsewhere = (await who?.()) !== 'here'; return (await heardFrom(who))(p.taskId, () => b.tasks.keys(p.taskId, keysIn(p), { elsewhere })); }));
   handlers.set('task.resize', taking(resizeParams, 'task.resize needs {taskId, cols, rows}', (p) => b.tasks.resize(p.taskId, { cols: p.cols, rows: p.rows })));
   handlers.set('task.pause', taking(taskParams, 'task.pause needs {taskId}', (p) => b.tasks.pause(p.taskId)));
   handlers.set('task.kill', taking(taskParams, 'task.kill needs {taskId}', (p) => b.tasks.kill(p.taskId)));
@@ -193,7 +201,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     if (await who?.() === 'here' && b.tasks.dialMoves() === moves) b.tasks.setProfile(p.profile, { here: true });
     return ok(p.profile);
   }));
-  const byTask = (name: string, fn: (taskId: string) => Promise<Result<unknown, string>> | Result<unknown, string>): void => { handlers.set(name, taking(taskParams, `${name} needs {taskId}`, (p) => fn(p.taskId))); };
+  const byTask = (name: string, fn: (taskId: string, off: Off) => Promise<Result<unknown, string>> | Result<unknown, string>): void => { handlers.set(name, taking(taskParams, `${name} needs {taskId}`, (p, who, _terminal, signal) => fn(p.taskId, callCut(who, signal)))); };
   byTask('task.diff', (id) => inRepo((root) => diffOf(store, root, id, 'shown')));
   // A worker's pane for a client that was not there when it ran, and, a page at a time, what it scrolled back past.
   // Its tape read on the jobs thread first (scale step 1): the page is then read here from what the thread decoded.
@@ -201,17 +209,17 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     await warmTape(store, p.taskId);
     return mapErr(store.events(p.taskId, WORKER.timelineEvents, TIMELINE_EVENTS, p.before), (e) => e.message);
   }));
-  byTask('task.merge', (id) => inRepo((root) => mergeTask({ store, bus: b.bus, asker, reviewing: b.tasks.reviewing }, root, id)));
-  byTask('task.pr', (id) => inRepo((root) => prTask({ store, asker, bus: b.bus }, root, id)));
+  byTask('task.merge', (id, off) => inRepo((root) => mergeTask({ store, bus: b.bus, asker, reviewing: b.tasks.reviewing }, root, id, { off })));
+  byTask('task.pr', (id, off) => inRepo((root) => prTask({ store, asker, bus: b.bus, off }, root, id)));
   byTask('task.report', (id) => reportSaid(store, id));
   // What the board row does not carry, as data and never through `task.hunks`, which runs a diff first: what the review
   // found, where the row's `report` is the worker's own, and what each worker of the task cost, where its `costUsd` is
   // the whole task's.
   for (const [name, read] of [['task.findings', findingsOf], ['task.cost', taskCost]] as const) byTask(name, (id) => ok(read(store, id)));
-  byTask('task.drop', (id) => dropTask({ store, bus: b.bus, tasks: b.tasks, asker: b.asker }, id));
+  byTask('task.drop', (id, off) => dropTask({ store, bus: b.bus, tasks: b.tasks, asker: b.asker, off }, id));
   // `remove from the crew` in the row menu, `^A X` on the row: an agent's room is closed for good first.
   byTask('task.remove', (id) => removeRow({ store, bus: b.bus, ...(b.tasks.roomClose === undefined ? {} : { close: b.tasks.roomClose }) }, id));
-  byTask('task.revert', (id) => inRepo((root) => revertMerge({ store, bus: b.bus }, root, id)));
+  byTask('task.revert', (id, off) => inRepo((root) => revertMerge({ store, bus: b.bus, off }, root, id)));
   // The change one piece at a time, and taking one back: what the review pane steps through (`diff-pane.ts`).
   handlers.set('task.hunks', paneHandler({ store, bus: b.bus, inRepo }));
   handlers.set('task.reject', taking(hunkParams, 'task.reject needs {taskId, file, lines}', async (p, who) => (await heardFrom(who))(p.taskId, () => inRepo((root) => rejectHunk({ store, bus: b.bus }, root, p.taskId, { file: p.file, lines: p.lines })))));
@@ -226,11 +234,11 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('task.events', taking(taskEventsParams, 'task.events needs {taskId}', (p) => mapErr(store.events(p.taskId, TASK_EVENT_LIMIT, p.types, p.before), (e) => e.message)));
   // The kernel resolves the directory, and the resolved one is written into: what was checked is what is written to. What
   // it is told is what the work it is for is told.
-  handlers.set('rules.write', taking(rulesParams, 'rules.write needs {dir, project}', async (p) => {
+  handlers.set('rules.write', taking(rulesParams, 'rules.write needs {dir}', async (p) => {
     const dir = await realDirIn(paths.worktrees, p.dir);
     if (dir === '') return err(`rules.write only writes under ${paths.worktrees}`);
     // `writeRulesFiles` opens O_NOFOLLOW: a rules file that is a symlink is refused with ELOOP, said in words.
-    return mapErr(await writeRulesFiles(compileMemory(toldIn({ store, repo: b.repo, ownContext: b.front.ownContext }, dir), b.repo), dir, p.project.replace(/[\r\n]+/gu, ' ')), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
+    return mapErr(await writeRulesFiles(compileMemory(toldIn({ store, repo: b.repo, ownContext: b.front.ownContext }, dir), b.repo), dir, basename(b.repo)), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
   }));
   // `^Z` (`undo-door.ts`), and the one inverse that is a door of its own: a line you sent, taken back whole.
   handlers.set('undo', undoHandler(b, handlers));
@@ -274,12 +282,14 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     return waiting === undefined ? err('no plan is waiting for you') : ok(planPath(waiting.id, waiting.line));
   }));
   handlers.set('rules.export', () => inRepo(async (root) => mapErr(await exportManagedSection(compileMemory(store, b.repo), root, basename(root)), (e) => e.message)));
-  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who) => {
-    const by = await who?.(), card = asker.pending().find((q) => q.questionId === p.questionId), no = notAnswered(by, card);
-    if (no !== null) return err(no);
+  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who, typedIn, signal) => {
+    // Words typed on the card are a line of whoever sent them, as `turn.run` takes theirs.
+    const by = await who?.(), sent = await saidOn(p, by, { typedIn, cut: who === undefined ? signal : undefined });
+    const heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open();
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    const heard = about === undefined || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? asItIs : await heardFrom(who);
-    return heard(about ?? '', () => (asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId)))));
+    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : who === undefined ? 'phone' : 'owner', { off: callCut(who, signal), sent }) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
+    // Any answer that is input is heard for the work first, which takes down the prompt of an agent that moves: the text then goes to the one after it.
+    return about === undefined || by === 'child' || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? close() : heard(about, () => (card?.kind === 'permission' && open() === undefined ? mapOk(b.tasks.tell(about, p.answer), () => `#${about} is starting again in the sandbox with your text`) : close()));
   }));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
   // at a card: the sentence a late answer is refused with (`ask.ts closedLine`), and never a guess at it.

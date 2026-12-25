@@ -137,13 +137,13 @@ const failedLeg = (error: string): Leg => ({ output: null, error, contextTokens:
 const addSpent = (a: Spent, b: Spent): Spent => ({ raw: a.raw + b.raw, weighted: a.weighted + b.weighted, cacheRatio: b.cacheRatio });
 
 /** What a leg's output *means*, for the runner that sequences them. */
-export type Paused = { readonly cp: Checkpoint; readonly contextTokens: number | null; readonly window: number | null; /** A silent session is replaced from its checkout, without a checkpoint ask (`tasks.ts`). */ readonly fresh?: true; /** …and the worker that replaces it takes up its conversation, where it can. */ readonly keep?: true; /** The runner cut the turn short to ask for this checkpoint (`parking.ts checkpoint`). */ readonly asked?: true };
+export type Paused = { readonly cp: Checkpoint; readonly contextTokens: number | null; readonly window: number | null; /** A silent session is replaced from its checkout, without a checkpoint ask (`tasks.ts`). */ readonly fresh?: true; /** …and the worker that replaces it takes up its conversation, where it can. */ readonly keep?: true; /** The runner cut the turn short to ask for this checkpoint (`parking.ts checkpoint`). */ readonly asked?: true; /** Why its session was ended, for the row (`rotation.ts`). */ readonly why?: string };
 
 /** Git is durable even when the vendor cannot answer a checkpoint request. */
 export const fromCheckout = (p: Progress, r: Leg): { readonly p: Progress; readonly paused: Paused; readonly leg: Leg } => {
   const remaining = (p.prev?.remaining ?? [splitSpec(p.line).line]).filter((line) => line !== CHECKOUT_RECOVERY);
   const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), needs_answer: [], open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
-  return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true, ...(p.retaken === true && !hasLeft(p.lease) ? {} : { keep: true }) }, leg: { ...r, output: cp, error: null, cause: undefined, touched: true } };
+  return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true, ...(p.retaken === true && !hasLeft(p.lease) ? {} : { keep: true }), ...(r.error === null || hasLeft(p.lease) ? {} : { why: r.error }) }, leg: { ...r, output: cp, error: null, cause: undefined, touched: true } };
 };
 /** What a leg says that ended because its worker left for the sandbox: no failure, and gone on from as a silent one's is. */
 const LEFT = 'its worker was closed: the task goes on in the sandbox';
@@ -263,7 +263,10 @@ const streamedOn = (bus: LegEnv['bus'], who: { readonly taskId: string; readonly
 
 const retrying = (o: LegEnv, p: Progress, ev: Extract<WorkerEvent, { type: 'retry' }>): void => {
   if (ev.cause?.kind === 'capacity') o.crowded?.(p, ev.reason);
-  waiting(o, p.taskId, `${p.lease.model ?? 'selected model'}: ${ev.reason}`, { dropped: vendorClosed(ev.reason) ? p.lease.adapter : undefined });
+  const model = p.lease.model ?? 'selected model', line = `${model}: ${ev.reason}`;
+  if (ev.again === true) { board(o, p.taskId, { lastAction: line }); return; }
+  // Typed: a wait of no kind on a running task is counted as one for a slot (`slot-waits.ts`).
+  waiting(o, p.taskId, line, { wait: waitFor.vendor(model), dropped: vendorClosed(ev.reason) ? p.lease.adapter : undefined });
 };
 const relay = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' }>, said: Speech): void => { if (ev.type === 'error' && ev.diagnostic !== undefined) o.bus.emit({ type: 'task.worker-outcome', taskId: p.taskId, workerId: p.lease.worker.id, outcome: 'no-report', diagnostic: ev.diagnostic }); if (ev.type === 'retry') retrying(o, p, ev); else if (ev.type === 'unmodeled') o.bus.emit({ type: 'worker.unmodeled', taskId: p.taskId, workerId: p.lease.worker.id, kind: ev.kind, text: ev.text, ...(ev.known === true ? { known: true } : {}) }); else relayWork(o, p, ev, said); };
 

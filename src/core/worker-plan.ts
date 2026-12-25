@@ -3,7 +3,7 @@
 // tools — the whole list at once (`TodoWrite`) or a task at a time (`TaskCreate`, `TaskUpdate`, read in 2.1.308) — and
 // none of those calls is a row of the timeline, as none is in the reference CLI's transcript. A worker that keeps no
 // list hands one on at its leg's end: the checkpoint's done and remaining steps (S265) stand in until it does.
-import { isObject } from './schema.js';
+import { forWord, isObject } from './schema.js';
 import type { RowPlan } from './board-row.js';
 import type { Stamped } from './events.js';
 
@@ -22,7 +22,7 @@ const isPlanTool = (name: string): boolean => PLAN_TOOLS.has(name);
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const STATES: Readonly<Record<string, PlanItem['state']>> = { completed: 'done', in_progress: 'doing', pending: 'todo' };
-const stateOf = (v: unknown): PlanItem['state'] => STATES[text(v)] ?? 'todo';
+const stateOf = (v: unknown): PlanItem['state'] => forWord(STATES, text(v), 'todo');
 
 const itemOf = (o: Readonly<Record<string, unknown>>, words: string): PlanItem | null => {
   const said = text(o[words]);

@@ -76,9 +76,9 @@ export const createWaits = (o: { readonly afterMs: number; readonly long: () => 
 /** A call as a resumed worker will make it again. The shell tool's `description` is the model's own prose about
  *  the command and is rewritten freely; everything else is the call. A call that differs in anything else is a
  *  different call, and the person is asked about it. */
-export const callKey = (req: Pick<PermissionRequest, 'tool' | 'input'>): string => {
+export const callKey = ({ exact, ...req }: Pick<PermissionRequest, 'tool' | 'input' | 'exact'>): string => {
   const input = typeof req.input === 'object' && req.input !== null ? Object.fromEntries(Object.entries(req.input).filter(([k]) => k !== 'description')) : req.input;
-  return `${req.tool} ${JSON.stringify(input)}`;
+  return `${req.tool} ${JSON.stringify(input)}${exact === undefined ? '' : ` ${exact}`}`;
 };
 
 const wordsFor = (what: string, d: Decision): string => {

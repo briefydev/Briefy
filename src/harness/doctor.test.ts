@@ -30,7 +30,7 @@ import { quoted } from '../core/shell.js';
 import * as routeTable from './roles.js';
 import * as bins from '../providers/cli-bins.js';
 import * as processes from 'node:child_process';
-import * as environment from '../workers/env.js';
+import * as environment from '../workers/worker-git.js';
 import * as pids from '../pid.js';
 import { openStore, SCHEMA_VERSION } from '../memory/store.js';
 
@@ -213,7 +213,7 @@ it.each([
   const cwd = await tempDir();
   const probe = vi.spyOn(environment, 'workerGit').mockResolvedValue({ ok: false, ...failure });
   const checks = await repositoryChecks(cwd);
-  expect(probe).toHaveBeenCalledExactlyOnceWith(cwd);
+  expect(probe).toHaveBeenCalledExactlyOnceWith(cwd, expect.any(Function));
   expect(checks).toEqual([{ name: 'git', ok: false, detail: failure.error }]);
   expect(doctorLines(checks)).toEqual([`✗ git        ${failure.error}`]);
 });

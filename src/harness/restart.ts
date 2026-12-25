@@ -22,12 +22,12 @@ import { pinFromRepo } from '../workers/daemon-git.js';
 import type { Pool } from '../workers/pool.js';
 import { fenceIn, THIS_FENCE, type Fence } from '../workers/owned.js';
 import { everyEvent } from '../memory/every-event.js';
-import { taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
+import { goalRows, taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
 import { pausedOutcome, requeue } from './legs.js';
 import { notResumed, shutFor } from './goal-waits.js';
 import type { Pause } from './park.js';
 import { quotaWaiting, windowUntil } from './quota.js';
-import { attempt, err, type Result } from '../core/result.js';
+import { attempt, err, valuesOf, type Result } from '../core/result.js';
 import { RESTARTED } from './ask.js';
 import { decisionsLeft, leftWhy } from './cards-left.js';
 import type { TaskRunner } from './tasks.js';
@@ -245,10 +245,8 @@ const reportUnknownStates = (store: Store, bus: EventBus, repo: string, rows: re
     if (!lifecycleState(kind, state)) rowSaved(bus, id, err(new Error(`invalid recorded ${kind} state: ${state}`)));
   };
   for (const row of rows) report('task', row.id, row.state);
-  const goals = store.goals();
-  if (goals.ok) for (const row of goals.value) report('goal', row.id, row.state);
-  const prs = store.prsOf(repo);
-  if (prs.ok) for (const row of prs.value) report('pr', row.workId, row.state);
+  for (const row of goalRows(store)) report('goal', row.id, row.state);
+  for (const row of valuesOf(store.prsOf(repo))) report('pr', row.workId, row.state);
 }; const userStopped = (row: TaskRow | null | undefined): boolean => (row?.stopReason ?? '') !== '';
 /** What the boot found, and the tasks a restart only interrupted, which are what may go on
  *  by themselves (`boot.ts`, on the one dial on which Briefy acts unasked). */
@@ -369,8 +367,7 @@ const forUpdate = (store: Store): readonly TaskRow[] => {
 /** The repos an update paused work in, or a command answered as taken was left in (`front-actions.ts createLater`): each
  *  attaches so its own boot's `goOn` takes that work up — nobody need walk in for it. */
 const updatedRepos = (store: Store): readonly string[] => {
-  const kept = store.laterRepos();
-  return [...new Set([...forUpdate(store).flatMap((r) => (r.repo === null || r.repo === '' ? [] : [r.repo])), ...(kept.ok ? kept.value : [])])];
+  return [...new Set([...forUpdate(store).flatMap((r) => (r.repo === null || r.repo === '' ? [] : [r.repo])), ...valuesOf(store.laterRepos())])];
 };
 
 type Attaching = { readonly of: (repo: string) => unknown; readonly attach: (repo: string) => Promise<Result<unknown, string>> };

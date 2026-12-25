@@ -20,7 +20,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf, within } from '../harness/git-programs.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { cachesLate, readyCacheLogins } from '../workers/cache-logins.js';
-import { unguardedCodeHost } from '../workers/code-host-door.js';
+import { isCodeHost, unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { chatReads, detectJailBackend, jailFor, type JailBackend } from '../workers/jail.js';
@@ -46,8 +46,8 @@ let callers = 0;
 const HTTPS = 443;
 /** The workers' terms (`harness/egress-policy.ts`): the list passes, but a code host no door meets; any other site is
  *  the line's card, and a caller no line holds reaches nothing. */
-const policy: EgressPolicy = ({ host, workerId, port }) =>
-  (onList(host, port) && !unguardedCodeHost(host) ? Promise.resolve(true) : lines.get(workerId)?.({ host, port: port ?? HTTPS }) ?? Promise.resolve(false));
+const policy: EgressPolicy = ({ host, workerId, port, tunnel }) =>
+  (onList(host, port, tunnel) && !unguardedCodeHost(host) ? Promise.resolve(true) : tunnel === true && isCodeHost(host) ? Promise.resolve(false) : lines.get(workerId)?.({ host, port: port ?? HTTPS, tunnel }) ?? Promise.resolve(false));
 let proxy: Egress | null = null;
 /** `strict`: no caller without a line's password gets through, so a worker that reaches this port gains nothing. */
 const chatProxy = (): Egress => {
@@ -149,7 +149,7 @@ const backendFor = (also: Required<SandboxAlso>): Result<JailBackend, string> =>
   if (backend.value === 'off') return err('Briefy’s sandbox is off on this machine (BRIEFY_JAIL=off)');
   return backend.value === 'bwrap' && also.doors.length > 0 ? err(NO_DOORS) : backend;
 };
-const NOTHING_ELSE: Required<SandboxAlso> = { vendor: [], doors: [], reads: [], programs: [] };
+const NOTHING_ELSE: Required<SandboxAlso> = { vendor: [], doors: [], reads: [], programs: [], turn: [] };
 
 /** **The CLI's settings folder made, empty, before the line** (bubblewrap): bubblewrap makes a blank's mount point on the
  *  disk as the line starts, after its undo snapshot, which then counted that empty folder as the line's change. Made
@@ -173,7 +173,8 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const own = await ownHomeOf(root);
   const say = cliSay([cwd, root], backend.value);
   if (shut === null) await madeBefore(say.blanks);
-  const caches = chatCaches();
+  // Written beside the folder: the download caches, and the folder of the line's turn.
+  const caches = [...chatCaches(), ...also.turn];
   // Bubblewrap hides only what is there: a login among the downloads is looked for as the line starts.
   await Promise.all([readyCacheLogins(backend.value), seeNamed()]);
   // The tool home is opened only where it is there; named in `cache`, its tools build there as a worker's do.

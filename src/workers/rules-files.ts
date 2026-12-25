@@ -82,10 +82,10 @@ export const commitRules = (o: { readonly taskId: string; readonly branch: strin
  *  The lock error every commit prints is said here once, so it does not read as a failed commit (`checkout-common.ts`). */
 const HANDS_OFF = [
   'Do not run `git switch`, `git checkout <branch>`, `git checkout -b`, `git branch` or `git push`: a switch is refused',
-  'before it runs, or else takes your commits off the task’s branch, and the sandbox refuses a new branch with git',
-  'complaining about a lock file, not about you. If you commit yourself, keep the HEAD you are on.',
-  'A commit here also prints `error: Unable to create \'…/packed-refs.lock\'`: the sandbox keeps git out of the',
-  'repository’s shared refs, and the commit has landed all the same. It is not a failure, and needs nothing from you.',
+  'before it runs, or else takes your commits off the task’s branch. If you commit yourself, keep the HEAD you are on.',
+  'If you run in Briefy’s sandbox, it keeps git out of the repository’s shared refs. A new branch is then refused with',
+  'git complaining about a lock file, not about you, and a commit also prints',
+  '`error: Unable to create \'…/packed-refs.lock\'` though it has landed. That is not a failure, and needs nothing from you.',
 ];
 const DETACHED = [
   '',

@@ -6,7 +6,7 @@
 import { basename } from 'node:path';
 import type { EventBus, TellBy } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { WORK_OVER, type Store } from '../memory/store.js';
+import { taskIn, WORK_OVER, type Store } from '../memory/store.js';
 import { keepOwner } from './plan-card.js';
 import { workNamed } from './review-name.js';
 import type { TaskRunner } from './tasks.js';
@@ -22,8 +22,7 @@ export const tellsFrom = (o: { readonly store: Store; readonly tellers: Tellers;
   return {
     tell: (taskId, text, said, by) => {
       if (said.ok) return said;
-      const rows = o.store.tasks();
-      const home = rows.ok ? (rows.value.find((r) => r.id === taskId)?.repo ?? '') : '';
+      const home = taskIn(o.store, taskId)?.repo ?? '';
       const there = home === '' || home === o.repo ? undefined : o.tellers.get(home);
       if (there === undefined) return said;
       const told = there(taskId, text, by);
@@ -39,7 +38,8 @@ export const tellsFrom = (o: { readonly store: Store; readonly tellers: Tellers;
  *  goal's own row with the plan card's append (`plan-card.ts keepOwner`), so every later task of that goal reads it in
  *  its brief and review (`answers.ts ownersWord`) and the goal's row and card show it (`goal.owner`). Only your own
  *  words: Briefy's carried ones are never its owner's. Only a goal of this project that has not ended; and the answer
- *  says kept only once the words are written. A task's id goes on through `tellsFrom` as before. */
+ *  says kept only once the words are written. A task's id goes on through `tellsFrom` as before.
+ *  Kept for later tasks and sent to no running program, which is what lets a program run on as it is said (`moverOf`). */
 export const tellGoal = (o: { readonly store: Pick<Store, 'goal' | 'updateGoal'>; readonly bus: EventBus; readonly repo: string }, goalId: string, text: string, by?: TellBy): Result<string, string> => {
   if (by === 'briefy') return err('this work keeps only your own words');
   if (text.trim() === '') return err('say what to tell this work');

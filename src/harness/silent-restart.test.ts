@@ -16,6 +16,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import type { Result } from '../core/result.js';
+import { ranLong } from '../core/words.js';
 import { mustBoot, NO_AUTH, observed, reportEvent, rowOf, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
@@ -169,6 +170,12 @@ describe('a worker that never speaks', () => {
     expect(said.map((e: Rotated): string => e.from)).toEqual(r.s.ids.slice(0, handed));
     expect(said.map((e: Rotated): string => e.to)).toEqual(r.s.ids.slice(1, handed + 1));
     expect(said.map((e: Rotated): number => e.contextTokens)).toEqual(said.map(() => CONTEXT_TOKENS));
+  });
+
+  replacing('says on the row, each time, why the session was ended and that the next goes on', { works: 'tool' }, (r) => {
+    const said = r.seen.flatMap((e) => (e.type === 'task.alert' && e.detail === `${ranLong(TURN_MS)}; the next worker goes on from its checkout` ? [e] : []));
+    expect(said).toHaveLength(r.seen.filter((e) => e.type === 'worker.rotated').length);
+    expect(said.length).toBeGreaterThanOrEqual(SESSIONS - 1);
   });
 
   // The session that answers again takes the task up off its checkout and finishes it, with nothing failed on the way.

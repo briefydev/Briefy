@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import { percentile } from '../core/stats.js';
 import { taking, type Handler } from './taking.js';
-import { taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { goalRows, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { laneFor, type Lane } from '../core/semaphore.js';
 import { byMachine } from './front-actions.js';
 import { hours, idleLine, idleOf, type Idle } from './slot-idle.js';
@@ -199,8 +199,7 @@ const metricsOf = (d: Read, o: { readonly now?: number; readonly days?: number }
   if (!read.ok) return err(read.error.message);
   const from = now - days * DAY_MS;
   const all = taskRows(d.store);
-  const goals = d.store.goals();
-  const filed = goals.ok ? goals.value.filter((g) => g.repo === d.repo) : [];
+  const filed = goalRows(d.store).filter((g) => g.repo === d.repo);
   return ok({ version: METRICS_VERSION, repo: d.repo, window: { from, to: now, days }, delivery: deliveryOf(unitsOf(all.filter((r) => r.repo === d.repo), read.value, from, filed)), ...placesOf(d.store, all, from, now) });
 };
 

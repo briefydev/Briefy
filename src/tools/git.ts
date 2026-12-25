@@ -14,14 +14,14 @@ import { settleSnap, takeSnap } from '../harness/snapshot.js';
 import { gh, type Gh } from '../harness/gh.js';
 import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
-import { lfsFirst, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
+import { plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
 import { asGitReads, asGitRuns } from './git-alias.js';
 import { configReads, configSetsAProgram, PLAIN_KEY } from './git-config-line.js';
 import { isOption, nested } from './git-options.js';
 import { type Line, programSaid, settingSaid, unknownOption, verbOf } from './git-program-said.js';
 import { hooksPassed } from './hooks-passed.js';
 import { pushSaid } from './git-push-said.js';
-import { pushHeld } from './push-secrets.js';
+import { ended, heldAfterLfs, heldPush } from './push-secrets.js';
 import { submoduleRun, type Shut } from './submodule-held.js';
 
 const OUTPUT_CHARS = 12_000;
@@ -187,11 +187,12 @@ const prPush = (args: readonly string[]): string | null => {
 
 /** **The PR the line asked for, after its push** (`pr-open.ts pushOnly` says the same of a task's): where origin is a
  *  folder or a host that is no GitHub, the push alone and why there is no PR; on GitHub, the PR opened as the person. */
-const prAfter = async (o: { readonly repo: string; readonly branch: string; readonly gh: Gh }): Promise<string> => {
-  const plain = await notOnGithub(o.gh, o.repo);
+const prAfter = async (ctx: ToolContext, o: { readonly branch: string; readonly gh: Gh }): Promise<string> => {
+  const plain = await notOnGithub(o.gh, ctx.repo);
   if (plain !== null) return pushedOnly(o.branch, plain);
+  if (ended(ctx)) return `pushed ${o.branch} to origin — the pull request was not opened: the turn ended first`;
   // `--fill` reads the commits through a git gh starts, as the person: with the git tool's own settings (`git-shut.ts`).
-  const made = await o.gh(o.repo, ['pr', 'create', '--head', o.branch, '--fill'], { env: shutEnv() });
+  const made = await o.gh(ctx.repo, ['pr', 'create', '--head', o.branch, '--fill'], { env: shutEnv() });
   return made.ok ? `pushed ${o.branch} to origin and opened its pull request: ${made.value.trim()}` : `pushed ${o.branch} to origin — the pull request was not opened: ${made.error}`;
 };
 
@@ -237,19 +238,19 @@ const chainPermission = (input: Chain): Permission =>
 /** What a call needs of the dial: one the tool refuses needs nothing. */
 const permitted = (input: Chain): Permission =>
   commandsIn(input).some(elsewhere) ? 'read' : prTail(input) !== null ? gitPermission(commandsIn(input).at(-1) ?? []) : chainPermission(input);
-/** The line as git runs it, or why it must not run: a push of a secret (`push-secrets.ts`), or a
+/** The line as git runs it, or why it must not run: a push that must not go (`push-secrets.ts`), or a
  *  submodule verb that would run what a shell line may have written (`submodule-held.ts`). */
-const heldLine = async (repo: string, args: readonly string[]): Promise<Result<Shut, string>> => {
+const heldLine = async (ctx: ToolContext, args: readonly string[]): Promise<Result<Shut, string>> => {
   const line = verbOf(args);
-  if (line.verb === 'submodule') return submoduleRun(repo, { args, rest: line.rest, reads: gitPermission(args) === 'read' });
-  const held = line.verb === 'push' ? await pushHeld(repo, line) : null;
-  return held === null ? ok({ args, note: '' }) : err(`not pushed: ${held}`);
+  if (line.verb === 'submodule') return submoduleRun(ctx.repo, { args, rest: line.rest, reads: gitPermission(args) === 'read' });
+  const held = await heldPush(ctx, line);
+  return held === null ? ok({ args, note: '' }) : err(held);
 };
 /** git as this tool runs it: only a line nothing holds. */
-const ranGit = async (repo: string, args: readonly string[]): ReturnType<typeof shutGit> => {
-  const held = elsewhere(args) ? err(ELSEWHERE_SAID) : await heldLine(repo, args);
+const ranGit = async (ctx: ToolContext, args: readonly string[]): ReturnType<typeof shutGit> => {
+  const held = elsewhere(args) ? err(ELSEWHERE_SAID) : await heldLine(ctx, args);
   if (!held.ok) return err(new Error(held.error));
-  const ran = await shutGit(repo, held.value.args);
+  const ran = await shutGit(ctx.repo, held.value.args);
   return ran.ok ? ok(`${ran.value}${held.value.note}`) : ran;
 };
 /** …and of the hooks a line that changes something went past (`hooks-passed.ts`); a submodule's line says its own. */
@@ -264,18 +265,18 @@ const isMore = (asked: readonly string[], now: readonly string[]): boolean =>
 const moreSaid = (asked: readonly string[]): string => `not run: the lines before it changed what “git ${asked.join(' ')}” stands for, and nobody was asked about this. Send it in a call of its own`;
 /** The commands run in order, each with its alias as the ones before it left it; the first that fails, or is more than was
  *  asked about, ends them. What each said, and whether all went through. */
-const ranInOrder = async (repo: string, commands: readonly (readonly string[])[]): Promise<{ readonly said: string; readonly ok: boolean }> => {
+const ranInOrder = async (ctx: ToolContext, commands: readonly (readonly string[])[]): Promise<{ readonly said: string; readonly ok: boolean }> => {
   const said: string[] = [];
   for (const typed of commands) {
-    const args = await asGitRuns(repo, typed);
-    const ran = isMore(typed, args) ? err(new Error(moreSaid(typed))) : await ranGit(repo, args);
-    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { again: gitPermission(args) === 'read' })) : clip(ran.error.message)}${ran.ok ? await passed(repo, args) : ''}`);
+    const args = await asGitRuns(ctx.repo, typed);
+    const ran = isMore(typed, args) ? err(new Error(moreSaid(typed))) : await ranGit(ctx, args);
+    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { again: gitPermission(args) === 'read' })) : clip(ran.error.message)}${ran.ok ? await passed(ctx.repo, args) : ''}`);
     if (!ran.ok) return { said: [...said, 'stopped: the rest did not run'].join('\n'), ok: false };
   }
   return { said: said.join('\n'), ok: true };
 };
 /** The batch run in order, and the checkout after it read once. */
-const chainRan = async (repo: string, input: Chain): Promise<string> => `${(await ranInOrder(repo, commandsIn(input))).said}\n${await afterIt(repo)}`;
+const chainRan = async (ctx: ToolContext, input: Chain): Promise<string> => `${(await ranInOrder(ctx, commandsIn(input))).said}\n${await afterIt(ctx.repo)}`;
 
 /** What a line printed, from the character asked, one part at a time; `again`: a read, which may be run again for the rest. */
 const clip = (text: string, { from = 0, again = false }: { readonly from?: number | undefined; readonly again?: boolean } = {}): string => {
@@ -291,13 +292,13 @@ const afterIt = async (repo: string): Promise<string> => {
 };
 
 /** What one line said, and after a write the checkout as it stands; `more`, what follows a write that went through. */
-const ranSaid = async (repo: string, args: readonly string[], { more, from }: { readonly more?: () => Promise<string>; readonly from?: number | undefined } = {}): Promise<string> => {
+const ranSaid = async (ctx: ToolContext, args: readonly string[], { more, from }: { readonly more?: () => Promise<string>; readonly from?: number | undefined } = {}): Promise<string> => {
   // No hook runs here, git-lfs's pre-push among them: a repo's LFS files are sent first, or the push does not go. What
   // the push would publish is read for secrets before either.
-  const { verb, rest } = verbOf(args);
-  const held = await heldLine(repo, args);
+  const { repo } = ctx;
+  const held = await heldLine(ctx, args);
   if (!held.ok) return held.error;
-  const lfs = await lfsFirst(repo, verb, rest);
+  const lfs = await heldAfterLfs(ctx, verbOf(args));
   if (lfs !== null) return lfs;
   const ran = await shutGit(repo, held.value.args);
   const read = gitPermission(args) === 'read';
@@ -308,7 +309,7 @@ const ranSaid = async (repo: string, args: readonly string[], { more, from }: { 
 };
 /** A push with its PR, after its card: the push, then the PR or why there is none. */
 const pushedForPr = (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> =>
-  ranSaid(ctx.repo, args, { more: () => prAfter({ repo: ctx.repo, branch: o.branch, gh: o.gh }) });
+  ranSaid(ctx, args, { more: () => prAfter(ctx, o) });
 
 /** The verbs that can throw away work nobody committed. */
 const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'checkout-index', 'switch', 'rm', 'stash']);
@@ -346,12 +347,12 @@ const planted = async (ctx: ToolContext, commands: readonly (readonly string[])[
 /** A batch, ending in a push where it does: the rest first, the push only once all went through, with its PR where asked. */
 const batchRan = async (ctx: ToolContext, input: Chain, g: Gh): Promise<string> => {
   const branch = prTail(input);
-  if (branch === null) return chainRan(ctx.repo, input);
+  if (branch === null) return chainRan(ctx, input);
   const commands = commandsIn(input);
   const push = commands.at(-1) ?? [];
-  const first = await ranInOrder(ctx.repo, commands.slice(0, -1));
+  const first = await ranInOrder(ctx, commands.slice(0, -1));
   if (!first.ok) return `${first.said}\n${await afterIt(ctx.repo)}`;
-  const pushed = input.pr === true ? await pushedForPr(ctx, push, { branch, gh: g }) : await ranSaid(ctx.repo, push);
+  const pushed = input.pr === true ? await pushedForPr(ctx, push, { branch, gh: g }) : await ranSaid(ctx, push);
   return `${first.said}\n$ git ${push.join(' ')}\n${pushed}`;
 };
 
@@ -397,7 +398,7 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
     // This repo, and only this repo: `-C ~/other` or `--git-dir` would make every reading above about the wrong store.
     const branch = prPush(input.args);
     if (branch !== null && input.pr === true) return planted(ctx, [], () => pushedForPr(ctx, input.args, { branch, gh: g }));
-    return planted(ctx, [input.args], () => ranSaid(ctx.repo, input.args, { from: input.from }));
+    return planted(ctx, [input.args], () => ranSaid(ctx, input.args, { from: input.from }));
   }),
 }), undoable: (raw: unknown) => { const read = ARGS.safeParse(raw); return read.success && (chained(read.data) ? ownOrReads(read.data) : ownChange(read.data.args)); } });
 

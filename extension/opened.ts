@@ -4,6 +4,7 @@
 // as it starts and where it went once it is done, on the tab a program last ran in — Chrome's download names no tab.
 import type { Fact } from '../src/browser/protocol.js';
 import { hasDownloads, hasNavigation } from './can.js';
+import { openedFrom } from './tabs.js';
 
 type Pushed = (tabId: number, fact: Fact) => void;
 
@@ -14,6 +15,7 @@ export const watchOpened = (o: { readonly watched: (tabId: number) => boolean; r
   // A browser that carries no such event (Safari in part) is left without it, never thrown at.
   if (!hasNavigation()) return;
   chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => {
+    openedFrom(d.sourceTabId, d.tabId);
     if (!o.watched(d.sourceTabId)) return;
     o.watch(d.tabId);
     o.pushed(d.sourceTabId, { kind: 'opened', data: { tabId: d.tabId, url: d.url } });

@@ -2,21 +2,21 @@
 // fired through the room's hook command, read by the room's watcher in that CLI's dialect, and the room's answer
 // printed back in the CLI's own words. The command lines each CLI is started with are checked here too; that the real
 // binaries still take them is E160's.
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PTY } from '../core/budgets.js';
 import { isObject } from '../core/schema.js';
 import { fireHook, keptHooks, tempDir } from './fixture.js';
-import { roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
+import { LONGEST_S, roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { paths } from '../core/paths.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { AI_CREDITS, COPILOT_DIALECT, copilotHome, roomArgs as copilotArgs } from './copilot-room.js';
 import { refusedIn } from './room-refusal.js';
 import { CURSOR_DIALECT, roomArgs as cursorArgs } from './cursor-room.js';
-import { GEMINI_DIALECT, roomArgs as geminiArgs, roomSettings } from './gemini-room.js';
-import { opencodeHome, pluginSource, roomArgs as opencodeArgs } from './opencode-room.js';
+import { GEMINI_DIALECT, linked, roomArgs as geminiArgs, roomSettings } from './gemini-room.js';
+import { opencodeHome, pluginSource, opencodeArgs, roomArgs as forkArgs } from './opencode-room.js';
 import { DECISION_DIALECT, writeAboveWorktree } from './room-home.js';
 import { roomArgs as aiderArgs } from './aider-room.js';
 import { kiloHome } from './kilo-room.js';
@@ -28,6 +28,7 @@ import { GROK_DIALECT, grokHome, roomArgs as grokArgs } from './grok-room.js';
 import { crushHome, roomArgs as crushArgs } from './crush-room.js';
 import { GOOSE_DIALECT, gooseHome, roomArgs as gooseArgs } from './goose-room.js';
 import { roomOnlyAdapters } from './index.js';
+import { onHost } from './jail-fixture.js';
 
 const RULE = "briefy's rule: never push to main";
 
@@ -71,9 +72,17 @@ const written = async (source: string): Promise<string> => {
   return file;
 };
 
-/** The plugin as OpenCode loads it: the module imported, its one export called. */
+/** What a plugin's default export makes by `name`. */
+const madeByPlugin = async (file: string, name: 'server' | 'setup', args: readonly unknown[]): Promise<unknown> => {
+  const loaded: unknown = await import(pathToFileURL(file).href), plugin: unknown = isObject(loaded) ? loaded['default'] : undefined;
+  const make: unknown = isObject(plugin) && plugin['id'] === 'briefy-room' ? plugin[name] : undefined;
+  if (typeof make !== 'function') throw new Error(`the plugin has no ${name}`);
+  return Reflect.apply(make, undefined, [...args]);
+};
+
+/** The plugin as OpenCode 1 loads it: its `server` called. */
 const pluginOf = async (file: string): Promise<PluginHooks> => {
-  const made = await madeBy(file, 'BriefyRoom', []);
+  const made = await madeByPlugin(file, 'server', []);
   if (!isHooks(made)) throw new Error('the plugin made no hooks');
   return made;
 };
@@ -111,6 +120,27 @@ describe('the gemini door', () => {
     const own = { ui: { theme: 'x' }, security: { auth: { selectedType: 'oauth-personal' } } };
     expect(roomSettings(own, 'yours')).toMatchObject({ ui: { theme: 'x', dynamicWindowTitle: true }, hooksConfig: { enabled: true }, general: { enableAutoUpdate: false }, tools: { sandbox: false }, security: { auth: { selectedType: 'oauth-personal' } } });
     expect(roomSettings(own, 'key')).toMatchObject({ security: { auth: { selectedType: 'gemini-api-key' } } });
+  });
+
+  onHost('has Gemini register Briefy’s extension in the room’s home and sandbox at each start, and says what is missing where it does not', async () => {
+    const home = realpathSync(await tempDir()), own = join(home, '.gemini'), file = join(home, 'gemini'), wrapped: string[] = [];
+    // As Gemini's: a name it has a folder of is refused.
+    writeFileSync(file, `#!/bin/sh
+case "$1" in --version) echo 0.74.1; exit;; esac
+[ -s "$3/gemini-extension.json" ] && [ -s "$3/hooks/hooks.json" ] || { echo 'no manifest' >&2; exit 1; }
+[ -e "$GEMINI_CLI_HOME/.gemini/extensions" ] || [ -e "$GEMINI_CLI_HOME/.gemini/extension_integrity.json" ] && { echo 'a directory with that name already exists' >&2; exit 1; }
+[ -e "$GEMINI_CLI_HOME/refuses" ] && { printf 'first\\nnot loaded\\n' >&2; exit 1; }
+mkdir "$GEMINI_CLI_HOME/.gemini/extensions"; echo "$1 $2 $4" > "$GEMINI_CLI_HOME/.gemini/extension_integrity.json"
+`, { mode: 0o755 });
+    const start = (limitS?: number): Promise<readonly string[]> => linked({ home, cwd: home, file, reads: () => true, jail: { wrap: (program, args) => { wrapped.push(program); return { file: program, args }; } } }, limitS);
+    expect([await start(), await start(), readFileSync(join(own, 'extension_integrity.json'), 'utf8')]).toEqual([[], [], 'extensions link --consent\n']);
+    writeFileSync(join(home, 'refuses'), '');
+    expect(await start()).toEqual([expect.stringMatching(/did not load Briefy’s extension.*does not ask.*turns.*instructions.*version 0\.74\.1: not loaded/u)]);
+    writeFileSync(file, '#!/bin/sh\ncase "$1" in --version) echo 0.74.1; exit;; esac\nexit 1\n', { mode: 0o755 });
+    expect(await start()).toEqual([expect.stringMatching(/\(version 0\.74\.1: it gave no reason\)$/u)]);
+    writeFileSync(file, '#!/bin/sh\ncase "$1" in --version) echo 0.74.1; exit;; esac\nexec sleep 60\n', { mode: 0o755 });
+    expect(await start(0.1)).toEqual([expect.stringMatching(/\(version 0\.74\.1: it did not answer in 0\.1 seconds\)$/u)]);
+    expect(wrapped).toEqual([file, file, file, file, file]);
   });
 });
 
@@ -184,6 +214,42 @@ describe('the opencode door', () => {
     r.close();
   });
 
+  it('its plugin tells the same to the room from OpenCode 2, where a refused call throws and a subagent ends no turn', async () => {
+    const r = await room(undefined, 'deny'), hooks: Record<string, (event: unknown) => Promise<void>> = {};
+    const hook = (name: string, handler: (event: unknown) => Promise<void>): Promise<void> => { hooks[name] = handler; return Promise.resolve(); };
+    const events = [
+      { type: 'session.created', data: { sessionID: 'ses_4' } },
+      { type: 'session.created', data: { sessionID: 'ses_5', parentID: 'ses_4' } },
+      { type: 'session.execution.succeeded', data: { sessionID: 'ses_5' } },
+      { type: 'permission.asked', data: { sessionID: 'ses_5', action: 'shell' } },
+      { type: 'session.execution.failed', data: { sessionID: 'ses_4', error: { type: 'unknown', message: 'overloaded' } } },
+      { type: 'session.execution.interrupted', data: { sessionID: 'ses_4' } },
+    ];
+    const subscribe = async function* (): AsyncGenerator { for (const event of events) yield await Promise.resolve(event); };
+    const end = await madeByPlugin(await written(pluginSource(r.dir)), 'setup', [{ tool: { hook }, session: { hook }, event: { subscribe } }]);
+    await expect.poll(() => r.seen).toHaveLength(4);
+    expect(r.seen).toMatchObject([{ hook_event_name: 'SessionStart', session_id: 'ses_4' }, { hook_event_name: 'Notification', session_id: 'ses_5' }, { hook_event_name: 'StopFailure', error_details: 'overloaded' }, { hook_event_name: 'Stop', session_id: 'ses_4' }]);
+    await hooks['prompt']?.({ sessionID: 'ses_4', prompt: { text: 'push it' } });
+    await hooks['prompt']?.({ sessionID: 'ses_5', prompt: { text: 'a task' } });
+    await expect(hooks['execute.before']?.({ tool: 'shell', sessionID: 'ses_5', input: { command: 'git push' } })).rejects.toThrow(RULE);
+    expect(r.seen.slice(4)).toMatchObject([{ hook_event_name: 'UserPromptSubmit', prompt: 'push it' }, { hook_event_name: 'PreToolUse', tool_name: 'bash', tool_input: { command: 'git push' } }]);
+    expect(typeof end).toBe('function');
+    r.close();
+  });
+
+  it('its plugin registers and tells nothing by its setup where the context has no tools, as with OpenCode 1', async () => {
+    const r = await room(undefined, 'deny'), used: string[] = [];
+    const hook = (name: string): void => { used.push(name); }, subscribe = (): void => { used.push('events'); };
+    expect(await madeByPlugin(await written(pluginSource(r.dir)), 'setup', [{ session: { hook }, event: { subscribe } }])).toBeUndefined();
+    expect([used, readdirSync(r.dir).filter((name) => name.endsWith('.req'))]).toEqual([[], []]);
+    r.close();
+  });
+
+  it('has a server of its own from OpenCode 2 on', () => {
+    const args = (version: string): readonly string[] => opencodeArgs({ session: 'ses_4', resume: true, cli: { file: '/opencode', version, note: '' } });
+    expect([args('1.19.6'), args('2.0.0'), args('2.6.7')]).toEqual([['--session', 'ses_4'], ['--standalone', '--session', 'ses_4'], ['--standalone', '--session', 'ses_4']]);
+  });
+
   // Task row 116: its answers come from where the jail cannot write, and a call it cannot stand behind is refused.
   it('its plugin refuses a call whose request is taken, or that no answer comes for', { timeout: 15_000 }, async () => {
     const r = await room(undefined, 'deny');
@@ -200,12 +266,12 @@ describe('the opencode door', () => {
   });
 
   it('takes a session up again, or starts on a first prompt', () => {
-    expect(opencodeArgs({ session: 'ses_4', resume: true })).toEqual(['--session', 'ses_4']);
+    expect(forkArgs({ session: 'ses_4', resume: true })).toEqual(['--session', 'ses_4']);
     // Its session's screen never reads `--prompt`: told words are not put there, and its door says so for `/tell`.
-    expect(opencodeArgs({ session: 'ses_4', resume: true, first: 'told' })).toEqual(['--session', 'ses_4']);
+    expect(forkArgs({ session: 'ses_4', resume: true, first: 'told' })).toEqual(['--session', 'ses_4']);
     const told = Object.fromEntries(roomOnlyAdapters().map((a) => [a.capability.id, a.room?.toldOnResume ?? 'same session']));
-    expect(told).toMatchObject({ opencode: 'dropped', cursor: 'new session', gemini: 'same session', copilot: 'same session' });
-    expect(opencodeArgs({ session: '', resume: false, first: 'go' })).toEqual(['--prompt', 'go']);
+    expect(told).toMatchObject({ opencode: 'dropped', cursor: 'new session', gemini: 'same session', copilot: 'same session', aider: 'dropped', amp: 'dropped' });
+    expect(forkArgs({ session: '', resume: false, first: 'go' })).toEqual(['--prompt', 'go']);
   });
 });
 
@@ -224,6 +290,7 @@ describe('the kilo door', () => {
     const env = kiloHome({ home: r, facts: join(r, 'briefy'), cwd: await tempDir() });
     expect(env).toMatchObject({ KILO_DISABLE_PROJECT_CONFIG: 'true', KILO_DISABLE_AUTOUPDATE: 'true', KILO_DISABLE_SESSION_INGEST: 'true', KILO_TELEMETRY_LEVEL: 'off', XDG_CONFIG_HOME: join(r, 'xdg') });
     expect(readFileSync(join(r, 'config', 'plugins', 'briefy-room.js'), 'utf8')).toBe(pluginSource(join(r, 'briefy')));
+    expect(readFileSync(join(r, 'config', 'AGENTS.md'), 'utf8')).toContain(ROOM_BROWSER_NOTE);
     expect(roomOnlyAdapters().find((a) => a.capability.id === 'kilo')?.room?.toldOnResume).toBe('dropped');
   });
 
@@ -289,7 +356,7 @@ describe('the qwen door', () => {
     const cwd = await tempDir();
     const held = join(home, 'qwen-held', 'settings.json');
     expect(qwenHome({ home, facts: join(home, 'briefy'), cwd, masked: null })).toEqual({ QWEN_HOME: join(home, 'qwen'), QWEN_CODE_SYSTEM_SETTINGS_PATH: held });
-    expect(JSON.parse(readFileSync(held, 'utf8'))).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ type: 'command' }] }] }, disableAllHooks: false });
+    expect(JSON.parse(readFileSync(held, 'utf8'))).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', timeout: 600, onFailure: 'block' }] }], Stop: [{ hooks: [{ timeout: PTY.roomHookS }] }] }, disableAllHooks: false });
     expect(JSON.parse(readFileSync(join(home, 'qwen', 'settings.json'), 'utf8'))).not.toHaveProperty('hooks');
     expect(JSON.parse(readFileSync(join(home, 'qwen', 'trustedFolders.json'), 'utf8'))).toEqual({ [cwd]: 'DO_NOT_TRUST' });
     expect(readFileSync(join(home, 'qwen', 'QWEN.md'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
@@ -302,7 +369,8 @@ describe('the kimi door', () => {
     expect(config).toBe('telemetry = false\n\n[providers."moonshot-ai"]\ntype = "kimi"\nbase_url = "https://api.moonshot.ai/v1"\napi_key_env = "KIMI_API_KEY"\n');
     const plugin = kimiPlugin('/f');
     expect(plugin['hooks']).toHaveLength(10);
-    expect(plugin['hooks']).toContainEqual({ event: 'PreToolUse', command: roomHookCommand('/f', 'PreToolUse'), timeout: PTY.roomHookS });
+    expect(plugin['hooks']).toContainEqual({ event: 'PreToolUse', command: roomHookCommand('/f', 'PreToolUse'), timeout: 600 });
+    expect(plugin['hooks']).toContainEqual({ event: 'Stop', command: roomHookCommand('/f', 'Stop'), timeout: PTY.roomHookS });
     expect(plugin['hooks']).toContainEqual(expect.objectContaining({ event: 'Interrupt' }));
   });
 
@@ -350,7 +418,7 @@ describe('the crush door', () => {
     const env = crushHome({ home, facts: join(home, 'briefy'), cwd: await tempDir(), masked: null });
     expect(env).toMatchObject({ XDG_CONFIG_HOME: join(home, 'xdg'), CRUSH_DISABLE_METRICS: '1' });
     const config: unknown = JSON.parse(readFileSync(join(home, 'xdg', 'crush', 'crush.json'), 'utf8'));
-    expect(config).toMatchObject({ options: { disable_metrics: true, disable_provider_auto_update: true }, hooks: { PreToolUse: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse') }] } });
+    expect(config).toMatchObject({ options: { disable_metrics: true, disable_provider_auto_update: true }, hooks: { PreToolUse: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse'), timeout: LONGEST_S }] } });
     expect(readFileSync(join(home, 'xdg', 'crush', 'CRUSH.md'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
   });
 });
@@ -372,7 +440,9 @@ describe('the goose door', () => {
     expect(gooseArgs({ session: 'u9', resume: true })).toEqual(['session', '--provider', 'anthropic', '--resume', '--name', 'u9']);
     const home = await tempDir();
     expect(gooseHome({ home, facts: join(home, 'briefy'), masked: null })).toEqual({ GOOSE_PATH_ROOT: join(home, 'goose'), GOOSE_DISABLE_KEYRING: '1', GOOSE_TELEMETRY_OFF: '1' });
-    expect(readFileSync(join(home, 'goose', '.agents', 'plugins', 'briefy-room', 'hooks', 'hooks.json'), 'utf8')).toContain(JSON.stringify(roomHookCommand(join(home, 'briefy'), 'PreToolUse')));
+    const hooks: unknown = JSON.parse(readFileSync(join(home, 'goose', '.agents', 'plugins', 'briefy-room', 'hooks', 'hooks.json'), 'utf8'));
+    expect(hooks).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse'), timeout: LONGEST_S, on_failure: 'block' }] }] } });
+    expect(hooks).toHaveProperty('hooks.Stop', [{ hooks: [{ type: 'command', command: roomHookCommand(join(home, 'briefy'), 'Stop'), timeout: PTY.roomHookS }] }]);
     expect(readFileSync(join(home, 'goose', 'config', '.goosehints'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
   });
 });
@@ -412,7 +482,7 @@ describe('Briefy’s browser, told to each room-only CLI', () => {
     const { home, cwd } = await readied();
     writeFileSync(join(cwd, 'AGENTS.md'), 'the repo’s');
     opencodeHome({ home, facts: join(home, 'briefy'), cwd });
-    const told = readFileSync(join(home, 'xdg', 'opencode', 'AGENTS.md'), 'utf8');
+    const told = readFileSync(join(home, 'config', 'AGENTS.md'), 'utf8');
     expect(told.endsWith(`the repo’s\n\n${ROOM_BROWSER_NOTE}`)).toBe(true);
   });
 

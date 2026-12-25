@@ -46,11 +46,11 @@ describe('a folder that is not a repo yet', () => {
 
 describe('an agent the person opens', () => {
   it('is opened as theirs where they asked for it, also once its CLI is signed in from a card, and never on another caller’s call', async () => {
-    const h = await roomsOn(BACK), opened: boolean[] = [];
+    const h = await roomsOn(BACK), opened: boolean[] = [], signedIn: unknown[] = [];
     let waits: RoomWay | null = null;
     const rooms: Rooms = {
       ...h.rooms, gate: () => Promise.resolve(ok(waits)),
-      device: (_cli, _way, then) => { then(); return Promise.resolve(ok('sign in on the card')); },
+      device: async (_cli, _way, then) => { signedIn.push(await then()); return ok('sign in on the card'); },
       open: (_cli, how) => { opened.push(how?.asPerson !== undefined); return Promise.resolve(ok('9')); },
     };
     const { room } = roomControls(rooms, 'no pool', () => []), asPerson = asPersonFor('here');
@@ -62,6 +62,8 @@ describe('an agent the person opens', () => {
     waits = null;
     await room('codex', undefined, asPersonFor('program'));
     expect(opened).toEqual([true, true, true, false, false]);
+    // What the opening came to goes back to the sign-in, which says it.
+    expect(signedIn).toEqual([ok('9'), ok('9')]);
     await h.close();
   });
 });

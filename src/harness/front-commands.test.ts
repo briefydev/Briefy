@@ -23,6 +23,7 @@ import { dayTokens } from './spend.js';
 import { bootScripted, quietWorker } from '../evals/kit.js';
 import * as sessions from '../providers/native-session.js';
 import * as loginHomes from '../providers/login-homes.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import { err, ok } from '../core/result.js';
 import { keepPlan } from '../providers/chatgpt-plan.js';
 import { execFileReply, planRecord } from '../providers/openai-fixture.js';
@@ -539,6 +540,14 @@ describe('a command that publishes or spends', () => {
     expect(text(await b.front.run('/publish it'))).toBe('GitHub did not make it: no gh in a test');
     expect(reached).toEqual([['repo', 'create', 'it', '--private', '--source', b.folder, '--remote', 'origin', '--push']]);
     vi.restoreAllMocks();
+    await b.stop();
+  });
+
+  it('publishes nothing on the yes of a phone that was cut off', async () => {
+    const b = await offlineFront(), reached = await ghStoodIn();
+    b.bus.subscribe((e) => { if (e.type === 'question.asked') b.asker.answer(e.questionId, 'create and push', 'phone', { off: () => CUT_OFF }); });
+    expect(text(await b.front.run('/publish it'))).toBe(`GitHub did not make it: ${CUT_OFF}`);
+    expect(reached).toEqual([]);
     await b.stop();
   });
 });

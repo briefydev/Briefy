@@ -8,12 +8,13 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from '../core/git-output.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as logs from '../core/log.js';
 import { err, ok, type Result } from '../core/result.js';
 import { tempDir, tempRepo, until } from './fixture.js';
 import { spawnEnv } from './env.js';
 import { ended, onHost, signalGroup, signalPid } from './jail-fixture.js';
-import { endLeg, endLegConfirmed, etimeSeconds, fenceIn, footprint, heldTable, legMark, ownerOf, procRow, psRow, strays, sweepEvery, sweepStrays, sweptStraysLine, tooSlowToJudge, type Fence, type Held, type Sweeper } from './owned.js';
-import { asLaunched, BORN, markOf, OWNER, ownChildren, thisOwner } from './owner-mark.js';
+import { endLeg, endLegConfirmed, etimeSeconds, fenceIn, footprint, heldTable, legMark, ownerOf, procRow, psRow, sessionTable, strays, sweepEvery, sweepStrays, sweptStraysLine, tooSlowToJudge, type Fence, type Held, type Sweeper } from './owned.js';
+import { asLaunched, BORN, markOf, OPENED, OWNER, ownChildren, thisOwner } from './owner-mark.js';
 import { darwinVariables } from './process-env.js';
 
 afterEach(() => {
@@ -53,7 +54,8 @@ const swept = async (reads: readonly Result<readonly Held[], string>[], refuse: 
 const markedRows = async (pids: readonly number[]): Promise<readonly Held[]> => {
   if (process.platform === 'linux') return (await Promise.all(pids.map((pid) => procRow(pid, 0, (path) => readFile(path, 'utf8'))))).filter((p): p is Held => p !== null && p.mark !== null);
   const marks = await darwinVariables(pids, OWNER);
-  return pids.flatMap((pid) => { const mark = marks.get(pid); return mark === undefined ? [] : [row(pid, { mark })]; });
+  if (!marks.ok) throw new Error(marks.error);
+  return pids.flatMap((pid) => { const mark = marks.value.get(pid) ?? null; return mark === null ? [] : [row(pid, { mark })]; });
 };
 /** `end` on the machine, with a real orphan `child` and a process `kept` beside it: the orphan gone after, `kept` left
  *  alive, and both stopped after the case whatever it found. */
@@ -154,6 +156,36 @@ describe('the table', () => {
     expect(['PID PPID STAT ELAPSED RSS PGID COMMAND', '', 'garbage', '1 2 S forever 3 1 x', '10468 18389 Z       02:44:56      0 10468 <defunct>'].map((l) => psRow(l, NOW))).toEqual([null, null, null, null, null]);
   });
 
+  // macOS's own library is missing on any other system, so its load fails there as a broken one's would.
+  it.runIf(process.platform !== 'darwin')('says that environments could not be read, and never that none carries a mark', async () => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform');
+    if (real === undefined) throw new Error('this process names no platform');
+    Object.defineProperty(process, 'platform', { ...real, value: 'darwin' });
+    try { expect(await darwinVariables([process.pid], OWNER)).toEqual(err(expect.stringContaining('the environments of processes could not be read'))); } finally { Object.defineProperty(process, 'platform', real); }
+  });
+
+  /** A Mac whose `ps` runs `script`, and whose library that reads environments does not load. */
+  const onMac = async (script: string, run: () => Promise<void>): Promise<void> => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform'), bin = await tempDir();
+    if (real === undefined) throw new Error('this process names no platform');
+    writeFileSync(join(bin, 'ps'), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+    Object.defineProperty(process, 'platform', { ...real, value: 'darwin' });
+    try { await run(); } finally { Object.defineProperty(process, 'platform', real); vi.unstubAllEnvs(); }
+  };
+  it.runIf(process.platform !== 'darwin')('stands with no marks where no environment could be read, said once in the log, and is an error for a session’s end alone', async () => {
+    const said = vi.spyOn(logs, 'log').mockImplementation(() => undefined);
+    await onMac("echo '41 1 S 00:01 10 41 node server.js'", async () => {
+      const unmarked = ok([expect.objectContaining({ pid: 41, mark: null })]);
+      expect([await heldTable(), await heldTable()]).toEqual([unmarked, unmarked]);
+      expect(said.mock.calls).toEqual([[expect.stringContaining('the environments of processes could not be read')]]);
+      expect(await sessionTable()).toEqual(err(expect.stringContaining('the environments of processes could not be read')));
+    });
+  });
+  it.runIf(process.platform !== 'darwin')('is an error for a session’s end where the system does not answer', () => onMac('exec sleep 60', async () => {
+    expect(await sessionTable(50)).toEqual(err('the process table could not be read in time'));
+  }));
+
   // A process that leaves while the table is read: its row is dropped and the rest stand, so the doctor still says them.
   it('reads a /proc row, and drops a process whose files went as it was read', async () => {
     const stat = `321 (bun x) S 77 321 ${Array(16).fill('0').join(' ')} 12345 0 0`;
@@ -165,6 +197,9 @@ describe('the table', () => {
     expect(await procRow(321, 1000, read)).toEqual({ pid: 321, ppid: 77, pgid: 321, kb: 2048, start: 1123, mark: '41.1792339780', name: 'bun x' });
     expect(await procRow(400, 1000, read)).toEqual({ pid: 400, ppid: 77, pgid: 321, kb: 0, start: 1123, mark: null, name: 'bun x' });
     expect(await procRow(322, 1000, read)).toBeNull();
+    // Where a session's processes are looked for, one that cannot be read is told from one that carries no mark.
+    expect([await procRow(321, 1000, read, OPENED), await procRow(400, 1000, read, OPENED)]).toMatchObject([{ mark: null }, { mark: null, unread: true }]);
+    expect(await procRow(321, 1000, read, OPENED)).not.toHaveProperty('unread');
     // Ended and not yet collected by its parent (`Z`): no row, as `ps`'s zombie has none.
     expect(await procRow(500, 1000, read)).toBeNull();
   });

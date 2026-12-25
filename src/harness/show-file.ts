@@ -12,9 +12,10 @@
 // asked — never that a window is on screen: nothing here can see one.
 import { execFile } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { asOpened } from '../workers/owner-mark.js';
+import { within } from '../core/files.js';
 
 /** **What an answer that asked the file manager adds**: that nothing here sees a window. Said where it is true, after the
  *  ask, so the chat that reads it says what was done; the act's description said it before any call, apart from it. */
@@ -38,8 +39,6 @@ const ran: Run = (file, args) => new Promise((done) => {
 /** A path typed in quotes, as a shell line would hold one with spaces, is the path inside them. */
 const unquoted = (asked: string): string => /^(["'])(.*)\1$/su.exec(asked)?.[2] ?? asked;
 
-const within = (root: string, full: string): boolean => full === root || full.startsWith(`${root}${sep}`);
-
 /** **A folder is opened, a file revealed** (the owner, 2026-11-30: "open the Exports folder" put Finder on the folder
  *  it lies in, with it selected). A plain folder is opened in Finder; a file, or a folder named as a bundle — an app,
  *  an installer, a script bundle, which `open` would start — is only revealed. */
@@ -58,7 +57,7 @@ const opener = (platform: NodeJS.Platform, full: string, folder: string): { read
 const placed = async (cwd: string, named: string): Promise<Result<string, string>> => {
   const [root, full] = await Promise.all([tryCatch(() => realpath(cwd)), tryCatch(() => realpath(resolve(cwd, named)))]);
   if (!root.ok || !full.ok) return err(`nothing to show at ${named} in this folder`);
-  return within(root.value, full.value) ? ok(full.value) : err(`cannot show ${named}: it is outside this project folder, and only what is inside it is shown`);
+  return within(full.value, root.value) ? ok(full.value) : err(`cannot show ${named}: it is outside this project folder, and only what is inside it is shown`);
 };
 
 /** `/show [path]`: the file or folder at `asked` in the project at `cwd` — bare, the project folder itself — shown in

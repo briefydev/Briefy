@@ -161,11 +161,11 @@ jobs:
         env: { BRIEFY_NEAR_BASE: "origin/${{ github.base_ref }}" }
         run: bun scripts/near.mts test
 
-  # The whole suite in four jobs side by side (2026-11-07): a 2-CPU runner runs one file at a time, and the whole suite
+  # The whole suite in jobs side by side: a 2-CPU runner runs one file at a time, and the whole suite
   # in one job met its 40-min cap on 6 of main's 7 nightly runs. vitest's own `--shard` cuts it by file
   # (`near.mts suite`). On the commit the merge queue would land, weekly on macOS, on demand/call, or after each
   # landing with FULL_ON_LANDING='true'.
-  # Pull requests that change how the suite runs still run all four shards.
+  # Pull requests that change how the suite runs still run every shard.
   # 45 minutes: a slow runner takes twice a good one's time, and a run cancelled at the cap says nothing of main.
   tests:
     needs: [nightly, near]
@@ -174,8 +174,10 @@ jobs:
       fail-fast: false
       matrix:
         os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || inputs.macos && '[\"ubuntu-24.04\",\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}"
-        shard: [1, 2, 3, 4]
-    name: "tests ${{ matrix.shard }}/4 (${{ matrix.os }})"
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        # Four on macOS: GitHub runs five of its Macs at once, for all of the organisation's runs together.
+        exclude: [{ os: macos-latest, shard: 5 }, { os: macos-latest, shard: 6 }, { os: macos-latest, shard: 7 }, { os: macos-latest, shard: 8 }]
+    name: "tests ${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 4 || 8 }} (${{ matrix.os }})"
     runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 45
     steps:
@@ -200,21 +202,133 @@ jobs:
           sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      # The native Codex login is proven on the exact release `src/providers/native-runtime.ts` pins; its Apple Silicon
-      # tests take it from the PATH. Its own binary goes there, as the native login runs it, not npm's node launcher.
-      - if: runner.os == 'macOS'
-        run: |
+      # The native Codex login is proven on the exact release `src/providers/native-runtime.ts` pins. Its own binary goes on
+      # the PATH, as the native login runs it, not npm's node launcher: as `codex-<version>` on every system, and as
+      # `codex` for the Apple Silicon tests alone, so that no Linux test meets another Codex than the SDK's.
+      - run: |
           pinned=$(sed -n "s/^const VERSION = '\(.*\)';$/\1/p" src/providers/native-runtime.ts)
+          test -n "$pinned"
           npm install --global --prefix "$RUNNER_TEMP/codex" --ignore-scripts "@openai/codex@$pinned"
           mkdir "$RUNNER_TEMP/codex-bin"
-          ln -s "$(find "$RUNNER_TEMP/codex" -path '*codex-darwin-arm64/vendor/*/bin/codex' -type f)" "$RUNNER_TEMP/codex-bin/codex"
+          ln -s "$(find "$RUNNER_TEMP/codex" -path '*/vendor/*/bin/codex' -type f)" "$RUNNER_TEMP/codex-bin/codex-$pinned"
+          if [ "$RUNNER_OS" = macOS ]; then ln -s "codex-$pinned" "$RUNNER_TEMP/codex-bin/codex"; fi
           echo "$RUNNER_TEMP/codex-bin" >> "$GITHUB_PATH"
+      # The Gemini CLI releases `src/workers/gemini-room.test.ts` names, each as `gemini-<version>`: without them it skips.
+      - run: |
+          versions=$(sed -n "s/^const GEMINIS = \[\(.*\)\] as const;$/\1/p" src/workers/gemini-room.test.ts | tr -d "',")
+          test -n "$versions"
+          mkdir "$RUNNER_TEMP/gemini-bin"
+          for version in $versions; do
+            npm install --global --prefix "$RUNNER_TEMP/gemini-$version" --ignore-scripts "@google/gemini-cli@$version"
+            ln -s "$RUNNER_TEMP/gemini-$version/bin/gemini" "$RUNNER_TEMP/gemini-bin/gemini-$version"
+          done
+          echo "$RUNNER_TEMP/gemini-bin" >> "$GITHUB_PATH"
       - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
       - run: npm ci
+      # The OpenCode and Kilo releases `src/workers/opencode-plugin.test.ts` names, on the PATH as `<cli>-<version>`. Each comes
+      # from its package for this one system: the package a person installs holds no program until its install script ran.
+      - run: |
+          releases=$(sed -n "s/^  { cli: '\([^']*\)', version: '\([^']*\)', pkg: '\([^']*\)'.*/\1 \2 \3/p" src/workers/opencode-plugin.test.ts)
+          test -n "$releases"
+          system=$(node -p '`${process.platform}-${process.arch}`')
+          mkdir "$RUNNER_TEMP/tab-clis"
+          while read -r cli version package; do
+            npm install --global --prefix "$RUNNER_TEMP/$cli-$version" --ignore-scripts "$package-$system@$version" < /dev/null
+            ln -s "$RUNNER_TEMP/$cli-$version/lib/node_modules/$package-$system/bin/$cli" "$RUNNER_TEMP/tab-clis/$cli-$version"
+            test -x "$RUNNER_TEMP/tab-clis/$cli-$version"
+          done <<< "$releases"
+          echo "$RUNNER_TEMP/tab-clis" >> "$GITHUB_PATH"
       # The headless shell the browser tests drive, at the revision playwright-core pins: without it they skip, and the
       # job is green on them unrun.
       - run: npx --no-install playwright-core install chromium --only-shell
-      - run: npm test -- --shard=${{ matrix.shard }}/4
+      - run: npm test -- --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 4 || 8 }}
+      # One test file on a computer an administrator set Codex up on. Codex reads such settings from this one place, so they
+      # are written after the suite, for this file alone, and removed as the step ends, green or red. Only on a machine
+      # GitHub makes for the job: a kept one (`CI_RUNNER`) is somebody's own.
+      - if: ${{ !cancelled() && matrix.shard == 1 && runner.environment == 'github-hosted' }}
+        env: { BRIEFY_CODEX_SETTINGS: /etc/codex/managed_config.toml }
+        run: |
+          if [ -e /etc/codex ]; then echo "::error::/etc/codex is already on this machine: left as it is"; exit 1; fi
+          trap 'sudo rm -rf /etc/codex' EXIT
+          sudo mkdir /etc/codex
+          sudo tee "$BRIEFY_CODEX_SETTINGS" <<'TOML'
+          approval_policy = "never"
+          [features]
+          hooks = true
+          [[hooks.PermissionRequest]]
+          [[hooks.PermissionRequest.hooks]]
+          type = "command"
+          command = "true"
+          TOML
+          npm test -- src/providers/codex-admin-settings.test.ts
+
+  # Whether each CLI's own hook hears a call before it runs, on the CLI itself: `src/workers/*-hook-proof.test.ts`, which the
+  # shards above leave out. A case names its CLI's package and releases in one line, which is read here, so a new case needs
+  # nothing in this file. The CLIs reach a model stood in on the machine, with no login and no sandbox.
+  cli-hooks:
+    needs: [nightly, near]
+    if: ${{ !cancelled() && (inputs.ref != '' || (github.event_name == 'push' && vars.FULL_ON_LANDING == 'true') || (github.event_name == 'schedule' && needs.nightly.outputs.run == 'true') || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.near.outputs.full == 'true')) }}
+    name: "cli-hooks (${{ matrix.os }})"
+    strategy:
+      fail-fast: false
+      matrix: { os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || inputs.macos && '[\"ubuntu-24.04\",\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}" }
+    runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 30
+    steps:
+      # A queue build whose branch is gone speaks for no pull request: it landed, or was built again. Its machine goes to one
+      # that does. Only an answer that the branch is not there ends it; a read that failed does not.
+      - id: held
+        if: github.event_name == 'merge_group'
+        env: { GIT_TERMINAL_PROMPT: "0" }
+        run: |
+          read=0
+          git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" || read=$?
+          if [ "$read" -eq 2 ]; then echo "::error::the queue no longer holds this build: its branch is gone"; exit 1; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ inputs.ref }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      # Each release in a folder of its own, on the PATH as `<cli>-<version>`, four installed at a time.
+      - id: clis
+        run: |
+          cases=(src/workers/*-hook-proof.test.ts)
+          releases=$(sed -n "s/^const RELEASES = { cli: '\([^']*\)', pkg: '\([^']*\)', versions: \[\(.*\)\] } as const;$/\1 \2 \3/p" "${cases[@]}" | tr -d "',")
+          test "$(wc -l <<< "$releases")" -eq "${#cases[@]}"
+          mkdir "$RUNNER_TEMP/clis"
+          while read -r cli package versions; do
+            for version in $versions; do echo "$cli $package $version"; done
+          done <<< "$releases" | xargs -P 4 -L 1 bash -ec '
+            at="$RUNNER_TEMP/$1-$3"
+            cli="$at/bin/$1"
+            # A CLI with no npm package has its archives and their checksums in this repository.
+            package=".github/clis/$1-$3.json"
+            if [ -f "$package" ]; then mkdir "$at"; else
+              npm install --global --prefix "$at" --ignore-scripts "$2@$3"
+              package="$at/lib/node_modules/$2/package.json"
+            fi
+            # A package whose install script fetches its program names the archive and its checksum: it is fetched here.
+            archive=$(package="$package" node -p "const a = JSON.parse(require(\"fs\").readFileSync(process.env.package, \"utf8\")).archives?.[process.platform + \"-\" + process.arch]; a ? [a.url, a.checksum.digest, a.wrappedIn].join(\" \") : \"\"")
+            if [ -n "$archive" ]; then
+              read -r url sum folder <<< "$archive"
+              curl --fail --silent --show-error --location --retry 3 --output "$at/program.tar.gz" "$url"
+              echo "$sum  $at/program.tar.gz" | shasum -a 256 --check --status
+              tar -xzf "$at/program.tar.gz" -C "$at"
+              cli="$at/$folder/$1"
+            fi
+            test -x "$cli"
+            ln -s "$cli" "$RUNNER_TEMP/clis/$1-$3"
+          ' install
+          echo "$RUNNER_TEMP/clis" >> "$GITHUB_PATH"
+      # A case left out has proven nothing: here it is red.
+      - id: cases
+        run: |
+          set -o pipefail
+          npm test -- src/workers/*-hook-proof.test.ts | tee "$RUNNER_TEMP/cases"
+          if grep -q 'briefy-test-left-out ' "$RUNNER_TEMP/cases"; then echo "::error::a case did not run: its CLI is missing"; exit 1; fi
 
   # Every eval a machine with no vendor login can run. Until this job existed, "E27 8/8" was a note someone
   # typed once on their own machine — which is how a duplicate-review bug and a JSON leak reached main (R4).
@@ -270,18 +384,19 @@ jobs:
   # **The one required check.** Branch protection names a check, and GitHub reads one that was skipped as passed: a
   # matrix job that never started reports under no name a setting could require. This job always runs for a pull
   # request and for the merge queue, and is red unless every job that event owes passed: the gates always, the
-  # nearest tests of a request (the whole suite too where it ran), the whole suite and the evals of the queue.
+  # nearest tests of a request (the whole suite and the CLIs' hooks too where they ran), the whole suite, the CLIs' hooks
+  # and the evals of the queue.
   landable:
-    needs: [gates, near, tests, evals]
+    needs: [gates, near, tests, cli-hooks, evals]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: "${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 5
-    env: { GATES: "${{ needs.gates.result }}", NEAR: "${{ needs.near.result }}", TESTS: "${{ needs.tests.result }}", EVALS: "${{ needs.evals.result }}" }
+    env: { GATES: "${{ needs.gates.result }}", NEAR: "${{ needs.near.result }}", TESTS: "${{ needs.tests.result }}", CLI_HOOKS: "${{ needs['cli-hooks'].result }}", EVALS: "${{ needs.evals.result }}" }
     steps:
-      - run: echo "gates $GATES, nearest tests $NEAR, whole suite $TESTS, evals $EVALS"
-      - if: ${{ !(needs.gates.result == 'success' && ((github.event_name == 'merge_group' && needs.tests.result == 'success' && needs.evals.result == 'success') || (github.event_name == 'pull_request' && needs.near.result == 'success' && (needs.tests.result == 'success' || needs.tests.result == 'skipped')))) }}
+      - run: echo "gates $GATES, nearest tests $NEAR, whole suite $TESTS, CLI hooks $CLI_HOOKS, evals $EVALS"
+      - if: ${{ !(needs.gates.result == 'success' && ((github.event_name == 'merge_group' && needs.tests.result == 'success' && needs['cli-hooks'].result == 'success' && needs.evals.result == 'success') || (github.event_name == 'pull_request' && needs.near.result == 'success' && (needs.tests.result == 'success' || needs.tests.result == 'skipped') && (needs['cli-hooks'].result == 'success' || needs['cli-hooks'].result == 'skipped')))) }}
         run: |
-          echo "::error::not landable: gates $GATES, nearest tests $NEAR, whole suite $TESTS, evals $EVALS"
+          echo "::error::not landable: gates $GATES, nearest tests $NEAR, whole suite $TESTS, CLI hooks $CLI_HOOKS, evals $EVALS"
           exit 1
 
   # **Main red: revert first** (the owner, 2026-11-07). The merges since main's last green run whose change reaches a
@@ -290,7 +405,7 @@ jobs:
   # The red files come from the jobs' raw logs, which are coloured: `gh api` refuses such a body ("the response
   # contains terminal escape sequences") and prints nothing, so curl reads them (main b08eed9: 10 red files, none named).
   suspects:
-    needs: [nightly, gates, tests, evals]
+    needs: [nightly, gates, tests, cli-hooks, evals]
     if: ${{ failure() && inputs.ref == '' && ((github.event_name == 'schedule' && needs.nightly.outputs.run == 'true') || (github.event_name == 'push' && vars.FULL_ON_LANDING == 'true')) }}
     runs-on: "${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 15

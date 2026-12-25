@@ -13,7 +13,7 @@ import { NATIVE_REFUSED } from '../core/words.js';
 import type { SpawnOptions } from './adapter.js';
 import { nativeExecutor } from './native-executor.js';
 import { rawSpawn, tempDir } from './fixture.js';
-import { nativeFence, pipedNativeProcess, scriptedNativeServer } from './native-fixture.js';
+import { nativeFence, pipedNativeProcess, scriptedNativeServer, underSettings } from './native-fixture.js';
 
 vi.mock('node:child_process', async (load) => ({ ...await load<typeof import('node:child_process')>() }));
 beforeEach(() => { vi.useFakeTimers(); });
@@ -138,13 +138,13 @@ it.each([
   const fenceClose = nativeFence();
   const calls: string[] = [];
   const server = scriptedNativeServer({
-    call: (method) => {
+    call: underSettings((method) => {
       calls.push(method);
       if (method !== phase) return Promise.resolve(ok({}));
       if (revoked) run.revoke();
       run.forward('opaque startup frame');
       return Promise.resolve(err('vendor transport disconnected'));
-    },
+    }),
   });
   const session = { bin: '/stand-in/executor', profile: '/fixture/profile', server };
   try {

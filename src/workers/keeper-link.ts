@@ -7,7 +7,7 @@ import { createConnection } from 'node:net';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { readConfig } from '../core/config.js';
-import { isSecret } from './env.js';
+import { withoutSecrets } from './env.js';
 import { asLaunched } from './owner-mark.js';
 import { sleep } from '../core/time.js';
 import { keeperPeer, type KeeperPeer } from './keeper-peer.js';
@@ -48,7 +48,7 @@ const start = async (handle: Handler): Promise<Result<KeeperPeer, string>> => {
   const made = await holderCommand({ bundle: (await readConfig(paths.config)).scale.holderBundle });
   if (!made.ok) { connecting.delete(PROTOCOL); return made; }
   const command = made.value;
-  const child = spawn(command.file, [...command.args], { detached: true, cwd: paths.home, stdio: 'ignore', env: Object.fromEntries(Object.entries(asLaunched(command.env)).filter(([name]) => !isSecret(name))) });
+  const child = spawn(command.file, [...command.args], { detached: true, cwd: paths.home, stdio: 'ignore', env: withoutSecrets(asLaunched(command.env)) });
   child.on('error', () => { connecting.delete(PROTOCOL); void handle('lost', null); });
   child.unref();
   const until = Date.now() + START_MS;

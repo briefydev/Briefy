@@ -9,6 +9,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { EventBus, KeptFile, Stamped } from '../core/events.js';
 import { CHECKS_RED, NOT_CHECKED } from '../core/made.js';
 import { paths } from '../core/paths.js';
+import { CUT_OFF, whyCut } from '../core/cut-off.js';
 import { err, ok, orError } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { taskRows, type Store } from '../memory/store.js';
@@ -304,6 +305,18 @@ describe('work whose merge was undone, merged again', () => {
     expect(await undoing).toBe('undid the merge of task #1 with a revert commit');
     expect(await merge(r)).toContain('merged task #1');
     expect(filesOf(r.repo).split('\n')).toEqual(expect.arrayContaining(['WORK.md', 'OTHER.md']));
+  });
+
+  it('is not begun for a phone cut off while it waited for the repo, and the user’s own is', async () => {
+    const r = await finished('merge'), phone = new AbortController();
+    expect(await merge(r)).toContain('merged task #1');
+    const landed = at(r.repo, 'HEAD'), before = Promise.withResolvers<undefined>(), turn = oneAtATime(r.repo, () => before.promise);
+    const asked = revertMerge({ store: r.store, bus: recording(r.store).bus, off: whyCut(phone.signal) }, r.repo, r.id);
+    phone.abort();
+    before.resolve(undefined);
+    await turn;
+    expect([await asked, at(r.repo, 'HEAD')]).toEqual([err(CUT_OFF), landed]);
+    expect(await undoSays(r)).toBe('undid the merge of task #1 with a revert commit');
   });
 
   it('is not landed unattended where what became of it cannot be read', async () => {

@@ -93,6 +93,14 @@ describe('a throwaway checkout', () => {
     const own = [{ said: OWN_SAID, without: false }, true];
     expect([await cut(repo, task), await cut(task)]).toEqual([own, own]);
     expect(existsSync(join(task, 'node_modules', 'vite', 'bin', 'vite.js'))).toBe(true);
+    // Work whose checkout is gone names an empty path, which would resolve to the folder this process stands in.
+    const was = process.cwd();
+    process.chdir(task);
+    try {
+      expect(await cut(repo, '')).toEqual([none, false]);
+    } finally {
+      process.chdir(was);
+    }
   });
 
   it('says a virtualenv is the main checkout’s, but where it was made for the same lockfile', async () => {

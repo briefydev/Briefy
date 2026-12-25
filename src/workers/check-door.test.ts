@@ -10,11 +10,14 @@ import { gateRecorder, greenGateAt, receipted, useReceipts } from '../harness/re
 import { clean, command, type Check } from '../harness/verify.js';
 import { connectVia, unheardIn } from './mask-fixture.js';
 import { KILL } from '../core/budgets.js';
+import type { PushAsking } from './open-launch.js';
 import { directWatch } from './check-direct.js';
 import { atCheckDoor, checksReachBy, lookedInto, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
-import { listenLocal } from './env.js';
+import { checkEnv, listenLocal } from './env.js';
 import { gitSync, tempDir, tempRepo } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
+import type { Opened } from './sandbox-for.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 
 // Its doors are of the tests' own block, which no running daemon holds.
@@ -87,9 +90,9 @@ describe('the door of one run of a check', () => {
     const cwd = await tempDir(), beside = join(await tempDir(), 'beside');
     writeFileSync(beside, 'held\n');
     const jail = jailFor({ backend: hostBackend(), worktree: cwd, writable: [], guarded: [], vendor: [], net: 'local', doors: [], home: dirname(tmpdir()), denied: [], scratch: await tempDir() });
-    const read = jail.wrap('/bin/sh', ['-c', 'head -n 1 "$npm_config_cafile"; cat "$0"; true', beside]);
+    const read = jail.wrap('/bin/sh', ['-c', 'head -n 1 "$npm_config_cafile"; [ -r "${npm_config_cafile%pem}jks" ] && echo for Java; cat "$0"; true', beside]);
     const ran = await reachingAs(REPO, '4', () => runCheck(cwd, read, { ms: 20_000 }));
-    expect(ran.stdout).toBe('-----BEGIN CERTIFICATE-----\n');
+    expect(ran.stdout).toBe('-----BEGIN CERTIFICATE-----\nfor Java\n');
   });
 
   /** Whether a site is let through at the door of the run it is told about. */
@@ -193,6 +196,57 @@ describe('the door of one run of a check', () => {
     expect([jail, jail.forChecks(), unjailed().forChecks()].map((j) => j.wrap('/bin/true', []).through !== undefined)).toEqual([false, true, false]);
     expect(await atCheckDoor(COMMAND, (at, told) => Promise.resolve({ at, told }))).toEqual({ at: COMMAND, told: {} });
   });
+
+  it('runs a command whose work left for the sandbox while it waited as the sandbox has it', async () => {
+    const waited: Jailed = { ...COMMAND, opened: { terminal: terminalWith(), asYou: launchWith() }, now: () => COMMAND };
+    expect(await atCheckDoor(waited, (at) => Promise.resolve({ at }))).toEqual({ at: COMMAND });
+  });
+
+  /** An open command whose launch does `then`, and how many launches it has ended. */
+  const launching = (then: (asking: PushAsking) => void): { readonly opened: Opened; readonly ended: () => number } => {
+    let ended = 0;
+    return { ended: () => ended, opened: { terminal: terminalWith(), asYou: launchWith({ start: (_over, { asking } = {}) => { if (asking !== undefined) then(asking); return Promise.resolve({ env: {}, done: () => { ended += 1; } }); } }) } };
+  };
+
+  it('runs a command whose work left while its launch was made as the sandbox has it, and ends that launch', async () => {
+    let left = false;
+    const { opened, ended } = launching(() => { left = true; }), open: Jailed = { ...COMMAND, opened };
+    expect(await atCheckDoor({ ...open, now: () => (left ? COMMAND : open) }, (at, told) => Promise.resolve({ at, told }))).toEqual({ at: COMMAND, told: {} });
+    expect(ended()).toBe(1);
+  });
+
+  it('gives a run whose terminal is not known the variables every worker is given', async () => {
+    const given: unknown[] = [], asYou = launchWith({ start: (env) => { given.push(env); return Promise.resolve({ env: {}, done: () => undefined }); } });
+    await atCheckDoor({ ...COMMAND, opened: { terminal: undefined, asYou } }, () => Promise.resolve({}));
+    expect(given).toEqual([checkEnv()]);
+  });
+
+  it('refuses a push nobody answers once the time a check may wait is spent, and each later one', async () => {
+    const whole = KILL.checkCardMs, whys: string[] = [], asked: PushAsking[] = [], refuse = (why: string): void => { whys.push(why); };
+    const { opened } = launching((asking) => { asked.push(asking); asking.waits(new Promise(() => undefined), refuse); });
+    Object.assign(KILL, { checkCardMs: 1 });
+    try {
+      await atCheckDoor({ ...COMMAND, opened }, async (_at, _told, waited) => {
+        await vi.waitFor(() => { expect(whys).toHaveLength(1); });
+        asked[0]?.waits(new Promise(() => undefined), refuse);
+        await vi.waitFor(() => { expect(whys).toHaveLength(2); });
+        expect(waited()).toBe(1);
+        return {};
+      });
+      expect(new Set(whys)).toEqual(new Set(['nobody answered in the time a check may wait']));
+    } finally { Object.assign(KILL, { checkCardMs: whole }); }
+  });
+
+  it('starts each run apart from the worker’s own commands', async () => {
+    const apart: unknown[] = [];
+    await atCheckDoor({ ...COMMAND, opened: launching((asking) => { apart.push(asking.apart); }).opened }, () => Promise.resolve({}));
+    expect(apart).toEqual([true]);
+  });
+
+  it('says of a run whether a push of it was refused, so its red is given to no other', async () => {
+    const refusedIn = async (then: (asking: PushAsking) => void): Promise<boolean> => (await steadily('', () => atCheckDoor({ ...COMMAND, opened: launching(then).opened }, () => Promise.resolve({})))).refused;
+    expect([await refusedIn((asking) => { asking.refused?.(); }), await refusedIn(() => undefined)]).toEqual([true, false]);
+  });
 });
 
 describe('a check in its jail', () => {
@@ -201,6 +255,12 @@ describe('a check in its jail', () => {
     const dir = await tempDir();
     return command(dir, 'unit', checksJail(dir).wrap('/bin/sh', ['-c', line]));
   };
+
+  onHost('keeps the password of its proxy out of what it said, whatever it prints', async () => {
+    const said = await checked('echo "$HTTPS_PROXY"; echo "$JAVA_TOOL_OPTIONS" >&2; exit 1');
+    expect(said.evidence).toContain(':[secret hidden]@127.0.0.1');
+    expect(said.evidence).toContain('-Dhttps.proxyPassword=[secret hidden]');
+  });
 
   onHost('is red with the host it tried to reach, where its tool was refused one', async () => {
     const red = await checked('curl -sS --max-time 10 https://github.com/');

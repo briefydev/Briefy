@@ -93,7 +93,7 @@ const ownWorkLine = (o: FrontOptions, chat: string, rest: readonly string[]): Pr
   const asked = ownWorkAsked(rest);
   if (!asked.ok) return asked;
   if (asked.value === null) return ok(ownWorkSaid(settingIn('ownWork', o.repo), chat));
-  return o.setHere === true ? setOwnWork({ ...o, chat }, asked.value) : err(OWN_WORK_HERE);
+  return o.setHere === true ? setOwnWork({ ...o, moves: o.moves?.open, chat }, asked.value) : err(OWN_WORK_HERE);
 };
 
 const SWITCHES = ['plan-chat', 'chat'];

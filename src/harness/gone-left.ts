@@ -13,16 +13,16 @@
 // folder's live checkout, still inside the root, and the written path would have deleted through it. Where it only **looks** deleted — renamed, moved, in the Trash: the disk
 // cannot tell these apart — nothing is offered: it is said once and kept (`gone-away.ts`). A folder on a drive that is
 // not mounted, one with open work, a set-aside's key and a room's checkout are none of them listed at all.
-import { realpath, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { realDirIn, within } from '../core/files.js';
 import { megabytes, plural } from '../core/words.js';
 import { underHome } from '../core/repo.js';
 import { toError, tryCatch, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
-import { taskRows, type Store } from '../memory/store.js';
+import { goalRows, taskRows, type Store } from '../memory/store.js';
 import { awayWork, openGoals, openTasks, setAsideKey } from './gone-away.js';
 import { deleted } from './gone-checkouts.js';
 import { saidDelete, settledIds } from './reclaim.js';
@@ -30,6 +30,7 @@ import { bytesUnder } from './repo-holdings.js';
 import { rowSaved } from './task-row.js';
 import { goneWhole } from '../workers/gone-whole.js';
 import { toTask } from '../workers/ignored-aside.js';
+import { realOf } from './git-programs.js';
 
 /** One folder Briefy keeps: a task's or a goal's checkout, or a goal's files, at the path the disk resolves. `key`
  *  names it on the card's id. */
@@ -61,13 +62,6 @@ const realIn = async (root: string, path: string): Promise<string> => {
   return at === top ? '' : at;
 };
 
-/** Where another row's checkout really is; as written where nothing is there to resolve. */
-const realOf = async (path: string): Promise<string> => {
-  const real = await tryCatch(() => realpath(path));
-  return real.ok ? real.value : resolve(path);
-};
-
-
 /** What the ended rows of `repo` still name: their checkouts — never a room's, nor a folder that holds, is, or sits in
  *  some other row's checkout once both are resolved — and their goals' files. */
 const itemsOf = async (d: LeftDeps, all: Rows, repo: string): Promise<readonly Left[]> => {
@@ -86,9 +80,8 @@ const looksGone = (d: LeftDeps, busy: ReadonlySet<string>, repo: string): boolea
 
 /** Every folder that looks deleted and what Briefy still keeps of it; none where it keeps nothing. */
 export const leftBehind = async (d: LeftDeps): Promise<readonly LeftBy[]> => {
-  const goals = d.store.goals();
   const open = { tasks: new Set(openTasks(d.store).map((t) => t.id)), goals: new Set(openGoals(d.store).map((g) => g.id)) };
-  const all: Rows = { tasks: taskRows(d.store), goals: goals.ok ? goals.value : [], open };
+  const all: Rows = { tasks: taskRows(d.store), goals: goalRows(d.store), open };
   const busy = new Set(awayWork(d.store, d.exists).map((a) => a.repo));
   const repos = [...new Set([...all.tasks, ...all.goals].map((r) => r.repo ?? ''))].filter((repo) => looksGone(d, busy, repo));
   const each = await Promise.all(repos.map(async (repo) => ({ repo, sure: d.sure(repo), items: await itemsOf(d, all, repo) })));

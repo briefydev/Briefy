@@ -8,7 +8,7 @@ import type { Store } from '../memory/store.js';
 import type { AdapterId, RoomDoor } from '../workers/adapter.js';
 import type { Asker } from './ask.js';
 import type { RoomCliOffer, Rooms } from './rooms-api.js';
-import { asRefusal, deviceSignIn, type DeviceDeps } from './room-device-login.js';
+import { asRefusal, deviceSignIn, type DeviceDeps, type Opens } from './room-device-login.js';
 import { AGENTS_KEY, cliFace, paysFor, YOUR_KEY } from '../providers/index.js';
 import { sharedKeyFor } from '../providers/keys.js';
 import { onPlanOf, planElsewhere } from '../providers/logins.js';
@@ -104,7 +104,7 @@ export const roomLogins = (
 /** An opening from a client with no terminal to hand a login to (the phone, `briefy say`): a CLI that signs in by a
  *  device grant signs in from a card (`room-device-login.ts`), and the room opens once it has; any other way is said,
  *  and nothing opens. Always a refusal: nothing is open yet. */
-const signInElsewhere = async (o: DeviceDeps, r: { readonly door: RoomDoor | undefined; readonly cli: AdapterId; readonly way: RoomWay }, then: () => void): Promise<Result<string, string>> => {
+const signInElsewhere = async (o: DeviceDeps, r: { readonly door: RoomDoor | undefined; readonly cli: AdapterId; readonly way: RoomWay }, then: Opens): Promise<Result<string, string>> => {
   const { name } = cliFace(r.cli);
   if (r.way.login === 'key') return err(`${name} runs on a key here — /drive login ${r.cli} asks for it on a card, or + in Briefy takes it`);
   const program = r.door?.signIn;

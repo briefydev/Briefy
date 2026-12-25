@@ -6,9 +6,10 @@
 // **Waiting, not failed**: a dependent behind a stopped task is said paused, with the command that carries it on; and a
 // goal with a stopped task waits on it — `awaiting`, its summary naming the task — instead of being judged.
 import { z } from 'zod';
-import type { EventBus } from '../core/events.js';
+import type { EventBus, Stamped } from '../core/events.js';
 import { objectIn } from '../core/json.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
+import { cutHeld } from '../memory/phone-cut.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { ownAnswer } from './ask.js';
 import { CONFLICT } from './conflict.js';
@@ -101,8 +102,7 @@ const VERDICTS_READ = 200;
 /** The red checks of the task's last verdict in their own words (`checksLine`), or '': a goal's news names what refused it. */
 const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string): string => {
   const repo = goal.repo ?? '';
-  const seen = store.recent(['task.verified'], VERDICTS_READ, repo === '' ? undefined : repo);
-  const last = (seen.ok ? seen.value : []).filter((e) => e.type === 'task.verified' && e.taskId === taskId).at(-1);
+  const last = valuesOf(store.recent(['task.verified'], VERDICTS_READ, repo === '' ? undefined : repo)).filter((e) => e.type === 'task.verified' && e.taskId === taskId).at(-1);
   const red = last?.type === 'task.verified' ? last.checks.filter((c) => !c.ok && c.warning !== true).map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence })) : [];
   return checksLine(red);
 };
@@ -127,15 +127,22 @@ export const ranOn = (store: Pick<Store, 'updateGoal'>, goal: GoalRow | null, ta
  *  one you stopped. Whether it did. */
 export const leftOn = (store: Pick<Store, 'updateGoal'>, goal: GoalRow | null, taskId: string): boolean => ranOn(store, goal, taskId, 'left the crew');
 
+/** Whether only the user starts this task again: a phone that was cut off started it, whoever's its goal is. */
+const usersAlone = (o: Pick<Options, 'store'>, taskId: string): boolean => cutHeld(o.store, taskId, []) !== null;
+
+/** Still in the crew, and the goal's to carry on. */
+const carries = (o: Pick<Options, 'store'>, row: TaskRow): boolean => !outOfCrew(row) && !usersAlone(o, row.id);
+
 /** A goal whose task stopped in its vendor's shut window resumes that task by itself when the window opens: through the
- *  `/resume` a person types, on the same vendor, once per window. Not where the goal moved on, or the task was resumed. */
+ *  `/resume` a person types, on the same vendor, once per window. Not where the goal moved on, the task was resumed, or only
+ *  the user starts it again. */
 type Waits = Pick<Options, 'store' | 'bus' | 'tasks' | 'beside'> & { readonly opening: Map<string, ReturnType<typeof setTimeout>> };
 const reopens = (o: Waits, goalId: string, taskId: string, until: number): void => {
   const key = `${goalId}:${taskId}:${String(until)}`;
   if (o.opening.has(key)) return;
   o.opening.set(key, setTimeout(() => {
     o.opening.delete(key);
-    if (waitsOn(goalIn(o.store, goalId) ?? null, taskId)) void o.tasks.resume(taskId, undefined, 'briefy');
+    if (waitsOn(goalIn(o.store, goalId) ?? null, taskId) && !usersAlone(o, taskId)) void o.tasks.resume(taskId, undefined, 'briefy');
   }, until - Date.now()).unref());
 };
 
@@ -154,11 +161,13 @@ export const failedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, crew: Crew): 
 /** Where a task of the goal stopped on its own, or the day's ceiling holds it, the goal waits on it: its row says which
  *  and how it carries on, and the front is told with the user's own words. A review's is an aside, and one you stopped or
  *  removed is gone from the board. A task that failed while its vendor's window is shut waits on that window instead, and
- *  goes on by itself (`reopens`). One that could not be saved is true all the same: it is still waited on. */
+ *  goes on by itself (`reopens`) — but one only the user starts again, which is
+ *  said last. One that could not be saved is true all the same: it is still waited on. */
 const waitedOn = (o: Waits, goal: GoalRow | null, { rows, stateOf }: Crew): boolean => {
-  const stopped = stoppedOf({ rows, stateOf })[0];
+  const all = stoppedOf({ rows, stateOf });
+  const free = all.find((r) => !usersAlone(o, r.id)), stopped = free ?? all[0];
   if (goal === null || stopped === undefined) return false;
-  const until = stateOf(stopped) === 'failed' ? windowUntil(o.store, stopped.id) : 0;
+  const until = stopped === free && stateOf(stopped) === 'failed' ? windowUntil(o.store, stopped.id) : 0;
   const shut = until > Date.now(), held = stoppedHeld(o, goal, stopped, stateOf);
   const reason = waitFrom(o, goal.id, shut ? { ...held, lift: `its vendor's window is shut; resumes by itself ${localMinute(until)}` } : held);
   if (shut) reopens(o, goal.id, stopped.id, until);
@@ -212,6 +221,8 @@ export type GoalConflicts = {
   readonly stop: () => void;
 };
 
+/** The task whose open conflict card this ends, '' for none: it goes on without it, or is the user's alone to start. */
+const cardOver = (e: Stamped): string => (e.type === 'task.resumed' || e.type === 'task.started' || e.type === 'task.dismissed' || (e.type === 'task.alert' && e.kind === 'cut-off') ? e.taskId : '');
 const cardOf = (goal: Pick<GoalRow, 'id'>, row: Pick<TaskRow, 'id'>): string => `goal-conflict-${goal.id}-${row.id}`;
 /** A stopped goal task gets the planner's reading before it asks its owner. The existing answer worker reads main;
  *  task resume carries what was settled, and the existing question card carries any remaining choice. */
@@ -226,9 +237,7 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
   const opening: Waits['opening'] = new Map();
   const unsubscribe = o.bus.subscribe((e) => {
     if (e.type === 'task.failed') handled.delete(e.taskId);
-    else if (e.type === 'task.resumed' || e.type === 'task.started' || e.type === 'task.dismissed') {
-      if (cards.has(e.taskId)) o.asker.withdraw(e.taskId);
-    }
+    else if (cards.has(cardOver(e))) o.asker.withdraw(cardOver(e));
     // Paused, failed or dropped: this running conflict decision is no longer current in any interruption outcome.
     else if (e.type === 'goal.dropped') for (const [id, goalId] of cards) if (goalId === e.goalId) o.asker.withdraw(id);
   });
@@ -237,7 +246,7 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     if (stopped) return false;
     const now = taskIn(o.store, row.id);
     const g = goalIn(o.store, goal.id);
-    return g !== undefined && (g.state === 'running' || waitsOn(g)) && now?.state === 'failed' && now.goalId === g.id && now.repo === g.repo && now.summary === row.summary && !outOfCrew(now);
+    return g !== undefined && (g.state === 'running' || waitsOn(g)) && now?.state === 'failed' && now.goalId === g.id && now.repo === g.repo && now.summary === row.summary && carries(o, now);
   };
   const read = (row: TaskRow): boolean => handled.get(row.id)?.summary === row.summary;
   const wait = (goal: GoalRow, row: TaskRow, why: string, lift = ''): void => {
@@ -291,7 +300,7 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     else void ask(goal, row, answer.value);
   };
   const conflicted = (rows: readonly TaskRow[], stateOf: (row: TaskRow) => string): TaskRow | undefined =>
-    rows.find((r) => r.reviewOf === null && stateOf(r) === 'failed' && r.summary.startsWith(`${CONFLICT}:`) && !outOfCrew(r));
+    rows.find((r) => r.reviewOf === null && stateOf(r) === 'failed' && r.summary.startsWith(`${CONFLICT}:`) && carries(o, r));
   const reoffer: GoalConflicts['reoffer'] = (goal, rows, stateOf) => {
     if (goal === null || !(goal.state === 'running' || waitsOn(goal))) return null;
     const row = conflicted(rows, stateOf);

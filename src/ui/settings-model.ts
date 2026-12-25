@@ -36,6 +36,8 @@ export type SettingsInput = {
   readonly browser: BrowserState | null;
   /** The relay answers (`relay.changed`): a phone can reach this daemon now. */
   readonly relay: boolean;
+  /** A phone watches through it. */
+  readonly phone: boolean;
   /** The folder this client is attached to: what `this repo` is. */
   readonly folder: string;
   readonly now: number;

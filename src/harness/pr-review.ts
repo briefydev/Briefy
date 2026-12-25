@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
 import { fitted, packed } from '../core/fit.js'; import { placeOf } from '../core/hunks.js'; import { placeRead } from '../workers/report.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, orError, orThrow, valueOr, valuesOf, type Result } from '../core/result.js';
 import { readConfig, writeConfig, type Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
@@ -46,8 +46,7 @@ const foreignOf = (p: z.infer<typeof pull>): Foreign => ({ number: p.number, tit
 const readAs = async <T extends z.ZodType>(asked: ReturnType<Gh>, shape: T, what: string): Promise<Result<z.infer<T>, string>> => {
   const said = await asked;
   if (!said.ok) return said;
-  const json = attempt((): unknown => JSON.parse(said.value));
-  const read = shape.safeParse(json.ok ? json.value : null);
+  const read = shape.safeParse(valueOr(attempt((): unknown => JSON.parse(said.value)), null));
   return read.success ? ok(read.data) : err(`GitHub's ${what} could not be read`);
 };
 
@@ -261,15 +260,9 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
   };
   // A head tried is a head done, posted or failed: a review is paid, so one that failed is tried again on a new commit or
   // on `/review pr`, never on the timer. A log that cannot be read ends the look, so nothing is paid for twice.
-  const seen = (pr: Pick<Foreign, 'number' | 'head'>): boolean => {
-    const rows = d.store.aboutPr('pr.reviewed', pr.number);
-    if (!rows.ok) throw rows.error;
-    return rows.value.some((e) => e.type === 'pr.reviewed' && e.head === pr.head && (e.repo ?? '') === d.repo);
-  };
-  const ours = (): ReadonlySet<number> => {
-    const rows = d.store.prsOf(d.repo);
-    return new Set((rows.ok ? rows.value : []).map((p) => p.number));
-  };
+  const seen = (pr: Pick<Foreign, 'number' | 'head'>): boolean =>
+    orThrow(d.store.aboutPr('pr.reviewed', pr.number)).some((e) => e.type === 'pr.reviewed' && e.head === pr.head && (e.repo ?? '') === d.repo);
+  const ours = (): ReadonlySet<number> => new Set(valuesOf(d.store.prsOf(d.repo)).map((p) => p.number));
   /** This life's, beside the log's: a head is never reviewed twice while the log is still being written. */
   const reviewed = new Set<string>();
   /** What a look leaves out, said once for as long as it stands; null where it leaves nothing out. */
@@ -328,9 +321,7 @@ const reviewOne = async (d: Asked, n: number): Promise<Result<string, string>> =
 /** `/review pr 12` and `/review prs on|off`: the typed line is the owner's word for what is posted on GitHub. */
 export const githubReview = async (d: Asked, rest: readonly string[]): Promise<string> => {
   const [what = '', arg = ''] = rest;
-  if (what === 'prs') return arg === 'on' || arg === 'off' ? said(await setReviews(repoKey(d.cwd), { on: arg === 'on' })) : USAGE;
+  if (what === 'prs') return arg === 'on' || arg === 'off' ? orError(await setReviews(repoKey(d.cwd), { on: arg === 'on' })) : USAGE;
   const n = Number(arg.replace(/^#/u, ''));
-  return Number.isInteger(n) && n > 0 ? said(await reviewOne(d, n)) : USAGE;
+  return Number.isInteger(n) && n > 0 ? orError(await reviewOne(d, n)) : USAGE;
 };
-
-const said = (r: Result<string, string>): string => (r.ok ? r.value : r.error);

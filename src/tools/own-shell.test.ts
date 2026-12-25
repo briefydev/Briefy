@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { GRANT } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import { lastUndo, saysTo } from '../core/undo.js';
@@ -13,14 +14,14 @@ import type { OwnCall, OwnDoor } from '../providers/types.js';
 import { watchedCtx } from './fixture.js';
 import type { ToolContext } from './types.js';
 
-type Asked = { readonly door: OwnDoor; readonly cards: string[] } & Pick<ReturnType<typeof watchedCtx>, 'dir' | 'events'>;
+type Asked = { readonly door: OwnDoor; readonly cards: string[]; readonly turn: ToolContext } & Pick<ReturnType<typeof watchedCtx>, 'dir' | 'events'>;
 /** The door on a project folder at `dial`, every card it raises kept and answered `answer`. */
 const at = (dial: Profile, over: Partial<ToolContext> = {}, answer = 'n'): Asked => {
   const { dir, ctx, events } = watchedCtx('own-shell');
   mkdirSync(join(dir, '.git'));
   const cards: string[] = [];
   const turn: ToolContext = { ...ctx, ...over, tasks: { ...ctx.tasks, profile: () => dial, dialledHere: () => true }, ask: (text) => { cards.push(text); return Promise.resolve(answer); } };
-  return { dir, events, cards, door: createOwnDoor({ permits: askingPermits, context: () => turn }) };
+  return { dir, events, cards, turn, door: createOwnDoor({ permits: askingPermits, context: () => turn }) };
 };
 const line = (command: string): OwnCall => ({ kind: 'shell', command });
 
@@ -60,12 +61,33 @@ describe('a command in the model’s own harness', () => {
     expect(cards[0]).toBe('It publishes. Run “git push origin main”?');
   });
 
+  it('asks each time before a coding CLI’s own push, on every dial, and says its commits were not read for secrets', async () => {
+    const push = 'qwen autofix-pr push 5';
+    for (const dial of ['manual', 'auto-edits', 'full-auto'] as const) {
+      const { door, cards } = at(dial, {}, 'y');
+      for (const command of [push, push, 'git push origin main']) expect(await door.permit(line(command)), dial).toBeNull();
+      const card = `Briefy could not check these commits for secrets. It publishes. Run “${push}”?`;
+      expect(cards, dial).toEqual([card, card, 'It publishes. Run “git push origin main”?']);
+    }
+  });
+
+  it('keeps the project for a line that posts through a coding CLI, once it has its yes', async () => {
+    const command = 'copilot -p hi --share-gist', { door, dir, events } = at('full-auto', {}, 'y');
+    writeFileSync(join(dir, 'notes.md'), 'mine\n');
+    door.seen('u1', line(command), { name: 'shell', input: { command } });
+    expect(await door.permit(line(command), undefined, 'u1')).toBeNull();
+    writeFileSync(join(dir, 'notes.md'), 'edited\n');
+    door.said('u1', '', false);
+    await vi.waitFor(() => { expect(lastUndo(events).kind).toBe('call'); });
+  });
+
   // The owner, 2026-12-16: on full-auto nothing waits on a card for a look or a secret, on any route. This CLI runs its
   // own command, so nothing here can keep Briefy's own home read-only for it: the call is answered at once instead.
   it('answers at once on full-auto for a secret, a file where keys are kept and Briefy’s own home, with no card', async () => {
     const { dir, door, cards } = at('full-auto');
     writeFileSync(join(dir, '.env'), 'KEY=1\n');
     expect(await door.permit(line('cat .env'))).toBe('not run: it reads a secret, and on full-auto nobody is asked. The user can run it themselves. Say so once in your answer and carry on with the rest.');
+    for (const both of ['cat .env && qwen autofix-pr push 5', 'qwen autofix-pr push 5 && cat .env']) expect(await door.permit(line(both))).toContain('not run: it reads a secret, and on full-auto nobody is asked');
     expect(await door.permit(line('cat ~/.zshrc'))).toContain('not run: it opens a folder where keys and logins are kept, and on full-auto nobody is asked. The user can run it themselves.');
     expect(await door.permit(line(`ls ${paths.home}`))).toContain('not run: it opens Briefy’s own settings and records, and on full-auto nobody is asked. Look there with read_file or Briefy’s own tools instead');
     expect(await door.permit({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') })).toContain('holds secrets, and on full-auto nobody is asked');
@@ -84,6 +106,21 @@ describe('a command in the model’s own harness', () => {
     expect(await yes.door.permit(line('touch a.txt'), undefined, 'u1', asked)).toBeNull();
     expect(yes.cards).toEqual(['The CLI asks first: it looks risky\nrun “touch a.txt”?']);
     expect(await yes.door.measured?.('u1')).toContain('^Z puts back');
+  });
+
+  it('offers an “always” for a command whose words show its effect, and asks each time for one that sets git’s own hooks or includes', async () => {
+    const { door: whole, cards, turn } = at('full-auto', {}, 'always'), door = whole.apart?.(() => true, 'yours');
+    if (door === undefined) throw new Error('the door has no session of its own');
+    const lasting = ['npm test', 'git -c user.name=x status', 'GIT_CONFIG_NOSYSTEM=1 git status'];
+    const each = ['git -c hook.name.enabled=true status', 'git -c core.hooksPath=own status', 'git -c CORE.HOOKSPATH=own status', 'git --config-env=core.hooksPath=OWN status', 'git --config-env core.hookspath=OWN status', 'git -c include.path=own.cfg status', 'git --config-env=includeIf.gitdir:/w/.path=OWN status', 'GIT_CONFIG_COUNT=1 npm test'];
+    const asks = async (command: string): Promise<number> => { cards.length = 0; for (const id of ['u1', 'u2']) expect(await door.permit(line(command), undefined, id, { reason: 'it may write', person: true })).toBeNull(); return cards.length; };
+    for (const command of lasting) expect(await asks(command), command).toBe(1);
+    // A kept answer is not used for such a command.
+    const createdAt = Date.now(), kept = { repo: turn.repo, tool: 'shell', createdAt, expiresAt: createdAt + GRANT.ttlMs, source: 'chat' };
+    for (const command of each) {
+      turn.store.grant({ ...kept, target: `as you: ${command}` });
+      expect(await asks(command), command).toBe(2);
+    }
   });
 
   it('asks for the same below full-auto, where somebody is asked', async () => {

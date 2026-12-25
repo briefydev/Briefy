@@ -59,7 +59,7 @@ const proxyFor = async (who: string, said: () => Promise<boolean | null> = () =>
   const via = new URL(egress.env(who)['HTTPS_PROXY'] ?? '');
   expect(via.port).toBe(String(port));
   // `env` tells the thread this worker's password by message and does not wait (`egress-link.ts`): a connection made at
-  // once can be read there first, as no one's — refused off the list with nothing asked (Linux, 2026-12-09).
+  // once can be read there first, as no one's — asked for its password off the list, with no card (Linux, 2026-12-09).
   await settled();
   return { egress, asks, port, user: `${via.username}:${via.password}` };
 };
@@ -118,7 +118,7 @@ describe('the egress thread', () => {
     const p = await proxyFor('w-thread-2');
     expect(await connectVia(p.port, 'example.test:443', p.user)).toContain('403');
     expect(p.asks).toEqual([{ host: 'example.test', workerId: 'w-thread-2' }]);
-    expect(await connectVia(p.port, 'example.test:443', 'w-thread-2:x')).toContain('403');
+    expect(await connectVia(p.port, 'example.test:443', 'w-thread-2:x')).toContain('407');
     expect(p.asks).toHaveLength(1);
   });
 

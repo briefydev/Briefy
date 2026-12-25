@@ -38,7 +38,7 @@ const sessionFixable = (o: ReviewFeedback, root: TaskRow, at: Pick<SessionFix, '
  *  carried on `task.reviewed` as `inSession`: the standing line, the review row and the news read that field, never a
  *  refusal's words. */
 export const backInSession = (o: ReviewFeedback, reviewed: TaskRow, at: Pick<SessionFix, 'blockers'>): { readonly inSession?: true } =>
-  sessionFixable(o, fixedIn(o.store, reviewed) ?? reviewed, { blockers: fixableIn(at.blockers) }) ? { inSession: true } : {};
+  sessionFixable(o, fixedIn(o.store, reviewed) ?? reviewed, { blockers: blockingIn(at.blockers) }) ? { inSession: true } : {};
 /** The checkout kept for the session goes back once the review has spoken and the session takes nothing
  *  (`reclaim.ts awaitsFeedback`). */
 const release = async (o: ReviewFeedback, root: TaskRow): Promise<void> => { await o.runner?.giveBack?.(root.id); };
@@ -46,7 +46,7 @@ const release = async (o: ReviewFeedback, root: TaskRow): Promise<void> => { awa
 /** Findings remain on their existing review until a fresh review clears them. Failures stay visible on that row. Every
  *  blocking finding goes, as a fix task is given every one; where the session takes none, its kept checkout goes back. */
 export const fixInSession = async (o: ReviewFeedback, row: TaskRow, at: SessionFix): Promise<Result<void, string>> => {
-  const blockers = fixableIn(at.blockers);
+  const blockers = blockingIn(at.blockers);
   const root = fixedIn(o.store, row) ?? row;
   if (!sessionFixable(o, root, { blockers })) {
     await release(o, root);
@@ -65,9 +65,6 @@ export const fixInSession = async (o: ReviewFeedback, row: TaskRow, at: SessionF
   return err(detail);
 };
 
-/** The findings a fix worker takes: every blocking one, as the reviewer wrote it. */
-const fixableIn = <F extends Finding>(findings: readonly F[]): readonly F[] => blockingIn(findings);
-
 /** A claim or a path as a row can hold it — never a fix brief's: the worker sent to fix a blocker reads it whole (S41). */
 export const clip = (text: string): string => (text.length <= REVIEW.claimChars ? text : `${text.slice(0, REVIEW.claimChars)}…`);
 
@@ -84,7 +81,7 @@ export const fixLineOf = (reviewed: Pick<TaskRow, 'id' | 'brief'>, blockers: rea
   // Every blocker, every word: the task segment is never dropped from a brief, so what is written here arrives.
   // This is the task's one fix round: each blocker's check is run after it, and what it leaves is a note.
   const framed: Intent = {
-    task: [`Fix what the review of task #${reviewed.id} found. This is its one fix round. Blockers:`, ...fixableIn(blockers).map((f) => `- ${claimAt(f)}${checkLine(f.check)}`)].join('\n'),
+    task: [`Fix what the review of task #${reviewed.id} found. This is its one fix round. Blockers:`, ...blockingIn(blockers).map((f) => `- ${claimAt(f)}${checkLine(f.check)}`)].join('\n'),
     constraints: ['fix the cause of these findings, wherever in the code it is; change nothing they do not need'],
     // Not "existing tests still pass": nobody asked for it, and a test red before the work would contradict it. The
     // findings and the person's own outcomes say what the fix must do.
@@ -106,13 +103,10 @@ export const fixLineOf = (reviewed: Pick<TaskRow, 'id' | 'brief'>, blockers: rea
  *  review row (fix 4). One owner, because `review.ts fixesOf`, the disposition's closing word (row 5) and the
  *  fix's branch name (`identity.ts`, S27) all have to agree about which task a fix belongs to. Here, not in
  *  `review.ts`, because the identity a task starts with is read beneath the review loop. */
-export const fixesWhat = (rows: readonly TaskRow[], fix: TaskRow): TaskRow | null => answeredBy((id) => rows.find((r) => r.id === id), fix);
-
-/** `fixesWhat`, each row it reads found by `of`: a listing's own map, or the store by its key. */
-const answeredBy = (of: (id: string) => TaskRow | undefined, fix: TaskRow): TaskRow | null => rootOf(of, fix);
+export const fixesWhat = (rows: readonly TaskRow[], fix: TaskRow): TaskRow | null => rootOf((id) => rows.find((r) => r.id === id), fix);
 
 /** `fixesWhat` off the store, following only this chain by key, never listing the board (scale step 1). */
-export const fixedIn = (store: Pick<Store, 'task'>, fix: TaskRow): TaskRow | null => answeredBy((id) => taskIn(store, id), fix);
+export const fixedIn = (store: Pick<Store, 'task'>, fix: TaskRow): TaskRow | null => rootOf((id) => taskIn(store, id), fix);
 
 /** The task a finished fix owes its round's checks to (`review.ts roundEnded`): not one with an open PR, whose watch
  *  pushes and answers its own fixes (`pr-fix.ts`). */
@@ -128,7 +122,7 @@ export const owedBy = (store: Pick<Store, 'task' | 'prOf'>, fix: TaskRow): TaskR
  *  once: a lookup per row through the list was a pass of the board for every row (scale step 1). */
 export const fixesIn = (rows: readonly TaskRow[], id: string): readonly TaskRow[] => {
   const byId = new Map(rows.map((r) => [r.id, r]));
-  return rows.filter((r) => answeredBy((x) => byId.get(x), r)?.id === id);
+  return rows.filter((r) => rootOf((x) => byId.get(x), r)?.id === id);
 };
 
 /** Every fix in the chain this row is in, oldest first: the fixes of the task it fixes, or of the row itself. */

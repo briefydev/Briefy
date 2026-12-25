@@ -32,6 +32,7 @@ import { BY_A_RESTART, FOR_AN_UPDATE, STARTING_ROW } from '../core/words.js';
 import type { Store } from '../memory/store.js';
 import { clock } from '../ui/paint/units.js';
 import { browserTime, type BrowserTime } from './browser-time.js';
+import { valuesOf } from '../core/result.js';
 
 const PARTS = ['queued', 'startup', 'worker', 'review', 'checks', 'owner'] as const;
 type Part = (typeof PARTS)[number];
@@ -231,10 +232,7 @@ export const timeOf = (store: Pick<Store, 'events' | 'recent'>, taskId: string):
   const first = own.value.find((e) => askedId(e) !== null)?.seq;
   const answers = first === undefined ? null : store.recent(ANSWERS, ANSWERS_READ, undefined, { seq: first, order: 'oldest' });
   const reviewIds = [...new Set(own.value.flatMap((e) => (isPriced(e) && e.reviewTaskId !== '' ? [e.reviewTaskId] : [])))];
-  const ends = reviewIds.flatMap((id) => {
-    const read = store.events(id, REVIEW_ENDS_READ, REVIEW_ENDS);
-    return read.ok ? read.value : [];
-  });
+  const ends = reviewIds.flatMap((id) => valuesOf(store.events(id, REVIEW_ENDS_READ, REVIEW_ENDS)));
   return timeSplit(taskId, [...own.value, ...(answers?.ok === true ? answers.value : []), ...ends]);
 };
 

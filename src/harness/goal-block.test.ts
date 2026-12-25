@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskRow } from '../memory/store.js';
 import { goalIn, taskRows } from '../memory/store.js';
-import { freshStore, noTasks, recording } from './fixture.js';
+import { freshStore, markCutOff, noTasks, recording } from './fixture.js';
 import { createGoalConflicts, leftOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
 import { err, ok } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
@@ -170,5 +170,91 @@ describe('a goal whose task stopped in a shut window', () => {
       expect(resumed).toEqual(life === 'stopped' ? [] : [taskId.value]);
       conflicts.stop();
     } finally { vi.useRealTimers(); store.close(); }
+  });
+});
+
+/** A running goal of tasks that failed as each summary says, and its waits: what Briefy resumed by itself, and its row. */
+const failedGoal = (summaries: readonly string[], more: Partial<Parameters<typeof createGoalConflicts>[0]> = {}) => {
+  const store = freshStore(), { bus } = recording(store), resumed: string[] = [], asker = createAsker(bus);
+  const goal = store.addGoal('add auth');
+  if (!goal.ok) throw goal.error;
+  store.updateGoal(goal.value, { state: 'running' });
+  const tasks = summaries.map((summary) => {
+    const task = store.addTask('add the token check', 'implement');
+    if (!task.ok) throw task.error;
+    store.updateTask(task.value, { goalId: goal.value, state: 'failed', summary });
+    return task.value;
+  });
+  const resume = (id: string): Promise<ReturnType<typeof ok<string>>> => { resumed.push(id); return Promise.resolve(ok(`resumed #${id}`)); };
+  const conflicts = createGoalConflicts({ store, bus, asker, rules: () => NO_RULES, tasks: { ...noTasks, resume }, ...more });
+  return {
+    store, bus, asker, tasks, resumed,
+    step: () => conflicts.finish(goalIn(store, goal.value) ?? null, taskRows(store), (r) => r.state),
+    row: () => goalIn(store, goal.value)?.summary ?? '',
+    stop: () => { conflicts.stop(); store.close(); },
+  };
+};
+
+/** …of `count` tasks whose vendor's window is shut, on a clock the test moves: it opens a minute after `WINDOW_AT`. */
+const shutGoal = (count: number): ReturnType<typeof failedGoal> => {
+  vi.useFakeTimers({ now: WINDOW_AT });
+  const g = failedGoal(Array.from({ length: count }, () => 'failed to fetch rate limits'));
+  for (const taskId of g.tasks) g.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: 'quota: waiting 60 min', wait: waitFor.quota(WINDOW_AT + 60_000) });
+  return { ...g, stop: () => { vi.useRealTimers(); g.stop(); } };
+};
+
+describe('a failed task of a cut-off phone in a goal of the user’s', () => {
+  it.each([['before the goal waits on it', [0], [1]], ['while the goal waits on it', [1], [1]], ['never', [], [0]]] as const)('is not started when its window opens, and the goal goes on with the user’s own: cut off %s', async (_when, cutAt, starts) => {
+    const g = shutGoal(2);
+    try {
+      const [theirs = '', own = ''] = g.tasks;
+      for (const at of [0, 1]) {
+        if (cutAt.some((cut) => cut === at)) markCutOff(g.store, theirs);
+        expect(await g.step()).toBe(true);
+      }
+      expect(g.row()).toContain(`waiting on #${starts[0] === 1 ? own : theirs}:`);
+      expect(g.row()).toContain('resumes by itself');
+      vi.advanceTimersByTime(60_000);
+      expect(g.resumed).toEqual(starts.map((at) => g.tasks[at]));
+      // The user's own is over: the goal waits on the other one, for the user alone.
+      expect(g.store.updateTask(own, { state: 'merged' }).ok).toBe(true);
+      if (cutAt.length > 0) {
+        await g.step();
+        expect([g.row().includes(`/resume ${theirs}`), g.row().includes('by itself')]).toEqual([true, false]);
+      }
+    } finally { g.stop(); }
+  });
+
+  it.each([true, false])('is not started by a window whose wait was set before (cut off: %s)', async (cut) => {
+    const g = shutGoal(1), [id = ''] = g.tasks;
+    try {
+      await g.step();
+      if (cut) markCutOff(g.store, id);
+      vi.advanceTimersByTime(60_000);
+      expect(g.resumed).toEqual(cut ? [] : [id]);
+    } finally { g.stop(); }
+  });
+
+  it.each([true, false])('is not started by the planner’s answer to its conflict (cut off: %s)', async (cut) => {
+    const read = Promise.withResolvers<undefined>(), answer = ok(JSON.stringify({ kind: 'settled', answer: 'the goal holds' }));
+    const g = failedGoal(['conflict: a or b'], { worker: async () => { await read.promise; return answer; } });
+    const step = g.step(), [id = ''] = g.tasks;
+    if (cut) markCutOff(g.store, id);
+    read.resolve(undefined);
+    await step;
+    expect(g.resumed).toEqual(cut ? [] : [id]);
+    g.stop();
+  });
+
+  it('has its conflict’s open card withdrawn, and the goal’s row names the resume', async () => {
+    const question = ok(JSON.stringify({ kind: 'question', question: 'Which?', choices: ['a', 'b'] }));
+    const g = failedGoal(['conflict: a or b'], { worker: () => Promise.resolve(question) }), [id = ''] = g.tasks;
+    await g.step();
+    expect(g.asker.pending()).toHaveLength(1);
+    markCutOff(g.store, id);
+    g.bus.emit({ type: 'task.alert', taskId: id, kind: 'cut-off', detail: '' });
+    expect(await g.step()).toBe(true);
+    expect([g.asker.pending(), g.resumed, g.row().includes(`/resume ${id}`)]).toEqual([[], [], true]);
+    g.stop();
   });
 });

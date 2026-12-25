@@ -14,6 +14,7 @@ import { dismissSaid } from './dismiss.js';
 import { commandNamed, endpointOf, formOf, noSuchCommand, requiredArgs, usageOf, type Command as Spec, type Form, type Known } from '../core/commands.js';
 import { namedTask } from '../core/task-name.js';
 import { renameSaid } from './rename.js';
+import type { Off } from '../core/cut-off.js';
 import { err, orError, type Result } from '../core/result.js';
 import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
@@ -119,7 +120,7 @@ const fastSaid = async (o: FrontOptions, word: string): Promise<Answer> =>
   FAST_WORDS.some((w) => w === word) ? o.tasks.setFast(word) : err(`usage: /effort fast ${FAST_WORDS.join('|')} — fast mode is ${fastWordOf((await readConfig(paths.config)).fastMode)} now`);
 
 /** The card a command that publishes or spends asks first, on every dial: your answer to its question. */
-const carded = (o: FrontOptions) => (text: string, options: readonly string[]): Promise<string> => o.asker.ask(text, options, { kind: 'question' });
+const carded = (o: FrontOptions) => (text: string, options: readonly string[], answeredOff?: (off: Off | undefined) => void): Promise<string> => o.asker.ask(text, options, { kind: 'question', answeredOff });
 
 const COMMANDS: Readonly<Record<string, Command>> = {
   '/model': (o, front, rest) => (rest[0] === 'add' ? addSaid(o, rest.slice(1)) : modelRowsText(o, front, rest[0] ?? '')),
@@ -190,7 +191,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/settings': settingsCommand,
   '/relay': async () => {
     const { relay } = await readConfig(paths.config);
-    return relay.url === '' ? 'no relay: `briefy pair` pairs your iPhone through the relay Briefy hosts; `briefy relay` runs one on this machine' : `relay: ${relay.url} as ${relay.id} · \`briefy pair\` shows your phone's link in your terminal`;
+    return relay.url === '' ? 'no relay: `briefy pair` pairs your iPhone through the relay Briefy hosts; `briefy relay` runs one on this machine' : `relay: ${relay.url} as ${relay.id} · \`briefy pair\` shows your phone's link in your terminal · \`briefy pair --new\` cuts off the phone paired before, and shows a new link`;
   },
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
   // At full-auto no card was raised, so this is where the owner sees what was decided in their name and which parks still
@@ -252,14 +253,14 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/diff': async (o, _front, rest) => asDiff(await diffOf(o.store, o.cwd, rest[0] ?? '', 'shown')),
   // The asker is what turns a dirty checkout into a card instead of a refusal (pass 4 §1), typed or taken from the
   // row's menu alike.
-  '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
+  '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true, off: o.off }),
   '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, { ask: carded(o), cwd: repoKey(o.cwd) }),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
   '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, asPerson: o.asPerson, ask: carded(o) }, rest.join(' ')),
-  '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
+  '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus, off: o.off }, o.cwd, rest[0] ?? ''),
   '/publish': (o, _front, rest) => publishRepo({ ask: carded(o) }, o.cwd, rest),
   '/report': (o, _front, rest) => reportSaid(o.store, rest[0] ?? ''),
-  '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0])),
+  '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0]), o.off),
   // A turn is its number, after the room's task; with none it is the one room open.
   '/turns': (o, _front, rest) => o.tasks.turns(taskWord(rest[0]), rest[1] ?? ''),
   '/study': (o) => studyText({ store: o.store, repo: o.repo }),
@@ -287,8 +288,7 @@ const choicesFor = (o: FrontOptions, arg: string): readonly string[] => {
     return ids.length === 0 ? ['no models are ready in this repo yet'] : [`models: ${ids.join(' · ')}`];
   }
   if (!/task|goal/u.test(arg)) return [];
-  const rows = o.store.tasks();
-  const open = rows.ok ? rows.value.slice(-USAGE_ROWS).map((r) => `  #${r.id} ${stateWord(r)} · ${r.adapter ?? '-'} · ${r.brief.split('\n')[0] ?? ''}`) : [];
+  const open = taskRows(o.store).slice(-USAGE_ROWS).map((r) => `  #${r.id} ${stateWord(r)} · ${r.adapter ?? '-'} · ${r.brief.split('\n')[0] ?? ''}`);
   return open.length === 0 ? ['no tasks yet'] : ['tasks:', ...open];
 };
 

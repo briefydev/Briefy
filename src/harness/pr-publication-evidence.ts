@@ -1,7 +1,7 @@
 // Publication uses the original complete receipt validation, never mutable headers alone.
 import { z } from 'zod';
 import type { Stamped } from '../core/events.js';
-import { attempt, type Result } from '../core/result.js';
+import { attempt, orThrow, type Result } from '../core/result.js';
 import { ACCEPTED_OVER, acceptedOverRed, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED, SET_ASIDE } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { completionBasis, latestCompletion } from '../memory/task-completion.js';
@@ -31,16 +31,13 @@ const goalEvidence = (store: Store, workId: string, sha: string): PublicationPro
   if (row.value === null || event === null) throw new Error(`goal completion evidence is missing; verify the planned work again before /pr ${workId}`);
   if (!freeGoalCrew(store, workId)) throw new Error('planned work has unresolved native execution ownership or stopped children; no publication was attempted');
   const { repo, ...doneEvent } = event;
-  const proof = goalCompletionBasis(store, row.value, { ...doneEvent, ...(repo === undefined ? {} : { repo }) });
-  if (!proof.ok) throw proof.error;
-  if (proof.value.head !== sha) throw new Error('the goal publication artifact differs from its completion evidence');
-  return { key: proof.value.key, disposition: 'passing' };
+  const proof = orThrow(goalCompletionBasis(store, row.value, { ...doneEvent, ...(repo === undefined ? {} : { repo }) }));
+  if (proof.head !== sha) throw new Error('the goal publication artifact differs from its completion evidence');
+  return { key: proof.key, disposition: 'passing' };
 };
 const freeToPublish = (row: TaskRow): boolean => (row.ownerToken ?? '') === '' && (row.stopReason ?? '') === '';
 const freeGoalCrew = (store: Store, id: string): boolean => {
-  const crew = store.goalTasks(id);
-  if (!crew.ok) throw crew.error;
-  return crew.value.every(freeToPublish);
+  return orThrow(store.goalTasks(id)).every(freeToPublish);
 };
 const matchingFix = (store: Store, fixes: readonly TaskRow[], sha: string): Verified | null => {
   for (const fix of fixes) {
@@ -70,16 +67,12 @@ const NOT_RECORDED = 'accepted; who accepted is not recorded';
 /** Whose word the alert of a taken refusal names (`recourse.ts acted`), in the words the pull request says it. */
 const RULES = [['judge', 'its judge took the report'], ['verifier', 'its failing tests failed the same way before the task began'], ['throw-probe', 'its throw-probe found the failing tests unrelated to the change']] as const;
 type Decided = Extract<Stamped, { readonly type: 'supervisor.decided' }>;
-const read = <T>(r: Result<T, Error>): T => {
-  if (!r.ok) throw r.error;
-  return r.value;
-};
 /** The events from the refusal a completion was taken over to its done event: its last verdict on, and nothing earlier. */
 const acceptedRound = (store: Store, receipt: string): { readonly taskId: string; readonly events: readonly Stamped[] } => {
-  const { taskId } = z.object({ taskId: z.string() }).parse(JSON.parse(read(store.findReceipt(receipt))?.body ?? ''));
-  const done = read(store.events(taskId, READ, ['task.done'])).findLast((e) => e.type === 'task.done' && e.completion?.receipt === receipt);
+  const { taskId } = z.object({ taskId: z.string() }).parse(JSON.parse(orThrow(store.findReceipt(receipt))?.body ?? ''));
+  const done = orThrow(store.events(taskId, READ, ['task.done'])).findLast((e) => e.type === 'task.done' && e.completion?.receipt === receipt);
   if (done === undefined) return { taskId, events: [] };
-  const before = read(store.events(taskId, READ, ['task.verified', 'question.asked', 'supervisor.decided', 'task.alert'], done.seq));
+  const before = orThrow(store.events(taskId, READ, ['task.verified', 'question.asked', 'supervisor.decided', 'task.alert'], done.seq));
   const verdict = before.findLastIndex((e) => e.type === 'task.verified');
   return { taskId, events: verdict === -1 ? [] : before.slice(verdict + 1) };
 };
@@ -87,7 +80,7 @@ const acceptedRound = (store: Store, receipt: string): { readonly taskId: string
 const ownerAnswered = (store: Store, round: ReturnType<typeof acceptedRound>, before: number): boolean => {
   const cards = new Set(round.events.flatMap((e) => e.type === 'question.asked' && [`verify-${round.taskId}-`, `timed-${round.taskId}-`].some((id) => e.questionId.startsWith(id)) ? [e.questionId] : []));
   const first = round.events[0];
-  return cards.size > 0 && first !== undefined && read(store.recent(['question.answered'], READ, undefined, { seq: first.seq - 1, before }))
+  return cards.size > 0 && first !== undefined && orThrow(store.recent(['question.answered'], READ, undefined, { seq: first.seq - 1, before }))
     .some((e) => e.type === 'question.answered' && e.by === 'owner' && e.answer === 'accept' && cards.has(e.questionId));
 };
 /** The rule Briefy took the report by: the alert beside the decision names it, and only where the two say the same. A

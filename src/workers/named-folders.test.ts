@@ -32,7 +32,7 @@ describe('the folders you name for workers and the chat to read', () => {
     const s = built(plainSpec(home, own)), rules = jailRules(s);
     expect(['sdks/kit/lib.a', '.kit/data', 'other/x', '.aws/credentials'].map((f) => rules.reads(join(home, f)))).toEqual([true, true, false, false]);
     const args = bwrapArgs({ ...s, backend: 'bwrap' }).join(' ');
-    for (const open of ['sdks', '.kit']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
+    for (const open of ['sdks', '.kit']) expect(args, open).toContain(`--ro-bind-try ${join(home, open)} ${join(home, open)}`);
     expect(args).not.toContain(join(home, 'other'));
   });
 
@@ -71,7 +71,7 @@ describe('the folders you name for workers and the chat to read', () => {
       symlinkSync(join(home, to), join(home, 'sdks'));
       const s = built(plainSpec(home, own));
       expect([jailRules(s).reads(join(home, to, file)), jailRules(s).reads(join(home, 'sdks', file))], to).toEqual([false, false]);
-      expect(bwrapArgs({ ...s, backend: 'bwrap' }).join(' '), to).not.toContain(`--ro-bind ${join(home, 'sdks')} `);
+      for (const bind of ['--ro-bind', '--ro-bind-try']) expect(bwrapArgs({ ...s, backend: 'bwrap' }).join(' '), to).not.toContain(`${bind} ${join(home, 'sdks')} `);
     }
   });
 

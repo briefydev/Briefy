@@ -106,7 +106,7 @@ const answersIn = (reply: string, names: readonly string[]): ReadonlyMap<string,
 export const wordFor = (names: readonly string[], config = paths.config): string => `${names.map((n) => `${JSON.stringify(n)}: true`).join(', ')} inside "envSecrets" in ${config} (add an "envSecrets": {} where there is none)`;
 
 const settingsSaid = (names: readonly string[]): string =>
-  `the chat model judged that ${names.join(', ')} ${names.length === 1 ? 'holds a setting, not a secret: its value is' : 'hold settings, not secrets: their values are'} no longer hidden, and no work is held for ${names.length === 1 ? 'it' : 'them'}. Workers are still not given ${names.length === 1 ? 'it' : 'them'}. To make ${names.length === 1 ? 'it a secret' : 'them secrets'} again, put ${wordFor(names)}`;
+  `the chat model judged that ${names.join(', ')} ${names.length === 1 ? 'holds a setting, not a secret: its value is' : 'hold settings, not secrets: their values are'} no longer hidden, and no work is held for ${names.length === 1 ? 'it' : 'them'}. A worker in the sandbox is still not given ${names.length === 1 ? 'it' : 'them'}. To make ${names.length === 1 ? 'it a secret' : 'them secrets'} again, put ${wordFor(names)}`;
 
 const heldSaid = (name: string, why: string): string =>
   `Work was held because ${name} may hold a secret, and ${why}. To settle it yourself, put ${wordFor([name])}, with true made false if it is only a setting. It is read each time briefy is opened.`;

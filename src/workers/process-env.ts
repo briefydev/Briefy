@@ -2,7 +2,7 @@
 // KERN_PROCARGS2 keeps the boundary: argc, executable path, padding, exactly argc arguments, then environ.
 // Read only the requested variable; never expose the process environment to callers or logs.
 import { readFile } from 'node:fs/promises';
-import { tryCatch } from '../core/result.js';
+import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
 
 const CTL_KERN = 1;
 const KERN_ARGMAX = 8;
@@ -46,22 +46,23 @@ const processVariables = (bytes: Uint8Array, names: readonly string[]): Variable
 };
 
 /** Only these variables for each readable process. One reused, cleared buffer bounds memory regardless of table size.
- *  Failed native reads (other users, exits, a jail) leave the process out. */
-const darwinEnvironments = async (pids: readonly number[], names: readonly string[]): Promise<ReadonlyMap<number, Variables>> => {
+ *  A failed read of one (another user's, one that ended, a protected program) leaves the process out; where none can be read
+ *  at all, that is an error. */
+const darwinEnvironments = async (pids: readonly number[], names: readonly string[]): Promise<Result<ReadonlyMap<number, Variables>, string>> => {
   const found = new Map<number, Variables>();
-  if (process.platform !== 'darwin') return found;
+  if (process.platform !== 'darwin') return ok(found);
   const opened = await tryCatch(async () => {
     const { dlopen } = await import('bun:ffi');
     return dlopen('/usr/lib/libSystem.B.dylib', { sysctl: { args: ['ptr', 'u32', 'ptr', 'ptr', 'ptr', 'u64'], returns: 'i32' } });
   });
-  if (!opened.ok) return found;
+  if (!opened.ok) return err(`the environments of processes could not be read: ${opened.error.message}`);
   const lib = opened.value;
   const maximum = new Uint32Array(1);
   const size = new BigUint64Array([BigInt(INT_BYTES)]);
   const mib = new Int32Array([CTL_KERN, KERN_ARGMAX]);
   let bytes = new Uint8Array(0);
   try {
-    if (lib.symbols.sysctl(mib, mib.length, maximum, size, null, 0) !== 0 || maximum[0] === undefined || maximum[0] < INT_BYTES) return found;
+    if (lib.symbols.sysctl(mib, mib.length, maximum, size, null, 0) !== 0 || maximum[0] === undefined || maximum[0] < INT_BYTES) return err('the environments of processes could not be read: the system did not say how long one can be');
     bytes = new Uint8Array(maximum[0]);
     const query = new Int32Array([CTL_KERN, KERN_PROCARGS2, 0]);
     for (const pid of pids) {
@@ -75,12 +76,12 @@ const darwinEnvironments = async (pids: readonly number[], names: readonly strin
     bytes.fill(0);
     lib.close();
   }
-  return found;
+  return ok(found);
 };
 
-/** One variable's value for each process that has it. Linux uses /proc in owned.ts. */
-export const darwinVariables = async (pids: readonly number[], name: string): Promise<ReadonlyMap<number, string>> =>
-  new Map([...await darwinEnvironments(pids, [name])].flatMap(([pid, said]) => { const value = said.get(name); return value === undefined ? [] : [[pid, value] as const]; }));
+/** One variable's value for each process whose environment could be read, null where it has none. Linux uses /proc in owned.ts. */
+export const darwinVariables = async (pids: readonly number[], name: string): Promise<Result<ReadonlyMap<number, string | null>, string>> =>
+  mapOk(await darwinEnvironments(pids, [name]), (read) => new Map([...read].map(([pid, said]) => [pid, said.get(name) ?? null] as const)));
 
 const procEnvironment = async (pid: number, names: readonly string[]): Promise<Variables | null> => {
   const read = await tryCatch(() => readFile(`/proc/${String(pid)}/environ`, 'utf8'));
@@ -91,7 +92,7 @@ const procEnvironment = async (pid: number, names: readonly string[]): Promise<V
 
 /** What the environment of each of `pids` says of `names`; a process whose environment could not be read is not in it. */
 export const environmentsOf = async (pids: readonly number[], names: readonly string[]): Promise<ReadonlyMap<number, Variables>> => {
-  if (process.platform !== 'linux') return darwinEnvironments(pids, names);
+  if (process.platform !== 'linux') { const all = await darwinEnvironments(pids, names); return all.ok ? all.value : new Map(); }
   const read = await Promise.all(pids.map(async (pid) => [pid, await procEnvironment(pid, names)] as const));
   return new Map(read.flatMap(([pid, said]) => (said === null ? [] : [[pid, said] as const])));
 };

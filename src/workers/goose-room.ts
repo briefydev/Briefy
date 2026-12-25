@@ -26,8 +26,7 @@
 //   own default for the provider (`--provider`). Not yet proven with a turn on the model API: no key on this machine.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { PTY } from '../core/budgets.js';
-import type { HookDialect } from './hooks.js';
+import { LONGEST_S, REFUSES, type HookDialect } from './hooks.js';
 import { createLoginMask } from './egress-link.js';
 import { anthropicKeyForwarder } from './login-mask.js';
 import type { RoomVersions } from './room-cli.js';
@@ -68,7 +67,7 @@ export const roomArgs = (r: Opening): readonly string[] => ['session', '--provid
 export const gooseHome = (o: Pick<Readied, 'home' | 'facts' | 'masked'>): Readonly<Record<string, string>> => {
   const root = join(o.home, CLI);
   writeMade(join(root, 'config', 'config.yaml'), `GOOSE_PROVIDER: ${PROVIDER}\nGOOSE_TELEMETRY_ENABLED: false\n`);
-  const hooks = hooksFor(o.facts, EVENTS, (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
+  const hooks = hooksFor(o.facts, EVENTS, (command, event, timeout) => [{ hooks: [{ type: 'command', command, timeout, ...(event === 'PreToolUse' ? { on_failure: REFUSES } : {}) }] }], { longestS: LONGEST_S });
   writeMade(hookFileIn(o.home), JSON.stringify({ hooks }));
   writeMade(join(root, 'config', '.goosehints'), [textIn(join(homedir(), '.config', CLI, '.goosehints')), roomWord(o.home)].filter((t) => t !== null).join('\n\n'));
   const login = o.masked === null ? {} : { [ANTHROPIC_KEY_LOGIN.env]: o.masked.placeholder, ANTHROPIC_HOST: o.masked.url };

@@ -3,9 +3,10 @@ import type { Store } from '../memory/store.js';
 // earns one card, a yes is a grant that lets a small clean change be taken by itself, and `/study` says what it cost.
 import { describe, expect, it } from 'vitest';
 import { ROOM_AUTONOMY } from '../core/budgets.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import { stampedSchema, type EventBus, type Stamped } from '../core/events.js';
 import { bootHarness } from './fixture.js';
-import { createRoomMarks, roundClosed, streakOf, studyText, takesItself, type Earned } from './room-study.js';
+import { createRoomMarks, grantTake, roundClosed, streakOf, studyText, takesItself, type Earned } from './room-study.js';
 import { UP } from './up-marks.js';
 
 const MINUTE = ROOM_AUTONOMY.minuteMs;
@@ -29,6 +30,12 @@ const cleanRounds = async (w: Earned, n: number): Promise<void> => {
 };
 
 describe('a room’s own record', () => {
+  it('takes no change by itself for a phone cut off since it asked', () => {
+    const w = world('no');
+    grantTake(w, 'test');
+    expect([takesItself(w, 0, 10), takesItself({ ...w, off: () => CUT_OFF }, 0, 10)]).toEqual([true, false]);
+  });
+
   it('counts a minute you typed once, and a reading only when it changes', () => {
     const w = world('no');
     let now = 0;

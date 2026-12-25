@@ -5,11 +5,13 @@ import type { WorkerInvocation } from './worker-invocation.js';
 import { FRONT, RAW } from '../core/budgets.js';
 import { FINAL_MESSAGE_RULE } from '../core/worker-instructions.js';
 import { CAPPED, costUsd, roundRoom } from '../providers/models.js';
-import { givenBack, HAS_THE_MODEL, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { givenBack, HAS_THE_MODEL, modelTurn, saidUntilFirst, untilFirstWord, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { asLines } from './render.js';
 import { withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { addUsage, answered, type ChatMessage, type ChatRequest, type Effort, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
+import type { CommandClock } from './command-clock.js';
 import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
+import { startedOnce } from './open-env.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { answerOf } from './filter.js';
 import { fuller, shownLess } from './mask.js';
@@ -70,6 +72,7 @@ const liveOf = (ev: StreamEvent): WorkerEvent | null => {
   if (ev.type === 'delta') return ev.text === '' ? null : { type: 'text', text: ev.text };
   if (ev.type === 'calling') return { type: 'calling', id: ev.id, name: ev.name, input: ev.input, lines: ev.lines };
   if (ev.type === 'unmodeled') return { type: 'unmodeled', kind: ev.kind, text: ev.text };
+  if (ev.type === 'retry') return ev;
   return ev.type === 'thinking' ? { type: 'thinking', subject: '', ended: ev.ended, tokens: ev.tokens } : null;
 };
 
@@ -90,7 +93,9 @@ export const mostOf = (request: ChatRequest, path: Pick<Provider, 'outputCap'>):
 /** The levels a leg may be asked at; any other word leaves the model its own. */
 const LEVELS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-type RoundInput = { readonly effort: Effort | undefined; readonly shown: Pick<ChatRequest, 'messages' | 'clearOutputs'>; readonly signal: AbortSignal | undefined; readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly spec: RawSpec; readonly room: SendOptions['callRoom'] };
+type RoundInput = { readonly effort: Effort | undefined; readonly shown: Pick<ChatRequest, 'messages' | 'clearOutputs'>; readonly signal: AbortSignal | undefined; readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly spec: RawSpec; readonly room: SendOptions['callRoom']; readonly holds: Holds };
+/** Told as a round starts to wait for its model's first word, and as that wait ends. */
+type Holds = (waits: boolean) => void;
 
 /** **A round's room** (task row 53, `roundRoom`): a model's thinking counts toward the cap — "a hard limit on total
  *  output (thinking plus response text)" (the effort docs, read 2026-10-03) — so a small one left little room. */
@@ -103,7 +108,22 @@ async function* heldRound(provider: Provider, model: string, input: RoundInput):
   return held === '' ? yield* round(provider, model, input) : { text: '', calls: [], usage: EMPTY_USAGE, reading: null, replay: undefined, error: held, invocationId: null, usageKnown: false, finish: 'unknown', cap: 0 };
 }
 
-async function* round(provider: Provider, model: string, { shown, signal, report, invocation, spec, effort }: RoundInput): AsyncGenerator<WorkerEvent, Round> {
+/** A round's events. On a server that may load the model first, the wait for the first holds the leg's clocks and is said,
+ *  and a stop ends it in its own words: the request's cut would read as a network that dropped. */
+async function* heard(provider: Provider, model: string, { events, signal, holds }: Pick<RoundInput, 'signal' | 'holds'> & { readonly events: () => AsyncIterable<StreamEvent> }): AsyncGenerator<StreamEvent> {
+  if (provider.slowToStart !== true) { yield* events(); return; }
+  let waits = true;
+  holds(true);
+  try {
+    for await (const ev of saidUntilFirst(events(), untilFirstWord(provider, model))) {
+      const first = waits && ev.type !== 'retry';
+      if (first) { waits = false; holds(false); }
+      yield first && ev.type === 'error' && signal?.aborted === true ? { type: 'error', message: STOPPED_UNHEARD } : ev;
+    }
+  } finally { holds(false); }
+}
+
+async function* round(provider: Provider, model: string, { shown, signal, report, invocation, spec, effort, holds }: RoundInput): AsyncGenerator<WorkerEvent, Round> {
   let text = '';
   const calls: ToolCall[] = [];
   let usage = EMPTY_USAGE, usageKnown = false;
@@ -115,7 +135,7 @@ async function* round(provider: Provider, model: string, { shown, signal, report
   try {
     const source = rawInvocation(provider, request, { binding: invocation, route: spec.id, signal, cost: (used) => spec.quota === 'api' ? costUsd(model, used) : 0 });
     invocationId = source.id;
-    for await (const ev of source.events) {
+    for await (const ev of heard(provider, model, { events: () => source.events, signal, holds })) {
       const live = liveOf(ev);
       if (live !== null) yield live;
       if (ev.type === 'delta') text += ev.text;
@@ -162,18 +182,25 @@ const finalOutput = (r: Round, report: ReportContext | undefined): WorkerEvent |
   return output === null ? null : { type: 'output', output, source: 'final-message' };
 };
 
-/** `wait.cut`: set while the leg waits its turn on a local model (`model-turns.ts`). The wait holds the leg's clocks as
- *  a card does, and `interrupt` ends it. `thinks.at`: the effort chosen for it (`Worker.tune`), read each round.
+/** `wait.cut`: set while the leg waits its turn on a local model, or its first word (`model-turns.ts`). The wait holds the
+ *  leg's clocks as a card does, and `interrupt` ends it. `thinks.at`: the effort chosen for it (`Worker.tune`), read each round.
  *  `hidden`: how many of the oldest tool outputs its requests let go (`mask.ts`). */
-type Session = { readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null }; readonly thinks: { at: Effort | undefined }; readonly hidden: { count: number } };
+/** What an open worker's commands run with, a command's clock held while a push of its waits for its answer. */
+const ownEnvOf = ({ start }: NonNullable<SpawnOptions['asYou']>) => {
+  let clock: CommandClock | undefined;
+  const { env, done } = startedOnce((over) => start(over, { asking: { waits: (answer) => { clock?.hold(answer); } } }));
+  return { env: (now: CommandClock, over: Readonly<Record<string, string>>): ReturnType<typeof env> => { clock = now; return env(over); }, done };
+};
 
-async function* leg({ spec, provider, o, history, thinks, hidden }: Session, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom'] }): AsyncGenerator<WorkerEvent> {
-  const { report, invocation, room } = options;
+type Session = { readonly own: ReturnType<typeof ownEnvOf> | undefined; readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null }; readonly thinks: { at: Effort | undefined }; readonly hidden: { count: number } };
+
+async function* leg({ own, spec, provider, o, history, thinks, hidden }: Session, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom']; readonly holds: Holds }): AsyncGenerator<WorkerEvent> {
+  const { report, invocation, room, holds } = options;
   let total = EMPTY_USAGE;
   let nudged = false, unreported = '';
   for (;;) {
     // The round's words were said as they came (`liveOf`); its end says what it cost.
-    const r = yield* heldRound(provider, spec.model, { shown: shownLess(provider, history, hidden.count), signal, report, invocation, spec, room, effort: thinks.at });
+    const r = yield* heldRound(provider, spec.model, { shown: shownLess(provider, history, hidden.count), signal, report, invocation, spec, room, holds, effort: thinks.at });
     total = addUsage(total, r.usage);
     if (r.error !== null) {
       yield* rateLimited(r.status);
@@ -187,7 +214,7 @@ async function* leg({ spec, provider, o, history, thinks, hidden }: Session, sig
     history.push(answered(r));
     for (const call of r.calls) {
       yield { type: 'tool', id: call.id, name: call.name, input: call.input, parent: null };
-      const result = call.name === REPORT_TOOL.name ? { ok: true as const, value: 'reported' } : await callRawTool(o, call.name, call.input);
+      const result = call.name === REPORT_TOOL.name ? { ok: true as const, value: 'reported' } : await callRawTool(o, call.name, call.input, own?.env);
       const output = result.ok ? result.value : result.error;
       history.push({ role: 'tool', callId: call.id, name: call.name, output, isError: !result.ok });
       // The call's end: until it, a command still running holds the turn's silence clock (`harness/silence.ts`).
@@ -214,6 +241,8 @@ type SendRaw = { readonly signal: AbortSignal | undefined; readonly report: Repo
 
 /** What a leg stopped while it waited for its turn on the model ends as: nothing was sent. */
 export const STOPPED_WAITING = 'stopped while it waited for its turn on the model; nothing was sent';
+/** …and one stopped after its request was sent, with no word of the answer in. */
+const STOPPED_UNHEARD = 'stopped while it waited for the model’s first word';
 
 /** A leg runs on its turn of the model, waited for where another conversation holds it, and gives it back at its end.
  *  Its signal or `interrupt` ends the wait: the wait is Briefy's own, so a stop reaches it though none reaches a round.
@@ -231,15 +260,15 @@ async function* sendRaw(session: Session, input: string, options: SendRaw): Asyn
     if (stop.aborted) { yield { type: 'error', message: STOPPED_WAITING }; return; }
     // The wait was said as a retry, which stands until the next event: said over, so it is never read as the vendor's.
     if (turn.busy) yield { type: 'unmodeled', kind: 'model turn', text: HAS_THE_MODEL };
-    yield* sendOnTurn(session, options);
+    yield* sendOnTurn(session, { ...options, signal: stop }, (waits) => { session.wait.cut = waits ? cut : null; });
   } finally { session.wait.cut = null; givenBack(turn); }
 }
 
-async function* sendOnTurn(session: Session, options: SendRaw): AsyncGenerator<WorkerEvent> {
+async function* sendOnTurn(session: Session, options: SendRaw, holds: Holds): AsyncGenerator<WorkerEvent> {
   const binding = options.invocation;
   const supported = binding !== undefined && supportedRawSettlement(session.spec.id, session.provider);
   if (supported) { const opened = binding.opened(); if (!opened.ok) { yield { type: 'error', message: opened.error.message }; return; } }
-  try { yield* leg(session, options.signal, { report: options.report, invocation: binding, room: options.room }); }
+  try { yield* leg(session, options.signal, { report: options.report, invocation: binding, room: options.room, holds }); }
   finally { if (supported) { const closed = binding.closed(); if (!closed.ok) throw closed.error; } }
 }
 
@@ -248,12 +277,14 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
   // tokens on every turn (A12).
   const capability: Capability = {
     // The daemon runs every tool call itself, past the rule and the card (`raw-tools.ts callRawTool`), and books each
-    // model request as it returns. `interrupt` below ends only a leg's wait for its turn on a local model, before
-    // anything is sent — only a leg's own signal ends a round — and nothing steers a turn. Its cap is hard: each call is asked of its request before it is sent, at its most input and output
+    // model request as it returns. `interrupt` below ends only a leg's wait for its turn on a local model, or for
+    // its first word — only a leg's own signal ends a round — and nothing steers a turn. Its cap is hard: each call is asked of its request before it is sent, at its most input and output
     // (`mostOf`, `SendOptions.callRoom`), and one that cannot fit is not sent. Its shell runs in the jail, its one way out
-    // the egress proxy every worker has (`pool-room.ts netOf`); the loop, its file tools and the model calls are the daemon's.
+    // the egress proxy every sandboxed worker has (`pool-room.ts netOf`); the loop, its file tools and the model calls are the daemon's.
     controls: { stop: 'none', steer: 'none', permissions: 'per-call', usage: 'during-turn', spendCap: 'hard', confinement: 'commands', egress: 'commands' },
     id: spec.id, window: spec.window, toolReliability: 'medium', structuredOutput: true, cacheSemantics: 'automatic', rulesFile: 'AGENTS.md', quota: spec.quota, bootMs: 0, network: 'daemon', screen: 'stream', attach: false, render: asLines,
+    // The key stays with the daemon, which makes the model calls: no command of the worker's is given it.
+    mayOpen: '/bin/sh',
     get models(): readonly string[] {
       return spec.models?.() ?? (spec.atSpawn ? [] : [spec.model]);
     },
@@ -267,7 +298,7 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
       // used by the next task rather than after a restart (A8). `atSpawn` is absent for every API path, where
       // the model is a dated constant and re-resolving it would mean nothing.
       // A role that named a model wins over both; it is the developer's word (16.5).
-      const session: Session = { spec: { ...spec, model: o.model ?? spec.atSpawn?.() ?? spec.models?.()[0] ?? spec.model }, provider: spec.open(), o, history: [], wait: { cut: null }, thinks: { at: undefined }, hidden: { count: 0 } };
+      const session: Session = { own: o.asYou === undefined ? undefined : ownEnvOf(o.asYou), spec: { ...spec, model: o.model ?? spec.atSpawn?.() ?? spec.models?.()[0] ?? spec.model }, provider: spec.open(), o, history: [], wait: { cut: null }, thinks: { at: undefined }, hidden: { count: 0 } };
       return {
         id: o.workerId,
         capability,
@@ -275,7 +306,7 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
         interrupt: () => { session.wait.cut?.abort(); return Promise.resolve(); },
         tune: ({ effort }) => { session.thinks.at = LEVELS.find((l) => l === effort); return Promise.resolve(); },
         waitsTurn: () => session.wait.cut !== null,
-        close: () => session.provider.close(),
+        close: async () => { await session.own?.done(); await session.provider.close(); },
       };
     },
   };

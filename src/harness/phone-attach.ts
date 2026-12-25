@@ -6,6 +6,7 @@ import { err, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { RepoSummary } from './repo-rows.js';
 import type { Route } from './serve.js';
+import { CUT_OFF } from '../core/cut-off.js';
 
 export type PhoneAttach = {
   /** The projects this Mac lists (`repos.list`). */
@@ -20,10 +21,11 @@ export const phoneAttaches = (route: Route, o: PhoneAttach): Route => (method, p
   const rows = o.rows();
   const resting = wanted !== '' && rows.ok && rows.value.some((r) => r.repo === wanted && !r.attached);
   if (!resting) return route(method, params);
-  return async (p) => {
+  return async (p, ...caller) => {
     const woke = await o.attach(wanted);
     if (!woke.ok) return woke;
+    if (caller[0]?.aborted === true) return err(CUT_OFF);
     const handler = route(method, p);
-    return handler === null ? err(`unknown method: ${method}`) : handler(p);
+    return handler === null ? err(`unknown method: ${method}`) : handler(p, ...caller);
   };
 };

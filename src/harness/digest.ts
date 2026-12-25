@@ -8,7 +8,7 @@
 // It is deliberately not a screen. The room's away line (`ui/away.ts`) is another lane's, and what it needs from
 // here is `digestLines` and a count — one more `· n decided, m parked` clause on the line it already draws.
 import type { Stamped } from '../core/events.js';
-import type { Store } from '../memory/store.js';
+import { taskRows, type Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
 import { dayHeld, dayParkAsOf, dayParkStands, isDayPark } from './park.js';
 import { byCost, costOf, markUndo, type Cost } from './reversal.js';
@@ -110,8 +110,7 @@ const HELD_TRACE = 8;
  *  one that stands was not said. Nor is a park older than a day left out (must-fix 2): its task waits all the same.
  *  Which park leads, and how an older one is said, `digestBody` reads off the parks themselves. */
 const stillHeld = (store: Pick<Store, 'tasks' | 'events'>, repo: string): readonly Stamped[] => {
-  const rows = store.tasks();
-  return (rows.ok ? rows.value : []).filter((r) => (repo === '' || r.repo === repo) && dayHeld(r)).flatMap((r) => {
+  return taskRows(store).filter((r) => (repo === '' || r.repo === repo) && dayHeld(r)).flatMap((r) => {
     const trace = store.events(r.id, HELD_TRACE);
     const park = trace.ok ? trace.value.findLast(isDayPark) : undefined;
     return park === undefined ? [] : [park];

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus, type EventBus } from '../core/events.js';
 import { createAsker } from './ask.js';
+import { whyCut, type Off } from '../core/cut-off.js';
 import { err, ok, type Result } from '../core/result.js';
 import { createCurator } from '../memory/curator.js';
 import { answering, bareOrigin, commitMore, git, prLines, readyTask, type Ready } from './task-fixture.js';
@@ -31,7 +32,8 @@ import { REVIEW } from '../core/budgets.js';
 import * as prFix from './pr-fix.js';
 import * as goalTasks from './goal-tasks.js';
 import * as baseSync from './base-sync.js';
-import { recording, settled } from './fixture.js';
+import { cutOffAsPushReads } from './cut-off-fixture.js';
+import { keepingIn, markCutOff, recording, settled } from './fixture.js';
 import { holdSettings } from '../core/setting.js';
 import * as logging from '../core/log.js';
 import * as results from './results.js';
@@ -1815,7 +1817,10 @@ const unanswered = async (s: Stood) => {
     : s.deps.gh(cwd, args);
   const deps: PrWatchDeps = { ...s.deps, asker, gh };
   const up = (): readonly string[] => asker.pending().map((card) => card.text);
-  const answer = (word: string): void => { asker.answer(asker.pending()[0]?.questionId ?? '', word, 'owner'); };
+  const answer = (word: string, off?: Off, by: 'owner' | 'phone' = 'owner'): void => { asker.answer(asker.pending()[0]?.questionId ?? '', word, by, off === undefined ? undefined : { off }); };
+  // Whose answer a card got is read back from the store, where the daemon's bus keeps it.
+  const lines = keepingIn(s.store);
+  s.bus.subscribe((e) => { if (e.type === 'question.answered') lines.emit(e); });
   const watch = createPrWatch(deps);
   await watch.tick();
   await watch.tick();
@@ -1863,6 +1868,42 @@ describe('a PR card nobody answers', () => {
       await watchTicks(c.watch, 2);
       expect([c.up().length, c.s.started.length, mergeCommands(c.s).length]).toEqual([0, Number(kind === 'fix'), Number(kind === 'merge')]);
     } finally { await closeWatch(c.watch, c.s); }
+  });
+
+  it('sends no merge for a phone cut off while its answer waited for the gate', async () => {
+    const c = await carded('merge'), phone = new AbortController(), { entered, release, gate } = pausedMergeGate();
+    try {
+      c.answer('merge', whyCut(phone.signal));
+      await entered.promise;
+      phone.abort();
+      release.resolve([]);
+      await c.watch.stop();
+      expect([prState(c.s), mergeCommands(c.s)]).toEqual(['open', []]);
+    } finally { release.resolve([]); gate.mockRestore(); await closeWatch(c.watch, c.s); }
+  });
+
+  it('files no repair on the yes of a phone cut off before it was filed, says so, and asks again', async () => {
+    const c = await carded('fix'), phone = new AbortController();
+    try {
+      c.answer('fix', whyCut(phone.signal), 'phone');
+      phone.abort();
+      await expect.poll(() => c.s.said.at(-1), { timeout: LANDED_MS }).toContain('no repair was filed — the phone that said yes was cut off');
+      await c.watch.tick();
+      expect([c.s.started.length, requiredPr(c.s).fixing, c.up().length]).toEqual([0, '', 1]);
+    } finally { await closeWatch(c.watch, c.s); }
+  });
+
+  it.each([['phone', true], ['owner', false]] as const)('pushes no repair a phone said yes to once that phone is cut off, and the user’s own all the same: %s', async (by, held) => {
+    const c = await carded('fix'), { s } = c, head = requiredPr(s).pushed;
+    try {
+      c.answer('fix', whyCut(undefined), by);
+      await expect.poll(() => s.started.length, { timeout: LANDED_MS }).toBe(1);
+      const fix = s.started[0] ?? '';
+      markCutOff(s.store, fix);
+      await fixLands(s, fix, []);
+      expect([taskIn(s.store, fix)?.origin?.facts?.phone === true, onOrigin(s) === head]).toEqual([held, held]);
+      expect(s.said.some((line) => line.includes(`fix #${fix} did not push — a phone that was cut off started it`))).toBe(held);
+    } finally { await closeWatch(c.watch, s); }
   });
 
   it('files no repair on an answer that comes after its PR stopped', async () => {
@@ -2193,4 +2234,44 @@ it('starts no merge if the dial changes as its mark is kept, right before it is 
     await s.watch.tick();
     expect(s.h.calls.filter((call) => call[1] === 'merge')).toHaveLength(0);
   } finally { read.mockRestore(); await closeWatch(s.watch, s); }
+});
+
+/** Where the PR's branch stands on origin. */
+const onOrigin = (s: Stood): string => git(s.repo, ['ls-remote', 'origin', `refs/heads/${kept(s)?.branch ?? ''}`]).split('\t')[0] ?? '';
+
+describe('an open pull request of work a cut-off phone started', () => {
+  const HELD = 'a phone that was cut off started it: merge its pull request #';
+
+  it('is not merged unasked, and says where the user merges it', async () => {
+    const s = await stand();
+    markCutOff(s.store, s.id);
+    expect(await mergeOnGreen(s)).toEqual([]);
+    expect(s.said.at(-1)).toContain(HELD);
+    noMerge(s);
+  });
+
+  it.each([
+    ['turns red, is left for the user', { checks: [{ name: 'test', state: 'fail', url: '' }] }, true],
+    ['gets a comment, is left for the user', { said: [{ key: 'comment:55', body: 'name the flag', author: 'ana', bot: false, trusted: true, thread: '', path: '' }] }, true],
+    ['turns red, is repaired where no phone was cut off', { checks: [{ name: 'test', state: 'fail', url: '' }] }, false],
+  ] satisfies readonly (readonly [string, Partial<Stand['h']>, boolean])[])('that %s on full-auto', async (_what, seen, cut) => {
+    const s = await stand();
+    if (cut) markCutOff(s.store, s.id);
+    Object.assign(s.h, seen);
+    await s.watch.tick();
+    await s.watch.tick();
+    expect([s.started.length, s.said.filter((line) => line.includes('left for you')).length, s.cards]).toEqual(cut ? [0, 1, []] : [1, 0, []]);
+    await s.watch.stop();
+  });
+
+  it.each(['before', 'as its commits are read'] as const)('is not pushed to by a repair: cut off %s', async (when) => {
+    const s = await redOnce(), fix = s.started[0] ?? '', head = requiredPr(s).pushed;
+    fixReady(s, fix, []);
+    if (when === 'before') markCutOff(s.store, s.id);
+    else cutOffAsPushReads(s.store, () => s.id);
+    await s.watch.tick();
+    expect(s.said.some((line) => line.includes(`fix #${fix} did not push — ${HELD}`))).toBe(true);
+    expect([onOrigin(s), requiredPr(s).state]).toEqual([head, 'stopped']);
+    await s.watch.stop();
+  });
 });

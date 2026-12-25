@@ -14,6 +14,7 @@ import { createCompletions } from './completion-run.js';
 import * as completionRun from './completion-run.js';
 import { legProgress, roomDoneAt } from './task-fixture.js';
 import { unjailed } from '../workers/jail.js';
+import { launchWith, terminalWith } from '../workers/terminal-env-fixture.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { LIFECYCLE } from '../core/lifecycle.js';
 import { announce, pausedOutcome, reportLeg } from './legs.js';
@@ -1403,7 +1404,7 @@ const counted = (said: Check = GREEN): { readonly runs: () => number; readonly r
 };
 
 /** `request` asked of the checkout at `cwd`, on `boundary`. */
-const ask = (cwd: string, c: { readonly run: () => Promise<Check> }, request: ReceiptRequest = REQUEST, boundary: typeof LOCAL | { readonly backend: 'off'; readonly net: 'none' } = LOCAL): Promise<Check> =>
+const ask = (cwd: string, c: { readonly run: () => Promise<Check> }, request: ReceiptRequest = REQUEST, boundary: Parameters<typeof receipted>[0]['boundary'] = LOCAL): Promise<Check> =>
   receipted({ cwd, request, boundary, tidy: () => clean(cwd, undefined) }, c.run);
 
 afterEach(() => {
@@ -1527,6 +1528,28 @@ describe('a check that passed on the exact same tree is not run again', () => {
     expect([await on('goal'), await on('goal')]).toEqual([[false, 2], [true, 2]]);
     expect([await on('checks'), await on('checks')]).toEqual([[false, 3], [true, 3]]);
     expect([await on('borrowed'), await on('borrowed'), await on()]).toEqual([[false, 4], [false, 5], [true, 5]]);
+  });
+
+  it('is reused in the same terminal’s environment alone, of which the store holds no value', async () => {
+    const store = freshStore(), kept: unknown[] = [];
+    useReceipts({ findReceipt: store.findReceipt, keepReceipt: (receipt) => { kept.push(receipt); return store.keepReceipt(receipt); } });
+    const dir = await tempRepo(), c = counted(), held = 'only-the-terminal-holds-this';
+    const reused = async (more?: Readonly<Record<string, string>>): Promise<boolean> => (await ask(dir, c, REQUEST, more === undefined ? LOCAL : { ...LOCAL, opened: { terminal: terminalWith(more), asYou: launchWith() } })).reused === true;
+    expect([await reused({ DEPLOY_TOKEN: held }), await reused({ DEPLOY_TOKEN: held }), await reused({ DEPLOY_TOKEN: 'another' }), await reused()]).toEqual([false, true, false, false]);
+    expect([kept.length, JSON.stringify(kept).includes(held)]).toEqual([3, false]);
+    // Another window of the same terminal, and one another program is told by.
+    const window = (n: string, more: Readonly<Record<string, string>> = {}): Promise<boolean> => reused({ TERM_SESSION_ID: n, SHLVL: n, ...more });
+    expect([await window('1'), await window('2'), await window('2', { TMUX_PANE: '%1' }), await window('2', { TMUX_PANE: '%2' })]).toEqual([false, true, false, false]);
+  });
+
+  it('is not kept where its work left for the sandbox while it ran', async () => {
+    const { dir, c, book } = await watched();
+    for (const leaves of [true, false]) {
+      let left = false;
+      const boundary = { ...LOCAL, get opened() { return left ? undefined : { terminal: terminalWith(), asYou: launchWith() }; } };
+      expect((await ask(dir, { run: () => { left = leaves; return c.run(); } }, REQUEST, boundary)).ok).toBe(true);
+    }
+    expect([c.runs(), book()[1]]).toEqual([2, 1]);
   });
 
   it('runs again once the install it ran on is reinstalled', async () => {

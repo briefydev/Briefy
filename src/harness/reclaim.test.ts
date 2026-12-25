@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
+import { oneAtATime } from '../core/serialize.js';
 import { mergeTask, revertMerge } from './results.js';
 import { dropTask } from './drop-work.js';
 import type { Gh } from './gh.js';
@@ -30,7 +31,8 @@ import { daemonGit } from '../workers/daemon-git.js';
 import { pinOf } from '../workers/git-pins.js';
 import type { Said } from '../workers/ignored-aside.js';
 import { paths } from '../core/paths.js';
-import { createAsker } from './ask.js';
+import { createAsker, type Asker } from './ask.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import * as results from './results.js';
 import { KILLED_BY_YOU } from '../core/words.js';
 import * as rulesFiles from '../workers/rules-files.js';
@@ -754,6 +756,20 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     expect(retry.questionId).toBe(`reclaim:${encodeURIComponent(r.repo)}:${r.id}`);
   });
 
+  it('keeps a checkout whose task is resumed while its agreed removal waits', async () => {
+    const r = await dirtyPair(), held = Promise.withResolvers<undefined>();
+    r.attach();
+    const card = await r.nextCard(), removal = vi.spyOn(results, 'reclaim'), turn = oneAtATime(r.path, () => held.promise);
+    expect(r.asker.answer(card.questionId, 'delete')).toBe(true);
+    await vi.waitFor(() => { expect(removal.mock.calls.map(([, , row]) => row.id)).toContain(r.id); }, WAIT);
+    r.store.updateTask(r.id, { state: 'running' });
+    held.resolve(undefined);
+    await turn;
+    await vi.waitFor(() => { expect(board(r.store, r.other.id)?.worktree).toBe(''); }, WAIT);
+    expect(readFileSync(join(r.path, UNCOMMITTED), 'utf8')).toBe('uncommitted work\n');
+    expect([board(r.store, r.id)?.worktree, r.alerts]).toEqual([r.path, []]);
+  });
+
   /** A worker that writes a file, commits nothing, and waits to be stopped — what a task `/kill g1` stops mid-leg
    *  leaves in its checkout, and what the kill tells the owner stays. */
   const leavesWork = (): WorkerAdapter =>
@@ -1093,6 +1109,14 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     expect([gone.cards.length, existsSync(gone.path), (board(gone.store, gone.id)?.dismissedAt ?? 0) > 0]).toEqual([1, false, true]);
   });
 
+  it('keeps them where the phone that said delete was cut off since', async () => {
+    const r = await readyTask();
+    writeFileSync(join(r.path, UNCOMMITTED), 'not committed\n');
+    const asker = { ask: (_text: string, _options: readonly string[], extra?: Parameters<Asker['ask']>[2]) => { extra?.answeredOff?.(() => CUT_OFF); return Promise.resolve('delete'); } };
+    expect(await dropTask({ store: r.store, bus: createBus(), asker }, r.id)).toEqual(err(CUT_OFF));
+    expect([existsSync(join(r.path, UNCOMMITTED)), board(r.store, r.id)?.dismissedAt]).toEqual([true, 0]);
+  });
+
   it('keeps a checkout whose files changed while the card was up: the word was for the files it named', async () => {
     const late = await droppedHolding((path) => { writeFileSync(join(path, 'later.md'), 'since the card\n'); return 'delete'; });
     expect(late.dropped.ok ? '' : late.dropped.error).toContain('later.md');
@@ -1137,7 +1161,7 @@ describe('what git ignores that a task made outlives its checkout', () => {
       mkdirSync(join(repo, 'node_modules', 'left-pad'), { recursive: true });
       writeFileSync(join(repo, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
     } });
-    expect(await copyIncluded(r.repo, r.path)).toEqual(['.env']);
+    expect(await copyIncluded(r.repo, r.path)).toEqual({ copied: ['.env'], left: [] });
     const at = (rel: string): string => join(r.path, rel);
     for (const dir of ['out/clips', 'node_modules/new-pkg', '.venv/bin', 'venv/bin', 'target/debug']) mkdirSync(at(dir), { recursive: true });
     writeFileSync(at('.env.local'), 'MADE=by the task\n');

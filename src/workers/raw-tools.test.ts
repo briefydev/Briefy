@@ -186,22 +186,43 @@ const spawnOptions = (cwd: string, asked: string[]): SpawnOptions =>
   });
 
 describe('a raw worker’s long commands', () => {
+  /** On a clock the test moves, the next command: it runs until it is killed. */
+  const heldCommand = (): void => {
+    vi.useFakeTimers();
+    const { child } = commandChild();
+    vi.mocked(processes.spawn).mockReturnValueOnce(child);
+    vi.spyOn(process, 'kill').mockImplementation(() => { queueMicrotask(() => child.emit('close', null, 'SIGKILL')); return true; });
+  };
+  const stoppedNow = async (settled: ReturnType<typeof vi.fn>): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledExactlyOnceWith({ ok: false, error: `\n\n${TIMED_OUT}` });
+  };
+
   // Every command was stopped at two minutes, so a whole test suite or build never finished.
   it.each([
     [undefined, RAW.toolTimeoutMs],
     [300_000, 300_000],
     [RAW.toolTimeoutMostMs * 2, RAW.toolTimeoutMostMs],
   ])('asked for %s ms, a command is stopped at %s', async (asked, limit) => {
-    vi.useFakeTimers();
-    const { child } = commandChild();
-    vi.mocked(processes.spawn).mockReturnValueOnce(child);
-    vi.spyOn(process, 'kill').mockImplementation(() => { queueMicrotask(() => child.emit('close', null, 'SIGKILL')); return true; });
+    heldCommand();
     const settled = vi.fn();
     void callRawTool(spawnOptions('/worktree', []), 'bash', { command: 'npm test', ...(asked === undefined ? {} : { timeout_ms: asked }) }).then(settled);
     await vi.advanceTimersByTimeAsync(limit - 1);
     expect(settled).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toHaveBeenCalledExactlyOnceWith({ ok: false, error: `\n\n${TIMED_OUT}` });
+    await stoppedNow(settled);
+  });
+
+  it('has its time limit stand still while a push it made is asked about', async () => {
+    heldCommand();
+    const settled = vi.fn(), answer = Promise.withResolvers<undefined>();
+    let asking = (): void => undefined;
+    void callRawTool(spawnOptions('/worktree', []), 'bash', { command: './ship.sh' }, (clock) => { asking = () => { clock.hold(answer.promise); }; return Promise.resolve({}); }).then(settled);
+    await vi.advanceTimersByTimeAsync(RAW.toolTimeoutMs - 1);
+    asking();
+    await vi.advanceTimersByTimeAsync(RAW.toolTimeoutMs);
+    expect(settled).not.toHaveBeenCalled();
+    answer.resolve(undefined);
+    await stoppedNow(settled);
   });
 
   // The middle of a long log was gone for good: nothing said where the rest was, and running it again cut it again.

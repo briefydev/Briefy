@@ -7,13 +7,12 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
-import { paths } from '../core/paths.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
 import { taken } from '../core/taken.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
-import { askedBy, askedElsewhere, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
+import { alwaysYours, askedBy, askedElsewhere, decidedAt, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
 import { ownLaunch } from '../tools/own-launch.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
 import { heldInPlan, plannedTurn } from '../tools/planning.js';
@@ -25,9 +24,7 @@ import { harnessCards } from '../tools/site-cards.js';
 import type { ToolContext } from '../tools/types.js';
 import { carded, forCall, personTyped, PLANNED, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
-import { EDITS } from './snapshot.js';
-
-const editsDir = (): string => join(paths.home, EDITS);
+import { editsDir } from './snapshot.js';
 
 /** A file this large is not kept: `^Z` says it cannot put it back, rather than copying a build artefact on every edit. */
 const KEEP_BYTES = 5_000_000;
@@ -51,8 +48,14 @@ export const keepNow = (path: string): Copy | undefined => {
   return copied.ok ? { path, id, kept } : undefined;
 };
 
-/** Whose turn a call is on. The line is spent as its turn ends: a turn the CLI starts itself after it is nobody's. */
-const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] => ({ remote: ctx.turnDoor === 'remote', typed: personTyped(ctx) && (ctx.turnLine ?? '') !== '' });
+/** Whether the turn is a line the person typed at this machine, while that line stands. */
+const onTypedLine = (ctx: ToolContext): boolean => personTyped(ctx) && (ctx.turnLine ?? '') !== '';
+/** Whose turn a call is on. The line is spent as its turn ends: a turn the CLI starts itself after it is nobody's, but in
+ *  the person's own session, which takes no turn of anyone else's. */
+const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] => {
+  const remote = ctx.turnDoor === 'remote';
+  return { remote, theirs: (ctx.asYou === true && !remote) || onTypedLine(ctx) };
+};
 
 export const createOwnDoor = (o: { readonly permits: Permits; readonly context: () => ToolContext; readonly turn?: () => string }): OwnDoor => {
   const open = new Map<string, Open>();
@@ -75,17 +78,17 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   /** Each edit's measured line, kept for its row: the CLI's hook measures before the answer comes back. */
   const lines = new Map<string, string>();
   /** The dial's answer, or the person's on a card where the harness hands them the call. */
-  const dialled = async ({ tool, input }: OwnDecided, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
+  const dialled = async ({ tool, input, ...kept }: OwnDecided, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
     const why = tool.name === 'other' || (await tool.permissionOf(input, ctx)) === 'write' ? askedElsewhere(ctx, tool.name === 'edit' ? 'edit' : 'other') : '';
     const reason = [asked.reason, why].filter((part) => part !== '').join('\n');
-    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }), input, ctx);
+    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }, alwaysYours(kept, ctx, asked)), input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
   /** What a read or an edit is told with nobody asked. */
   const unasked = (call: OwnCall, ctx: ToolContext): string | null => (call.kind === 'edit' && ctx.tasks.profile() === 'plan' ? PLANNED : call.kind === 'read' ? skippedRead(call, ctx) : null);
   const commands = ownCommands(dialled);
   return {
-    asYou: ownLaunch({ context: o.context, commands, turn: o.turn }),
+    typed: () => onTypedLine(o.context()), asYou: ownLaunch({ context: o.context, commands, turn: o.turn }),
     apart: (mine, launch) => createOwnDoor({ ...o, context: () => sessionTurn(o.context(), { mine: mine(), launch }) }),
     measured: async (id) => {
       const kept = commands.kept(id);
@@ -99,7 +102,8 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       const ctx = await plannedTurn(call, callId === undefined ? o.context() : forCall(o.context(), callId), asked);
       if (typeof ctx === 'string') return ctx;
       if (call.kind === 'shell') return ownRefusal(call, onTurn(ctx)) ?? commands.permit(call, ctx, { callId, asked });
-      return (asked.person ? null : unasked(call, ctx)) ?? dialled(await ownTool(call, ctx.cwd), ctx, asked);
+      const at = await decidedAt(ctx, call);
+      return (asked.person ? null : unasked(call, at)) ?? dialled(await ownTool(call, at.cwd, ctx.cwd), at, asked);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),

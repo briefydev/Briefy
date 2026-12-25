@@ -17,12 +17,12 @@ import { NATIVE_PROFILES } from '../providers/login-homes.js';
 import { agentHomes } from './agent-homes.js';
 import type { JailSpec } from './jail.js';
 import { CONTAINER_HOMES } from './jail-containers.js';
-import { sbString } from './jail-net.js';
+import { forwards, sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
 import { seeCacheLogins } from './cache-logins.js';
 import { installedCaches } from './installed-caches.js';
 import { installedPrograms, lookForInstalled } from './installed-programs.js';
-import { jailTemps, NPM_CONTENT, trustBundle } from './scratch.js';
+import { jailTemps, NPM_CONTENT, trustBundles } from './scratch.js';
 
 /** Open under the home, each as a path from it. One with a folder in it opens that much of its first folder alone:
  *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins; `.npm/_cacache` is npm's,
@@ -107,13 +107,16 @@ const movedConfig = (home: string): string | null => {
  *  home, your temp folder, Briefy's own program, the checkout a look reads — followed through every link. `written`: the
  *  roots a worker writes, and may replace with a link, resolved beside themselves (`realBeside`) as their write rules
  *  are, so the next jail opens the link and never what it names. `exact`: spelled as the disk has them already, below a
- *  root resolved once (`deps.ts linkedOf`) or resolved as the daemon starts (`named-folders.ts`), and never resolved
+ *  root resolved once (`deps.ts linkedOf`) or resolved as the daemon starts (`named-folders.ts`, `RUNTIME`), and never resolved
  *  again: a folder of the repo's tree may be a link a landed commit made. A folder a room shares is none of these: it is opened after the secrets. */
 export type Owned = { readonly vouched: readonly string[]; readonly written?: readonly string[]; readonly exact?: readonly string[] };
+/** **Briefy's own program**, which starts the forwarder in a jail (`jail.ts HOLD`): the file itself, however Briefy was
+ *  started; what is closed over it stays closed. Resolved once, as Briefy starts: a link put in its place since opens nothing. */
+export const RUNTIME = real(process.execPath);
 const ownedBy = (s: JailSpec): Owned => ({
   vouched: [paths.home, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.cache === undefined ? [] : [s.cache]), ...jailTemps(s, () => []).own.filter((t) => s.temps?.includes(t) !== true)],
-  written: [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.temps ?? []), ...[s.scratch, s.goalFiles].filter((p) => p !== undefined), trustBundle()],
-  exact: [...(s.linked ?? []), ...(s.named ?? [])],
+  written: [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.temps ?? []), ...[s.scratch, s.goalFiles].filter((p) => p !== undefined), ...Object.values(trustBundles())],
+  exact: [...(s.linked ?? []), ...(s.named ?? []), ...(forwards(s) ? [RUNTIME] : [])],
 });
 
 /** **The line drawn through the home**: the `entries` of `homes`, and every entry of a moved `.config`, closed but `open`
@@ -198,6 +201,7 @@ const UNSEALED: Seal = () => [];
 
 /** **The line on bubblewrap**: the home a fresh tmpfs, the opened entries bound back read-only, a link made again as the
  *  link it is, parents before what is in them. Read as the home stands at the spawn: what is opened later is not there.
+ *  An opened entry gone by the time bubblewrap starts has nothing to read, so it is passed over (`-try`).
  *  `sealed` goes after the last mount into the home: its tmpfs takes no new entry, so a write to the home is refused as
  *  the root's read-only bind refused it, and the binds in it keep their own modes.
  *  Not a read-only remount: bubblewrap refused that one on the runner ("Unable to remount destination"). */
@@ -209,7 +213,7 @@ const homeLayout = (line: HomeLine, own: readonly string[]): { readonly roots: r
   const show = (p: string): readonly string[] => {
     if (!notLink(p)) return ['--symlink', readlinkSync(p), p];
     const found = statSync(p, { throwIfNoEntry: false });
-    return found?.isDirectory() === true || found?.isFile() === true ? ['--ro-bind', p, p] : [];
+    return found?.isDirectory() === true || found?.isFile() === true ? ['--ro-bind-try', p, p] : [];
   };
   // An `exact` path is bound only where it is still the disk's own spelling, or a link made again: a bind follows every
   // link in its source, and one a landed commit made in a folder of the repo's tree would bind what it names.
@@ -218,18 +222,22 @@ const homeLayout = (line: HomeLine, own: readonly string[]): { readonly roots: r
   // A line of the dot entries alone shows the rest of the home again.
   const others = line.entries === 'dots' ? entriesOf(home).filter((name) => !name.startsWith('.')).map((name) => join(home, name)) : [];
   const shown = [...others, ...opened].filter((p) => show(p).length > 0);
-  return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: sealedOf(line, home, [...shown, ...own.filter((o) => o !== home && within(o, home))], configs) };
+  const made = madeIn(line, home, [...shown, ...own.filter((o) => o !== home && within(o, home))]);
+  return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...made.flatMap((d) => ['--dir', d]), ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: sealedOf(line, [home, ...made, ...configs]) };
 };
 
-/** **The home's tmpfs sealed**, after every mount into it: it and, where every entry is closed, the folders made in it on
- *  the way to what is bound there take no new entry, and those the line lists for their metadata alone (`listedBy`)
+/** Where every entry of the home is closed, the folders in it on the way to what is bound there: made whether or not that is
+ *  still there, since each is sealed. */
+const madeIn = (line: HomeLine, home: string, bound: readonly string[]): readonly string[] =>
+  line.entries === 'dots' ? [] : unique(bound.flatMap(foldersAbove).filter((d) => d !== home && within(d, home) && !bound.some((b) => within(d, b))));
+
+/** **The home's tmpfs sealed**, after every mount into it: it and the folders made in it (`madeIn`) take no new entry, and those the line lists for their metadata alone (`listedBy`)
  *  cannot be listed either, as seatbelt reads them: each still passed through to what it holds. None inside a folder
  *  hidden after them — a secret folder a PATH folder lies in, the TMPDIR a task's jail hides — whose tmpfs took it away:
  *  bubblewrap stops the spawn on a chmod of what is not there. */
-const sealedOf = (line: HomeLine, home: string, bound: readonly string[], configs: readonly string[]): Seal => {
+const sealedOf = (line: HomeLine, folders: readonly string[]): Seal => {
   const listed = new Set(listedBy(line));
-  const made = line.entries === 'dots' ? [] : unique(bound.flatMap(foldersAbove).filter((d) => d !== home && within(d, home) && !bound.some((b) => within(d, b))));
-  return (hidden) => [home, ...made, ...configs].filter((d) => !hidden.some((h) => d !== h && within(d, h))).flatMap((d) => ['--chmod', listed.has(d) ? '0111' : '0555', d]);
+  return (hidden) => folders.filter((d) => !hidden.some((h) => d !== h && within(d, h))).flatMap((d) => ['--chmod', listed.has(d) ? '0111' : '0555', d]);
 };
 
 /** Never readable by a worker, whatever the home's line opens — a folder on your PATH, a file your git config includes,

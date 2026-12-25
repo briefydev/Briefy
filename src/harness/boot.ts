@@ -150,7 +150,7 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
     warmth: createWarmth({ idleMs: WORKER.idleSpareMs }),
     asker, askers: new Set(), tellers: new Map(), movers: new Set(),
     // A project made for a line keeps the settings of the folder it was typed in; a later call of the line finds it by its key.
-    offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to, by) => carrySandbox(from, to).then(() => save(carriedFrom(from, to, by))).catch((e: unknown) => { process.stderr.write(`could not keep the settings of ${from} for ${to}: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
+    offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to, by) => carrySandbox(from, to).then(() => save(carriedFrom(from, to, by))).catch((e: unknown) => { process.stderr.write(`could not write the settings ${to} starts on: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
     prepare: createPrepare({ asker, bus, home: homedir(), stateOf: folderState }),
     // The daemon's own logins read the key ring where they are used (task row 109): a key given while it runs needs no restart.
     auth: o.auth ?? (await detectAuth(config().endpoints, { plan: holdsPlan(store.value), live: ownRing(o, store.value, config, save), nativeCodex: config().nativeCodex.enabled })),

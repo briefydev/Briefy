@@ -19,7 +19,7 @@ import { FILES as PREFIX_FILES } from '../evals/shared/prefix-files.js';
 import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';
-import * as environment from '../workers/env.js';
+import * as environment from '../workers/worker-git.js';
 import { briefOf } from '../core/goal.js';
 import { bootHarness, recordedHarness, recording } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
@@ -520,6 +520,8 @@ describe('buildBrief', () => {
     expect(open).toContain('This worker runs unconfined: the jail is off.');
     expect(open).not.toContain('BRIEFY_JAILED');
     expect(front({ ...MAC, jail: 'off', open: true })).toContain('This worker runs unconfined: its work was typed at this machine.');
+    const told = 'a command or a check of this task that installs git hooks may fail';
+    expect([front({ ...MAC, jail: 'off', open: true }).includes(told), front({ ...MAC, jail: 'off', open: true, hooksFolder: true }).includes(told)]).toEqual([false, true]);
     expect(open).toContain('This host is freebsd: check a tool’s flags before relying on them.');
     expect(open).toContain('Your shell is fish: quote a glob or a variable');
     // What `SHELL` holds is repeated only when it is a file name.
@@ -558,7 +560,7 @@ describe('buildBrief', () => {
     if (git !== 'available') probe.mockResolvedValue({ ok: false, error: diagnostic, ...(git === 'missing' ? { missing: 'git' as const } : {}) });
     try {
       const started = await b.runner?.run('1', 'add a route', 'implement');
-      expect(probe).toHaveBeenCalledWith(cwd);
+      expect(probe.mock.calls[0]?.[0]).toBe(cwd);
       if (git === 'broken' || git === 'different resolution') {
         expect(started).toEqual({ ok: false, error: diagnostic });
         expect(sent).toEqual([]);

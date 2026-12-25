@@ -4,6 +4,7 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus, WaitingLine } from '../core/events.js';
 import { FRONT, LATENCY } from '../core/budgets.js';
+import type { Off } from '../core/cut-off.js';
 import { oneAtATime } from '../core/one-at-a-time.js';
 import { err, ok, type Result } from '../core/result.js';
 
@@ -13,7 +14,7 @@ export type Filed = (filed: readonly string[]) => Filing;
 
 /** Whoever sent a line, gone (`aborted`) or still there to read its answer — and, for a named line, told each task its turn
  *  sets going as it does (`filed`), so a Briefy that stops before the answer has left word of them (`turn-join.ts`). */
-export type Caller = Pick<AbortSignal, 'aborted'> & { readonly request?: RequestIdentity; readonly filed?: (ids: readonly string[]) => void };
+export type Caller = Pick<AbortSignal, 'aborted'> & { readonly request?: RequestIdentity; readonly filed?: (ids: readonly string[]) => void; /** Why the line is not run, whoever waits for it. */ readonly off?: Off | undefined };
 
 /** One of a turn's own acts — a filing, a resume — run under the line it answers (`Lane.own`). */
 export type Own = <T>(act: () => T) => T;

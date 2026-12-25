@@ -23,14 +23,14 @@ import { inForce } from './shadow.js';
 import { declaredChecks } from './checks.js';
 import { WAITS_FOR_START } from '../core/words.js';
 import { alreadyFiled, fileTask } from './identity.js';
-import { taskIn } from '../memory/store.js';
+import { taskRows, taskIn, goalIn } from '../memory/store.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { landingSaid, wayFor } from './merge-way.js';
 import { compileMemory } from '../memory/compile.js';
 import { dependencyGoal } from './goal-stack.js';
 import { ensureCommitIdentity, gitIn, IDENTITY_FAILED } from '../workers/worktree.js';
 import { preparing } from './preparing.js';
-import { CANCELLED } from './dispatch.js';
+import { CANCELLED } from './dispatch.js'; import type { Off } from '../core/cut-off.js';
 
 /** What filing needs of the front: the repo, its store and bus, the runner, the asker for a plan card, and the
  *  offer to make a bare folder a repo. */
@@ -39,7 +39,7 @@ export type Filing = {
   /** **The turn's stop** (`front-grow.ts growingDoor`): stopped before its row is written, the line is not filed and the
    *  call answers `tool call cancelled` — the "nothing came of it" its stop line says (walk 7: Esc while the folder became
    *  a repo said so, and the filing went on and filed #7). A copy-in a card went on with is the card's (`cards`). */
-  readonly stopped?: () => boolean;
+  readonly stopped?: () => boolean; /** Why it is not filed, a card's too. */ readonly off?: Off | undefined;
   readonly cwd: string;
   readonly repo: string;
   readonly store: Store;
@@ -79,10 +79,7 @@ type Fork = { readonly start: { readonly from?: string } };
 
 type Filed = { readonly id: string; readonly input: string; readonly line: string };
 
-const rowState = (o: Filing, id: string): string | undefined => {
-  const rows = o.store.tasks();
-  return rows.ok ? rows.value.find((r) => r.id === id)?.state : undefined;
-};
+const rowState = (o: Filing, id: string): string | undefined => taskRows(o.store).find((r) => r.id === id)?.state;
 
 /** **Money is yours**: work the chat chose, whose first worker bills a key per call, starts only from your answer below
  *  full-auto; everything else starts at once, its ack naming `/kill`. A stop withdraws the card, and a task stopped or
@@ -153,7 +150,7 @@ const SEND_AGAIN = 'this folder is a repo now — send the line again to file it
 const wordsOf = (input: string, said: Said): readonly string[] => (said.owner === undefined || said.owner === input ? [input] : [said.owner, input]);
 
 /** The call a card names, where its long copy says how far it is, and who sent the line when no terminal did. */
-const callOf = (said: Said): { readonly callId?: string; readonly progress?: (text: string) => void; readonly from?: string; readonly own?: true } => ({ ...(said.origin.facts?.ranAsPerson === true ? { own: true } : {}), ...(said.callId === undefined ? {} : { callId: said.callId }), ...(said.progress === undefined ? {} : { progress: said.progress }), ...(said.from === undefined ? {} : { from: said.from }) });
+const callOf = (said: Said): { readonly callId?: string; readonly progress?: (text: string) => void; readonly from?: string; readonly own?: true; readonly atMachine?: true } => ({ ...(said.origin.facts?.ranAsPerson === true ? { own: true } : {}), ...(said.callId === undefined ? {} : { callId: said.callId }), ...(said.progress === undefined ? {} : { progress: said.progress }), ...(said.from === undefined ? {} : { from: said.from }), ...(said.atMachine === true ? { atMachine: true } : {}) });
 
 /** What the offer for this folder settled on, or why it could not be raised. */
 const offerSettled = async (o: Filing, how: Parameters<Offer>[1]): Promise<Result<string, string>> => {
@@ -189,7 +186,7 @@ const filedThere = async (o: Filing, at: MadeAt, line: { readonly input: string;
  *  never waited on twice. Stopped meanwhile, nothing is filed: the call says it was cancelled. */
 const refiled = async (o: Filing, input: string, said: Said, { born }: Born): Promise<string> => {
   const moved = await (o.moved?.() ?? Promise.resolve(err(SEND_AGAIN)));
-  if (!moved.ok) return moved.error === CANCELLED ? CANCELLED : [born, moved.error].filter((line) => line !== '').join(' — ');
+  if (!moved.ok) return moved.error === CANCELLED ? o.off?.() ?? CANCELLED : [born, moved.error].filter((line) => line !== '').join(' — ');
   const ack = await delegated(moved.value, input, said);
   return born === '' ? ack : `${ack}\n${born}`;
 };
@@ -234,6 +231,8 @@ export type Said = {
   /** Who sent that line when it was not a terminal's composer (`front-actions.ts lineFrom`: the phone, a script): no
    *  terminal moves into a project made for it, so the model is told the line was not sent again there. */
   readonly from?: string;
+  /** The user typed it at this machine: a project made for it keeps the settings of the folder it was typed in. */
+  readonly atMachine?: true;
   /** **Where the work belongs** (the delegate's `project`, piece 5 of the cards step): a project Briefy made, by name, or
    *  `new` for a project of its own — a line for another client typed in this one's folder — and `new: <name>` names its
    *  folder. Absent, it is filed here. */
@@ -323,10 +322,7 @@ const namedIn = (named: readonly string[], line: { readonly input: string; reado
 const cards = <T>(t: { readonly carded?: true }, work: () => T): T => (t.carded === true ? withoutCancellation(work) : work());
 
 /** Where a filing lands: its goal's branch, else HEAD. */
-const landsAt = (o: Filing, on: string | null, head: string): string => {
-  const goal = on === null ? null : o.store.goal(on);
-  return (goal?.ok === true ? goal.value?.branch : null) ?? head;
-};
+const landsAt = (o: Filing, on: string | null, head: string): string => (on === null ? null : goalIn(o.store, on)?.branch) ?? head;
 /** What refuses a check name the project does not declare where the work lands, or ''. */
 const unknownChecks = async (o: Filing, said: Said, at: string): Promise<string> => {
   const asked = [said.checks, ...(said.plan?.tasks ?? []).map((t) => t.checks)].flatMap((names) => names ?? []);
@@ -413,6 +409,8 @@ export const delegated = async (o: Filing, input: string, said: Said): Promise<s
   const next = await oneAtATime(`filing:${o.repo === '' ? o.cwd : o.repo}`, async () => {
     const r = await read;
     if (!r.ok) return r.error;
+    // Asked before the stop, which a cut-off sets as well: the answer says why.
+    const off = o.off?.() ?? null; if (off !== null) return off;
     if (r.value.carded !== true && o.stopped?.() === true) return CANCELLED;
     // After a copy-in, the row and its setup are the card's too (`cards`).
     const row = cards(r.value, () => written(o, r.value)), noted = (ack: string): string => (r.value.note === '' ? ack : `${ack}\n${r.value.note}`);

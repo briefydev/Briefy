@@ -1,17 +1,18 @@
-// Native startup refuses unsupported values and linked config before any inspection process can run.
+// The native owner's startup policy, and what a worker and a chat are given on it.
 import { describe, expect, it, vi, type TestContext } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chmod, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { profileSafety, profileStamp, nativePolicy } from './native-policy.js';
+import { nativePolicy } from './native-policy.js';
+import { settleProfile } from './native-profile.js';
 import { standIn, tempDir, tempRepo } from '../workers/fixture.js';
 import { needs, onHost } from '../workers/jail-fixture.js';
 import { onPath, shippedCodex } from './cli-bins.js';
 import { NATIVE_RUNTIME_IDENTITY, nativeRuntime, verifyRuntime } from './native-runtime.js';
+import * as sockets from './codex-socket.js';
 import { nativeOwner, stopNativeOwner } from './native-owner.js';
 import { codexDynamicSettings } from './codex-dynamic.js';
 import { codexThreadProvider } from './codex-thread.js';
@@ -257,13 +258,13 @@ describe('the native Codex startup policy', () => {
   it('enables worker image viewing, keeps front tools off and preserves command inspection', async () => {
     const inspect = vi.mocked(promisify(execFile));
     const passthrough = inspect.getMockImplementation();
-    inspect.mockResolvedValueOnce({ stdout: 'view_image stable true\nshell_tool stable true\nhooks stable true\nimage_generation stable true\n', stderr: '' });
+    inspect.mockResolvedValueOnce({ stdout: 'view_image stable true\nshell_tool stable true\nhooks stable true\nimage_generation stable true\nmulti_agent_v2 stable false\n', stderr: '' });
     inspect.mockResolvedValueOnce({ stdout: '{"models":[]}', stderr: '' });
     try {
       const policy = await nativePolicy('/stand-in/codex', await tempDir());
       if (!policy.ok) throw new Error(policy.error);
       const flags = configFlags(policy.value.config).join(' ');
-      for (const said of ['--enable view_image', '--enable shell_tool', '--enable unified_exec', '--disable hooks', '--disable code_mode_host', '--disable image_generation']) expect(flags).toContain(said);
+      for (const said of ['--enable view_image', '--enable shell_tool', '--enable unified_exec', '--disable hooks', '--disable code_mode_host', '--disable image_generation', '--disable multi_agent_v2', '--disable connectors']) expect(flags).toContain(said);
       expect(flags).not.toContain('features.');
       for (const mcp of [undefined, true] as const) {
         // The owner says the features its policy names; a chat thread starts from all of them (`codex-sealed.ts onOwner`).
@@ -285,10 +286,10 @@ describe('the native Codex startup policy', () => {
     expect(inspect.getMockImplementation()).toBe(passthrough);
   });
 
-  onHost('a writable native thread never persists project trust or breaks the next profile validation', async (ctx) => {
+  onHost('a writable native thread never persists project trust or a rule in the profile', async (ctx) => {
     await needsPinned(ctx);
     // No login and no model turn: any provider traffic can reach only a closed loopback port.
-    const { profile, server } = await policyOwner('http://127.0.0.1:9/v1');
+    const { bin, profile, server } = await policyOwner('http://127.0.0.1:9/v1');
     const cwd = await tempRepo();
     try {
       for (let lease = 0; lease < 2; lease += 1) {
@@ -296,7 +297,8 @@ describe('the native Codex startup policy', () => {
         const opened = await server.call('thread/start', { ...settings, model: 'gpt-6.1-sol', sandbox: 'danger-full-access' });
         expect(opened.ok, opened.ok ? '' : opened.error).toBe(true);
         expect(await readFile(join(profile, 'config.toml'), 'utf8')).toBe('');
-        expect((await profileStamp(profile)).ok).toBe(true);
+        expect(await settleProfile(profile, bin)).toEqual(ok(undefined));
+        expect(await readdir(profile)).toEqual(expect.arrayContaining(['config.toml']));
       }
     } finally { expect((await stopNativeOwner(server)).ok).toBe(true); }
   }, 30000);
@@ -313,6 +315,21 @@ describe('the native Codex startup policy', () => {
     };
     const { server } = await policyOwner('http://127.0.0.1:9/v1', slow);
     expect((await stopNativeOwner(server)).ok).toBe(true);
+  }, 30000);
+
+  onHost('takes control from the daemon that started it alone, and keeps its token out of the profile', async (ctx) => {
+    await needsPinned(ctx);
+    const joins = vi.spyOn(sockets, 'codexSocket');
+    const { profile, server } = await policyOwner('http://127.0.0.1:9/v1');
+    try {
+      const [url = '', token = ''] = joins.mock.lastCall ?? [];
+      expect(token).toHaveLength(64);
+      expect((await sockets.codexSocket(url, 'b'.repeat(64))).ok).toBe(false);
+      expect((await server.call('model/list', {})).ok).toBe(true);
+      const kept = (await readdir(profile, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+      expect(kept.length).toBeGreaterThan(0);
+      expect((await Promise.all(kept.map(async (file) => [file, (await readFile(file)).includes(token)] as const))).filter(([, has]) => has)).toEqual([]);
+    } finally { joins.mockRestore(); expect((await stopNativeOwner(server)).ok).toBe(true); }
   }, 30000);
 
   // #2300 (2026-10-28): a native worker said "this session cannot display local images" of the frames it drew, and fetched a
@@ -362,21 +379,4 @@ describe('the native Codex startup policy', () => {
       expect((await retireNativeLease(lease.value)).ok).toBe(true);
     } finally { model.close(); expect((await stopNativeOwner(server)).ok).toBe(true); }
   }, 60000);
-
-  it('accepts scalar preferences and the file auth store, and refuses known unsafe, nested and unknown settings', () => {
-    expect(profileSafety('model="gpt-x"\ncli_auth_credentials_store="file"').ok).toBe(true);
-    for (const raw of ['notify=["touch", "marker"]', '[features]\nhooks=true', '[mcp_servers.unsafe]\ncommand="sh"', 'cli_auth_credentials_store="keyring"', '[model]\nunsafe=true', 'new_setting=true', 'invalid = [']) expect(profileSafety(raw).ok).toBe(false);
-  });
-  onHost('rejects a changed unsafe config before inspecting a binary, and rejects a config symlink', async () => {
-    const profile = await tempDir(), outside = await tempDir();
-    const marker = join(outside, 'inspection-ran'), bin = join(outside, 'inspect');
-    await writeFile(bin, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`); await chmod(bin, 0o700);
-    expect((await profileStamp(profile)).ok).toBe(true);
-    await writeFile(join(profile, 'config.toml'), 'notify=["touch", "unsafe"]');
-    expect((await nativePolicy(bin, profile)).ok).toBe(false);
-    expect(existsSync(marker)).toBe(false);
-    const linked = await tempDir();
-    await symlink(join(profile, 'config.toml'), join(linked, 'config.toml'));
-    expect((await profileStamp(linked)).ok).toBe(false);
-  });
 });

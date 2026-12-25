@@ -13,8 +13,8 @@ import { BRIEF, WORKER } from '../core/budgets.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
 import { cited, compileMemory } from '../memory/compile.js';
-import { recallInContext, taskIn, taskMemoryContext, type Store, type TaskRow } from '../memory/store.js';
-import { writtenBy } from '../memory/work-origin.js';
+import { recallInContext, taskIn, taskMemoryContext, taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { writtenBy } from '../memory/origin-text.js';
 import { memoryGoalOf, type MemoryContext } from '../memory/store-memories.js';
 import { forRepo } from '../memory/store-repo.js';
 import { readersSpec, specAndReview, splitSpec } from './spec.js';
@@ -47,7 +47,7 @@ const CHECKS_RULE = 'Briefy runs the checks .briefy.json declares at your base o
  *  (`legs.ts briefFor`), never assumed: a worker that wrote GNU flags on macOS, or an unquoted glob in zsh, spent turns
  *  on the shell's error rather than the task. The same for every task of this daemon in this mode, so it stays in the
  *  cached front. */
-export type HostEvidence = { readonly platform: NodeJS.Platform; readonly shell: string; readonly jail: JailBackend; readonly net: Net; /** `Leased.open`. */ readonly open?: true | undefined };
+export type HostEvidence = { readonly platform: NodeJS.Platform; readonly shell: string; readonly jail: JailBackend; readonly net: Net; /** `Leased.open`. */ readonly open?: true | undefined; readonly hooksFolder?: true | undefined };
 /** Without a reading — a bench arm, an eval — the worker is told to take one, never told a machine. */
 const UNREAD_HOST = 'This brief carries no reading of the host: before relying on a tool’s flags, run `uname -s` and `echo $SHELL`, and write for what they say.';
 const MACHINES: Partial<Record<NodeJS.Platform, string>> = {
@@ -76,24 +76,22 @@ const NETS: Readonly<Record<Net, string>> = {
  *  reads as having run nothing. */
 const NESTED: Partial<Record<JailBackend, string>> = { seatbelt: ' macOS refuses a sandbox nested inside it, so a check that starts one cannot run here.' };
 /** A check the jail cannot run is said as host-only: never a reason to clear the mark or to rewrite what it expects. */
-const jailSaid = ({ jail, net, open }: HostEvidence): string =>
+const jailSaid = ({ jail, net, open, hooksFolder }: HostEvidence): string =>
   jail === 'off'
-    ? `This worker runs unconfined: ${open === true ? 'its work was typed at this machine' : 'the jail is off'}. ${NETS[net]}`
+    ? `This worker runs unconfined: ${open === true ? 'its work was typed at this machine' : 'the jail is off'}. ${hooksFolder === true ? 'On this git a command or a check of this task that installs git hooks may fail; hooks already installed run as usual. ' : ''}${NETS[net]}`
     : `You run inside the ${jail} jail, marked ${JAILED}=${jail}: never unset or override that mark — checks read it to skip host-only cases.${NESTED[jail] ?? ''} Report a check the jail cannot run as host-only; never rewrite an expected output to what the jail produced. ${NETS[net]}`;
 const hostRules = (h: HostEvidence | undefined): readonly string[] =>
   h === undefined ? [UNREAD_HOST] : [jailSaid(h), `${MACHINES[h.platform] ?? `This host is ${h.platform}: check a tool’s flags before relying on them.`} ${shellSaid(h.shell)}`];
 /** The machine this lease's worker runs on: the daemon's own platform and the shell it hands on (`workers/env.ts` keeps
  *  `SHELL`), and the jail the pool wrapped it in — read here, so the brief tells no worker a machine it is not on. */
-export const hostOf = (lease: Pick<Leased, 'jail' | 'open'>): HostEvidence => ({ platform: process.platform, shell: process.env['SHELL'] ?? '', jail: lease.jail.backend, net: lease.jail.net, open: lease.open });
+export const hostOf = (lease: Pick<Leased, 'jail' | 'open' | 'hooksFolder'>): HostEvidence => ({ platform: process.platform, shell: process.env['SHELL'] ?? '', jail: lease.jail.backend, net: lease.jail.net, open: lease.open, hooksFolder: lease.hooksFolder });
 
 /** Said first to a session taken up again, whose brief told it that it ran open and which goes on in the sandbox. */
 export const sandboxedNow = (was: Pick<Leased, 'open'>, now: Leased): string => (was.open === true && now.open !== true ? `This task now goes on in the sandbox. ${jailSaid(hostOf(now))}\n` : '');
 
 /** The other live tasks `of` says yes to. */
-export const liveBeside = (store: Store, taskId: string, of: (id: string) => boolean): readonly TaskRow[] => {
-  const rows = store.tasks();
-  return (rows.ok ? rows.value : []).filter((r) => r.id !== taskId && (r.state === 'running' || r.state === 'blocked' || r.state === 'verifying') && of(r.id));
-};
+export const liveBeside = (store: Store, taskId: string, of: (id: string) => boolean): readonly TaskRow[] =>
+  taskRows(store).filter((r) => r.id !== taskId && (r.state === 'running' || r.state === 'blocked' || r.state === 'verifying') && of(r.id));
 /** What they are doing, for the brief's sibling segment. */
 export const siblingsOf = (store: Store, taskId: string, of: (id: string) => boolean = () => true): string[] =>
   liveBeside(store, taskId, of)

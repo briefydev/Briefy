@@ -6,6 +6,7 @@
 // invents is judged by regex, and the repo's own checks are the gate.
 import type { EventBus } from '../core/events.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
+import { orThrow } from '../core/result.js';
 import { contentWords } from '../core/tokens.js';
 import { taskIn, taskMemoryContext, type Store } from '../memory/store.js';
 import { declaredChecks } from './checks.js';
@@ -52,15 +53,11 @@ export type CompilerDeps = {
 const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mode; readonly taskId?: string; readonly goalId?: string }, carried: readonly Acceptance[] = []): { readonly feedback: readonly string[] } => {
   const words = contentWords(o.line);
   const context = taskMemoryContext(d.store, d.repo, o.taskId), id = o.taskId ?? o.goalId, told = id === undefined ? keptHere(d.store, d.repo) : toldFor(d, id);
-  const hits = told.recall(words.join(' '), RECALL, d.repo, { goalId: context.goalId ?? null });
-  if (!hits.ok) throw hits.error;
-  const found = hits.value;
+  const found = orThrow(told.recall(words.join(' '), RECALL, d.repo, { goalId: context.goalId ?? null }));
   // Standing corrections are found by the mode they were filed under (`carriedFor`), ahead of what the wording recalls.
   // Only the user's own words are acceptance: a worker's note is not, and neither is the reason of a dismissal.
   const theirs = (m: { readonly provenance: string; readonly source: string }): boolean => m.provenance === 'user' && !dismissed(m);
-  const kept = told.byKind('feedback', d.repo, context.goalId ?? null);
-  if (!kept.ok) throw kept.error;
-  const corrections = kept.value.filter(theirs);
+  const corrections = orThrow(told.byKind('feedback', d.repo, context.goalId ?? null)).filter(theirs);
   // A carried correction is still theirs even when the new task's wording no longer recalls it.
   const inherited = carried.length === 0 ? [] : corrections.filter((m) => carried.some((a) => a.shall === m.text)).map((m) => m.text);
   return { feedback: [...new Set([...carriedFor(corrections, o), ...found.filter((m) => m.kind === 'feedback' && theirs(m)).map((m) => m.text), ...inherited])] };
@@ -69,10 +66,7 @@ const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mo
 const RECALL = 8;
 
 /** A row a stop has already closed: a card a draft would raise for it stands for the whole of `WORKER.askTimeoutMs`. */
-const closed = (store: Store, taskId: string): boolean => {
-  const rows = store.tasks();
-  return rows.ok && rows.value.some((r) => r.id === taskId && TERMINAL.has(r.state));
-};
+const closed = (store: Store, taskId: string): boolean => TERMINAL.has(taskIn(store, taskId)?.state ?? '');
 
 /** What a line compiles to before a task is started on it (row 59): the spec. Nothing is written to a row here but
  *  what the compile's own `phase` says (S205) — a draft made while the plan card is read has none and may go with the

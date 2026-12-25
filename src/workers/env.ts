@@ -1,26 +1,22 @@
-// A worker's environment (pain 8, E8): what a shell needs to run, and nothing that unlocks an account. Vendor CLIs
+// A sandboxed worker's environment (pain 8, E8): what a shell needs to run, and nothing that unlocks an account. One with
+// no sandbox gets that of the terminal its work was typed in (`terminal-env.ts`). Vendor CLIs
 // keep their own logins in their own files; a long-lived secret in the sandbox env is a leak waiting for a prompt.
 import { execFile } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { connect, createServer, type Server } from 'node:net';
 import { constants } from 'node:fs';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { basename, delimiter, join } from 'node:path';
 import { CHECKS } from '../core/limits.js';
 import { log } from '../core/log.js';
-import { saidBy } from '../core/git-output.js';
-import { ok, err, tryCatch, type Result } from '../core/result.js';
+import { tryCatch } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import type { Jail } from './jail.js';
-import { BORN, OPENED, OWNER } from './owner-mark.js';
-import { scratchEnv } from './scratch.js';
+import { BORN, OPENED, OWNER } from './owner-mark.js'; import { GOAL_FILES, scratchEnv, tempEnv } from './scratch.js';
 import { INSTALLED_NAMES } from './installed-caches.js';
-import { execOff } from './spawn-off.js';
-import { doorRange, PRODUCTION_DOORS } from './door-range.js';
-import { doorProbes } from './door-probes.js';
-import type { TerminalEnvironment } from './terminal-env.js';
+import { doorRange, PRODUCTION_DOORS } from './door-range.js'; import { doorProbes } from './door-probes.js';
+import { terminalEnv, withoutSession, type CliNames, type TerminalEnvironment } from './terminal-env.js';
 const KEEP: readonly string[] = ['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ', 'NODE_OPTIONS', 'NVM_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CI', 'COLUMNS', 'LINES', 'BRIEFY_OWNER', 'BRIEFY_BORN', 'BRIEFY_JAILED', 'BRIEFY_WORKER_PATH', 'BRIEFY_WORKER_SHELL', 'COPILOT_BASH_PATH', ...INSTALLED_NAMES];
 const KEEP_PREFIX: readonly string[] = ['LC_', 'NVM_', 'npm_config_'];
 /** Matched in any case, anywhere in a name. */
@@ -37,11 +33,12 @@ export const WORKER_NAMES = { kept: { names: KEEP, prefixes: KEEP_PREFIX }, secr
 export const isSecret = (name: string): boolean => SECRET.test(name) || SECRET_PREFIX.some((p) => name.startsWith(p));
 const isKept = (name: string): boolean => KEEP.includes(name) || KEEP_PREFIX.some((p) => name.startsWith(p));
 
-/** Allowlist first, then a secret-shaped name is dropped even if it slipped through the allowlist. */
-export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> =>
-  Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && isKept(e[0]) && !isSecret(e[0])));
+/** The whole environment but its secret-shaped names: for a program of Briefy's own that reads what a worker wrote. */
+export const withoutSecrets = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && !isSecret(e[0])));
+/** The names a worker keeps, less any that is secret-shaped. */
+export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => Object.fromEntries(Object.entries(withoutSecrets(base)).filter(([name]) => isKept(name)));
 
-const commandPath = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_PATH'] ?? env['PATH'] ?? '/usr/bin:/bin';
+export const commandPath = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_PATH'] ?? env['PATH'] ?? '/usr/bin:/bin';
 const commandShell = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_SHELL'] ?? env['SHELL'] ?? '/bin/zsh';
 
 /** The installed command tool selects /bin/zsh even with a prepared SHELL. Its supported setting prevents
@@ -80,56 +77,6 @@ const inWorkerShells = (env: Readonly<Record<string, string>>, dir?: string): Re
   return { PATH: `${dir}${delimiter}${commandPath(env)}`, SHELL: shell, BRIEFY_WORKER_PATH: commandPath(env), BRIEFY_WORKER_SHELL: original, COPILOT_BASH_PATH: join(dir, 'bash') };
 };
 
-/** Existing callers keep the string error; acquisition can distinguish an absent executable from a broken Git. */
-export type WorkerGitResult = Result<{ readonly file: string; readonly version: string }, string> & { readonly missing?: 'git' };
-
-/** Only an unprepared shell's spawn failure retries: installed Git failures and prepared launchers stay errors. */
-const probeGitShell = async (shell: string, file: string, o: { readonly cwd: string; readonly env: Record<string, string>; readonly prepared: boolean }): ReturnType<typeof execOff> => {
-  const run = process.platform === 'win32' ? { file, args: ['--version'] } : { file: shell, args: ['-lc', 'git --version && command -v git'] };
-  const options = { cwd: o.cwd, env: o.env, timeout: 5000 };
-  const result = await tryCatch(() => execOff(run.file, run.args, options));
-  if (result.ok) return result.value;
-  if (o.prepared || process.platform === 'win32' || shell === '/bin/sh' || !('code' in result.error) || result.error.code !== 'ENOENT') throw result.error;
-  return execOff('/bin/sh', run.args, options);
-};
-
-/** The same prepared environment as a worker, including login startup, without a model or an account.
- *  Doctor reports every failure; an absent Git alone does not veto a worker lease. */
-export const workerGit = async (cwd: string): Promise<WorkerGitResult> => {
-  const result = await tryCatch(async () => {
-    const scratch = await mkdtemp(join(tmpdir(), 'briefy-git-'));
-    try {
-      const prepared = await prepareWorkerShells(scratch), { shells } = prepared;
-      const env = spawnEnv({ port: 0, jail: { scratch, ...prepared } });
-      const file = await onPathAsync('git', { ...env, PATH: commandPath(env) });
-      if (file === null) return null;
-      const selected = shells === undefined ? [env['SHELL'] ?? '/bin/sh'] : ['bash', 'zsh'].map((name) => join(shells, name));
-      let version = '';
-      for (const shell of selected) {
-        const ran = await probeGitShell(shell, file, { cwd, env, prepared: shells !== undefined });
-        const lines = ran.stdout.trim().split('\n');
-        if (process.platform !== 'win32' && lines.at(-1) !== file) throw new Error(`worker shell ${shell} resolves git to ${String(lines.at(-1))} instead of ${file}`);
-        version = lines[0] ?? '';
-      }
-      return { file, version };
-    } finally {
-      await rm(scratch, { recursive: true, force: true });
-    }
-  });
-  if (!result.ok) return err(`git unavailable to workers: ${saidBy(result.error).replace(/\s+/gu, ' ').trim()}`);
-  return result.value === null ? { ...err('git unavailable to workers: git is not on the daemon PATH'), missing: 'git' } : ok(result.value);
-};
-
-/** What a Claude Code session marks the shells it opens with: `CLAUDECODE`, `CLAUDE_CODE_*` and the rest of `CLAUDE_*`
- *  (`CLAUDE_AGENT_SDK_VERSION` among them), and `AI_AGENT`. Not `CLAUDE_CONFIG_DIR`: a session only hands on the one
- *  you set, where your own CLI keeps its home, and the daemon reads it (`login-homes.ts claudeHome`, `sharedLogin`). */
-const SESSION_MARK = /^(?:CLAUDECODE|AI_AGENT|CLAUDE_(?!CONFIG_DIR$).*)$/u;
-
-/** `base` without a Claude Code session's marks, every other entry as it was — a copy, so `base` is not touched.
- *  **A daemon carries none of them** (S144, 2026-10-16): a client run in a terminal a session opened started daemons
- *  that `ps eww` showed carrying them, and each daemon handed them on to its update's successor, so a clean-env
- *  restart never cleared them. Not a worker's scrub: the SDK sets that env itself (`claude-code.ts cliEnv`). */
-export const withoutSession = (base: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(base).filter(([name]) => !SESSION_MARK.test(name)));
 
 /** Python's bytecode kept out of the checkout, by every process that may run the repo's Python — a check and the worker
  *  alike. A `__pycache__` is "uncommitted" to the gate that reads the tree next (measured, 2026-10-01: Homebrew's python
@@ -155,11 +102,11 @@ const capped = (base: Record<string, string>): Record<string, string> => {
 };
 
 /** What every check runs with — the gate's, a room's quiet one, the row's progress watch, and detection asking whether
- *  a runner is here: the scrubbed environment, `CI` so no tool stops to ask, no bytecode in the checkout, no terminal,
- *  a capped heap and few threads. `alone`: the check has the machine to itself (`harness/check-lane.ts`), so its heap and
- *  its pools are what its own tools choose, as in your terminal. */
-export const checkEnv = (alone = false): Record<string, string> => {
-  const base = workerEnv();
+ *  a runner is here: the scrubbed environment, or that of the `terminal` an open worker's task was typed in, `CI` so no tool
+ *  stops to ask, no bytecode in the checkout, no terminal, a capped heap and few threads. `alone`: the check has the machine
+ *  to itself (`harness/check-lane.ts`), so its heap and its pools are what its own tools choose, as in your terminal. */
+export const checkEnv = (alone = false, terminal?: TerminalEnvironment): Record<string, string> => {
+  const base = terminal === undefined ? workerEnv() : terminalEnv(terminal);
   return { ...base, CI: '1', ...NO_BYTECODE, ...NO_TERMINAL, ...(alone ? {} : capped(base)) };
 };
 
@@ -453,12 +400,20 @@ const listenIn = async (walk: Cursor, server: Server, host: string, again: numbe
   return 0;
 };
 
+const placesEnv = (scratch?: string, goalFiles?: string): Record<string, string> => ({ ...(scratch === undefined ? {} : tempEnv(scratch)), ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }) });
+
+/** What the processes of a leg, or of a session, are known by. */
+const marksOf = ({ leg, session }: { readonly leg?: string | undefined; readonly session?: string | undefined }): Record<string, string> => ({ ...(leg === undefined ? {} : { [OWNER]: leg }), ...(session === undefined ? {} : { [OPENED]: session }) });
 /** The scrubbed environment with this worker's own port in it — what every process a worker starts reads — no bytecode
  *  in its checkout, and the jail's egress proxy, where its web traffic must go through one (`egress.ts`). A leg's mark,
  *  where the pool gave one, in place of its owner's: what the leg starts is ended with it (`owned.ts endLeg`). An open
- *  session starts from the environment of the terminal it was opened in. */
-export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined }): Record<string, string> => {
+ *  session starts from the environment of the terminal it was opened in. With a `terminal`, an open worker's, its variables in
+ *  place of the scrubbed ones, and none of Briefy's shells, caches or proxy over them. */
+export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly pushes?: Readonly<Record<string, string>> | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'> & Partial<Pick<Jail, 'backend'>>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined; readonly terminal?: TerminalEnvironment | undefined }, cli?: CliNames): Record<string, string> => {
+  const marks = marksOf(o), { scratch, goalFiles } = o.jail ?? {};
+  if (o.terminal !== undefined) return { ...terminalEnv(o.terminal, cli), PORT: String(o.port), ...NO_BYTECODE, ...placesEnv(scratch, goalFiles), ...marks };
   // The prepared shells set the daemon's PATH, which is not the terminal's.
-  const base = o.environment?.variables() ?? workerEnv(), shells = o.environment === undefined ? inWorkerShells(base, o.jail?.shells) : { [BORN]: '1' };
-  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail?.scratch, o.jail?.goalFiles), ...shells, ...(o.leg === undefined ? {} : { [OWNER]: o.leg }), ...(o.session === undefined ? {} : { [OPENED]: o.session }) };
+  // A terminal that another session of the CLI opened hands on that session's marks, which are not the user's.
+  const theirs = o.environment?.variables(), base = theirs === undefined ? workerEnv() : theirs['CLAUDECODE'] === undefined ? theirs : withoutSession(theirs), shells = o.environment === undefined ? inWorkerShells(base, o.jail?.shells) : { [BORN]: '1' };
+  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail ?? {}), ...shells, ...o.pushes, ...marks };
 };

@@ -22,6 +22,7 @@ import { writingStep, type Writing } from '../providers/calling.js';
 import { cliNaming } from '../providers/claude-calls.js';
 import { lifecycleLine } from '../providers/claude-steered.js';
 import { fetchRefusal } from './fetch-site.js';
+import { ruledWhereMade } from './final-call.js';
 import { denialOf, rateLimited, wordsOf, type AskSaid, type SpawnOptions, type SteeredLine, type WorkerEvent } from './adapter.js';
 import { walledCall } from './jail-calls.js';
 import { describePermission, inBackground } from './describe.js';
@@ -463,11 +464,14 @@ export const refusalOf = (o: Refusing) => async (tool: string, input: unknown, i
   return reason === null ? fetchRefusal(o, tool, input) : guardRefusal(reason);
 };
 
+/** Said of a call whose rules could not be read. It runs nothing, and the same call may be made again. */
+const UNREAD_RULES = guardRefusal('the rules could not be read for this call, so it did not run. Try it again.');
 /** What `refusalOf` refuses binds before any permission: the hook denies with the reason. The hook reaches every call
  *  (`canUseTool` does not), so it is where a CLI whose file tools run outside the jail is held to the jail's lines (task
- *  row 106, `jail-calls.ts`). */
+ *  row 106, `jail-calls.ts`). A call it could not read is refused. */
 export const forbidHook = (o: Refusing): HookCallback => async (input) => {
   if (input.hook_event_name !== 'PreToolUse') return {};
-  const reason = await refusalOf(o)(input.tool_name, input.tool_input, input.tool_use_id);
+  const read = await tryCatch(async () => ruledWhereMade(refusalOf, o, input));
+  const reason = read.ok ? read.value : UNREAD_RULES;
   return reason === null ? {} : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
 };

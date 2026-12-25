@@ -3,6 +3,7 @@
 // merged on its own (B1). A test of the constructor cannot see that. These capture what the boot passed and ask it
 // directly.
 import { describe, expect, it, vi } from 'vitest';
+import { openLaunch } from '../tools/session-launch.js';
 import { mustBoot, NO_AUTH, switchFullAutoOn } from '../evals/scripted.js';
 import { openableWorker, quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
@@ -51,7 +52,7 @@ vi.mock('./front.js', async (importOriginal) => {
 });
 let executorEnded: PoolOptions['onExecutorExit'];
 let workerRules: PoolOptions['rules'] | undefined;
-let poolTraced: PoolOptions['traced'];
+let poolTraced: PoolOptions['traced'], poolOpen: PoolOptions['open'];
 let dialledHere: (() => boolean) | undefined;
 let poolContext: PoolOptions['context'];
 let commandsUnasked: TaskRunnerOptions['commandsUnasked'];
@@ -121,6 +122,7 @@ vi.mock('../workers/pool.js', async (importOriginal) => {
       workerRules = o.rules;
       poolTraced = o.traced;
       poolContext = o.context;
+      poolOpen = o.open;
       return actual.createPool(o);
     },
   };
@@ -407,16 +409,18 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     } finally { await b.stop(); }
   });
 
-  it('keeps for a project made for a line both the sandbox and the choices of the folder it was typed in', async () => {
+  it('keeps for a project made for a line the sandbox of the folder it came from, and its choices for a line typed at this machine', async () => {
     const shared = valueOf(await bootShared({ cwd: process.cwd(), db: ':memory:', auth: NO_AUTH, workers: 'none' }));
     const before = shared.config();
     try {
       await shared.save({ dials: { '/typed': 'plan' }, efforts: { '/typed': 'high' } });
       expect((await configFile.keepSetting('/typed', { ownWork: 'sandbox' })).ok).toBe(true);
-      await carries?.('/typed', '/made', { own: true });
+      await carries?.('/typed', '/made', { own: true, atMachine: true });
+      await carries?.('/typed', '/sent', { own: false, atMachine: false });
       const inFile = await configFile.readConfig(paths.config);
       expect([inFile, shared.config()].map((c) => [c.dials['/made'], c.efforts['/made']])).toEqual([['plan', 'high'], ['plan', 'high']]);
       expect([inFile.prefer['/made'], settingIn('ownWork', '/made')]).toEqual([{ ownWork: 'sandbox' }, { value: 'sandbox', here: true }]);
+      expect([inFile.dials['/sent'], inFile.efforts['/sent'], inFile.prefer['/sent']]).toEqual([undefined, undefined, { ownWork: 'sandbox' }]);
     } finally {
       await shared.save({ dials: before.dials, efforts: before.efforts, prefer: {} });
       await shared.close();
@@ -591,12 +595,13 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
   // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
   // dial as asked for now, so full-auto asks nobody in shadow either.
   // Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a card.
-  it('hands the pool whose work a task is, and the gate which workers no sandbox holds', async () => {
+  it('hands the pool whose work a task is and what an open worker starts with, and the gate which workers no sandbox holds', async () => {
     const b = await booted(), filed = (facts: { readonly ranAsPerson?: true }): string => {
       const id = b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement');
       if (!id.ok) throw id.error;
       return id.value;
     };
+    expect(poolOpen).toBe(openLaunch);
     const ref = { workerId: 'w1', taskId: '1', mode: 'implement' } as const;
     vi.stubEnv('BRIEFY_JAIL', '');
     try {

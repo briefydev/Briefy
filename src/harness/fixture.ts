@@ -109,6 +109,21 @@ export const recording = (store?: Pick<Store, 'nextSeq'>): { readonly bus: Event
   return { bus, seen };
 };
 
+/** A bus each of whose events `store` keeps, after what is there. */
+export const keepingIn = (store: Pick<Store, 'nextSeq' | 'appendEvent'>): EventBus => {
+  const { bus } = recording(store);
+  bus.subscribe((e) => void store.appendEvent(e));
+  return bus;
+};
+/** `id` marked as cutting its phone off marks it (`clients/phone-renew.ts`), kept in `store`. */
+export const markCutOff = (store: Pick<Store, 'nextSeq' | 'appendEvent'>, id: string): void => {
+  keepingIn(store).emit({ type: 'task.alert', taskId: id, kind: 'cut-off', detail: '' });
+};
+/** A command line kept in `store`: the user's at a composer where `typed`, a phone's else. */
+export const keptLine = (store: Pick<Store, 'nextSeq' | 'appendEvent'>, input: string, who: 'typed' | 'phone'): void => {
+  keepingIn(store).emit({ type: 'turn.started', turnId: `line-${input}`, kind: 'command', input, ...(who === 'typed' ? { typed: 'window' } : { from: 'your phone' }) });
+};
+
 /** `store` with every task row it lists read through `as`: the rows as a test needs them seen, the store's own unchanged. */
 export const tasksSeenAs = <S extends Pick<Store, 'tasks'>>(store: S, as: (row: TaskRow) => TaskRow): S => ({
   ...store,

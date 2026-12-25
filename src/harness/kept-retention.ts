@@ -30,17 +30,18 @@
 //
 // **It removes nothing it is unsure of.** Only a folder of the store's own shape, `<2 hex>/<64 hex>` under the store's
 // real path, and never through a link; where any record cannot be read, nothing at all, and the log says why.
-import { lstat, readdir, realpath } from 'node:fs/promises';
+import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventBus, Stamped } from '../core/events.js';
 import { removeTree } from '../core/files.js';
 import { lifecycleOwnership } from '../core/lifecycle.js';
 import { KEPT_DAYS, madeBy, madeOwed, madePrints, MADE_TYPES } from '../core/made.js';
 import { paths } from '../core/paths.js';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import { fileSize, plural } from '../core/words.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { keptLock } from './kept.js';
+import { namesIn } from './copied-in.js';
 
 const DAY_MS = 86_400_000;
 /** How long a file stays once nothing needs it: a month to come back for it. */
@@ -66,11 +67,7 @@ type Trimmed = { readonly folders: number; readonly bytes: number };
 const NONE: Trimmed = { folders: 0, bytes: 0 };
 
 /** The events a task's own record is read off, every one of them; it throws where they cannot be read. */
-const eventsOf = (book: Book, id: string): readonly Stamped[] => {
-  const read = book.events(id, Number.MAX_SAFE_INTEGER, MADE_TYPES);
-  if (!read.ok) throw read.error;
-  return read.value;
-};
+const eventsOf = (book: Book, id: string): readonly Stamped[] => orThrow(book.events(id, Number.MAX_SAFE_INTEGER, MADE_TYPES));
 
 /** **One task, read in one turn**: the fingerprints its record names, and — where it is done or taken — those it holds no
  *  copy of in the person's folder, off its own record as every surface reads it (`made-of.ts madeOf`: a fix carried onto
@@ -142,18 +139,15 @@ const folderAt = async (path: string): Promise<{ readonly at: number } | null> =
 };
 
 /** The names in a folder that `shape` allows; none where it cannot be read. */
-const namesIn = async (folder: string, shape: (name: string) => boolean): Promise<readonly string[]> => {
-  const names = await tryCatch(() => readdir(folder));
-  return names.ok ? names.value.filter(shape) : [];
-};
+const namesLike = async (folder: string, shape: (name: string) => boolean): Promise<readonly string[]> => (await namesIn(folder)).filter(shape);
 
 /** **The store's own folders**: `<2 hex>/<64 hex>` under its real path, the second beginning with the first, each a
  *  folder itself and never a link. Anything else there — `parts/`, a link, a file, another name — is left as it is. */
 const foldersIn = async (root: string): Promise<readonly Folder[]> => {
   const found: Folder[] = [];
-  for (const fan of await namesIn(root, (name) => FAN.test(name))) {
+  for (const fan of await namesLike(root, (name) => FAN.test(name))) {
     if ((await folderAt(join(root, fan))) === null) continue;
-    for (const print of await namesIn(join(root, fan), (name) => PRINT.test(name) && name.startsWith(fan))) {
+    for (const print of await namesLike(join(root, fan), (name) => PRINT.test(name) && name.startsWith(fan))) {
       const seen = await folderAt(join(root, fan, print));
       if (seen !== null) found.push({ path: join(root, fan, print), print, at: seen.at });
     }
@@ -163,7 +157,7 @@ const foldersIn = async (root: string): Promise<readonly Folder[]> => {
 
 /** The bytes of a folder's own files, each read by `lstat`: never through a link. */
 const bytesIn = async (folder: string): Promise<number> => {
-  const sizes = await Promise.all((await namesIn(folder, () => true)).map(async (name) => {
+  const sizes = await Promise.all((await namesLike(folder, () => true)).map(async (name) => {
     const seen = await tryCatch(() => lstat(join(folder, name)));
     return seen.ok && seen.value.isFile() ? seen.value.size : 0;
   }));

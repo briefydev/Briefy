@@ -35,8 +35,8 @@ export const changeLines = (f: Fields, key: string | undefined): number => {
 };
 
 /** Briefy's own tools, by their own names: the field each change of theirs writes its text into. */
-const CHANGES: Readonly<Record<string, string>> = { edit_file: 'new' };
-export const ownNaming: Naming = (tool, f) => ({ name: tool, input: f.whole, lines: changeLines(f, CHANGES[tool]) });
+const CHANGES: ReadonlyMap<string, string> = new Map([['edit_file', 'new']]);
+export const ownNaming: Naming = (tool, f) => ({ name: tool, input: f.whole, lines: changeLines(f, CHANGES.get(tool)) });
 
 /** The most of one field a `calling` carries: a call's words are made of a path, a pattern, a command's first word — a
  *  field that was the change itself would ride along on every event. */

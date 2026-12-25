@@ -1,18 +1,16 @@
 // **What a push's card says beside its line** (developer drive, 2026-12-10: "run “git push -u origin main” in this
 // checkout?" said neither where origin points nor how many commits go). Both are read through the git tool's own shut
 // runner (`git-shut.ts`); a push to no named remote, or a fact that cannot be read, leaves the card its line as before.
+import { shownAddress } from '../core/git-address.js';
 import { plural } from '../core/words.js';
 import { shutGit } from '../harness/git-shut.js';
 import { isOption } from './git-options.js';
-
-/** A remote's address with any user and password taken out of it: a card is no place for a token. */
-const bare = (url: string): string => url.replace(/^([a-z][\w+.-]*:\/\/)[^/@]*@/iu, '$1');
 
 /** Where a push to `remote` goes: its push address, else its address; '' where it is no remote of this repo. */
 const urlOf = async (repo: string, remote: string): Promise<string> => {
   for (const key of [`remote.${remote}.pushurl`, `remote.${remote}.url`]) {
     const read = await shutGit(repo, ['config', '--get', key]);
-    if (read.ok && read.value.trim() !== '') return bare(read.value.trim());
+    if (read.ok && read.value.trim() !== '') return shownAddress(read.value.trim()) ?? '';
   }
   return '';
 };

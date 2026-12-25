@@ -161,7 +161,7 @@ describe('resident room containment', () => {
       expect(readFileSync(answer, 'utf8')).toContain('\"deny\"');
       const proxy = new URL(readFileSync(join(root, 'proxy'), 'utf8'));
       const refused = await new Promise<number>((resolve, reject) => {
-        const call = httpRequest({ host: proxy.hostname, port: proxy.port, method: 'CONNECT', path: 'not-allowed.example:443', headers: { 'proxy-authorization': 'Basic ' + Buffer.from('room-1:x').toString('base64') } });
+        const call = httpRequest({ host: proxy.hostname, port: proxy.port, method: 'CONNECT', path: 'not-allowed.example:443', headers: { 'proxy-authorization': 'Basic ' + Buffer.from(`${proxy.username}:${proxy.password}`).toString('base64') } });
         call.once('connect', (res, socket) => { socket.destroy(); resolve(res.statusCode ?? 0); });
         call.once('response', (res) => { res.resume(); resolve(res.statusCode ?? 0); });
         call.once('error', reject); call.end();

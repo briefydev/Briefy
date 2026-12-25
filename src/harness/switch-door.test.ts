@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CUT_OFF, whyCut } from '../core/cut-off.js';
 import { err, ok } from '../core/result.js';
 import type { SwitchTo } from '../core/rpc.js';
 import { capabilityNamed } from '../evals/kit.js';
@@ -54,6 +55,13 @@ describe('a switch on an agent, gated on its CLI’s login (task row 113)', () =
     const keyed = agentDoor({ login: 'key', asks: 'a key' });
     expect(await keyed.door.switch('3', { adapter: 'raw-openai' })).toEqual(err('raw-openai runs on a key here — /drive login raw-openai gives its agents one, or the switch form on the agent\'s row takes it'));
     expect([plan.ran, own.ran, keyed.ran]).toEqual([[], [], []]);
+  });
+
+  it('moves none for a phone cut off while the gate was asked', async () => {
+    const { door, ran } = agentDoor(null), phone = new AbortController();
+    const switching = door.switch('3', { adapter: 'codex' }, whyCut(phone.signal));
+    phone.abort();
+    expect([await switching, ran]).toEqual([err(CUT_OFF), []]);
   });
 
   it('moves it where the CLI can take it now, and offers its CLIs with where each stands', async () => {

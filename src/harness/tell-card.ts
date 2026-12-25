@@ -4,7 +4,7 @@
 // answered; any other is kept for the task's next checkpoint, without the interrupt, and never resolves the card.
 import type { EventBus, TellBy } from '../core/events.js';
 import type { Plan } from '../core/goal.js';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { PlanFrom } from '../memory/work-origin.js';
@@ -107,10 +107,9 @@ const less = (from: readonly string[], words: readonly string[]): string[] => wo
 export const keptTells = (store: Pick<Store, 'tasks' | 'events'>, repo: string): Map<string, string[]> => {
   const kept = new Map<string, string[]>();
   for (const row of taskRows(store).filter((r) => keptHere(r, repo, true))) {
-    const seen = store.events(row.id, TOLD_READ, ['task.told', 'task.heard', 'task.started']);
-    if (!seen.ok) throw seen.error;
-    const at = seen.value.findLastIndex((e) => e.type === 'task.started'), start = seen.value[at];
-    const words = seen.value.slice(at + 1).reduce<string[]>((w, e) => (e.type === 'task.heard' ? (e.again === true ? [...e.words, ...w] : less(w, e.words)) : e.type === 'task.told' && e.queued === true ? [...w, e.text] : w), start?.type === 'task.started' ? [...(start.owed ?? [])] : []);
+    const seen = orThrow(store.events(row.id, TOLD_READ, ['task.told', 'task.heard', 'task.started']));
+    const at = seen.findLastIndex((e) => e.type === 'task.started'), start = seen[at];
+    const words = seen.slice(at + 1).reduce<string[]>((w, e) => (e.type === 'task.heard' ? (e.again === true ? [...e.words, ...w] : less(w, e.words)) : e.type === 'task.told' && e.queued === true ? [...w, e.text] : w), start?.type === 'task.started' ? [...(start.owed ?? [])] : []);
     if (words.length > 0) kept.set(row.id, words);
   }
   return kept;

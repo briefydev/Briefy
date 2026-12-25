@@ -19,7 +19,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { log } from '../core/log.js';
 import { sameKey } from '../core/same-path.js';
 import { startsAt } from '../core/wait.js';
-import { goalIn, taskIn, type Store } from '../memory/store.js';
+import { goalIn, goalRows, taskIn, type Store } from '../memory/store.js';
 import type { RoomState } from '../workers/room-signals.js';
 import { realAfter, type After } from './idle.js';
 
@@ -112,10 +112,8 @@ const QUIET_MS = QUIET_MINUTES * MINUTE_MS;
 const RUNNING = 'running';
 
 /** Each running goal whose folder is here, with the repo it belongs to. */
-const runningGoals = (store: Pick<Store, 'goals'>, away?: ReadonlySet<string>): readonly (readonly [string, string])[] => {
-  const rows = store.goals();
-  return rows.ok ? rows.value.filter((g) => g.state === RUNNING && away?.has(g.id) !== true).map((g) => [g.id, g.repo ?? ''] as const) : [];
-};
+const runningGoals = (store: Pick<Store, 'goals'>, away?: ReadonlySet<string>): readonly (readonly [string, string])[] =>
+  goalRows(store).filter((g) => g.state === RUNNING && away?.has(g.id) !== true).map((g) => [g.id, g.repo ?? ''] as const);
 
 /** A goal's whole life, as the bus tells it: approval or recovery starts it, done or dropped ends it, and so does a wait:
  *  nothing of it moves until a person answers. A goal parked at its

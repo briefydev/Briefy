@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORKER } from '../core/budgets.js';
+import { passEnded, passGiven } from '../core/secrets.js';
 import { VITEST_FAIL, VITEST_PASS } from '../harness/test-run-fixture.js';
 import { answerOf, filterOutput, oneLine } from './filter.js';
 
@@ -13,6 +14,15 @@ describe('tool output filter', () => {
     expect(out.startsWith('line 0')).toBe(true);
     expect(out.endsWith('line 399')).toBe(true);
     expect(out).toContain('chars elided');
+  });
+
+  it('hides a password of the proxy’s by its value, and takes it for no secret the command read', () => {
+    const password = 'a-password-of-the-proxys', line = `Picked up JAVA_TOOL_OPTIONS: -Dhttps.proxyPassword=${password}`, hidden = 'Picked up JAVA_TOOL_OPTIONS: -Dhttps.proxyPassword=[secret hidden]';
+    passGiven(password);
+    try {
+      expect(answerOf(line, { ok: true })).toEqual({ tail: hidden, ok: true, lines: [hidden] });
+      expect(filterOutput(line)).toBe(hidden);
+    } finally { passEnded(password); }
   });
 
   it('keeps the first lines of a result that worked and the last of one that failed, ANSI stripped, edge blanks dropped, each cut to a row (T18 row 2)', () => {

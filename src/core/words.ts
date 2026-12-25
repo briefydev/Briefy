@@ -173,6 +173,15 @@ export const NATIVE_REFUSED = {
   reached: 'Your optional Codex stop at ',
   off: 'Briefy’s own Codex login is off. Enable it in Settings and restart Briefy, then retry.',
 } as const;
+/** What a call of a closed worker is told. */
+export const MOVED_CALL = 'this session was ended: the task goes on in the sandbox, in a new session — stop here and do nothing else';
+/** The row of a session that moved as it started on text the user sent; the text follows. */
+export const MAYBE_UNREAD = 'this may not have been read before the session moved to the sandbox, so send it again if you need to';
+/** What became of text sent to a session whose start was given up: no program had it, or one that was closed as it started. */
+export type TextFate = 'lost' | 'unread';
+const FATES: Readonly<Record<TextFate, string>> = { lost: 'was not delivered', unread: 'may not have been read' };
+/** That, on the row of the session, and on the row of its next start. */
+export const textRow = (fate: TextFate): string => `the text sent to it ${FATES[fate]}`, textBeforeRow = (fate: TextFate): string => `the text sent before ${FATES[fate]}`;
 /** An opted-in stop that has no weekly reading, with the vendor's reason when its read failed. Kept a refusal by its start. */
 export const nativeUnread = (reason: string | null): string => reason === null ? NATIVE_REFUSED.unread : `${NATIVE_REFUSED.unread} Codex said: ${reason}`;
 /** **How a failure opens when the fault is Briefy's own**: a brief its own code could not build, no worker's fault and
@@ -286,7 +295,7 @@ const CONFLICT_SETTLED = `${CONFLICT_WORD} settled by `;
 const SETTLED_BY = ': ';
 export const conflictSettled = (by: string, answer: string): string => `${CONFLICT_SETTLED}${by}${SETTLED_BY}${answer}`;
 /** A permission card's answers, and the key that takes each on every surface that answers one (`ui/card-model.ts`). */
-export const PERMISSION_KEYS: Readonly<Record<string, string>> = { allow: 'y', always: 'a', deny: 'n' };
+export const PERMISSION_KEYS: Readonly<Record<string, string>> = { allow: 'y', session: 'r', project: 'a', always: 'a', deny: 'n' };
 /** **Which of a card's own answers a typed line is**: an option's exact text, or the key that takes it. Any other line
  *  is the person's own words and none of the card's answers, however much it reads like one. */
 export const optionSaid = (text: string, options: readonly string[], keys: Readonly<Record<string, string>> = {}): string | undefined => {

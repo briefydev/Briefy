@@ -16,7 +16,7 @@ import { claimed, endRooms, runAs } from './keeper-fixture.js';
 import { keeperPacket } from './keeper-packet.js';
 import type { KeeperPeer } from './keeper-peer.js';
 import { placeOf, PROTOCOL } from './keeper-place.js';
-import { NO_ENVIRONMENT, STAYS_SANDBOXED } from './keeper-start.js';
+import { NO_ENVIRONMENT, NO_SANDBOX, STAYS_SANDBOXED } from './keeper-start.js';
 import { BOUNDARY_CHANGED } from './keeper-wire.js';
 import { heldTable, sessionMark, strays } from './owned.js';
 import { TerminalEnvironment } from './terminal-env.js';
@@ -106,18 +106,18 @@ const terminal = (token = VALUE): TerminalEnvironment | undefined => TerminalEnv
 /** Closed, the session starts open a third time with no environment on either side, which its row says. */
 const startsWithNone = async (h: Awaited<ReturnType<typeof holding>>): Promise<void> => {
   await h.call('close', { workerId: 'room-1' });
-  expect(await h.ask({ environment: undefined })).toEqual({ open: true, live: true, row: [NO_ENVIRONMENT] });
+  expect(await h.ask({ environment: undefined })).toEqual({ open: true, live: true, row: [`${NO_SANDBOX} · ${NO_ENVIRONMENT}`] });
   expect(await h.begun(3)).toMatchObject({ outside: true, mark: null });
 };
 
 describe('a session and the daemon that started again', () => {
   onHost('goes on with no sandbox where it is asked for open again, in whatever environment', () => run(async (h) => {
-    expect(await h.ask({ environment: terminal() })).toEqual({ open: true, live: true, row: [] });
+    expect(await h.ask({ environment: terminal() })).toEqual({ open: true, live: true, row: [NO_SANDBOX] });
     const first = await h.begun(1);
     expect(first).toMatchObject({ outside: true, mark: VALUE, proxy: 'http://proxy.test:3128' });
     for (const environment of [terminal('another-value'), undefined]) {
       await h.restart();
-      expect(await h.ask({ environment })).toEqual({ open: true, live: true, row: [] });
+      expect(await h.ask({ environment })).toEqual({ open: true, live: true, row: [NO_SANDBOX] });
     }
     expect(h.starts()).toEqual([first]);
   }));
@@ -162,10 +162,11 @@ describe('a session and the daemon that started again', () => {
       rows.push(await h.ask({ environment: undefined }));
       expect(h.starts().length).toBe(2);
     }, { timeout: WAIT_MS });
-    expect(rows).toEqual(rows.map(() => ({ open: true, live: true, row: [] })));
+    // It says that it has no sandbox to every daemon that asks, whichever ask starts it again.
+    for (const row of rows) expect(row).toEqual({ open: true, live: true, row: [NO_SANDBOX] });
     expect(await h.begun(2)).toMatchObject({ outside: true, mark: VALUE });
     await startsWithNone(h);
-    expect(await h.ask({ environment: undefined })).toEqual({ open: true, live: true, row: [] });
+    expect(await h.ask({ environment: undefined })).toEqual({ open: true, live: true, row: [NO_SANDBOX] });
   }));
 });
 

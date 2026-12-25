@@ -21,7 +21,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } 
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { browserLane, culpritsOf, durationLogs, evalsReached, importersOf, JAIL_LOG, nearTests, reaching, suspects, testDurations } from '../src/test-near.js';
+import { browserLane, culpritsOf, durationLogs, evalsReached, hookProofs, importersOf, JAIL_LOG, nearTests, reaching, suspects, testDurations } from '../src/test-near.js';
 import { evalHeads, policyBreaks } from '../src/test-policy.js';
 import { insideJail } from '../src/workers/jail-fixture.js';
 
@@ -122,6 +122,7 @@ const leftOut = (report: string): string => {
 const LANE_WORKERS = 2;
 
 /** **The whole suite: every file but the browser lane's, then the lane's, two at a time** (`test-near.ts browserLane`).
+ *  The cases on real CLIs are left out, for the job that installs those (`test-near.ts hookProofs`).
  *  Given files of its own it runs those in one pass, as `npm test <file>` always did. A red in either pass is the suite's,
  *  and both passes run whatever the first said, so a full run names every red file. */
 // `--shard=<i>/<n>`: one of n CI jobs side by side (`ci.yml tests`; a private repo's runner has 2 CPUs, so vitest runs
@@ -132,8 +133,8 @@ const suite = (args: readonly string[]): never => {
   const shard = args.filter((a) => SHARD.test(a));
   const files = args.filter((a) => !SHARD.test(a));
   if (files.length > 0) return run('bun', [...VITEST, ...shard, ...files]);
-  const lane = browserLane(tracked().filter((f) => existsSync(f)), (f) => readFileSync(f, 'utf8'));
-  const rest = spawnSync('bun', [...VITEST, ...shard, ...lane.flatMap((f) => ['--exclude', f])], { stdio: 'inherit' });
+  const here = tracked().filter((f) => existsSync(f)), lane = browserLane(here, (f) => readFileSync(f, 'utf8'));
+  const rest = spawnSync('bun', [...VITEST, ...shard, ...[...lane, ...hookProofs(here)].flatMap((f) => ['--exclude', f])], { stdio: 'inherit' });
   if (lane.length === 0) process.exit(rest.status ?? 1);
   const cut = shard.length === 0 ? [] : [...shard, '--passWithNoTests'];
   const browser = spawnSync('bun', [...VITEST, ...cut, `--maxWorkers=${String(LANE_WORKERS)}`, ...lane], { stdio: 'inherit' });

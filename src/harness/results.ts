@@ -5,8 +5,8 @@ import { checkTaskReversal, restoreTaskCompletion } from './task-completion.js';
 import { err, ok, type Result } from '../core/result.js'; import { BUFFER_BYTES, git, saidBy } from '../core/git-output.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import type { EventBus } from '../core/events.js';
-import { taskIn, type Origin, type Store } from '../memory/store.js';
-import { originLine } from '../memory/work-origin.js';
+import { goalIn, taskIn, type Origin, type Store } from '../memory/store.js';
+import { originLine } from '../memory/origin-text.js';
 import { creditUndone, tookBack } from '../memory/undo-credit.js';
 import { existsSync } from 'node:fs';
 import { droppedLine, messageFor } from './merge-way.js';
@@ -39,7 +39,7 @@ import { checkoutBranch, label, landedOutside, markMerged, reconcileMerged, stil
 import { refusedLanding } from './land-fix.js';
 import { putBack, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
-import { rowSaved } from './task-row.js';
+import { rowSaved } from './task-row.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
 import { saveFinal } from './kept-saved.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { exportsWritten } from './exports-guard.js';
@@ -65,8 +65,7 @@ export const inCheckout = async (cwd: string, args: readonly string[], input?: s
 };
 
 const goalOf = (store: Store, id: string): Result<Work, string> => {
-  const goals = store.goals();
-  const g = goals.ok ? goals.value.find((row) => row.id === id) : undefined;
+  const g = goalIn(store, id);
   return g ? ok({ ...g, kind: 'goal', brief: g.line }) : err(`no goal ${id}`);
 };
 
@@ -119,15 +118,10 @@ export const uncommittedIn = async (worktree: string | null): Promise<readonly s
 
 /** The range a task's change is read over, with its branch advanced to the worker's last commit first. */
 export const rangeOf = async (repo: string, row: Work & { readonly branch: string }): Promise<string> => {
-  // The branch first, then the read. A running task's worker commits on a detached HEAD (1.40), so the branch
-  // is only as current as the last time somebody moved it — and this reads *through the branch*, deliberately,
-  // so that a finished task still answers once its checkout is gone (A14). Advancing here is what makes that
-  // choice safe while the task is still running, and it is not only about what is shown: `rejectHunk` takes a
-  // hunk from this diff and reverse-applies it to the **worktree**, so a branch behind the worktree takes back
-  // the wrong hunk, or fails with "that hunk no longer applies" and reads as the developer's mistake.
+  // A running task's worker commits on a detached HEAD, so its branch is only as current as its last move. A hunk taken back
+  // is taken from this diff and applied to the checkout (`rejectHunk`), which must hold the same commits.
   if (row.worktree !== null && row.worktree !== '') await advanceBranch({ path: row.worktree, branch: row.branch, repo });
-  // Read through the repo at the branch, not through the checkout: the diff of finished work must still answer
-  // after the checkout has been reclaimed, which is every merged task (A14, R20 review).
+  // Through the repo at the branch: the diff of finished work still answers once its checkout is given back.
   return `${await baseOf(repo, row)}..${row.branch}`;
 };
 
@@ -161,14 +155,16 @@ const giveBack = async (store: Store, repo: string | null, row: { readonly id: s
 };
 
 /** **One removal of a checkout at a time.** A merge gives its checkout back and the sweep that merge starts does too: the
- *  second read the folder half removed, took the missing files for uncommitted work, and asked to keep or delete it. */
+ *  second read the folder half removed, took the missing files for uncommitted work, and asked to keep or delete it. It
+ *  also takes its turn behind Briefy's own work there (`carry.ts carryTo`, `integrate.ts landBranch`, `merge-way.ts
+ *  replayed`); `still` is asked then. */
 const leaving = new Map<string, Promise<Reclaimed>>();
-export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus?: Pick<EventBus, 'emit'> | undefined } = {}): Promise<Reclaimed> => {
+export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus?: Pick<EventBus, 'emit'> | undefined; readonly still?: () => boolean } = {}): Promise<Reclaimed> => {
   const path = row.worktree ?? '';
   for (let going = leaving.get(path); going !== undefined; going = leaving.get(path)) {
     if ((await going.catch(() => 'refused')) === 'gone') return 'gone';
   }
-  const mine = giveBack(store, repo, row, { recycle: to.recycle, said: toTask(to.bus, row.id) }).finally(() => leaving.delete(path));
+  const mine = oneAtATime(path, async () => (to.still?.() === false ? 'refused' as const : giveBack(store, repo, row, { recycle: to.recycle, said: toTask(to.bus, row.id) }))).finally(() => leaving.delete(path));
   leaving.set(path, mine);
   return mine;
 };
@@ -253,7 +249,7 @@ type MergeDeps = OwnDeps & { readonly reviewing?: (taskId: string) => boolean };
 /** A take's notes, and what the owner's /merge says of a review still running on the work (`merge-wait.ts reviewingNote`). */
 const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): string => [by.note ?? '', by.auto === true ? '' : reviewingNote(deps.store, id, deps.reviewing)].filter((n) => n !== '').join(' · ');
 export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: string, id: string, by: MergeBy = {}): Promise<Result<string, string>> =>
-  whileMerging(id, () => oneAtATime(repo, () => withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
+  whileMerging(id, () => oneAtATime(repo, () => by.off?.() === CUT_OFF ? Promise.resolve(err(CUT_OFF)) : withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
     const onWord = (reply: Result<string, string>): Result<string, string> => reply.ok ? ok(`${ownerMergeWord(row, by)}${reply.value}`) : reply;
     // **Where it lands is the work's own** (task row 123, `lands-on.ts`): the branch kept when it opened — your setting's, else
     // the one your checkout was on — never the one your checkout happens to stand on now. Off your checkout's branch it
@@ -399,10 +395,10 @@ const brought = async (repo: string, row: Work & { readonly branch: string }, la
 
 /** The inverse of a merge (§12 phase 4): a revert commit on top, never a rewrite. `-m 1` keeps the first parent,
  *  which is your branch — the merge is undone, the history is not edited, and a push already made still holds. */
-export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, id: string): Promise<Result<string, string>> =>
+export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBus; /** Why it is not undone, asked as its turn comes and again before the revert. */ readonly off?: Off | undefined }, repo: string, id: string): Promise<Result<string, string>> =>
   // Asked before the turn that merge holds: waited for, it would be undone the moment it is in. Its final may still be
   // copying too: an undo now would leave its record saying final (the review of round 2).
-  stillMerging(id) ? withRow(deps.store, id, (row) => Promise.resolve(err(`${label(row)}’s merge is still finishing — press ^Z again once its line is in`))) : oneAtATime(repo, () => withBranch(deps.store, id, async (row) => {
+  stillMerging(id) ? withRow(deps.store, id, (row) => Promise.resolve(err(`${label(row)}’s merge is still finishing — press ^Z again once its line is in`))) : oneAtATime(repo, () => unlessCut(deps.off, () => withBranch(deps.store, id, async (row) => {
     const allowed = await cannotUndo(deps.store, repo, row);
     if (!allowed.ok) return err(allowed.error.message);
     const clean = await checkout(repo, { to: 'undo', needs: 'clean' });
@@ -419,9 +415,9 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
     if (!merge.ok || merge.value.trim() === '') return err(`nothing that landed ${label(row)} is on this branch any more`);
     const [landed = '', ...parents] = merge.value.trim().split(/\s+/u);
     const { commits, ...was } = await brought(repo, row, landed, parents);
-    const made = await reverted(repo, commits, parents.length > 1 ? ['-m', '1'] : []);
+    const made = await unlessCut(deps.off, () => reverted(repo, commits, parents.length > 1 ? ['-m', '1'] : []));
     return made.ok ? undone(deps, repo, row, { ...was, ...made.value, landed }) : made;
-  }));
+  })));
 
 /** The full report as the worker (or the goal) returned it, rendered here where its shape is known — a schema is not
  *  a thing to read, so never the raw JSON; the raw text stays in the store for any other client and the ledger. */

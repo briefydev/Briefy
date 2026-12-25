@@ -127,6 +127,16 @@ describe('Briefy’s own checks send work back once', () => {
 });
 
 describe('verifier gate', () => {
+  it('sends work back whose checkout is on other work than the branch that lands', async () => {
+    const { dir, base } = await committedRepo(), checked = (): Promise<Verification> => verifyWorktree({ cwd: dir, base, branch: 'feat/x', mode: 'implement', report: emptyReport({}), jail: unjailed() });
+    gitSync(dir, ['branch', 'feat/x']);
+    gitSync(dir, ['checkout', '-q', '--detach', base]);
+    const { passed, checks } = await checked();
+    expect([passed, checks.find(({ name }) => name === 'committed')?.evidence.startsWith(`what is checked is not what lands: the checkout is on commit ${base.slice(0, 12)}`)]).toEqual([false, true]);
+    gitSync(dir, ['checkout', '-q', '--detach', 'feat/x']);
+    expect((await checked()).checks.find(({ name }) => name === 'committed')?.ok).toBe(true);
+  });
+
   // The owner's #74 (2026-09-16): round 1 of a green build failed on "report omits: package-lock.json". The gate is
   // the repo's checks; what the report says about itself is said on the verdict, and the report holds.
   it('says when a report omits a changed path — a warning, never a refusal', async () => {

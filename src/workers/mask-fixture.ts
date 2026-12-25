@@ -94,6 +94,12 @@ export const renewingLogin = (first: string): { readonly real: RealToken; readon
   };
 };
 
+/** Two ends of a stand-in proxy's tunnel, each ending with the other. */
+export const joined = (upstream: Socket, client: Socket): void => {
+  for (const [end, other] of [[upstream, client], [client, upstream]] as const) end.on('error', () => undefined).once('close', () => { other.destroy(); });
+  upstream.pipe(client);
+  client.pipe(upstream);
+};
 /** A user's own HTTP proxy, reaching each address `to` names at a stand-in's port on loopback, and answering 407 for any
  *  other: what it was asked, with the login it was asked with. */
 export const proxyStandIn = async (to: Readonly<Record<string, number>>): Promise<{ readonly port: number; readonly asked: string[] }> => {
@@ -106,10 +112,9 @@ export const proxyStandIn = async (to: Readonly<Record<string, number>>): Promis
     if (port === undefined) { client.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'); return; }
     const upstream = connect(port, '127.0.0.1', () => {
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-      upstream.pipe(client);
-      client.pipe(upstream);
+      joined(upstream, client);
     });
-    for (const [end, other] of [[upstream, client], [client, upstream]] as const) end.on('error', () => undefined).once('close', () => { other.destroy(); });
+    client.on('error', () => undefined);
   });
   return { port: await portOf(server), asked };
 };

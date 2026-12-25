@@ -113,6 +113,28 @@ describe('the dial, with a call still in hand', () => {
   }, 15_000);
 });
 
+describe('a dial cut for a phone', () => {
+  it('ends the calls it runs, waits for them, and carries no more', async () => {
+    const stub = await localRelay();
+    let started = 0, ended = 0;
+    const route = () => (_params: unknown, cut?: AbortSignal): Promise<Result<unknown, string>> => {
+      started += 1;
+      return new Promise((resolve) => { cut?.addEventListener('abort', () => { ended += 1; resolve(err('cut')); }, { once: true }); });
+    };
+    const dial = startRelayDial({ ...TEST_TOKENS, route, once: commandMemory(), url: stub.url, id: 'mac', token: TEST_TOKENS.daemonToken, bus: createBus(), log: () => undefined }), soon = (): Promise<unknown> => new Promise((done) => { setTimeout(done, 200); });
+    await until(() => dial.connects() === 1, 5000);
+    await soon();
+    void phoneCall(stub.url, 'mac', { id: 'turn', method: 'turn.run', params: { input: 'go' } }).catch(() => undefined);
+    await until(() => started === 1, 5000);
+    await dial.cut();
+    expect([ended, dial.phone()]).toEqual([1, false]);
+    void phoneCall(stub.url, 'mac', { id: 'later', method: 'status', params: {} }).catch(() => undefined);
+    await soon();
+    expect(started).toBe(1);
+    await stub.close();
+  }, 15_000);
+});
+
 /** A phone's call as the relay carries it: sealed for `daemon`. */
 const boxed = async (o: { readonly id: string; readonly at: number; readonly key?: string; readonly daemon?: string }): Promise<{ readonly id: string; readonly box: string }> => ({
   id: o.id,

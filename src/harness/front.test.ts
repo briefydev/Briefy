@@ -15,9 +15,11 @@ import { ROLE_LABEL } from '../core/roles.js';
 import { local } from './front-local.js';
 import { route } from '../core/router.js';
 import { forcedKind, isAction } from './front-actions.js';
+import { PHONE_FROM } from '../core/relay.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { createFront, type Front, type FrontOptions } from './front.js';
 import { bootHarness, recordedHarness, noTasks, turnText, reportDone } from './fixture.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import { chatChoice, liveConfig, roleChooser } from './choices.js';
 import { modelRowsText } from './front-self.js';
 import { DEFAULT_CONFIG, readConfig, writeConfig } from '../core/config.js';
@@ -811,6 +813,29 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await waiting)).toBe('Chat choice cancelled');
   });
 
+  it('ends a phone’s turn and runs none of its waiting lines once the phone is cut off, and no other line', async () => {
+    const a = choosing(), phone = new AbortController(), other = new AbortController(), by = { door: 'remote', from: PHONE_FROM, sender: 'phone', signal: phone.signal } as const;
+    const running = a.front.run('why is the sky blue', by);
+    await cardRaised(a);
+    const waiting = a.front.run('and the sea', by), typed = a.front.run('and the grass', { signal: other.signal });
+    other.abort();
+    expect(a.h.asker.pending()).toHaveLength(1);
+    const next = cardRaised(a);
+    phone.abort();
+    expect([turnText(await running), await waiting, await a.front.run('/status', by)]).toEqual(['Chat choice cancelled', err(CUT_OFF), err(CUT_OFF)]);
+    // The line typed at the Mac has its turn, and waits on a card of its own.
+    await next;
+    expect(a.front.cancel()).toBe(true);
+    expect(turnText(await typed)).toBe('Chat choice cancelled');
+  });
+
+  it('takes no /merge of a phone already cut off, and keeps none for the next daemon', async () => {
+    const a = choosing(), phone = new AbortController(), task = a.h.store.addTask('add it', 'implement'), keep = vi.spyOn(a.h.store, 'keepLater');
+    phone.abort();
+    expect(await a.front.run(`/merge ${task.ok ? task.value : ''}`, { door: 'remote', from: PHONE_FROM, sender: 'phone', signal: phone.signal })).toEqual(err(CUT_OFF));
+    expect(keep).not.toHaveBeenCalled();
+  });
+
   // The owner, 2026-11-30: a `+` box line files with no model turn, so Esc stopped nothing and the ⚠ card its folder's
   // setup raised stayed up. The line has its own stop: Esc reaches it, a move (`/clear`, the folder grown) never does.
   /** An offer whose card waits on the stop it was raised under, and every such stop it heard. */
@@ -832,6 +857,18 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect([front.cancel(undefined, 't9'), front.cancel(undefined, 't1'), heard[0]?.aborted]).toEqual([false, true, true]);
     expect(turnText(await filed)).toContain(CANCELLED);
     expect(front.cancel()).toBe(false);
+  });
+
+  it('tells the offer a line was typed at this machine only where its terminal was checked, for a + box line and a chat line’s filing', async () => {
+    const id = 'codex-native-thread:cli', heard: unknown[] = [];
+    callingOnce(id, 'delegate', { task: 'add a README', doneWhen: ['a README exists'], constraints: [], mode: 'implement', goal: false });
+    const offer: FrontOptions['offer'] = (_folder, by) => { heard.push(by?.atMachine); return Promise.resolve(err('not made')); };
+    const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '': { front: id } } }, () => Promise.resolve()), '', tools(), { more: { cwd: await tempDir(), offer } });
+    for (const by of [{ here: true }, { from: 'your phone' }, {}] as const) {
+      await front.run('add a README to this folder', { ...by, as: 'task' });
+      await front.run('add a README to this folder', by);
+    }
+    expect(heard).toEqual([true, true, undefined, undefined, undefined, undefined]);
   });
 
   // The walk of piece 10 (2026-11-30): a chat line's `delegate` raised the ⚠ card outside any stop, so Esc stopped the turn

@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { asLimitPatch, type LimitPatch } from '../core/limits.js';
 import { KILL } from '../core/budgets.js';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import type { ProposalInput } from '../memory/kinds.js';
 import { DECLARATION, declarationOf, EMPTY_DECLARED, FILES, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, NONE_DECLARED, REUSE_HOURS_MAX, TESTS, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
 import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
@@ -107,7 +107,6 @@ export const scopedRun = (c: DeclaredCheck, changed: readonly string[] | null, e
   return files.length === 0 ? null : scopedWith(c.scoped, files);
 };
 
-/** A command and the files it was given. */
 export type Form = { readonly run: string; readonly files: readonly string[] };
 
 /** A check's scoped form with exactly these files in it, shell-quoted — the one place its words are written (R7). */
@@ -230,7 +229,6 @@ export const taskChecks = async (lease: { readonly worktree: { readonly path: st
   return ref.ok ? ok({ ref: ref.value, checks: (await declaredChecks(lease.worktree.path, ref.value)).checks }) : err(ref.error.message);
 };
 
-/** Whether `ref` declares a check named `name`. */
 const declares = async (cwd: string, ref: string, name: string): Promise<boolean> => (await declaredChecks(cwd, ref)).checks.some((c) => c.name === name);
 
 /** **A check newer than the task's branch**: the commit after `fork` and up to `at`, the landing tip its checks are read
@@ -406,9 +404,7 @@ export const commitOnly = async (cwd: string, paths: readonly string[], message:
   const git = async (args: readonly string[], of: readonly string[] = []): Promise<string> => {
     const input = of.join('\0');
     if (o.worker !== true && !(await workerTree(cwd))) return (await execOff('git', ['-C', cwd, ...args], { input })).stdout;
-    const r = await daemonGit(cwd, args, { input });
-    if (!r.ok) throw r.error;
-    return r.value;
+    return orThrow(await daemonGit(cwd, args, { input }));
   };
   const committed = await tryCatch(async () => {
     if (present.length > 0) await git(['--literal-pathspecs', 'add', '-A', ...(o.force === true ? ['-f'] : []), ...ON_STDIN], present);

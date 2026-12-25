@@ -11,6 +11,7 @@ import { CODEX_SHELL_CONFIG, spawnEnv } from './env.js';
 import { answerAsk, FACTS_DIR, factsEnv, watchAsks } from './browser-asks.js';
 import type { SpawnOptions } from './adapter.js';
 import { gitDirsOf } from './worktree.js';
+import { codexCommands, type CodexCommands } from './codex-commands.js';
 import { hooksFileIn, holdCodexCalls, type HeldCalls } from './codex-hooks.js';
 import { carryInstructions, untrustedLine } from './codex-checkout.js';
 import { codexSetup, codexShares, handSkills } from './codex-skills.js';
@@ -24,7 +25,7 @@ import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
 import { codexBinary, type VersionRange } from '../providers/cli-bins.js';
 import { codexUsage } from '../providers/codex-thread.js';
 import { denialOf, TESTED_ON, type Capability, type PermissionRequest, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
-import { codexOnToken } from './openai-plan.js';
+import { CODEX_NAMES, codexOnToken } from './openai-plan.js';
 import { real } from './jail-paths.js';
 import { jailScript, sessionEnded } from './jail-prefix.js';
 import { codexHelpers, helperExplained } from './codex-program.js';
@@ -288,14 +289,14 @@ export async function* workerEvents(events: AsyncIterable<ThreadEvent | Relayed>
 const REASONING: readonly ModelReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const reasoningOf = (effort: string | null): ModelReasoningEffort | null => REASONING.find((l) => l === effort) ?? null;
 
-async function* send(thread: Thread, input: string, o: { readonly report: ReportContext | undefined; readonly home: string | null }, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
+async function* send(thread: Thread, input: string, o: { readonly report: ReportContext | undefined; readonly home: string | null; readonly asWritten: CodexCommands['asWritten'] }, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
   const metered = await codexTurnUsage({ home: o.home, session: thread.id });
   const started = await tryCatch(() => thread.runStreamed(input, { outputSchema: workerOutputStrictSchema, ...(signal ? { signal } : {}) }));
   if (!started.ok) {
     yield { type: 'error', message: started.error.message };
     return;
   }
-  yield* workerEvents(metered(started.value.events), o.report);
+  yield* workerEvents(o.asWritten(metered(started.value.events)), o.report);
 }
 
 async function* mapped(events: AsyncIterable<WorkerEvent>, as: (e: WorkerEvent) => Promise<WorkerEvent>): AsyncGenerator<WorkerEvent> {
@@ -309,19 +310,19 @@ async function* mapped(events: AsyncIterable<WorkerEvent>, as: (e: WorkerEvent) 
  *  every process codex starts is a child of the jail. A machine with no codex throws here, as the
  *  launcher's missing module used to, with the line that says so — its call hook let go first.
  *
- *  **The call hook's trust rides here** (2026-11-16), before the subcommand: every Codex process this worker starts runs
- *  through this one script, so none of them runs its calls unasked. Measured on CLI 0.166.0: `codex -c … exec` trusted
- *  the hook and obeyed its deny as `codex exec -c …` did. So does the checkout's distrust: no file in it sets the
- *  worker's settings (`codex-checkout.ts`). */
-const jailedCodexPath = (o: SpawnOptions, calls: Result<HeldCalls, string>): { readonly file: string; readonly script: string } => {
+ *  **The call hook is turned on here**, before the subcommand, for every Codex process this worker starts. `held`: its
+ *  trust, and the checkout named untrusted (`codex-checkout.ts`), as settings that the SDK gives after the subcommand with
+ *  its others, where every supported Codex reads them. */
+const jailedCodexPath = (o: SpawnOptions, calls: Result<HeldCalls, string>): { readonly file: string; readonly script: string; readonly held: string[] } => {
   const codex = o.bin === undefined || o.bin === '' ? codexBinary() : ok(o.bin);
   if (!codex.ok) {
     if (calls.ok) calls.value.close();
     throw new Error(codex.error);
   }
-  const args = [...(calls.ok ? calls.value.flags : []), '-c', untrustedLine(o.cwd)];
+  const { flags, settings } = calls.ok ? calls.value : { flags: [], settings: [] };
+  // Codex keeps a copy of its shell's variables on disk for its commands; the terminal's are kept in memory alone.
   // By where it really is: its installer's link on the PATH leads through your Codex home, which the jail closes.
-  return { file: codex.value, script: jailScript(o.workerId, o.jail.wrapWorker(real(codex.value), args), '"$@"', { session: true }) };
+  return { file: codex.value, script: jailScript(o.workerId, o.jail.wrapWorker(real(codex.value), [...flags, ...(o.terminal === undefined ? [] : ['--disable', 'shell_snapshot'])]), '"$@"', { session: true }), held: [...settings, untrustedLine(o.cwd)] };
 };
 
 /** The same plan-compatible catalog as a room, written before the SDK starts any CLI process. */
@@ -360,17 +361,16 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     let turn: ReturnType<typeof codexTurn> | null = null;
     // Every call put to the never-rules before it runs; a worker whose calls cannot be held refuses its turns (below).
     // A call refused is told to the turn it was refused in, which the SDK's stream never says (`codex-hooks.ts Refused`).
-    const calls = holdCodexCalls({ ...o, refused: (r) => { for (const e of calling({ ...r, gave: { ...answerOf(r.why, { ok: false }), refused: true } })) turn?.tell(e); } });
+    const commands = codexCommands(o), calls = holdCodexCalls({ ...o, first: commands.first, refused: (r) => { for (const e of calling({ ...r, gave: { ...answerOf(r.why, { ok: false }), refused: true } })) turn?.tell(e); } });
     // The scrubbed environment (E8), which this adapter had never been given: it inherited the daemon's whole one.
-    const { file, script } = jailedCodexPath(o, calls), explained = helperExplained(file, o.jail.rules);
+    const { file, script, held } = jailedCodexPath(o, calls), explained = helperExplained(file, o.jail.rules);
     // A thread on a socket hosts no tool of Briefy's, so its goals on the paired Chrome (T5) go by file: `briefy
     // browser do` in a command it runs writes into its facts directory, and the answer comes back beside it.
-    const facts = o.vendorHome === null ? null : join(o.vendorHome, FACTS_DIR);
-    const asks = facts === null ? null : watchAsks(facts, (ask, signal) => answerAsk(o.browser, ask, signal));
+    const facts = o.vendorHome === null ? null : join(o.vendorHome, FACTS_DIR), asks = facts === null ? null : watchAsks(facts, (ask, signal) => answerAsk(o.browser, ask, signal));
     // On a token Briefy holds (task row 106, `openai-plan.ts`): the plan you consented to, or your key — a placeholder in
     // the process, the token in the daemon's forwarder alone. No `auth.json` of yours is read or copied.
-    const login = codexOnToken(o.workerId);
-    const codex = new Codex({ codexPathOverride: script, env: { ...spawnEnv(o), ...(o.vendorHome === null ? {} : { CODEX_HOME: o.vendorHome }), ...(facts === null ? {} : factsEnv(facts)), ...login.env }, config: { ...catalogConfig(o.vendorHome), ...contextConfig(o.context ?? []), ...NO_PLUGINS, ...login.config, ...CODEX_SHELL_CONFIG } });
+    const login = codexOnToken(o.workerId), env = { ...spawnEnv(o, CODEX_NAMES), ...(o.vendorHome === null ? {} : { CODEX_HOME: o.vendorHome }), ...(facts === null ? {} : factsEnv(facts)), ...login.env };
+    const codex = new Codex({ codexPathOverride: script, env, config: { ...catalogConfig(o.vendorHome), ...contextConfig(o.context ?? []), ...NO_PLUGINS, ...login.config, ...CODEX_SHELL_CONFIG }, configOverrides: held });
     const options = {
       workingDirectory: o.cwd,
       ...(o.model === undefined ? {} : { model: o.model }),
@@ -399,7 +399,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     let catalog: Promise<string | null> | null = null;
     /** What handing it your skills left out, said on its first turn (`setup-said.ts`). */
     let handed: Promise<readonly string[]> = Promise.resolve([]);
-    const told = saidFirst(() => handed);
+    const told = saidFirst(() => handed.then((lines) => [...commands.said(env), ...lines]));
     const refusal = (): Promise<string | null> => {
       gate ??= calls.ok ? o.onPermission(codexApproval(o)).then(denialOf) : Promise.resolve(calls.error);
       // The checkout's instructions, carried into the home before every turn, the task's rules as they now stand.
@@ -421,7 +421,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
         }
         await carried;
         await rm(`${script}.exit`, { force: true });
-        const own = codexTurn((stopped) => mapped(send(thread, input, { report, home: o.vendorHome }, stopped), explained), signal, () => sessionEnded(script));
+        const own = codexTurn((stopped) => mapped(send(thread, input, { report, home: o.vendorHome, asWritten: commands.asWritten }, stopped), explained), signal, () => sessionEnded(script));
         turn = own;
         try {
           yield* told(own.events);

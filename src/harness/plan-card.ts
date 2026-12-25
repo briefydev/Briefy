@@ -6,7 +6,7 @@ import { goalApprovalBasis } from './goal-plan-filing.js';
 // plan itself is a document on disk, so `^G` can open it and what you saved is what runs.
 import type { EventBus, Stamped } from '../core/events.js';
 import { CONFLICT } from './conflict.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, orThrow, type Result } from '../core/result.js';
 import { PLAN_ANSWERS, planCard, type Plan, type PlanVerdict } from '../core/goal.js';
 import type { Profile } from './modes.js';
 import type { GoalRow, Store } from '../memory/store.js';
@@ -83,9 +83,8 @@ const unattended = (o: CardOptions, goalId: string, plan: Plan, expected?: strin
 };
 
 const cardBasis = (o: CardOptions, goalId: string): string | undefined => {
-  const row = o.store.goal(goalId);
-  if (!row.ok) throw row.error;
-  return row.value === null ? undefined : goalApprovalBasis(o.store, row.value);
+  const row = orThrow(o.store.goal(goalId));
+  return row === null ? undefined : goalApprovalBasis(o.store, row);
 };
 const cardCurrent = (o: CardOptions, goalId: string, expected: string | undefined): boolean => cardBasis(o, goalId) === expected;
 const accepted = (plan: Plan, profile: Profile, expected: string | undefined): Approved => ({

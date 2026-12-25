@@ -12,7 +12,7 @@
 // any other file, and running it is the one thing the owner kept.
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { attempt, type Result } from '../core/result.js';
+import { attempt, valueOr, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
@@ -50,8 +50,7 @@ const dig = (value: unknown, path: readonly string[]): unknown => path.reduce<un
 const pkgAt = async (git: Git, repo: string, ref: string): Promise<unknown> => {
   const shown = await git(repo, ['show', `${ref}:package.json`]);
   if (!shown.ok) return {};
-  const parsed = attempt((): unknown => JSON.parse(shown.value));
-  return parsed.ok ? parsed.value : null;
+  return valueOr(attempt((): unknown => JSON.parse(shown.value)), null);
 };
 
 /** The hook fields the branch changed. One that does not read cannot be told apart, so it is named whole. */

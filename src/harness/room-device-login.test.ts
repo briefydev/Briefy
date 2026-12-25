@@ -3,8 +3,9 @@
 // go on a card every client draws, the room opens once the login lands, and `cancel` stops it. Fed what Codex 0.160.0
 // prints for `login --device-auth`, colours and all; no process is run.
 import { describe, expect, it, vi } from 'vitest';
+import { err, ok } from '../core/result.js';
 import { until } from '../workers/fixture.js';
-import { deviceSignIn, type Unattended } from './room-device-login.js';
+import { deviceSignIn, type Opens, type Unattended } from './room-device-login.js';
 
 const PRINTED = [
   'Welcome to Codex [v0.160.0]\n',
@@ -51,10 +52,10 @@ const cards = () => {
 };
 
 /** Codex's device sign-in, on its card: the login, the cards, what opens, and what the opening said. */
-const upOnCard = async () => {
+const upOnCard = async (opens: Opens = () => Promise.resolve(ok('9'))) => {
   const p = stand(PRINTED);
   const c = cards();
-  const opened = vi.fn();
+  const opened = vi.fn(opens);
   const said = await deviceSignIn({ asker: c.asker, run: p.run }, LOGIN, WHO, opened);
   return { p, c, opened, said };
 };
@@ -70,6 +71,16 @@ describe('a CLI signed in from any device', () => {
     expect([opened.mock.calls.length, c.closed]).toEqual([1, ['signin:codex: signed in']]);
   });
 
+  it.each<[string, Opens, string]>([
+    ['was refused', () => Promise.resolve(err('its version is too old')), 'its version is too old'],
+    ['failed', () => Promise.reject(new Error('no space left')), 'no space left'],
+  ])('says on a card why the room did not open once the login landed, where it %s', async (_how, opens, why) => {
+    const { p, c } = await upOnCard(opens);
+    p.end(0);
+    await until(() => c.asked.length > 1, 1000);
+    expect([c.closed, c.asked.at(-1)?.text]).toEqual([['signin:codex: signed in'], `Codex is signed in, but its agent did not open: ${why}`]);
+  });
+
   it('cancel on the card stops the login, and nothing opens', async () => {
     const { p, c, opened } = await upOnCard();
     c.asked[0]?.answer('cancel');
@@ -80,8 +91,8 @@ describe('a CLI signed in from any device', () => {
   it('one sign-in per CLI: a second opening points at the card already up', async () => {
     const p = stand(PRINTED);
     const c = cards();
-    await deviceSignIn({ asker: c.asker, run: p.run }, LOGIN, WHO, vi.fn());
-    expect(await deviceSignIn({ asker: c.asker, run: p.run }, LOGIN, WHO, vi.fn())).toEqual({ ok: false, error: "Codex's sign-in card is up already — its link and code are on it" });
+    await deviceSignIn({ asker: c.asker, run: p.run }, LOGIN, WHO, vi.fn<Opens>());
+    expect(await deviceSignIn({ asker: c.asker, run: p.run }, LOGIN, WHO, vi.fn<Opens>())).toEqual({ ok: false, error: "Codex's sign-in card is up already — its link and code are on it" });
     p.end(1);
     await until(() => c.closed.length > 0, 1000);
   });
@@ -94,14 +105,14 @@ describe('a CLI signed in from any device', () => {
         p.end(1);
       });
     });
-    expect(await deviceSignIn({ asker: c.asker, run: p.run }, LOGIN, WHO, vi.fn())).toEqual({ ok: false, error: 'Codex could not start its sign-in here: Error logging in with device code: device code login is not enabled for this Codex server.' });
+    expect(await deviceSignIn({ asker: c.asker, run: p.run }, LOGIN, WHO, vi.fn<Opens>())).toEqual({ ok: false, error: 'Codex could not start its sign-in here: Error logging in with device code: device code login is not enabled for this Codex server.' });
     expect(c.asked).toEqual([]);
   });
 
   it('a login that prints no code in time is stopped', async () => {
     const p = stand(['starting device code login flow\n']);
     const c = cards();
-    expect(await deviceSignIn({ asker: c.asker, run: p.run, readMs: 50 }, LOGIN, WHO, vi.fn())).toEqual({ ok: false, error: 'Codex could not start its sign-in here: starting device code login flow' });
+    expect(await deviceSignIn({ asker: c.asker, run: p.run, readMs: 50 }, LOGIN, WHO, vi.fn<Opens>())).toEqual({ ok: false, error: 'Codex could not start its sign-in here: starting device code login flow' });
     expect(p.stop).toHaveBeenCalled();
   });
 });

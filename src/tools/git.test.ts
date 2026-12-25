@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { toolCtx } from './fixture.js';
 import { git, gitWith } from './git.js';
 import { paths } from '../core/paths.js';
@@ -28,6 +28,14 @@ const withOrigin = async (url?: string): Promise<{ readonly repo: string; readon
   execFileSync('git', ['init', '-q', '--bare', origin]);
   execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', url ?? origin]);
   return { repo, origin };
+};
+
+/** GitHub by its address, a folder where the push goes, on a branch of its own. */
+const onGithub = async (): Promise<{ readonly repo: string; readonly origin: string }> => {
+  const made = await withOrigin('https://github.com/example/app.git');
+  execFileSync('git', ['-C', made.repo, 'config', 'remote.origin.pushurl', made.origin]);
+  execFileSync('git', ['-C', made.repo, 'switch', '-q', '-c', 'feat/x']);
+  return made;
 };
 
 /** A repo whose submodule's `.git` a line replaced with a repo of its own, `config` added to that repo's. */
@@ -244,10 +252,8 @@ describe('a checkout change in a project too large to keep for ^Z', () => {
 
 describe('the PR the model asks for with `pr`', () => {
   it('opens it with gh under the git tool’s settings', async () => {
-    // GitHub by its address, a folder where the push goes: the push lands, and gh is asked for the PR.
-    const { repo, origin } = await withOrigin('https://github.com/example/app.git');
-    execFileSync('git', ['-C', repo, 'config', 'remote.origin.pushurl', origin]);
-    execFileSync('git', ['-C', repo, 'switch', '-q', '-c', 'feat/x']);
+    // The push lands, and gh is asked for the PR.
+    const { repo } = await onGithub();
     const asked: { readonly args: readonly string[]; readonly env?: Readonly<Record<string, string>> }[] = [];
     const stand: Gh = (_cwd, args, o) => { asked.push({ args, ...(o?.env === undefined ? {} : { env: o.env }) }); return Promise.resolve(ok('https://github.com/example/app/pull/1')); };
     const c = toolCtx(repo);
@@ -453,5 +459,53 @@ describe('a remote that is a folder a shell line can write', () => {
       expect(ran.ok && String(ran.value), args.join(' ')).toContain('is a folder a shell line can write');
     }
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+// What is asked before a push can take long, and the turn may be stopped, or the phone that sent its line cut off, meanwhile.
+describe('a push whose turn ends before it began', () => {
+  /** A repo on GitHub by its address, on a branch of its own, whose turn ends as `at` is run, by git or by gh. */
+  const endsAt = async (at: (args: readonly string[]) => boolean) => {
+    const { repo, origin } = await onGithub(), turn = new AbortController(), asked: string[] = [];
+    const real = worktree.gitIn;
+    const ends = (args: readonly string[]): void => { if (at(args)) turn.abort(); };
+    const spy = vi.spyOn(worktree, 'gitIn').mockImplementation((cwd, args, o) => {
+      ends(args);
+      return args[0] === 'lfs' ? Promise.resolve(ok('')) : real(cwd, args, o);
+    });
+    onTestFinished(() => { spy.mockRestore(); });
+    const stand: Gh = (_cwd, args) => { ends(args); asked.push(args.join(' ')); return Promise.resolve(ok('https://github.com/example/app/pull/1')); };
+    const run = async (input: Parameters<ReturnType<typeof gitWith>['invoke']>[0]): Promise<string> => {
+      const said = await gitWith(stand).invoke(input, { ...toolCtx(repo), signal: turn.signal });
+      return said.ok ? String(said.value) : said.error;
+    };
+    return { repo, asked, run, branches: (): string => execFileSync('git', ['-C', origin, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).trim() };
+  };
+  const NOT_PUSHED = 'not pushed: the turn ended before the push began';
+  const PUSH = ['push', '-u', 'origin', 'feat/x'];
+  const readsForSecrets = (args: readonly string[]): boolean => args.includes('--dry-run');
+
+  it.each([
+    ['alone', { args: PUSH }],
+    ['with its pull request', { args: PUSH, pr: true }],
+    ['after the chat’s own change', { args: ['status'], then: [PUSH] }],
+    ['in a batch of any commands', { args: ['tag', 'v1'], then: [['push', 'origin', 'feat/x:refs/heads/other']] }],
+  ])('does not go, %s', async (_how, input) => {
+    const t = await endsAt(readsForSecrets);
+    expect(await t.run(input)).toContain(NOT_PUSHED);
+    expect([t.branches(), t.asked]).toEqual(['', []]);
+  });
+
+  it('does not go after the LFS files it needs were sent', async () => {
+    const t = await endsAt((args) => args[0] === 'lfs');
+    await commitFiles(t.repo, { '.gitattributes': '*.bin filter=lfs diff=lfs merge=lfs -text\n' }, 'lfs');
+    expect(await t.run({ args: PUSH })).toBe(NOT_PUSHED);
+    expect(t.branches()).toBe('');
+  });
+
+  it('opens no pull request once the branch is pushed, and says that it is', async () => {
+    const t = await endsAt((args) => args[0] === 'repo');
+    expect(await t.run({ args: PUSH, pr: true })).toContain('pushed feat/x to origin — the pull request was not opened: the turn ended first');
+    expect([t.branches(), t.asked.filter((line) => line.startsWith('pr create'))]).toEqual(['feat/x', []]);
   });
 });

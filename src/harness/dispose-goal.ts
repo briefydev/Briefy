@@ -16,7 +16,7 @@
 // policy, read twice, so a goal and a task can never come to disagree about what an independent review is (R7).
 // A daemon that restarted between a task's review and its goal's last task has no verdict for it and **holds**,
 // naming the task: the alternative is merging a goal on the strength of a review nothing in this process saw.
-import { attempt } from '../core/result.js';
+import { attempt, valueOr } from '../core/result.js';
 import { saidOnce } from '../core/words.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { NOT_TAKEN } from '../memory/goal-completion.js';
@@ -101,9 +101,6 @@ const tasksOf = (store: Store, goalId: string, verdict: GoalDeps['taskVerdict'])
     return { id: r.id, verdict: said, unread: said === undefined && !reviewFinished(store, r.id) };
   }));
 
-/** This goal's row, or nothing — the one read both the decision and the rejection handler make. */
-const goalRow = (store: Store, goalId: string): GoalRow | undefined => goalIn(store, goalId);
-
 /** A goal's hold, said in both places a hold has to be said (R29). Not the task's `lastAction`, which goals do
  *  not have: a goal's own summary **is** what it is worth, and "why it did not land" is part of that — so the
  *  line is appended to the report the goal just wrote rather than replacing it. The event carries the goal's id
@@ -123,10 +120,7 @@ const holdGoal = (o: Pick<GoalDeps, 'store' | 'bus'>, row: { readonly id: string
  *  A merge resolved into the goal branch is the goal's plumbing, never a piece of it, and has no PR of its own: counted,
  *  it kept proof run 17's goal from ever being merged after all five of its PRs were (2026-09-26). */
 export const apart = (store: Store, goalId: string): { readonly merged: boolean; readonly numbers: readonly number[] } | null => {
-  const prs = ownTasks(store, goalId).filter((r) => !isFrom(r, 'merge-fix')).map((r) => {
-    const pr = store.prOf(r.id);
-    return pr.ok ? pr.value : null;
-  });
+  const prs = ownTasks(store, goalId).filter((r) => !isFrom(r, 'merge-fix')).map((r) => valueOr(store.prOf(r.id), null));
   if (prs.length === 0 || prs.some((pr) => pr === null)) return null;
   return { merged: prs.every((pr) => pr?.state === 'merged'), numbers: prs.map((pr) => pr?.number ?? 0) };
 };
@@ -161,7 +155,7 @@ const ENDED: ReadonlySet<string> = new Set(['done', 'failed']);
 
 export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** Judged again: a merge your unsaved changes held (`disposition.ts merge`). */ readonly again: (goalId: string) => void } => {
   const decide = async (e: { readonly goalId: string; readonly failed: number }): Promise<void> => {
-    const row = goalRow(o.store, e.goalId);
+    const row = goalIn(o.store, e.goalId);
     if (row === undefined) return;
     const out = e.failed === 0 ? apart(o.store, e.goalId) : null;
     if (out !== null) {
@@ -186,14 +180,14 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
     }
     const merged = await o.merge(e.goalId, { dial: dialStill(o.profile, e.goalId), ...(verdict.note === undefined ? {} : { note: verdict.note }) });
     // Read again: the landing takes a wait for the repo off the row once it is over.
-    if (!merged.ok) holdGoal(o, goalRow(o.store, e.goalId) ?? row, merged.error);
+    if (!merged.ok) holdGoal(o, goalIn(o.store, e.goalId) ?? row, merged.error);
   };
   /** The last of a finished goal's task PRs merging is the goal merging — one that failed on its own branch too:
    *  proof run 17's goal branch failed its checks on a merge it resolved, while every one of its five PRs merged into
    *  main, and the board said the goal had failed. */
   const taskMerged = (taskId: string): void => {
     const goalId = taskIn(o.store, taskId)?.goalId ?? null;
-    const row = goalId === null ? undefined : goalRow(o.store, goalId);
+    const row = goalId === null ? undefined : goalIn(o.store, goalId);
     if (row === undefined || !ENDED.has(row.state)) return;
     const out = apart(o.store, row.id);
     if (out?.merged === true) settleApart(o, row, out);
@@ -202,7 +196,7 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
     void decide(e).catch((error: unknown) => {
       if (e.failed !== 0) return;
       attempt(() => {
-        const row = goalRow(o.store, e.goalId);
+        const row = goalIn(o.store, e.goalId);
         if (row !== undefined) heldGoal(o, row, error instanceof Error ? error.message : String(error));
       });
     });

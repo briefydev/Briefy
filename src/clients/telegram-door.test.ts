@@ -143,7 +143,7 @@ describe('a button pressed in Telegram', () => {
       { method: 'answerCallbackQuery', body: { callback_query_id: 'cb3' } },
       { method: 'answerCallbackQuery', body: { callback_query_id: 'cb4' } },
     ]);
-    expect([refused.answers, taken.answers]).toEqual([[['question.answer', { questionId: 'q1', answer: 'allow' }]], [['question.answer', { questionId: 'q2', answer: 'deny' }]]]);
+    expect([refused.answers, taken.answers]).toEqual([[['question.answer', { questionId: 'q1', answer: 'allow', door: 'remote', via: 'telegram' }]], [['question.answer', { questionId: 'q2', answer: 'deny', door: 'remote', via: 'telegram' }]]]);
     // …and the refusal stays in the chat too, where a notice at the top does not.
     expect(said).toEqual([CLOSED]);
   });

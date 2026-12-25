@@ -24,6 +24,7 @@ import { within } from '../core/time.js';
 import { walkFiles } from '../core/walk.js';
 import { plural, secondsSaid } from '../core/words.js';
 import type { Tool, ToolContext } from '../tools/types.js';
+import { withoutSecrets } from '../workers/env.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
 import { jailFor } from '../workers/jail.js';
 import { factsOf, type Probe } from './kept-facts.js';
@@ -71,7 +72,7 @@ const probeHere = (signal: AbortSignal): Probe | null => {
   return probeFound((file, args, at) => {
     const jailed = jailFor({ backend: backend.value, worktree: at.dir, home: homedir(), writable: [], readOnly: { root: at.dir, writable: [] }, net: 'none', denied: [], guarded: [at.film], vendor: [] }).wrap(file, args);
     return new Promise((done) => {
-      execFile(jailed.file, [...jailed.args], { cwd: at.dir, signal, maxBuffer: OUT_BYTES, encoding: 'utf8' }, (error, stdout, stderr) => {
+      execFile(jailed.file, [...jailed.args], { cwd: at.dir, env: withoutSecrets(), signal, maxBuffer: OUT_BYTES, encoding: 'utf8' }, (error, stdout, stderr) => {
         done({ ok: error === null, out: stdout, said: `${stderr}\n${stdout}`.trim() });
       });
     });
@@ -167,7 +168,6 @@ const tableOf = async (file: string, signal: AbortSignal): Promise<Result<string
   return read ? ok(`${plural(rows, 'row')} · ${plural(columns, 'column')}`) : err('not measured');
 };
 
-/** A text's words. */
 const wordsOf = async (file: string, signal: AbortSignal): Promise<Result<string, string>> => {
   let words = 0, inWord = false;
   const read = await streamed(file, signal, (chunk) => {

@@ -15,7 +15,7 @@ import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS } from './floors.js';
 import { dialSettles, nobodyAskedFor } from './never.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
-import { AT_ONCE, lineLimit, runsLimited } from '../tools/hard-limit.js';
+import { AT_ONCE, lineLimit, runsLimited, SPENDS } from '../tools/hard-limit.js';
 import { createTaint, type Taint } from '../tools/taint.js';
 import { secretHeld } from '../workers/kept-out.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
@@ -43,10 +43,10 @@ const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
 /** Asked each time, with no "always" offered and no grant honoured, whatever a row says: a press that changes a site,
  *  since an "always" for one would let the next press there through, a one-click buy among them; and a run outside the
  *  sandbox, since what a script or build tool loads in turn is the worker's to rewrite, so no target pins a later run. So is
- *  whatever a worker that runs open asks: a grant may come from a sandboxed worker's card, or from another client. */
+ *  whatever an open worker asks, since a grant may be another worker's; what its CLI remembers itself (`lasts`) leaves none. */
 const ONCE: readonly string[] = ['allow', 'deny'];
 const askedEachTime = (ref: { readonly open?: true | undefined }, req: PermissionRequest): boolean => ref.open === true || browserChangesTheWorld(req) || isUnjailed(req);
-const optionsFor = (ref: { readonly open?: true | undefined }, req: PermissionRequest): readonly string[] => (askedEachTime(ref, req) ? ONCE : OPTIONS);
+const optionsFor = (ref: { readonly open?: true | undefined }, req: PermissionRequest): readonly string[] => (req.lasts !== undefined ? ['allow', ...Object.keys(req.lasts), 'deny'] : askedEachTime(ref, req) ? ONCE : OPTIONS);
 
 /** What a grant covers: for a shell tool the programs it runs, or the exact command where nothing fences it, or where it
  *  publishes or leaves this machine; the blast radius for anything else. */
@@ -69,7 +69,7 @@ const STOPPED = 'the task was stopped before anyone answered the card, so this w
 /** …nor this: the worker stopped waiting on the call and its card came down (`downWhenAbandoned`), on a task that goes on. */
 const ABANDONED = 'the worker stopped waiting on this call before anyone answered the card, so this was not run';
 
-const toDecision = (answer: string): Decision => {
+const toDecision = (answer: string, options: readonly string[]): Decision => {
   // The dial took the card: only a card full-auto allows outright is marked as its (`dialTakes`), so the answer is allow.
   if (answer === UNASKED) return 'allow';
   if (answer === NO_CLIENT) return { refused: PARKED };
@@ -81,13 +81,13 @@ const toDecision = (answer: string): Decision => {
       return 'deny';
     }
   }
-  return typed(answer);
+  return typed(answer, options);
 };
 
 /** The card's own answer, by its text or its key; anything else typed is a refusal that carries the user's own words:
  *  the worker reads why, and what to do instead. */
-const DECIDED: Readonly<Record<string, 'allow' | 'always' | 'deny'>> = { allow: 'allow', always: 'always', deny: 'deny' };
-const typed = (answer: string): Decision => DECIDED[optionSaid(answer, OPTIONS, PERMISSION_KEYS) ?? ''] ?? { deny: answer };
+const DECIDED: Readonly<Record<string, 'allow' | 'always' | 'session' | 'project' | 'deny'>> = { allow: 'allow', always: 'always', session: 'session', project: 'project', deny: 'deny' };
+const typed = (answer: string, options: readonly string[]): Decision => DECIDED[optionSaid(answer, [...options, ...OPTIONS], PERMISSION_KEYS) ?? ''] ?? { deny: answer };
 
 /** **A card nobody waits on comes down**: once the vendor cancels the call, an answer decides nothing. Withdrawn by its
  *  id, as every raiser takes its own card down: off every client and out of `status.pending`, and an answer after it is
@@ -103,7 +103,7 @@ const downWhenAbandoned = (deps: Deps, id: string, signal: AbortSignal | undefin
   return () => downed;
 };
 
-const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' | 'unanswered' => (d === 'ask' ? 'deny' : typeof d === 'string' ? d : 'edit' in d ? 'edit' : 'refused' in d ? 'unanswered' : 'deny');
+const label = (d: Decision): 'allow' | 'deny' | 'always' | 'session' | 'project' | 'edit' | 'unanswered' => (d === 'ask' ? 'deny' : typeof d === 'string' ? d : 'edit' in d ? 'edit' : 'refused' in d ? 'unanswered' : 'deny');
 
 /** **What the dial may take of this gate's cards**, where one is up as the dial reaches full-auto: the one full-auto
  *  allows outright — inside the worktree, not outward, not a fetch that is run (`modes.ts rulingUnder`). Anything else
@@ -128,7 +128,7 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly o
   const options = optionsFor(o, req), stands = o.silent.has(o.workerId);
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, ...o.why, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
-  const answered = deps.asker.ask(`${o.workerId}: ${[req.what, ...Object.values(o.why)].join(' · ')}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...o.why }, stopsWithTask: true, stands, ...o.takes });
+  const answered = deps.asker.ask(`${o.workerId}: ${[req.what, ...Object.values(o.why)].join(' · ')}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...o.why }, ...(req.lasts === undefined ? {} : { consequences: req.lasts }), stopsWithTask: true, stands, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
   const parked = new Promise<string>((resolve) => {
     setTimeout(() => {
@@ -139,7 +139,7 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly o
   if (answer === NO_CLIENT) o.silent.add(o.workerId);
   else if (ownAnswer(answer)) o.silent.delete(o.workerId);
   if (answer === UNASKED) sayTaken(deps, o, req);
-  const said = abandoned() ? { refused: ABANDONED } : toDecision(answer);
+  const said = abandoned() ? { refused: ABANDONED } : toDecision(answer, options);
   // A typed `always` still arrives where none was offered — answers are free text — and there it is the allow it says.
   const decision = said === 'always' && !options.includes(said) ? 'allow' : said;
   deps.bus.emit({ type: 'permission.decision', requestId: o.requestId, decision: label(decision) });
@@ -179,25 +179,36 @@ const heldPage = (req: PermissionRequest): Held | null => {
   return origin === null ? null : { because: 'outward', why: `it changes ${origin}`, lift: OFF_THE_DIAL };
 };
 
-/** A command with no wall around it, by the same reading the chat's own commands get (`hard-limit.ts lineLimit`). */
+/** A command with no wall around it, by the same reading the chat's own commands get (`hard-limit.ts lineLimit`): as those of
+ *  the chat's own session where its CLI decides this one. */
 const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Held | null> => {
   const task = taskIn(deps.store, at.id), cwd = task?.worktree ?? '';
-  const why = await lineLimit(commandOf(at.req), { store: deps.store, repo: deps.repo, cwd: cwd === '' ? deps.repo : cwd }, { temp: null, since: at.now, signal: at.signal });
+  const why = await lineLimit(commandOf(at.req), { cwd: cwd === '' ? deps.repo : cwd }, { temp: null, since: at.now, asYou: at.ref.cliDecides === true && at.req.cliDecidesNow === true, signal: at.signal });
   // The line itself before what the task read earlier: a line that reads a secret is that read, not one after it.
   if (why === null) {
     if (tainted === null) return null;
     secretHeld(tainted);
     return { because: 'taint', why: `${tainted} was read earlier in this task, so what leaves now is not checkable from here`, lift: OFF_THE_DIAL };
   }
-  return { because: why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
+  return { because: why === SPENDS ? 'money' : why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
 };
 
 const unfenced = (deps: Deps, ref: WorkerRef, req: PermissionRequest): boolean => isUnjailed(req) || deps.unfenced?.(ref) === true;
 const heldOf = async (deps: Deps, at: At, taint: Taint): Promise<Held | null> => {
   if (browserChangesTheWorld(at.req)) return heldPage(at.req);
   if (!unfenced(deps, at.ref, at.req)) return null;
-  if (isShell(at.req)) return heldLine(deps, at, await taint.of(at.id, at.signal));
+  // An open worker's command is held for what it does itself: a secret read before it was the person's to allow or not.
+  if (isShell(at.req)) return heldLine(deps, at, at.ref.open === true ? null : await taint.of(at.id, at.signal));
   return at.req.blastRadius.includes('OUTSIDE') ? { because: 'outward', why: 'it reaches past the worktree, and no wall holds it', lift: OFF_THE_DIAL } : null;
+};
+
+/** What a yes to a read of a secret means in open work, on its card. */
+const LATER_USE = 'later commands of this task can use what it reads without asking again';
+/** The card of a call, with what is said on it besides. */
+const cardOf = async (deps: Deps, at: At, why?: string): Promise<Decision> => {
+  const reads = at.ref.open === true && isShell(at.req) && (await heldLine(deps, at, null))?.because === 'secret';
+  const said = [...(why === undefined ? [] : [why]), ...(reads ? [LATER_USE] : [])];
+  return at.card(said.length === 0 ? undefined : said.join(' · '));
 };
 
 /** What a parked act begins with, so the worker and the digest read the row before the request. */
@@ -314,7 +325,7 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   const profile = at.nobody ? 'full-auto' : deps.profile();
   const ruling = rulingUnder(profile, at.ref.mode, at.req);
   if (ruling.verdict === 'deny') return { refused: ruling.why };
-  if (byDialAlone(deps, at, ruling)) return at.card(NOT_DIALLED_HERE);
+  if (byDialAlone(deps, at, ruling)) return cardOf(deps, at, NOT_DIALLED_HERE);
   if (ruling.verdict === 'allow' && (!unfenced(deps, at.ref, at.req) || await heldOf(deps, at, seen.taint) === null)) {
     saySession(deps, seen.granted, at, profile);
     return 'allow';
@@ -324,7 +335,7 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
 /** …and where the dial asks. Leaving the sandbox is the person's to allow, whatever the line says: no wall holds it. */
 const unsettled = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   if (byGrant(deps, seen, at)) return 'allow';
-  if (!at.nobody || isUnjailed(at.req)) return at.card();
+  if (!at.nobody || isUnjailed(at.req)) return cardOf(deps, at);
   const held = await heldOf(deps, at, seen.taint);
   return held === null ? allowUnasked(deps, at) : park(deps, at, held);
 };

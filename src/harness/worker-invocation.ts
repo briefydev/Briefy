@@ -1,3 +1,4 @@
+import { orThrow } from '../core/result.js';
 import { randomUUID } from 'node:crypto';
 import { invocationStream } from './invocation-stream.js';
 import type { Progress, TaskRunnerOptions } from './legs.js';
@@ -9,16 +10,14 @@ export const workerInvocation = (options: Pick<TaskRunnerOptions, 'store' | 'spe
   const { store } = options;
   if (options.spendAllowed === undefined) return undefined;
   if (!dispatch.billed || p.lease.worker.capability.network !== 'daemon') return undefined;
-  const row = store.task(p.taskId);
-  if (!row.ok) throw row.error;
-  if (row.value === null) throw new Error('worker invocation has no durable task');
-  const parent = store.ensureWorkRequest({ kind: 'task', id: row.value.id, at: row.value.at }, { repo: p.lease.worktree.repo, input: row.value.brief });
-  if (!parent.ok) throw parent.error;
+  const row = orThrow(store.task(p.taskId));
+  if (row === null) throw new Error('worker invocation has no durable task');
+  const parent = orThrow(store.ensureWorkRequest({ kind: 'task', id: row.id, at: row.at }, { repo: p.lease.worktree.repo, input: row.brief }));
   const identity = { taskId: p.taskId, workerId: p.lease.worker.id, dispatchId: dispatch.dispatchId, requestHash: dispatch.requestHash };
   return {
     store,
     stream: (provider, request, options) => invocationStream(provider, request, { ...options, store }),
-    start: { parent: parent.value, taskId: p.taskId, goalId: row.value.goalId, workerId: p.lease.worker.id, dispatchId: dispatch.dispatchId, requestHash: dispatch.requestHash, path: 'worker', role: p.role },
+    start: { parent, taskId: p.taskId, goalId: row.goalId, workerId: p.lease.worker.id, dispatchId: dispatch.dispatchId, requestHash: dispatch.requestHash, path: 'worker', role: p.role },
     opened: () => store.beginSpendDispatch(identity),
     closed: () => store.endSpendDispatch(identity),
   };

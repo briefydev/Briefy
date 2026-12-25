@@ -19,7 +19,8 @@ export const restoreQuestions = (s: Screen, questions: readonly Question[]): Scr
 export const withQuestion = (s: Screen, q: Question, onSeen: 'replace' | 'keep'): Screen => {
   const list = opensHere(s, q) ? 'questions' : 'elsewhere';
   const seen = s[list].find((x) => x.questionId === q.questionId);
-  const card = seen === undefined ? q : onSeen === 'keep' ? { ...seen, options: q.options } : { ...q, options: seen.options };
+  const asked = onSeen === 'keep' ? q : seen, costs = asked?.consequences;
+  const card = seen === undefined || asked === undefined ? q : { ...(onSeen === 'keep' ? seen : q), options: asked.options, ...(costs === undefined ? {} : { consequences: costs }) };
   return { ...s, [list]: seen === undefined ? [...s[list], card] : s[list].map((x) => (x === seen ? card : x)) };
 };
 

@@ -2,8 +2,8 @@
 // ask on a card). A jailed process could reach any host on port 443. Now its web traffic goes through a proxy of the
 // daemon's own on loopback — the only address the jail lets it reach — told to it as HTTPS_PROXY, with its worker id as
 // the proxy's user so the proxy knows who asks. A host gets through on the policy's word (`harness/egress-policy.ts`):
-// on the list, allowed always for this repo, or allowed on a card you answered. A CONNECT to any port but 443, or a
-// host the policy refuses, is answered 403 and goes nowhere. On Linux the jail's network is a namespace of its own and
+// on the list, allowed always for this repo, or allowed on a card you answered. A port of its own
+// needs its own yes. A host the policy refuses is answered 403 and goes nowhere. On Linux the jail's network is a namespace of its own and
 // the proxy is carried into it over a socket (`forward.ts egressOutside`), so there too the proxy is the only way out.
 // A room whose login is met at a TLS door (Copilot's, `login-mask-tls.ts`) has its connections to that login's hosts
 // handed to the door, not tunnelled: the door swaps its placeholder for the real token, call by call. A host a door
@@ -24,14 +24,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { connect, createServer as listener, type Server, type Socket } from 'node:net';
 import { log } from '../core/log.js';
 import { attempt, toError } from '../core/result.js';
+import { passEnded, passGiven } from '../core/secrets.js';
 import { doorAgain, doorRefused, listenDoor } from './env.js';
-import { egressOutside } from './forward.js';
+import { egressOutside, loginsOf } from './forward.js';
+import { javaProxy } from './java-trust.js';
 import { doorFor } from './login-mask.js';
 import type { Entry } from './login-mask-tls.js';
 import { sendOn, tunnelOnward, type Address, type Onward } from './onward.js';
 
 /** Who asks to reach which host. */
-export type EgressAsk = { readonly host: string; /** '' for no one: a caller without its worker's password, told for the record alone. */ readonly workerId: string; /** Plain HTTP always names its port; a CONNECT to 443 omits it. */ readonly port?: number };
+export type EgressAsk = { readonly host: string; /** '' for no one: a caller without its worker's password, told for the record alone. */ readonly workerId: string; /** Plain HTTP always names its port, and a CONNECT any but 443. */ readonly port?: number; /** A CONNECT to a port but 443: whatever protocol the program speaks there, so no yes to a site's web pages covers it. */ readonly tunnel?: true };
 /** Whether that worker may reach that host — the policy's to answer, and it may ask you first. Null lets nothing through
  *  either: nobody answered the card, which the caller is told apart from a no. */
 export type EgressPolicy = (ask: EgressAsk, /** Aborted when the caller hangs up first, for a proxy that follows its callers (`Follows`). */ left?: AbortSignal) => Promise<boolean | null>;
@@ -107,12 +109,16 @@ const LISTED: readonly string[] = [
   // The video pack's film tool (hyperframes) fetches Google's fonts while it renders, whatever the page names, so every
   // video stopped on a card for them; the owner, 2026-11-29: allow them, no card. By their exact hosts: fonts only.
   'fonts.googleapis.com', 'fonts.gstatic.com',
+  // Where Gradle, Maven, Android, CocoaPods, rustup and native Node and Electron modules download from, by exact host where
+  // the domain serves more. A registry that also takes uploads is here only where the code hosts' door meets it.
+  'services.gradle.org', 'downloads.gradle.org', 'plugins.gradle.org', 'plugins-artifacts.gradle.org', 'repo.maven.apache.org', 'repo1.maven.org', 'dl.google.com', 'maven.google.com', 'jitpack.io',
+  'cdn.cocoapods.org', 'static.rust-lang.org', 'nodejs.org', 'electronjs.org',
 ];
 
 const HTTPS = 443;
 const HTTP = 80;
-/** The list covers CONNECT to 443 (no port) and plain HTTP to 80; other HTTP ports need their own permission. */
-export const onList = (host: string, port?: number): boolean => (port === undefined || port === HTTP) && LISTED.some((d) => host === d || host.endsWith(`.${d}`));
+/** The list covers CONNECT to 443 (no port) and plain HTTP to 80; other ports need their own permission. */
+export const onList = (host: string, port?: number, tunnel?: true): boolean => tunnel !== true && (port === undefined || port === HTTP) && LISTED.some((d) => host === d || host.endsWith(`.${d}`));
 
 const FORBIDDEN = 403;
 const REFUSED = 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n';
@@ -124,13 +130,14 @@ const UNREADABLE = 'Request refused: no readable host and port.\n';
 const BAD_TARGET = `HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${String(Buffer.byteLength(UNREADABLE))}\r\n\r\n${UNREADABLE}`;
 const OPENED = 'HTTP/1.1 200 Connection Established\r\n\r\n';
 const TOO_MANY = 'HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n';
-/** **A strict proxy asks a caller it does not know for its password** (RFC 9110, 407): a client that sends its proxy
- *  login only once challenged — git, whose default `http.proxyAuthMethod` is `anyauth` — sends it then. */
-const PROXY_AUTH = 407;
+/** **A caller the proxy does not know is asked for its password** (RFC 9110, 407): a client that sends its proxy login
+ *  only once challenged — git, whose default `http.proxyAuthMethod` is `anyauth`, and Java — sends it then. */
+const PROXY_AUTH = 407, NO_LOGIN = 'Proxy Authentication Required (this program sent no password this proxy of Briefy knows)';
 const CHALLENGE = 'Basic realm="briefy"';
-const ASK_LOGIN = `HTTP/1.1 ${String(PROXY_AUTH)} Proxy Authentication Required\r\nProxy-Authenticate: ${CHALLENGE}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
-/** Whether the proxy asks this caller for its password rather than deciding: strict, and it gave none it knows. */
-const asksLogin = (ways: Ways, who: Who): boolean => ways.strict && !who.known;
+const ASK_LOGIN = `HTTP/1.1 ${String(PROXY_AUTH)} ${NO_LOGIN}\r\nProxy-Authenticate: ${CHALLENGE}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
+/** Whether the proxy asks this caller for its password rather than deciding: it gave none it knows, and the proxy is
+ *  strict or the site is off the list, which is asked for in a worker's name alone. */
+const asksLogin = (ways: Ways, who: Who, to: Omit<EgressAsk, 'workerId'>): boolean => !who.known && (ways.strict || !onList(to.host, to.port, to.tunnel));
 const LOOPBACK = '127.0.0.1';
 /** A worker's password: 144 random bits, in the characters a URL's userinfo takes as they are. */
 const PASSWORD_BYTES = 18;
@@ -139,9 +146,9 @@ const PASSWORD_BYTES = 18;
 export const TUNNELS_PER_WORKER = 128;
 export const EGRESS_RULES: EgressRules = { tokens: true, tunnels: TUNNELS_PER_WORKER };
 
-/** The user and password of the proxy's address, as its client sent them. */
-const credentialsOf = (req: IncomingMessage): { readonly user: string; readonly password: string } => {
-  const [scheme, token] = (req.headers['proxy-authorization'] ?? '').split(' ');
+/** The user and password of a proxy login, as its client sent it. */
+const credentialsOf = (login: string): { readonly user: string; readonly password: string } => {
+  const [scheme, token] = login.split(' ');
   if (scheme?.toLowerCase() !== 'basic' || token === undefined) return { user: '', password: '' };
   const said = Buffer.from(token, 'base64').toString('utf8');
   const at = said.indexOf(':');
@@ -160,9 +167,9 @@ const NO_ONE: Who = { workerId: '', known: false };
 /** Who a request comes from, by the passwords the proxy gave out (`tokens`), or by the user alone where it gives none —
  *  and on a worker's own port (`owners`, by the connection it came on), that worker or no one. */
 const whoIn =
-  (rules: EgressRules, passwords: ReadonlyMap<string, string>, owners: WeakMap<object, string | null>) =>
+  (rules: EgressRules, { passwords, owners, logins }: { readonly passwords: ReadonlyMap<string, string>; readonly owners: WeakMap<object, string | null>; readonly logins: ReturnType<typeof loginsOf> }) =>
   (req: IncomingMessage): Who => {
-    const { user, password } = credentialsOf(req);
+    const { user, password } = credentialsOf(logins.of(req));
     const owner = owners.get(req.socket);
     if (owner !== undefined && owner !== user) return NO_ONE;
     if (!rules.tokens) return { workerId: user, known: user !== '' };
@@ -172,10 +179,10 @@ const whoIn =
 
 /** The policy for one request: the whole policy for a worker the proxy knows; for no one, the list — told to the policy
  *  too, as no one (''), to be recorded as a worker's first reach is, and never waited on: it decides nothing for no one. */
-const allowed = (ways: Ways, host: string, who: Who, { port, left }: { readonly port?: number; readonly left?: AbortSignal | undefined }): Promise<boolean | null> => {
-  const ask = { host, workerId: who.known ? who.workerId : '', ...(port === undefined ? {} : { port }) };
+const allowed = (ways: Ways, host: string, who: Who, { port, tunnel: raw, left }: { readonly port?: number; readonly tunnel?: true; readonly left?: AbortSignal | undefined }): Promise<boolean | null> => {
+  const ask = { host, workerId: who.known ? who.workerId : '', ...(port === undefined ? {} : { port }), ...(raw === undefined ? {} : { tunnel: raw }) };
   if (who.known) return ways.policy(ask, left);
-  const listed = onList(host, port);
+  const listed = onList(host, port, raw);
   if (listed) void ways.policy(ask).catch(() => false);
   return Promise.resolve(listed);
 };
@@ -204,10 +211,14 @@ const leftBy = (caller: Socket | ServerResponse): AbortSignal => {
   return gone.signal;
 };
 
-/** Whether a caller may open a tunnel: to 443 alone, but for an open session. */
+/** A tunnel's port as the list and the policy are told it: none for 443. */
+const tunnelled = (port: number): Pick<EgressAsk, 'port' | 'tunnel'> => (port === HTTPS ? {} : { port, tunnel: true });
+
+/** Whether a caller may open a tunnel. A door answers on 443 alone, so its host is reached on no other port, but for an
+ *  open session, whose own proxy carries every port. */
 const mayTunnel = async (ways: Ways, to: Address, who: Who, client: Socket): Promise<boolean | null> => {
-  if (to.port !== HTTPS && ways.open === undefined) return false;
-  return allowed(ways, to.host, who, { ...(to.port === HTTPS ? {} : { port: to.port }), left: ways.follows ? leftBy(client) : undefined });
+  if (to.port !== HTTPS && ways.open === undefined && ways.doorOf(to.host, who.workerId) !== null) return false;
+  return allowed(ways, to.host, who, { ...tunnelled(to.port), left: ways.follows ? leftBy(client) : undefined });
 };
 
 /** An https tunnel, opened only where the policy lets the host through. */
@@ -219,9 +230,8 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
     return;
   }
   const host = hostOf(url);
-  const port = Number(url.port || HTTPS);
-  const who = ways.who(req);
-  if (asksLogin(ways, who)) {
+  const port = Number(url.port || HTTPS), who = ways.who(req);
+  if (asksLogin(ways, who, { host, ...tunnelled(port) })) {
     client.end(ASK_LOGIN);
     return;
   }
@@ -263,8 +273,8 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
   const host = hostOf(url);
   const port = Number(url.port || HTTP);
   const who = ways.who(req);
-  if (asksLogin(ways, who)) {
-    res.writeHead(PROXY_AUTH, { 'proxy-authenticate': CHALLENGE }).end();
+  if (asksLogin(ways, who, { host, port })) {
+    res.writeHead(PROXY_AUTH, NO_LOGIN, { 'proxy-authenticate': CHALLENGE }).end();
     return;
   }
   // A host any door answers as is reached over https alone, whoever asks.
@@ -311,7 +321,8 @@ export const newPassword = (): string => randomBytes(PASSWORD_BYTES).toString('b
  *  password, for every client that reads one — curl, git, npm, bun, the vendors' CLIs, and node when it is told to. */
 export const proxyEnv = (workerId: string, password: string, port: number): Readonly<Record<string, string>> => {
   const via = `http://${workerId}:${password}@${LOOPBACK}:${String(port)}`;
-  return { HTTPS_PROXY: via, https_proxy: via, HTTP_PROXY: via, http_proxy: via, NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1', NODE_USE_ENV_PROXY: '1' };
+  return { HTTPS_PROXY: via, https_proxy: via, HTTP_PROXY: via, http_proxy: via, NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1', NODE_USE_ENV_PROXY: '1', ELECTRON_GET_USE_PROXY: '1',
+    JAVA_TOOL_OPTIONS: javaProxy({ host: LOOPBACK, port, user: workerId, password }) };
 };
 
 /** The password a worker is told where passwords are off: the one every worker was told before them. */
@@ -320,8 +331,8 @@ export const NO_PASSWORD = 'x';
 /** `at`, the port to listen on where it is free: the same port again for a proxy made again (`egress-link.ts`). */
 export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rules: ProxyRules = EGRESS_RULES, at = 0): Egress => {
   const passwords = new Map<string, string>();
-  const owners = new WeakMap<object, string | null>();
-  const ways: Ways = { policy, doorOf, who: whoIn(rules, passwords, owners), strict: rules.strict === true, refused: rules.refused ?? (() => undefined), follows: rules.refused !== undefined, open: rules.open };
+  const owners = new WeakMap<object, string | null>(), logins = loginsOf();
+  const ways: Ways = { policy, doorOf, who: whoIn(rules, { passwords, owners, logins }), strict: rules.strict === true, refused: rules.refused ?? (() => undefined), follows: rules.refused !== undefined, open: rules.open };
   const tunnels = new Set<Socket>();
   const held = tunnelCount(rules.tunnels);
   const server = createServer((req, res) => {
@@ -352,7 +363,7 @@ export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rul
   const bound = door.bound.catch(() => 0).then((given) => {
     port = given;
     if (closed) { server.close(); return port; }
-    if (port > 0 && process.platform === 'linux') closeBridge = egressOutside(port);
+    if (port > 0 && process.platform === 'linux') closeBridge = egressOutside(port, logins);
     return port;
   });
   const listening = door.first.then(() => bound, doorRefused(stopped.signal));
@@ -360,23 +371,22 @@ export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rul
   server.unref();
   return {
     allows: policy,
-    close: () => { closed = true; stopped.abort(); closeBridge?.(); own.closeAll(); for (const socket of tunnels) socket.destroy(); server.closeAllConnections(); server.close(); },
+    close: () => { closed = true; stopped.abort(); closeBridge?.(); own.closeAll(); for (const password of passwords.values()) passEnded(password); for (const socket of tunnels) socket.destroy(); server.closeAllConnections(); server.close(); },
     port: () => port,
     listening: () => listening,
     bound: () => bound,
-    admit: (workerId, password) => {
-      passwords.set(workerId, password);
-    },
+    admit: (workerId, password) => { passwords.set(workerId, password); },
     own: own.open,
     bind: own.bind,
     release: (owner) => {
       own.release(owner);
+      passEnded(passwords.get(owner));
       passwords.delete(owner);
     },
     portFor: (workerId) => own.portOf(workerId) ?? port,
     env: (workerId) => {
       const password = rules.tokens ? (passwords.get(workerId) ?? newPassword()) : NO_PASSWORD;
-      if (rules.tokens) passwords.set(workerId, password);
+      if (rules.tokens) { passwords.set(workerId, password); passGiven(password); }
       return proxyEnv(workerId, password, own.portOf(workerId) ?? port);
     },
   };

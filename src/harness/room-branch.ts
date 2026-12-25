@@ -1,19 +1,14 @@
-// A room's branch and folder (task row 92; the owner, 2026-10-07, over a room's header that read
-// `~/…/p_new-890366/feat/<cli>-yours-drive-3`: "why ?"). A room opens before anything names its work, so its branch was cut
-// from its placeholder title and kept it for good: the owner's repo held thirteen `feat/<cli>-yours-drive-<n>`, every one
-// empty, eight of rooms long removed. Now a room opens in the folder of its number on the branch of its number; the first
-// prompt of yours that names the work names the branch the way a task's is named (`core/branch.ts`), in place — the
-// checkout is detached (1.40), so its CLI, its folder and its session never move — and a room that ends with nothing of
-// its own takes its checkout and its branch with it. Run here 2026-10-07: one rival CLI's own worktree gets three random
-// words for a name and keeps them; the other's gets no branch at all. A third tool's docs say its agent renames the branch
-// at your first message — the pattern this follows, with the folder kept neutral so it is never out of date.
+// A room's branch and folder. A room opens before anything names its work, so it opens in the folder of its number on the
+// branch of its number. The first prompt of yours that names the work names the branch the way a task's is named
+// (`core/branch.ts`), in place: the checkout is detached, so its CLI, its folder and its session never move. A room that
+// ends with nothing of its own takes its checkout and its branch with it.
 import type { EventBus } from '../core/events.js';
 import { branchOf } from '../core/branch.js';
 import { namesWork, untitled } from '../core/task-name.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { advanceBranch, followHead } from '../workers/head.js';
+import { advanceBranch, awayOf, followHead } from '../workers/head.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import { untilFree } from '../workers/worktree.js';
 import { git, reclaim } from './results.js';
@@ -31,8 +26,8 @@ export const titleOf = (cli: AdapterId, carried: TaskRow | undefined): string =>
 
 /** What a held room keeps that its branch's name is in: its lease, the follow that keeps the branch on its commits, and
  *  its turns. */
-type Naming = { lease: Leased | null; follow: { readonly stop: () => Promise<void> } | null; readonly ledger: TurnLedger | null };
-type NameDeps = { readonly store: Pick<Store, 'updateTask' | 'prsOf' | 'task' | 'byKind'>; readonly bus: EventBus; readonly pool: Pick<Pool, 'renamed'>; readonly repo: string; /** The room is still held and open. */ readonly still: () => boolean };
+type Naming = { lease: Leased | null; follow: { readonly stop: () => Promise<void> } | null; away?: string | null; readonly ledger: TurnLedger | null };
+type NameDeps = { readonly store: Pick<Store, 'updateTask' | 'prsOf' | 'task' | 'byKind'>; readonly bus: EventBus; readonly pool: Pick<Pool, 'renamed'>; readonly repo: string; /** Its row is to be said again. */ readonly told: () => void; /** The room is still held and open. */ readonly still: () => boolean };
 
 /** Whether this first line of a prompt names a room still untitled: it asks for something — no `hi` (task row 66) — and
  *  is yours, not Briefy's words a switch opened it on (`room-handover.ts briefysLine`). */
@@ -65,11 +60,16 @@ const rebranched = async (d: NameDeps, taskId: string, at: { readonly h: Naming;
 
 /** Its branch kept on its commits again, under the name it has now — where the room is still held, and nothing started
  *  a follow of its own meanwhile. */
-const followAgain = async (d: Pick<NameDeps, 'still'>, h: Naming): Promise<void> => {
+const followAgain = async (d: Pick<NameDeps, 'still' | 'told'>, h: Naming): Promise<void> => {
   if (!d.still() || h.follow !== null || h.lease === null) return;
-  h.follow = followHead(h.lease.worktree);
+  h.follow = followed(h, h.lease.worktree, d.told);
   await advanceBranch(h.lease.worktree);
 };
+/** A room's branch kept on its commits, and its row told while its checkout is on other work. */
+export const followed = (h: Pick<Naming, 'away'>, w: Leased['worktree'], told: () => void): ReturnType<typeof followHead> => followHead(w, (away) => {
+  h.away = away;
+  told();
+});
 
 /** A pull request was opened from this branch: its name is on the remote now, and stays. */
 const pulled = (d: Pick<NameDeps, 'store' | 'repo'>, branch: string): boolean => {
@@ -106,11 +106,12 @@ const keepsTurns = async (room: { readonly branch: string; readonly repo: string
 
 /** The tip of a room's branch where it holds no commit of its own — it is where the room began, or behind it — or null. */
 const emptyTip = async (repo: string, row: TaskRow): Promise<string | null> => {
-  const branch = row.branch ?? '';
-  if (branch === '' || (row.worktree ?? '') === '' || row.base === null || (await keepsTurns({ branch, repo }))) return null;
-  await advanceBranch({ path: row.worktree ?? '', branch, repo });
+  const branch = row.branch ?? '', at = { path: row.worktree ?? '', branch, repo };
+  if (branch === '' || at.path === '' || row.base === null) return null;
+  if ((await keepsTurns(at)) || (await awayOf(at)) !== null) return null;
+  await advanceBranch(at);
   const tip = await git(repo, ['rev-parse', `refs/heads/${branch}`]);
   if (!tip.ok) return null;
-  const at = tip.value.trim();
-  return (await git(repo, ['merge-base', '--is-ancestor', at, row.base])).ok ? at : null;
+  const began = tip.value.trim();
+  return (await git(repo, ['merge-base', '--is-ancestor', began, row.base])).ok ? began : null;
 };

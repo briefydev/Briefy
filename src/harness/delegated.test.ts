@@ -13,6 +13,7 @@ import { err, ok } from '../core/result.js';
 import { hashOf } from '../core/prefix.js';
 import { bootFront } from './boot.js';
 import { NO_AUTH } from '../evals/scripted.js';
+import { CUT_OFF } from '../core/cut-off.js';
 import { toolReq } from './fixture.js';
 import { rulingUnder } from './modes.js';
 import { worldChangeReach } from '../workers/describe.js';
@@ -255,6 +256,13 @@ describe('a burst of filings', () => {
 // Walk 7: Esc while the folder became a repo said "Not finished: delegate — nothing came of it", and the filing then went
 // on and filed #7. A turn stopped while its line is still being read files nothing.
 describe('a filing whose turn was stopped', () => {
+  it('says that its phone was cut off, not that it was stopped, where both came, and files nothing', async () => {
+    const f = await repoFiling();
+    expect(await delegated({ ...f.o, stopped: () => true, off: () => CUT_OFF }, 'add a README', { person: true })).toBe(CUT_OFF);
+    expect(f.o.store.tasks()).toEqual(ok([]));
+    await f.stop();
+  });
+
   it('files nothing once the turn stops before its row is written, and says the call was cancelled', async () => {
     const f = await repoFiling();
     let stop = false;

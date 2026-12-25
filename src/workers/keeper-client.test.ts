@@ -8,10 +8,10 @@ import { looked, rawSpawn } from './fixture.js';
 import { roomAdapters } from './index.js';
 import { jailFor, type JailSpec } from './jail.js';
 import { residentWorker } from './keeper-client.js';
-import { BOUNDARY_CHANGED, keeperOpen, type KeeperOpen } from './keeper-wire.js';
+import { BOUNDARY_CHANGED, keeperOpen, type KeeperOpen, NOT_STARTED } from './keeper-wire.js';
 import { hearKeeperOn } from './keeper-callbacks.js';
 import { PROTOCOL } from './keeper-place.js';
-import type { RoomNews, RoomSpawn } from './adapter.js';
+import type { RoomDoor, RoomNews, RoomSpawn } from './adapter.js';
 import { TerminalEnvironment } from './terminal-env.js';
 import { spawnEnv } from './env.js';
 
@@ -38,12 +38,12 @@ const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], 
 const DEFAULT = { cols: 78, rows: 40 };
 const PANE = { cols: 55, rows: 35 };
 
-const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined, open?: RoomSpawn['open']): ReturnType<typeof residentWorker> => {
+const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined, { own, ...session }: Pick<RoomSpawn, 'open' | 'leaves'> & { readonly own?: RoomDoor['own'] } = {}): ReturnType<typeof residentWorker> => {
   holder.heard.length = 0;
   const adapter = roomAdapters([]).find((a) => a.capability.id === 'claude-code');
   if (adapter === undefined) throw new Error('no claude-code room door');
   const options = { ...rawSpawn({ cwd: SPEC.worktree, onPermission: () => Promise.resolve('deny' as const) }), workerId, bus: createBus(), vendorHome: null, jail: jailFor(SPEC) };
-  return residentWorker(adapter, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told, ...(open === undefined ? {} : { open }) }, jail: SPEC });
+  return residentWorker(adapter, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told, ...session }, jail: SPEC, own });
 };
 const resizes = (): readonly unknown[] => holder.heard.filter((h) => h.method === 'resize').map((h) => h.value);
 /** The holder has been asked to open the room, and answers: the program started at `size`. The link and every call on
@@ -80,7 +80,7 @@ describe('a session asked for with no sandbox', () => {
   const answers = async (said: object): Promise<void> => { holder.answer({ size: DEFAULT, live: true, news: [], ...said }); await looked(); };
 
   it('is sent the environment and the sandbox it has otherwise, and counts as sandboxed until the holder answers that it is open', async () => {
-    const w = opened('room-open', undefined, undefined, open);
+    const w = opened('room-open', undefined, undefined, { open });
     await looked();
     expect(asked()).toMatchObject({ open: { environment: SENT }, jail: { backend: SPEC.backend, worktree: SPEC.worktree } });
     expect(w.open?.()).toBe(false);
@@ -89,15 +89,48 @@ describe('a session asked for with no sandbox', () => {
   });
 
   it.each([['says it is sandboxed', { open: false }], ['says nothing of it', {}]])('is sandboxed where the holder %s', async (_what, said) => {
-    const w = opened('room-shut', undefined, undefined, open);
+    const w = opened('room-shut', undefined, undefined, { open });
     await looked();
     await answers(said);
     expect(w.open?.()).toBe(false);
   });
 
+  it('is sent what the user’s own CLI gives it, read as it is asked for, and is not started where that cannot be read', async () => {
+    const own = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', hooksClosed: null, said: [] };
+    opened('room-own', undefined, undefined, { open, own: (checkout) => Promise.resolve({ ...own, trusts: checkout }) });
+    expect((await answered(DEFAULT)).open?.own).toEqual({ ...own, trusts: SPEC.worktree });
+    const news: RoomNews[] = [];
+    opened('room-unread', undefined, (n) => { news.push(n); return undefined; }, { open, own: () => Promise.reject(new Error('the disk is full')) });
+    await vi.waitFor(() => { expect(news).toEqual([{ kind: 'exit', code: null, said: 'your own CLI’s setup could not be read: the disk is full' }]); });
+    expect(holder.heard.filter((h) => h.method === 'open')).toEqual([]);
+  });
+
+  it('is told that it was not asked for where its start failed before that, and nothing once a holder was asked', async () => {
+    const unsent = vi.fn(), runs = vi.fn();
+    opened('room-unsent', undefined, undefined, { open: { ...open, unsent, runs }, own: () => Promise.reject(new Error('the disk is full')) });
+    await vi.waitFor(() => { expect(unsent).toHaveBeenCalledTimes(1); });
+    opened('room-lost', undefined, undefined, { open: { ...open, unsent, runs } });
+    await looked();
+    holder.refuse('the connection to the holder was lost');
+    await looked();
+    expect([unsent.mock.calls.length, runs.mock.calls]).toEqual([1, []]);
+  });
+
+  it('is told that no program was started where the holder says so, and that its answer is over in each case', async () => {
+    for (const [why, times] of [[`${NOT_STARTED}: its proxy did not listen`, 1], ['the connection to the holder was lost', 0]] as const) {
+      const unsent = vi.fn(), over = vi.fn();
+      opened('room-refused', undefined, undefined, { open: { ...open, unsent, answered: (until) => { void until.then(over); } } });
+      await looked();
+      expect(over).not.toHaveBeenCalled();
+      holder.refuse(why);
+      await vi.waitFor(() => { expect(over).toHaveBeenCalledTimes(1); });
+      expect(unsent).toHaveBeenCalledTimes(times);
+    }
+  });
+
   it('is asked of a holder on protocol 5 as that holder knows it, with nothing of the environment, and is sandboxed there', async () => {
     holder.older = 5;
-    const w = opened('room-five', undefined, undefined, open);
+    const w = opened('room-five', undefined, undefined, { open });
     await looked();
     expect(asked()).not.toHaveProperty('open');
     expect(JSON.stringify(holder.heard)).not.toContain(SENT.DEPLOY_TOKEN);
@@ -109,13 +142,48 @@ describe('a session asked for with no sandbox', () => {
     opened('room-read');
     await looked();
     const sent = z.looseObject({}).parse(asked());
-    const read = keeperOpen.parse({ ...sent, open: { environment: SENT } });
+    const read = keeperOpen.parse({ ...sent, open: { environment: SENT, own: null, joins: false } });
     expect(read.open?.environment?.variables()).toEqual(SENT);
     expect(JSON.stringify(read)).not.toMatch(/DEPLOY_TOKEN|a-value-nobody-prints/u);
-    const broken = keeperOpen.safeParse({ ...sent, cwd: 1, open: { environment: { ...SENT, DEPLOY_TOKEN: 7 } } });
+    const broken = keeperOpen.safeParse({ ...sent, cwd: 1, open: { environment: { ...SENT, DEPLOY_TOKEN: 7 }, own: null, joins: false } });
     expect(JSON.stringify(broken.error?.issues)).toContain('cwd');
     expect(JSON.stringify(broken.error?.issues)).not.toContain('DEPLOY_TOKEN');
-    expect(keeperOpen.parse({ ...sent, open: { environment: null } }).open).toEqual({ environment: undefined });
+    expect(keeperOpen.parse({ ...sent, open: { environment: null, own: null, joins: false } }).open).toEqual({ environment: undefined, own: null, joins: false });
+  });
+});
+
+/** Everything the daemon sends a session's program, once its task goes on in the sandbox. */
+describe('a session whose task goes on in the sandbox', () => {
+  const inputs = (): readonly unknown[] => holder.heard.filter((h) => ['keys', 'type', 'draft'].includes(h.method));
+  const KEYS = Buffer.from('ls\r'), DRAFT = { ask: 'go on', evidence: '' };
+  const session = (workerId: string): { readonly w: ReturnType<typeof opened>; readonly leaves: AbortController; readonly runs: boolean[] } => {
+    const leaves = new AbortController(), runs: boolean[] = [];
+    return { w: opened(workerId, undefined, undefined, { open: { environment: undefined, runs: (open) => { runs.push(open); } }, leaves: leaves.signal }), leaves, runs };
+  };
+  const runsOpen = async (): Promise<void> => { await looked(); holder.answer({ size: DEFAULT, live: true, news: [], open: true }); await looked(); };
+
+  it('is sent neither keys nor a draft, though it took both before', async () => {
+    const { w, leaves, runs } = session('room-left');
+    await runsOpen();
+    w.screen?.type(KEYS);
+    await w.draft?.(DRAFT);
+    await looked();
+    expect([runs, inputs().length]).toEqual([[true], 2]);
+    leaves.abort();
+    w.screen?.type(KEYS);
+    expect(await w.draft?.(DRAFT)).toBe(false);
+    await looked();
+    expect(inputs()).toHaveLength(2);
+  });
+
+  it('is not sent the keys and the draft that waited on the holder’s answer', async () => {
+    const { w, leaves } = session('room-early');
+    w.screen?.type(KEYS);
+    const drafted = w.draft?.(DRAFT);
+    leaves.abort();
+    await runsOpen();
+    expect(await drafted).toBe(false);
+    expect(inputs()).toEqual([]);
   });
 });
 

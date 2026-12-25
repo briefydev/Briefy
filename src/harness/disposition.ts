@@ -10,7 +10,7 @@
 // both hold, with the reason said on the row rather than a silent nothing.
 import { crossPassed } from './race-cross.js';
 import { isUnknown, type EventBus, type Stamped, type Unknown } from '../core/events.js';
-import { attempt, err, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, tryCatch, valuesOf, type Result } from '../core/result.js';
 import { ADAPTER_IDS, collide, identityOf, splitIdentity } from '../workers/adapter.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { vouchingFor } from './checks.js';
@@ -33,7 +33,7 @@ import { isFrom } from '../memory/work-origin.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
 import { unreadSaid } from './reviewed.js';
-import { dialStill, roundOf, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
+import { cutHeldSaid, dialStill, roundOf, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
 import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
@@ -165,10 +165,7 @@ export type DispositionOptions = {
 const ranOn = (store: Store, row: TaskRow): readonly string[] => {
   // A finished fix is taken into the task it fixes (`round-check.ts`), so whoever wrote the fix wrote this diff too.
   const fixes = fixesOf(store, row.id);
-  const legs = [row, ...fixes].flatMap((r) => {
-    const used = store.usage({ taskId: r.id });
-    return used.ok ? used.value : [];
-  });
+  const legs = [row, ...fixes].flatMap((r) => valuesOf(store.usage({ taskId: r.id })));
   const named = [...legs.map((u) => u.workerId), ...[row, ...fixes].flatMap((r) => (r.adapter === null ? [] : [r.adapter]))];
   const adapters = ADAPTER_IDS.filter((id) => named.some((w) => w === id || w.startsWith(`${id}-`)));
   const last = row.adapter;
@@ -233,9 +230,8 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   const wouldTake = new Map<string, Verdict>();
   // Conflicts are already durable, including both tips. Keep the newest per work, without a recency window that
   // would make an old unchanged conflict new again after enough other tasks landed.
-  const history = o.store.recent(['merge.conflicted'], Number.MAX_SAFE_INTEGER, o.repo ?? o.cwd);
   const conflicts = new Map<string, Conflict>();
-  for (const e of history.ok ? history.value : []) if (e.type === 'merge.conflicted') conflicts.set(e.workId, e);
+  for (const e of valuesOf(o.store.recent(['merge.conflicted'], Number.MAX_SAFE_INTEGER, o.repo ?? o.cwd))) if (e.type === 'merge.conflicted') conflicts.set(e.workId, e);
   const unchangedConflict = async (taskId: string): Promise<boolean> => {
     const conflict = conflicts.get(taskId);
     const row = workOf(o.store, taskId);
@@ -302,6 +298,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
    *  a refusal or a throw there is a hold with the mechanic's own words on the row, never a crash and never a silent nothing. */
   const taken = async (taskId: string, note?: string): Promise<void> => {
     if (await unchangedConflict(taskId) || taskIn(o.store, taskId)?.state === 'merged') return;
+    if (cutHeldSaid(o.store, taskId, heldOnce)) return;
     const merged = await tryCatch(() => merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) })), refused = merged.ok ? merged.value : err(merged.error.message);
     if (!refused.ok) held(taskId, refused.error);
   };
@@ -356,10 +353,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     return e === undefined ? undefined : roundOf(e, fixesHere); // of the one picked: it lists the whole board
   };
   const fixesHere = (id: string): readonly TaskRow[] => fixesOf(o.store, id);
-  const storedReviews = (): readonly Stamped[] => {
-    const read = o.store.recent(['task.reviewed', 'task.review-accepted'], RESUME_READ, o.repo);
-    return read.ok ? read.value : [];
-  };
+  const storedReviews = (): readonly Stamped[] => valuesOf(o.store.recent(['task.reviewed', 'task.review-accepted'], RESUME_READ, o.repo));
   /** **A goal's task reviewed before this daemon started is read back, never held for it**: its newest stored review
    *  decides it once more, in the window `resumeFinished` reads for a lone task. */
   const goalTaskVerdict = async (taskId: string): Promise<Verdict | undefined> => {

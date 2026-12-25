@@ -6,7 +6,7 @@
 // to the vendor's worker with the same spec and the checks that refused the first report, and that is the end of
 // it. A second hand-back would be a loop, and there is no third kind of worker to hand it to.
 import type { EventBus } from '../core/events.js';
-import { attempt, err, type Result } from '../core/result.js';
+import { attempt, err, orThrow, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import { taskStopReason } from './task-stop.js';
 import type { Report } from '../workers/report.js';
@@ -52,8 +52,7 @@ export const requeueLight = (store: Store, taskId: string, stopRevision: number 
   const saved = store.transaction(() => attempt(() => {
     const stopped = taskStopReason(store, taskId, stopRevision);
     if (stopped !== '') throw new Error(stopped);
-    const queued = board({ store }, taskId, { state: 'queued', fromStates: ['failed'] });
-    if (!queued.ok) throw queued.error;
+    orThrow(board({ store }, taskId, { state: 'queued', fromStates: ['failed'] }));
   }));
   return saved.ok ? saved : err(saved.error.message);
 };

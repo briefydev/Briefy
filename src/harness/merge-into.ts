@@ -132,7 +132,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     const move = async (): Promise<Result<string, string>> => {
       // Before the branch moves, so no landing stands without it. Where it fails the undo says what it could not take back.
       if (replays) await gits.repo(repo, ['update-ref', landedFrom(sha), tip]);
-      return how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha });
+      return how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha, still: () => how.still(sha) });
     };
     const line = await gated(gits.repo, repo, { id: row.id, label: row.label, into, tip, sha, still: how.still, queued: how.queue !== null, own: row.worktree, onRed: how.onRed, move });
     return line.ok ? ok({ ...merged.value, sha, line: line.value.line, gated: line.value.gated }) : line;
@@ -173,7 +173,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
   if (!sha.ok) return sha;
   // The developer's own contract, as dev holds it; dev moves by compare-and-swap.
   const move = async (): Promise<Result<string, string>> => {
-    if (typeof l.queue === 'string') return toQueue(git, repo, { label: l.label, ref: l.queue, sha: sha.value });
+    if (typeof l.queue === 'string') return toQueue(git, repo, { label: l.label, ref: l.queue, sha: sha.value, still: () => l.still(sha.value) });
     const moved = await git(repo, ['update-ref', `refs/heads/${l.into}`, sha.value, tip.value]);
     return moved.ok ? ok('') : err(`${l.label} did not merge: ${l.into} moved while the merge was checked — /merge ${l.id} again`);
   };

@@ -23,7 +23,7 @@ import { reachedUnder, reachNow, steadily } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { installStamp } from '../workers/deps.js';
 import type { Stood } from '../workers/check-packages.js';
-import { checkEnv } from '../workers/env.js';
+import { checkEnv } from '../workers/env.js'; import { inAnyWindow } from '../workers/terminal-env.js';
 import type { Jail } from '../workers/jail.js';
 import type { DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
@@ -47,7 +47,7 @@ export type ReceiptRequest = {
   readonly changed: readonly string[] | null;
   readonly base: string;
 };
-type Boundary = Pick<Jail, 'backend' | 'net'>;
+type Boundary = Pick<Jail, 'backend' | 'net' | 'opened'>;
 /** `tidy`: the checkout's own clean-tree reading (`verify.ts clean`), handed in so this module needs none of verify's. */
 type Where = { readonly cwd: string; readonly boundary: Boundary; readonly tidy: () => Promise<Check>; /** What a check of Briefy's own stands on, and so what its pass may stand for (`check-packages.ts stoodOn`). Absent, a task's own. */ readonly packages?: Stood | undefined };
 type Book = Pick<ReceiptStore, 'findReceipt' | 'keepReceipt'>;
@@ -105,7 +105,7 @@ const installOf = async ({ cwd, packages }: Pick<Where, 'cwd' | 'packages'>): Pr
   return packages?.stamp !== undefined && JSON.stringify(now) === JSON.stringify(packages.laid) ? [packages.stamp] : now;
 };
 const keyOf = async ({ cwd, boundary, packages }: Pick<Where, 'cwd' | 'boundary' | 'packages'>, at: Snapshot, r: ReceiptRequest): Promise<string> =>
-  sha(JSON.stringify([RECEIPT_VERSION, at.common, at.tree, r.purpose, sorted(r.declared), r.lines, r.ms, r.changed, r.base, boundary.backend, boundary.net, reachNow(), sha(JSON.stringify(sorted(checkEnv()))), await installOf({ cwd, packages }), built.version ?? 'source', ...(packages === undefined ? [] : [packages.on])]));
+  sha(JSON.stringify([RECEIPT_VERSION, at.common, at.tree, r.purpose, sorted(r.declared), r.lines, r.ms, r.changed, r.base, boundary.backend, boundary.net, reachNow(), sha(JSON.stringify(sorted(inAnyWindow(checkEnv(false, boundary.opened?.terminal))))), await installOf({ cwd, packages }), built.version ?? 'source', ...(packages === undefined ? [] : [packages.on])]));
 
 const SHORT = 8;
 const reusedFrom = (b: z.infer<typeof passed>, tree: string, at: number): Check => ({

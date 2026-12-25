@@ -18,6 +18,8 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { newer } from '../core/update-check.js';
+import type { RoomSpawn } from './adapter.js';
 import { pluginTell } from './room-plugin.js';
 import { asGiven, doorLogin, firstArg, resumedBy, roomDoor, type DoorSpec, type Opening, type Readied } from './room-door.js';
 import { createLoginMask } from './egress-link.js';
@@ -35,11 +37,13 @@ const masks = createLoginMask(oneHostDoor('opencode.ai', { allow: ['/zen/'] }));
 /** Read from 1.18.33 (R23, dated 2026-09-30): the plugin hooks and every variable below are there. Not yet proven with
  *  a turn — that waits on your login. */
 const ROOM_VERSIONS: RoomVersions = { oldest: '1.18.33', proven: '1.18.33' };
+const OWN_SERVER_FROM = '2.0.0';
 
 /** The room's plugin, as OpenCode loads it: each event told to the room (`room-plugin.ts`). A call the answer refuses
- *  throws. */
+ *  throws. OpenCode 1 and Kilo call the module's `server`, OpenCode 2 its `setup`. OpenCode 1 and Kilo can also call `setup`,
+ *  with a context that has no tools, and it registers nothing there. */
 export const pluginSource = (facts: string): string => `${pluginTell(facts)}const textOf = (parts) => (parts ?? []).filter((p) => p.type === 'text').map((p) => p.text).join('\\n');
-export const BriefyRoom = async () => ({
+const server = async () => ({
   event: async ({ event }) => {
     const p = event.properties ?? {};
     if (event.type === 'session.created') await tell('SessionStart', { session_id: p.info?.id ?? '', source: 'startup' });
@@ -58,6 +62,35 @@ export const BriefyRoom = async () => ({
     await tell('PostToolUse', { session_id: input.sessionID ?? '', tool_name: input.tool, tool_input: {} });
   },
 });
+// OpenCode 2 loads the same file by its \`setup\`, and names its shell tool another way.
+const nameOf = (tool) => (tool === 'shell' ? 'bash' : tool);
+const subagents = new Set();
+const told = async ({ type, data = {} }) => {
+  const session_id = data.sessionID ?? '';
+  if (type === 'session.created' && data.parentID !== undefined) subagents.add(session_id);
+  else if (type === 'permission.asked') await tell('Notification', { session_id, notification_type: 'permission_prompt', message: data.action ?? '' });
+  else if (subagents.has(session_id)) return;
+  else if (type === 'session.created') await tell('SessionStart', { session_id, source: 'startup' });
+  else if (type === 'session.execution.succeeded' || type === 'session.execution.interrupted') await tell('Stop', { session_id });
+  else if (type === 'session.execution.failed') await tell('StopFailure', { session_id, error_details: String(data.error?.message ?? data.error?.type ?? '') });
+};
+const setup = async (ctx) => {
+  if (ctx.tool === undefined) return;
+  await ctx.tool.hook('execute.before', async (event) => {
+    const refused = refusal(await tell('PreToolUse', { session_id: event.sessionID, tool_name: nameOf(event.tool), tool_input: event.input }));
+    if (refused !== null) throw new Error(refused);
+  });
+  await ctx.tool.hook('execute.after', async (event) => {
+    await tell('PostToolUse', { session_id: event.sessionID, tool_name: nameOf(event.tool), tool_input: {} });
+  });
+  await ctx.session.hook('prompt', async (event) => {
+    if (!subagents.has(event.sessionID)) await tell('UserPromptSubmit', { session_id: event.sessionID, prompt: event.prompt.text });
+  });
+  const ended = new AbortController();
+  void (async () => { for await (const event of ctx.event.subscribe({ signal: ended.signal })) await told(event); })().catch(() => {});
+  return () => { ended.abort(); };
+};
+export default { id: 'briefy-room', server, setup };
 `;
 
 /** Your config as the room runs it: no update and no sharing, the rest yours. */
@@ -77,16 +110,16 @@ const pluginInstalled = (dir: string, plugin: string): void => {
 
 /** The room's config folder for OpenCode or a fork of it (Kilo, `kilo-room.ts`), each by its own name: `own` — your
  *  config — as the room runs it, in its `file`; the room's plugin, with the CLI's plugin package (`plugin`) told
- *  installed; and, where it reads its global instructions — `AGENTS.md` in its XDG folder (1.18.33 `Instruction`,
- *  `debug paths`) — yours, which the jail hides, then the repo's, which the project config it is told not to read takes
- *  with it, then Briefy's browser. Where the folder is. */
+ *  installed; and its global instructions — each reads `AGENTS.md` from the config folder it is given — yours, which the
+ *  jail hides, then the repo's, which the project config it is told not to read takes with it, then Briefy's browser.
+ *  Where the folder is. */
 /** The room's plugin, in the plugins folder OpenCode and Kilo load every plugin of (task row 119). */
 const pluginIn = (home: string): string => join(home, 'config', 'plugins', 'briefy-room.js');
 
 export const forkConfig = (o: Pick<Readied, 'home' | 'facts' | 'cwd'>, cli: { readonly name: string; readonly file: string; readonly plugin: string; readonly own: Readonly<Record<string, unknown>> }): string => {
   const config = join(o.home, 'config');
   const global = join(o.home, 'xdg', cli.name);
-  writeInstructionsTo(join(global, 'AGENTS.md'), join(homedir(), '.config', cli.name, 'AGENTS.md'), { cwd: o.cwd, names: ['AGENTS.md'], home: o.home });
+  writeInstructionsTo(join(config, 'AGENTS.md'), join(homedir(), '.config', cli.name, 'AGENTS.md'), { cwd: o.cwd, names: ['AGENTS.md'], home: o.home });
   writeMade(join(config, cli.file), JSON.stringify(roomConfig(cli.own)));
   writeMade(pluginIn(o.home), pluginSource(o.facts));
   for (const dir of [config, global]) pluginInstalled(dir, cli.plugin);
@@ -117,6 +150,9 @@ export const roomArgs = (r: Opening): readonly string[] => resumedBy('--session'
  *  refused by a throw, and told words never put on a session taken up again. */
 export const FORK_DOOR = { args: (r: Opening) => roomArgs(r), titles: null, floor: 'deny', toldOnResume: 'dropped', held: heldFile(pluginIn, { owned: true }) } as const satisfies Pick<DoorSpec, 'args' | 'titles' | 'floor' | 'toldOnResume' | 'held'>;
 
+/** OpenCode 2 runs its tools in a server. A room's is its own and ends with it. */
+export const opencodeArgs = (r: Opening & Pick<RoomSpawn, 'cli'>): readonly string[] => [...(newer(OWN_SERVER_FROM, r.cli.version) ? [] : ['--standalone']), ...roomArgs(r)];
+
 /** What its plugin tells of a turn's end (task row 87): Kilo, its fork, loads the same plugin. */
 
 export const opencodeRoom = roomDoor({
@@ -126,6 +162,7 @@ export const opencodeRoom = roomDoor({
   pkg: 'opencode-ai',
   home: opencodeHome,
   ...FORK_DOOR,
+  args: opencodeArgs,
   login: { env: KEY, asks: 'an OpenCode Zen API key', make: 'opencode.ai → Zen → API keys', shape: /^[\w-]{20,}$/u },
   masked: asGiven(masks),
 });

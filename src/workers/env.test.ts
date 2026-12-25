@@ -1,19 +1,22 @@
 import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { ChildProcess, execFile, type ExecException } from 'node:child_process';
+import { ChildProcess, execFile, spawnSync, type ExecException } from 'node:child_process';
 import { connect, createServer, Server } from 'node:net';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { moveHome, spawnDaemon } from '../core/runtime.js';
-import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, workerEnv, workerGit } from './env.js';
+import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, withoutSecrets, workerEnv } from './env.js';
+import { workerGit } from './worker-git.js';
 import { doorRange } from './door-range.js';
 import * as commands from '../providers/cli-bins.js';
 import * as processes from './spawn-off.js';
 import { tempDir } from './fixture.js';
 import { TerminalEnvironment } from './terminal-env.js';
+import { terminalWith } from './terminal-env-fixture.js';
+import { BORN, OWNER } from './owner-mark.js';
 import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { createScratches, picturesOf } from './scratch.js';
-import { jailFor, jailForCheckout, jailSpecOf } from './jail.js';
+import { jailFor, jailForCheckout, jailSpecOf, type JailBackend } from './jail.js';
 import { paths, toolHome } from '../core/paths.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 import { testRoot } from '../../vitest.config.js';
@@ -173,6 +176,10 @@ describe('worker Git probe', () => {
 });
 
 describe('worker environment', () => {
+  it('leaves a program of Briefy’s own everything but the secret-shaped names', () => {
+    expect(withoutSecrets({ PATH: '/bin', EDITOR: 'vi', OPENAI_API_KEY: 'k', GH_TOKEN: 't', GIT_CONFIG_KEY_0: 'core.abbrev' })).toEqual({ PATH: '/bin', EDITOR: 'vi' });
+  });
+
   it('keeps the daemon command path and shell through a worker scrub without losing the jail mark', async () => {
     const env = workerEnv({
       PATH: '/worker/shells:/opt/homebrew/bin:/usr/bin:/bin',
@@ -258,7 +265,7 @@ describe('worker environment', () => {
     vi.stubEnv('GOCACHE', '/Users/someone/Library/Caches/go-build');
     try {
       const scratch = scratches.for(checkout);
-      const jail = jailFor({ backend: 'off', worktree: checkout, writable: [scratch], net: 'none', home: checkout, denied: [], guarded: [], vendor: [], scratch });
+      const jail = jailFor({ backend: 'seatbelt', worktree: checkout, writable: [scratch], net: 'none', home: checkout, denied: [], guarded: [], vendor: [], scratch });
       for (const boundary of [jail, jail.forChecks(), jail.forCli([])]) {
         const env = spawnEnv({ port: 1, jail: boundary, egress: { TMPDIR: '/wrong' } });
         expect([env['TMPDIR'], env['TMP'], env['TEMP']]).toEqual([scratch, scratch, scratch]);
@@ -294,7 +301,7 @@ describe('worker environment', () => {
   it('gives a goal branch check the tool home though its jail has no scratch', () => {
     // go-http (2026-12-05): the goal check failed at setup on ~/Library/Caches a moment after its task's check passed.
     // It runs offline, on the caches its tasks' runs left warm in the one tool home.
-    const jail = jailForCheckout('off', '/goal/branch', { writable: [], guarded: [] });
+    const jail = jailForCheckout('seatbelt', '/goal/branch', { writable: [], guarded: [] });
     for (const boundary of [jail, jail.forChecks()]) {
       const args = boundary.wrap('/bin/true', []).args, env = args.lastIndexOf('/usr/bin/env');
       expect([args.slice(env - 4, env + 1), args.slice(-9)]).toEqual([['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own', '/usr/bin/env'], [...toolArgs(), '/bin/true']]);
@@ -304,11 +311,34 @@ describe('worker environment', () => {
   it('gives each command of the daemon’s own jails a cache of its own, a merge’s gate as a goal’s check', () => {
     // A merge's gate has neither a scratch nor a cache (`merge-after.ts runnerIn`), and runs the branch's code: its cache
     // is made for the one command, never shared with the next, never your closed `~/.cache`.
-    const gate = jailFor({ backend: 'off', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
-    expect(gate.wrap('/bin/true', []).args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('XDG_CACHE_HOME=$p/cache'), 'own', '/bin/true']);
+    const gate = jailFor({ backend: 'seatbelt', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
+    const npm = ['/usr/bin/env', `npm_config_cache=${join(toolHome(), 'npm')}`, 'npm_config_prefer_offline=true'];
+    expect(gate.wrap('/bin/true', []).args.slice(-8)).toEqual(['/bin/sh', '-c', expect.stringContaining('XDG_CACHE_HOME=$p/cache'), 'own', ...npm, '/bin/true']);
     // On a terminal it is only the default: a room's CLI that names its own keeps it.
     const tty = gate.wrapOnTty('/bin/true', []);
-    expect(tty.args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'kept', '/bin/true']);
+    expect(tty.args.slice(-8)).toEqual(['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'kept', ...npm, '/bin/true']);
+  });
+
+  /** The user's own tool folders and cache, and a jail whose task has a scratch folder and a goal's files. */
+  const THEIRS = { GOPATH: '/theirs/go', CARGO_HOME: '/theirs/cargo', XDG_CACHE_HOME: '/theirs/cache' };
+  const drawn = (backend: JailBackend) => jailFor({ backend, worktree: '/w', writable: [], net: 'local', doors: [], home: '/w', denied: [], guarded: [], vendor: [], scratch: '/scratch', goalFiles: '/goal' });
+
+  onHost('names no tool home around a command that has no sandbox', () => {
+    const open = drawn('off'), print = ['-c', 'printf "%s " "$GOPATH" "$CARGO_HOME" "$XDG_CACHE_HOME" "$TMPDIR" "$BRIEFY_GOAL_FILES"'];
+    for (const started of [open.wrap, open.wrapWorker, open.wrapOnTty, open.forChecks().wrap]) {
+      const { file, args } = started('/bin/sh', print);
+      expect(spawnSync(file, [...args], { encoding: 'utf8', env: { PATH: process.env['PATH'], ...THEIRS } }).stdout).toBe('/theirs/go /theirs/cargo /theirs/cache /scratch /goal ');
+      // Nothing else is named: not a tool the user set no folder for.
+      expect(args.filter((arg) => /^\w+=/u.test(arg)).map((arg) => arg.split('=')[0])).toEqual(['TMPDIR', 'TMP', 'TEMP', 'BRIEFY_SOCKET_SCRATCH', 'BRIEFY_GOAL_FILES']);
+    }
+  });
+
+  it('starts a session with no sandbox on the tool folders of its terminal, and one in a sandbox on the tool home', () => {
+    const started = (backend: JailBackend): Record<string, string> => spawnEnv({ port: 7, environment: TerminalEnvironment.from({ PATH: '/bin', ...THEIRS }), jail: drawn(backend) });
+    const open = started('off');
+    expect(open).toMatchObject({ ...THEIRS, TMPDIR: '/scratch', BRIEFY_GOAL_FILES: '/goal' });
+    expect(open).not.toHaveProperty('GOCACHE');
+    expect(started('seatbelt')).toMatchObject({ GOPATH: join(toolHome(), 'go'), CARGO_HOME: join(toolHome(), 'cargo') });
   });
 
   it('keeps the variables that name where you installed a tool’s browsers or models, as you set them', () => {
@@ -341,6 +371,22 @@ describe('worker environment', () => {
     expect(Object.keys(env).filter((k) => !(k in workerEnv()))).toEqual(['PORT', 'PYTHONDONTWRITEBYTECODE']);
   });
 
+  it('starts a process of an open worker with every variable of the terminal, and only its own port, folders and marks over them', () => {
+    const typed = { PATH: '/opt/jdk/bin:/usr/bin', SHELL: '/opt/fish', SSH_AUTH_SOCK: '/tmp/agent.sock', JAVA_HOME: '/opt/jdk', GITHUB_TOKEN: 'held-token', GOPATH: '/home/ann/go', HTTPS_PROXY: 'http://proxy.example', EMPTY: '', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '9' };
+    const env = spawnEnv({ port: 4100, leg: 'leg-1', jail: { scratch: '/scratch', shells: '/scratch/shells', goalFiles: '/goal' }, egress: { HTTPS_PROXY: 'http://briefy' }, terminal: terminalWith({ ...typed, TMPDIR: '/var/ann' }) });
+    expect(Object.fromEntries(Object.entries(env).filter(([name]) => name !== BORN))).toEqual({ HOME: process.env['HOME'] ?? '/', ...typed, PORT: '4100', PYTHONDONTWRITEBYTECODE: '1', TMPDIR: '/scratch', TMP: '/scratch', TEMP: '/scratch', BRIEFY_GOAL_FILES: '/goal', [OWNER]: 'leg-1' });
+  });
+
+  it('leaves out of a terminal’s variables the repository it stood in, a Briefy’s own and an agent session’s marks', () => {
+    vi.stubEnv(OWNER, 'daemon');
+    vi.stubEnv(BORN, '1');
+    try {
+      const env = spawnEnv({ port: 1, terminal: terminalWith({ PWD: '/elsewhere', GIT_DIR: '/elsewhere/.git', GIT_INDEX_FILE: '/elsewhere/index', GIT_CONFIG_COUNT: '0', GIT_AUTHOR_NAME: 'Ann', BRIEFY_HOME: '/other', [OWNER]: 'another', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CONFIG_DIR: '/claude' }) });
+      expect(Object.keys(env).filter((name) => /^(?:PWD|GIT_|BRIEFY_|CLAUDE)/u.test(name)).sort()).toEqual([BORN, OWNER, 'CLAUDE_CONFIG_DIR', 'GIT_AUTHOR_NAME', 'GIT_CONFIG_COUNT']);
+      expect(env[OWNER]).toBe('daemon');
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   // Row 41 (2026-10-01), measured on a fresh repo with no .gitignore: a worker's own `python -m pytest` (Homebrew's
   // 3.14, pytest 9.1) left `?? __pycache__/` — two .pyc files the gate then read as uncommitted work, on a green task.
   it('starts an open session from its terminal’s environment, whole, with Briefy’s own variables over it', () => {
@@ -350,6 +396,15 @@ describe('worker environment', () => {
     // The prepared shells are for the daemon's own PATH.
     expect(env).not.toHaveProperty('BRIEFY_WORKER_PATH');
     expect(spawnEnv({ port: 7 })).not.toHaveProperty('AWS_PROFILE');
+    const placed = spawnEnv({ port: 7, environment: TerminalEnvironment.from({ PATH: '/bin', GRADLE_OPTS: '-Xmx4g' }), jail: { backend: 'off', scratch: '/scratch' } });
+    expect([placed['GRADLE_OPTS'], placed['GRADLE_USER_HOME'], placed['GOPATH'], placed['TMPDIR']]).toEqual(['-Xmx4g', undefined, undefined, '/scratch']);
+  });
+
+  it('starts an open session with the user’s own variables for the CLI, and with none that another session of it set in the terminal', () => {
+    const own = { CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CONFIG_DIR: '/theirs' }, started = (more: object): Record<string, string> => spawnEnv({ port: 7, environment: TerminalEnvironment.from({ PATH: '/bin', ...own, ...more }) });
+    expect(started({})).toMatchObject(own);
+    const inside = started({ CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' });
+    expect(Object.keys(inside).filter((name) => name.startsWith('CLAUDE'))).toEqual(['CLAUDE_CONFIG_DIR']);
   });
 
   it('keeps Python’s bytecode out of the checkout a worker writes, as every check does', () => {
@@ -363,6 +418,18 @@ describe('worker environment', () => {
     try {
       expect([checkEnv()['TERM'], checkEnv()['NO_COLOR']]).toEqual(['dumb', '1']);
       expect([spawnEnv({ port: 1 })['TERM'], spawnEnv({ port: 1 })['NO_COLOR']]).toEqual(['xterm-ghostty', undefined]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('runs a check of an open worker with the variables of its terminal, under what every check is given', () => {
+    vi.stubEnv('LC_ALL', 'of-the-daemon');
+    try {
+      const terminal = terminalWith({ JAVA_HOME: '/opt/jdk', DEPLOY_TOKEN: 'typed', TERM: 'xterm-ghostty', NODE_OPTIONS: '--enable-source-maps' }), env = checkEnv(false, terminal);
+      expect([env['JAVA_HOME'], env['DEPLOY_TOKEN'], env['LC_ALL']]).toEqual(['/opt/jdk', 'typed', undefined]);
+      expect([env['CI'], env['TERM'], env['NODE_OPTIONS']]).toEqual(['1', 'dumb', '--enable-source-maps --max-old-space-size=2048']);
+      expect(checkEnv()).not.toHaveProperty('DEPLOY_TOKEN');
     } finally {
       vi.unstubAllEnvs();
     }

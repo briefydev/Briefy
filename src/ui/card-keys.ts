@@ -7,6 +7,7 @@ import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
 import { OPTION_DIGITS } from './keys.js';
 import { MASKED } from '../core/events.js';
+import { forWord } from '../core/schema.js';
 import type { Login, Question } from './state.js';
 
 const p = (patch: Partial<Ui>): Command => ({ type: 'patch', patch });
@@ -15,7 +16,7 @@ const rpc = (method: string, params: unknown, said?: string): Command => ({ type
 /** What the corner says once a card is answered (§6). A dialog that closes with nothing said leaves you asking
  *  whether the key landed — and the card is the one thing on the screen that arrived unasked. It rides the call
  *  and is said when the daemon has answered ok: said on the key, it stood over `rejected: no such question`. */
-const SAID: Readonly<Record<string, string>> = { allow: 'allowed once', always: 'allowed, and remembered', deny: 'denied', y: 'yes', n: 'no' };
+const SAID: Readonly<Record<string, string>> = { allow: 'allowed once', session: 'allowed for the rest of its session', project: 'allowed in this project from now on', always: 'allowed, and remembered', deny: 'denied', y: 'yes', n: 'no' };
 
 /** What `question.answer` is sent for an answer: the answer goes to the repo that asked (17.1) — a card from another
  *  repo is drawn here with its name, and its asker is that repo's. The click path (`engine/switch.ts answerCardIn`)
@@ -25,7 +26,7 @@ export const answerParams = (q: Question, answer: string): Record<string, string
 
 /** The words for an answer taken, in the corner and in the shell alike: what it makes true, else what it is. A
  *  secret card's words are said as dots (T43). */
-export const saidFor = (q: Question, answer: string): string => `${q.taskId === undefined ? 'briefy' : `#${q.taskId}`} · ${q.secret === true ? MASKED : (q.outcomes?.[answer] ?? SAID[answer] ?? answer)}`;
+export const saidFor = (q: Question, answer: string): string => `${q.taskId === undefined ? 'briefy' : `#${q.taskId}`} · ${q.secret === true ? MASKED : forWord(q.outcomes ?? {}, answer, forWord(SAID, answer, answer))}`;
 
 export const answerWith = (q: Question, answer: string): Command[] => [rpc('question.answer', answerParams(q, answer), saidFor(q, answer)), p({ choice: 0, answering: null, cardHidden: null, modalScroll: 0 })];
 

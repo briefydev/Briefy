@@ -2,6 +2,7 @@
 // after the folder unless named — and never twice.
 import { describe, expect, it } from 'vitest';
 import { basename } from 'node:path';
+import { CUT_OFF } from '../core/cut-off.js';
 import { err, ok, type Result } from '../core/result.js';
 import { tempRepo } from '../workers/fixture.js';
 import { NO_CLIENT, WITHDRAWN } from './ask.js';
@@ -71,6 +72,12 @@ describe('/publish', () => {
     const { said, calls, cards } = await published(cwd);
     expect(said.ok && said.value.startsWith('already published')).toBe(true);
     expect([calls, cards]).toEqual([[], []]);
+  });
+
+  it('makes nothing on the yes of a phone that was cut off before it was begun', async () => {
+    const cwd = await tempRepo(), calls: string[][] = [];
+    const said = await publishRepo({ gh: ghRecording(calls), ask: (_text, _options, answeredOff) => { answeredOff(() => CUT_OFF); return yes(); } }, cwd, ['shop']);
+    expect([said, calls]).toEqual([err(`GitHub did not make shop: ${CUT_OFF}`), []]);
   });
 
   it('makes one repo for two yeses at once', async () => {

@@ -6,9 +6,12 @@
 import { readConfig, writeConfig, type Config } from './config.js';
 import { err, ok, type Result } from './result.js';
 import { newSealKey } from './seal.js';
+import type { LaterStore } from '../memory/store-later.js';
 import type { SecretStore } from '../memory/store-secrets.js';
 
 export type Doors = Pick<SecretStore, 'doorOf' | 'hasDoor' | 'keepDoor'>;
+/** …with the commands a phone sent and the daemon keeps until they end. */
+export type PhoneDoors = Doors & Pick<LaterStore, 'cutLater'>;
 export type RelayKeys = { readonly daemonToken: string; readonly phoneToken: string; readonly sealKey: string };
 
 const RELAY_DAEMON = 'relay.daemon';
@@ -42,6 +45,44 @@ export const relayTokens = (doors: Doors, old: { readonly [K in keyof RelayKeys]
   if (!phoneToken.ok) return phoneToken;
   const sealKey = sealedToken(doors, RELAY_SEAL, oldOr(old.sealKey));
   return sealKey.ok ? ok({ daemonToken: daemonToken.value, phoneToken: phoneToken.value, sealKey: sealKey.value }) : sealKey;
+};
+
+/** The two keys a phone holds, as they are kept now: to tell whether they were replaced. */
+export const phoneKeysIn = (doors: Pick<Doors, 'doorOf'>): string => [RELAY_PHONE, RELAY_SEAL].map((name) => doors.doorOf(name) ?? '').join(' ');
+
+/** A new key for the phone and a new seal key, in place of the ones kept: an error where neither was replaced, else what
+ *  could not be, '' for nothing. */
+const renewPhoneTokens = (doors: Doors): Result<string, string> => {
+  const names = [RELAY_PHONE, RELAY_SEAL];
+  const refused = names.flatMap((name) => {
+    const kept = doors.keepDoor(name, newSealKey(), Date.now());
+    return kept.ok ? [] : [`${name} could not be replaced — ${kept.error.message}`];
+  });
+  return refused.length === names.length ? err(refused.join(' · ')) : ok(refused.join(''));
+};
+
+const NOT_DROPPED = 'its push tickets could not be dropped';
+/** **Every phone paired before is cut off**: its keys are replaced, so one that holds the old ones reaches nothing here, the
+ *  commands it sent that wait are ended, and its push tickets go, in the config's own turn to be written. An error where it
+ *  is not cut off; one new key cuts it off, and what then could not be done is the answer, '' for nothing. */
+export const renewPhone = async (path: string, doors: PhoneDoors): Promise<Result<string, string>> => {
+  const done: { keys: Result<string, string>; lines: Result<void, Error> } = { keys: err('the relay was not read'), lines: ok(undefined) };
+  const written = await writeConfig(path, ({ relay }) => {
+    done.keys = renewPhoneTokens(doors);
+    if (!done.keys.ok) return null;
+    done.lines = doors.cutLater();
+    return { relay: { ...relay, pushTickets: [], activityTickets: [] } };
+  });
+  if (!done.keys.ok) return written.ok ? done.keys : err(written.error);
+  const left = [done.keys.value, done.lines.ok ? '' : `the merges it sent that wait could not be ended: ${done.lines.error.message}`, written.ok ? '' : `${NOT_DROPPED}: ${written.error}`];
+  return ok(left.filter((l) => l !== '').join(' · '));
+};
+
+/** The push tickets dropped once more, after the calls of the phone that was cut off have ended: one of them can keep its ticket
+ *  behind the first drop. `left`: what of the cut could not be done, this too where it could not. */
+export const dropTickets = async (path: string, left: string): Promise<Result<string, string>> => {
+  const written = await writeConfig(path, ({ relay }) => ({ relay: { ...relay, pushTickets: [], activityTickets: [] } }));
+  return ok([left, written.ok || left.includes(NOT_DROPPED) ? '' : `${NOT_DROPPED}: ${written.error}`].filter((l) => l !== '').join(' · '));
 };
 
 /** What an older build kept in clear, by the door each goes behind. */

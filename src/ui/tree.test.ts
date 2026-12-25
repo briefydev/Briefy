@@ -679,6 +679,17 @@ describe('a task.row', () => {
     expect(renamed.tasks['7']).toMatchObject({ mergedAt: 1_000, name: 'later name' });
   });
 
+  it('moves the line of a wait the tree holds past its first dot, and no other line', () => {
+    const wait = 'qwen3: loading the model first';
+    const held = [
+      { type: 'task.created', taskId: '7', brief: 'b', compiled: null, seq: 1, at: 100, repo: '' },
+      { type: 'task.started', taskId: '7', workerId: 'w-7', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false, seq: 2, at: 200, repo: '' },
+      { type: 'task.alert', taskId: '7', kind: 'no-start', detail: `${wait} · 10 s so far`, seq: 3, at: 300, repo: '' },
+    ] satisfies readonly Stamped[];
+    const says = (lastAction: string): string | undefined => reduceTree(held.reduce<Tree>(reduceTree, emptyTree()), live({ ...boardRow(6, 'running'), lastAction })).tasks['7']?.lastAction;
+    expect([says(`${wait} · 3 min so far`), says('bash')]).toEqual([`${wait} · 3 min so far`, `${wait} · 10 s so far`]);
+  });
+
   // One owner of the board (2026-12-09): a row guessed from an event stood `queued` with no clock, and nothing closed it.
   it('makes a row only from the daemon’s filing or its own row, whatever else is said of the task first', () => {
     const said: readonly Stamped[] = [

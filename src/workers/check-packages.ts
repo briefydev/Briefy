@@ -62,7 +62,7 @@ type At = {
   readonly git: Git<string>;
   readonly repo: string;
   readonly dir: string;
-  /** The checkout of the work itself, where it has one. */
+  /** The checkout of the work itself, where it has one; empty once that checkout is gone. */
   readonly own?: string | null | undefined;
   /** A clean install of a checkout from its own lockfile, with the caches it is to use. */
   readonly install: (dir: string, caches: string) => Promise<boolean>;
@@ -90,7 +90,7 @@ const given = async (from: string, dir: string, name: string, o: { readonly link
 const takenFrom = async (at: At, from: string, name: string): Promise<boolean> =>
   markOf(from, name) !== null && (await ownFolder(join(from, name))) && given(from, at.dir, name, { link: from === at.repo && linkable(from) });
 const mains = (at: At, name: string): Promise<boolean> => takenFrom(at, at.repo, name);
-const works = async (at: At, name: string): Promise<boolean> => typeof at.own === 'string' && at.own !== at.repo && takenFrom(at, at.own, name);
+const works = async (at: At, name: string): Promise<boolean> => typeof at.own === 'string' && at.own !== '' && at.own !== at.repo && takenFrom(at, at.own, name);
 
 /** An install for checks, with package caches kept for them: `kept`, for work that landed, else ones that go with it. */
 const installed = async (at: At, dir: string, kept?: string): Promise<boolean> => {

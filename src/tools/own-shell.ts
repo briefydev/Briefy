@@ -5,24 +5,32 @@ import { tryCatch } from '../core/result.js';
 import { taken } from '../core/taken.js';
 import { settleSnap } from '../harness/snapshot.js';
 import type { HarnessAsk } from '../providers/types.js';
+import { projectAt, sameProject } from './call-place.js';
 import { askedElsewhere, type OwnDecided } from './own.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
-import { PUBLISHING } from './hard-limit.js';
-import { forcedSaid, isPush, pushNamed, type Named } from './named-push.js';
+import { coversPushes } from './hard-limit.js';
+import { forcedSaid, mayLast, pushNamed, spends, type Named } from './named-push.js';
 import type { Push } from './push-ask.js';
-import { askedOf, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
+import { askedOf, keptOnYes, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
 
 /** How a command is decided: the tool the dial reads, why it asks where it does, and the project kept before it where
  *  it may lose a file. */
 type Native = OwnDecided & { readonly snap: Snap | null; readonly why: string | null; /** The push it names, read before its card, so a yes is to the commits the card said. */ readonly push: Named | null };
 
+/** What an "always" for a command covers: its exact words, in the chat's project and its worktrees; run in any other folder, there alone. None where it asks on every dial (`limit`), or where a yes to it may not last. */
+const coversOf = async ({ command, from }: Command, { cwd }: ToolContext, limit: string | null): Promise<string | null> => {
+  if (limit !== null || !mayLast(command)) return null;
+  return from === undefined || (await sameProject(cwd, from)) ? command : `in ${from}: ${command}`;
+};
+
 const nativeCommand = async (call: Command, ctx: ToolContext): Promise<Native> => {
   // In the person's own launch the project was kept as the call came (`first`), and what is asked is theirs to answer.
-  const { why, snap } = call.asYou === true ? { why: await limitOn(call, ctx) ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx);
-  const push = call.asYou === true && why === PUBLISHING ? await pushNamed(call.command, ctx.cwd) : null, said = push === null ? why : `${PUBLISHING}${forcedSaid(push)}`;
-  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, snap, why, push };
+  const limit = call.asYou === true ? await limitOn(call, ctx) : null;
+  const { why, snap } = call.asYou === true ? { why: limit ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx);
+  const push = call.asYou === true && coversPushes(why) ? await pushNamed(call.command, call.from ?? ctx.cwd) : null, said = push === null ? why : `${why ?? ''}${forcedSaid(push)}`;
+  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, covers: await coversOf(call, ctx, limit), snap, why, push };
 };
 
 /** Read by the model beside the answer of a command the project was kept before: it told a user a deleted file was gone. */
@@ -53,8 +61,8 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
   return {
     first: async (id, call, ctx) => {
       if ((await limitOn(call, ctx)) !== null) return true;
-      if (onlyLooks(call.command, ctx)) return false;
-      const snap = await takeSnap(ctx.cwd);
+      if (onlyLooks(call.command, { cwd: call.from ?? ctx.cwd })) return false;
+      const snap = await takeSnap(await projectAt(ctx.cwd, call.from));
       if (snap.ok) snaps.set(id, { snap: snap.value, command: call.command });
       else if (!unkept.has(snap.error)) {
         unkept.add(snap.error);
@@ -62,14 +70,12 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
       }
       return false;
     },
-    pushNamed: async (push, replaced) => {
-      const is = await isPush(push, replaced), id = [...named].find(([, one]) => is(one))?.[0];
-      return id !== undefined && named.delete(id);
-    },
+    pushNamed: (push, replaced) => spends(named, push, replaced),
     permit: async (call, ctx, { callId, asked }) => {
-      const { tool, input, snap, why, push } = await nativeCommand(call, ctx);
-      const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input }, ctx, asked);
-      if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
+      const { tool, input, covers, snap, why, push } = await nativeCommand(call, ctx);
+      const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input, covers }, ctx, asked);
+      const copy = refused === null ? snap ?? await keptOnYes(why, call.from, ctx) : null;
+      if (copy !== null && callId !== undefined) snaps.set(callId, { snap: copy, command: call.command });
       if (refused === null && push !== null && callId !== undefined) named.set(callId, { ...push, turnId: ctx.turnId });
       return refused;
     },

@@ -13,7 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { download } from '../core/download.js';
-import { paths, writeOwnerOnly, writeWhole } from '../core/paths.js';
+import { paths, TOKEN_FILES, writeOwnerOnly, writeWhole } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import type { TreeSource } from './android.js';
@@ -43,7 +43,7 @@ const PING_EVERY_MS = 250;
 
 const dir = (): string => join(paths.home, 'device');
 const apkPath = (): string => join(dir(), 'helper.apk');
-const tokenPath = (): string => join(dir(), 'helper.token');
+const tokenPath = (): string => join(paths.home, TOKEN_FILES.device);
 
 /** One token per daemon home, made once: every attach pushes the same one. */
 const token = async (): Promise<string> => {

@@ -5,13 +5,12 @@ import { PLAN } from '../core/budgets.js';
 import { type Plan } from '../core/goal.js';
 import { err, ok, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
-import { WORK_OVER, type Store } from '../memory/store.js';
+import { goalIn, WORK_OVER, type Store } from '../memory/store.js';
 import { clip } from './landing.js';
 
 /** A card already up cannot be stopped; its answer cannot revive a goal that is over (S240). */
-export const discardGoalPlan = (store: Pick<Store, 'goals'>, goalId: string): boolean => {
-  const rows = store.goals();
-  const goal = rows.ok ? rows.value.find((g) => g.id === goalId) : undefined;
+export const discardGoalPlan = (store: Pick<Store, 'goal'>, goalId: string): boolean => {
+  const goal = goalIn(store, goalId);
   if (goal === undefined || !WORK_OVER.has(goal.state)) return false;
   log(`goal ${goalId} is ${goal.state}: dropped late plan`);
   return true;

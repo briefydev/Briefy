@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { permissionGate } from './permissions.js';
 import { bootHarness, keepRule } from './fixture.js';
 import { digestLines } from './digest.js';
-import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
+import { denialOf, MARKED_CLI, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, paymentReach, worldChangeReach } from '../workers/describe.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { outsideRequest } from '../workers/outside.js';
@@ -172,6 +172,7 @@ describe('with the wall off', () => {
     const r = room({ ...LIVE, unfenced: true, repo });
     expect(await r.ask(shell('npm test'))).toBe('allow');
     expect(await parked(r, shell('git push'))).toContain('it publishes');
+    expect(await parked(room({ ...LIVE, unfenced: true, repo }), shell(`${MARKED_CLI.program} ultrareview 5`))).toContain('money — it can spend money');
     expect(await parked(room({ ...LIVE, unfenced: true, repo }), shell('cat .env'))).toContain('it reads a secret');
     expect(await parked(room({ ...LIVE, unfenced: true, repo }), describePermission('Write', { file_path: '/etc/hosts' }, repo))).toContain('it reaches past the worktree');
     expect(await carded(room({ profile: 'auto-edits', unfenced: true, repo }), shell('git push'))).toContain('git push');

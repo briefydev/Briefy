@@ -37,13 +37,16 @@ export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape };
 export type ToolAnswer = Result<unknown, string> & { readonly news?: () => string | undefined };
 export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<ToolAnswer>;
 
+/** A file deleted, or moved: from where, to where if its CLI says, and whether its text changes too. */
+export type FileDoing = 'delete' | { readonly move: string; readonly to?: string; readonly changed?: true };
+
 /** **One of the model's own tools, where its maker's harness runs it** (task row 99): the vendor's CLI reads, edits and
  *  runs commands itself, and Briefy only decides whether each call may run and shows it. Said the same way on every
  *  path: a read of a path, an edit of one, a command, or anything else by its name. */
 export type OwnCall =
-  | { readonly kind: 'read'; readonly path: string; /** The folder the harness keeps this session's own long tool outputs in: the model was given them once already. */ readonly saved?: string }
-  | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown }
-  | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true; /** As a read's. */ readonly saved?: string; /** Run as the person, in the launch their own line gets, where the CLI's own permission mode decides it. */ readonly asYou?: true }
+  | { readonly kind: 'read'; readonly path: string; /** As a command's. */ readonly from?: string; /** The files a search of `path` is held to, each as its glob names it. */ readonly files?: readonly string[]; /** The folder the harness keeps this session's own long tool outputs in: the model was given them once already. */ readonly saved?: string }
+  | { readonly kind: 'edit'; readonly path: string; /** As a command's. */ readonly from?: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown; /** What the call does to the file where that is no change of its text. */ readonly does?: FileDoing }
+  | { readonly kind: 'shell'; readonly command: string; /** The folder it runs in, as the harness says it, where that is not the chat's own. */ readonly from?: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true; /** As a read's. */ readonly saved?: string; /** Run as the person, in the launch their own line gets, where the CLI's own permission mode decides it. */ readonly asYou?: true }
   | { readonly kind: 'other'; readonly name: string; readonly input: unknown; /** A tool of the harness's own that Briefy does not know as a look: the dial decides it where the harness asks leave for it, and it runs on a line the person typed alone. */ readonly unknown?: true };
 
 /** **A path as the chat pane shows it** (task row 99): from the folder where it is inside it, as Briefy's own tools
@@ -69,8 +72,9 @@ export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_SHELLS, 'git']);
 export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly storeShut?: string; readonly reposClosed?: true; readonly late?: string; readonly done: () => void };
 /** What a harness that runs inside the sandbox whole needs there past its commands' own: `vendor`, its own home, written
  *  and pinned, as a worker's is, since the daemon writes in it by its path; `doors`, Briefy's ports it reaches (its login forwarder, its tool bridge); `reads`, files of Briefy's home it reads;
- *  `programs`, the folders its own programs lie in, read where that is a hidden folder (`~/.codex/packages`). */
-export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[] };
+ *  `programs`, the folders its own programs lie in, read where that is a hidden folder (`~/.codex/packages`). `turn`, for one line
+ *  of the chat's: the folder of its turn in temp (`harness/turn-scratch.ts`). */
+export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[]; readonly turn?: readonly string[] };
 
 /** What a harness's model is told of where its commands run: in Briefy's sandbox, or as the person where there is none.
  *  `commands`: what it calls them. */
@@ -88,8 +92,10 @@ export type HarnessAsk = { readonly reason: string; readonly person: boolean; /*
 
 /** **The launch the person's own line gets** (`tools/own-launch.ts`): no sandbox, the CLI's own permission mode deciding. */
 export type AsYou = {
-  /** What the CLI is started with, read before it starts; it throws, with why, where git could not ask at a push. */
-  readonly start: () => Promise<{ readonly env: Readonly<Record<string, string>>; readonly done: () => void }>;
+  /** What the CLI is started with, read before it starts; it throws, with why, where git could not ask at a push.
+   *  `ownSandbox`: how the CLI's own sandbox may be on, which can keep git from it (`workers/worker-git.ts pastSandbox`); asked
+   *  only where git asks from a folder. */
+  readonly start: (ownSandbox: () => Promise<string | undefined>) => Promise<{ readonly env: Readonly<Record<string, string>>; /** What the model is told of the git it has. */ readonly said?: string; /** Where git writes its question at a push. */ readonly asksIn?: string; readonly done: () => void }>;
   /** The dial as it stands, which sets the CLI's own permission mode. */
   readonly dial: () => Profile;
   /** The chat's turn as it stands, by its id. */
@@ -114,6 +120,8 @@ export type OwnDoor = {
   readonly held?: (tool: string, input: unknown) => Promise<boolean>;
   /** A finished plan, put to the person: null to go ahead with it, else why not, in the words the model reads. */
   readonly plan?: (plan: string, file: string) => Promise<string | null>;
+  /** Whether the turn running now is a line the person typed at this machine, as the dial reads it. */
+  readonly typed?: () => boolean;
   /** The launch the person's own line gets, where this door offers one. */
   readonly asYou?: AsYou;
   /** This door for one of the chat's two sessions: while the other's turn runs (`mine` false), its calls are nobody's. A
@@ -222,7 +230,7 @@ export type StreamEvent = (
   /** The vendor's request failed and it is trying again by itself (`retry.ts`) — news, never the turn's end.
    *  `attempt`/`of`: its own count, null where it waits for the network with no count; `inMs`: its wait, where said;
    *  `why`: the vendor's own words, where `reason` sums them up in one. */
-  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string; readonly cause?: Cause }
+  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string; readonly cause?: Cause; /** The wait said last, said again with how long it has lasted: the row's line moves, and nothing new is told. */ readonly again?: true }
   /** What the model says it is doing, which is not its answer (task row 81): a preamble its vendor marks as one ("I'll
    *  check the board first"). The status row's words, never the reply's. */
   | { readonly type: 'doing'; readonly text: string }
@@ -275,6 +283,9 @@ export type Provider = {
   /** **A model server on this machine** (`LocalServer`): where it sends, so conversations on one of its models take
    *  turns (`model-turns.ts`). Absent on a vendor's API and an endpoint of the developer's own. */
   readonly local?: LocalServer & { readonly server: string };
+  /** **No clock ends the wait for this path's first word**: a model server on this machine, `local` or at a loopback
+   *  address, says nothing while it loads the model and reads the prompt, however long that takes. */
+  readonly slowToStart?: true;
   /** The window its model server last said it runs a model at, read without asking, null until it has said one: the most
    *  one answer there may write (`models.ts roundRoom`). Absent on a vendor's API. */
   readonly windowSaid?: (model: string) => number | null;

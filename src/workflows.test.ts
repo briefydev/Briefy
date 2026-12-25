@@ -3,7 +3,8 @@
 // full commit, its version in a comment beside it. And the release's write token is not handed to what builds the
 // binary: `npm ci` runs every dependency's install script, and the compiler is a third party's download.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -123,7 +124,7 @@ const claStorage = () => {
 describe('the workflows', () => {
   it('install pinned CI runtime from npm without depending on release-asset downloads', () => {
     const { jobs } = jobsOf(text('ci.yml'));
-    for (const name of ['nightly', 'gates', 'near', 'tests', 'evals', 'suspects']) {
+    for (const name of ['nightly', 'gates', 'near', 'tests', 'cli-hooks', 'evals', 'suspects']) {
       const body = jobs.get(name) ?? '';
       expect(body, name).toMatch(/uses: actions\/setup-node@[\s\S]+npm install --global --prefix "\$RUNNER_TEMP\/bun" bun@1\.4\.2/u);
       expect(body, name).toContain('echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"');
@@ -138,39 +139,39 @@ describe('the workflows', () => {
     const cases = [
       ['push', '', 'false', false, false, ['gates']],
       ['push', 'false', 'true', false, true, ['gates']],
-      ['push', 'true', 'false', false, false, ['gates', 'tests', 'evals']],
-      ['push', 'true', 'false', false, true, ['gates', 'tests', 'evals', 'suspects']],
+      ['push', 'true', 'false', false, false, ['gates', 'tests', 'cli-hooks', 'evals']],
+      ['push', 'true', 'false', false, true, ['gates', 'tests', 'cli-hooks', 'evals', 'suspects']],
       ['schedule', '', 'false', false, false, []],
-      ['schedule', '', 'true', false, false, ['gates', 'tests', 'evals']],
-      ['schedule', '', 'true', false, true, ['gates', 'tests', 'evals', 'suspects']],
-      ['workflow_dispatch', '', 'false', false, false, ['gates', 'tests', 'evals']],
-      ['workflow_call', '', 'false', false, false, ['gates', 'tests', 'evals']],
+      ['schedule', '', 'true', false, false, ['gates', 'tests', 'cli-hooks', 'evals']],
+      ['schedule', '', 'true', false, true, ['gates', 'tests', 'cli-hooks', 'evals', 'suspects']],
+      ['workflow_dispatch', '', 'false', false, false, ['gates', 'tests', 'cli-hooks', 'evals']],
+      ['workflow_call', '', 'false', false, false, ['gates', 'tests', 'cli-hooks', 'evals']],
       ['pull_request', '', 'false', false, false, ['gates', 'near', 'landable']],
-      ['pull_request', '', 'false', true, false, ['gates', 'near', 'tests', 'landable']],
+      ['pull_request', '', 'false', true, false, ['gates', 'near', 'tests', 'cli-hooks', 'landable']],
       // The queue's commit is the one main gets: everything a full run has, whatever the landings' switch says.
-      ['merge_group', '', 'false', false, false, ['gates', 'tests', 'evals', 'landable']],
-      ['merge_group', 'true', 'true', false, true, ['gates', 'tests', 'evals', 'landable']],
+      ['merge_group', '', 'false', false, false, ['gates', 'tests', 'cli-hooks', 'evals', 'landable']],
+      ['merge_group', 'true', 'true', false, true, ['gates', 'tests', 'cli-hooks', 'evals', 'landable']],
     ] as const;
     for (const [event, landing, moved, full, red, expected] of cases) {
       const context = {
         github: { event_name: event }, inputs: { ref: '' }, vars: { FULL_ON_LANDING: landing }, failure: () => red, always: () => true,
         needs: { nightly: { outputs: { run: moved } }, near: { outputs: { full: String(full) } } },
       };
-      expect(['gates', 'near', 'tests', 'evals', 'landable', 'suspects'].filter((name) =>
+      expect(['gates', 'near', 'tests', 'cli-hooks', 'evals', 'landable', 'suspects'].filter((name) =>
         enabled(jobs.get(name) ?? '', context)), `${event}/${landing}/${moved}/${String(full)}/${String(red)}`).toEqual(expected);
       expect(enabled(jobs.get('nightly') ?? '', context), `preflight ${event}/${landing}`).toBe(
         event === 'schedule' || (event === 'push' && landing === 'true'),
       );
     }
     const called = { github: { event_name: 'schedule' }, inputs: { ref: 'sdks-latest' }, vars: {}, needs: {} };
-    for (const name of ['gates', 'tests', 'evals']) expect(enabled(jobs.get(name) ?? '', called), name).toBe(true);
+    for (const name of ['gates', 'tests', 'cli-hooks', 'evals']) expect(enabled(jobs.get(name) ?? '', called), name).toBe(true);
     expect(enabled(jobs.get('nightly') ?? '', called)).toBe(false);
     // A called workflow sees its caller's event: the release's tag push, with the tag's commit as its ref.
     const release = { github: { event_name: 'push' }, inputs: { ref: 'a'.repeat(40), macos: true, evals: 'report' }, vars: { FULL_ON_LANDING: 'true' }, failure: () => true, needs: {} };
-    expect(['nightly', 'gates', 'near', 'tests', 'evals', 'landable', 'suspects'].filter((name) => enabled(jobs.get(name) ?? '', { ...release, always: () => true }))).toEqual(['gates', 'tests', 'evals']);
+    expect(['nightly', 'gates', 'near', 'tests', 'cli-hooks', 'evals', 'landable', 'suspects'].filter((name) => enabled(jobs.get(name) ?? '', { ...release, always: () => true }))).toEqual(['gates', 'tests', 'cli-hooks', 'evals']);
     expect(jobs.get('evals')).toContain("continue-on-error: ${{ inputs.evals == 'report' }}");
     expect(top).toMatch(/^ {6}evals: \{ type: string, default: block \}$/mu);
-    for (const name of ['gates', 'tests', 'evals', 'suspects']) expect(jobs.get(name)).toMatch(/needs:.*nightly/u);
+    for (const name of ['gates', 'tests', 'cli-hooks', 'evals', 'suspects']) expect(jobs.get(name)).toMatch(/needs:.*nightly/u);
     expect(jobs.get('nightly')).toContain('bun scripts/ci-nightly.mts');
     expect(jobs.get('nightly')).not.toContain('npm ci');
     expect(jobs.get('suspects')).toContain('green: "${{ needs.nightly.outputs.green }}"');
@@ -178,7 +179,11 @@ describe('the workflows', () => {
     expect(jobs.get('suspects')).toContain('git log --first-parent --format=\'- %h %s\' "$green..$GITHUB_SHA"');
     expect(jobs.get('suspects')).not.toContain('event=push');
     expect(jobs.get('suspects')).not.toContain('$GITHUB_SHA^1');
-    expect(jobs.get('tests')).toContain('shard: [1, 2, 3, 4]');
+    const tests = jobs.get('tests') ?? '', cut = "${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 4 || 8 }}";
+    expect(tests).toContain('shard: [1, 2, 3, 4, 5, 6, 7, 8]');
+    expect([...tests.matchAll(/\{ os: macos-latest, shard: (\d) \}/gu)].map((left) => left[1])).toEqual(['5', '6', '7', '8']);
+    expect(tests).toContain(`name: "tests ${cut} (\${{ matrix.os }})"`);
+    expect(tests).toContain(`npm test -- --shard=${cut}`);
   });
 
   it('skip CLA sign for owner and bot PR authors while retaining contributor signing and comment rechecks', () => {
@@ -475,33 +480,35 @@ jobs:
     const landable = jobs.get('landable') ?? '';
     // A skipped job passes a required check, so this one is never skipped where it is required.
     expect(landable).toContain("if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}");
-    expect(landable).toContain('needs: [gates, near, tests, evals]');
+    expect(landable).toContain('needs: [gates, near, tests, cli-hooks, evals]');
     expect(landable).not.toContain('continue-on-error');
     const steps = landable.split(/^ {6}- /mu).slice(1);
     const refusing = steps.filter((step) => step.includes('exit 1'));
     expect(refusing).toHaveLength(1);
-    const refused = (event: string, results: Readonly<Record<'gates' | 'near' | 'tests' | 'evals', string>>): unknown =>
+    const refused = (event: string, results: Readonly<Record<'gates' | 'near' | 'tests' | 'cli-hooks' | 'evals', string>>): unknown =>
       runInNewContext((/^if: \$\{\{ (.+) \}\}$/mu.exec(refusing[0] ?? '')?.[1] ?? ''), {
         github: { event_name: event },
         needs: Object.fromEntries(Object.entries(results).map(([name, result]) => [name, { result }])),
       });
-    const queued = { gates: 'success', near: 'skipped', tests: 'success', evals: 'success' };
-    const asked = { gates: 'success', near: 'success', tests: 'skipped', evals: 'skipped' };
+    const queued = { gates: 'success', near: 'skipped', tests: 'success', 'cli-hooks': 'success', evals: 'success' };
+    const asked = { gates: 'success', near: 'success', tests: 'skipped', 'cli-hooks': 'skipped', evals: 'skipped' };
     expect(refused('merge_group', queued)).toBe(false);
     expect(refused('pull_request', asked)).toBe(false);
-    expect(refused('pull_request', { ...asked, tests: 'success' })).toBe(false);
+    expect(refused('pull_request', { ...asked, tests: 'success', 'cli-hooks': 'success' })).toBe(false);
     // In the queue nothing owed may be red, cut short or left out; a request's suite may be left out, never red.
-    for (const job of ['gates', 'tests', 'evals'] as const) {
+    for (const job of ['gates', 'tests', 'cli-hooks', 'evals'] as const) {
       for (const result of ['failure', 'cancelled', 'skipped']) expect(refused('merge_group', { ...queued, [job]: result }), `queue ${job} ${result}`).toBe(true);
     }
     for (const job of ['gates', 'near'] as const) {
       for (const result of ['failure', 'cancelled', 'skipped']) expect(refused('pull_request', { ...asked, [job]: result }), `request ${job} ${result}`).toBe(true);
     }
-    for (const result of ['failure', 'cancelled']) expect(refused('pull_request', { ...asked, tests: result }), `request tests ${result}`).toBe(true);
+    for (const job of ['tests', 'cli-hooks'] as const) {
+      for (const result of ['failure', 'cancelled']) expect(refused('pull_request', { ...asked, [job]: result }), `request ${job} ${result}`).toBe(true);
+    }
     // An event this job was never meant for lands nothing by it.
     expect(refused('push', queued)).toBe(true);
     // The queue's commit, not a branch of the caller's: every job checks out the event's own commit.
-    for (const name of ['gates', 'tests', 'evals']) expect(jobs.get(name)).toContain('ref: "${{ inputs.ref }}"');
+    for (const name of ['gates', 'tests', 'cli-hooks', 'evals']) expect(jobs.get(name)).toContain('ref: "${{ inputs.ref }}"');
   });
 
   it('test the queue in batches: one build at a time and the newest waiting kept, asking for no more than the release grants', () => {
@@ -574,12 +581,13 @@ jobs:
     expect(suspects).not.toMatch(/gh api "\$api\/jobs\/\$job\/logs"/u);
     for (const name of ['near', 'landable', 'suspects']) expect(jobs.get(name)).toContain(`runs-on: "\${{ ${runner} }}"`);
     // `tests` is the suite cut into side-by-side jobs (its matrix adds the cut), on the same platforms as the rest.
-    for (const name of ['gates', 'tests', 'evals']) {
+    for (const name of ['gates', 'tests', 'cli-hooks', 'evals']) {
       const body = jobs.get(name) ?? '';
       expect(body).toContain('fail-fast: false');
       expect(body).toContain(`os: "\${{ fromJSON(github.event.schedule == '${weekly}' && '[\\"macos-latest\\"]' || inputs.macos && '[\\"ubuntu-24.04\\",\\"macos-latest\\"]' || '[\\"ubuntu-24.04\\"]') }}"`);
       expect(body).toContain(`runs-on: "\${{ matrix.os == 'macos-latest' && 'macos-latest' || ${runner} }}"`);
       // Inline and multiline apt-get commands belong to a Linux-only step.
+      if (name === 'cli-hooks') continue; // Its CLIs run with no sandbox, so it installs none.
       const apt = body.split(/^ {6}- /mu).filter((step) => /\bapt-get\b/u.test(step));
       expect(apt.length).toBeGreaterThan(0);
       for (const step of apt) expect(step).toMatch(/^(?: {8})?if: runner\.os == 'Linux'$/mu);
@@ -681,7 +689,7 @@ describe('the step that starts a left-out queue build again, run against a stand
 });
 
 describe('the first step of a job the merge queue runs', () => {
-  const NAMES = ['gates', 'tests', 'evals'] as const;
+  const NAMES = ['gates', 'tests', 'cli-hooks', 'evals'] as const;
   const { jobs } = jobsOf(text('ci.yml'));
 
   it('is the same in every one, before anything is fetched or installed, and in the queue alone', () => {
@@ -700,6 +708,76 @@ describe('the first step of a job the merge queue runs', () => {
       return spawnSync('bash', ['-e', '-c', stepRun(jobs.get('tests') ?? '', 'held')], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, GITHUB_SERVER_URL: 'https://host', GITHUB_REPOSITORY: 'o/r', GITHUB_REF: 'refs/heads/q/1' } });
     });
     expect([ran.status, lastLine(ran.stdout)]).toEqual([status, status === 0 ? '' : '::error::the queue no longer holds this build: its branch is gone']);
+  });
+});
+
+describe('the job that runs the real CLIs', () => {
+  const body = jobsOf(text('ci.yml')).jobs.get('cli-hooks') ?? '';
+  const said = (id: string, bin: string, cwd = join(import.meta.dirname, '..')): ReturnType<typeof spawnSync> => spawnSync('bash', ['-e', '-c', stepRun(body, id)], {
+    cwd, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, RUNNER_TEMP: bin, GITHUB_PATH: join(bin, 'path') },
+  });
+
+  /** An npm that installs a package with a program of its CLI's name and this `package.json`. */
+  const installs = (pkg: object): string => `#!/bin/sh\nname=\${4##*/}\nat="$4/lib/node_modules/\${6%@*}"\nmkdir -p "$4/bin" "$at"\nprintf '#!/bin/sh\\n' > "$4/bin/\${name%%-*}"\nchmod +x "$4/bin/\${name%%-*}"\ncat > "$at/package.json" << 'END'\n${JSON.stringify(pkg)}\nEND\n`;
+
+  /** A curl that fetches this archive, whatever it is asked for. */
+  const fetches = (archive: string): string => `#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\ncp "${archive}" "$2"\n`;
+
+  const WRONG = '0'.repeat(64);
+  onHost.each([
+    ['takes the archives that a package and this repository name', {}, ['packaged-1.0.0', 'released-1.0.0']],
+    ['installs no program whose checksum is not its package’s', { packaged: WRONG }, ['released-1.0.0']],
+    ['installs no program whose checksum is not this repository’s', { released: WRONG }, ['packaged-1.0.0']],
+  ] as const)('%s', (_, wrong: { readonly packaged?: string; readonly released?: string }, installed) => {
+    standIns((bin) => {
+      const folder = join(bin, 'made', 'inside'), archive = join(bin, 'made.tar.gz'), checkout = join(bin, 'checkout');
+      for (const dir of [folder, join(checkout, 'src', 'workers'), join(checkout, '.github', 'clis')]) mkdirSync(dir, { recursive: true });
+      for (const cli of ['packaged', 'released']) {
+        writeFileSync(join(folder, cli), '#!/bin/sh\n', { mode: 0o755 });
+        writeFileSync(join(checkout, 'src', 'workers', `${cli}-hook-proof.test.ts`), `const RELEASES = { cli: '${cli}', pkg: 'made/${cli}', versions: ['1.0.0'] } as const;\n`);
+      }
+      expect(spawnSync('tar', ['-czf', archive, '-C', join(bin, 'made'), 'inside']).status).toBe(0);
+      const sum = createHash('sha256').update(readFileSync(archive)).digest('hex');
+      const node = spawnSync('node', ['-p', 'process.platform + "-" + process.arch'], { encoding: 'utf8' }).stdout.trim();
+      const names = (digest: string): object => ({ archives: { [node]: { url: 'https://example.com/a.tar.gz', checksum: { digest }, wrappedIn: 'inside' } } });
+      writeFileSync(join(checkout, '.github', 'clis', 'released-1.0.0.json'), JSON.stringify(names(wrong.released ?? sum)));
+      writeFileSync(join(bin, 'npm'), installs(names(wrong.packaged ?? sum)), { mode: 0o755 });
+      writeFileSync(join(bin, 'curl'), fetches(archive), { mode: 0o755 });
+      const ran = said('clis', bin, checkout), linked = readdirSync(join(bin, 'clis')).toSorted();
+      expect([ran.status === 0, linked]).toEqual([installed.length === 2, installed]);
+      expect(linked.every((name) => readlinkSync(join(bin, 'clis', name)).includes('/inside/'))).toBe(true);
+    });
+  });
+
+  onHost('installs each release that a case names, in a folder of the job’s own, and puts it on the PATH by its version', () => {
+    const workers = join(import.meta.dirname, 'workers');
+    const named = readdirSync(workers).filter((file) => file.endsWith('-hook-proof.test.ts')).flatMap((file) => {
+      const [, cli = '', versions = ''] = /^const RELEASES = \{ cli: '(.+?)', pkg: '.+?', versions: \[(.+)\] \} as const;$/mu.exec(readFileSync(join(workers, file), 'utf8')) ?? [];
+      return versions.split(', ').map((version) => `${cli}-${version.replaceAll("'", '')}`);
+    });
+    standIns((bin) => {
+      writeFileSync(join(bin, 'npm'), installs({}), { mode: 0o755 });
+      // Goose is fetched as an archive with its program at the top, and its checksum is for the real one.
+      writeFileSync(join(bin, 'goose'), '#!/bin/sh\n', { mode: 0o755 });
+      expect(spawnSync('tar', ['-czf', join(bin, 'goose.tar.gz'), '-C', bin, 'goose']).status).toBe(0);
+      writeFileSync(join(bin, 'curl'), fetches(join(bin, 'goose.tar.gz')), { mode: 0o755 });
+      writeFileSync(join(bin, 'shasum'), '#!/bin/sh\ncat > /dev/null\n', { mode: 0o755 });
+      const ran = said('clis', bin);
+      expect([ran.status, ran.stderr]).toEqual([0, '']);
+      expect(readdirSync(join(bin, 'clis')).toSorted()).toEqual(named.toSorted());
+      expect(readFileSync(join(bin, 'path'), 'utf8')).toBe(`${join(bin, 'clis')}\n`);
+    });
+  });
+
+  onHost.each([
+    ['is green where every case ran', 'exit 0', 0],
+    ['is red where a case was left out', 'echo "briefy-test-left-out 1 of 2 tests did not run on this machine (linux)"', 1],
+    ['is red where a case failed', 'exit 1', 1],
+  ] as const)('%s', (_, npm, status) => {
+    standIns((bin) => {
+      writeFileSync(join(bin, 'npm'), `#!/bin/sh\n${npm}\n`, { mode: 0o755 });
+      expect(said('cases', bin).status).toBe(status);
+    });
   });
 });
 
@@ -828,7 +906,7 @@ const MAIN = `328749b${'0'.repeat(33)}`;
 const NIGHTLY = { GITHUB_REPOSITORY: 'example/briefy', GITHUB_SHA: MAIN, CI_NIGHTLY_OS: 'ubuntu-24.04' };
 const previousRun = (id = 1) => ({ id, head_sha: MAIN, head_branch: 'main', event: 'schedule', status: 'completed', conclusion: 'success' });
 const completeJobs = (platform = 'ubuntu-24.04', sha = MAIN) => [
-  `gates (${platform})`, `evals (${platform})`, ...[1, 2, 3, 4].map((shard) => `tests ${String(shard)}/4 (${platform})`),
+  `gates (${platform})`, `cli-hooks (${platform})`, `evals (${platform})`, ...(platform === 'macos-latest' ? [1, 2, 3, 4] : [1, 2, 3, 4, 5, 6, 7, 8]).map((shard, _, all) => `tests ${String(shard)}/${String(all.length)} (${platform})`),
 ].map((name) => ({ name, head_sha: sha, status: 'completed', conclusion: 'success' }));
 
 /** GitHub's API shape at the existing runner boundary; never an account or a subprocess. */

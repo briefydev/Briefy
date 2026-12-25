@@ -10,7 +10,8 @@ import { takeSnap, type Snap } from '../harness/snapshot.js';
 import { turnScratch } from '../harness/turn-scratch.js';
 import type { OwnCall } from '../providers/types.js';
 import { describePermission } from '../workers/describe.js';
-import { AT_ONCE, hardLimit } from './hard-limit.js';
+import { projectAt } from './call-place.js';
+import { AT_ONCE, hardLimit, mayRunModel } from './hard-limit.js';
 import { secretRead } from './own.js';
 import type { ToolContext } from './types.js';
 
@@ -26,7 +27,7 @@ const dialOf = (ctx: ToolContext): 'auto-edits' | 'full-auto' | null => {
 
 /** Why this command is a card on every dial, or null. */
 export const limitOn = async (call: Command, ctx: ToolContext): Promise<string | null> => hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call);
-export const onlyLooks = (command: string, ctx: ToolContext): boolean => plainlyLooks(describePermission('Bash', { command }, ctx.cwd));
+export const onlyLooks = (command: string, ctx: Pick<ToolContext, 'cwd'>): boolean => plainlyLooks(describePermission('Bash', { command }, ctx.cwd));
 
 /** Why this command asks, or null where it runs unasked; `snap` is the project kept for it. A command `jailed` runs in
  *  Briefy's sandbox (`sandbox.ts`), which decides what it publishes and keeps Briefy's own home from it. A line that may
@@ -40,6 +41,15 @@ export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readon
   if (dial === null) return { why: '', snap: null };
   const snap = await takeSnap(ctx.cwd);
   return snap.ok ? { why: null, snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
+};
+
+/** The project a line run in `from` works on, kept where that line may run a model, once it has its yes: `^Z` takes back what that model edits. */
+export const keptOnYes = async (why: string | null, from: string | undefined, ctx: Pick<ToolContext, 'bus' | 'cwd' | 'turnId'>): Promise<Snap | null> => {
+  if (!mayRunModel(why)) return null;
+  const snap = await takeSnap(await projectAt(ctx.cwd, from));
+  if (snap.ok) return snap.value;
+  ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind: 'no copy', text: `^Z cannot put back what this command changes: ${snap.error}` });
+  return null;
 };
 
 /** **Whether a call is Briefy's to decide, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list
@@ -62,8 +72,8 @@ export const skipped = (why: string | null, ctx: ToolContext): string | null => 
 };
 /** The same for a file of secrets the model's own harness would read (`own.ts secretRead`). */
 export const skippedRead = (call: Extract<OwnCall, { readonly kind: 'read' }>, ctx: ToolContext): string | null => {
-  const why = secretRead(ctx.cwd, call);
-  return why !== null && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${call.path} ${why}, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
+  const secret = secretRead(ctx.cwd, call);
+  return secret !== null && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${secret.path} ${secret.why}, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
 };
 
 /** The card's question: why it asks first, then the whole command, since the yes is to every word of it. */

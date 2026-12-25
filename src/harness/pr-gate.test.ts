@@ -34,7 +34,7 @@ describe('a PR about to merge', () => {
     const { repo, pushed, base } = await twoGreenBranches();
     const failing: typeof git = (cwd, args) => args[0] === command ? Promise.resolve(err(message)) : git(cwd, args);
     const ran = vi.spyOn(mergeAfter, 'ranIn');
-    expect(await gateMerge(failing, repo, { base, pushed })).toEqual([
+    expect(await gateMerge(failing, repo, { base, pushed, branch: 'feature' })).toEqual([
       { name: `merge (merged with ${base})`, state: 'fail', url: '', tail: message },
     ]);
     expect(ran).not.toHaveBeenCalled();
@@ -45,7 +45,7 @@ describe('a PR about to merge', () => {
     ['bad pr head', 'Invalid merge revision'],
   ])('holds the PR on an invalid merge revision: %s', async (pushed, reason) => {
     const { repo, base } = await twoGreenBranches();
-    const red = await gateMerge(git, repo, { base, pushed });
+    const red = await gateMerge(git, repo, { base, pushed, branch: 'feature' });
     expect(red.map((c) => [c.name, c.state, c.url])).toEqual([[`merge (merged with ${base})`, 'fail', '']]);
     expect(red[0]?.tail).toContain(reason);
   });
@@ -55,7 +55,7 @@ describe('a PR about to merge', () => {
     await commitFiles(repo, { a: 'a different addition\n' }, 'conflicting addition');
     gitSync(repo, ['push', '-q', 'origin', base]);
     const ran = vi.spyOn(mergeAfter, 'ranIn');
-    expect(await gateMerge(git, repo, { base, pushed })).toEqual([]);
+    expect(await gateMerge(git, repo, { base, pushed, branch: 'feature' })).toEqual([]);
     expect(ran).not.toHaveBeenCalled();
   });
 
@@ -64,7 +64,7 @@ describe('a PR about to merge', () => {
     const ran = vi.spyOn(mergeAfter, 'ranIn');
     if (outcome === 'rejected') ran.mockRejectedValue(new Error('cannot start checks'));
     else ran.mockResolvedValue(outcome === 'empty' ? [] : [{ name: 'apart', ok: outcome === 'passed', evidence: 'check output' }]);
-    const red = await gateMerge(git, repo, { base, pushed });
+    const red = await gateMerge(git, repo, { base, pushed, branch: 'feature' });
     expect(red).toEqual(outcome === 'passed' ? [] : [{
       name: `${outcome === 'failed' ? 'apart' : 'checks'} (merged with ${base})`,
       state: 'fail', url: '',
@@ -86,7 +86,7 @@ describe('a PR about to merge', () => {
       { name: 'green', ok: true, evidence: '', packages: 'the task’s' },
       { name: 'plain', ok: true, evidence: '' },
     ]);
-    expect(await gateMerge(git, repo, { base, pushed })).toEqual([
+    expect(await gateMerge(git, repo, { base, pushed, branch: 'feature' })).toEqual([
       { name: `apart (merged with ${base})`, state: 'pending', url: '', tail: 'no packages' },
       { name: `unlaid (merged with ${base})`, state: 'fail', url: '', tail: 'not run' },
       { name: `red (merged with ${base})`, state: 'fail', url: '', tail: 'exited 1\nthe task’s' },
@@ -98,7 +98,7 @@ describe('a PR about to merge', () => {
     const { repo, pushed, base } = await twoGreenBranches();
     await commitFiles(repo, { '.briefy.json': '{"checks":[{"name":"missing command"}]}\n' }, 'invalid checks');
     gitSync(repo, ['push', '-q', 'origin', base]);
-    const red = await gateMerge(git, repo, { base, pushed });
+    const red = await gateMerge(git, repo, { base, pushed, branch: 'feature' });
     expect(red.map((c) => [c.name, c.state, c.url])).toEqual([[`checks (merged with ${base})`, 'fail', '']]);
     expect(red[0]?.tail).toContain("doesn't read as a checks list");
   });
@@ -107,13 +107,13 @@ describe('a PR about to merge', () => {
   onHost('is checked with its base: green alone, red together, and said as the check that failed', async () => {
     const { repo, pushed } = await twoGreenBranches();
     const main = gitSync(repo, ['symbolic-ref', '--short', 'HEAD']);
-    const red = await gateMerge(git, repo, { base: main, pushed });
+    const red = await gateMerge(git, repo, { base: main, pushed, branch: 'feature' });
     expect(red.map((c) => [c.name, c.state])).toEqual([[`apart (merged with ${main})`, 'fail']]);
   });
 
   onHost('passes where the merged result is green', async () => {
     const { repo } = await twoGreenBranches();
     const main = gitSync(repo, ['symbolic-ref', '--short', 'HEAD']);
-    expect(await gateMerge(git, repo, { base: main, pushed: headSha(repo) })).toEqual([]);
+    expect(await gateMerge(git, repo, { base: main, pushed: headSha(repo), branch: 'feature' })).toEqual([]);
   });
 });

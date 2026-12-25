@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { createBus } from '../core/events.js';
 import { paths, writeWhole } from '../core/paths.js';
 import { err, type Result } from '../core/result.js';
-import { exportMemories, importMemories, type Imported } from '../harness/portable.js';
+import { exportMemories, importMemories, type Imported } from '../memory/portable.js';
 import { openStore } from '../memory/store.js';
 import { connect } from '../ui/client.js';
 import { z } from 'zod';

@@ -45,6 +45,8 @@ export type Attachment = {
   readonly terminals?: readonly string[];
   /** The daemon's relay answers when this client attached: the strip's `phone ✓` until `relay.changed` says otherwise. */
   readonly relay?: boolean;
+  /** …and whether a phone watches through it. */
+  readonly phone?: boolean;
   readonly pending: readonly Question[];
   /** The lines waiting for the conversation's turn, as `status` said them (front-door E2); absent where a fixture did not say. */
   readonly waiting?: StatusResult['waiting'];
@@ -431,7 +433,7 @@ export const daySaid = (a: Pick<Attachment, 'day'>): Pick<Extra, 'day'> => (a.da
 
 /** What `status` says of the repo just attached, or — where it did not answer — what the attach itself said, and
  *  nothing for what only `status` knows. */
-export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'pending' | 'waiting' | 'day' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
+export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'phone' | 'pending' | 'waiting' | 'day' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
   s.ok
-    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, pending: s.value.pending.map((q) => questionOf(q)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
+    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, phone: s.value.phone, pending: s.value.pending.map((q) => questionOf(q)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
     : { candidate: attached.candidate, adapters: attached.adapters, terminals: attached.terminals, relay: false, pending: [], statusLost: { error: s.error, at: now } };

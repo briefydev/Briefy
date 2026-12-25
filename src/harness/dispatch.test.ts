@@ -19,6 +19,7 @@ import { git } from '../tools/git.js';
 import { cancellationSignal } from '../core/abort.js';
 import { err, ok } from '../core/result.js';
 import { createAsker } from './ask.js';
+import { markCutOff } from './fixture.js';
 import { managedDoor } from './front-session.js';
 import type { Gh } from './gh.js';
 import { publishRepo } from './publish-repo.js';
@@ -292,6 +293,10 @@ describe('askingPermits', () => {
       // A start that stayed silent leaves its task paused: each counts, so nobody's turn starts one for ever.
       for (const seq of [1, 2, 3]) silent.ctx.store.appendEvent({ type: 'task.paused', taskId: '166', why: quiet, lift: '/resume 166', seq, at: seq, repo: silent.ctx.repo });
       expect(refusal(await askingPermits(act, resume, silent.ctx))).toContain('has failed 3 times and Briefy has tried it twice');
+      const cut = woken('full-auto', LIVE);
+      failedAs(cut.ctx, 'conflict: one');
+      markCutOff(cut.ctx.store, '166');
+      expect([refusal(await askingPermits(act, resume, cut.ctx)), cut.asked]).toEqual([expect.stringContaining('was started by a phone that is cut off'), []]);
       expect(silent.asked).toEqual([]);
       expect(await askingPermits(act, resume, { ...silent.ctx, turnKind: 'command' })).toBe('allow');
     });

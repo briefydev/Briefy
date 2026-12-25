@@ -108,6 +108,10 @@ describe('e54 — an always is an exact, scoped, expiring and revocable grant', 
       expect(g.store.revokeGrant(soleGrant(g).id, 1)).toEqual({ ok: true, value: true });
       expect(await g.ask(ref, push)).toBe('always');
     } },
+    { name: 'a coding CLI’s own push — an always covers that line alone', cards: 3, check: async (g) => {
+      const own = (command: string): PermissionRequest => ({ ...push, input: { command }, what: `run: ${command}` });
+      expect([await g.ask(ref, own('qwen autofix-pr push 5')), await g.ask(ref, own('qwen autofix-pr push 5')), await g.ask(ref, own('qwen autofix-pr push 6'))]).toEqual(['always', 'allow', 'always']);
+    } },
   ];
   it.each(cases)('$name', async ({ cards, check }) => {
     const clock = { now: 1 };
@@ -159,6 +163,22 @@ describe('a refusal names what refused it', () => {
 
   it('the card’s own answer typed, by its text or its key, is that answer', async () => {
     for (const [said, answer] of [['y', 'allow'], [' allow ', 'allow'], ['a', 'always'], ['always', 'always'], ['n', 'deny'], ['deny', 'deny']] as const) expect(await gateFor('manual', said).ask(REF), said).toBe(answer);
+  });
+
+  it('a yes for the rest of the CLI’s session, or for the project, is offered where the CLI suggests one, and leaves no grant', async () => {
+    const own = { ...WRITE, blastRadius: `${UNJAILED}: the worktree` }, session = 'Edit(src/**)', project = `${session}, saved in the file`;
+    for (const [said, answer] of [['session', 'session'], ['r', 'session'], ['project', 'project'], ['a', 'project']] as const) {
+      const g = gateFor('full-auto', said);
+      expect(await g.ask(REF, { ...own, lasts: { session, project } }), said).toBe(answer);
+      expect(g.options(), said).toEqual([['allow', 'session', 'project', 'deny']]);
+      expect(g.store.grants('/repo'), said).toEqual({ ok: true, value: [] });
+      g.store.close();
+    }
+    for (const [said, answer] of [['session', { deny: 'session' }], ['project', { deny: 'project' }], ['a', 'allow']] as const) {
+      const g = gateFor('full-auto', said);
+      expect(await g.ask(REF, own), said).toEqual(answer);
+      g.store.close();
+    }
   });
 
   it('any other words typed are a refusal in the user’s words, never read as a yes or a no', async () => {

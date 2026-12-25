@@ -21,6 +21,8 @@ export const WRITTEN_BYTES = 33_554_432;
 export const LOOK_NAMES = 4096;
 const PENDING = '.tmp';
 const PENDING_BYTES = 6;
+/** Who may read, write and run a file: never setuid, setgid or the sticky bit. */
+const PERMISSIONS = 0o777;
 
 /** The name a file is written under before it is renamed into place, so nobody reads half of it. */
 export const pendingOf = (path: string): string => `${path}.${randomBytes(PENDING_BYTES).toString('hex')}${PENDING}`;
@@ -153,8 +155,9 @@ export type JailWritten = {
   /** Its plain files `matches` names, oldest first; none while the folder is not one of its own. */
   readonly names: (matches: (name: string) => boolean) => Promise<readonly string[]>;
   readonly read: (name: string) => Promise<Result<ReadWritten, Error>>;
-  /** Written whole: to a new pending file, then renamed over the name. */
-  readonly write: (name: string, text: string | Uint8Array) => Promise<Result<void, Error>>;
+  /** Written whole: to a new pending file, then renamed over the name. `keepMode`: with the permissions of the plain file
+   *  that was there. */
+  readonly write: (name: string, text: string | Uint8Array, o?: { readonly keepMode?: true }) => Promise<Result<void, Error>>;
   readonly remove: (name: string) => Promise<void>;
   /** The file's times set to now; one that has gone is left gone. */
   readonly touch: (name: string) => Promise<void>;
@@ -218,12 +221,14 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
       await file.close();
     }
   });
-  const write: JailWritten['write'] = (name, text) => tryCatch(async () => {
+  const write: JailWritten['write'] = (name, text, o = {}) => tryCatch(async () => {
     await held();
+    const was = o.keepMode === true ? await tryCatch(() => lstat(at(name))) : null;
     const pending = pendingOf(at(name));
     const file = await open(pending, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW);
     try {
       await file.writeFile(text);
+      if (was?.ok === true && was.value.isFile()) await file.chmod(was.value.mode & PERMISSIONS);
     } finally {
       await file.close();
     }

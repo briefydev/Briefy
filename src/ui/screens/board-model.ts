@@ -14,7 +14,7 @@ import { heldDue } from '../paint/living.js';
 import { c, widthOf, type Cell, type Ink } from '../paint/model.js';
 import { BOARD_PANE, DIFF_PANE, tabOf } from '../cockpit-tree.js';
 import { markOf, type State } from './cockpit-sidebar.js';
-import { lastVerbOf, stageOf } from './live-fact.js';
+import { lastVerbOf, stageOf, waitSaid } from './live-fact.js';
 import { liveWorkers, roomState, startingTask } from './crew.js';
 import type { PrWire } from '../../core/rpc.js';
 import { saysStanding } from '../../harness/severity.js';
@@ -164,10 +164,10 @@ const SAYS_NOW: ReadonlySet<Kind> = new Set(['working', 'landing', 'starting', '
 
 const SEP = ' · ';
 
-/** Gate, card and settled reasons retain priority over the worker's latest words. */
+/** Gate, card and settled reasons retain priority over the worker's latest words, and so does a wait while it is open. */
 const currentWords = (input: RowInput): string => {
   const { task: t, kind } = input;
-  if (kind === 'working' && stageOf({ tasks: { [t.taskId]: t } }, t.taskId) === null) return t.state === 'done' ? t.summary : lastVerbOf({ calls: { [t.taskId]: input.calls ?? [] } }, t.taskId, input.spoken) ?? t.lastAction;
+  if (kind === 'working' && stageOf({ tasks: { [t.taskId]: t } }, t.taskId) === null) return t.state === 'done' ? t.summary : waitSaid(t) ?? lastVerbOf({ calls: { [t.taskId]: input.calls ?? [] } }, t.taskId, input.spoken) ?? t.lastAction;
   return SAYS_NOW.has(kind) ? t.lastAction : t.summary;
 };
 
@@ -191,7 +191,7 @@ const worded = (input: RowInput): Pick<BoardRow, 'word' | 'reasoned' | 'wordDue'
 };
 
 type RowInput = {
-  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode' | 'change'>;
+  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'wait' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode' | 'change'>;
   readonly inspector: InspectorInput;
   readonly kind: Kind;
   readonly placement: Pick<BoardRow, 'section' | 'kind' | 'loud'>;
@@ -229,7 +229,7 @@ const rowInput = (f: FrameInput, t: TaskNode, kind: Kind, w: WorkerNode | undefi
   const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined, facts = boardFacts(f, t, kind);
   return {
     task: { taskId: t.taskId, startedAt: t.startedAt, endedAt: t.endedAt, paused: t.paused, inQueue: t.inQueue,
-      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...whereSaid(t) },
+      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, wait: t.wait, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...whereSaid(t) },
     inspector: inspectorInput(f, t, worker), kind, placement: placement(t, kind), facts,
     // Your name, then what you asked; unnamed, its title (`work-title.ts boardTitle`).
     title: boardTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: facts.redOnMerge === true ? 'merge red' : wordText(t, kind, worker),

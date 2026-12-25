@@ -4,7 +4,7 @@
 // daemon to dial an id claims it (hosted relay, 2026-10-01). A wrong key is refused before any path is looked at
 // (E7r: 0 unlisted senders). What the two ends say is sealed: the relay checks who speaks, never what is said.
 import { RELAY, RELAY_WIRE, daemonUp, parseRelayPath, sealedCall, tokenHash, type DaemonDown } from '../core/relay.js';
-import { attempt } from '../core/result.js';
+import { attempt, valueOr } from '../core/result.js';
 import { relayPage } from './relay-page.js';
 import type { RelayCore } from './relay-core.js';
 
@@ -48,8 +48,7 @@ export const knockOf = async (req: RelayRequest): Promise<Claim | null> => {
 
 /** One message on the daemon's socket, applied; false for one that is not a message. */
 export const fromDaemon = (core: RelayCore, message: string): boolean => {
-  const read = attempt((): unknown => JSON.parse(message));
-  const parsed = daemonUp.safeParse(read.ok ? read.value : null);
+  const parsed = daemonUp.safeParse(valueOr(attempt((): unknown => JSON.parse(message)), null));
   if (!parsed.success) return false;
   if (parsed.data.t === 'events') core.pushEvents(parsed.data.events);
   else core.answer(parsed.data.answers);

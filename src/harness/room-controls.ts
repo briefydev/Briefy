@@ -2,13 +2,12 @@
 // room's turn commands reach, the runner with a room's own answers in front of its own, and the boot that brings the
 // rooms a restart cut short back. Split from `rooms.ts`, which holds the rooms themselves, at the 300-line rule (R6).
 import { err, ok, type Result } from '../core/result.js';
-import type { AsPerson } from '../memory/work-origin.js';
 import type { TaskControls } from '../tools/types.js';
 import { roomAdapterOf, type AdapterId, type WorkerAdapter } from '../workers/adapter.js';
 import { turnControls } from './room-turns.js';
 import { handOver } from './room-handover.js';
 import { createRooms, type Rooms, type RoomsOptions } from './rooms.js';
-import { offerOf, type RoomCliOffer, type RoomOpen } from './rooms-api.js';
+import { offerOf, STILL_OPENING, type RoomCliOffer, type RoomOpen } from './rooms-api.js';
 import type { RoomPick } from '../core/rpc.js';
 import type { TaskRunner } from './tasks.js';
 
@@ -36,7 +35,7 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
   };
   return {
     // The `+` form's pick: what its CLI starts on, and the model and effort it runs at, each absent for the CLI's own.
-    room: (cli, pick, asPerson) => byName(cli, `no CLI called ${cli} — /drive with its name as you type it`, (r, adapter) => opening(r, adapter, pick, asPerson)),
+    room: (cli, pick, asPerson, call) => byName(cli, `no CLI called ${cli} — /drive with its name as you type it`, (r, adapter) => opening(r, adapter, pick, { asPerson, ...call })),
     roomClis: () => rooms?.ways() ?? Promise.resolve(bare()),
     // A name no room opens on goes on to `room`, which says so.
     roomGate: (cli, key) => {
@@ -47,7 +46,7 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
     roomClose: (taskId, why) => (rooms?.has(taskId) === true ? rooms.close(taskId, why) : null),
     roomMeter: (taskId) => rooms?.meter(taskId),
     roomsAtWork: () => rooms?.atWork() ?? false,
-    done: (taskId) => rooms?.done(taskId) ?? Promise.resolve(err(noPool)),
+    done: (taskId, off) => rooms?.done(taskId, off) ?? Promise.resolve(err(noPool)),
     roomLogin: (cli) => byName(cli, `no CLI called ${cli}`, (r, adapter) => r.login(adapter)),
     roomSignIn: (cli) => {
       const adapter = roomAdapterOf(cli);
@@ -67,10 +66,10 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
  *  (`handlers.ts`); any other — the phone, `briefy say` — is gated here, and a CLI that is not signed in signs in from a
  *  card (`room-device-login.ts`). That room opens once the sign-in ends, as whoever asked for it: what it runs and is
  *  told was fixed when they asked. */
-const opening = async (r: Rooms, adapter: AdapterId, pick: RoomPick | undefined, asPerson: AsPerson | undefined): Promise<Result<string, string>> => {
-  const how: RoomOpen = { ...openOf(pick), asPerson }, gated = pick?.hands === true ? ok(null) : await r.gate(adapter, pick?.key);
+const opening = async (r: Rooms, adapter: AdapterId, pick: RoomPick | undefined, by: Pick<RoomOpen, 'asPerson' | 'byPhone' | 'off'>): Promise<Result<string, string>> => {
+  const how: RoomOpen = { ...openOf(pick), ...by }, gated = pick?.hands === true ? ok(null) : await r.gate(adapter, pick?.key);
   if (!gated.ok || gated.value === null) return gated.ok ? r.open(adapter, how) : gated;
-  return r.device(adapter, gated.value, () => void r.open(adapter, how));
+  return r.device(adapter, gated.value, () => r.open(adapter, how));
 };
 
 /** The boot: a room a restart cut short comes back on its session, whatever the dial — it is your own terminal. */
@@ -88,12 +87,13 @@ const roomsFirst = (rooms: Rooms, runner: TaskRunner): TaskRunner => ({
   detach: (taskId) => (rooms.has(taskId) ? rooms.left(taskId) : runner.detach(taskId)),
   tell: (taskId, text, by) => (rooms.has(taskId) ? rooms.tell(taskId, text) : runner.tell(taskId, text, by)),
   // Row 50: a room changes provider only by a hand-over to a new room (`room-handover.ts`).
-  switch: (taskId, to) => (rooms.has(taskId) ? handOver(rooms, taskId, to) : runner.switch(taskId, to)),
+  switch: (taskId, to, off) => (rooms.has(taskId) ? handOver(rooms, taskId, to, off) : runner.switch(taskId, to)),
   // A room has no turn to stop at: a pause closes its CLI, its session kept for the room's next opening.
   pause: (taskId, why) => {
     if (!rooms.has(taskId)) return runner.pause(taskId, why);
+    const opening = rooms.opening(taskId);
     void rooms.rest(taskId);
-    return ok(`#${taskId}'s CLI is closing — opening the room again takes it up where it was`);
+    return ok(opening ? `#${taskId} is ${STILL_OPENING}` : `#${taskId}'s CLI is closing — opening the room again takes it up where it was`);
   },
   kill: (taskId, door) => {
     if (!rooms.has(taskId)) return runner.kill(taskId, door);

@@ -50,7 +50,8 @@ it.each([['no remote', false], ['an origin', true]] as const)('offers a pull req
 /** How often a test reads a room's screen while it waits on a line there. */
 const SCREEN_POLL_MS = 50;
 import { grantTake } from './room-study.js';
-import { CLI, handingOver, oneRoom, opened, outOfQuota, roomsOn, typed, typedOn, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
+import { CUT_OFF } from '../core/cut-off.js';
+import { CLI, handingOver, helloed, oneRoom, opened, outOfQuota, roomsOn, typed, typedOn, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
 import type { Rooms } from './rooms.js';
 import { homeOf } from '../workers/room-homes.js';
 import { roomWord } from '../workers/room-home.js';
@@ -73,10 +74,7 @@ const says = async (h: Held, id: string, head: string): Promise<void> => {
 /** A room asked one thing: a session is written at its first prompt, and only a written one is taken up again. */
 const askedOnce = async (answer: string): Promise<{ readonly h: Held; readonly id: string }> => {
   const h = await roomsOn(answer);
-  const id = await opened(h);
-  typed(h, id, 'hello\r');
-  expect(await until(() => h.rooms.said(id)?.claimed === 'did: hello', WAIT_MS)).toBe(true);
-  return { h, id };
+  return { h, id: await helloed(h) };
 };
 
 /** A room at its prompt, then left the way a person leaves its CLI: closed, and its row says so (2026-10-01). */
@@ -530,6 +528,15 @@ describe('a room', () => {
     expect(shown).toContain('resumed');
     expect(shown).toContain('onm-2athigh');
     expect([h.row(id).room, h.row(id).model]).toEqual([session, 'm-2']);
+    await h.close();
+  });
+
+  onHost('opens on no other model for a phone cut off while its CLI ended, and keeps its checkout', async () => {
+    const { h, id } = await askedOnce(BACK), checkout = h.row(id).worktree;
+    let asked = 0;
+    // Asked just before its CLI would open, once the one it ran is gone.
+    const moved = await h.rooms.carry(id, { model: 'm-2', effort: 'high', off: () => { asked += 1; return CUT_OFF; } });
+    expect([moved, asked, h.row(id).worktree]).toEqual([err(CUT_OFF), 1, checkout]);
     await h.close();
   });
 

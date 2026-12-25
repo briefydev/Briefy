@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isObject } from '../core/schema.js';
 import { hookHash, writeRoomHooks } from './codex-hooks.js';
+import { LONGEST_S } from './hooks.js';
 import { tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
 import { CASES, hookChecks } from '../evals/shared/hook-contracts.js';
@@ -45,6 +46,7 @@ describe('a Codex room’s hooks file', () => {
     expect(handlers.get('SessionEnd')).toMatchObject({ timeout: 3 });
     expect(handlers.get('Interrupt')).toMatchObject({ timeout: 3 });
     expect(handlers.get('Stop')).toMatchObject({ timeout: 5 });
+    expect(handlers.get('PreToolUse')).toMatchObject({ timeout: LONGEST_S });
     expect([...handlers.values()].every((h) => h['async'] === false)).toBe(true);
   });
 

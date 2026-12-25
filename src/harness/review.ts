@@ -34,6 +34,7 @@ import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept, besideStanding } from './findings.js';
 import { clip, fixedIn, fixesIn, fixInSession, fixLineOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, noFix, backInSession, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
 import { feedbackOwed } from './kept-session.js';
+import { cutHolds } from './merge-wait.js';
 import { holding, letGo } from './row-news.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
@@ -135,8 +136,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // Only the full session may fall back to the owner's reviewer without a writer exclusion. Persist that
     // choice in its existing start event too, so recovery and /resume do not reintroduce the refusal.
     const independent = reviewerUnavailable(wrote, o.reviewerFor(wrote)) === null;
-    const listed = o.store.tasks();
-    const price = reviewPriced(listed.ok ? listed.value : []);
+    const price = reviewPriced(taskRows(o.store));
     warnings.before(row);
     const filed = file(reviewLineOf(row, 'git', { ...at(row), quick: before.findings, ...(before.unread === undefined ? {} : { unread: before.unread }) }), 'review', row, { ...(independent ? reviewAt(row, row.branch) : { from: row.branch }), price });
     if (!filed.ok) sayNoReview(row.id, '', filed.error);
@@ -148,7 +148,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const fixFor = (reviewed: TaskRow, of: TaskRow, blockers: readonly Finding[]): FixAttempt => {
     const root = fixedIn(o.store, reviewed) ?? reviewed;
     // A room's findings go back to the one driving it, on its ready card — never to a worker of Briefy's (task row 4).
-    const ownerRefusal = fixOwnerRefusal(o, root, blockers);
+    const ownerRefusal = cutHolds(o.store, reviewed.id) ?? fixOwnerRefusal(o, root, blockers);
     if (ownerRefusal !== null) return noFix(ownerRefusal);
     const fix = file(fixLineOf(root, blockers), 'implement', of, { from: root.branch ?? '' });
     return { fix, why: fix.ok ? '' : `the blockers could not be filed as a fix task: ${fix.error}` };
@@ -158,6 +158,8 @@ export const createReview = (o: ReviewOptions): Review => {
    *  longer says it is paused. */
   const resumeFiled = (taskId: string): string | null => stopped ? null : resumeFiledReview(o, taskId, { fly, reviewing });
 
+  /** Whether the writer's own session takes the round: never on work a cut-off phone started. */
+  const sessionFor = (row: TaskRow, blockers: readonly Finding[]): ReturnType<typeof backInSession> => (cutHolds(o.store, row.id) === null ? backInSession(o, row, { blockers }) : {});
   const HISTORY = 100;
   const verdictsOf = (id: string): readonly Extract<Stamped, { readonly type: 'task.reviewed' }>[] => { const read = o.store.events(id, HISTORY, ['task.reviewed']); return read.ok ? read.value.flatMap((e) => (e.type === 'task.reviewed' ? [e] : [])) : []; };
   /** **One fix round per task**: spent once a fix task was filed against it, or a verdict sent its must-fix back into its
@@ -166,7 +168,7 @@ export const createReview = (o: ReviewOptions): Review => {
 
   /** A review's verdict, whoever gave it: the findings reach the developer. Each must-fix goes to the task's
    *  one fix round — the writer's own session where it still reopens, else one fix task; where the round is spent or cannot start it is a note at
-   *  once, with why. `of` is the row the fix answers to; `reviewTaskId` is '' for a review that was one call.
+   *  once, with why, as on work a cut-off phone started. `of` is the row the fix answers to; `reviewTaskId` is '' for a review that was one call.
    *
    *  `confidence` and `upTo` (the head it read) go on the board row's review where the review knows them. */
   const effectiveFindings = (row: TaskRow, found: readonly Finding[], partial = false): readonly Finding[] => { const had = storedFindings(o.store, row.id); return supersededKept(had, partial ? besideStanding(had, found) : found); };
@@ -174,7 +176,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // What the owner overruled stays so, restated or not (S146), before anything else reads the list.
     const found = effectiveFindings(reviewed, v.found, v.unread !== undefined);
     const spent = roundSpent(reviewed), send = spent ? [] : blockingIn(found);
-    const session = backInSession(o, reviewed, { blockers: send });
+    const session = sessionFor(reviewed, send);
     const attempt = send.length === 0 ? noFix('') : fixFor(reviewed, v.of, send);
     const filed = attempt.fix?.ok === true ? attempt.fix.value : '', sent: readonly Finding[] = session.inSession === true || filed !== '' ? send : [];
     // Once the fix that took a must-fix is in the branch being merged, `/merge` reads it settled (S215).
@@ -191,8 +193,9 @@ export const createReview = (o: ReviewOptions): Review => {
   /** A verdict's must-fix sent to the writer's session: the task's one round, into that session where it still reopens and
    *  takes them, else one fix task (`fix-line.ts continueReviewFeedback`); where neither can be, each is a note. */
   const sessionRound = (row: TaskRow): void => {
+    const cut = cutHolds(o.store, row.id);
     const read = () => { const findings = storedFindings(o.store, row.id); return { findings, blockers: sentTo(findings, undefined) }; }, { blockers } = read();
-    if (blockers.length > 0) track(continueReviewFeedback(o, rowOf(row.id) ?? row, { signal: feedback.signal, blockers, read, file: (b) => fixFor(row, row, b) }).then((r) => { if (!r.ok && !feedback.signal.aborted) unstarted(row, r.error); }));
+    if (blockers.length > 0) track((cut === null ? continueReviewFeedback(o, rowOf(row.id) ?? row, { signal: feedback.signal, blockers, read, file: (b) => fixFor(row, row, b) }) : Promise.resolve(err(cut))).then((r) => { if (!r.ok && !feedback.signal.aborted) unstarted(row, r.error); }));
   };
 
   /** What a round settled, set down on the work as a note: its row, and the word the disposition takes the work on. */
@@ -231,7 +234,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const sayNoReview = (reviewedId: string, reviewTaskId: string, why: string): void => {
     const detail = reviewMissing({ taskId: reviewedId, reviewTaskId, why });
     if (rowOf(reviewedId)?.lastAction !== detail) { o.store.updateTask(reviewedId, { review: noVerdictOn(rowOf(reviewedId)), lastAction: detail }); o.bus.emit({ type: 'task.alert', taskId: reviewedId, kind: 'declared', detail }); }
-    readAgain(reviewedId, reviewTaskId);
+    if (cutHolds(o.store, reviewedId) === null) readAgain(reviewedId, reviewTaskId);
   };
   const readAgain = readsAgain({ finished: (id) => latestCompletion(o.store, id)?.head ?? '', unattended: o.unattended, rowOf, start: (row) => start(row), unread: (row) => { endUnread(row); } });
   /** Work whose reviews gave no verdict: a must-fix found on the way still gets the one fix round. One whose round is already out is that round's to end. */
@@ -273,13 +276,18 @@ export const createReview = (o: ReviewOptions): Review => {
    *  asks for a session, is the session review instead, which is handed what the call `said`. */
   const missedCall = (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`, said: Handed = { findings: [] }): void => {
     if (!reviewCurrent(row)) return;
-    if (why.startsWith(REVIEW_REFUSAL)) { sayNoReview(row.id, '', why); return; }
+    const cut = cutHolds(o.store, row.id);
+    if (cut !== null || why.startsWith(REVIEW_REFUSAL)) { sayNoReview(row.id, '', cut ?? why); return; }
     o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail });
     start(row, said);
   };
   /** **A review that could not read the change is retried once a commit**, by a full review told why, but not where all it
    *  missed was for sites you said no to. The second is the last: the work goes on, said as not reviewed. */
   const fullRead = (row: TaskRow, said: Handed): void => {
+    if (cutHolds(o.store, row.id) !== null) {
+      if (reviewCurrent(row)) verdict(row, { found: said.findings, by: '', reviewTaskId: '', of: row, upTo: null, unread: said.unread ?? 'all of it' });
+      return;
+    }
     // A must-fix is on the task from here: the full review may end without a verdict to file it. After the one round ended, it is a note.
     const had = storedFindings(o.store, row.id), must = blockingIn(effectiveFindings(row, said.findings, true)), late = roundSpent(row) && blockingIn(had).length === 0;
     const filed = atOnce(must, { sent: late ? [] : must, filed: '', why: whyDown({ spent: true, couldNot: '' }), taskId: row.id }).findings;
@@ -347,7 +355,9 @@ export const createReview = (o: ReviewOptions): Review => {
     // A leg that left the reviewed commit as it was — a worker's "no code change" — is never read again: there is nothing
     // to show, and its row says what still stands (`standsUnchanged`).
     if (sessionOut(rows(), row.id) || (await reviewStands(o.store, o.repo, row))) { standsUnchanged(o, row); return; }
-    await bySize(row);
+    const cut = cutHolds(o.store, row.id);
+    if (cut === null) await bySize(row);
+    else sayNoReview(row.id, '', cut);
   };
 
   /** What a finished task goes to, in one place so a road that says nothing cannot be added by accident (row 5):

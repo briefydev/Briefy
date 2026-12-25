@@ -127,7 +127,7 @@ queue or has an open pull request of its own is left alone.
 
 At a task's report, whatever it was filed to do, Briefy first commits its uncommitted work under the repository's Git identity and the
 owner's attribution preferences. A file with a secret-looking name, and a file of any name that holds a secret Briefy
-knows by where it came from (a value of your environment that no worker is given, as it is, percent-encoded or
+knows by where it came from (a value of your environment that no worker in the sandbox is given, as it is, percent-encoded or
 JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting; a value with spaces only once either said its variable holds a secret, and one under 16 characters never) or a credential in its vendor's published format (`docs/guide.md` lists them), are left out unless you say otherwise: one card names
 them and why, and asks whether to commit them too. Each file is read a piece at a time, a link by its own text and
 never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
@@ -150,7 +150,7 @@ Slack or Telegram. Each is posted with `[secret hidden]` where the secret stood,
 
 A worker's own `git commit` reaches its task's branch with no card, so what would leave is read first: before a merge
 moves your branch (or the merge queue's), and before any push Briefy or its chat makes (a pull request's branch, a fix
-to one, the chat's git tool, and a push git starts from the chat's shell line, where git runs hooks set in config),
+to one, the chat's git tool, and a push git starts from the chat's shell line, where git was seen to ask at one),
 each commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line
 that was already there is not read again; a merge of two is read for what it adds past the merge git would make itself,
 and a merge of more parents against each parent in turn, for every line none of its parents holds. Replace refs are
@@ -213,9 +213,11 @@ call of that line, a later round too, is filed in that one project, and a line f
 own. The terminal it was typed in moves there once Briefy has answered, and nothing is sent again. Stopped before the line
 is filed, Briefy takes back the folder it made and files nothing. Drops over 2 GB, or ones that would leave the disk
 under 10 GB free, ask once, naming the size and what it takes of the disk; not now, or Esc, makes nothing, and ↑ brings
-the line back. The new project keeps the settings of the folder the line was typed in: the dial (and full-auto switched
-on), the effort, the worker model, each role's model (the chat's CLI among them), the pin and the
-window's edges, so the chat answers there on the CLI you chose, with no card asking which. If its first commit fails for
+the line back. A project made for a line you typed at this machine keeps the settings of the folder it was typed in: the
+dial (and full-auto switched on), the effort, the worker model, each role's model (the chat's CLI among them), the pin
+and the window's edges, so the chat answers there on the CLI you chose, with no card asking which. One made for any other
+line, from the phone or a script, keeps none of these: it starts on the default dial and models, and the answer says so.
+A folder you set to the sandbox for your own work gives that to every project made from it. If its first commit fails for
 good, Briefy takes back what it made there — the safety net, its ignore file and the copies — and says so. `^Z` in the
 project takes the line back in one confirm: its tasks stop, and the folder goes — only what Briefy made, while nothing
 else was made there and no copy is the only one left of a file whose original is gone, changed or in Briefy's drops;
@@ -827,15 +829,22 @@ back to Codex's own sandbox, and the native Codex session does not start.
   forwarder, and a host not on the list is asked on a card. A host on the list, or one an "always for this repo" or
   an "any site for this task" covers, goes through without a card but not unrecorded: each worker's first reach of each site and port is a task
   alert, one your answer covers shown in the conversation and the list's kept in the trace. A process that calls the proxy without
-  its worker's password reaches the list alone, nothing a card or a grant gives; it is not refused there, and its first
-  reach of each site and port is kept in the trace the same way, as a caller without its worker's password, on no task.
+  its worker's password reaches the list alone, nothing a card or a grant gives. For any other site it is asked for the
+  password (407), so a client that sends one only when asked, as git and Java do, sends it then and the site's card comes
+  up. On the list it is let through, and its first reach of each site and port is kept in the trace the same way, as a
+  caller without its worker's password, on no task.
+  On Linux the forwarder inside each sandbox, its only way out, gives that sandbox's own password to a call that carries
+  none, on each request of a kept connection too, so such a call is its worker's; a password a program sends is kept, a
+  wrong one too, and that caller is held as above.
   While the store cannot be written, a reach is said in the daemon's log and written at a later reach once it can be;
   a restart before then leaves the log line alone. A room kept by the holder process answers the list itself and
   records none of it yet. On macOS the jail also leaves this machine's own local ports open: all but Briefy's reserved
   ports, of which a worker reaches only its own proxy port and the login forwarders — or all of them too, where
-  `scale.pinLocal` is off. On Linux the jail has a local network of its own. `commands` means only the commands are
-  held: to the proxy, or for key and local model workers to nothing past loopback. The agent's own calls leave
-  directly.
+  `scale.pinLocal` is off. On Linux the jail has a local network of its own, and Briefy's own program carries the
+  proxy into it. The first task after a start checks that this works, beside its worker and never in its way: where it
+  does not, the task's row says that its sandbox has no network and which file it could not run, and the next task
+  checks again. `commands` means only the commands are held: to the proxy, or for key and local model workers to
+  nothing past loopback. The agent's own calls leave directly.
 - **What the daemon does with what a worker wrote**: Briefy's own git in a task's checkout, or in a throwaway copy a
   check ran in, goes by the git folder Briefy recorded when it cut that checkout, and runs no hook, filter or
   file-watcher program the checkout names. A checkout under Briefy's worktrees whose git folder was never recorded,
@@ -876,7 +885,12 @@ version outside its route's range, or one that does not say its version:
   its range, such as the one bundled with Briefy. If it finds one, it runs on it and its worker line says which one
   ran and why. It is paused only when no installed codex is inside the range.
 
-The native Codex session runs one pinned build and no other.
+The native Codex session runs one pinned build and no other. Its server takes control only from the Briefy that started
+it: a second Briefy running on the same sign-in is refused, and says which one holds it.
+
+The native Codex sign-in has a Codex home of its own. Settings in that home's `config.toml` stay, and Briefy's
+own come before them. What nothing can come before, such as a rule for commands, another address for the sign-in or a file
+Codex cannot load, is moved to a `.set-aside` name in the same folder and said once.
 
 | Route | Tested on |
 | --- | --- |
@@ -970,7 +984,8 @@ CLIs.
   sandbox, and each prompt hook, which starts no program; their scripts in the `hooks` folder of your CLI's config
   folder are opened to the sandbox to read. A hook with `args`, a PowerShell, http, agent or MCP tool hook would run outside the sandbox, so it
   is left out, and so are the repo's own hooks; the log and `briefy doctor` name each one. The native Codex session
-  has hooks switched off. The Codex worker runs only Briefy's own check before each call, from a hook written into
+  has hooks switched off; where an administrator turns them on for every Codex on the computer, the repo's own stay off,
+  and the task says once which hooks of the computer run there. The Codex worker runs only Briefy's own check before each call, from a hook written into
   its private home; your hook files are not copied there.
 - **Codex's helper program**: a Codex worker's sandbox reads the one helper file that lies beside the Codex program, since
   newer versions run no command without it. Nothing else in that folder is opened.
@@ -980,17 +995,33 @@ CLIs.
   and one still at work when the turn ends is said as usage unknown, never zero. The native Codex session has them
   switched off.
 
+An administrator can set Codex up for everyone on a computer, in `/etc/codex`. The native Codex session runs there.
+Where those settings change how Codex runs, the task or the chat says what they change and names the file. The tool servers of Briefy's Codex profile and of the computer run in the worker's sandbox,
+so what one can reach is what the task can reach, and the credentials its settings hold are inside that sandbox too, as they are
+for a worker on the Codex you installed. A server you signed in to through OAuth is not signed in there, and Briefy cannot sign
+it in for this worker. A token that `bearer_token_env_var` names, and the variables in `env_vars`, are read from an environment
+that does not hold them, or holds few. A server that does not start there is named on the task, with what Codex said of it; one
+that starts and then fails its calls is not. A server whose request headers come from a program (`http_headers_helper`), or that
+the settings place outside that sandbox, is off for the task, by name, and so is an app whose calls would not come to Briefy. A tool server those settings let nobody move or turn off runs beside your own work only: a task from another sender goes
+to the installed Codex, or says what to do where there is none.
+
+A chat on Codex asks Briefy about every call. Where an administrator's settings decide when Codex asks, what you type at this
+machine runs on Codex's own tools as the computer sets them, and git asks you at a push; `^Z` does
+not cover the edits Codex makes with those tools. A line from a
+phone, a script or another agent, and a turn the chat takes by itself, get Briefy's tools alone.
+
 When you open a CLI yourself, more of it is yours:
 
 | Opened by you | Plan mode | Slash commands and skills | MCP servers | Images | Session resume | Hooks | Sub-agents |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | The other vendor's CLI as a room, on its plan | passes through | passes through | passes through | unknown | works | passes through | passes through |
 | The other vendor's CLI, attached to a running worker | works | passes through | passes through | unknown | works | passes through | no |
-| Codex as a room | unknown | passes through | passes through | unknown | works | no | passes through |
+| Codex as a room | unknown | passes through | passes through | unknown | works | passes through with no sandbox, else no | passes through |
 
 - In these three the MCP servers are your own, not the ones from `/context`.
 - Attached to a running worker you share that worker's sub-agent limit, where you set one.
-- A Codex room trusts only the hooks the room itself writes, so your own do not run.
+- In the sandbox a Codex room trusts only the hooks the room itself writes, so your own do not run. With no sandbox the
+  hooks your own Codex trusts run beside them.
 
 ## Under the hood
 
@@ -1395,20 +1426,22 @@ When you open a CLI yourself, more of it is yours:
   does not read its way back to them. The turns that ask for the checkpoint count once toward the leg's and the
   task's tokens, as the leg's own do.
 - **A silent start has a deadline.** Any activity from the worker at the start of a turn,
-  including thinking, ends the startup wait; a card waiting on you holds its clock. With no activity for five
+  including thinking, ends the startup wait; a card waiting on you holds its clock, and so does a wait for the first word
+  of a local model, which says nothing while it loads. With no activity for five
   minutes, Briefy interrupts the turn and reports the last observed startup stage, where available, without claiming a cause.
   Before the task has done work, its available routes get an initial silent attempt and at most one durable startup correction. After two, the failure
   says `startup recovery stopped after two silent attempts`; if the routes run out, it stops sooner. The task is then
   paused, and `/resume` starts it again with new attempts.
-  A task that has already done work keeps its checkout for recovery,
+  A task that has already done work keeps its checkout for recovery, its row saying why the session was ended,
   including when the turn asking for a checkpoint never starts.
 - **A stalled turn keeps its work.** After a turn's first activity, its clock counts silence, not its age:
-  a tool call still running or a card waiting on you holds it, and so does a wait for its turn on a local model;
+  a tool call still running or a card waiting on you holds it, and so does a wait for its turn on a local model or for
+  that model's first word;
   the silence after any of them is counted from its end, not from before it. A turn whose first 5 minutes bring only the
   vendor's retries, or a later silence of 15 minutes, says so on its row —
   `vendor: waiting for <model> — <why>; goes on from its checkout if it stays silent`.
   After 15 minutes of silence the session is not asked for a checkpoint it cannot write:
-  it is ended, and the next worker takes up its conversation, told what happened, on the same CLI. Where that CLI cannot
+  it is ended, its row says so, and the next worker takes up its conversation, told what happened, on the same CLI. Where that CLI cannot
   take it up, refuses it, or is silent again before it did anything, a fresh session takes the task up from its worktree's
   diff and commits. That hand-over is not counted as a leg.
 - **Front input is saved before dispatch.** Named requests, unnamed inputs and direct `front.run` calls use

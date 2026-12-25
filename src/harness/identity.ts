@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { hashOf } from '../core/prefix.js';
 import { paths } from '../core/paths.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, type Result } from '../core/result.js';
 import { taskRows, type IssueRef, type Origin, type Store, type TaskRow } from '../memory/store.js';
 import { compileMemory } from '../memory/compile.js';
 import { branchOf, type BranchInput } from '../core/branch.js';
@@ -89,10 +89,7 @@ export type Filed = { readonly id: string; readonly hash: string; /** True when 
 /** The row this hash already belongs to, if any. Only this repo's rows are asked — the store view is already
  *  bound to one (`store-repo.ts`) — and a row filed before v19 carries no hash and can never match, which is the
  *  honest answer: nothing recorded what made it. */
-const filedAs = (store: Store, hash: string): TaskRow | undefined => {
-  const rows = store.tasks();
-  return rows.ok ? rows.value.find((r) => r.taskHash === hash) : undefined;
-};
+const filedAs = (store: Store, hash: string): TaskRow | undefined => taskRows(store).find((r) => r.taskHash === hash);
 
 /** File this line, or hand back the task that already is it. The one door: everything that files a task for a
  *  repo comes through here, so "the same line on the same base spends nothing" cannot be true on one path and
@@ -184,7 +181,6 @@ const goalLine = (store: Pick<Store, 'goal'>, goalId: string | null): string | u
 export const stampIdentity = (store: Store, taskId: string, made: Made, had: string): string => {
   if (had !== '') return had;
   const hash = taskHashOf(made);
-  const saved = store.updateTask(taskId, { taskHash: hash });
-  if (!saved.ok) throw saved.error;
+  orThrow(store.updateTask(taskId, { taskHash: hash }));
   return hash;
 };

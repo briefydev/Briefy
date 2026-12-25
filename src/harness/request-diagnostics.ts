@@ -1,7 +1,7 @@
 // Diagnostics observe existing authority; neither a label nor a failed label write authorizes another attempt.
 import { isDeepStrictEqual } from 'node:util';
 import { asStamped, type EventBus, type RequestCause, type Stamped } from '../core/events.js';
-import { attempt, ok, type Result } from '../core/result.js';
+import { attempt, ok, orThrow, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { Store } from '../memory/store.js';
@@ -33,21 +33,18 @@ const committedSource = (store: Store, event: Source): void => {
   if (stored?.seq !== event.seq || !isDeepStrictEqual(canonical(stored), canonical(event))) throw new Error('diagnostic source differs from the committed event');
 };
 const sourceWork = (store: Store, event: Source): Work | null => {
-  const read = 'taskId' in event ? store.task(event.taskId) : store.goal(event.goalId);
-  if (!read.ok) throw read.error;
-  const row = read.value;
+  const row = 'taskId' in event ? orThrow(store.task(event.taskId)) : orThrow(store.goal(event.goalId));
   if (row === null || event.at < row.at) return null;
   if (event.type === 'task.correction' && event.taskAt !== row.at) return null;
   committedSource(store, event);
   return { ...diagnosticWork(event), at: row.at };
 };
 export const diagnosticParent = (store: Store, work: Parameters<Store['workRequest']>[0]): (RequestIdentity & { readonly origin: 'front' }) | null => {
-  const parent = store.workRequest(work);
-  if (!parent.ok) throw parent.error;
-  if (parent.value?.origin !== 'front') return null;
-  const request = store.findRequest(parent.value.repo, parent.value.ref);
-  if (!request.ok || request.value?.at !== parent.value.at) throw request.ok ? new Error('diagnostic request is missing or replaced') : request.error;
-  return { ...parent.value, origin: 'front' };
+  const parent = orThrow(store.workRequest(work));
+  if (parent?.origin !== 'front') return null;
+  const request = store.findRequest(parent.repo, parent.ref);
+  if (!request.ok || request.value?.at !== parent.at) throw request.ok ? new Error('diagnostic request is missing or replaced') : request.error;
+  return { ...parent, origin: 'front' };
 };
 const ANNOTATION_PAGE = 1000;
 const alreadyRecorded = (store: Store, event: Source, requestRepo: string): boolean => {
@@ -77,10 +74,9 @@ type Correction = { readonly taskId: string; readonly taskAt: number; readonly s
 const persistCorrection = (store: Store, { taskId, taskAt, state, cause }: Correction): void => {
   observed(attempt(() => {
     const saved = store.transaction(() => attempt(() => {
-      const row = store.task(taskId);
-      if (!row.ok) throw row.error;
-      if (row.value?.at !== taskAt) throw new Error('correction task is missing or replaced');
-      const event = { type: 'task.correction', taskId, taskAt: row.value.at, revision: state.revision, retries: state.retries, startup: state.startup, cause, repo: row.value.repo ?? '', at: Date.now() } as const;
+      const row = orThrow(store.task(taskId));
+      if (row?.at !== taskAt) throw new Error('correction task is missing or replaced');
+      const event = { type: 'task.correction', taskId, taskAt: row.at, revision: state.revision, retries: state.retries, startup: state.startup, cause, repo: row.repo ?? '', at: Date.now() } as const;
       const seq = store.nextSeq(event);
       if (seq === null) throw new Error('correction diagnostic store is closed');
       annotate(store, { ...event, seq });
@@ -91,8 +87,7 @@ const persistCorrection = (store: Store, { taskId, taskAt, state, cause }: Corre
 /** Observe only after the grant's enclosing transaction commits; never endanger its authority. */
 export const recordCorrection = (store: Store, correction: Correction): void => {
   observed(attempt(() => {
-    const scheduled = store.transaction(() => ok(undefined), () => { persistCorrection(store, correction); });
-    if (!scheduled.ok) throw scheduled.error;
+    orThrow(store.transaction(() => ok(undefined), () => { persistCorrection(store, correction); }));
   }));
 };
 /** Attach once to the root bus, before task producers. Diagnostic events never feed this observer recursively. */
@@ -100,8 +95,7 @@ export const observeRequestDiagnostics = (store: Store, bus: EventBus): (() => v
   const source = diagnosticSource(event);
   if (source === null || source.type === 'task.correction') return;
   observed(attempt(() => {
-    const saved = store.transaction(() => attempt(() => { annotate(store, source); }));
-    if (!saved.ok) throw saved.error;
+    orThrow(store.transaction(() => attempt(() => { annotate(store, source); })));
   }));
 });
 

@@ -153,6 +153,8 @@ export type Screen = Named & {
   readonly contextPolicy: { readonly kind: 'checkpoint' | 'window' | Unknown; readonly limit: number } | null;
   /** The daemon's relay is reachable: a phone can reach this daemon (`phone ✓` on the floor's strip). */
   readonly relay: boolean;
+  /** A phone watches through it now. */
+  readonly phone: boolean;
   /** The paired Chrome as the daemon last said it (T3): the sidebar's `browser` row. Null where the daemon never
    *  said — a fixture, a daemon older than the row — and then there is no row. */
   readonly browser: BrowserState | null;
@@ -205,7 +207,7 @@ export type Retrying = Omit<Extract<Stamped, { type: 'turn.retry' }>, 'type' | '
 /** `since`: when the model began writing this call. */
 type Calling = { readonly turnId: string; readonly callId: string; readonly name: string; readonly input: Readonly<Record<string, string>>; readonly lines: number; readonly since: number };
 
-export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], elsewhere: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, browser: null, settings: 0, quiet: null, proved: {}, redOnMerge: {}, estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
+export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], elsewhere: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, phone: false, browser: null, settings: 0, quiet: null, proved: {}, redOnMerge: {}, estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
 
 const cap = (lines: readonly Keyed[]): readonly Keyed[] => (lines.length > MAX_TRANSCRIPT_LINES ? lines.slice(-MAX_TRANSCRIPT_LINES) : lines);
 
@@ -566,7 +568,7 @@ const reduceOne = (was: Screen, e: Stamped): Screen => {
   const s = guess === was.guess ? was : { ...was, guess };
   // A new conversation (task row 104), from this terminal's `/clear` or any other's, or the folder leaving the sidebar.
   if (e.type === 'chat.cleared') return { ...cleared(s, {}), pictures: [], guess: null };
-  if (e.type === 'relay.changed') return { ...s, relay: e.up };
+  if (e.type === 'relay.changed') return { ...s, relay: e.up, phone: e.phone === true };
   if (e.type === 'browser.changed') return { ...s, browser: { state: e.state, tabs: e.tabs, port: e.port, recording: e.recording, own: e.own, door: e.door, doorTabs: e.doorTabs, ours: e.ours, waiting: e.waiting } };
   if (e.type === 'turn.picture') return { ...s, pictures: picturesAfter(s.pictures, e) };
   if (isTurnEvent(e)) return reduceTurn(s, e);

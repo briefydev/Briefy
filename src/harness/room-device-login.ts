@@ -6,7 +6,7 @@
 // own home, so every room copies it after; once it does, the room you asked for opens on its own. `cancel` on the card
 // stops the login. One sign-in per CLI at a time: a second ask points at the card already up.
 import { spawn } from 'node:child_process';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
 
 /** A login running with no terminal: what it prints as it prints it, how it ends, and a way to stop it. */
@@ -43,14 +43,11 @@ type Shown = { readonly link: string; readonly code: string };
 const shownBy = (p: Unattended, code: RegExp, readMs: number): Promise<Shown | string> =>
   new Promise((resolve) => {
     let text = '';
-    const timer = setTimeout(() => {
-      resolve(text);
-    }, readMs);
+    const timer = setTimeout(() => { resolve(text); }, readMs);
     timer.unref();
     p.said((chunk) => {
       text += chunk.replace(COLOURS, '');
-      const address = LINK.exec(text)?.[0];
-      const shown = code.exec(text)?.[1];
+      const address = LINK.exec(text)?.[0], shown = code.exec(text)?.[1];
       if (address === undefined || shown === undefined) return;
       clearTimeout(timer);
       const found: Shown = { link: address, code: shown };
@@ -69,11 +66,12 @@ const lastLine = (text: string): string => text.trim().split('\n').at(-1)?.trim(
 const running = new Set<string>();
 
 export type DeviceLogin = { readonly command: string; readonly args: readonly string[]; readonly code: RegExp };
+export type Opens = () => Promise<Result<string, string>>;
 export type DeviceDeps = { readonly asker: Pick<Asker, 'ask' | 'answer'>; readonly run?: (command: string, args: readonly string[]) => Unattended; readonly readMs?: number };
 
 /** The device sign-in, on a card: its answer is what the opening says — an error, for nothing opened yet — and `then`
- *  opens the room once the login has landed. */
-export const deviceSignIn = async (o: DeviceDeps, login: DeviceLogin, who: { readonly cli: string; readonly name: string }, then: () => void): Promise<Result<string, string>> => {
+ *  opens the room once the login has landed. Whoever asked was answered long before that, so why it did not open is a card too. */
+export const deviceSignIn = async (o: DeviceDeps, login: DeviceLogin, who: { readonly cli: string; readonly name: string }, then: Opens): Promise<Result<string, string>> => {
   if (running.has(who.cli)) return err(`${who.name}'s sign-in card is up already — its link and code are on it`);
   running.add(who.cli);
   const p = (o.run ?? runUnattended)(login.command, login.args);
@@ -81,17 +79,17 @@ export const deviceSignIn = async (o: DeviceDeps, login: DeviceLogin, who: { rea
   if (typeof shown === 'string') {
     running.delete(who.cli);
     p.stop();
-    const said = lastLine(shown);
-    return err(`${who.name} could not start its sign-in here${said === '' ? '' : `: ${said}`}`);
+    return err([`${who.name} could not start its sign-in here`, lastLine(shown)].filter((said) => said !== '').join(': '));
   }
   const id = `signin:${who.cli}`;
   void o.asker.ask(`Sign ${who.name} in for every agent: open ${shown.link} on any device and enter ${shown.code} — the agent opens once you have`, ['cancel'], { id, kind: 'question', outcomes: { cancel: 'sign-in cancelled — nothing opened' } }).then((answer) => {
     if (answer === 'cancel') p.stop();
   });
-  void p.ended.then((code) => {
+  void p.ended.then(async (code) => {
     running.delete(who.cli);
     o.asker.answer(id, code === 0 ? 'signed in' : 'not signed in');
-    if (code === 0) then();
+    const opened = code === 0 ? await tryCatch(then) : null, failed = opened === null ? null : opened.ok ? opened.value : err(opened.error.message);
+    if (failed?.ok === false) await o.asker.ask(`${who.name} is signed in, but its agent did not open: ${failed.error}`, ['close'], { kind: 'question' });
   });
   return ok(`${who.name} isn't signed in on this machine — a card has the link and code to sign it in from any device; the agent opens once you have`);
 };

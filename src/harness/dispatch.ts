@@ -3,7 +3,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus } from '../core/events.js';
 import { notFromAPhone, typedHere } from '../core/relay.js';
 import { GRANT } from '../core/budgets.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { knownHidden, knownSaidHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 import type { ToolAnswer } from '../providers/types.js';
@@ -12,6 +12,7 @@ import type { Registry } from '../tools/registry.js';
 import { atPlan, calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
 import { cardRefused, KILLED_BY_YOU } from '../core/words.js';
+import { cutHolds } from './merge-wait.js';
 import { startupFailed } from './silence.js';
 import { fullAutoOn } from './shadow.js';
 
@@ -66,8 +67,7 @@ const TRIES = 2;
 const FAILURES_READ = 500;
 /** Each time this task failed or its worker never started, oldest first, in the words it ended with. */
 const failuresOf = (ctx: ToolContext, taskId: string): readonly string[] => {
-  const seen = ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo);
-  return (seen.ok ? seen.value : []).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
+  return valuesOf(ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo)).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
 };
 /** Why Briefy may not carry this task on by itself, or null where it may. */
 const notToRecover = (taskId: string, failures: readonly string[]): Decision | null => {
@@ -82,9 +82,11 @@ const asks = async (tool: Tool, input: unknown, ctx: ToolContext, options: reado
 const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: string): Promise<string> => {
   const now = Date.now(), covers = { repo: ctx.repo, tool: tool.name, target }, given = ctx.store.matchGrant({ ...covers, now });
   if (given.ok && given.value !== null) return 'y';
-  const answer = await asks(tool, input, ctx, ['allow', 'deny', 'always']);
-  if (answer === 'always') ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });
-  return answer;
+  const always = tool.alwaysSaid ?? 'always', answer = await asks(tool, input, ctx, ['allow', 'deny', always]);
+  // The bare word typed at the card is that answer too.
+  if (answer !== always && answer !== 'always') return answer;
+  ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });
+  return 'always';
 };
 export const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
   const target = tool.alwaysOf?.(input) ?? null;
@@ -94,6 +96,7 @@ export const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Prom
 const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision | null> => {
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
   if (taskId === null) return null;
+  if (cutHolds(ctx.store, taskId) !== null) return { refused: `#${taskId} was started by a phone that is cut off: resuming it is the user's to ask for. Report it and name /resume ${taskId}.` };
   return notToRecover(taskId, failuresOf(ctx, taskId)) ?? (nobodyTyped(ctx) ? carded(tool, input, ctx) : 'allow');
 };
 
