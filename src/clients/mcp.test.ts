@@ -29,7 +29,10 @@ import { tools } from '../tools/index.js';
 import { createRegistry } from '../tools/registry.js';
 import { defineTool } from '../tools/types.js';
 import { acpProvider } from '../providers/acp.js';
-import { acpProcess } from '../providers/acp-fixture.js';
+import { acpAgent, acpProcess } from '../providers/acp-fixture.js';
+import { linkCli } from '../providers/link-cli-fixture.js';
+import { codexDynamicAnswer } from '../providers/codex-dynamic.js';
+import { stateNow } from '../harness/front-state.js';
 import * as worktree from '../workers/worktree.js';
 import * as checks from '../harness/checks.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
@@ -58,7 +61,7 @@ vi.mock(import('../providers/index.js'), async (original) => ({
     return onlyModel('test:chat', () => typeof model.provider === 'function' ? model.provider(context) : model.provider).map((c) => ({ ...c, model: 'default' }));
   },
 }));
-vi.mock(import('../harness/front-state.js'), async (original) => ({ ...(await original()), stateNow: () => Promise.resolve('test state') }));
+vi.mock(import('../harness/front-state.js'), async (original) => ({ ...(await original()), stateNow: vi.fn(() => Promise.resolve('test state')) }));
 vi.mock(import('../providers/cli-bins.js'), async (original) => ({ ...(await original()), onPathAsync: () => Promise.resolve('/installed/codex') }));
 
 const ROW = { at: 0, updatedAt: 0, mode: 'implement', workerId: null, adapter: null, model: null, contextTokens: 0, costUsd: 0, lastAction: 'writing the test', checkpoint: null, rulesHash: '', cardHash: '', summary: '', worktree: '/w/7', branch: 'briefy/7-flag' };
@@ -394,6 +397,8 @@ const ownerFileIn = async (owners: string): Promise<{ readonly file: string; rea
 
 /** A turn's capability handed in-process: what makes this server that turn's bridge (`mcp.ts servesTools`). */
 const chatOwner = (toolOwner = TOOL_OWNER) => ({ toolOwner });
+/** Fails with a turn's own answer where it ends before its agent is prompted. */
+const endedEarly = (room: Pick<ReturnType<typeof chatRoom>, 'result'>): Promise<never> => room.result().then((result) => { throw new Error(`ACP turn ended before prompting: ${JSON.stringify(result)}`); });
 const openAcp = (ctx: CandidateContext): Provider => acpProvider({ ...ctx, bin: '/installed/agent', args: ['acp'] });
 
 describe('the chat’s own tools over stdio', () => {
@@ -484,7 +489,7 @@ describe('the chat’s own tools over stdio', () => {
     let bridge: Awaited<ReturnType<typeof wired>> | null = null;
     try {
       room.type('could you explain the implementation?');
-      const prompt = await Promise.race([cli.prompts, room.result().then((result) => { throw new Error(`ACP turn ended before prompting: ${JSON.stringify(result)}`); })]);
+      const prompt = await Promise.race([cli.prompts, endedEarly(room)]);
       const content = z.object({ prompt: z.array(z.object({ type: z.literal('text'), text: z.string() })) }).parse(prompt.params).prompt;
       expect(effortSaid(content.map((part) => part.text).join(''))).toBe(effort);
       const descriptor = z.object({ mcpServers: z.array(z.object({ name: z.string(), env: z.array(z.object({ name: z.string(), value: z.string() })) })) }).parse(cli.calls.find((c) => c.method === 'session/new')?.params).mcpServers[0];
@@ -698,8 +703,8 @@ describe('the chat’s own tools over stdio', () => {
       const s = await wired(daemon, 0, chatOwner());
       const turn = room.front.tools(TOOL_OWNER).turn ?? '';
       expect(turn).not.toBe('');
-      expect((await room.handler({ action: 'list' }))).toEqual(ok({ tools: room.front.tools().tools, turn: null }));
-      expect((await room.handler({ action: 'list', owner: OTHER_OWNER }))).toEqual(ok({ tools: room.front.tools().tools, turn: null }));
+      expect((await room.handler({ action: 'list' }))).toEqual(ok({ tools: room.front.tools().tools, turn: null, news: true }));
+      expect((await room.handler({ action: 'list', owner: OTHER_OWNER }))).toEqual(ok({ tools: room.front.tools().tools, turn: null, news: true }));
       expect(await room.handler({ action: 'call', turn, name: 'act', input: { verb: 'resume', id: '7' } })).toEqual(err('this chat turn has ended or belongs to another folder'));
       expect(await room.handler({ action: 'call', owner: OTHER_OWNER, turn, name: 'act', input: { verb: 'resume', id: '7' } })).toEqual(err('this chat turn has ended or belongs to another folder'));
       expect((await s.ask(call(1, 'probe', { folder: '/s' })))['result']).toMatchObject({ isError: true, content: [{ text: 'this chat turn has ended or belongs to another folder' }] });
@@ -744,5 +749,82 @@ describe('the chat’s own tools over stdio', () => {
       expect(await next.front.callTool({ action: 'call', owner: TOOL_OWNER, turn, name: 'probe', input: {} })).toEqual(err('this chat turn has ended or belongs to another folder'));
       expect(next.runs()).toBe(0);
     } finally { await next.close(); }
+  });
+});
+
+/** One way a chat's own program reaches Briefy's tools: the texts its call was answered with. */
+type Way = { readonly room: ReturnType<typeof chatRoom>; readonly probe: (id: number, input?: unknown) => Promise<readonly string[]>; readonly ends: () => void | Promise<void>; readonly over: () => Promise<void> };
+const answerTexts = (reply: Record<string, unknown>): readonly string[] => z.object({ result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string() })) }) }).parse(reply).result.content.map((c) => c.text);
+const bridged = async (room: ReturnType<typeof chatRoom>): Promise<Pick<Way, 'probe' | 'over'>> => {
+  const s = await wired(connected(room), 0, { ...chatOwner(), cwd: room.cwd });
+  return { probe: async (id, input = {}) => answerTexts(await s.ask(call(id, 'probe', input))), over: s.end };
+};
+const WAYS: Readonly<Record<string, () => Promise<Way>>> = {
+  'a CLI linked to its chat, over that link': async () => {
+    const cli = linkCli(), room = chatRoom('/r', false, { open: cli.open });
+    await room.start();
+    return { room, probe: async (id, input = {}) => answerTexts(await cli.mcp(call(id, 'probe', input))), ends: cli.ends, over: () => Promise.resolve() };
+  },
+  'Codex, over briefy mcp': async () => {
+    const room = chatRoom('/r');
+    await room.start();
+    return { room, ends: () => undefined, ...(await bridged(room)) };
+  },
+  'Codex, its tools declared to it': async () => {
+    const room = chatRoom('/r');
+    await room.start();
+    const ctx = models.get('/r')?.context;
+    if (ctx === undefined) throw new Error('no chat');
+    const answers = codexDynamicAnswer(ctx.tools, ctx.dispatch);
+    return { room, ends: () => undefined, over: () => Promise.resolve(), probe: async (_id, input = {}) => z.object({ contentItems: z.array(z.object({ type: z.literal('inputText'), text: z.string() })) }).parse(await answers('item/tool/call', { tool: 'probe', arguments: input })).contentItems.map((c) => c.text) };
+  },
+  'ACP, over briefy mcp': async () => {
+    // A folder that is there: an ACP turn looks for its own before it starts its agent.
+    const asked = channel<unknown>(), cli = acpAgent((m) => { asked.push(m.id); }), room = chatRoom(await tempDir(), false, { open: openAcp }), prompts = asked[Symbol.asyncIterator]();
+    await room.start();
+    // With words: a chat turn that ends with none is asked for its answer again.
+    const ends = async (): Promise<void> => {
+      const next = await Promise.race([prompts.next(), endedEarly(room)]);
+      cli.chunk('noted');
+      cli.send({ jsonrpc: '2.0', id: next.done === true ? null : next.value, result: { stopReason: 'end_turn' } });
+    };
+    return { room, ends, ...(await bridged(room)) };
+  },
+};
+
+describe('news of the work, while a chat whose program runs its own tools is answering', () => {
+  it.each(Object.entries(WAYS))('goes beside its next call’s answer, once, on %s', async (_name, open) => {
+    const way = await open(), { room } = way;
+    vi.mocked(stateNow).mockClear();
+    const news = async (taskId: string): Promise<void> => {
+      const said = new Promise<void>((done) => { const off = room.bus.subscribe((e) => { if (e.type === 'turn.done' && e.turnId !== 't1') { off(); done(); } }); });
+      room.bus.emit({ type: 'task.failed', taskId, message: 'verifier: red' });
+      await said;
+    };
+    try {
+      expect(await way.probe(1)).toHaveLength(1);
+      await news('21');
+      // An answer that is an error carries none: the next one does.
+      expect(await way.probe(2, { write: 'not a boolean' })).toHaveLength(1);
+      const [found = '', beside = '', ...more] = await way.probe(3);
+      expect(JSON.parse(found)).toMatchObject({ cwd: room.cwd, turnId: 't1' });
+      expect(beside).toMatch(/^\[From Briefy itself.*nothing the user said\]\nevent: task #21 failed — verifier: red/u);
+      expect(more).toEqual([]);
+      expect(await way.probe(4)).toHaveLength(1);
+      // Its row holds the tool's answer alone, and the news was drawn as it landed, once.
+      expect(JSON.stringify(room.seen.filter((e) => e.type === 'tool.result'))).not.toMatch(/From Briefy|#21/u);
+      expect(room.seen.filter((e) => e.type === 'turn.started' && e.input.includes('#21'))).toHaveLength(1);
+      await news('22');
+      await way.ends();
+      expect(await room.finish()).toMatchObject({ ok: true });
+      await room.start();
+      await way.ends();
+      expect(await room.finish()).toMatchObject({ ok: true });
+      // The next turn's own message says what no call carried, and nothing a call did.
+      const [told, ...again] = vi.mocked(stateNow).mock.calls.map((c) => c[2]);
+      expect(again).toEqual([]);
+      expect(told).toHaveLength(1);
+      expect(told?.[0]).toContain('#22');
+    } finally { room.front.cancel(); await way.over(); await room.close(); }
   });
 });

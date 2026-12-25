@@ -12,6 +12,7 @@ import type { Egress } from './egress.js';
 import type { Jail, JailSpec, Net, WorkerNetwork } from './jail.js';
 import { jailSpecOf, netFor } from './jail.js';
 import { log } from '../core/log.js';
+import { opensNamed } from './named-folders.js';
 import { endLeg, endLegConfirmed, type Sweeper } from './owned.js';
 
 /** A leg's mark is minted where it is born, and read where it ends (`closeLeg`). */
@@ -21,6 +22,7 @@ import { heldIn } from './held-hooks.js';
 import { GUARD_NOTE, writeMade } from './room-home.js';
 import { setAsideIn, type SetAside } from './set-aside.js';
 import type { Worktree } from './worktree.js';
+import type { Compiled } from '../memory/compile.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { WorkerCleanupError } from './cleanup.js';
 import { writeTaskBrief } from './rules-files.js';
@@ -48,10 +50,10 @@ export const workerIdOf = (s: { readonly room: RoomClaim | undefined; readonly t
 export const spareServes = (a: { readonly resume: string | undefined; readonly room: RoomClaim | undefined }): boolean => a.resume === undefined && a.room === undefined;
 
 /** Whether anyone can be asked about this pool's work: the runner's `nobodyAsked` (`never.ts nobodyAskedFor`). */
-type Asked = { readonly nobodyAsked?: (() => boolean) | undefined };
+type Asked = { readonly nobodyAsked?: ((by?: { readonly open?: boolean | undefined }) => boolean) | undefined; /** The start has no sandbox. */ readonly open?: boolean | undefined };
 
 /** The binary an adapter's workers spawn now (`Capability.bin`), '' for one that spawns no CLI. */
-const binOf = (adapter: WorkerAdapter, o: Asked = {}): string => adapter.capability.bin?.({ unattended: o.nobodyAsked?.() === true }) ?? '';
+const binOf = (adapter: WorkerAdapter, o: Asked = {}): string => adapter.capability.bin?.({ unattended: o.nobodyAsked?.(o) === true }) ?? '';
 
 /** **The binary a spawn runs, and the one it passed over** (2026-11-17): where nobody can be asked, a route may run
  *  another of its installed binaries than attended work would (`codex.ts`), and the start line says which and why
@@ -61,14 +63,17 @@ export const binsOf = (adapter: WorkerAdapter, o: Asked): { readonly bin: string
   return attended === bin ? { bin } : { bin, passedOver: attended };
 };
 
+/** What a rules file says of memory, as one key: a CLI may read the file as it starts. */
+export const rulesKey = ({ rules, feedback, card }: Compiled): string => JSON.stringify([rules, feedback, card]);
+
 /** **A spare kept as it is** only where it was spawned as the claim wants it: the same mode, the model where the claim
- *  names one, today's context servers and setup of yours (`setup-stamp.ts`), and the binary the last model refresh picked — a spare warmed at boot ran before
+ *  names one, open or in the sandbox as the claim's work runs, today's context servers, rules and setup of yours (`setup-stamp.ts`), the folders you name now (`named-folders.ts`), and the binary the last model refresh picked — a spare warmed at boot ran before
  *  it had (task row 63) — for whether anyone can be asked now. Anything else is respawned on the same checkout, still
  *  most of the boot saved. */
 export const spawnedAs = (
-  spare: { readonly mode: Mode; readonly model: string | null; readonly context?: string; readonly setup?: string; readonly bin?: string },
-  want: Asked & { readonly adapter: WorkerAdapter; readonly mode: Mode; readonly model: string | undefined; readonly context: string; readonly setup: string },
-): boolean => [spare.mode, spare.context, spare.setup, spare.bin].join('\n') === [want.mode, want.context, want.setup, binOf(want.adapter, want)].join('\n') && (want.model === undefined || spare.model === want.model);
+  spare: { readonly mode: Mode; readonly model: string | null; readonly context?: string; readonly rules?: string; readonly setup?: string; readonly bin?: string; readonly open?: true; readonly jail: Jail },
+  want: Asked & { readonly adapter: WorkerAdapter; readonly mode: Mode; readonly model: string | undefined; readonly context: string; readonly rules: string; readonly setup: string; readonly open: boolean },
+): boolean => [spare.mode, spare.open === true, spare.context, spare.rules, spare.setup, spare.bin].join('\n') === [want.mode, want.open, want.context, want.rules, want.setup, binOf(want.adapter, want)].join('\n') && (want.model === undefined || spare.model === want.model) && opensNamed(jailSpecOf(spare.jail));
 
 /** What a spawn is named beyond its checkout: the model the role chose, and the room it opens. */
 export const namedOf = (model: string | undefined, room: RoomClaim | undefined): { readonly model?: string; readonly room?: RoomClaim } => ({ ...(model === undefined ? {} : { model }), ...(room === undefined ? {} : { room }) });

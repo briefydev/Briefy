@@ -19,11 +19,12 @@ import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf, within } from '../harness/git-programs.js';
 import { toolCaches } from '../harness/typed-reach.js';
-import { readyCacheLogins } from '../workers/cache-logins.js';
+import { cachesLate, readyCacheLogins } from '../workers/cache-logins.js';
 import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { chatReads, detectJailBackend, jailFor, type JailBackend } from '../workers/jail.js';
+import { seeNamed } from '../workers/named-folders.js';
 import { realFoldersAsync } from '../workers/jail-paths.js';
 import { chatPictures } from '../workers/scratch.js';
 import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
@@ -174,7 +175,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   if (shut === null) await madeBefore(say.blanks);
   const caches = chatCaches();
   // Bubblewrap hides only what is there: a login among the downloads is looked for as the line starts.
-  await readyCacheLogins(backend.value);
+  await Promise.all([readyCacheLogins(backend.value), seeNamed()]);
   // The tool home is opened only where it is there; named in `cache`, its tools build there as a worker's do.
   await realFoldersAsync(paths.home, toolHome());
   const jail = jailFor({
@@ -189,7 +190,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const caller = `chat-${String(callers)}`;
   lines.set(caller, reach);
   const done = (): void => { lines.delete(caller); egress.release?.(caller); };
-  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), ...reposClosed, done, ...(shut === null ? { repos: () => reposWatched(root) } : {}) });
+  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), ...reposClosed, late: cachesLate(homedir()), done, ...(shut === null ? { repos: () => reposWatched(root) } : {}) });
 };
 
 /** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy

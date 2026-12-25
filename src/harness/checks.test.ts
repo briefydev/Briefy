@@ -85,13 +85,15 @@ describe('the checks contract', () => {
 
   // 2026-10-13: Briefy's own test ran past five minutes on a loaded machine and main read red (#179); the checks starved
   // each other side by side.
-  it('reads a check’s own minutes, an hour at most, its reuse, and the limit each check runs under', async () => {
+  it('reads a check’s own minutes, a day at most, its reuse, and the limit each check runs under', async () => {
     const cwd = await fixtureRepo({ [DECLARATION]: '{"checks":[{"name":"test","run":"npm test","minutes":15,"reuse":48},{"name":"lint","run":"npm run lint","reuse":false}]}' }, 'minutes');
     expect((await declaredChecks(cwd, 'HEAD')).checks).toEqual([{ name: 'test', run: 'npm test', minutes: 15, reuse: 48 }, { name: 'lint', run: 'npm run lint', reuse: false }]);
-    for (const field of ['"minutes":0', '"minutes":61', '"minutes":1.5', '"reuse":true', '"reuse":0', '"reuse":169', '"reuse":1.5']) {
+    for (const field of ['"minutes":0', '"minutes":1441', '"minutes":1.5', '"reuse":true', '"reuse":0', '"reuse":169', '"reuse":1.5']) {
       const bad = await fixtureRepo({ [DECLARATION]: `{"checks":[{"name":"test","run":"npm test",${field}}]}` }, 'bad-minutes');
       expect((await declaredChecks(bad, 'HEAD')).source, field).toBe('malformed');
     }
+    const suite = await fixtureRepo({ [DECLARATION]: '{"checks":[{"name":"suite","run":"make check","minutes":90}]}' }, 'long-minutes');
+    expect((await declaredChecks(suite, 'HEAD')).checks.map(checkLimitMs)).toEqual([5_400_000]);
     expect([checkLimitMs({ minutes: 15 }), checkLimitMs({})]).toEqual([900_000, 300_000]);
   });
 

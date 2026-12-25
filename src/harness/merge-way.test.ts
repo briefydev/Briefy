@@ -1,10 +1,10 @@
 // How a finished branch lands (`merge-way.ts`), on a real repo: what the landing runs, not only what it lands. A
 // rebase replays in the task's own checkout (never in the developer's), and that checkout's `.git` is the worker's to
 // rewrite (§1.51).
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { mapErr, type Result } from '../core/result.js';
 import { decoyGit } from '../workers/fixture.js';
@@ -12,6 +12,7 @@ import { declarationText } from './checks.js';
 import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
 import { advanceBranch } from '../workers/head.js';
 import { droppedLine, fallbackOf, landingMessage, landWork, worded, type Gits, type Landable, type Landed } from './merge-way.js';
+import * as throwaway from './throwaway.js';
 import { git as inRepo, mergeTask, reclaim } from './results.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { board, commitMore, editNotes, git, keptNotes, landsByRebase, notedCheckout, readyTask } from './task-fixture.js';
@@ -73,20 +74,20 @@ describe('a rebase landing replays in the task’s checkout', () => {
   it('replays a task whose checkout was given back in a throwaway of its branch, and leaves none behind', async () => {
     const r = await readyTask({ before: landsByRebase() });
     expect(await reclaim(r.store, r.repo, { id: r.id, kind: 'task', worktree: r.path, branch: board(r.store, r.id)?.branch ?? null })).toBe('gone');
-    // A temp folder of this test's own: another test file of the same run cuts throwaways in the shared one meanwhile.
-    const own = mkdtempSync(join(tmpdir(), 'briefy-merge-way-'));
-    const shared = process.env['TMPDIR'];
-    process.env['TMPDIR'] = own;
-    const throwaways = (): readonly string[] => readdirSync(own).filter((name) => name.startsWith('briefy-checkout-'));
+    // Another test file of the same run cuts throwaways beside these: the ones cut here are read off the cuts themselves.
+    const made: string[] = [], real = throwaway.checkoutAt;
+    const cuts = vi.spyOn(throwaway, 'checkoutAt').mockImplementation(async (...args) => {
+      const out = await real(...args);
+      if (out.ok) made.push(dirname(out.value.dir));
+      return out;
+    });
     try {
       await mergedAfterMine(r);
       // Replayed, not merged: your branch is a line, the work on top of your own commit.
       expect(git(r.repo, ['log', '-2', '--format=%s']).split('\n')[1]).toBe('mine');
-      expect(throwaways()).toEqual([]);
+      expect([made.length > 0, made.filter((dir) => existsSync(dir))]).toEqual([true, []]);
     } finally {
-      if (shared === undefined) delete process.env['TMPDIR'];
-      else process.env['TMPDIR'] = shared;
-      rmSync(own, { recursive: true, force: true });
+      cuts.mockRestore();
     }
   });
 });

@@ -18,8 +18,9 @@ import { err, orError, type Result } from '../core/result.js';
 import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
-import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines } from '../memory/view.js';
-import { chosenChat, roleCommand } from './role-command.js';
+import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, notReadLines, overCapLines } from '../memory/view.js';
+import { rowsCalled } from '../providers/front.js';
+import { chosenChat, pinCommand, roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
@@ -27,7 +28,7 @@ import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf, OWN_EFFORT } fro
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
 import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
-import { mergeTask } from './results.js'; import { reportSaid } from '../tools/unreported.js';
+import { mergeTask } from './results.js'; import { reportSaid, taskWhy } from '../tools/unreported.js';
 import { dropTask } from './drop-work.js';
 import { removeRow } from './crew.js';
 import { diffOf } from './branch-diff.js';
@@ -55,7 +56,7 @@ import { scheduleCommand } from './every.js';
 import { folderKey, repoKey } from '../core/same-path.js';
 import { studyText } from './room-study.js';
 import { revokeSaid, roomKeys } from './room-keys.js';
-import { taskRows } from '../memory/store.js';
+import { taskIn, taskRows } from '../memory/store.js';
 import { failuresByDay, failuresText } from './cause.js'; import { sizesText } from './size-reliability.js';
 import { importSaid } from './import-said.js';
 import { taughtFor } from '../workers/taught.js';
@@ -95,7 +96,7 @@ const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<Answer
 
 /** `/drive <cli>` typed outside the cockpit: the CLI opened, and what it says where it will ask you to sign in. */
 const openedLine = async (o: FrontOptions, cli: string): Promise<string> => {
-  const opened = await o.tasks.room(cli);
+  const opened = await o.tasks.room(cli, undefined, o.asPerson);
   if (!opened.ok) return opened.error;
   const signIn = await o.tasks.roomSignIn(cli);
   return `#${opened.value} is open for you to drive — ^A a on its row takes you in, ^Q back to Briefy leaves it running${signIn === '' ? '' : ` · ${signIn}`}`;
@@ -107,7 +108,7 @@ const drive: Command = async (o, _front, rest) => {
   if (rest[0] === 'login') return o.tasks.roomLogin(rest[1] ?? '');
   if (rest[0] === 'keys') return roomKeys(taskRows(o.store), taskWord(rest[1]));
   if (rest[0] === 'revoke') return revokeSaid(taskRows(o.store), taskWord(rest[1]));
-  if (rest[0] === 'race') return o.tasks.roomRace(rest.slice(1, RACE_WORDS), rest.slice(RACE_WORDS).join(' '));
+  if (rest[0] === 'race') return o.tasks.roomRace(rest.slice(1, RACE_WORDS), rest.slice(RACE_WORDS).join(' '), o.asPerson);
   if (rest[0] === 'resume' || rest[1] === 'resume') return err('a conversation of yours is picked in Briefy itself: type /drive <cli> resume there');
   return openedLine(o, rest[0] ?? '');
 };
@@ -123,7 +124,6 @@ const carded = (o: FrontOptions) => (text: string, options: readonly string[]): 
 const COMMANDS: Readonly<Record<string, Command>> = {
   '/model': (o, front, rest) => (rest[0] === 'add' ? addSaid(o, rest.slice(1)) : modelRowsText(o, front, rest[0] ?? '')),
   '/models': (o, front) => modelsText(o, front),
-  // Your own API key (task row 109): pasted once on a card, kept sealed, switched off and on, forgotten — no restart.
   '/key': (o, front, rest) => keySaid({ ...o, front, chosen: () => o.roles().front }, rest),
   // The paired Chrome (T3): the daemon's one link, read here so the room can say it and pair it (the front is the
   // only channel); the sidebar draws the same fact off `browser.changed`.
@@ -147,8 +147,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     if (rest.length === 0) return modeText(o);
     if (wanted === null) return `no such mode: ${rest[0] ?? ''} · ${PROFILES.join(' · ')}`;
     o.tasks.setProfile(wanted);
-    // **Typed by the person, full-auto is switched on in the same act** (the owner, 2026-11-30): no card. Anyone else's
-    // line only moves the dial (`front.ts onlyYou`), and is told so.
+    // Typed by the person, full-auto is on with no card. Anyone else's line only moves the dial (`front-doors.ts onlyYou`).
     if (wanted === 'full-auto' && o.tasks.shadow().state === 'shadow') {
       const taken = await o.tasks.confirmFullAuto();
       // A refusal says the move it made first, then where the repo stands: the dial moved, and full-auto is not on.
@@ -171,11 +170,10 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const lines = memoryLines(rows, Date.now());
     const shown = lines.slice(0, MEMORY.listPageSize);
     const more = lines.length - shown.length;
-    // Which rules and feedback do not currently fit the brief's cap — what a worker is never told (A3, row 53). Asked of
-    // the same compile the brief uses, so `/memory` and the worker cannot disagree about what reached it.
+    // What does not fit the brief's cap, asked of the compile the brief uses, so both say the same.
     const overCap = overCapLines(compileMemory(o.store, o.repo).dropped);
     if (lines.length === 0) return `nothing kept yet · ${memoryHelp()}`;
-    return [...shown, ...(more > 0 ? [`… ${String(more)} more`] : []), ...overCap].join('\n');
+    return [...shown, ...(more > 0 ? [`… ${String(more)} more`] : []), ...overCap, ...notReadLines(rows)].join('\n');
   },
   // A theme is the developer's, not a repo's: it goes through the daemon's live config (never the file directly,
   // so a test boot writes nothing and `status` cannot disagree with it) and the event repaints every client of this
@@ -194,13 +192,12 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const { relay } = await readConfig(paths.config);
     return relay.url === '' ? 'no relay: `briefy pair` pairs your iPhone through the relay Briefy hosts; `briefy relay` runs one on this machine' : `relay: ${relay.url} as ${relay.id} · \`briefy pair\` shows your phone's link in your terminal`;
   },
-  // Briefy's own ChatGPT plan (task row 106): whose, where its usage is managed, how it is signed in and out — never a token.
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
   // At full-auto no card was raised, so this is where the owner sees what was decided in their name and which parks still
   // wait on them, under the repo's own ledger; in shadow, also the rate the dial dialog offers the switch with.
   '/decisions': (o) => `${ledgerText(o.store, o.repo)}\n\n${digestText(o.store, o.repo, Date.now(), shadowDigestLine(o.store, o.repo, o.tasks.shadow().state))}`,
   // Typed, off the menu (S155): `x` in the review pane, for the chat, `briefy say` and an MCP host, which have no pane.
-  '/dismiss': (o, _front, rest) => dismissSaid({ store: o.store, curator: o.curator }, rest),
+  '/dismiss': (o, _front, rest) => dismissSaid({ store: o.store, curator: o.curator, heard: o.heard }, rest),
   '/forget': (o, _front, rest) => {
     const typed = rest[0] ?? '';
     const id = memoryIdOf(typed);
@@ -209,8 +206,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const bare = /^#?(\d+)$/u.exec(typed)?.[1];
     return bare === undefined ? 'usage: /forget <id> — the id /memory shows, as m17' : `nothing forgotten: ${typed} names no memory — a kept line is m${bare} (/forget m${bare}); task #${bare} goes with /drop ${bare}`;
   },
-  // What you taught your own CLIs, on one card first (task row 52): read off this machine only once it is asked.
-  '/import': (o) => importSaid({ repo: o.repo, store: o.store, curator: o.curator, asker: o.asker, taught: () => taughtFor(o.repo) }),
+  '/import': (o) => importSaid({ repo: o.repo, store: o.store, curator: o.curator, asker: o.asker, context: o.context, taught: () => taughtFor(o.repo) }),
   // The effort dial: the word, what it buys, `own` for none chosen, and the fast-mode question the first time it is low.
   '/effort': async (o, _front, rest) => {
     if (rest.length === 0) return effortLine(o.tasks.effort());
@@ -235,22 +231,22 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     await o.tasks.setSuggestMode(wanted);
     return `suggest ${wanted} · ${SUGGEST_SAID[wanted]}`;
   },
-  '/pin': (o, _front, rest) => {
+  '/pin': (o, front, rest) => {
     if (rest.length === 0) {
       const pins = Object.entries(o.tasks.pins()).map(([where, id]) => `${where} → ${id}`);
       return pins.length === 0 ? 'nothing is pinned' : pins.join('\n');
     }
-    return o.tasks.pin(rest[0] ?? '', rest[1] ?? '');
+    return pinCommand(o, front, rest);
   },
   '/resume': async (o, _front, rest) => o.tasks.resume(rest[0] ?? '', rest.slice(1).join(' ')),
   '/tell': (o, _front, rest) => o.tasks.tell(rest[0] ?? '', rest.slice(1).join(' ')),
   '/why': (o, _front, rest) => {
-    const record = whyOf(o.store, rest.join(' '), o.repo);
-    if (record !== null) {
-      const { repo: scope, ...rest } = record;
-      o.bus.emit({ type: 'memory.why', ...rest, scope });
-    }
-    return whyText(o.store, rest.join(' '), o.repo);
+    const query = rest.join(' '), task = taskWhy(o.store, query, o.repo), record = task === null ? whyOf(o.store, query, o.repo) : null;
+    // Nothing found opens no screen, so it is a refusal, which every client says.
+    if (task !== null || record === null) return task ?? err(whyText(o.store, query, o.repo));
+    const { repo: scope, ...kept } = record;
+    o.bus.emit({ type: 'memory.why', ...kept, scope });
+    return whyText(o.store, query, o.repo);
   },
   // `write` is the same move the first task makes on its own (front.ts `contracted`): detect, write, commit.
   '/diff': async (o, _front, rest) => asDiff(await diffOf(o.store, o.cwd, rest[0] ?? '', 'shown')),
@@ -259,27 +255,24 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
   '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, { ask: carded(o), cwd: repoKey(o.cwd) }),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
-  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, ask: carded(o) }, rest.join(' ')),
+  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, asPerson: o.asPerson, ask: carded(o) }, rest.join(' ')),
   '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
   '/publish': (o, _front, rest) => publishRepo({ ask: carded(o) }, o.cwd, rest),
   '/report': (o, _front, rest) => reportSaid(o.store, rest[0] ?? ''),
   '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0])),
-  // A room's turn ledger (task row 6): a turn is its number, after the room's task; none is the one room open.
+  // A turn is its number, after the room's task; with none it is the one room open.
   '/turns': (o, _front, rest) => o.tasks.turns(taskWord(rest[0]), rest[1] ?? ''),
   '/study': (o) => studyText({ store: o.store, repo: o.repo }),
   '/failures': (o, _front, rest) => (rest[0] === 'days' ? failuresByDay(o.store, o.repo, Date.now()) : rest[0] === 'sizes' ? sizesText(taskRows(o.store), o.repo) : failuresText(taskRows(o.store), o.repo)),
   '/undo': (o, _front, rest) => o.tasks.undo(taskWord(rest[0]), rest[1] ?? ''),
-  '/again': (o, _front, rest) => o.tasks.again(rest[0] ?? '', taskWord(rest[1]), rest[2] ?? ''),
-  // Row 50: a task on another model and effort — live on its session where it can; a room handed to another CLI.
-  '/switch': (o, _front, rest) => switchSaid(o.tasks, rest),
+  '/again': (o, _front, rest) => o.tasks.again(rest[0] ?? '', taskWord(rest[1]), rest[2] ?? '', o.asPerson),
+  '/switch': (o, _front, rest) => switchSaid(o.tasks, rest, (id) => taskIn(o.store, id)?.adapter ?? ''),
   '/drive': drive,
   '/room': drive,
   // `/agents` (2026-10-05): the agents form the cockpit opens itself (`engine/lines.ts`); typed anywhere else, `/drive`'s.
   '/agents': drive,
-  // Task row 66: your name for a worker, Briefy's or an agent's — written and said in one call (`rename.ts`).
-  '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus }, rest),
-  // Task row 123: the branch a task lands on when you merge it — kept with it, changed only here (`lands-on.ts`).
-  '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd }, rest),
+  '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus, heard: o.heard }, rest),
+  '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd, heard: o.heard }, rest),
   // `/remove` is the row menu's `remove from the crew` (`task.remove`), for a door with no row menu.
   '/drop': (o, _front, rest) => dropTask(o, rest[0] ?? ''), '/remove': (o, _front, rest) => removeRow({ store: o.store, bus: o.bus, ...(o.tasks.roomClose === undefined ? {} : { close: o.tasks.roomClose }) }, (rest[0] ?? '').replace(/^#/u, '')),
   '/pause': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.pause(id)), '/kill': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.kill(id, '/kill')),
@@ -303,11 +296,7 @@ const choicesFor = (o: FrontOptions, arg: string): readonly string[] => {
  *  error about the empty string it was handed (§13, complaints 2 and 3). */
 const usage = (o: FrontOptions, spec: Spec): string => [usageOf(spec), ...requiredArgs(spec).flatMap((a) => choicesFor(o, a))].join('\n');
 
-/** One task by id, or `all`: every task that is not over, one answer line each — "stop all tasks" means them all.
- *
- *  **One id carries its refusal; `all` is a report** (row 7). Asked about one task there is one answer, and its
- *  `ok` is the whole of what happened, so it is handed on as it stands. Asked about every open task the answer is
- *  a roll-call that is routinely part yes and part no, and a roll-call is words. */
+/** One task by id, whose refusal is handed on as it stands, or `all`: every task that is not over, one answer line each. */
 const eachOpen = (o: FrontOptions, target: string, act: (id: string) => Result<string, string>): Answer => {
   if (target !== 'all') return act(target);
   const rows = o.store.tasks();
@@ -321,8 +310,7 @@ const eachOpen = (o: FrontOptions, target: string, act: (id: string) => Result<s
  *  toward more asking from a phone (`phone-dial.ts`); not known, it moves nowhere. */
 export const phoneRefusal = (input: string, dial: Profile | null = null): string | null => {
   const [name = '', first = ''] = input.trim().split(/\s+/u);
-  // Fast mode bills usage credits machine-wide and is the owner's to agree to at this machine, on its own card
-  // (`effort-dial.ts`): a remote door turns the dial, never that (R20 review, 2026-10-01).
+  // Fast mode bills usage credits machine-wide, which is agreed to at this machine, on its own card (`effort-dial.ts`).
   if (name === '/effort' && first === 'fast') return notFromAPhone('/effort fast');
   if (name === '/mode') return phoneDialRefusal(first, dial);
   return RELAY_COMMANDS.has(name) ? null : notFromAPhone(name);
@@ -346,7 +334,7 @@ const shortLine = (spec: Spec, given: readonly string[]): boolean => !(OWN_RULES
 
 /** The workers on this repo's board, whose names stand where a command takes a task (`core/commands.ts Known`). */
 const crew = (o: Pick<FrontOptions, 'store'>): readonly { readonly id: string; readonly name: string }[] => { const rows = o.store.tasks(); return rows.ok ? rows.value.filter((r) => r.dismissedAt === 0) : []; };
-export const knownTo = (o: Pick<FrontOptions, 'store'>): Known => ({ workers: () => crew(o).map((r) => r.name) });
+export const knownTo = (o: Pick<FrontOptions, 'store'>, front: Pick<Front, 'list'>): Known => ({ workers: () => crew(o).map((r) => r.name), models: (said) => rowsCalled(front.list(), said).length > 0 });
 
 /** **A worker's name where a command takes a task** (task row 66): swapped for its number once, here, where every command
  *  is read, so no handler reads one. The places are the task slots of the form the line fits; a word that names none is
@@ -357,8 +345,8 @@ const byNumber = (o: FrontOptions, form: Form | null, rest: readonly string[]): 
 };
 
 /** A line's words as its handler takes them: all read where the line fits a form, else only those the handler reads. */
-const wordsOf = (o: FrontOptions, spec: Spec | null, rest: readonly string[]): ReturnType<typeof watched> => {
-  const form = spec === null ? null : formOf(spec, rest, knownTo(o));
+const wordsOf = (o: FrontOptions, front: Front, spec: Spec | null, rest: readonly string[]): ReturnType<typeof watched> => {
+  const form = spec === null ? null : formOf(spec, rest, knownTo(o, front));
   return watched(byNumber(o, form, rest), form === null ? 0 : rest.length);
 };
 
@@ -371,7 +359,7 @@ export const command = (o: FrontOptions, front: Front, input: string): Promise<A
   if (handler === undefined) return name === '/help' ? front.help(rest.join(' ')) : noSuchCommand(said);
   const spec = commandNamed(name), given = rest.filter((r) => r !== '');
   if (spec !== null && shortLine(spec, given)) return usage(o, spec);
-  const args = wordsOf(o, spec, rest);
+  const args = wordsOf(o, front, spec, rest);
   const answered = async (): Promise<Answer> => withUnread(await handler(o, front, args.words), name, args.unread());
   return MOVES.has(name) && given.length > 0 ? moved(o, name, answered()) : answered();
 };

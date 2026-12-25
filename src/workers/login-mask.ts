@@ -27,6 +27,7 @@ import { answerInto, egressOutside } from './forward.js';
 import { closedOn, h2Lane, refusalBody, refusesLogin, turnedAway, vetted, type Found, type Lookup, type Said, type Witness } from './login-mask-h2.js';
 import { tlsDoor, type Door, type Entry } from './login-mask-tls.js';
 import { wsLane } from './login-mask-ws.js';
+import { dial, dialSecure, onSecure, onSocket, onwardFor } from './onward.js';
 import { quotaReaderOf } from './quota-readers.js';
 import { roomAuthority, type Authority } from './room-authority.js';
 
@@ -157,6 +158,7 @@ const vetIn =
     const token = await held.real();
     if (token !== null)
       return {
+        who: held.holder.who,
         placeholder,
         token,
         again: () => {
@@ -249,6 +251,9 @@ const forwarders = new Set<LoginMask>();
  *  before it opens a tunnel (`egress.ts`). */
 export const doorFor = (host: string, who: string): Entry | null => [...forwarders].reduce<Entry | null>((found, f) => found ?? f.enter(host, who), null);
 
+/** Whether a forwarder here sends a login on for this worker or session. */
+export const forwardsFor = (who: string): boolean => [...forwarders].some((f) => f.leases().some((lease) => lease.who === who));
+
 /** A CLI met at a TLS door on one host of its vendor's, its login in `carriers` (`authorization` unless named),
  *  reached on `paths` alone — as a trace on fakes drafts one (`cli-trace.ts`). Its plain port carries nothing: no room
  *  is told it. */
@@ -291,8 +296,9 @@ export const localLoginMask = (profile: Profile, used?: Used): LoginMask => {
       return;
     }
     const { said, path, found } = passed;
-    const send = to.secure ? httpsRequest : httpRequest;
-    const out = send({ host: to.host, port: to.port, method: said.method, path, headers: swapped(req, carriers, found, to.host) });
+    const send = to.secure ? httpsRequest : httpRequest, way = onwardFor(found.who);
+    const agent = way === null ? null : await (to.secure ? dialSecure(way, to, 'http/1.1').then(onSecure) : dial(way, to).then(onSocket));
+    const out = send({ host: to.host, port: to.port, method: said.method, path, headers: swapped(req, carriers, found, to.host), ...(agent === null ? {} : { agent }) });
     // The answer as the vendor sent it — its encoding and its stream untouched.
     out.once('response', (answer) => {
       const status = answer.statusCode ?? BAD_GATEWAY;

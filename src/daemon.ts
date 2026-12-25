@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
 import { homeUnusable, makeHome, paths, socketAnswers, socketTooLong } from './core/paths.js';
-import { homeSocketTooLong } from './workers/scratch.js'; import { nameFolders } from './workers/named-folders.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
+import { homeSocketTooLong } from './workers/scratch.js'; import { seeNamed } from './workers/named-folders.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
 import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
@@ -26,7 +26,7 @@ import { firstRun } from './harness/first-run.js';
 import { keepAwake, type Awake } from './harness/awake.js'; import { lidHold } from './harness/lid.js';
 import { keepUpMarks } from './harness/up-marks.js';
 import { saySwept, sweepGone, sweptLine } from './harness/gone.js';
-import { logRoomHomes } from './harness/room-homes.js';
+import { logRoomHomes } from './workers/room-homes.js';
 import { holdersAtBoot, keeperFiles, keeperRoots, type Holders } from './workers/keeper-identity.js';
 import { afterBoot, clearRunFiles, trimLogs } from './harness/earlier-life.js'; import { keepTrimming } from './harness/kept-retention.js';
 import { clearOldLogins } from './workers/login-sweep.js';
@@ -38,6 +38,7 @@ import { watchRelay } from './harness/relay-keys.js';
 import type { Doors } from './core/sealed-tokens.js';
 import { phoneReads, phoneRoute, startPhones, type PhoneReads } from './harness/relay-phones.js';
 import { onConfigNote, readConfig } from './core/config.js';
+import { sayOwnWorkOnce } from './core/own-work.js';
 import { exitCodeAtStop } from './harness/safe-update.js';
 import { importedBy } from './harness/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
@@ -86,8 +87,7 @@ const STUCK_PROBE_MS = 1500;
 const repoPaths = (store: Store, c: Config): readonly string[] => {
   const [keys, tasks] = [store.repoKeys(), store.tasks()];
   return [
-    ...c.repos, ...c.archived, ...c.fullAuto,
-    ...Object.keys(c.roles), ...Object.keys(c.pins), ...c.schedules.map((s) => s.folder),
+    ...c.repos, ...c.archived, ...c.fullAuto, ...Object.keys(c.roles), ...Object.keys(c.pins), ...c.schedules.map((s) => s.folder),
     ...(keys.ok ? keys.value : []),
     ...(tasks.ok ? tasks.value.flatMap((t) => [t.repo ?? '', t.worktree ?? '']) : []),
   ];
@@ -135,7 +135,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   logTasks(bus, log);
   sayAside = (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
   // And the folders you named for workers to read, before any jail is built: one refused is said, and stays closed.
-  aside.forEach(sayAside); nameFolders((await readConfig(paths.config)).workerReads).forEach(noted);
+  aside.forEach(sayAside); await seeNamed();
   // Which of those values are settings: the chat model's kept answers and your word, then the names not yet answered asked.
   await judgeEnvNames({ store: shared.value.store, yours: async () => (await readConfig(paths.config)).envSecrets, said: (detail) => { log(detail); bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); } });
   // Cached lists and, on first native activation, its verified local catalog before any front attaches.
@@ -160,7 +160,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins earlier versions kept (task row 106), lines no agent can act on (task row 114) and rules that held
   // an act: each set right or named once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void archiveLeftOpen().catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
+  void archiveLeftOpen().catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store }), await sayOwnWorkOnce({ home: paths.home })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });

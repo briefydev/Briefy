@@ -3,10 +3,10 @@
 // ledger see every fact that was kept — and every fact that decayed (pain 3).
 import { MEMORY } from '../core/budgets.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
-import { memoryScopeOf, reachableFrom } from './store-memories.js';
+import { memoryScopeOf, reachableFrom, saidHere } from './store-memories.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Report } from '../workers/report.js';
-import { DECISION_SHAPE, IMPORTED, ONE_FACT, proposalSchema, workflowSubject, type Proposal, type ProposalInput, type Provenance } from './kinds.js';
+import { DECISION_SHAPE, IMPORTED, ONE_FACT, proposalSchema, whoseSaid, workflowSubject, type Proposal, type ProposalInput, type Provenance } from './kinds.js';
 import { basename } from 'node:path';
 import { names, related, sameGoal } from './near.js';
 import { heldWhere, keptAs, memoryRef, type Replaced } from './rules.js';
@@ -27,6 +27,10 @@ export type Curator = {
   readonly ingest: (taskId: string, report: Report, publisher?: EventBus) => Kept;
   /** Forget one fact by id — the only way anything leaves memory on purpose (R16: still the one writer). */
   readonly forget: (id: number, o?: { readonly quiet?: boolean }) => Result<string, string>;
+  /** The person says a fact already kept is theirs, as it stands: only for a yes of theirs at this machine's own terminal. */
+  readonly own: (id: number) => Result<void, Error>;
+  /** This repo's own files no longer say a fact somebody else kept or another repo declares too: it stays, as theirs. */
+  readonly undeclare: (id: number) => Result<void, Error>;
   /** Drop expired facts; returns how many went. */
   readonly sweep: (now: number) => number;
 };
@@ -60,6 +64,15 @@ const SAID_TOO = 'you';
 const saidToo = (exact: Memory, p: Proposal): string | undefined =>
   exact.source.startsWith(IMPORTED) && !p.source.startsWith(IMPORTED) && TRUST[p.provenance] >= TRUST.chat ? SAID_TOO : undefined;
 
+/** Whether this makes a row the person's: put back as kept before, it changes nothing of one that is theirs already. */
+const nowTheirs = (row: Memory, p: Proposal): boolean => p.owner === true && !(p.before === true && row.owner === true);
+/** What a row takes from the line that says it again. One the person now says too is theirs with their own reason or none, never
+ *  the one another gave. Rows match whatever their case: one is spelt as the person spells it, or else as the repo's files do. */
+const restated = (row: Memory, p: Proposal): Parameters<Store['confirmMemory']>[2] => {
+  const mine = nowTheirs(row, p);
+  return { source: saidToo(row, p), ...(mine && !saidHere(row) ? { why: p.why } : {}), ...(mine || (p.declared === true && !saidHere(row)) ? { text: p.text } : {}) };
+};
+
 /** A person's word never expires; what a worker or the curator inferred does, unless it is confirmed again. */
 const expiryFor = (p: Proposal, now: number): number | null => (p.provenance === 'worker' || p.provenance === 'curator' ? now + MEMORY.workerTtlMs : null);
 
@@ -79,11 +92,11 @@ const asReplaced = (m: Memory): Replaced => ({
   id: m.id,
   text: m.text,
   at: m.at,
-  was: { kind: m.kind, source: m.source, provenance: m.provenance, confidence: m.confidence, expiresAt: m.expiresAt, why: m.why, tags: m.tags, repo: m.repo },
+  was: { kind: m.kind, source: m.source, provenance: m.provenance, confidence: m.confidence, expiresAt: m.expiresAt, why: m.why, tags: m.tags, repo: m.repo, ...whoseSaid(m) },
 });
 
 /** A new rule past its ceiling. One put back, or one the repo's own file declares, was accepted as it stands. */
-const longRule = (p: Pick<Proposal, 'kind' | 'text' | 'source'>): boolean => p.kind === 'rule' && p.text.length > MEMORY.ruleChars && p.source !== 'undo' && p.source !== DECLARATION;
+const longRule = (p: Pick<Proposal, 'kind' | 'text' | 'source' | 'before'>): boolean => p.kind === 'rule' && p.text.length > MEMORY.ruleChars && p.source !== 'undo' && p.before !== true && p.source !== DECLARATION;
 
 export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator => {
   /** The ack names the scope the rule actually has, read off the row itself: the repo's name, or '' for everywhere
@@ -93,19 +106,28 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     return row.ok && row.value !== null && row.value.repo !== null ? basename(row.value.repo) : '';
   };
   /** What a write says. Nothing enforces a rule, so its ack says where it holds and that it is told as text. */
-  const holding = (p: Pick<Proposal, 'kind' | 'text'>, id: number, replaced: readonly Replaced[] = []): { readonly ack: string } =>
-    ({ ack: p.kind === 'rule' ? `${keptAs(id, replaced)} ${heldWhere(heldAt(id))}: ${p.text} — every worker and the chat are told it` : keptAs(id, replaced) });
+  const holding = (p: Pick<Proposal, 'kind' | 'text' | 'owner'>, id: number, gone: readonly Replaced[] = []): { readonly ack: string } => {
+    // The chat reads this back: while it runs as the person, not the words of a line that was never theirs.
+    const replaced = p.owner === true ? gone.filter((r) => r.was?.owner === true) : gone;
+    return { ack: p.kind === 'rule' ? `${keptAs(id, replaced)} ${heldWhere(heldAt(id))}: ${p.text} — every worker and the chat are told it` : keptAs(id, replaced) };
+  };
   /** A row that never expires stays so; any other is renewed. */
   const renewed = (exact: Memory, p: Proposal, now: number): number | null => (exact.expiresAt === null ? null : expiryFor(p, now));
+  /** The same fact came again. */
+  const said = (row: Memory, p: Proposal, expiresAt: number | null): void => {
+    const counted = store.confirmMemory(row.id, expiresAt, restated(row, p));
+    if (nowTheirs(row, p) && counted.ok) store.ownMemory(row.id, p.before === true ? 'before' : 'here');
+    if (p.declared === true && counted.ok) store.declareMemory(row.id, repo);
+  };
   const reconfirm = (exact: Memory, p: Proposal, now: number): ReturnType<Curator['propose']> => {
-    store.confirmMemory(exact.id, renewed(exact, p, now), saidToo(exact, p));
+    said(exact, p, renewed(exact, p, now));
     bus.emit({ type: 'memory.duplicate', id: exact.id, text: p.text, source: p.source });
     return ok({ id: exact.id, kept: false, supersedes: null, replaced: [], ...holding(p, exact.id) });
   };
   /** Insert what survived and announce it (R16) with the row it took the place of, so no door says "kept" over a row
    *  that went. */
   const write = (p: Proposal, o: { readonly gone: Memory | null; readonly now: number; readonly publisher?: EventBus }): ReturnType<Curator['propose']> => {
-    const inserted = store.insertMemory({ text: p.text, kind: p.kind, tags: p.tags, source: p.source, provenance: p.provenance, confidence: p.confidence, expiresAt: expiryFor(p, o.now), why: p.why, repo, here: p.here });
+    const inserted = store.insertMemory({ text: p.text, kind: p.kind, tags: p.tags, source: p.source, provenance: p.provenance, confidence: p.confidence, expiresAt: expiryFor(p, o.now), why: p.why, repo, here: p.here, ...(p.owner === undefined ? {} : { owner: p.owner }), ...(p.before === undefined ? {} : { before: p.before }), ...(p.declared === undefined ? {} : { declaredIn: [repo] }) });
     if (!inserted.ok) return err(inserted.error.message);
     const replaced = o.gone === null ? [] : [asReplaced(o.gone)];
     const supersedes = replaced[0]?.id ?? null;
@@ -134,7 +156,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   /** One row off the store on purpose, said on the bus with what puts it back. */
   const dropped = (m: Memory, o: { readonly quiet?: boolean } = {}): Result<void, Error> => {
     const gone = store.deleteMemory(m.id);
-    if (gone.ok) bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, ...(o.quiet === true ? { quiet: true } : {}) });
+    if (gone.ok) bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, source: m.source, ...whoseSaid(m), ...(o.quiet === true ? { quiet: true } : {}) });
     return gone.ok ? ok(undefined) : err(gone.error);
   };
   /** Whether a row that says the correction already can stand for it: as trusted as its source, and holding as far. */
@@ -143,7 +165,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   /** A correction another row says already: that row stands as it is, and the one corrected goes. */
   const givenWay = (old: Memory, stands: Memory, p: Proposal): ReturnType<Curator['propose']> => {
     const gone = dropped(old, { quiet: true }), replaced = [asReplaced(old)];
-    if (gone.ok) store.confirmMemory(stands.id, stands.expiresAt, saidToo(stands, p));
+    if (gone.ok) said(stands, p, stands.expiresAt);
     return gone.ok ? ok({ id: stands.id, kept: true, supersedes: old.id, replaced, ...holding(p, stands.id, replaced) }) : err(gone.error.message);
   };
   /** The row a proposal says it corrects, or why it may not take that row's place. */
@@ -211,6 +233,8 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
       if (!gone.ok) return err(gone.error.message);
       return ok(`forgot ${memoryRef(id)} (${found.value.kind}): ${found.value.text}`);
     },
+    own: (id) => store.ownMemory(id),
+    undeclare: (id) => store.undeclareMemory(id, repo),
     sweep: (now) => {
       const gone = store.expireMemories(now);
       if (!gone.ok) return 0;
@@ -219,3 +243,18 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     },
   };
 };
+
+/** The curator as the person's own session has it: it says back no words of a line that is not theirs, and what it keeps on a
+ *  turn or command they `typed` is theirs where the proposal says so (`theirs`). What a goal learned or a review said is not. */
+export const forOwner = (curator: Curator, store: Pick<Store, 'memoryById'>, { typed = true }: { readonly typed?: boolean } = {}): Curator => ({
+  ...curator,
+  propose: (p) => {
+    if (typed && p.theirs === true) return curator.propose({ ...p, owner: true });
+    const kept = curator.propose(p);
+    return kept.ok && kept.value.replaced.some((r) => r.was?.owner !== true) ? ok({ ...kept.value, ack: keptAs(kept.value.id, []) }) : kept;
+  },
+  forget: (id, o) => {
+    const row = store.memoryById(id), gone = curator.forget(id, o);
+    return gone.ok && !(row.ok && row.value?.owner === true) ? ok(`forgot ${memoryRef(id)}`) : gone;
+  },
+});

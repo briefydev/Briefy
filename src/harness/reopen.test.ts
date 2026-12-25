@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { err, ok } from '../core/result.js';
 import * as bins from '../providers/cli-bins.js';
 import { rangeOf } from '../workers/adapter.js';
+import { nestedCheckout } from '../workers/nested-fixture.js';
 import { pastVersion, testedRange } from '../workers/tested-fixture.js';
+import { nameFolders } from '../workers/named-folders.js';
+import * as unreached from '../workers/unreached.js';
 import * as proofs from '../workers/proven-versions.js';
 import { emptyReport } from '../workers/report.js';
 import { taskIn } from '../memory/store.js';
@@ -62,9 +65,36 @@ describe("a task's start, with the jail off", () => {
     expect(startSaid({}, lease)).toBe(` · ${UNCONFINED}`);
     expect(startSaid({ anew: 'the old one ended' }, lease)).toBe(` · fresh session from its checkpoint: the old one ended · ${UNCONFINED}`);
   });
+  it('says why the user’s own work runs with no sandbox, and only there', () => {
+    vi.stubEnv('BRIEFY_JAIL', '');
+    expect([startSaid({}, { ...lease, open: true }), startSaid({}, lease)]).toEqual([' · no sandbox: its work was typed at this machine, and the sites it reaches are not asked about', '']);
+  });
   it('says nothing of it while the jail is on', () => {
     vi.stubEnv('BRIEFY_JAIL', '');
     expect(startSaid({}, lease)).not.toContain(UNCONFINED);
+  });
+});
+
+describe("a task's start, in a checkout that lacks packages of a folder below the top", () => {
+  it('names the folder after what the session said', async () => {
+    expect(startSaid({ anew: 'the old one ended' }, { ...lease, worktree: await nestedCheckout() })).toContain('the old one ended · set up with other package versions than the main checkout in client (vitest 4.1.12, there 3.2.7)');
+  });
+});
+
+describe("a task's start, where a folder of yours did not answer", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  it('says each one, and nothing once they answer', () => {
+    const late = vi.spyOn(unreached, 'unopenedSaid').mockReturnValue(['one folder did not answer', 'another did not']);
+    expect(startSaid({}, lease)).toBe(' · one folder did not answer · another did not');
+    late.mockReturnValue([]);
+    expect(startSaid({}, lease)).toBe('');
+  });
+  it('says each folder you named for workers that was refused, and why', () => {
+    nameFolders(['sdks', '/']);
+    try {
+      expect(startSaid({}, lease)).toBe(' · workerReads names sdks — it stays closed to workers and the chat’s commands: name it by its full path, or from ~/ · workerReads names / — it stays closed to workers and the chat’s commands: it holds your whole home');
+    } finally { nameFolders([]); }
+    expect(startSaid({}, lease)).toBe('');
   });
 });
 
@@ -80,7 +110,7 @@ describe("a task's start, on its route's CLI", () => {
   /** One answer task, its worker spawned on `bin`, which says it is `version`; `nobody`: nobody is asked here;
    *  `unread`: the task's spend history becomes unreadable once its worker is leased — past the gate's own reading at
    *  admission, which pauses the row itself (`gate.ts`), so the start's watch (`spend.ts taskWatch`) is what refuses. */
-  const startOn = async (o: { readonly bin: string; readonly version: string; readonly nobody: boolean; readonly unread?: true; /** A control Briefy's own check saw broken on this version. */ readonly broken?: string }): Promise<Start> => {
+  const startOn = async (o: { readonly bin: string; readonly version: string; readonly nobody: boolean; /** Its worker has no sandbox. */ readonly open?: true; readonly unread?: true; /** A control Briefy's own check saw broken on this version. */ readonly broken?: string }): Promise<Start> => {
     const h = bootHarness();
     vi.spyOn(bins, 'cliVersion').mockResolvedValue(ok(o.version));
     if (o.broken !== undefined) vi.spyOn(proofs, 'failedHere').mockResolvedValue({ why: o.broken, held: true, due: false });
@@ -88,14 +118,14 @@ describe("a task's start, on its route's CLI", () => {
     answerStandins();
     const answered = emptyReport({ summary: 'Named the CLI its route runs' });
     const turns: string[] = [];
-    const lease = { ...answerLease(answerEvents(turns, () => [{ type: 'output', output: answered }])), bin: o.bin };
+    const lease = { ...answerLease(answerEvents(turns, () => [{ type: 'output', output: answered }])), bin: o.bin, ...(o.open === true ? { open: true as const } : {}) };
     const { options, acquire } = answerRunner(h, lease);
     const usage = h.store.usage.bind(h.store);
     if (o.unread === true) acquire.mockImplementation(() => {
       vi.spyOn(h.store, 'usage').mockImplementation((filter) => (filter.taskId === undefined ? usage(filter) : err(new Error('ledger unavailable'))));
       return Promise.resolve(ok(lease));
     });
-    const runner = createTaskRunner({ ...options, nobodyAsked: () => o.nobody, commandsUnasked: () => o.nobody });
+    const runner = createTaskRunner({ ...options, nobodyAsked: () => o.nobody, commandsUnasked: (by) => by.open !== true && o.nobody });
     try {
       const asked = await answerInWorker({ ...h, runner })('which CLI does this route run?', { mode: 'investigate' });
       const row = h.store.task('1');
@@ -135,6 +165,12 @@ describe("a task's start, on its route's CLI", () => {
     const held = await startOn({ bin: '/cli/codex', version: PAST, nobody: true, broken: 'a command wrote outside its sandbox' });
     expect(held).toMatchObject({ lines: [], ran: false, turns: 0, row: { state: 'paused' } });
     expect(held.row?.summary).toContain('Briefy’s own check of this version did not pass: a command wrote outside its sandbox');
+  });
+
+  it('starts a worker with no sandbox on that version, whose sandbox check is none of its own', async () => {
+    const { lines: [line], ran, turns } = await startOn({ bin: '/cli/codex', version: PAST, nobody: true, open: true, broken: 'a command wrote outside its sandbox' });
+    expect({ ran, turns }).toEqual({ ran: true, turns: 1 });
+    expect(line?.endsWith(` · ${UNTESTED}`)).toBe(true);
   });
 
   // Every start refused before its first turn ends one way: the row says paused and why, never `queued` with nothing —

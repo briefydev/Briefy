@@ -351,6 +351,7 @@ export const settingsIn = (f: FrameInput): SettingsInput => ({
 /** The dialog as the K3 demo draws it — a folder on its defaults, nothing connected — typed once
  *  here beside the builder, so a golden and the frame it gates cannot come from two constructions (R7). */
 const DEMO_VIEW: SettingsView = {
+  ownWork: { held: null, sets: true, chat: '' },
   drives: [],
   effort: 'medium',
   review: 'on',

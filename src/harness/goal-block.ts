@@ -196,7 +196,7 @@ const promptFor = (o: Options, goal: GoalRow, row: TaskRow): string => [
   'Return only JSON: {"kind":"settled","answer":"what holds, why, and the evidence"} or {"kind":"question","question":"one owner question","choices":["first choice","second choice"]}.',
   `Goal ${goal.id}:\n${goal.line}`,
   `Owner’s words:\n${goal.owner}`,
-  `Repository rules:\n${o.rules().rules}`,
+  `Repository rules:\n${o.rules(goal.id).rules}`,
   `Task #${row.id}:\n${row.brief}`,
   `Conflict:\n${row.summary}`,
   `Task report:\n${row.report ?? 'none stored'}`,
@@ -263,7 +263,7 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
   const ask = async (goal: GoalRow, row: TaskRow, answer: Extract<Answer, { readonly kind: 'question' }>): Promise<void> => {
     wait(goal, row, answer.question);
     cards.set(row.id, goal.id);
-    const asked = await tryCatch(() => o.asker.ask(answer.question, answer.choices, { id: cardOf(goal, row), taskId: row.id, kind: 'question', stopsWithTask: true, kept: true }));
+    const asked = await tryCatch(() => o.asker.ask(answer.question, answer.choices, { id: cardOf(goal, row), taskId: row.id, kind: 'question', toWorker: true, stopsWithTask: true, kept: true }));
     cards.delete(row.id);
     if (!current(goal, row)) return;
     if (!asked.ok) { wait(goal, row, `conflict question failed: ${asked.error.message}`); return; }

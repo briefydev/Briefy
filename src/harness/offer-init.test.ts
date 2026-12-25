@@ -309,8 +309,8 @@ describe('the offer to make a folder a repo', () => {
 
   it('names the front call it holds up on its card, when a call filed the line (2026-10-14)', async () => {
     const { offer, cards } = withAnswer('not now');
-    await offer(fixture(), { callId: 'm4' });
-    expect(firstCard(cards).callId).toBe('m4');
+    await offer(fixture(), { callId: 'm4', turnId: 't1' });
+    expect(firstCard(cards)).toMatchObject({ callId: 'm4', turnId: 't1' });
   });
 
   // A `.git` can exist and not be a repository — an old worktree teardown leaves one with no HEAD and no
@@ -655,12 +655,15 @@ describe('work asked for where no project lives', () => {
   it('keeps the settings of the folder the line was typed in for the project, before the line is filed there', async () => {
     const at = place();
     const from = repoKey(at);
-    const config = liveConfig({ ...DEFAULT_CONFIG, dials: { [from]: 'full-auto' }, fullAuto: [from], roles: { [from]: { front: 'codex:x-model' } } }, () => Promise.resolve());
+    const config = liveConfig({ ...DEFAULT_CONFIG, dials: { [from]: 'full-auto' }, dialsHere: { [from]: 'full-auto' }, fullAuto: [from], roles: { [from]: { front: 'codex:x-model' } } }, () => Promise.resolve());
     const births: number[] = [];
-    const { offer, seen } = withAnswer(null, { home: at, carry: (typed, made) => { births.push(seen.filter((e) => e.type === 'repo.initialised').length); return config.save(carriedFrom(typed, made)); } });
+    const { offer, seen } = withAnswer(null, { home: at, carry: (typed, made, by) => { births.push(seen.filter((e) => e.type === 'repo.initialised').length); return config.save(carriedFrom(typed, made, by)); } });
     expect(orError(await asked(offer, at))).toBe(MADE);
     const to = repoKey(join(at, 'Briefy', 'Spring Sale'));
     expect([births, config.config().dials[to], config.config().fullAuto.includes(to), config.config().roles[to]]).toEqual([[0], 'full-auto', true, { front: 'codex:x-model' }]);
+    expect(config.config().dialsHere[to]).toBe('');
+    expect((await settled((f) => offer(f, { words: ['make another'], name: 'Autumn Sale', own: true }), at)).ok).toBe(true);
+    expect(config.config().dialsHere[repoKey(join(at, 'Briefy', 'Autumn Sale'))]).toBe('full-auto');
   });
 
   // The review of 2026-11-29: a made project whose first commit failed for good left its folder, the copies and a `.git`

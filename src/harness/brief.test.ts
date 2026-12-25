@@ -21,7 +21,7 @@ import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';
 import * as environment from '../workers/env.js';
 import { briefOf } from '../core/goal.js';
-import { bootHarness, recording } from './fixture.js';
+import { bootHarness, recordedHarness, recording } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { legProgress } from './task-fixture.js';
 import { briefFor, pausedOutcome } from './legs.js';
@@ -519,6 +519,7 @@ describe('buildBrief', () => {
     const open = front({ platform: 'freebsd', shell: '/usr/local/bin/fish', jail: 'off', net: 'proxied' });
     expect(open).toContain('This worker runs unconfined: the jail is off.');
     expect(open).not.toContain('BRIEFY_JAILED');
+    expect(front({ ...MAC, jail: 'off', open: true })).toContain('This worker runs unconfined: its work was typed at this machine.');
     expect(open).toContain('This host is freebsd: check a tool’s flags before relying on them.');
     expect(open).toContain('Your shell is fish: quote a glob or a variable');
     // What `SHELL` holds is repeated only when it is a file name.
@@ -596,6 +597,34 @@ describe('buildBrief', () => {
     });
   });
 
+  it('briefs the user’s own work with what they keep and their own tasks, says once what it leaves out, and briefs any other as before', async () => {
+    const h = bootHarness('/r'), own = new Set(['1', '2', '20']);
+    const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
+    for (const [text, kept] of [['ANOTHER’S: a route goes in one.ts', {}], ['BEFORE: a route goes in two.ts', { owner: true, before: true }], ['THEIRS: a route goes in three.ts', { owner: true }]] as const) h.store.insertMemory({ text, kind: 'decision', source: 'turn:t1', repo: '/r', ...kept });
+    h.store.insertMemory({ text: 'workflow “log in” — browser, learned on 2 sites (a, b): []', kind: 'workflow', source: 'workflows', provenance: 'curator', repo: '/r' });
+    h.bus.subscribe((e) => void h.store.appendEvent(e));
+    // The user's own running task comes after more of other senders' than a brief lists.
+    const running = Array.from({ length: 9 }, (_, i) => String(i + 10)).concat('20');
+    for (const id of ['1', '2', '3', ...running]) h.store.ensureTask(id, `task ${id} of a route`, 'implement');
+    for (const id of running) h.store.updateTask(id, { state: 'running', repo: '/r' });
+    const goal = h.store.addGoal('add the routes'), goalId = goal.ok ? goal.value : '';
+    h.store.updateGoal(goalId, { repo: '/r' });
+    for (const id of ['1', '2']) h.store.updateTask(id, { goalId, repo: '/r' });
+    const of = (id: string, open = {}): Promise<string> => {
+      const lease = { ...held, ...open, mode: 'implement' as const };
+      return briefFor({ ...answerRunner(h, lease).options, config: () => ({ context: [{ name: 'code', command: ['index-server'], url: '' }, { name: 'theirs', command: ['own-index'], url: '', here: true }] }), ownContext: (each) => own.has(each), traced: (each) => own.has(each) }, { ...legProgress(id, lease), line: 'add a route' });
+    };
+    const says = (brief: string): readonly boolean[] => ['ANOTHER’S', 'BEFORE', 'THEIRS', 'task 15 of', 'task 20 of'].map((part) => brief.includes(part));
+    await withLegReads(h, async () => {
+      expect([says(await of('1')), says(await of('1')), says(await of('2'))]).toEqual([1, 2, 3].map(() => [false, false, true, false, true]));
+      expect(says(await of('3')).slice(0, 3)).toEqual([true, true, true]);
+      // A worker that started open is told no more once its work is no longer the user's alone.
+      expect(says(await of('3', { open: true }))).toEqual([false, false, true, false, true]);
+      const said = h.seen.flatMap((e) => (e.type === 'task.alert' && e.detail.startsWith('This work is not told') ? [[e.taskId, e.detail]] : []));
+      expect(said).toEqual([['1', 'This work is not told of 2 lines of memory not recorded as yours, nor of #10, #11, #12, #13, #14, #15, #16, #17, #18, running beside it for others, which may change the same files, nor of 1 context server not recorded as added by you. `/import` at this machine’s own terminal makes 1 line and 1 context server of these yours; a line you say at this machine is used']]);
+    });
+  });
+
   // A local worker was not told where the repo's tests live: the brief now carries the declared checks.
   it('tells the worker the repo’s declared checks, read from its checkout at the base, with the files each covers', async () => {
     const repo = await fixtureRepo({ 'a.txt': 'a\n', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'npm test', covers: ['src/**'] }, { name: 'lint', run: 'npx eslint .' }] }) }, 'declare checks');
@@ -606,6 +635,23 @@ describe('buildBrief', () => {
       const brief = await briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), line: 'add a route' });
       expect(brief).toContain('- test: `npm test` · covers src/**\n- lint: `npx eslint .`');
       expect(brief.indexOf('- test: `npm test`')).toBeLessThan(brief.indexOf('add a route'));
+    });
+  });
+
+  it('tells the worker its work lands as separate commits only where they were asked for and the repository keeps them', async () => {
+    const h = recordedHarness();
+    const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
+    const told = async (repo: string, commits?: 'separate'): Promise<boolean> => {
+      const filed = h.store.addTask('add a route', 'implement');
+      if (!filed.ok) throw filed.error;
+      h.bus.emit({ type: 'task.created', taskId: filed.value, brief: 'add a route', compiled: null, commits });
+      const lease = { ...held, mode: 'implement' as const, taskId: filed.value, worktree: { ...held.worktree, path: repo, base: 'HEAD' } };
+      return (await briefFor({ ...answerRunner(h, lease).options, repo }, { ...legProgress(filed.value, lease), line: 'add a route' })).includes('This work lands as separate commits.');
+    };
+    const plain = await fixtureRepo({ 'a.txt': 'a\n' }, 'first');
+    const squashes = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [], merge: 'squash' }) }, 'land by squash');
+    await withLegReads(h, async () => {
+      expect([await told(plain, 'separate'), await told(plain), await told(squashes, 'separate')]).toEqual([true, false, false]);
     });
   });
 
@@ -742,18 +788,22 @@ describe('the owner’s word above the brief', () => {
     expect(above[4]).toContain('Where the task goes against the line, the line wins.');
   });
 
-  it('tells the worker and the reviewer when the chat or a plan wrote the done-when and limits, and nothing where the person did or nobody knows', () => {
-    const store = seedStore([]), line = 'add the box\nDone when: it opens\nConstraint: no new library';
-    const heard = (kind: 'delegated' | 'goal' | 'typed' | null, brief = line): readonly (readonly string[])[] => {
-      const filed = kind === null ? store.addTask(brief, 'implement') : store.addTaskFrom({ kind, ref: 't1' }, brief, 'implement');
-      const row = filed.ok ? store.task(filed.value) : filed;
+  it('tells the worker and the reviewer when the chat or a plan wrote the done-when and limits, and nothing where the person did or nobody knows', async () => {
+    const h = bootHarness('/r'), held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); }), line = 'add the box\nDone when: it opens\nConstraint: no new library';
+    const heard = async (kind: 'delegated' | 'goal' | 'typed' | null, brief = line): Promise<readonly (readonly string[])[]> => {
+      const filed = kind === null ? h.store.addTask(brief, 'implement') : h.store.addTaskFrom({ kind, ref: 't1' }, brief, 'implement');
+      const row = filed.ok ? h.store.task(filed.value) : filed;
       if (!row.ok || row.value === null) throw new Error('no task row');
-      return [buildBrief(store, { line: brief, taskId: row.value.id }).text, reviewLineOf(row.value)].map((text) => text.split('\n').filter((l) => l.endsWith(', not the owner.')));
+      const lease = { ...held, mode: 'implement' as const, taskId: row.value.id };
+      const told = await briefFor(answerRunner(h, lease).options, { ...legProgress(row.value.id, lease), line: brief });
+      return [told, reviewLineOf(row.value)].map((text) => text.split('\n').filter((l) => l.endsWith(', not the owner.')));
     };
     const both = (said: string): readonly (readonly string[])[] => [[said], [said]];
-    expect(heard('delegated')).toEqual(both('Briefy’s chat wrote the Done when and constraints of this task, not the owner.'));
-    expect(heard('goal', 'add the box\nDone when: it opens')).toEqual(both('The goal’s plan wrote the Done when of this task, not the owner.'));
-    expect([heard('delegated', 'add the box'), heard('typed'), heard(null)]).toEqual([[[], []], [[], []], [[], []]]);
+    await withLegReads(h, async () => {
+      expect(await heard('delegated')).toEqual(both('Briefy’s chat wrote the Done when and constraints of this task, not the owner.'));
+      expect(await heard('goal', 'add the box\nDone when: it opens')).toEqual(both('The goal’s plan wrote the Done when of this task, not the owner.'));
+      expect([await heard('delegated', 'add the box'), await heard('typed'), await heard(null)]).toEqual([[[], []], [[], []], [[], []]]);
+    });
   });
 
   it('inherits goal decisions only within the brief’s repository, even when task and goal repositories match', () => {

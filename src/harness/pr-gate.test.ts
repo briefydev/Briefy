@@ -77,6 +77,23 @@ describe('a PR about to merge', () => {
     expect(request?.[2].checks).toEqual([{ name: 'apart', run: '! (test -f a && test -f b)' }]);
   });
 
+  it('holds the PR, with nothing to repair, where a check had no packages to run on, and says what the others ran on', async () => {
+    const { repo, pushed, base } = await twoGreenBranches();
+    vi.spyOn(mergeAfter, 'ranIn').mockResolvedValue([
+      { name: 'apart', ok: false, notChecked: true, evidence: 'exited 1', packages: 'no packages' },
+      { name: 'unlaid', ok: false, unrun: true, notChecked: true, evidence: 'not run' },
+      { name: 'red', ok: false, evidence: 'exited 1', packages: 'the task’s' },
+      { name: 'green', ok: true, evidence: '', packages: 'the task’s' },
+      { name: 'plain', ok: true, evidence: '' },
+    ]);
+    expect(await gateMerge(git, repo, { base, pushed })).toEqual([
+      { name: `apart (merged with ${base})`, state: 'pending', url: '', tail: 'no packages' },
+      { name: `unlaid (merged with ${base})`, state: 'fail', url: '', tail: 'not run' },
+      { name: `red (merged with ${base})`, state: 'fail', url: '', tail: 'exited 1\nthe task’s' },
+      { name: `green (merged with ${base})`, state: 'pass', url: '', tail: 'the task’s' },
+    ]);
+  });
+
   it('holds the PR when its base declares checks that cannot be read', async () => {
     const { repo, pushed, base } = await twoGreenBranches();
     await commitFiles(repo, { '.briefy.json': '{"checks":[{"name":"missing command"}]}\n' }, 'invalid checks');

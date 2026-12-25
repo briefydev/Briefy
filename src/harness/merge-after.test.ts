@@ -2,16 +2,17 @@
 // right to act on your code; it never bought the right to publish it (`modes.ts`), and full-auto merging on its
 // own makes that distinction matter more, not less — so the push is opt-in, in the owner's own grammar, and its
 // absence is silence rather than a refusal anybody has to read.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { commitAll, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import { installBelow } from '../workers/nested-fixture.js';
 import { freshStore } from './fixture.js';
 import { createBus } from '../core/events.js';
-import { checksLine, gatedRecord, ranIn, runnerIn, verdictSaid } from './merge-after.js';
+import { checksLine, gatedRecord, pinnedWhole, ranIn, runnerIn, verdictSaid } from './merge-after.js';
 import { landWhere } from './merge-into.js';
 import { markMerged } from './landed.js';
 import { git, inCheckout, mergeTask } from './results.js';
@@ -19,6 +20,7 @@ import { readyTask } from './task-fixture.js';
 import { transcriptLines } from '../ui/conversation.js';
 import { initial, reduce } from '../ui/state.js';
 import { repoChecks, type Check } from './verify.js';
+import * as verifier from './verify.js';
 import { insideJail, onHost } from '../workers/jail-fixture.js';
 import { osShuts } from '../workers/jail-net-fixture.js';
 import { unjailed } from '../workers/jail.js';
@@ -29,6 +31,11 @@ import { isFlaky } from './steady.js';
 import { fakeDone } from './completion-fixture.js';
 import { restoreTaskCompletion } from './task-completion.js';
 // onHost cases (from main's #523) need a real nested check, which a jail refuses (S168): they skip inside the jail and run on the host.
+
+it('says once what the checks’ packages were, where they may not be the ones the lockfile names', () => {
+  const packages = 'a clean install failed';
+  expect(checksLine([{ name: 'test', ok: true, evidence: '', packages }, { name: 'lint', ok: true, evidence: '', packages }])).toBe('test ✓ · lint ✓ · a clean install failed');
+});
 
 it('names the failing file, test and assertion before counts on task and goal checks', () => {
   const name = 'FAIL src/harness/front-wake.test.ts > the news a goal wakes with > names the goal that waits';
@@ -76,6 +83,7 @@ describe('the gate on the merged tree', () => {
     commitAll(repo, 'declare the guard');
     gitIn(repo, ['checkout', '-q', '-b', 'briefy/task-1']);
     for (const [path, text] of Object.entries(branch)) {
+      await mkdir(dirname(join(repo, path)), { recursive: true });
       await writeFile(join(repo, path), text);
       commitAll(repo, `worker: ${path}`);
     }
@@ -86,6 +94,21 @@ describe('the gate on the merged tree', () => {
   /** `/merge 1`'s landing into the checkout: a task squashes, a goal keeps its merge commit (`merge-way.ts wayFor`). */
   const landed = (repo: string, kind: 'task' | 'goal', read = git): ReturnType<typeof landWhere> =>
     landWhere({ gits: { repo: read, checkout: inCheckout }, repo, into: null, message: 'Merge task #1', still: () => null }, { branch: 'briefy/task-1', worktree: null, kind, label: 'task #1', id: '1' });
+
+  it('names the packages below the top its checkout lacks, beside the checks that passed, and records only the checks', async () => {
+    vi.stubEnv('BRIEFY_JAIL', 'off');
+    try {
+      const repo = await branched({ 'client/package.json': '{}' });
+      gitIn(repo, ['checkout', '-q', '-b', 'kept', 'briefy/task-1']);
+      await installBelow(repo);
+      const sha = gitIn(repo, ['rev-parse', 'HEAD']);
+      const ran = await ranIn(git, repo, { sha, from: gitIn(repo, ['rev-parse', 'main']), checks: [{ name: 'guard', run: 'sh guard.sh' }] });
+      expect(checksLine(ran)).toBe('guard ✓ · nested packages △ (client) · the checks ran on the main checkout\'s node_modules, which may not be the one this work names');
+      expect((await gatedRecord(git, repo, { sha, contractAt: sha, ran }))?.checks).toEqual([{ name: 'guard', verdict: 'pass' }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('reuses a checked tip, checks only the target-side difference, and holds a scoped red twice', async () => {
     vi.stubEnv('BRIEFY_JAIL', 'off');
@@ -105,12 +128,11 @@ describe('the gate on the merged tree', () => {
       await writeFile(join(repo, '.briefy.json'), `${JSON.stringify({ checks })}\n`);
       commitAll(repo, 'declare checks');
       gitIn(repo, ['checkout', '-q', '-b', 'briefy/task-1']);
-      const room = { ...unjailed(), forChecks: () => ({ ...unjailed(), net: 'local' as const }) };
       const worker = async (text: string): Promise<void> => {
         gitIn(repo, ['checkout', '-q', 'briefy/task-1']);
         await writeFile(join(repo, `src/task-${text.trim()}.ts`), text);
         commitAll(repo, 'worker change');
-        const verified = await repoChecks(repo, 'HEAD', room);
+        const tip = gitIn(repo, ['rev-parse', 'HEAD']).trim(), verified = await ranIn(git, repo, { sha: tip, from: tip, checks });
         expect(verified.map((c) => c.ok), JSON.stringify(verified)).toEqual([true, true, true, true]);
         gitIn(repo, ['checkout', '-q', 'main']);
       };
@@ -211,6 +233,7 @@ describe('the gate on the merged tree', () => {
     const bus = createBus();
     let screen = initial('x');
     bus.subscribe((e) => { screen = reduce(screen, e); });
+    bus.subscribe((e) => { ready.store.appendEvent(e); });
     bus.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'land it' });
     const merged = await mergeTask({ store: ready.store, bus }, ready.repo, ready.id);
     expect(merged.ok ? '' : merged.error).toContain('red on the merged tree');
@@ -218,6 +241,9 @@ describe('the gate on the merged tree', () => {
     bus.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1 });
     const drawn = transcriptLines(screen, 80, [], { look: { depth: 'truecolor', theme: 'clay' }, offer: [{ key: 'm', label: 'Merge into main?', line: `/merge ${ready.id}` }] });
     expect(drawn.map((line) => line.map((span) => span.text).join('').trim())).toContain('checks ✕ guard red on the merge into main');
+    // Kept under the task, so a client that reads the task's history later learns it too.
+    const kept = ready.store.events(ready.id, 10, ['merge.red']);
+    expect(kept.ok ? kept.value : kept.error).toMatchObject([{ type: 'merge.red', taskId: ready.id, into: 'main', checks: ['guard'] }]);
   });
 
   // The review of task #330: the trial read your checkout's branch with `symbolic-ref`, so a detached HEAD — which a
@@ -344,9 +370,9 @@ describe('a check run in a throwaway checkout', () => {
     expect([(await dial(door)).ok, (await dial(past)).ok]).toEqual([false, true]);
   }, 60_000);
 
-  // The review of #899: nothing showed the merge or the room's gate reuse a pass. `BRIEFY_JAIL=off` stands the merge's
-  // jail down, so this runs inside one too; the room's gate is asked on the same boundary the merge's is.
-  it('runs no check the room’s gate or an earlier merge passed on its tree again, a red twice each time', async () => {
+  // `BRIEFY_JAIL=off` stands the merge's jail down, so this runs inside one too; the room's gate is asked on the same
+  // boundary the merge's is, and still its pass is the room's alone.
+  it('runs no check an earlier merge passed on its tree again, one only the room’s gate passed once more, and a red twice each time', async () => {
     vi.stubEnv('BRIEFY_JAIL', 'off');
     useReceipts(freshStore());
     try {
@@ -365,16 +391,66 @@ describe('a check run in a throwaway checkout', () => {
       gitIn(repo, ['commit', '-q', '--allow-empty', '-m', 'Merge task #1']);
       const sha = gitIn(repo, ['rev-parse', 'HEAD']).trim();
       const first = await ranIn(git, repo, { sha, from: sha, checks });
-      expect(first.map((c) => [c.name, c.ok, c.reused === true, isFlaky(c)])).toEqual([['steady', true, true, false], ['broken', false, false, false], ['flaky', true, false, true]]);
-      expect(timesRan()).toEqual([1, 2, 2]);
+      expect(first.map((c) => [c.name, c.ok, c.reused === true, isFlaky(c)])).toEqual([['steady', true, false, false], ['broken', false, false, false], ['flaky', true, false, true]]);
+      expect(timesRan()).toEqual([2, 2, 2]);
       // The flaky check's green second run kept no receipt, so the next merge runs it; a red is run twice again.
       await ranIn(git, repo, { sha, from: sha, checks });
-      expect(timesRan()).toEqual([1, 4, 3]);
+      expect(timesRan()).toEqual([2, 4, 3]);
     } finally {
       useReceipts();
       vi.unstubAllEnvs();
     }
   }, 60_000);
+});
+
+describe('a merge check on packages Briefy gave it', () => {
+  const real = verifier.command;
+  /** A repo whose lockfile installs, by a stand-in, and a merge check of it that says how many times it ran and installed. */
+  const locked = async (o: { readonly run: string; readonly inMain: boolean }) => {
+    vi.stubEnv('BRIEFY_JAIL', 'off');
+    useReceipts(freshStore());
+    const repo = await tempRepo(), runs = join(await tempDir(), 'runs');
+    const install = async (dir: string): Promise<void> => {
+      await mkdir(join(dir, 'node_modules', 'clean'), { recursive: true });
+      await mkdir(join(dir, 'node_modules', '.bin'));
+      await symlink('../clean', join(dir, 'node_modules', '.bin', 'clean'));
+      await writeFile(join(dir, 'node_modules', '.package-lock.json'), '{}');
+    };
+    let installs = 0;
+    const spied = vi.spyOn(verifier, 'command').mockImplementation(async (dir, name, jailed, how) => {
+      if (name !== 'install') return real(dir, name, jailed, how);
+      installs += 1;
+      await install(dir);
+      return { name, ok: true, evidence: 'a stand-in' };
+    });
+    onTestFinished(() => { spied.mockRestore(); useReceipts(); vi.unstubAllEnvs(); });
+    await writeFile(join(repo, '.gitignore'), 'node_modules\n');
+    await writeFile(join(repo, 'package-lock.json'), '{}');
+    commitAll(repo, 'a lockfile');
+    if (o.inMain) await install(repo);
+    const sha = gitIn(repo, ['rev-parse', 'HEAD']).trim(), checks = [{ name: 'test', run: `echo ran >> '${runs}'; ${o.run}` }];
+    const merged = async (): Promise<readonly unknown[]> => {
+      const [row] = await ranIn(git, repo, { sha, from: sha, checks });
+      return [row?.ok, row?.reused === true, readFileSync(runs, 'utf8').trim().split('\n').length, installs];
+    };
+    return { repo, merged };
+  };
+
+  it('is not run again on the same tree, whether its packages were copied or linked', async () => {
+    for (const inMain of [false, true]) {
+      const { merged } = await locked({ run: 'test -d node_modules/clean', inMain }), made = inMain ? 0 : 1;
+      expect([await merged(), await merged()], String(inMain)).toEqual([[true, false, 1, made], [true, true, 1, made]]);
+    }
+  });
+
+  it('is run again where the run wrote to its packages, or the main checkout’s changed', async () => {
+    const wrote = await locked({ run: 'mkdir node_modules/added', inMain: false });
+    expect([await wrote.merged(), await wrote.merged()]).toEqual([[true, false, 1, 1], [true, false, 2, 1]]);
+    const linked = await locked({ run: 'true', inMain: true }), later = new Date(Date.now() + 60_000);
+    await linked.merged();
+    await utimes(join(linked.repo, 'node_modules', 'clean'), later, later);
+    expect(await linked.merged()).toEqual([true, false, 2, 0]);
+  });
 });
 
 // A worker rewrote the script behind the typecheck to pass; the merge's gate runs the one the branch it lands on has.
@@ -395,6 +471,14 @@ describe('the merge gate and a check’s own files', () => {
   }, 60_000);
 
   // Run only as the landing commit had it, the program a check's command runs passed though the work broke it.
+  onHost('says what the packages of the run with those files were', async () => {
+    const { repo, from } = await worked({ 'check.sh': 'exit 0\n' }, { 'check.sh': 'exit 0 # changed\n' });
+    await mkdir(join(repo, 'node_modules'));
+    await writeFile(join(repo, 'node_modules', '.package-lock.json'), '{}');
+    const row = await pinnedWhole(git, { name: 'boot', run: 'sh check.sh' }, { cwd: repo, ref: 'HEAD', from, paths: ['check.sh'], asLeft: () => Promise.resolve({ name: 'boot', ok: true, evidence: '' }) });
+    expect([row.ok, row.packages]).toEqual([true, "the checks ran on the main checkout's node_modules, which may not be the one this work names"]);
+  }, 60_000);
+
   onHost('holds the merge to the check as the work left its own files too', async () => {
     const { repo, from, sha } = await worked({ 'scripts/boot.sh': 'exit 0\n' }, { 'scripts/boot.sh': 'exit 3\n' });
     const held = await ranIn(git, repo, { sha, from, checks: [{ name: 'boot', run: 'sh scripts/boot.sh' }] });

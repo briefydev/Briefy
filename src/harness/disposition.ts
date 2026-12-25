@@ -112,6 +112,8 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   // (`queue-out.ts`). A check that failed still holds, and so does a merge that goes round the queue.
   if (o.queued && verdict !== undefined && timedOutOnly(verdict.checks)) return null;
   const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase), work = heldWorkId(store, taskId);
+  // Whoever read it, an empty branch has nothing to land, and no pull request is opened for one unasked.
+  if (verdict?.checks.some((c) => c.empty === true) === true) return 'it changed nothing, so there is nothing to merge';
   // A run that ran nothing is no red: a note on the take (`verdictOn`). A red that was red on the base first is still red.
   if (gate === null || saysUngated(gate)) return null;
   return `${gate}${onBase === undefined ? ', and the judge took it anyway' : ''} — yours to /merge ${work} or /drop ${work}`;

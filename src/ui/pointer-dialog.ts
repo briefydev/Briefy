@@ -71,7 +71,7 @@ const settingsRow = (c: KeyContext, at: ModalAt, now: NonNullable<Ui['settings']
 const settings = (c: KeyContext, at: ModalAt, pick: number | null): Press | null => {
   const now = c.ui.settings;
   if (now === null) return null;
-  if (at.hit.kind === 'section') return { set: { settings: { tab: at.hit.index, row: 0, search: null, input: null } } };
+  if (at.hit.kind === 'section') return { set: { settings: { ...now, tab: at.hit.index, row: 0, search: null, input: null } } };
   return pick === null ? null : settingsRow(c, at, now, pick);
 };
 
@@ -174,11 +174,19 @@ const capsulePress = (c: KeyContext, zones: readonly Zone[], column: number): Pr
   return CAPSULE_KEYS[verb] ?? null;
 };
 
+/** A key that waits for ↵ (`keymap-dialogs.ts timelineKey`): pressing its words is both. */
+const legendPress = (c: KeyContext, key: string): Press => {
+  const { timeline, usage } = c.ui;
+  if (key === 'f' && timeline !== null) return { set: { timeline: { ...timeline, fork: true } }, key: { return: true } };
+  if (key === 's' && usage !== undefined && usage !== null) return { set: { usage: { ...usage, status: true } }, key: { return: true } };
+  return CHORDS[key] ?? { input: key };
+};
+
 /** What a press means, before the key router runs it. `null` is a press on the dialog's own chrome — its border,
  *  its title, a blank row — which is the dialog's to swallow and nobody else's to act on. */
 export const pressFor = (c: KeyContext, at: ModalAt, o: { readonly modal: Modal | null }): Press | null => {
   if (o.modal?.capsule !== undefined) return at.hit.kind === 'row' ? capsulePress(c, o.modal.capsule.zones[at.hit.index] ?? [], at.hit.column) : null;
-  if (at.hit.kind === 'key') return CHORDS[at.hit.key] ?? { input: at.hit.key };
+  if (at.hit.kind === 'key') return legendPress(c, at.hit.key);
   return ROWS[at.id ?? '']?.(c, at, pickOf(o.modal, at)) ?? null;
 };
 

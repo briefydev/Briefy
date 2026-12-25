@@ -247,6 +247,22 @@ describe('the board, drawn', () => {
     expect(lines(board({ rows: [] })).filter((l) => HEAD_WORDS.test(l)).map((l) => l.replace(/\s+/gu, ' ').trim())).toEqual(['Needs you 0', 'Working 0']);
   });
 
+  it('counts in the Working heading what the line below counts, and says the rows at rest beside it', () => {
+    const running = (kind: BoardRow['kind'], n: number): BoardRow[] => Array.from({ length: n }, (_, i) => row({ key: `${kind}${String(i)}`, section: 'running', kind }));
+    const said = (rows: readonly BoardRow[], w: number): string => lines(board({ rows }), { ...RECT, w }).find((l) => l.includes('Working'))?.trim() ?? '';
+    const mixed = [...running('working', 2), ...running('queued', 3)];
+    for (const w of [60, 40]) expect(said(mixed, w)).toBe('▼ Working  2 · 3 queued');
+    expect(said(mixed, 21)).toBe('▼ Working  2 · 3 ○');
+    expect(said([...mixed, ...running('closed', 1)], 60)).toBe('▼ Working  2 · 3 queued · 1 closed');
+    expect(said(running('queued', 3), 60)).toBe('▼ Working  0 · 3 queued');
+    // The pane of an 80-column window, 19 columns inside its border: every row is still counted where neither the words nor the marks fit.
+    expect(said(running('queued', 6), 21)).toBe('▼ Working  0 · 6 ○');
+    expect(said(running('queued', 12), 21)).toBe('▼ Working  0 +12');
+    expect(said([...running('queued', 6), ...running('closed', 2)], 21)).toBe('▼ Working  0 +8');
+    expect(said([...running('working', 11), ...running('queued', 120)], 21)).toBe('▼ Working  11 +120');
+    expect(said([...running('working', 1), ...running('starting', 1), ...running('stopping', 1), ...running('planning', 1)], 60)).toBe('▼ Working  4');
+  });
+
   it.each([52, 20])('says how a calm board stands with every lane folded, then where its rows are, at %i columns', (w) => {
     const now = new Date(2026, 11, 24, 13).getTime();
     const landed = row({ key: '90', section: 'done today', kind: 'landing', mergedAt: now - 60_000 });
@@ -615,6 +631,24 @@ describe('the board, drawn', () => {
     }
     for (const id of queued) r.job.session.start(id, '', 'review');
     expect(await Promise.all(reviews)).toEqual(of.map(() => ok({ findings: [], by: 'review-cli:model-b' })));
+  });
+
+  it('says on a waiting row what holds it, at every width, until the limit no longer applies', () => {
+    const waiting = (line: string) => restoreTree([{ ...boardRow(0, 'running'), id: '7', state: 'queued', workerId: null, name: '', brief: 'Write a JSON parser library in TypeScript', lastAction: line }]);
+    const drawn = (columns: number, tree: ReturnType<typeof waiting>) => text(drawnRow(paneOfFrame(realBoard({ theme: 'clay', depth: 'truecolor' }, { columns, rows: 40 }, tree)), '7')).trim().replace(/\s{2,}/gu, '  ');
+    const slowed = waiting('queued · build · next for a slot · slowed: plan 85% used');
+    expect([200, 120, 80].map((columns) => drawn(columns, slowed))).toEqual([
+      '○ Write a JSON parser library in…  plan 85% used  0m', '○ Write a JSON…  plan 85% used', '○ Write a…  plan…',
+    ]);
+    expect(drawn(120, waiting('after #15'))).toBe('○ Write a JSON parser…  after 15');
+    // Its details say the line whole wherever the row had to cut it.
+    const picked = (columns: number) => {
+      const f = realBoard({ theme: 'clay', depth: 'truecolor' }, { columns, rows: 40 }, slowed);
+      return inspection(paneOfFrame({ ...f, ui: { ...f.ui, boardAt: '7' } })).map((line) => text(line).trim()).join(' ').replace(/\s+/gu, ' ');
+    };
+    for (const columns of [120, 80]) expect(picked(columns)).toContain('queued · build · next for a slot · slowed: plan 85% used');
+    const eased = reduceTree(slowed, { type: 'task.alert', taskId: '7', kind: 'no-start', detail: 'starting', at: 1, seq: 1 });
+    expect(drawn(120, eased)).toMatch(/^● Write a JSON parser.*0m$/u);
   });
 
   // Review of #3059: a PR review, its claim proof and a thread reply (`review-name.ts namedJob`) have no `of`, so their

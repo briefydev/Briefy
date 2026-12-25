@@ -2,6 +2,7 @@
 // task's ending.
 import { describe, expect, it, vi } from 'vitest';
 import { KILL } from '../core/budgets.js';
+import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { err } from '../core/result.js';
 import { emptyReport } from '../workers/report.js';
 import { afterConflict, conflictOf, sidesOf } from './conflict.js';
@@ -62,6 +63,14 @@ describe('afterConflict', () => {
     expect(ownersWord(h.store, sibling)).toContain(decision);
     const otherTask = filedTask(h, TASK.line, { goalId: h.otherId });
     expect(ownersWord(h.store, otherTask)).not.toContain(decision);
+  });
+  it('puts the conflict of a worker with no sandbox to the user where the dial that asks nobody was not set at this machine', async () => {
+    const h = answering(bootHarness(), SIDES[1]), raised = vi.spyOn(h.asker, 'ask');
+    const next = await afterConflict({ ...h, nobodyAsked: (by) => by?.open !== true }, { ...TASK, lease: { open: true } }, { conflict: SAID, sides: SIDES }, fresh());
+    expect(h.seen.flatMap((e) => (e.type === 'question.asked' ? [e.text.endsWith(NOT_DIALLED_HERE)] : []))).toEqual([true]);
+    // Its answer is what the worker goes on with, so one another client gives is input.
+    expect(raised.mock.calls.map(([, , extra]) => extra?.toWorker)).toEqual([true]);
+    expect('retry' in next && next.retry).toContain(`The owner settled it: this holds — ${SIDES[1]}`);
   });
   it('the card offers each side the worker named and kill, and a side taken settles it as the words would', async () => {
     const h = answering(bootHarness(), 'stats.test.js asserts 2');

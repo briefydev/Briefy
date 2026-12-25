@@ -10,7 +10,7 @@ const HTTPS_PORT = 443;
 /** Where a process resolves a name on macOS: libuv's getaddrinfo speaks to mDNSResponder over this socket (curl
  *  takes the mach route, which is why it worked and the vendor CLI hung for two minutes). The one unix socket a
  *  networked worker may reach; Briefy's own socket stays refused (the spike proved both). */
-const RESOLVER_SOCKET = '/private/var/run/mDNSResponder';
+export const RESOLVER_SOCKET = '/private/var/run/mDNSResponder';
 
 export const sbString = (path: string): string => `"${path.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 /** A profile's filters for each path and what lies under it, or for each path alone. */
@@ -42,6 +42,11 @@ const doorsShut = (named: readonly number[] | undefined): readonly string[] => {
   return doors === undefined ? [] : Array.from({ length: DOORS.last - DOORS.first + 1 }, (_, i) => DOORS.first + i).filter((port) => !doors.includes(port)).map((port) => `(deny network-outbound (remote ip "localhost:${String(port)}"))`);
 };
 
+/** What a check's refused connections are marked with in the system log: the door of its run (`check-direct.ts`). */
+export const directMark = (door: number): string => `briefy-check-door:${String(door)}:`;
+/** The mark's line, for a run of a check: the same refusal once more, as the last rule that fits gives the record its words. */
+const marked = (doors: readonly number[] | undefined): readonly string[] => (doors?.length === 1 ? doors.map((door) => `(deny network* (with message ${sbString(directMark(door))}))`) : []);
+
 /** `verifies`: a check's run whose door lets something through (`check-door.ts`), which verifies the TLS it speaks. */
 export const sbNet = (net: Net, doors?: readonly number[], verifies = false): readonly string[] => {
   const local = ['(allow network-inbound (local ip "localhost:*"))', '(allow network-bind (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))'];
@@ -50,7 +55,7 @@ export const sbNet = (net: Net, doors?: readonly number[], verifies = false): re
     case 'none':
       return ['(deny network*)'];
     case 'local':
-      return ['(deny network*)', ...local, ...(verifies ? [TLS_SERVICE] : []), ...doorsShut(doors)];
+      return ['(deny network*)', ...marked(doors), ...local, ...(verifies ? [TLS_SERVICE] : []), ...doorsShut(doors)];
     case 'loopback':
       return ['(deny network*)', ...loopback, ...doorsShut(doors)];
     case 'proxied':

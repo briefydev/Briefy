@@ -31,6 +31,7 @@ export const tryCatch = async <T>(run: () => Promise<T>): Promise<Result<T, Erro
   }
 };
 
+export const mapOk = <T, U, E>(r: Result<T, E>, f: (value: T) => U): Result<U, E> => (r.ok ? ok(f(r.value)) : r);
 export const mapErr = <T, E, F>(r: Result<T, E>, f: (e: E) => F): Result<T, F> => (r.ok ? r : err(f(r.error)));
 
 /** A command's answer either way: the value, or the reason as the sentence the surface prints (R17). */

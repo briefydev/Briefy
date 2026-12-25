@@ -1,6 +1,7 @@
 // A verdict only speaks for the immutable head it actually read.
 import { err, ok, type Result } from '../core/result.js';
 import { decidedLine } from '../memory/compile.js';
+import { toldFor } from '../memory/store-repo.js';
 import { taskIn, taskMemoryContext, type Store, type TaskRow } from '../memory/store.js';
 import { identityOf, splitIdentity } from '../workers/adapter.js';
 import { advanceBranch } from '../workers/head.js';
@@ -66,7 +67,7 @@ export const quickReviewer = (wrote: string, at: { readonly configured: () => st
 
 /** What this repo decided, as a one-call review's ask carries it: the card's own `decided:` lines under the one sentence
  *  that says what a reviewer does with them. Empty for a repo that decided nothing, or whose ledger cannot be read. */
-export const decidedBlock = (d: { readonly store: Store; readonly repo: string }, row: TaskRow): string => {
-  const ledger = d.store.byKind('decision', d.repo, taskMemoryContext(d.store, d.repo, row.id).goalId);
+export const decidedBlock = (d: Parameters<typeof toldFor>[0], row: TaskRow): string => {
+  const ledger = toldFor(d, row.id).byKind('decision', d.repo, taskMemoryContext(d.store, d.repo, row.id).goalId);
   return !ledger.ok || ledger.value.length === 0 ? '' : ['What this repo decided, with its numbers — a change that undoes one is a finding naming it and the numbers it would need:', ...ledger.value.map((m) => `- ${decidedLine(m)}`)].join('\n');
 };

@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_MARKS, DEFAULT_THEME } from './theme.js';
 import { limitsSchema } from './limits.js';
-import { holdSettings, patched, settingsSchema, type SettingPatch, type Settings } from './setting.js';
+import { EVERY, holdSaved, holdSettings, patched, settingsSchema, type SettingChange, type Settings } from './setting.js';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { isObject } from './schema.js';
 import { cockpitSizes } from './rpc.js';
@@ -113,6 +113,9 @@ const schema = z.object({
    *  everything the owner had just said not to ask about (2026-09-16). A word this build does not know is read
    *  as the default (`harness/modes.ts asProfile`). */
   dials: z.record(z.string(), z.string()).default({}),
+  /** The dial by folder as the user last set it at this machine's own terminal, '' once another client moved it. It counts
+   *  only while it is the position in `dials`; one that cannot be read is none. */
+  dialsHere: z.record(z.string(), z.string().catch('')).catch({}).default({}),
   /** **The effort dial**, by folder like the dial above (the owner, 2026-09-25): `low` · `medium` · `high`, how fast
    *  work goes and what it buys (`harness/effort.ts`). Absent is `medium`; a word this build does not know is too. */
   efforts: z.record(z.string(), z.string()).default({}),
@@ -176,7 +179,7 @@ const schema = z.object({
   /** Your word on which of your environment's variables hold a secret (`workers/kept-out.ts`): `{ "GOPROXY": false,
    *  "DEPLOY_TOKEN": true }`. It stands over the chat model's answer; a name in neither is a secret. */
   envSecrets: z.record(z.string(), z.boolean()).default({}),
-  /** Folders of yours every worker may read, whole and never written (`workers/named-folders.ts`): `["~/sdks/kit"]`. Your
+  /** Folders of yours workers and the chat's commands may read, whole (`workers/named-folders.ts`): `["~/sdks/kit"]`. Your
    *  hand alone writes it. */
   workerReads: z.array(z.string()).default([]),
   /** API refusals survive a restart: reset times only; null waits for an explicit provider fix. */
@@ -185,8 +188,9 @@ const schema = z.object({
   whenOut: z.record(z.string(), z.string()).default({}),
   /** Code-context servers of the developer's own (owner, 2026-10-01: the RAG gap): MCP servers every headless
    *  worker is given, by a command it starts in its jail or a url — `[{ "name": "code", "command": ["index-server",
-   *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index. */
-  context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default('') })).default([]),
+   *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index.
+   *  `here`: added at this machine's own terminal, or taken as theirs there, which the user's own work needs. */
+  context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default(''), here: z.literal(true).optional() })).default([]),
   /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, written the first time
    *  an extension asks for the key (T33), 0 until then. The token that admits it is sealed in the store
    *  (`core/sealed-tokens.ts`); a build before kept it here, and it is read once, moved there and left '' after. */
@@ -222,7 +226,7 @@ const schema = z.object({
    *  here (`keptCards`). */
   scale: z.object({ egressThread: z.boolean().default(true), egressTokens: z.boolean().default(true), tunnels: z.number().int().nonnegative().nullable().default(null), pinLocal: z.boolean().default(true), releaseRooms: z.boolean().default(true), holderBundle: z.boolean().default(true), holderTolerant: z.boolean().default(true), rollingUpdate: z.boolean().default(true), weighFootprint: z.boolean().default(true), countFollowsMemory: z.boolean().default(false), subscriptions: z.boolean().default(true), keptCards: z.boolean().default(true) }).prefault({}),
   /** A newer Briefy, said once and snoozed (T30, `core/update-check.ts`): `check` false turns it off; `auto` false
-   *  leaves only that line where an install would update itself (`harness/self-update.ts`); the rest is the
+   *  leaves only that line where an install would update itself (`clients/self-update.ts`); the rest is the
    *  daemon's own bookkeeping — the latest version seen and when, the snooze and its rung, the version that ran last.
    *  `prices` false: the public price lists are not fetched (`harness/pricing.ts`) — the daemon's one other call out
    *  that is nobody's model, said and switched beside the update's (2026-11-27). */
@@ -234,6 +238,10 @@ const schema = z.object({
 export type Config = z.infer<typeof schema>;
 
 const DEFAULTS: Config = schema.parse({});
+/** The settings where the ones the user kept cannot be read: their own work stays in the sandbox, as they may have set. */
+const SANDBOXED: Settings = { [EVERY]: { ownWork: 'sandbox' } };
+/** What a file that exists and cannot be read answers; a missing one is a new home, and answers the defaults. */
+const UNREAD: Config = { ...DEFAULTS, prefer: SANDBOXED };
 
 /** What a boot that must not touch the developer's file uses instead (evals, tests). */
 export const DEFAULT_CONFIG: Config = DEFAULTS;
@@ -282,9 +290,11 @@ export const relayOf = (config: Pick<Config, 'relay' | 'off'>): Config['relay'] 
 const salvage = (value: Fields): Config => {
   const fields = fieldsOf(value);
   const whole = schema.safeParse(fields);
-  if (!whole.success) return DEFAULTS;
-  unread.set(whole.data, new Set(Object.keys(value).filter((key) => !(key in fields))));
-  return whole.data;
+  if (!whole.success) return UNREAD;
+  const lost = new Set(Object.keys(value).filter((key) => !(key in fields)));
+  const config = lost.has('prefer') ? { ...whole.data, prefer: SANDBOXED } : whole.data;
+  unread.set(config, lost);
+  return config;
 };
 
 /** The fields of a file each config read from one could not be read from: their default stands in it. */
@@ -297,7 +307,7 @@ export const unreadFields = (config: Config): readonly string[] => [...(unread.g
  *  answers, and for a field whose own value could not be read. */
 export const readWhole = (config: Config, ...fields: readonly (keyof Config)[]): boolean => {
   const lost = unread.get(config);
-  return config !== DEFAULTS && !fields.some((f) => lost?.has(f) === true);
+  return config !== DEFAULTS && config !== UNREAD && !fields.some((f) => lost?.has(f) === true);
 };
 
 /** Each field of `source` the schema can read, on its own. */
@@ -319,10 +329,12 @@ export const onConfigNote = (hear: (line: string) => void): (() => void) => {
   return () => noted.delete(hear);
 };
 const onceSaid = new Set<string>();
+/** Says `line` of your settings to whoever listens. */
+export const noteConfig = (line: string): void => { for (const hear of noted) hear(line); };
 const noteOnce = (line: string): void => {
   if (onceSaid.has(line)) return;
   onceSaid.add(line);
-  for (const hear of noted) hear(line);
+  noteConfig(line);
 };
 
 /** How many steps a file says it has had: none where it says nothing a count can be read from. */
@@ -351,9 +363,9 @@ const stepped = async (path: string, file: Fields): Promise<{ readonly file: Fie
  *  text it was rewritten to where a step was taken. */
 const readFileConfig = async (path: string): Promise<{ readonly config: Config; readonly readable: boolean; readonly read: boolean; readonly unopened?: string; readonly raw?: Fields; readonly text?: string }> => {
   const raw = await tryCatch(() => readFile(path, 'utf8'));
-  if (!raw.ok) return { config: DEFAULTS, readable: true, read: false, ...('code' in raw.error && raw.error.code === 'ENOENT' ? {} : { unopened: raw.error.message }) };
+  if (!raw.ok) return 'code' in raw.error && raw.error.code === 'ENOENT' ? { config: DEFAULTS, readable: true, read: false } : { config: UNREAD, readable: true, read: false, unopened: raw.error.message };
   const json = attempt((): unknown => JSON.parse(raw.value));
-  if (!json.ok || !isObject(json.value)) return { config: DEFAULTS, readable: false, read: false };
+  if (!json.ok || !isObject(json.value)) return { config: UNREAD, readable: false, read: false };
   const { file, text } = await stepped(path, json.value);
   return { config: salvage(file), readable: true, read: true, raw: file, ...(text === undefined ? {} : { text }) };
 };
@@ -498,13 +510,19 @@ export const githubSaid = async (door: PublishingDoor, rest: readonly string[]):
   return ok(w === null ? `github: not chosen — asked before the first push · /github ${WORDS}` : `github ${w}: ${PUBLISHING_SAID[w]}`);
 };
 
-/** Keep a change to the settings of `scope` (`core/setting.ts`) in the file, and hold what the file then says. */
-export const keepSetting = async (scope: string, patch: SettingPatch, path: string = paths.config): Promise<Result<void, string>> => {
+/** The settings a daemon starts on, held; and said where what the user kept for their own work could not be read. */
+export const holdPreferred = (config: Config, path: string = paths.config): void => {
+  holdSettings(config.prefer);
+  if (config === UNREAD || unreadFields(config).includes('prefer')) noteOnce(`${path} could not be read for how your own work runs, so it runs in the sandbox · /settings own-work`);
+};
+
+/** Keep a change to the settings of `scope` (`core/setting.ts`) in the file, and hold what the file then says (`holdSaved`). */
+export const keepSetting = async (scope: string, patch: SettingChange, path: string = paths.config): Promise<Result<void, string>> => {
   let next: Settings = {};
   const kept = await writeConfig(path, (c) => {
     next = patched(c.prefer, scope, patch);
     return { prefer: next };
   });
-  if (kept.ok) holdSettings(next);
+  if (kept.ok) holdSaved(next);
   return kept;
 };

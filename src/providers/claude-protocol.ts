@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { channel, type Channel } from '../core/channel.js';
 import { toError } from '../core/result.js';
-import { claudeHookReply, claudeMcpReply } from './claude-controls.js';
+import { claudeHookReply, claudeMcpReply, takesMode } from './claude-controls.js';
 import type { mcpManifest } from './mcp-rpc.js';
 import { claudeSdkMessage } from './claude-messages.js';
 import { forPerson, Whose } from './claude-unasked.js';
@@ -261,7 +261,7 @@ type WorkerSource = {
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
-export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { readonly interrupt: (o?: Stop) => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself. */ readonly between?: (listener: (m: SDKMessage) => void) => void; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
+export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { readonly interrupt: (o?: Stop) => Promise<unknown>; /** The permission mode put to the live session (`claude-controls.ts takesMode`). */ readonly permits?: (mode: string) => Promise<string | null>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself. */ readonly between?: (listener: (m: SDKMessage) => void) => void; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
 
 /** Start loading immediately, retain failures for the reader, and close even during construction. */
 export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery => {
@@ -321,12 +321,12 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
     steer: (content, uuid) => ready?.steer(content, source.sessionId(), uuid) ?? false,
     unsteer: async (uuid) => (await ready?.control({ subtype: 'cancel_async_message', message_uuid: uuid }))?.['cancelled'] === true,
     commands: async () => (await source.ready).commands(),
+    permits: async (mode) => takesMode(await source.ready, mode),
     setModel: async (model) => { await (await source.ready).control({ subtype: 'set_model', model }); },
     applyFlagSettings: async (settings) => { await (await source.ready).control({ subtype: 'apply_flag_settings', settings }); },
     close: () => {
       inbox.close();
-      closing ??= (async () => { await source.close(); await pumping; await source.closed(); })();
-      return closing;
+      return closing ??= (async () => { await source.close(); await pumping; await source.closed(); })();
     },
   };
 };

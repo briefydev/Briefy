@@ -2,9 +2,10 @@ import { openDb, type Db } from './db.js';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
-import { openedAt, rewind, seedStore } from './fixture.js';
+import { openedAt, rewind, seedStore, valueOf } from './fixture.js';
+import { keptHere } from './store-repo.js';
 import { BASE_VERSION, EVENTS_SCHEMA, openStore, SCHEMA_VERSION, USAGE_SCHEMA } from './store.js';
-import { MEMORIES_SCHEMA, MEMORY_SCOPE_V13 } from './store-memories.js';
+import { MEMORIES_SCHEMA, MEMORY_OWNER_SCHEMA, MEMORY_SCOPE_V13 } from './store-memories.js';
 import { GOALS_V10, GOALS_V14, GOALS_V9 } from './store-goals.js';
 import { TASKS_SCHEMA, TASKS_V11, TASKS_V12, TASKS_V14, TASKS_V8 } from './store-tasks.js';
 import { compileMemory } from './compile.js';
@@ -128,6 +129,47 @@ describe('migrations forever', () => {
       opened.value.close();
       db.close();
     }
+  });
+
+  it('reads every fact kept before whose it is was asked as the person’s, and none written since', async () => {
+    const path = join(await tempDir(), 'v73.sqlite');
+    seedStore([], path).close();
+    const db = openDb(path);
+    rewind(db, 73);
+    db.exec("INSERT INTO memories (rowid, text, tags, kind, source, at, confirmed) VALUES (1, 'an old rule', '', 'rule', 'you', 123, 1)");
+    db.close();
+    const store = openedAt(path);
+    expect(store.insertMemory({ text: 'a rule since', kind: 'rule', source: 'turn:t1' }).ok).toBe(true);
+    const texts = (from: typeof store): readonly string[] => valueOf(from.byKind('rule')).map((m) => m.text).sort();
+    expect([texts(keptHere(store)), texts(store)]).toEqual([['an old rule'], ['a rule since', 'an old rule']]);
+    // Nothing says who kept it, so open work is told neither.
+    expect(texts(keptHere(store, '/r'))).toEqual([]);
+    store.close();
+    // The next start marks nothing more.
+    const again = openedAt(path);
+    expect(texts(keptHere(again))).toEqual(['an old rule']);
+    again.close();
+  });
+
+  it('marks the facts kept before whole or not at all where the upgrade is cut partway, and the same when it runs again', async () => {
+    const path = join(await tempDir(), 'cut.sqlite');
+    seedStore([], path).close();
+    const db = openDb(path);
+    rewind(db, 73);
+    for (const [id, text] of [[1, 'an old rule'], [2, 'another old rule']] as const) db.prepare("INSERT INTO memories (rowid, text, tags, kind, source, at, confirmed) VALUES (?, ?, '', 'rule', 'you', 123, 1)").run(id, text);
+    // The first fact is marked and the second is where it is cut.
+    db.exec(`${MEMORY_OWNER_SCHEMA}; CREATE TRIGGER cut BEFORE INSERT ON memory_owner WHEN new.memory_id = 2 BEGIN SELECT RAISE(ABORT, 'cut'); END`);
+    const marked = (): readonly unknown[] => [Number(db.prepare('PRAGMA user_version').get()?.['user_version']), db.prepare('SELECT memory_id FROM memory_owner ORDER BY memory_id').all().map((r) => Number(r['memory_id']))];
+    expect([openStore(path).ok, marked()]).toEqual([false, [73, []]]);
+    db.exec('DROP TRIGGER cut');
+    // The second time as a store whose version was not yet written: the same step over what it did already.
+    for (const again of [false, true]) {
+      if (again) rewind(db, 74);
+      db.exec('PRAGMA user_version = 73');
+      openedAt(path).close();
+      expect(marked()).toEqual([SCHEMA_VERSION, [1, 2]]);
+    }
+    db.close();
   });
 
   it('upgrades a main v54 store without losing task exits or goal instructions', async () => {
@@ -339,6 +381,15 @@ describe('migrations forever', () => {
     const flows = ['browser', 'device'].map((hands) => store.flowOf(hands, 'o', 'g'));
     store.close();
     expect(flows.map((f) => (f.ok ? [f.value?.pays, f.value?.okRuns] : f.error))).toEqual(kept);
+  });
+
+  it('reads a flow kept before whose work ran it was recorded as nobody’s own', async () => {
+    const { path, db } = await rewound(75);
+    db.exec("INSERT INTO flows (at, hands, origin, goal_key, goal, start, steps, fingerprint, requests, ok_runs, pays) VALUES (1, 'browser', 'o', 'g', 'g', 'o', '[]', '[]', '[]', 3, 0)");
+    db.close();
+    const store = openedAt(path), flow = store.flowOf('browser', 'o', 'g');
+    store.close();
+    expect(flow).toMatchObject({ ok: true, value: { okRuns: 3, own: false } });
   });
 
   it('refuses a store a newer Briefy wrote instead of downgrading it', async () => {

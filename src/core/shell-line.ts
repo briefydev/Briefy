@@ -275,6 +275,8 @@ export const outerStagesOf = (one: string): readonly string[] => cutWhere(one, g
 /** A stage's words, their quotes read: a substitution or a group is part of the word it stands in, a comment none. */
 export const outerWordsOf = (stage: string): readonly string[] =>
   [...grouped(stage).matchAll(/[^\s;&|]+/gu)].map((m) => wordText(stage, m.index, m.index + m[0].length));
+/** Whether a line runs a command inside a word — `$(…)`, backticks, `<(…)` — read as code, so a quoted one is text. */
+export const runsWithin = (one: string): boolean => /[$<>]\(|\x60/u.test(scan(one).code);
 const cutWhere = (one: string, code: string): readonly string[] => {
   const found = [...code.matchAll(CUTS)];
   const ends = [...found.map((m) => [m.index, m.index + m[0].length] as const), [one.length, one.length] as const];

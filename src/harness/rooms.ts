@@ -8,7 +8,7 @@
 // your `^A a`, your words, or `/done`; a daemon restart keeps it closed (the owner, 2026-10-01).
 import { cleanupHold } from '../workers/cleanup.js'; import { randomUUID } from 'node:crypto'; import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
-import { asAdapterId, type AdapterId, type RoomCli, type RoomDoor, type RoomNews, type WorkerAdapter } from '../workers/adapter.js'; import { roomPermit } from './room-permit.js'; import { onceCopied, opensOn } from '../workers/own-chats.js'; import { homeOf } from './room-homes.js';
+import { asAdapterId, type AdapterId, type RoomCli, type RoomDoor, type RoomNews, type WorkerAdapter } from '../workers/adapter.js'; import { roomPermit } from './room-permit.js'; import { onceCopied, opensOn } from '../workers/own-chats.js'; import { homeOf } from '../workers/room-homes.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import { followHead } from '../workers/head.js';
 import { readingLine, type RoomState } from '../workers/room-signals.js';
@@ -19,7 +19,7 @@ import { createRoomRace, repoHead } from './room-race.js';
 import { sweepLedgers, turnLedger, type TurnLedger } from './room-ledger.js';
 import { briefOf, cameBack, tellRoom } from './room-away.js';
 import { roomQuiet, type Quiet } from './room-checks.js';
-import { roomKey, roomLogins, roomRefused } from './room-login.js';
+import { roomKey, roomLogins, roomPays, roomRefused } from './room-login.js';
 import { createRoomMarks } from './room-study.js';
 import { roomRefusals, type RefusalDeps } from './room-quota.js';
 import { leasedCredit } from './credit.js';
@@ -34,7 +34,7 @@ import { board, moveTask, rowSaved } from './task-row.js'; import { roomsHeld } 
 // hundred lines (2026-10-01).
 export type { Ledgered, Rooms } from './rooms-api.js';
 
-export type RoomsOptions = Omit<DoneDeps, 'say'> & { readonly pool: Pool; readonly adapters: readonly WorkerAdapter[]; /** What a room out of quota reads and records (task row 52, `room-quota.ts`). */ readonly quota: RefusalDeps['quota'] };
+export type RoomsOptions = Omit<DoneDeps, 'say'> & { readonly pool: Pool; readonly adapters: readonly WorkerAdapter[]; /** Whether a room is the user's own work (`memory/work-origin.ts`). */ readonly traced: (taskId: string) => boolean; /** What a room out of quota reads and records (task row 52, `room-quota.ts`). */ readonly quota: RefusalDeps['quota'] };
 
 /** Where a room is between its program and the pane. */
 type Phase = 'open' | 'resuming' | 'ended' | 'closing';
@@ -313,7 +313,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     if (!on.ok) return on;
     const carried = how?.of === undefined ? undefined : rowOf(how.of);
     const brief = titleOf(cli, carried);
-    const filed = fileRoomTask(o, brief);
+    const filed = fileRoomTask(o, brief, carried, how);
     if (!filed.ok) return filed;
     const taskId = filed.value;
     const session = randomUUID();
@@ -340,7 +340,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   };
 
   /** The CLIs a room opens on here, and what each can be started on (`rooms-api.ts offerOf`). */
-  const clis = (): readonly RoomCliOffer[] => o.adapters.filter((a) => a.room !== undefined && readyOf().get(a.capability.id) !== false).map(offerOf);
+  const clis = (): readonly RoomCliOffer[] => o.adapters.filter((a) => a.room !== undefined && readyOf().get(a.capability.id) !== false).map((a) => ({ ...offerOf(a), paid: roomPays(o.store, a.room, a.capability.id) }));
 
   const verdicts = roomVerdicts({ d: { ...o, say }, bus: o.bus, rooms: held, rowOf, letGo: (taskId) => { const h = held.get(taskId); return h === undefined ? Promise.resolve() : letGo(taskId, h); }, raced: (taskId, v) => race.judged(taskId, v) });
   const race = createRoomRace({ bus: o.bus, base: () => repoHead(o.repo), open, done: verdicts.done, card: verdicts.card, say, pick: (text, options) => o.asker.ask(text, options, { dialTakes: true }) });
@@ -351,7 +351,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   const self: Rooms = {
     open,
     clis,
-    has: (taskId) => held.has(taskId),
+    has: (taskId) => held.has(taskId), traced: o.traced,
     meter: (taskId) => held.get(taskId)?.meter,
     atWork: () => atWork(held), holding: () => roomsHeld(held),
     ledger: (taskId) => ledgerOf(held, taskId, RETURN),

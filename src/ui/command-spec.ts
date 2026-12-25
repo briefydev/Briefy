@@ -4,13 +4,13 @@ import { ROLES } from '../core/roles.js';
 import { lineOf, type CommandSpec, type CommandForm } from './command-form.js';
 import { CONNECTION_FLOWS } from './command-connections.js';
 import { WORK_FLOWS } from './command-work.js';
-import { choices, operation, pickField, textField } from './command-fields.js';
+import { choices, operation, pickField, targetOperation, textField } from './command-fields.js';
 
 const memory = pickField('memory', 'Memory', 'memory', 'Search by words. The full fact and scope are shown before continuing.');
 const repo = textField('repo', 'Repository', 'Choose one of your repositories.', { source: 'repo' });
 const FLOWS: readonly CommandSpec[] = [
   ...WORK_FLOWS, ...CONNECTION_FLOWS,
-  { name: '/why', title: 'Find a memory', operations: [operation('Read source and history', 'See where this memory came from and how it was used.', '/why {memory}', { fields: [memory], ...{ handoff: 'why' } })] },
+  { name: '/why', title: 'Why', onTask: 1, operations: [operation('Where a memory came from', 'See where this memory came from and how it was used.', '/why {memory}', { fields: [memory], ...{ handoff: 'why' } }), targetOperation('/why', 'Why a task is where it is', 'Its state, the reason, and a merge its checks held back.', { handoff: 'why' })] },
   { name: '/forget', title: 'Forget a memory', operations: [operation('Forget memory', 'Remove this fact from memory for good. Grants are separate: revoke them in /memory.', '/forget {memory}', { fields: [memory] })] },
   { name: '/repo', title: 'Repositories', status: '/repo', operations: [operation('Switch repository', 'Move this session to the selected repository.', '/repo {repo}', { fields: [repo], ...{ handoff: 'repo' } }), operation('Add folder', 'Choose a folder to adopt using the folder picker.', '/repo add', { fields: [], ...{ handoff: 'add' } }), operation('Archive repository', 'Remove its sidebar row. Keep its folder and all saved work.', '/repo archive {repo}', { fields: [repo] }), operation('Remove saved repository data', 'Remove its row and the data Briefy holds for it. Your original folder stays.', '/repo remove {repo}', { fields: [repo] })] },
   { name: '/publish', title: 'Publish repository', operations: [operation('Create and push repository', 'Create this repository on GitHub using the signed-in gh account and push the current branch. Private is the default. Existing push checks still apply.', '/publish {name} {visibility}', { fields: [textField('name', 'Repository name', 'The GitHub repository name.', { token: true }), textField('visibility', 'Visibility', 'Leave private selected unless you want everyone to see this code.', { initial: '', optional: true, choices: [{ value: '', label: 'Private' }, { value: 'public', label: 'Public' }] })] })] },

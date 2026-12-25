@@ -52,7 +52,7 @@ const SCREEN_POLL_MS = 50;
 import { grantTake } from './room-study.js';
 import { CLI, handingOver, oneRoom, opened, outOfQuota, roomsOn, typed, typedOn, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
 import type { Rooms } from './rooms.js';
-import { homeOf } from './room-homes.js';
+import { homeOf } from '../workers/room-homes.js';
 import { roomWord } from '../workers/room-home.js';
 import { onHost } from '../workers/jail-fixture.js';
 
@@ -146,6 +146,23 @@ describe('a room', () => {
       expect(h.store.task('1')).toEqual(ok(null));
       expect(h.seen.filter((event) => event.type === 'task.created')).toEqual([]);
     } finally { stamped.mockRestore(); h.store.close(); }
+  });
+
+  it('keeps the separate commits asked for on the work it carries on', () => {
+    const h = bootHarness('/room-repo');
+    try {
+      const from = h.store.addTask('add the helpers', 'implement');
+      if (!from.ok) throw from.error;
+      const event = { type: 'task.created', taskId: from.value, brief: 'add the helpers', compiled: null, commits: 'separate', seq: 9, at: taskIn(h.store, from.value)?.at ?? 0, repo: '' } as const;
+      h.store.appendEvent(event);
+      expect([fileRoomTask(h, 'the room', { id: from.value }).ok, fileRoomTask(h, 'another room').ok]).toEqual([true, true]);
+      expect(h.seen.flatMap((e) => (e.type === 'task.created' ? [e.commits] : []))).toEqual(['separate', undefined]);
+      // A request that cannot be read opens the room all the same, its commits kept and that said on it.
+      const store = { ...h.store, events: () => err(new Error('disk I/O error')) };
+      expect(fileRoomTask({ ...h, store }, 'a third room', { id: from.value }).ok).toBe(true);
+      expect(h.seen.flatMap((e) => (e.type === 'task.created' ? [e.commits] : [])).at(-1)).toBe('separate');
+      expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toEqual([expect.stringContaining('could not be read (disk I/O error)')]);
+    } finally { h.store.close(); }
   });
 
   // The holder lays out your skills before the CLI starts (`keeper-host.ts`), and says what it left out as the room's news.
@@ -258,7 +275,7 @@ describe('a room', () => {
     expect(await until(() => h.cards.length > 0, WAIT_MS)).toBe(true);
     const checked = h.cards[0]?.text.split('\n').find((line) => line.startsWith('checked: '));
     expect(checked).toContain('✓ committed · ');
-    expect(checked).toContain('△ proven — ');
+    expect(checked).toContain('△ project check — ');
     expect(checked).toContain('○ checks — ');
     await h.close();
   });

@@ -1,7 +1,7 @@
 // The board's presses extend the pane's existing hit test: a row lights or opens, a lane's heading folds it.
 import { focusPane, tabOf } from '../ui/cockpit-tree.js';
 import type { Target } from '../ui/screens/cockpit-hit.js';
-import { openedFrom } from '../ui/keymap-board.js';
+import { openedFrom, openedInChat } from '../ui/keymap-board.js';
 import { openTask } from './room-open.js';
 import { nowOf, type Session } from './session.js';
 import { boardDetails, boardFold } from '../ui/board-actions.js';
@@ -49,6 +49,7 @@ export const boardPressed = (s: Session, target: Extract<Target, { kind: 'paneRo
     return true;
   }
   s.patch(openedFrom(hit));
+  if (hit.repo === undefined && hit.opens === '') return applyBoard(s, openedInChat(s.state().ui, s.state().screen.questions, hit.key), o.say);
   if (hit.repo === undefined) return openTask(s, o.attach, hit.opens);
   o.attachRepo(hit.repo);
   return true;

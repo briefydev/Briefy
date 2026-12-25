@@ -11,6 +11,7 @@ import type { Check, Verification } from './verify.js';
 import { pausedOutcome } from './legs.js';
 import { err, ok } from '../core/result.js';
 import { OWNER_ACCEPTED } from '../core/words.js';
+import { NOT_DIALLED_HERE } from '../core/profile.js';
 
 const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', changes: [{ path: 'sum.mjs', kind: 'modified', note: '' }], decisions: ['kept node:test'], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] };
 
@@ -121,6 +122,16 @@ describe('what the judge is shown', () => {
 });
 
 describe('the owner’s card, when the judge says ask', () => {
+  it('is raised for a worker with no sandbox where the dial that asks nobody was not set at this machine, and says why; for any other, none is', async () => {
+    const raised = async (lease: { readonly open?: true }): Promise<readonly unknown[]> => {
+      // As the judge answers a task whose retries are spent: it asks only where somebody can be asked.
+      const h = answering(bootHarness(), 'accept'), { judge, asked } = judgeSaying({ recourse: ({ canAsk }) => (canAsk ? { kind: 'ask' } : { kind: 'kill', why: 'the retries are spent' }) });
+      const next = await afterRefusal({ ...h, judge, nobodyAsked: (by) => by?.open !== true }, { ...TASK, lease }, { v: refusedBy('FAIL sum'), report: REPORT }, fresh());
+      return [asked.recourse[0]?.canAsk, h.seen.flatMap((e) => (e.type === 'question.asked' ? [e.text.endsWith(`\n${NOT_DIALLED_HERE}`)] : [])), 'outcome' in next && next.outcome.ok];
+    };
+    expect([await raised({ open: true }), await raised({})]).toEqual([[true, [true], true], [false, [], false]]);
+  });
+
   it('names the check and the last ten lines it printed, offers retry · accept · kill with what each does, and is the task’s', async () => {
     const h = bootHarness();
     answering(h, 'accept');

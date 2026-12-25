@@ -9,6 +9,7 @@ import { doorRange } from './door-range.js';
 import * as commands from '../providers/cli-bins.js';
 import * as processes from './spawn-off.js';
 import { tempDir } from './fixture.js';
+import { TerminalEnvironment } from './terminal-env.js';
 import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { createScratches, picturesOf } from './scratch.js';
@@ -342,6 +343,15 @@ describe('worker environment', () => {
 
   // Row 41 (2026-10-01), measured on a fresh repo with no .gitignore: a worker's own `python -m pytest` (Homebrew's
   // 3.14, pytest 9.1) left `?? __pycache__/` — two .pyc files the gate then read as uncommitted work, on a green task.
+  it('starts an open session from its terminal’s environment, whole, with Briefy’s own variables over it', () => {
+    const theirs = { PATH: '/theirs/bin', AWS_PROFILE: 'work', HTTPS_PROXY: 'http://proxy.test:1', BRIEFY_OWNER: 'another' }, environment = TerminalEnvironment.from(theirs);
+    const env = spawnEnv({ port: 7, environment, session: 'room-1 /home', jail: { shells: '/prepared' }, egress: { HTTPS_PROXY: 'http://holder.test:2' } });
+    expect(env).toMatchObject({ ...theirs, PORT: '7', BRIEFY_OPENED: 'room-1 /home', HTTPS_PROXY: 'http://holder.test:2' });
+    // The prepared shells are for the daemon's own PATH.
+    expect(env).not.toHaveProperty('BRIEFY_WORKER_PATH');
+    expect(spawnEnv({ port: 7 })).not.toHaveProperty('AWS_PROFILE');
+  });
+
   it('keeps Python’s bytecode out of the checkout a worker writes, as every check does', () => {
     expect(spawnEnv({ port: 1 })['PYTHONDONTWRITEBYTECODE']).toBe('1');
   });
@@ -360,13 +370,14 @@ describe('worker environment', () => {
 
   // S196: eslint held 650 MB beside four workers. A check's heap is capped and its pools run few threads; a worker's
   // own environment is left as it was, and a heap cap the owner set is theirs.
-  it('runs a check with a capped heap and few threads, and keeps a heap cap the owner set', () => {
+  it('runs a check with a capped heap and few threads, alone with neither, and keeps a heap cap the owner set', () => {
     vi.stubEnv('NODE_OPTIONS', '--enable-source-maps');
     try {
       const env = checkEnv();
       expect(env['NODE_OPTIONS']).toBe('--enable-source-maps --max-old-space-size=2048');
       expect([env['VITEST_MAX_WORKERS'], env['UV_THREADPOOL_SIZE'], env['GOMAXPROCS'], env['CARGO_BUILD_JOBS']]).toEqual(['2', '2', '2', '2']);
       expect([spawnEnv({ port: 1 })['NODE_OPTIONS'], spawnEnv({ port: 1 })['VITEST_MAX_WORKERS']]).toEqual(['--enable-source-maps', undefined]);
+      expect([checkEnv(true)['NODE_OPTIONS'], checkEnv(true)['GOMAXPROCS'], checkEnv(true)['CARGO_BUILD_JOBS'], checkEnv(true)['CI']]).toEqual(['--enable-source-maps', undefined, undefined, '1']);
       vi.stubEnv('NODE_OPTIONS', '--max-old-space-size=8192');
       expect(checkEnv()['NODE_OPTIONS']).toBe('--max-old-space-size=8192');
     } finally {

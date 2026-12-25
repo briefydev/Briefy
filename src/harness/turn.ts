@@ -1,6 +1,6 @@
 // One turn on the hot path (§3): stream first, dispatch tools between rounds, emit every step, never block the first token.
 import { toolText } from '../core/tool-text.js';
-import { startedOf } from '../core/turn-started.js';
+import { byStop, startedOf } from '../core/turn-started.js';
 import { picturesOpened } from '../providers/picture.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { z } from 'zod';
@@ -8,7 +8,7 @@ import { LATENCY, RAW } from '../core/budgets.js'; import { letsGoAt, restartsAt
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { faulted, tryAgain, withCause, type Cause, type Fault } from '../core/fault.js';
-import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
+import type { ChatMessage, ChatRequest, Finish, Image, Launch, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, CAPPED, shortOf } from '../providers/models.js';
 import { untilFirstWord, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { addUsage, answered, EMPTY_USAGE } from '../providers/types.js';
@@ -31,7 +31,7 @@ export type TurnOptions = {
   readonly kind: TurnKind;
   readonly input: string;
   /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */
-  readonly from?: string;
+  readonly from?: string; /** The turn is a checked terminal's own. */ readonly here?: boolean; /** How the chat's CLI runs it, where it has two ways (`providers/two-sessions.ts`). */ readonly launch?: Launch;
   /** What the model is sent for this turn, when it is more than the line: the state in front of it
    *  (`front-state.ts`). The transcript and the history keep `input` — the line as typed — and only the model
    *  sees this. Absent, the line is the message. */
@@ -47,8 +47,6 @@ export type TurnOptions = {
   readonly signal?: AbortSignal;
   /** The lines said to this turn while it runs, each handed over once: taken between rounds, where Briefy runs the tools. */
   readonly inbox?: () => readonly string[];
-  /** …and what landed on the work it handed out, as the model reads it. */
-  readonly landed?: () => readonly string[];
   /** Whether the turn filed any work, off the rows it is kept on, for the receipt (`turn-checked.ts`). */
   readonly filed?: () => boolean;
   /** How many of the thread's oldest tool outputs it no longer sends: the thread's own count, raised here once it is full. */
@@ -258,7 +256,7 @@ const failed = (t: TurnOptions, { error, fault, cause }: { readonly error: strin
   const moved = MOVED.safeParse(reason);
   const message = moved.success ? moved.data.moved : cutOr(t, reason, error, so);
   if (!moved.success) keepCut(t, at, message);
-  t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
+  t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...byStop(t.signal), ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
   return message === error ? faulted(message, { fault, cause }) : err(message);
 };
 const MOVED = z.object({ moved: z.string() });
@@ -336,9 +334,9 @@ const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted
   t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content });
   return { role: 'user', content };
 });
-/** **What the model hears between two rounds**: what a card it left behind came to, what landed, and what was said. */
+/** **What the model hears between two rounds**: what its calls brought beside their answers, and what was said. */
 const heardSince = (t: TurnOptions, cards: HeldByCards): readonly ChatMessage[] =>
-  t.provider.toolMode !== 'dispatch' ? [] : [...[...cards.since(), ...(t.landed?.() ?? [])].map((content) => ({ role: 'user' as const, content })), ...saidSince(t)];
+  t.provider.toolMode !== 'dispatch' ? [] : [...cards.since().map((content) => ({ role: 'user' as const, content })), ...saidSince(t)];
 /** The turn going on past an answer, what it said and then what it is told; null where it is told nothing. */
 const goingOn = (r: Round, messages: readonly ChatMessage[], lines: readonly ChatMessage[]): ChatMessage[] | null => lines.length === 0 ? null : [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
 /** The messages of the round after one that made no call, or null where the turn ends there. A call still waiting on its

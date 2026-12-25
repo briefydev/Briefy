@@ -12,3 +12,9 @@ export const toolText = (value: unknown): string => {
 
 /** The same as an MCP answer: what the chat's own servers say (`providers/mcp-rpc.ts Served.result`). */
 export const textResult = (value: unknown): Record<string, unknown> => ({ content: [{ type: 'text', text: toolText(value) }], isError: false });
+
+/** **Briefy's news beside a tool's answer**, a text of its own after it: the answer's own words stay as the tool gave them. */
+export const beside = (r: { readonly news?: () => string | undefined }): readonly string[] => {
+  const news = r.news?.();
+  return news === undefined ? [] : [news];
+};

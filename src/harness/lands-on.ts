@@ -5,10 +5,11 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { settingIn } from '../core/setting.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
+import { asItIs, type Heard } from '../memory/work-origin.js';
 import { titleOf } from '../ui/work-title.js';
 import { writeBranchFile } from '../workers/own-files.js';
 import { checkoutBranch, git as repoGit } from './landed.js';
-import { originPlace } from './pr-publication-remote.js';
+import { placeOf } from '../core/git-host.js';
 
 /** The branch your setting lands this repo's work on: its own first, then one held everywhere. Null where none is set. */
 export const intoSet = (repo: string): string | null => settingIn('into', repo)?.value ?? null;
@@ -47,7 +48,7 @@ const untold = (row: TaskRow | undefined, told: string | undefined): string | un
 };
 
 type Says = { readonly store: Pick<Store, 'task' | 'updateTask' | 'byKind'>; readonly bus: Pick<EventBus, 'emit'>; readonly repo: string };
-type Titled = Says & { readonly store: Pick<Store, 'tasks' | 'goal'> };
+type Titled = Says & { readonly store: Pick<Store, 'tasks' | 'goal'>; /** Who names the branch: a room's CLI is told it with its next prompt. */ readonly heard?: Heard | undefined };
 
 /** Work that lands on a branch of its own: not a goal's task, which lands with its goal, nor a review, which lands nothing. */
 const landsAlone = (row: TaskRow): boolean => row.goalId === null && row.mode !== 'review';
@@ -75,9 +76,9 @@ const onOrigin = async (repo: string, head: string): Promise<readonly string[]> 
 };
 
 /** Where origin is, or null where there is none. */
-const placeOfOrigin = async (repo: string): Promise<ReturnType<typeof originPlace> | null> => {
+export const placeOfOrigin = async (repo: string): Promise<Awaited<ReturnType<typeof placeOf>> | null> => {
   const origin = await repoGit(repo, ['remote', 'get-url', '--push', 'origin']);
-  return origin.ok ? originPlace(origin.value.trim()) : null;
+  return origin.ok ? placeOf(origin.value.trim()) : null;
 };
 /** The work's branch and landing, where it lands alone on a branch of its own; null otherwise. */
 const ownLanding = (store: Says['store'], taskId: string): { readonly branch: string; readonly landsOn: string } | null => {
@@ -113,10 +114,12 @@ export const landOn = async (d: Titled, taskId: string, branch: string): Promise
   if (refused !== null) return err(refused);
   const known = await repoGit(d.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${want}`]);
   if (!known.ok) return err(`this repo has no branch ${want} — \`git branch ${want}\` makes it, then /into ${taskId} ${want}`);
-  d.store.updateTask(taskId, { landsOn: want });
-  await sayLanding(d, taskId, { path: row.worktree ?? '', branch: row.branch ?? '' });
-  const was = row.landsOn === null || row.landsOn === want ? '' : ` — it was ${row.landsOn === '' ? 'none' : row.landsOn}`;
-  return ok(`${titleOf(taskId, d.store) || 'planned work'} lands on ${want} now${was}${await alongWith(d.repo, row.base, want)}`);
+  return (d.heard ?? asItIs)(taskId, async () => {
+    d.store.updateTask(taskId, { landsOn: want });
+    await sayLanding(d, taskId, { path: row.worktree ?? '', branch: row.branch ?? '' });
+    const was = row.landsOn === null || row.landsOn === want ? '' : ` — it was ${row.landsOn === '' ? 'none' : row.landsOn}`;
+    return ok(`${titleOf(taskId, d.store) || 'planned work'} lands on ${want} now${was}${await alongWith(d.repo, row.base, want)}`);
+  });
 };
 
 /** **What else a merge there brings** (task row 123): the work was cut from a commit; where the branch it now lands on

@@ -2,10 +2,16 @@
 // how it was tested, one small line at the foot — never the brief the worker was handed. The foot names the sealed
 // log by the start of its fingerprint (2026-09-25), and says nothing of a log that is not sealed yet.
 import { describe, expect, it } from 'vitest';
+import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
 import { seedStore } from '../memory/fixture.js';
+import { emptyReport } from '../workers/report.js';
+import type { Stamped } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
+import { unjailed } from '../workers/jail.js';
 import { plainSummary, prTitle, proofBody } from './pr-body.js';
 import { leftUnfixed, setDown } from './severity.js';
+import { verifyWorktree } from './verify.js';
+import { verifiedRows } from './verified-check.js';
 
 const BRIEF = 'Build Orders page with status tabs\nDone when: the change is committed on the task branch\nSpec:\nAccept: WHEN the page loads, THE SYSTEM SHALL show every order\nEvidence: report every Accept line';
 const body = (store: ReturnType<typeof seedStore>, summary = 'Added the Orders page.'): string => proofBody(store, { id: '4', brief: BRIEF, summary });
@@ -16,6 +22,14 @@ const withReport = (changes: number): ReturnType<typeof seedStore> => {
   const files = Array.from({ length: changes }, (_, i) => ({ path: `src/f${String(i)}.ts`, kind: 'added', note: `part ${String(i)}` }));
   store.updateTask('4', { report: JSON.stringify({ kind: 'report', summary: 'x', confidence: 1, changes: files, decisions: [], findings: [], lessons: [], open_questions: [], done_when: [] }) });
   return store;
+};
+
+type Verdict = Extract<Stamped, { type: 'task.verified' }>;
+/** The body's checks line after this verdict. */
+const checksIn = (verdict: Pick<Verdict, 'checks'> & Partial<Pick<Verdict, 'own' | 'ungated'>>): string | undefined => {
+  const store = withReport(0);
+  store.appendEvent({ type: 'task.verified', taskId: '4', passed: true, ...verdict, seq: 1, at: 1 });
+  return body(store).split('\n').find((l) => l.startsWith('- checks: '));
 };
 
 describe('a PR body a reviewer reads', () => {
@@ -39,13 +53,30 @@ describe('a PR body a reviewer reads', () => {
 
   // The row that says no check of the project's proved the work is Briefy's own, and never one of the checks that did.
   it('never lists Briefy’s own word that nothing proves the work as a check, and still lists a project’s check of that name', () => {
-    const line = (...checks: readonly { readonly name: string; readonly declared?: true; readonly warning?: true }[]): string | undefined => {
-      const store = withReport(0);
-      store.appendEvent({ type: 'task.verified', taskId: '4', passed: true, checks: ['committed', 'summary', 'checks'].map((name): { readonly name: string } => ({ name })).concat(checks).map((c) => ({ ...c, ok: true, evidence: '', rule: '' })), seq: 1, at: 1 });
-      return body(store).split('\n').find((l) => l.startsWith('- checks: '));
-    };
+    const line = (...checks: readonly { readonly name: string; readonly declared?: true; readonly warning?: true }[]): string | undefined =>
+      checksIn({ checks: ['committed', 'summary', 'checks'].map((name): { readonly name: string } => ({ name })).concat(checks).map((c) => ({ ...c, ok: true, evidence: '', rule: '' })) });
     const unproven = { name: 'proven', warning: true } as const, test = { name: 'test', declared: true } as const;
     expect([line(unproven), line(test, unproven), line(test), line({ name: 'proven', declared: true })]).toEqual(['- checks: none declared — this repo names no checks', '- checks: test ✓', '- checks: test ✓', '- checks: proven ✓']);
+    // An older verdict names the row `proven`; a check the project declares under either name is still its own.
+    expect([line({ ...unproven, name: 'project check' }), line({ name: 'project check', declared: true })]).toEqual(['- checks: none declared — this repo names no checks', '- checks: project check ✓']);
+  });
+
+  // The verdict is the verifier's own, in a repo whose one check covers only its docs.
+  it('says a declared check that covers none of the change did not run, never that it passed or that none is declared', async () => {
+    const dir = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }] }) }, 'base'), base = headSha(dir);
+    await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: emptyReport({ summary: 'add sum', changes: [{ path: 'sum.js', kind: 'added', note: '' }] }), sentBack: () => true });
+    const rows = verifiedRows(v), test = { name: 'test', ok: true, evidence: '', rule: '', declared: true as const };
+    expect([checksIn({ ...rows, ungated: v.ungated === true }), checksIn({ checks: [...rows.checks, test] }), checksIn({ checks: [{ name: 'checks', ok: false, evidence: '.briefy.json does not read', rule: '' }] })])
+      .toEqual(['- checks: none ran on this change — not run: docs', '- checks: docs not run · test ✓', '- checks: none recorded']);
+  });
+
+  // What a check printed is its own words: only the verdict's fields say whether it ran.
+  it('marks a check by the verdict’s fields whatever its output begins with, and names the checks the change itself adds', () => {
+    const ran = [{ name: 'test', ok: true, evidence: 'not run: 3 optional suites\n12 passed', rule: '', declared: true as const }, { name: 'lint', ok: false, evidence: 'did not run 2 rules; 1 error', rule: '', declared: true as const }];
+    const contract = { name: 'checks', ok: true, evidence: 'ungated', rule: '' };
+    expect([checksIn({ checks: ran }), checksIn({ checks: [...ran, { name: 'types', ok: false, evidence: 'no answer', rule: '', declared: true, notChecked: true }] }), checksIn({ checks: [contract], own: [{ name: 'render', ok: true, evidence: '', rule: '' }] }), checksIn({ checks: [contract] })])
+      .toEqual(['- checks: test ✓ · lint ✗', '- checks: test ✓ · lint ✗ · types not run', '- checks: none declared before this change — added by it: render ✓', '- checks: none declared — this repo names no checks']);
   });
 
   // GitHub reads `fix #5` in a body as "close issue 5 of this repo at the merge": Briefy's task numbers are not its issues.

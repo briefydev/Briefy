@@ -207,8 +207,8 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `front.select` | `id`, `fresh?` | picks the front model |
 | `role.set` | `role`, `id` | picks the model a role (worker, reviewer, supervisor) runs on |
 | `profile.get` | — | the dial: `manual`, `auto-edits`, `full-auto` or `plan` |
-| `profile.set` | `profile` | moves the dial |
-| `profile.confirm` | — | switches full-auto on for the repo: the person's own act (↵ on full-auto in the dial), with no card |
+| `profile.set` | `profile` | moves the dial; for the chat's session with no sandbox and a worker with none, a position not set in Briefy's own terminal on this machine counts as `manual` (`plan` stays `plan`) |
+| `profile.confirm` | — | switches full-auto on for the repo: the person's own act (↵ on full-auto in the dial), with no card; taken anywhere but in Briefy's own terminal on this machine, those two read the position as `manual` |
 | `daemon.held` | — | every task holding a worker or a program on this daemon now, in every repo: `[{id, repo, doing, since?}]` — what a stop would cut. `doing` is `running`, `running its checks`, `waiting on your answer` (parked on a card mid-step) or `agent tab, <state>`; an agent tab whose program is closed holds nothing. `since` is when its worker took it |
 | `daemon.stop` | optional `again: true` | stops the daemon, and says how many Briefy windows are open. Without `again` it first leaves a record in the home (`daemon.stopped`, taken away by the next daemon that listens), which every window reads when its knock finds no daemon: those windows stay stopped until you say so there, and a window over `--host` asks `briefy socket --knock`, which starts none while the record stands; `again` (a restart that starts the next daemon itself) leaves none, and the windows reconnect by themselves |
 
@@ -297,6 +297,8 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 |---|---|---|
 | `settings.get` | — | every setting a client does not already hold, for its folder — effort, reviews, fast mode, marks, the ceilings, the doors (connected or not, never a token), the machine's own facts |
 | `settings.set` | `line` | runs one settings choice (`/effort low`, `/marks symbols`, …) as the command it is, with no turn in the conversation; only the settings dialog's own choices are taken |
+| `ownwork.get` | `repo?` | whether the user's own work runs with no sandbox, as the daemon holds it for that project: `{value, here}`, or null where none is set; the project need not be attached |
+| `ownwork.set` | `own` (`sandbox`, `open` or null), `here?` | sets whether the user's own work runs with no sandbox, for every project or, with `here`, for this one; null takes it back to the default; answered only for Briefy's own terminal on this machine, and refused to every other client |
 | `command.options` | `source`, `taskId?`, `url?` | current saved choices for guided commands: memory, schedule, ledger, team, site, server, turn, finding, or recording; or `command`, the slash commands the chat's CLI lists as its own; labels and scope, never credentials |
 | `command.preview` | `name`, `values?` | reads the targets and effects of a supported action before it runs; returns `valid` and the full preview text without performing the action |
 | `schedule.preview` | `when` | validates a schedule and returns its next run and the daemon’s local time zone, without creating it |
@@ -331,7 +333,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   an event's or a task's empty answer stays empty, for its caller to say; its `model` names the model the vendor said
   served the turn, or `asked` the one it was asked to run on where the vendor named none), `turn.error`, `turn.retry`, `turn.unmodeled` (output of the front's model that Briefy does not read, shown as it
   came: its `kind` and `text`), `turn.doing` (what the
-  front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored),
+  front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored; `before` marks
+  what a line waits for before its `turn.started`, in Briefy's words, and an empty `text` says that wait is over),
   `turn.thinking` (the front's model thinking, where its vendor says so: a stretch opening, its running `tokens`
   estimate, 0 where the server gives none, said about once a second, its end as `ended` — the status row's, live only, never stored), `turn.calling` (the call the front's model
   is writing, where its vendor streams one: `callId`, the tool and its `input` as far as it is whole in Briefy's words,
@@ -344,13 +347,14 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   with an undo snapshot instead of a card: `id`, `command`, `root`, and `changed`, how many entries differ), `chat.unran` (`^Z` put the project back), `chat.repos` (git repositories a line of the chat's shell made below the project's root: `command`, `moved` of them moved aside into `folder`, never deleted, `left` still there, and `said`, the sentence that names them, with why for each one left), `chat.judged` (the judge read a shell line before its card, on the person's own line at auto-edits and above: the typed `line`, `command`, the `door` that answered (`sealed` or `cli`), `verdict` (`ordinary` ran it with no card, in the desk jail or, for a media viewer's AppleScript, with none), `why` the card would have shown in Briefy's own words, `ran`, `error` behind an unknown, and `spent`, the judge's tokens and `ms` where its call on the person's own CLI said them), `line.undone` (`^Z` took back a line
   you sent: `line`, its key, and `tasks`, the tasks it filed, stopped, and `folder` where it took a safety net back; no later `^Z` restarts them), `chat.cleared` (the folder's conversation
   starts again here — `/clear`, or the folder leaving the sidebar; replays and the front read from it, nothing is
-  deleted), `chat.restored` (`^Z` after leaving: it reads from `from` again), `ledger.noted` and `ledger.marked` (the
+  deleted), `chat.restored` (`^Z` after leaving: it reads from `from` again), `chat.followed` (the chat answered on the work it had handed out, by itself: `work`, each task or goal with the state it told), `ledger.noted` and `ledger.marked` (the
   chat's old ledger: found only in stores written before 2026-12-13, never emitted now), `front.selected`, `front.saved` (the id `id` the chat's CLI, `by`, saves this conversation under), `front.restarted` (`whole`: turns carried as they were; `carried`: turns carried in words; `letGo` where older tool outputs had been let go; `lost` where that CLI could not take it up again), `front.suggested` (the chat model's own guess at the developer's next line, drawn
   dim in an empty composer under the answer to its `turnId`), `models.discovered`,
   `theme.changed`, `profile.changed`, `shadow.changed`, `shadow.compared`, `settings.changed` (a setting moved: each client reads its own values again),
   `tour.step` (a dry-run caption, stage `n` of `of` — or, with `of` 0, a one-time tip, with `taskId` where it is about one task).
 - **Cards:** `question.asked` (with `callId` where the card asks leave for one of the front's calls: that call's row
-  says it waits on you), `question.answered`, `permission.request`, `permission.decision`,
+  says it waits on you, and `turnId` where one of the front's turns raised it: a turn's worked time leaves out only its
+  own cards), `question.answered`, `permission.request`, `permission.decision`,
   `supervisor.decided`, `decision.made`, `decision.reversed`, `task.answered`.
 - **Request records:** `request.diagnostic` (a saved failure, correction or owner-needed observation tied to the original request and its committed source event; unknown causes remain unknown).
 - **Tasks:** `task.correction` (a saved correction allowance: task creation time, revision, retry counts and recorded cause; it does not start work by itself), `task.created` (a review's carries `reviewOf`, the id of the task it reviews, and a `task.renamed` with its name comes right after it; one a line you sent filed carries `line`, its key `id` and its `text`, which `^Z` takes back whole; one the chat filed from a line you typed carries `owner`, that line whole, which its worker and its reviewer read above the brief), `task.compiled`, `task.started`, `task.progress` (the declared check's scoped form on what the task changed; a red one carries `excerpt`, its failing tests or first lines capped by `PROGRESS.excerptLines` and `excerptLineChars` — or why it could not start — kept as the task row’s `excerpt`, whose first line the board shows beside the check’s reading; one that did not pass and was killed at its cap, its whole process group with it, carries `timedOut`), `task.told` (`queued` where the words wait for a later leg: the task is not running, or its turn did not take them), `task.heard` (the `words` a worker took into its turn, once it answered; with `again`, words a worker took whose attempt then changed nothing, owed to the session that takes over; a task restarted reads back as told only the words no `task.heard` names), `task.paused`,

@@ -7,7 +7,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { REVIEW } from '../core/budgets.js'; import { fitted } from '../core/fit.js';
 import { briefLine } from '../core/intent.js';
-import type { Curator } from '../memory/curator.js';
+import type { Curator } from '../memory/curator.js'; import { GITHUB } from '../memory/kinds.js';
 import { taskIn, taskRows, type PrRow, type Store, type TaskRow } from '../memory/store.js';
 import { filedAs } from '../memory/work-origin.js';
 import type { StartTask } from '../tools/types.js';
@@ -133,9 +133,9 @@ const previousFixes = async (d: PrFixDeps, pr: PrRow): Promise<string> => {
 };
 
 /** The repair's task, on the PR's own branch. */
-const startFix = (d: PrFixDeps, pr: PrRow, brief: string, patch: Partial<PrRow>): Result<string, Error> => {
+const startFix = (d: PrFixDeps, pr: PrRow, { brief, commented }: { readonly brief: string; /** It quotes what somebody said on the PR: others' work, whatever it hangs under. */ readonly commented: boolean }, patch: Partial<PrRow>): Result<string, Error> => {
   // The repair spends the request of the work that opened the PR (`accounting-parent.ts fileChild`).
-  const filed = fileChild(d.store, { id: pr.workId, repo: pr.repo }, () => d.store.addTaskFrom({ kind: 'pr-fix', ref: pr.workId }, brief, 'implement'));
+  const filed = fileChild(d.store, { id: pr.workId, repo: pr.repo }, () => d.store.addTaskFrom({ kind: 'pr-fix', ref: pr.workId, ...(commented ? { facts: { others: true } } : {}) }, brief, 'implement'));
   if (!filed.ok) return filed;
   d.store.updateTask(filed.value, { reviewOf: pr.workId, repo: pr.repo, base: pr.pushed });
   d.store.keepPr(pr.workId, { ...patch, fixing: filed.value });
@@ -193,7 +193,7 @@ export const fileFix = async (d: PrFixDeps, pr: PrRow, fix: Fix): Promise<void> 
     return;
   }
   const brief = fixBrief(pr, fix, tails, previous);
-  const filed = startFix(d, pr, brief, { seen: [...pr.seen, ...fix.keys], tries: tried(pr, fix.keys), answering: fix.said.map((s) => ({ key: s.key, thread: s.thread })) });
+  const filed = startFix(d, pr, { brief, commented: fix.said.length > 0 }, { seen: [...pr.seen, ...fix.keys], tries: tried(pr, fix.keys), answering: fix.said.map((s) => ({ key: s.key, thread: s.thread })) });
   if (!filed.ok) {
     sayPr(d, pr.workId, `PR #${String(pr.number)}: ${why} — the fix could not be filed: ${filed.error.message}`);
     return;
@@ -238,7 +238,7 @@ const learn = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<readonly s
   const rule = pr.answering.length === 0 ? undefined : lessons.find((l) => !CHECK_LESSON.test(l));
   if (rule === undefined) return learnt;
   const said = await keepOrAsk(d, { question: `${n}: a reviewer on GitHub taught this. Keep it as a standing line?\n  ${rule}`, taskId: pr.workId }, () => {
-    const kept = d.curator.propose({ text: rule, kind: 'feedback', tags: [], source: `github:pr-${String(pr.number)}`, provenance: 'user', confidence: 1 });
+    const kept = d.curator.propose({ text: rule, kind: 'feedback', tags: [], source: `${GITHUB}pr-${String(pr.number)}`, provenance: 'user', confidence: 1 });
     return Promise.resolve(kept.ok ? ok(kept.value.ack) : err(kept.error));
   });
   return said === null ? learnt : [...learnt, said];

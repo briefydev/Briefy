@@ -13,10 +13,10 @@ const DRAFTED_MS = 1_500;
 
 type World = { readonly dir: string; readonly h: ReturnType<typeof bootHarness>; readonly compile: ReturnType<typeof createCompiler>; readonly seen: Stamped[] };
 
-const world = async (): Promise<World> => {
+const world = async (own: readonly string[] = []): Promise<World> => {
   const dir = await fixtureRepo({ 'src/a.ts': 'export {};\n' }, 'init');
   const h = bootHarness();
-  const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
+  const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir, ownContext: (id) => own.includes(id) });
   const seen: Stamped[] = [];
   h.bus.subscribe((e) => seen.push(e));
   return { dir, h, compile, seen };
@@ -43,13 +43,17 @@ const saidSpec = (w: World, taskId: string): boolean => w.seen.some((e) => e.typ
 
 const LINES = ['add a todo list', 'add a delete button'];
 
+/** Two tasks of g1, approved once their drafts are written. */
+const drafted = async (w: World): Promise<readonly string[]> => {
+  plan(w, 'g1', LINES);
+  // A draft ends on the repo's own paths (`git ls-tree`): nothing on the bus says when, by design.
+  await new Promise((resolve) => setTimeout(resolve, DRAFTED_MS));
+  return approve(w, 'g1', LINES);
+};
+
 describe('specs drafted ahead (row 59)', () => {
   it.each(['resumed', 'awaiting', 'failed'] as const)('keeps drafts through %s until their tasks start — nothing said again', async (state) => {
-    const w = await world();
-    plan(w, 'g1', LINES);
-    // A draft ends on the repo's own paths (`git ls-tree`): nothing on the bus says when, by design.
-    await new Promise((resolve) => setTimeout(resolve, DRAFTED_MS));
-    const [first] = approve(w, 'g1', LINES);
+    const w = await world(), [first] = await drafted(w);
     w.h.bus.emit({ type: 'goal.resumed', goalId: 'g1' });
     if (state !== 'resumed') w.h.bus.emit({ type: 'goal.dropped', goalId: 'g1', state, reason: 'can resume' });
     const out = await compileOf(w, first ?? '', briefOf({ line: LINES[0] ?? '', mode: 'implement' }));
@@ -71,6 +75,16 @@ describe('specs drafted ahead (row 59)', () => {
     w.h.bus.emit({ type: 'goal.approved', goalId: 'g1', taskIds: [filed.value] });
     await compileOf(w, filed.value, brief);
     expect(saidSpec(w, filed.value)).toBe(false);
+  });
+
+  it('drafts for the goal its plan is of: one that is the user’s own gets their corrections alone', async () => {
+    for (const own of [['g1'], []]) {
+      const w = await world(own), others = 'a todo list keeps its rows across a reload';
+      w.h.store.insertMemory({ text: others, kind: 'feedback', repo: w.dir, source: 'tool:t1' });
+      const [first] = await drafted(w), out = await compileOf(w, first ?? '', briefOf({ line: LINES[0] ?? '', mode: 'implement' }));
+      // Taken from the draft: the task itself is not the user's here, so one compiled now would say it.
+      expect([saidSpec(w, first ?? ''), parseSpec(out.brief)?.omissions.some((a) => a.shall === others)]).toEqual([false, own.length === 0]);
+    }
   });
 
   it('starts a dependent on its draft with its predecessors’ reports on the line it was started with', async () => {

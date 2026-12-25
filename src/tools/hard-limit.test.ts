@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { fixtureRepo } from '../workers/fixture.js';
+import * as folders from '../workers/named-folders.js';
 import { toolCtx } from './fixture.js';
 import { chatPictures, picturesOf } from '../workers/scratch.js';
 import { hardLimit, UNREAD_LINE } from './hard-limit.js';
@@ -78,6 +79,16 @@ describe('the one reading of which commands ask first', () => {
     expect(await unasked(theirs)).toEqual([]);
   });
 
+  it('asks nothing for a dot folder the user named, in the sandbox alone, and still asks for the one beside it', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.txt': 'x\n' }, 'base')), KEPT = 'it opens a folder where keys and logins are kept';
+    const named = vi.spyOn(folders, 'namedFolders').mockReturnValue([join(homedir(), '.kit')]);
+    try {
+      expect(await Promise.all(['cat ~/.kit/data', 'cat ~/.kits/data', 'cat ~/.ssh/config'].map((line) => hardLimit(line, ctx, null, { jailed: true })))).toEqual([null, KEPT, KEPT]);
+      expect(await hardLimit('cat ~/.kit/data', ctx, null)).toBe(KEPT);
+    } finally { named.mockRestore(); }
+    expect(await hardLimit('cat ~/.kit/data', ctx, null, { jailed: true })).toBe(KEPT);
+  });
+
   it('says which of them it is: a secret, a folder where keys are kept, or Briefy’s own home', async () => {
     const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
     expect(await hardLimit('cat .env', ctx, null)).toBe('it reads a secret');
@@ -91,7 +102,18 @@ describe('the one reading of which commands ask first', () => {
     // The pictures its own browser goals took are the chat's to read; another task's are not.
     expect(await Promise.all([chatPictures(), picturesOf('/wt/other')].map((dir) => hardLimit(`cat ${join(dir, 'a.jpg')}`, ctx, null)))).toEqual([null, 'it opens Briefy’s own settings and records']);
     // In the chat's sandbox (`sandbox.ts`) that home takes no write, so a line that names it asks nothing.
-    expect(await hardLimit(own, ctx, null, true)).toBeNull();
+    expect(await hardLimit(own, ctx, null, { jailed: true })).toBeNull();
+  });
+
+  it.each([{ jailed: true }, { asYou: true }] as const)('lets a line run as %j read the session’s own long outputs, and nothing beside them', async (where) => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.txt': 'x' }, 'base')), session = join(homedir(), '.some-cli', 'projects', 'p', 's1'), saved = join(session, 'tool-results');
+    const said = (line: string, run: Parameters<typeof hardLimit>[3] = { ...where, saved }): Promise<string | null> => hardLimit(line, ctx, null, run);
+    expect(await Promise.all([`grep -n word ${join(saved, 'b1.txt')}`, `tail -5 ${join(saved, 'b1.txt')} | sort`, `sh -c 'cat ${join(saved, 'b1.txt')}'`].map((line) => said(line)))).toEqual([null, null, null]);
+    const closed = [`${session}.jsonl`, join(session, 'other.txt'), join(homedir(), '.some-cli', 'projects', 'p', 's2', 'tool-results', 'b2.txt'), join(saved, '..', '..', 's3.jsonl'), join(homedir(), '.some-cli', 'settings.json')];
+    for (const file of closed) expect(await said(`cat ${file}`), file).toBe('it opens a folder where keys and logins are kept');
+    expect(await said(`cat ${join(saved, 'b1.txt')} ${closed[0] ?? ''}`)).toBe('it opens a folder where keys and logins are kept');
+    // Elsewhere with no sandbox, the line asks as before.
+    expect(await said(`cat ${join(saved, 'b1.txt')}`, { saved })).toBe('it opens a folder where keys and logins are kept');
   });
 
   it('decides a read of a variable still being asked about on the answer, not before it', async () => {
@@ -126,8 +148,8 @@ describe('the one reading of which commands ask first', () => {
     const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
     const publishing = ['git push', 'npm publish', 'gh repo create x --public', "bash -c 'git push'", 'git push "unclosed'];
     expect(await Promise.all(publishing.map((line) => hardLimit(line, ctx, null)))).not.toContain(null);
-    expect(await Promise.all(publishing.map((line) => hardLimit(line, ctx, null, true)))).toEqual(publishing.map(() => null));
-    expect(await Promise.all(['cat .env', 'sudo ls', 'git push && cat .env'].map((line) => hardLimit(line, ctx, null, true)))).toEqual(['it reads a secret', 'it runs as the administrator', 'it reads a secret']);
+    expect(await Promise.all(publishing.map((line) => hardLimit(line, ctx, null, { jailed: true })))).toEqual(publishing.map(() => null));
+    expect(await Promise.all(['cat .env', 'sudo ls', 'git push && cat .env'].map((line) => hardLimit(line, ctx, null, { jailed: true })))).toEqual(['it reads a secret', 'it runs as the administrator', 'it reads a secret']);
   });
 
   it('asks before a line deletes or replaces a file of yours past the project', async () => {

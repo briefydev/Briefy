@@ -326,6 +326,19 @@ describe('asked again when the list is read on an old catalog (task row 58: "the
     }, picks);
   });
 
+  it('a name typed for a role or a pin is judged on a fresh list, where a key row no longer looks like the only one', async () => {
+    await onServedFront(async ({ door, booted }) => {
+      const row = (id: string, quota: 'api' | 'plan'): providers.Candidate => ({ ...offlineCandidate(), id, model: 'gpt-6-astra', short: 'gpt-6-astra', quota });
+      vi.spyOn(providers, 'candidates').mockImplementation(() => [...discovered('codex-thread').filter((m) => m === 'gpt-6-astra').map((m) => row(`codex-thread:${m}`, 'plan')), row('openai-api:gpt-6-astra', 'api')]);
+      const role = vi.spyOn(booted.front, 'chooseRole'), pin = vi.spyOn(booted.tasks, 'pin');
+      for (const command of ['/role worker', '/pin 4']) {
+        at(NOW - STALE_MS - 1);
+        expect(turnText(await booted.front.run(`${command} gpt-6-astra`))).toContain(`2 models are called gpt-6-astra: codex-thread:gpt-6-astra (your ChatGPT plan), openai-api:gpt-6-astra (your API key) · ${command} <id> picks one`);
+      }
+      expect([door.asks(), role.mock.calls, pin.mock.calls]).toEqual([2, [], []]);
+    });
+  });
+
   // 2026-11-16: `/use <id>` said "no such front" off the kept list, the same gap as `/role`'s.
   it('a /use pick waits for the same one ask, and an id nobody offers keeps today’s words after one ask', async () => {
     await onServedFront(async ({ door, booted, said }) => {

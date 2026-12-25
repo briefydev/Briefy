@@ -15,6 +15,8 @@ import { OPTION_DIGITS } from './keys.js';
 import { DOCK_ID } from './screens/cockpit-dock.js';
 import type { Chip } from './offer.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
+import type { Patch } from './keymap-cmd.js';
+import type { Question } from './state.js';
 import { topModal } from './modal-stack.js';
 import type { BoardSection } from './screens/board-types.js';
 
@@ -35,13 +37,20 @@ export const boardHasKeys = (c: { readonly ui: Pick<Ui, 'cockpit'> }): boolean =
 /** The keys back in the chat: Esc from the board, a letter the board has no use for, and a paste (`pty-input.ts`). */
 export const toChat = (c: Pick<KeyContext, 'ui'>): Extract<Command, { type: 'patch' }> => ({ type: 'patch', patch: { cockpit: focusPane(c.ui.cockpit, DOCK_ID) } });
 
+const cardsOf = (c: KeyContext): readonly Question[] => c.questions ?? (c.question === null ? [] : [c.question]);
+/** A row that is no task's, opened: the chat, with the row's card brought up where it is of one, put away or behind another. */
+export const openedInChat = (ui: Ui, questions: readonly Question[], key: string): readonly Patch[] => {
+  const card = questions.find((q) => q.questionId === key);
+  return [toChat({ ui }), ...(card === undefined ? [] : summon(ui, card))];
+};
+
 /** ⏎ on a row: its task opens as a click on it in the crew opens it (`room-open.ts openTask`) — one of your own agents
  *  on its own tab with your keys (task row 65), a task of Briefy's own on the worker tab you were last on: the
  *  selection moves, and the Briefy tab gives the screen to that tab (`showIn`). */
 const opened = (c: KeyContext, row: BoardKey): Command[] => {
   if (row.repo !== undefined) return [{ type: 'line', text: `/repo ${row.repo}` }];
   // What is no task yet — a card no row carries, a goal being planned (`board-goals.ts`) — is in the chat.
-  if (row.opens === '') return [toChat(c)];
+  if (row.opens === '') return [...openedInChat(c.ui, cardsOf(c), row.key)];
   return c.rows.some((r) => r.taskId === row.opens && r.room === true) ? [...(row.loud ? [{ type: 'patch' as const, patch: openedFrom(row) }] : []), { type: 'go-room', taskId: row.opens }] : [{ type: 'patch', patch: { selected: row.opens, ...openedFrom(row) } }];
 };
 
@@ -148,8 +157,7 @@ const changesKey = (c: KeyContext, row: BoardKey): Command[] | null => {
 };
 
 const questionFor = (c: KeyContext, row: BoardKey): KeyContext['question'] => {
-  const questions = c.questions ?? (c.question === null ? [] : [c.question]);
-  return questions.find((q) => q.questionId === row.key || q.taskId === row.opens) ?? null;
+  return cardsOf(c).find((q) => q.questionId === row.key || q.taskId === row.opens) ?? null;
 };
 const writtenAnswer = (c: KeyContext, question: NonNullable<KeyContext['question']>): Command[] => {
   const address = addressCard({ ...c, question, input: ' ' });

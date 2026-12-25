@@ -4,10 +4,12 @@ import { fakeDone } from './completion-fixture.js';
 import { describe, expect, it } from 'vitest';
 import { ok } from '../core/result.js';
 import type { KeptFile, Stamped } from '../core/events.js';
-import { bootHarness, noTasks } from './fixture.js';
+import { bootHarness, noTasks, recordedHarness } from './fixture.js';
 import type { Profile } from './modes.js';
 import { NO_CLIENT, WITHDRAWN } from './ask.js';
 import { createRaces, startRace } from './race.js';
+import { ownWorkIn } from '../memory/store-goals.js';
+import { TerminalEnvironment } from '../workers/terminal-env.js';
 import { deckKept } from './task-fixture.js';
 import type { AdapterId } from '../workers/adapter.js';
 
@@ -21,6 +23,22 @@ const racing = async (h: ReturnType<typeof bootHarness>, adapters: readonly Adap
   return { pins, started, cards, said: await startRace({ store: h.store, bus: h.bus, tasks, ask }, 'add a dark mode toggle') };
 };
 
+it('says of every attempt that it was filed as the person, from their terminal, where it was started on a turn of theirs', async () => {
+  const h = bootHarness(), tasks = { ...noTasks, adapters: (): readonly AdapterId[] => ['codex', 'raw-openai'], pin: () => ok(''), start: () => undefined };
+  const own = ownWorkIn(() => h.store, () => undefined), terminal = TerminalEnvironment.from({ TYPED_IN: 'a terminal' });
+  await startRace({ store: h.store, bus: h.bus, tasks, asPerson: own.asPersonIn(terminal), ask: () => Promise.resolve('race') }, 'add a dark mode toggle');
+  const rows = h.store.tasks();
+  expect(rows.ok && rows.value.map((r) => r.origin)).toEqual([{ kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'codex', ranAsPerson: true } }, { kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'raw-openai', ranAsPerson: true } }]);
+  expect(rows.ok && rows.value.map((r) => own.terminalOf([r.id])?.variables())).toEqual([{ TYPED_IN: 'a terminal' }, { TYPED_IN: 'a terminal' }]);
+});
+
+it('says nothing of the person with a race started on no turn of theirs', async () => {
+  const h = bootHarness();
+  await racing(h, ['codex', 'raw-openai']);
+  const rows = h.store.tasks();
+  expect(rows.ok && rows.value.map((r) => r.origin?.facts)).toEqual([{ attempts: 2, by: 'codex' }, { attempts: 2, by: 'raw-openai' }]);
+});
+
 const lastWord = (seen: readonly Stamped[], id: string): string => seen.filter((e): e is Extract<Stamped, { type: 'task.alert' }> => e.type === 'task.alert' && e.taskId === id).at(-1)?.detail ?? '';
 
 const reviewed = (h: ReturnType<typeof bootHarness>, id: string, blocking: number): void => {
@@ -29,20 +47,25 @@ const reviewed = (h: ReturnType<typeof bootHarness>, id: string, blocking: numbe
 
 /** Two attempts racing on a fresh harness, and a merge that notes what it merged. */
 const twoRacing = async () => {
-  const h = bootHarness();
+  const h = recordedHarness();
   await racing(h, ['codex', 'raw-openai']);
   const merged: string[] = [];
   return { h, merged, merge: (id: string) => { merged.push(id); return Promise.resolve(ok('opened')); } };
+};
+
+/** One Briefy's coordinator: started, `play` heard, and stopped once what that settled is done. */
+const oneBriefy = async (d: Parameters<typeof createRaces>[0], play: () => void = () => undefined): Promise<void> => {
+  const races = createRaces(d);
+  play();
+  await new Promise((r) => setTimeout(r, 0));
+  races.stop();
 };
 
 /** A race of two with the coordinator on, played by `play`: what it merged, and the harness. */
 const raced = async (play: (h: ReturnType<typeof bootHarness>) => void, passed?: Readonly<Record<string, number>>): Promise<{ readonly h: ReturnType<typeof bootHarness>; readonly merged: readonly string[] }> => {
   const { h, merged, merge } = await twoRacing();
   const cross = passed === undefined ? {} : { cross: () => Promise.resolve(new Map(Object.entries(passed))) };
-  const races = createRaces({ store: h.store, bus: h.bus, merge, ...cross });
-  play(h);
-  await new Promise((r) => setTimeout(r, 0));
-  races.stop();
+  await oneBriefy({ store: h.store, bus: h.bus, merge, ...cross }, () => { play(h); });
   return { h, merged };
 };
 
@@ -173,6 +196,34 @@ describe('a race', () => {
     });
   });
 
+  /** A race of two finished attempts, each `[id, must-fix]` of a list read while one Briefy ran, and what each Briefy in turn merged. */
+  const acrossRestarts = async (lives: readonly (readonly (readonly [string, number])[])[], before: (h: ReturnType<typeof bootHarness>) => void = () => undefined) => {
+    const { h, merged, merge } = await twoRacing(), took: string[][] = [];
+    for (const id of ['1', '2']) expect(fakeDone(h.store, id).ok).toBe(true);
+    before(h);
+    for (const read of lives) {
+      const had = merged.length;
+      await oneBriefy({ store: h.store, bus: h.bus, merge }, () => { for (const [id, left] of read) reviewed(h, id, left); });
+      took.push(merged.slice(had));
+    }
+    return { h, took };
+  };
+
+  it('counts a review read before a restart, and decides once the other attempt is read after it', async () => {
+    const { h, took } = await acrossRestarts([[['1', 2]], [['2', 0]]]);
+    expect([took, lastWord(h.seen, '1').startsWith('race r1: lost to #2 — 2 must-fix left')]).toEqual([[[], ['2']], true]);
+  });
+
+  it('is decided at the start where nothing was left to hear, and never again, whatever is read later', async () => {
+    const { h, took } = await acrossRestarts([[], [], [['2', 0]]], (h) => { reviewed(h, '1', 1); reviewed(h, '2', 2); });
+    expect([took, h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take').length]).toEqual([[['1'], [], []], 2]);
+  });
+
+  it('is left as it is at the start where an attempt was merged by hand', async () => {
+    const { took } = await acrossRestarts([[]], (h) => { reviewed(h, '1', 0); reviewed(h, '2', 0); expect(h.store.updateTask('1', { state: 'merged' }).ok).toBe(true); });
+    expect(took).toEqual([[]]);
+  });
+
   it('never ships an attempt that failed, however cheap — and decides nothing before all have settled', async () => {
     const { merged } = await raced((h) => {
       expect(fakeDone(h.store, '2', { costUsd: 3 }).ok).toBe(true);
@@ -193,16 +244,15 @@ describe('a race of results to look at', () => {
     const asked: { readonly text: string; readonly options: readonly string[] }[] = [];
     const dial = o.profile;
     const pick = (text: string, options: readonly string[]): Promise<string> => { asked.push({ text, options }); o.meanwhile?.(h); return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer); };
-    const races = createRaces({ store: h.store, bus: h.bus, merge, pick, ...(dial === undefined ? {} : { profile: () => dial }) });
-    kept.forEach((files, i) => {
-      const taskId = String(i + 1);
-      expect(fakeDone(h.store, taskId).ok).toBe(true);
-      h.store.appendEvent({ type: 'task.verified', taskId, passed: true, checks: [{ name: 'deck', ok: true, evidence: 'built', rule: '', kept: [...files] }], seq: 900 + i, at: 900 + i });
+    await oneBriefy({ store: h.store, bus: h.bus, merge, pick, ...(dial === undefined ? {} : { profile: () => dial }) }, () => {
+      kept.forEach((files, i) => {
+        const taskId = String(i + 1);
+        expect(fakeDone(h.store, taskId).ok).toBe(true);
+        h.store.appendEvent({ type: 'task.verified', taskId, passed: true, checks: [{ name: 'deck', ok: true, evidence: 'built', rule: '', kept: [...files] }], seq: 900 + i, at: 900 + i });
+      });
+      reviewed(h, '1', 2);
+      reviewed(h, '2', 0);
     });
-    reviewed(h, '1', 2);
-    reviewed(h, '2', 0);
-    await new Promise((r) => setTimeout(r, 0));
-    races.stop();
     return { h, merged, asked };
   };
 

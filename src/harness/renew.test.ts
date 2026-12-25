@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { DEFAULT_CONFIG, type Config } from '../core/config.js';
+import { DEFAULT_CONFIG, readConfig, writeConfig, type Config } from '../core/config.js';
 import type { Stamped } from '../core/events.js';
 import { previousKey, repoIdOf } from '../core/repo.js';
+import { paths } from '../core/paths.js';
 import { repoKey } from '../core/same-path.js';
+import { settingIn, holdSettings, type Settings } from '../core/setting.js';
 import { createCurator } from '../memory/curator.js';
 import { compileMemory } from '../memory/compile.js';
 import { forRepo } from '../memory/store-repo.js';
@@ -27,7 +29,7 @@ type Stand = RenewDeps & { readonly seen: readonly Stamped[]; readonly held: () 
 const stand = (repo: string): Stand => {
   const shared = freshStore();
   const { bus, seen } = recording();
-  let config: Config = { ...DEFAULT_CONFIG, fullAuto: [repo] };
+  let config: Config = { ...DEFAULT_CONFIG, fullAuto: [repo], dials: { [repo]: 'full-auto', '/other': 'manual' }, dialsHere: { [repo]: 'full-auto', '/other': 'manual' } };
   return {
     shared,
     store: forRepo(shared, repo),
@@ -139,7 +141,7 @@ describe('which repo a folder holds now', () => {
     expect(compileMemory(d.shared, aside).card).toContain('todo app');
     const kept = d.shared.markOf(aside);
     expect(kept.ok && kept.value?.id).toBe(old);
-    expect(d.held().fullAuto).toEqual([]);
+    expect([d.held().fullAuto, d.held().dialsHere]).toEqual([[], { '/other': 'manual' }]);
     expect(existsSync(worktreeRoot(repo))).toBe(false);
     const said = renewed(d);
     expect(said).toHaveLength(1);
@@ -209,6 +211,79 @@ describe('which repo a folder holds now', () => {
     await renew(d, moved);
     const rows = forRepo(d.shared, moved).tasks();
     expect(rows.ok && rows.value.map((t) => [t.brief, t.state, t.summary])).toEqual([['build a todo app', 'queued', '']]);
+  });
+
+  it('takes its own setting for the user’s work along when its folder moved, and leaves none that opens it to another repo', async () => {
+    const { repo, d } = await known(), moved = repoKey(join(await tempDir(), 'todo'));
+    holdSettings({ [repo]: { ownWork: 'open' } });
+    renameSync(repo, moved);
+    await renew(d, moved);
+    expect([settingIn('ownWork', moved), settingIn('ownWork', repo)]).toEqual([{ value: 'open', here: true }, null]);
+    rebuilt(moved);
+    await renew(d, moved);
+    expect(settingIn('ownWork', moved)).toBeNull();
+    await writeConfig(paths.config, { prefer: {} });
+  });
+
+  it('has no setting of its own that takes the sandbox off where it was not seen before, or its id cannot be read, and keeps its sandbox', async () => {
+    const seen = await known(), unread = await known(), arrived = join(await tempDir(), 'copy');
+    execFileSync('git', ['clone', '-q', seen.repo, arrived]);
+    execFileSync('git', ['-C', arrived, 'config', 'briefy.id', seen.old]);
+    rmSync(join(unread.repo, '.git', 'config'));
+    mkdirSync(join(unread.repo, '.git', 'config'));
+    const after = async (d: Stand, repo: string, value: 'open' | 'sandbox'): Promise<unknown> => { holdSettings({ [repo]: { ownWork: value } }); await renew(d, repo); return settingIn('ownWork', repo); };
+    expect(await after(seen.d, repoKey(await tempRepo()), 'open'), 'first seen').toBeNull();
+    expect(await after(seen.d, repoKey(arrived), 'open'), 'known id at a new path').toBeNull();
+    expect(await after(unread.d, unread.repo, 'open'), 'unreadable').toBeNull();
+    expect(await after(seen.d, repoKey(await tempRepo()), 'sandbox'), 'its sandbox').toEqual({ value: 'sandbox', here: true });
+    await writeConfig(paths.config, { prefer: {} });
+    holdSettings({});
+  });
+
+  it('leaves the next repo at its path nothing that takes the sandbox off in the file, though its config could not be read', async () => {
+    const { repo, d } = await known(), kept = async (): Promise<Settings> => (await readConfig(paths.config)).prefer, config = join(repo, '.git', 'config');
+    await writeConfig(paths.config, { prefer: { [repo]: { ownWork: 'open', into: 'dev' } } });
+    holdSettings(await kept());
+    renameSync(config, `${config}.away`);
+    mkdirSync(config);
+    await renew(d, repo);
+    expect([settingIn('ownWork', repo), await kept()]).toEqual([null, { [repo]: { ownWork: 'open', into: 'dev' } }]);
+    rmSync(repo, { recursive: true, force: true });
+    renameSync(await tempRepo(), repo);
+    execFileSync('git', ['-C', repo, 'config', 'briefy.id', 'another']);
+    await renew(d, repo);
+    expect(await kept()).toEqual({ [repo]: { into: 'dev' } });
+    await writeConfig(paths.config, { prefer: {} });
+    holdSettings({});
+  });
+
+  it('marks a repo new at its path only once the file keeps none that takes the sandbox off, and takes it out at a later open', async () => {
+    const { repo: taken, d } = await known(), fresh = repoKey(await tempRepo()), away = `${paths.config}.away`;
+    rebuilt(taken);
+    await writeConfig(paths.config, { prefer: { [taken]: { ownWork: 'open' }, [fresh]: { ownWork: 'open' } } });
+    renameSync(paths.config, away);
+    mkdirSync(paths.config);
+    for (const repo of [taken, fresh]) {
+      expect((await renew(d, repo)).mark).not.toBe('');
+      expect(d.shared.markOf(repo)).toEqual({ ok: true, value: null });
+    }
+    rmSync(paths.config, { recursive: true });
+    renameSync(away, paths.config);
+    for (const repo of [taken, fresh]) {
+      const { mark } = await renew(d, repo);
+      expect(d.shared.markOf(repo)).toMatchObject({ ok: true, value: { id: mark } });
+    }
+    expect((await readConfig(paths.config)).prefer).toEqual({});
+    holdSettings({});
+  });
+
+  it('takes none from the path it moved to, which another project had set', async () => {
+    const { repo, d } = await known(), moved = repoKey(join(await tempDir(), 'todo'));
+    await writeConfig(paths.config, { prefer: { [moved]: { ownWork: 'open' } } });
+    holdSettings((await readConfig(paths.config)).prefer);
+    renameSync(repo, moved);
+    await renew(d, moved);
+    expect([settingIn('ownWork', moved), (await readConfig(paths.config)).prefer]).toEqual([null, {}]);
   });
 
   it('carries a repo\'s rows along when its folder moved, and brings them back when it is put back', async () => {

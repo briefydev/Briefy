@@ -457,6 +457,9 @@ export type TranscriptOptions = { readonly look: Look; /** How this terminal dra
 /** The options as one drawing: every default in one place, so the block walk below stays a walk. */
 const drawOf = (width: number, o: TranscriptOptions, screen: ConversationInput['screen']): Draw => ({ titled: o.titled ?? ((): string => ''), width, look: o.look, verbose: o.verbose === true, reveal: o.reveal ?? REVEAL_DONE, flow: o.flow ?? null, live: o.live ?? ((): null => null), peeks: (id) => o.peeks?.[id] ?? null, open: o.open === true || o.verbose === true, repoPath: o.repoPath, offer: o.offer ?? [], offerOn: o.offerOn ?? null, offerLetters: o.offerLetters, offerNumbers: o.offerNumbers, folds: o.folds ?? {}, opened: (id) => o.folds?.[`${FRONT}:${id}`] === true, ...pictureDrawing(screen, o.images), calls: saidByBlock(callPlan(screen), screen.lines), now: o.now ?? null, lines: screen.lines, redOnMerge: screen.redOnMerge, inFrame: false, alive: o.alive === true, elsewhere: o.elsewhere, reviewing: o.reviewing, room: o.room });
 
+/** A line's rows, the first of them naming the line: where each line starts, for what counts the rows that leave the top. */
+const startedBy = (l: Keyed, rows: readonly Row[] | null): readonly Row[] | null => rows?.map((r, i) => (i === 0 ? { ...r, line: l.seq } : r)) ?? null;
+
 export const transcriptBlocks = (screen: ConversationInput['screen'], width: number, welcome: readonly Welcome[], o: TranscriptOptions): readonly (readonly Row[])[] => {
   const d = drawOf(width, o, screen);
   // The welcome stands until something is said in the room: a note alone — the model a first run kept, a reader
@@ -466,7 +469,7 @@ export const transcriptBlocks = (screen: ConversationInput['screen'], width: num
   const out: Row[][] = [...(screen.older === true ? [[...olderRows()]] : []), ...(quiet && welcome.length > 0 ? [[...welcomeRows(welcome, width)]] : [])];
   const { rowsAt, isCard } = linesDrawn(screen.lines, d);
   for (const [n, l] of screen.lines.entries()) {
-    const rows = rowsAt(n);
+    const rows = startedBy(l, rowsAt(n));
     // A line that draws nothing yet — a reply before its first whole word (task row 81) — is no block: a blank row
     // and an empty `⏺` stood for it a frame before its words came.
     if (rows === null || rows.length === 0) continue;

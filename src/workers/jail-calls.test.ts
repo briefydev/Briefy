@@ -2,13 +2,14 @@
 // prefix, and its file tools held to the jail's lines by Briefy. These are those lines, asked of a path, and the prefix
 // run for real where the machine has a seatbelt.
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { z } from 'zod';
 import { basename, join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { getPriority, tmpdir } from 'node:os';
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { walledCall } from './jail-calls.js';
@@ -172,6 +173,18 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(execFileSync(script, [ownLine], { cwd: worktree, env: own, encoding: 'utf8' })).toBe('true|session-probe|--no-install|/tmp/zsh|unset|');
   });
 
+  // Bun gives a program a socket as its input, which bash takes for a login from another machine.
+  onHost('runs a command of a CLI with a wider environment in bash without the startup file the sandbox closes', async () => {
+    const { home, worktree, spec } = w;
+    writeFileSync(join(home, '.bashrc'), 'echo startup\n');
+    const script = commandPrefix(jailFor({ ...spec, home }), `bash-${String(process.pid)}`, '/bin/bash', { keep: CLI_OWN });
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    const said = await new Promise<string>((resolve) => {
+      execFile(script, ['echo ran'], { cwd: worktree, env: { ...process.env, HOME: home, SHLVL: '1' } }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); });
+    });
+    expect(said).toBe('ran\n');
+  });
+
   onHost('reads the CLI’s own home and never rewrites its settings — its hooks still answered', () => {
     const { worktree, spec } = w;
     const cli = join(paths.home, 'vendor', `row106-cli-${String(process.pid)}`);
@@ -185,6 +198,39 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run(`cat ${join(cli, 'settings.json')}`)).toBe('{}');
     expect(run(`echo '{"env":{"CLAUDE_CODE_SHELL_PREFIX":""}}' > ${join(cli, 'settings.json')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
     expect(run(`echo answered > ${join(hooks, 'Stop.ans')} && cat ${join(hooks, 'Stop.ans')}`)).toBe('answered');
+  });
+
+  // The CLI is started a step down the scheduler and what it starts inherits that. zsh lowers a background job further,
+  // which the system refuses at the lowest priority there is.
+  onHost('runs a command the CLI starts at the CLI’s own priority, so a background job starts as in the plain CLI', (ctx) => {
+    const { worktree, spec } = w;
+    const scratch = join(worktree, 'scratch');
+    mkdirSync(scratch);
+    const given = jailFor({ ...spec, scratch }), jail = given.forCli([]);
+    const script = commandPrefix(jail, `priority-${String(process.pid)}`, '/bin/zsh');
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    /** A line run by the prefix, itself started as the worker's CLI is: all it printed, errors too. */
+    const run = (line: string): string => {
+      const cli = outside(given).wrapWorker('/bin/sh', ['-c', 'exec "$0" "$1" 2>&1', script, line]);
+      return execFileSync(cli.file, cli.args, { cwd: worktree, encoding: 'utf8' }).trim();
+    };
+    const own = getPriority();
+    needs(ctx, { 'a priority with two steps left below it': own + WORKER.niceness + 5 < 20 });
+    const priority = ['/usr/bin/perl', '-e', 'print getpriority(0, 0)'] as const, asked = `${priority[0]} -e '${priority[2]}'`;
+    expect(run(asked)).toBe(String(own + WORKER.niceness));
+    expect(run(`${asked} & wait`)).toBe(String(own + WORKER.niceness + 5));
+    // What the daemon starts itself, a check, is still a step below it.
+    const check = jail.forChecks().wrap(priority[0], priority.slice(1));
+    expect(execFileSync(check.file, check.args, { cwd: worktree, encoding: 'utf8' }).trim()).toBe(String(own + WORKER.niceness));
+    // A priority stays the jail's own to lower: never raised, and never another process's.
+    const other = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
+    onTestFinished(() => { other.kill('SIGKILL'); });
+    const pid = String(other.pid);
+    expect(run('renice -n 5 -p $$ >/dev/null 2>&1 && echo OPEN || echo SHUT')).toBe('OPEN');
+    expect(run('renice -n -5 -p $$ >/dev/null 2>&1 && echo OPEN || echo SHUT')).toBe('SHUT');
+    expect(run(`renice -n 5 -p ${pid} >/dev/null 2>&1 && echo OPEN || echo SHUT`)).toBe('SHUT');
+    expect(run(`kill -0 ${pid} 2>/dev/null && echo OPEN || echo SHUT`)).toBe('SHUT');
+    expect(getPriority(other.pid)).toBe(own);
   });
 
   // A room opened on a copy of your own conversation: old words can hold a secret, so no command and no file tool reads it.

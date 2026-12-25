@@ -63,7 +63,7 @@ export const shell = measuring(defineTool({
     const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box?.storeShut), snap, input.command, ctx);
+    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box), snap, input.command, ctx);
   },
 }));
 
@@ -78,7 +78,7 @@ const LINE = 'line';
 type Where = { readonly sandbox: Sandbox; readonly asked: Asked } | { readonly outside: string } | { readonly open: string };
 const whereOf = async (input: { readonly command: string; readonly outside?: boolean | undefined }, ctx: ToolContext): Promise<Where> => {
   if (input.outside === true) return { outside: OUTSIDE };
-  const clock = commandClock(), cards = siteCards(() => ctx, () => [{ id: LINE, command: input.command }], clock.hold);
+  const clock = commandClock(), cards = siteCards(() => ctx, () => [{ id: LINE, command: input.command }], { hold: clock.hold });
   const sandbox = await chatSandbox(ctx.cwd, cards.reach);
   saidAsYou(ctx, { jailed: sandbox.ok });
   if (!sandbox.ok) return { open: sandbox.error };
@@ -105,9 +105,14 @@ const noteOf = (where: Where | null): string | null => {
   const shut = boxOf(where)?.shut ?? null;
   return shut === null ? null : `Briefy’s sandbox kept this folder read-only: ${shut}. A change here runs with outside: true, on the user’s yes.`;
 };
-/** …and, on a line that failed, a git store the sandbox kept read-only (`Sandbox.storeShut`): what git wrote there failed. */
-const noted = (answer: Result<string, string>, note: string | null, storeShut?: string): Result<string, string> => {
-  const told = answer.ok || storeShut === undefined ? answer : err(`${answer.error}\nBriefy’s sandbox kept the git store read-only: ${storeShut}. Commit, stash, switch, add a submodule and the like with the git tool.`);
+/** …and, on a line that failed, what may have failed it: a git store the sandbox kept read-only (`Sandbox.storeShut`), and
+ *  what a folder that did not answer in time left closed (`Sandbox.late`). */
+const failedNotes = (box: Pick<Sandbox, 'storeShut' | 'late'> | undefined): readonly string[] => [
+  ...(box?.storeShut === undefined ? [] : [`Briefy’s sandbox kept the git store read-only: ${box.storeShut}. Commit, stash, switch, add a submodule and the like with the git tool.`]),
+  ...((box?.late ?? '') === '' ? [] : [box?.late ?? '']),
+];
+const noted = (answer: Result<string, string>, note: string | null, box?: Pick<Sandbox, 'storeShut' | 'late'>): Result<string, string> => {
+  const told = answer.ok ? answer : err([answer.error, ...failedNotes(box)].join('\n'));
   if (note === null) return told;
   return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };
@@ -236,7 +241,7 @@ const ran: Run = async (command, ctx, { box, asked, pushes, repos }) => {
 
 /** The project kept before the line, settled after it: the answer says what `^Z` takes back. */
 const kept = async (answer: Result<string, string>, snap: Snap | null, command: string, ctx: ToolContext): Promise<Result<string, string>> => {
-  const changed = snap === null ? 0 : await settleSnap(snap, command, ctx.bus, ctx.turnId);
+  const changed = snap === null ? 0 : await settleSnap(snap, command, ctx);
   if (changed === 0) return answer;
   const back = `\n^Z takes it back: ${changed === 1 ? '1 file kept as it was' : `${String(changed)} files kept as they were`}`;
   return answer.ok ? toolOk(`${answer.value}${back}`) : err(`${answer.error}${back}`);

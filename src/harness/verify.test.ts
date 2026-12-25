@@ -8,6 +8,7 @@ import { unjailed, type Jail } from '../workers/jail.js';
 import { ended, onHost } from '../workers/jail-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { bentCheckout, branchedRepo, commitAll, commitFiles, fixtureRepo, gitSync, headSha, NO_RULES, tempDir, tempRepo } from '../workers/fixture.js';
+import { nestedCheckout } from '../workers/nested-fixture.js';
 import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
@@ -15,9 +16,10 @@ import { emptyReport, type Report } from '../workers/report.js';
 import { failureKey } from './arbiter.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
-import { changedIn, clean, command, DECLARE_ONE, gateOf, PROVEN, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
+import { changedIn, clean, command, DECLARE_ONE, gateOf, PROJECT_CHECK, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
-import { UNGATED_OWN } from '../core/words.js';
+import { UNGATED, UNGATED_OWN } from '../core/words.js';
+import { checkStatus } from '../core/check-mark.js';
 import { firstUngated } from '../memory/first-ungated.js';
 import { ok } from '../core/result.js';
 import * as budgets from '../core/budgets.js';
@@ -147,6 +149,23 @@ describe('verifier gate', () => {
     expect(v.passed).toBe(false);
     expect(verifierPrompt(v)).toBe('The verifier rejected the report. Fix these and report again:\n- committed: uncommitted:\n?? c.txt\nAlso, said and not refused — fix it with the rest:\n- summary: report omits: b.txt');
   });
+  it('notes the packages below the top that the checkout lacks, refusing nothing and asking no repair of the next leg', async () => {
+    useReceipts(freshStore());
+    try {
+      const { path: cwd, repo, base } = await nestedCheckout({ [DECLARATION]: declarationText([{ name: 'test', run: 'true' }]) });
+      await commitFiles(cwd, { 'a.txt': 'work' }, 'the work');
+      const input = { jail: unjailed(), cwd, repo, base, mode: 'implement', report: report(['a.txt']), full: true } as const;
+      const v = await verifyWorktree(input);
+      expect([v.passed, v.checks.at(-1)]).toEqual([true, { name: 'nested packages', ok: true, warning: true, evidence: 'warning: the checks started on other package versions than the main checkout in client (vitest 4.1.12, there 3.2.7)' }]);
+      // The proof of the checks is still kept, so a merge of this tree does not run them all again.
+      expect(await greenGateHeads(cwd)).toEqual([headSha(cwd)]);
+      await writeFile(join(cwd, 'left.txt'), 'uncommitted');
+      const refused = await verifyWorktree(input);
+      expect([refused.passed, verifierPrompt(refused).includes('client')]).toEqual([false, false]);
+    } finally {
+      useReceipts();
+    }
+  });
   // A clipped evidence begins at a line, never inside one (2026-09-18): cut mid-number, two rounds of the one
   // failure keyed as two (`arbiter.ts failureKey`) and the same check ran a third time.
   it('clips long evidence to whole lines', async () => {
@@ -178,10 +197,15 @@ describe('verifier gate', () => {
     const invented = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['src/feature.ts', '/etc/hosts']) });
     expect(invented.passed).toBe(false);
     expect(invented.checks.find((c) => c.name === 'committed')?.evidence).toBe('nothing was committed — the branch is exactly its base, and the report names 2 changed files that are not on it');
+    const gate = (v: Verification, claimed: number): string | null => verdictGate({ passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v, claimed) });
+    const mark = (v: Verification, claimed: number): readonly string[] => verifiedRows(v, claimed).checks.filter((c) => c.name === 'committed').map(checkStatus);
+    expect([gate(invented, 2), mark(invented, 2)]).toEqual(['accepted over red checks: committed', ['fail']]);
     expect(verifierPrompt(invented)).toContain('- committed: nothing was committed');
     // A task that truly changed nothing is refused too — there is no branch to merge — but it is not called a liar.
     const honest = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]) });
     expect(honest.checks.find((c) => c.name === 'committed')?.evidence).toBe('nothing was committed — the branch is exactly its base, so there is nothing to merge');
+    // Taken, it was taken over nothing: the store's own copy of the verdict says so too.
+    expect([honest.passed, gate(honest, 0), mark(honest, 0)]).toEqual([false, UNGATED, ['not run']]);
 
     await writeFile(join(dir, 'feature.txt'), 'a');
     commitAll(dir, 'the work');
@@ -347,7 +371,7 @@ describe('a project the task created runs its own check, which is no gate until 
       expect([green.passed, green.ungated, green.own?.map((c) => [c.name, c.ok])]).toEqual([true, true, [['test', true]]]);
       expect(green.checks.find((c) => c.name === 'checks')?.evidence).toBe(`${UNGATED_OWN} · ${ADDED_TEST}`);
       expect(verdictGate({ passed: green.passed, ungated: green.ungated === true, ...verifiedRows(green) })).toBe(UNGATED_OWN);
-      const proven = green.checks.find((c) => c.name === 'proven');
+      const proven = green.checks.find((c) => c.name === 'project check');
       expect([proven?.ok, proven?.warning, proven?.evidence.includes('only checks this branch added did')]).toEqual([true, true, true]);
       // The landing contract still declares no checks: the branch's own check is no receipt for that contract.
       expect(await greenGateHeads(at.dir)).toEqual([]);
@@ -468,13 +492,12 @@ describe('a task’s own new checks run beside the project’s', () => {
     expect(verifiedRows(v).own?.map((c) => [c.name, c.refused])).toEqual([['fetches', ['site.example']], ['smoke', undefined]]);
   });
 
-  // A worker's declaration never decides how long the gate holds the machine's one check queue (the read of the first
-  // build: one branch added 40 checks of an hour each).
-  it('adds the first three checks a branch declares, each in the project’s longest time, and says how many it left out', async () => {
-    const slow = Array.from({ length: 5 }, (_, i) => ({ name: `slow-${String(i)}`, run: 'sleep 3599', minutes: 60 }));
-    expect(await addedBy([{ ...render, minutes: 10 }], slow)).toEqual([[['slow-0', 10], ['slow-1', 10], ['slow-2', 10]], '.briefy.json: render · the branch added slow-0 · slow-1 · slow-2, run as the task’s own: no gate until it lands; it declared 2 more, not run: a task adds 3 checks at most']);
-    // A project check that gives no minutes runs in the verifier's five, and so does each check a branch adds there.
-    expect((await addedBy([render], slow.slice(0, 1)))[0]).toEqual([['slow-0', 5]]);
+  // A branch's first declaration of a long build was cut to five minutes, and the cut run then refused the work.
+  it('adds the first three checks a branch declares, each for the minutes it declares, and says a long one and how many it left out', async () => {
+    const slow = Array.from({ length: 5 }, (_, i) => ({ name: `slow-${String(i)}`, run: 'sleep 3599', minutes: i === 0 ? 90 : 10 }));
+    expect(await addedBy([{ ...render, minutes: 10 }], slow)).toEqual([[['slow-0', 90], ['slow-1', 10], ['slow-2', 10]], '.briefy.json: render · the branch added slow-0 (may run 90 min) · slow-1 · slow-2, run as the task’s own: no gate until it lands; it declared 2 more, not run: a task adds 3 checks at most']);
+    // The base declares none: the branch's first declaration keeps its minutes too, and one that gives none has the default.
+    expect((await addedBy([], [...slow.slice(0, 1), { name: 'lint', run: 'true' }]))[0]).toEqual([['slow-0', 90], ['lint', undefined]]);
   });
 
   // A name is the worker's own words, and it reaches every surface's checks line: one line, and cut.
@@ -626,13 +649,13 @@ describe('the gate is the repo’s, never the spec’s', () => {
     const base = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
     const first = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']) });
-    expect([first.passed, first.checks.find((c) => c.name === PROVEN)]).toEqual([false, { name: 'proven', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
+    expect([first.passed, first.checks.find((c) => c.name === PROJECT_CHECK)]).toEqual([false, { name: 'project check', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
     // The brief says nothing of how a check is declared: the ask carries the shape, to the worker alone. What is kept of
     // the verdict, and so shown to the person, is the fact.
     const ask = 'to its "checks" as {"name","run"}', kept = JSON.stringify(verifiedRows(first));
     expect([verifierPrompt(first).includes(`${UNPROVEN}\n`), verifierPrompt(first).includes(ask), kept.includes(UNPROVEN), kept.includes(ask), kept.includes('your report')]).toEqual([true, true, true, false, false]);
-    const again = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']), sentBack: (name) => name === 'proven' });
-    expect([again.passed, again.ungated, again.checks.find((c) => c.name === 'proven')]).toEqual([true, true, { name: 'proven', ok: true, warning: true, evidence: `warning: ${UNPROVEN}` }]);
+    const again = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']), sentBack: (name) => name === 'project check' });
+    expect([again.passed, again.ungated, again.checks.find((c) => c.name === 'project check')]).toEqual([true, true, { name: 'project check', ok: true, warning: true, evidence: `warning: ${UNPROVEN}` }]);
     // A change to no code, and code a declared check ran on, owe nothing.
     const coded = headSha(dir);
     await commitFiles(dir, { 'README.md': 'sum two numbers\n' }, 'say it');
@@ -640,13 +663,13 @@ describe('the gate is the repo’s, never the spec’s', () => {
     await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'syntax', run: 'node --check sum.js' }] }) }, 'declare');
     const declared = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => b + a;\n' }, 'swap');
-    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: declared, mode: 'implement', report: report(['sum.js']) })).checks.some((c) => c.name === 'proven')).toBe(false);
+    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: declared, mode: 'implement', report: report(['sum.js']) })).checks.some((c) => c.name === 'project check')).toBe(false);
     // A declared check that does not reach the change proves nothing of it: the same ask, by the same answer.
     await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }] }) }, 'narrow it');
     const narrow = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b + 0;\n' }, 'again');
     const unreached = await verifyWorktree({ jail: unjailed(), cwd: dir, base: narrow, mode: 'implement', report: report(['sum.js']) });
-    expect([unreached.ungated, unreached.checks.find((c) => c.name === 'proven')]).toEqual([true, { name: 'proven', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
+    expect([unreached.ungated, unreached.checks.find((c) => c.name === 'project check')]).toEqual([true, { name: 'project check', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
   });
 
   it('says a deleted test file on the verdict, and never refuses the work for it', async () => {
@@ -810,7 +833,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     });
   });
 
-  it('hands a whole checked tree to the merge under its landing contract, but never a scoped or skipped baseline', async () => {
+  it('records a whole checked tree under its landing contract, never a scoped or skipped baseline, and the merge checks it once itself', async () => {
     const log = join(await tempDir(), 'runs');
     const append = (text: string): string => `echo '${text}' >> '${log}'`;
     const checks = [
@@ -830,8 +853,10 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
       expect(verified.passed).toBe(true);
       expect((await greenGateAt({ ...where, head: headSha(cwd) }))?.proof).toMatchObject({ kind: 'checked', checks: [{ name: 'types', scoped: false, ungated: false }, { name: 'docs', scoped: false, ungated: false }] });
       gitSync(cwd, ['commit', '-qm', 'same tree merge', '--allow-empty']);
-      expect((await ranIn(git, cwd, { sha: headSha(cwd), from: headSha(cwd), checks: where.checks })).map((c) => [c.ok, c.reused])).toEqual([[true, true], [true, true]]);
-      expect(await runs()).toBe('whole:types\nwhole:docs\n');
+      // The task's own pass does not stand for the merge's check; the merge's own does.
+      const merged = async (): Promise<readonly unknown[]> => (await ranIn(git, cwd, { sha: headSha(cwd), from: headSha(cwd), checks: where.checks })).map((c) => [c.ok, c.reused === true]);
+      expect([await merged(), await runs()]).toEqual([[[true, false], [true, false]], 'whole:types\nwhole:docs\nwhole:types\nwhole:docs\n']);
+      expect([await merged(), await runs()]).toEqual([[[true, true], [true, true]], 'whole:types\nwhole:docs\nwhole:types\nwhole:docs\n']);
 
       // The base is already red in types. A docs-only task passes its scoped gate, but cannot vouch for types.
       await commitFiles(cwd, { 'src/a.ts': 'red' }, 'red target');
@@ -843,7 +868,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
       expect(scoped.checks.find((c) => c.name === 'docs')).toMatchObject({ ok: true, scoped: true });
       expect(await greenGateAt({ ...where, head: headSha(cwd) })).toBeNull();
       expect((await ranIn(git, cwd, { sha: headSha(cwd), from: headSha(cwd), checks: where.checks })).map((c) => [c.name, c.ok])).toEqual([['types', false], ['docs', true]]);
-      expect(await runs()).toBe('whole:types\nwhole:docs\nscoped:docs\nwhole:types\nwhole:docs\nwhole:types\n');
+      expect(await runs()).toBe('whole:types\nwhole:docs\nwhole:types\nwhole:docs\nscoped:docs\nwhole:types\nwhole:docs\nwhole:types\n');
     } finally {
       useReceipts();
       vi.unstubAllEnvs();

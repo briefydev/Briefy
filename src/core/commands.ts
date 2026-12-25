@@ -13,13 +13,14 @@ type Group = (typeof GROUPS)[number];
 
 /** One word after a command's name, by what it may be: a task (its number, `#7` or `g3`, or a worker's name on the
  *  board), a number, one of a closed list of words, any one word (a name, a path, an address), or `text`, the rest of
- *  the line, where a command takes free words by design. */
-type Slot = { readonly is: 'task' | 'number' | 'word' | 'text' } | { readonly is: 'one'; readonly of: readonly string[] };
+ *  the line, where a command takes free words by design. `model` is the rest of the line too, and only where the whole
+ *  of it is a name or an id in the model list: a shown name can hold a space, and a sentence is never one. */
+type Slot = { readonly is: 'task' | 'number' | 'word' | 'text' | 'model' } | { readonly is: 'one'; readonly of: readonly string[] };
 
-/** One way a command's line reads: its words in order. `text` comes last. Words left out are the handler's to ask for. */
+/** One way a command's line reads: its words in order. `text` and `model` come last. Words left out are the handler's to ask for. */
 export type Form = readonly Slot[];
 
-const TASK: Slot = { is: 'task' }, NUMBER: Slot = { is: 'number' }, WORD: Slot = { is: 'word' }, TEXT: Slot = { is: 'text' };
+const TASK: Slot = { is: 'task' }, NUMBER: Slot = { is: 'number' }, WORD: Slot = { is: 'word' }, TEXT: Slot = { is: 'text' }, MODEL: Slot = { is: 'model' };
 const one = (...of: readonly string[]): Slot => ({ is: 'one', of });
 const ON_OFF = one('on', 'off'), VISIBILITY = one('public', 'private');
 /** A command that reads no word, one that reads a task, and one that reads a task or every open one. */
@@ -87,10 +88,10 @@ export const COMMANDS: readonly Command[] = [
   { name: '/trace', args: '<task>', takes: ONE_TASK, help: 'Show a task’s recent events', more: 'What it did, what it was asked and what it was told.' , group: 'task' },
   { name: '/rename', args: '<task> [name]', takes: [[TASK, TEXT]], help: 'Name a worker', more: 'Your name for a worker, Briefy’s own or an agent of yours, shows on its row, its tab and the board, and every command that takes a task accepts it. With no name, it shows the name or offers one. The worker’s own number gives the number back.' , group: 'task' },
   // memory
-  { name: '/why', args: '<memory|words>', takes: [[TEXT]], help: 'Show where a rule came from', more: 'When it was kept, from where, and why.' , group: 'memory' },
+  { name: '/why', args: '<memory|task|words>', takes: [[TEXT]], help: 'Show where a rule came from or why a task is where it is', more: 'For a rule: when it was kept, from where, and why. For a task’s number: its state, the reason, and a merge its checks held back.' , group: 'memory', taskArg: 0 },
   { name: '/memory', args: '[kind]', takes: [[one('rule', 'feedback', 'user', 'project', 'decision', 'reference', 'task', 'workflow')]], help: 'Show what Briefy remembers for you', more: 'Rules, feedback, project facts, decisions and the permissions under them.' , group: 'memory' },
   { name: '/forget', args: '<id>', takes: [[WORD]], help: 'Remove one fact from memory' , group: 'memory', weighs: 'deletes' },
-  { name: '/import', args: '', takes: BARE, help: 'Import what your agent CLIs already know here', more: 'Reads this repo’s instruction files, yours in each CLI’s home folder, and the notes they kept for this repo that still hold. A card shows them first. Each is then kept as memory, and a rule as if you had typed it. No file of theirs changes.' , group: 'memory' },
+  { name: '/import', args: '', takes: BARE, help: 'Import what your agent CLIs already know here', more: 'Reads this repo’s instruction files, yours in each CLI’s home folder, and the notes they kept for this repo that still hold. A card shows them first. Each is then kept as memory, and a rule as if you had typed it. What you had kept before Briefy recorded who keeps a line is listed on a card of its own, to count as yours, with the /context servers not recorded as added by you here. No file of theirs changes.' , group: 'memory' },
   // model
   // The grammar stays `[task|on|off]`: `/review <task> again` is the one word that spends, and it is said in the
   // help and again in the answer you are looking at when you would want it. A nested `[again]` reads as one
@@ -112,7 +113,7 @@ export const COMMANDS: readonly Command[] = [
   { name: '/github', args: '[pr|merge|local|ask]', takes: [[one('pr', 'merge', 'local', 'ask')]], help: 'Choose how full-auto sends work to GitHub', more: 'pr: open pull requests that you merge.\nmerge: open them and merge once GitHub CI is green.\nlocal: merge on this machine only. Nothing is pushed.\nask: ask again before the next push.\nBriefy asks once before a repo’s first push. Alone, it shows the choice.', group: 'repo', menu: false },
   // system
   { name: '/status', args: '[details]', takes: [[one('details')]], help: 'Show work, model, mode and cost', more: 'details: also show limits and full usage.' , group: 'system' },
-  { name: '/settings', args: '[tab|plan-chat on|off]', takes: [[one('plan-chat', 'phone', 'files', 'issues'), ON_OFF], [one('chat'), one('keep', 'move')], [TEXT]], help: 'Open settings', more: 'Tabs: Work, Rules, Models, Connections, Look, About. /settings <tab> opens one.\nplan-chat on|off: chat on your plan sign-in inside Briefy.\nchat keep|move: the keep-or-move answer.\nphone|files|issues on|off: the phone link, made files, or GitHub issues taken as work.\n^A s and ≡ settings at the foot of the sidebar open it too. A client with no dialogs gets settings as text.' , group: 'system' },
+  { name: '/settings', args: '[tab|plan-chat on|off]', takes: [[one('plan-chat', 'phone', 'files', 'issues'), ON_OFF], [one('chat'), one('keep', 'move')], [one('own-work'), one('sandbox', 'no-sandbox', 'default')], [one('own-work'), one('sandbox', 'no-sandbox', 'default'), one('here')], [TEXT]], help: 'Open settings', more: 'Tabs: Work, Rules, Models, Connections, Look, About. /settings <tab> opens one.\nplan-chat on|off: chat on your plan sign-in inside Briefy.\nchat keep|move: the keep-or-move answer.\nown-work sandbox|no-sandbox|default: where what you type at this machine runs, in every project, or with here in this one. default clears it.\nphone|files|issues on|off: the phone link, made files, or GitHub issues taken as work.\n^A s and ≡ settings at the foot of the sidebar open it too. A client with no dialogs gets settings as text.' , group: 'system' },
   { name: '/budget', args: '[day] [usd]', takes: [[NUMBER], [one('day'), NUMBER]], help: 'Set the spend limit for planned work, or for the day', more: 'Planned work stops and asks before it spends more; past the day’s limit, new work waits. Alone, it shows both limits.' , group: 'system' },
   { name: '/browser', args: '[pair|open|close|always <door>]', takes: [[one('pair', 'open', 'close')], [one('always'), one('extension', 'door', 'own', 'off')]], help: 'Choose which browser web work uses', more: 'Shows which browser the work uses and why: the extension (paired, connected, how many tabs), your browser through its debugging port, or Briefy’s own Chrome.\npair: show the one setup step.\nopen: let Briefy open its own Chrome. close: shut it.\nalways <extension|door|own>: always use one. off: use yours where Briefy is connected, else its own.', group: 'system' },
   { name: '/linear', args: '[connect|team <KEY>|off|forget]', takes: [[one('connect', 'off', 'forget')], [one('team'), WORD]], help: 'Turn Linear issues into work here', more: 'Issues labelled briefy become tasks, and each pull request says Fixes <id>.\nconnect: keep the API key sealed.\nteam <KEY>: link this repo to a team.', group: 'system' },
@@ -127,15 +128,15 @@ export const COMMANDS: readonly Command[] = [
   // Typed, and off the menu (`menu: false`). The relay and a script have no dialogs, so the typed form stays a
   // handler for every one of them; what the menu does not list is a choice about the **menu**, which is a list of things
   // to do and not a list of everything that answers. `/help all` still lists them, and `/help` does not offer one.
-  { name: '/use', args: '<id>', takes: [[WORD]], help: 'Switch the chat model and keep it' , group: 'model', menu: false },
-  { name: '/role', args: `<role> [model|${CLEAR}]`, takes: [[one(...ROLES), WORD]], help: 'Choose the model for a role', more: `/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n${clearRole('<role>')}: clear it, for example ${clearRole('reviewer')}.` , group: 'model', menu: false },
+  { name: '/use', args: '<id>', takes: [[WORD], [MODEL]], help: 'Switch the chat model and keep it' , group: 'model', menu: false },
+  { name: '/role', args: `<role> [model|${CLEAR}]`, takes: [[one(...ROLES), WORD], [one(...ROLES), MODEL]], help: 'Choose the model for a role', more: `/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n${clearRole('<role>')}: clear it, for example ${clearRole('reviewer')}.` , group: 'model', menu: false },
   { name: '/models', args: '', takes: BARE, help: 'List every model and what a turn costs', more: 'Also each role’s model, with the rule that chose it.' , group: 'model', menu: false },
-  { name: '/pin', args: '[task|repo] [adapter]', takes: [[one('repo'), WORD], [TASK, WORD]], help: 'Always use one model for a task or repo', more: 'With no adapter, it clears the pin.' , group: 'model', menu: false },
+  { name: '/pin', args: '[task|repo] [adapter]', takes: [[one('repo'), WORD], [TASK, WORD], [one('repo'), MODEL], [TASK, MODEL]], help: 'Always use one model for a task or repo', more: 'With no adapter, it clears the pin.' , group: 'model', menu: false },
   { name: '/room', args: '[cli|login|race|keys|revoke]', takes: DRIVE, help: 'Old name for /drive' , group: 'work', menu: false },
   { name: '/remove', args: '<task>', takes: ONE_TASK, help: 'Remove a finished or stopped task from the board', more: 'Planned work waiting on it continues, and /report and /diff still find it. The row menu’s “remove from the crew” and ^A X do the same.' , group: 'work', menu: false },
   { name: '/theme', args: '[clay|paper]', takes: [[one(...THEMES)]], help: 'Choose the colour theme', more: 'clay: dark. paper: light. Alone, it shows the current theme.' , group: 'system', menu: false },
   { name: '/marks', args: '[dots|symbols]', takes: [[one(...MARKS)]], help: 'Choose how worker states are marked', more: 'dots: one dot whose colour shows the state.\nsymbols: a symbol per state, for terminals whose colours you do not trust.\nAlone, it shows the current one.' , group: 'system', menu: false },
-  { name: '/context', args: '[add <name> <url|command…> | drop <name>]', takes: [[one('add'), WORD, TEXT], [one('drop'), WORD]], help: 'Manage the code search servers workers use', more: 'Tool servers (MCP) that every worker uses to search your code.\nadd <name> <url|command…>: add one.\ndrop <name>: remove one.\nAlone, it lists them.' , group: 'system', menu: false },
+  { name: '/context', args: '[add <name> <url|command…> | drop <name>]', takes: [[one('add'), WORD, TEXT], [one('drop'), WORD]], help: 'Manage the code search servers workers use', more: 'Tool servers (MCP) that every worker uses to search your code.\nadd <name> <url|command…>: add one.\ndrop <name>: remove one.\nAlone, it lists them.\nYour own work that may run without the sandbox uses only those you added at a terminal on this machine; /import counts earlier ones as yours.' , group: 'system', menu: false },
   { name: '/relay', args: '', takes: BARE, help: 'Show the phone relay', more: 'The relay this machine connects to, or how to set one up; `briefy pair` shows your phone\'s link in your terminal.' , group: 'system', menu: false },
   { name: '/chatgpt', args: '[sign in]', takes: [[one('sign', 'log'), one('in')], [one('signin', 'login')]], help: 'Show or sign in to your ChatGPT plan for Codex', more: 'Shows whether Briefy holds your ChatGPT plan, whose it is, and where to manage usage.\nsign in: sign in here, in your browser.' , group: 'system', menu: false },
   { name: '/codex-login', args: '[native|sharing|stop off|percent|keep-going]', takes: [[one('native', 'sharing', 'keep-going')], [one('stop'), one('off')], [one('stop'), NUMBER]], help: 'Choose the Codex login Briefy uses', more: 'native: Briefy’s own Codex login for workers and chat. It shows the one sign-in command.\nsharing: share your ChatGPT sign-in.\nstop off|<percent>: an optional weekly stop, off by default.\nkeep-going: continue after a stop.\nAgent CLIs you drive keep their current login.', group: 'model', menu: false },
@@ -170,7 +171,7 @@ export const requiredArgs = (c: Command): readonly string[] => [...c.args.replac
 export const commandNamed = (name: string): Command | null => COMMANDS.find((c) => c.name === name) ?? null;
 
 /** What a line's words are read against where a slot's set lives outside the table: the names workers go by now. */
-export type Known = { readonly workers: () => readonly string[] };
+export type Known = { readonly workers: () => readonly string[]; /** Whether words are, whole, a name or an id in the model list. */ readonly models?: (said: string) => boolean };
 export const NOBODY: Known = { workers: () => [] };
 
 /** `3`, `2.50`, and the marks a number is typed with: `#3`, `$5`. */
@@ -181,13 +182,13 @@ const fitsSlot = (slot: Slot, word: string, known: Known): boolean => {
   return slot.is !== 'number' || NUMERIC.test(word);
 };
 
-/** The slot a word stands in: the form's own at that place, or its closing `text`, which takes the rest of the line. */
-const slotAt = (form: Form, at: number): Slot | undefined => form[at] ?? (form.at(-1)?.is === 'text' ? form.at(-1) : undefined);
+/** The slot a word stands in: the form's own at that place, or its closing `text` or `model`, which takes the rest of the line. */
+const slotAt = (form: Form, at: number): Slot | undefined => form[at] ?? (form.at(-1)?.is === 'text' || form.at(-1)?.is === 'model' ? form.at(-1) : undefined);
 
 /** The way of a command's these words read as, or null where they fit none: each word given stands in a slot that
  *  takes it. Whether a line is the command's or a sentence is this and nothing else. */
 export const formOf = (c: Command, words: readonly string[], known: Known = NOBODY): Form | null =>
-  c.takes.find((form) => words.every((word, at) => { const slot = slotAt(form, at); return slot !== undefined && fitsSlot(slot, word, known); })) ?? null;
+  c.takes.find((form) => words.every((word, at) => { const slot = slotAt(form, at); return slot !== undefined && (slot.is === 'model' ? known.models?.(words.slice(form.length - 1).join(' ')) === true : fitsSlot(slot, word, known)); })) ?? null;
 
 /** A server of yours as `/model add` takes it (D18): a name of one word with no colon — the middle of every model id it
  *  yields — an address a request can be made to, and the **name** of the variable holding its key, if any: a key typed

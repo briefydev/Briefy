@@ -35,31 +35,22 @@ export type Once = (prompt: string, maxOutputTokens: number, ms?: number) => Pro
  *  put to, on the same sealed session, and nothing else — a path with no place for a picture refuses it. */
 export type Zoom = (prompt: string, image: Image, maxOutputTokens: number, ms?: number) => Promise<Result<string, string>>;
 
-/** How long `^Z` can still take a decision back. The same wait a card had before anyone was answering for the
- *  owner (`WORKER.askTimeoutMs`): if the owner would have had that long to answer the question, they have that
- *  long to disagree with the answer briefy gave instead. One number for one wait (R7). */
+/** How long `^Z` can still take a decision back: as long as the user would have had to answer the question. */
 export const REVERSE_MS = WORKER.askTimeoutMs;
 
 /** **The decision, recorded** — the moment it is made, with everything a person needs to take it back. */
 export const decided = (bus: EventBus, o: { readonly taskId: string; readonly question: string; readonly answer: Answer; readonly now: number }): Stamped | null =>
   bus.emit({ type: 'decision.made', taskId: o.taskId, question: o.question, answer: o.answer.text, reason: o.answer.reason, until: o.now + REVERSE_MS });
 
-/** **Taken back** (`^Z`). The worker is told in one message: the answer is withdrawn, and what stands instead —
- *  because a worker that is only told to stop has no idea what it is now supposed to do, which is the shape of
- *  every refusal this repo has had to go back and fix. `instead` empty means the question is the owner's again. */
+/** **Taken back** (`^Z`). The worker is told in one message that the answer is withdrawn and what stands
+ *  instead, so it knows what to do now. `instead` empty means the question is the user's again. */
 const reversalTell = (o: { readonly question: string; readonly withdrawn: string; readonly instead: string }): string =>
   o.instead === ''
     ? `briefy is withdrawing the answer it gave you: to “${o.question}” it said “${o.withdrawn}”, and that no longer stands. Do not act on it. The owner is being asked instead — put the question in needs_answer and carry on with what does not depend on it.`
     : `briefy is withdrawing the answer it gave you: to “${o.question}” it said “${o.withdrawn}”, and the answer now is “${o.instead}”. Undo anything you did on the first answer that cannot stand beside the second.`;
 
-/** **Taking a decision back** (`^Z`, part E item 3). The whole of the behaviour lives here rather than in the
- *  handler that runs it: the handler is the terminal path and this is what the path does.
- *
- *  Three things have to be true and each has its own answer. There must be a decision to withdraw; it must
- *  still be inside its window, because a decision a worker acted on twenty minutes ago is not one an undo can
- *  honestly reverse and saying so is better than pretending; and the worker must be **told** — in one message
- *  carrying both the withdrawn answer and what stands instead, because a worker told only to stop has no idea
- *  what it is now supposed to do. */
+/** **Taking a decision back** (`^Z`). There must be a decision, still inside its window: one a worker acted on long ago is
+ *  not one an undo can honestly reverse. The worker is told in one message, with the withdrawn answer and what stands instead. */
 export const reverseDecision = (o: {
   readonly tail: readonly Stamped[];
   readonly taskId: string;
@@ -84,9 +75,9 @@ export const reverseDecision = (o: {
   return ok(`withdrawn: #${o.taskId} was told “${made.answer}” no longer stands, and the question is yours again`);
 };
 
-type Reply = { readonly taskId: string; readonly question: string; readonly answer: string; readonly from: 'user' | 'supervisor'; readonly insteadOf?: Stamped };
+type Reply = { readonly taskId: string; readonly question: string; readonly open?: true | undefined; readonly answer: string; readonly from: 'user' | 'supervisor'; readonly insteadOf?: Stamped };
 type ReplyDeps = { readonly bus: EventBus; readonly tell?: Parameters<typeof reverseDecision>[0]['tell']; readonly now?: () => number };
-const replyKey = (reply: Pick<Reply, 'taskId' | 'question'>): string => `${reply.taskId}\n${reply.question}`;
+const replyKey = (reply: Pick<Reply, 'taskId' | 'question' | 'open'>): string => `${reply.taskId}\n${reply.open === true ? 'open' : ''}\n${reply.question}`;
 
 /** A replacement uses the same reversal and tell channel. Only an expired reversal falls back to a new steer;
  *  a rejected tell remains rejected, with no false reversal event or second send. */
@@ -108,7 +99,7 @@ const tellReply = (deps: ReplyDeps, reply: Reply): Result<string, string> => {
 export const tellAnswers = (deps: ReplyDeps): {
   readonly send: (reply: Reply) => void;
   readonly flush: (taskId: string) => void;
-  readonly take: (taskId: string, question: string) => string | null;
+  readonly take: (asked: Pick<Reply, 'taskId' | 'question' | 'open'>) => string | null;
 } => {
   const pending = new Map<string, Reply>();
   const accepted = (reply: Reply): string => {
@@ -127,8 +118,8 @@ export const tellAnswers = (deps: ReplyDeps): {
   return {
     send,
     flush: (taskId) => { for (const reply of [...pending.values()]) if (reply.taskId === taskId) send(reply); },
-    take: (taskId, question) => {
-      const reply = pending.get(replyKey({ taskId, question }));
+    take: (asked) => {
+      const reply = pending.get(replyKey(asked));
       if (reply === undefined) return null;
       let answer = reply.answer;
       if (reply.insteadOf !== undefined) tellReply({ ...deps, tell: (_id, text) => { answer = text; return ok(text); } }, reply);

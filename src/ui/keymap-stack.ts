@@ -56,7 +56,8 @@ const DIALOG_KEYS: Readonly<Record<ModalId, (c: KeyContext) => Command[] | null>
     const usage = c.ui.usage ?? null;
     if (usage === null) return null;
     const input = plainInput(c);
-    if (input === 's') return [patch({ usage: null }), { type: 'line', text: '/status details' }];
+    if (input === 's') return [patch({ usage: { ...usage, status: true } })];
+    if (c.key.return && usage.status === true) return [patch({ usage: null }), { type: 'line', text: '/status details' }];
     const page = usagePage(usage, input);
     if (page !== null) return page;
     return c.key.return && usage.taskId !== null && c.usageSwitch === true ? [patch({ usage: null }), { type: 'open-switch', taskId: usage.taskId }] : usageScroll(c);
@@ -139,6 +140,9 @@ const lineBegun = (c: KeyContext, top: ModalId): readonly Command[] | null => {
   return action === null ? null : [patch({ ...shut, ...(c.focus === 'pty' ? {} : { focus: 'input' as const }) }), { type: 'edit', action }];
 };
 
+/** Whether a dialog with no box to type in is on top. */
+export const unboxed = (top: ModalId | null): boolean => top !== null && UNBOXED[top] !== undefined;
+
 const beforeComposer = (c: KeyContext, top: ModalId | null): readonly Command[] | null => {
   if (top === null) return lineKeys(c);
   if (top === 'card' && c.question?.secret === true) return secretKeys(c);
@@ -153,10 +157,10 @@ const confirmationKey = (c: KeyContext): readonly Command[] | null => {
   return menu?.kind === 'board' && menu.confirm !== undefined ? (c.key.escape ? [patch({ rowMenu: null })] : rowMenuKey(c, menu)) : null;
 };
 
-/** ^L is readline's redraw: the region with the keys home, as `^End` does (`ui.scroll` alone moved nothing on the cockpit,
- *  T62 row 2) — under a dialog too, which takes every key (`keys.ts` lists it for always): the loop drew the screen again
+/** ^L is readline's redraw: the region with the keys home, as `^End` does — under a dialog too, which takes every key
+ *  (`keys.ts` lists it for always): the loop drew the screen again
  *  already (`loop.ts apply`), and the new-task form said "^L is not bound" (developer drive, 2026-12-10). */
-export const redraw = (c: KeyContext): Command[] => [patch({ scroll: 0, screen: null, cockpit: atLiveEnd(c.ui.cockpit) })];
+export const redraw = (c: KeyContext): Command[] => [patch({ screen: null, cockpit: atLiveEnd(c.ui.cockpit) })];
 const orRedraw = (c: KeyContext, keys: readonly Command[] | null): readonly Command[] | null => (keys?.length === 0 && c.key.ctrl && c.input === 'l' ? redraw(c) : keys);
 
 export const firstKeys = (c: KeyContext): readonly Command[] | null => {

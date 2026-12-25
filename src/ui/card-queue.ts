@@ -63,8 +63,8 @@ export const cardKept = (s: Screen, questionId: string): Screen => {
 /** What this reads of a screen: its open cards, and the waits kept so far. */
 type Card = { readonly questionId: string; readonly taskId?: string } & Raised;
 type Waiting = { readonly questions: readonly Card[]; readonly elsewhere: readonly Card[]; readonly waits?: readonly Wait[] };
-/** Who raised a card: its repo, and the chat's call it asks leave for. */
-type Raised = { readonly repo?: string; readonly callId?: string };
+/** Who raised a card: its repo, the chat's call it asks leave for, and the chat's turn it was raised in. */
+type Raised = { readonly repo?: string; readonly callId?: string; readonly turnId?: string };
 
 /** One of the chat's cards, up from `from` until `to` (null: still up). */
 export type Wait = Raised & { readonly id: string; readonly from: number; readonly to: number | null; /** Each turn's last sign of work while the card was up (`turnOf`). */ readonly worked?: Readonly<Record<string, number>> };
@@ -98,7 +98,7 @@ export const timedWaits = <S extends Waiting>(was: S, now: S, e: Stamped): S => 
   const kept = was.waits ?? [];
   const closed = kept.map((w) => (w.to === null && !up.has(w.id) ? { ...w, to: at } : w));
   const known = new Set(kept.map((w) => w.id));
-  const opened = [...up].filter(([id]) => !known.has(id)).map(([id, q]): Wait => ({ id, from: at, to: null, ...(q.repo === undefined ? {} : { repo: q.repo }), ...(q.callId === undefined ? {} : { callId: q.callId }) }));
+  const opened = [...up].filter(([id]) => !known.has(id)).map(([id, q]): Wait => ({ id, from: at, to: null, ...(q.repo === undefined ? {} : { repo: q.repo }), ...(q.callId === undefined ? {} : { callId: q.callId }), ...(q.turnId === undefined ? {} : { turnId: q.turnId }) }));
   const waits = [...closed, ...opened];
   const open = waits.filter((w) => w.to === null);
   return { ...now, waits: [...waits.filter((w) => w.to !== null).slice(-KEPT_WAITS), ...open] };
@@ -107,10 +107,11 @@ export const timedWaits = <S extends Waiting>(was: S, now: S, e: Stamped): S => 
 /** A turn's worked time, and the time its own cards waited on you within it, apart: absent where none waited. */
 export const workedOf = (s: Pick<Screen, 'lines' | 'waits'>, e: { readonly turnId: string; readonly totalMs: number; readonly at: number; readonly repo?: string | undefined }): { readonly ms: number; readonly waited?: number } => {
   const start = e.at - e.totalMs;
-  // Every repo's cards reach every window, and another chat's card holds nothing here. A card about another folder is
-  // still this turn's where one of its calls raised it: a project it is making.
+  // Every repo's cards reach every window and turn ids are counted per repo, so a card is this turn's where it names both.
+  // A card about another folder is still this turn's where one of its calls raised it: a project it is making. One that
+  // names neither held up no turn.
   const calls = new Set(s.lines.flatMap((l) => (l.kind === 'call' && l.turnId === e.turnId ? [l.callId] : [])));
-  const own = (w: Wait): boolean => w.repo === e.repo || (w.callId !== undefined && calls.has(w.callId));
+  const own = (w: Wait): boolean => (w.turnId === e.turnId && w.repo === e.repo) || (w.callId !== undefined && calls.has(w.callId));
   // Only cards put up during the turn: one left open from an earlier turn, or from before a restart, is not this turn
   // waiting on you, and counted, it leaves every later turn no worked time.
   const idle = (s.waits ?? []).filter((w) => w.from >= start && own(w)).map((w) => ({ ...w, from: Math.max(w.from, w.worked?.[turnOf(e)] ?? w.from) }));

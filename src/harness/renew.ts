@@ -1,21 +1,14 @@
-// What an attach settles before the front is built: which repo this folder holds now, and what that means for
-// the rows filed under its path.
+// What an attach settles before the front is built: which repo this folder holds now, and what that means for the rows
+// filed under its path. The mark (`repo_marks`, the `briefy.id` in the repo's own git config) tells one repo at a path
+// from the next, and this is the one place it is read.
 //
-// A path was the whole of a repo's identity. The owner deleted `~/Desktop/f_0` and made an empty folder there,
-// and the folder inherited the old project's card, its done tasks and its conversation; a task typed into it then
-// ran against a `.git` that was not there (2026-09-15). The mark (`repo_marks`, the `briefy.id` in the repo's
-// own git config) is what tells one repo at a path from the next, and this is the one place it is read.
+// Nothing here deletes. Rows of a repo no longer at its path are **set aside** under `previousKey`, where `/repo` lists
+// them and `^Z` brings them back, and a repo whose id turns up somewhere else takes its rows with it.
 //
-// Nothing here deletes. Rows that belong to a repo that is no longer at its path are **set aside** under
-// `previousKey` — where `/repo` still lists them and `^Z` still brings them back — and a repo whose id turns up
-// somewhere else takes its rows with it. The verdict is decided first, as a tag, and acted on in one switch, so
-// the table of cases can be read in one place and tested one row at a time.
-//
-// `^Z` on a folder with no repo leaves one more thing: the set-aside's own mark, standing at its key over nothing.
-// That is the **receipt** that the rows at the path are there by the person's word — without it the next attach
-// read the mark `^Z` copied back as a repo the disk no longer carried, and set the rows aside a second time: at
-// a re-open while still bare, and at the `git init` the first task is (R20 review of the lane, M1). The receipt
-// is read by the two attaches that follow such an undo, and ends when either adopts the rows.
+// `^Z` on a folder with no repo leaves the set-aside's own mark, standing at its key over nothing: the **receipt** that
+// the rows at the path are there by the person's word. The two attaches that follow such an undo read it, and it ends
+// when either adopts the rows.
+import { carryOwnWork, holdNoOpen, leaveOwnWork } from '../core/own-work.js';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Config } from '../core/config.js';
@@ -128,9 +121,8 @@ const minted = async (repo: string): Promise<string> => {
   return r.ok ? r.value : '';
 };
 
-/** The roots the history walk found, written onto the mark that is still there — and only that one. The walk runs
- *  behind the attach, and a move or a set-aside can drop the mark before it lands; writing regardless put a mark
- *  back at a path whose rows had just left it, and the next attach read that ghost as the same repo. */
+/** The roots the history walk found, written onto the mark that is still there, and only that one: the walk runs behind
+ *  the attach, and a mark written back at a path whose rows had just left it would read as the same repo. */
 const remembered = (d: RenewDeps, repo: string, id: string, roots: readonly string[]): void => {
   const still = d.shared.markOf(repo);
   if (roots.length > 0 && still.ok && still.value?.id === id) d.shared.setMark({ repo, id, roots }, Date.now());
@@ -158,10 +150,9 @@ const say = (d: Pick<RenewDeps, 'bus'>, e: Omit<Renewed, 'name'> & { readonly pa
 type Aside = { readonly repo: string; readonly oldId: string; readonly how: 'new' | 'legacy' | 'bare'; readonly now: number };
 
 /** Every row under the path goes under its set-aside key, with a mark of its own so `/repo` can list it, and a
- *  full-auto confirmation the old repo earned is not the new one's. Briefy's own checkouts of the old repo are the
- *  attach's sweep to take (`settleMark`), and only the ones no row still points at: the whole directory went here
- *  once, a stopped task's edits with it, while the old repo was alive one folder over (tasks 2026-09-25 row 7). A
- *  bare folder's all stay: the repo may come back from the Trash with the `.git` they belong to (R20 review, M11). */
+ *  full-auto confirmation the old repo earned, a dial set for it at this machine, or a setting that takes the sandbox off,
+ *  is not the new one's. Its checkouts are the attach's sweep to take (`settleMark`), and only the ones no row still points
+ *  at, as the old repo may be alive one folder over. A bare folder's all stay: it may come back from the Trash with its `.git`. */
 const setAside = async (d: RenewDeps, a: Aside): Promise<void> => {
   const previous = previousKey(a.repo, a.oldId);
   const label = asideLabel(a.repo, lastSeen(d.shared, a.repo, a.now));
@@ -173,7 +164,7 @@ const setAside = async (d: RenewDeps, a: Aside): Promise<void> => {
   }
   d.shared.setMark({ repo: previous, id: a.oldId, roots: old.ok && old.value !== null ? old.value.roots : [] }, a.now);
   const c = d.config();
-  if (c.fullAuto.includes(a.repo)) await d.save({ fullAuto: c.fullAuto.filter((r) => r !== a.repo) });
+  if (c.fullAuto.includes(a.repo) || c.dialsHere[a.repo] !== undefined) await d.save({ fullAuto: c.fullAuto.filter((r) => r !== a.repo), dialsHere: Object.fromEntries(Object.entries(c.dialsHere).filter(([at]) => at !== a.repo)) });
   say(d, { path: a.repo, previous, label, tasks: moved.value.tasks, facts: moved.value.facts, how: a.how });
 };
 
@@ -218,6 +209,7 @@ const adopted = async (d: RenewDeps, repo: string, v: Extract<Verdict, { kind: '
 const acted = async (d: RenewDeps, repo: string, v: Verdict, now: number): Promise<Acted> => {
   switch (v.kind) {
     case 'unreadable':
+      holdNoOpen(repo);
       return { mark: '', what: 'its git config could not be read — attached as it is' };
     case 'same':
       return unchanged(d, repo, v);
@@ -229,6 +221,8 @@ const acted = async (d: RenewDeps, repo: string, v: Verdict, now: number): Promi
       return { mark: await marked(d, repo, null, null), what: 'a fresh clone of the repo that was here — its rows are kept' };
     case 'moved': {
       const what = carried(d, { repo, from: v.from.repo, how: 'moved', now });
+      await carryOwnWork(v.from.repo, repo);
+      await leaveOwnWork(v.from.repo);
       return { mark: await marked(d, repo, v.id, v.from.roots), what };
     }
     case 'back': {
@@ -242,20 +236,29 @@ const acted = async (d: RenewDeps, repo: string, v: Verdict, now: number): Promi
   }
 };
 
+/** The repo was not here last time, so a setting kept for the path that takes the sandbox off was another project's. */
+const NEW_HERE: ReadonlySet<Verdict['kind']> = new Set(['first', 'arrived', 'moved', 'back', 'aside']);
+/** With no mark in the store the next open takes the repo for a new one, and that setting out of the file. This one keeps the id. */
+const unmarked = (d: RenewDeps, repo: string, done: Acted): Acted => {
+  const dropped = d.shared.dropMark(repo);
+  if (!dropped.ok) log(`${repo}: its mark could not be dropped — ${dropped.error.message}`);
+  return dropped.ok ? { ...done, what: `${done.what}, then unmarked until the settings file can be written` } : done;
+};
+
 /** One line in the daemon's log per attach, naming the whole chain: the next "the sidebar is messed" is a grep.
  *  The sweep runs once the verdict has acted, so a repo put back from the Trash (`back`) is read with its `.git`
  *  where its checkouts point, and before the pool boots into the same directory. */
 const settleMark = async (d: RenewDeps, repo: string, now: number): Promise<string> => {
-  const done = await acted(d, repo, await verdictOf(d, repo), now);
+  const verdict = await verdictOf(d, repo), left = !NEW_HERE.has(verdict.kind) || (await leaveOwnWork(repo));
+  const did = await acted(d, repo, verdict, now), done = left ? did : unmarked(d, repo, did);
   const swept = await sweepDangling(repo, heldCheckouts(d.shared));
   log(`attach ${repo} · id ${done.mark === '' ? 'none' : done.mark} · ${done.what}${swept === 0 ? '' : ` · ${String(swept)} stale checkouts swept`}`);
   return done.mark;
 };
 
-/** A folder with no repo whose path once held one: what was here is set aside now, at the open, not at the first
- *  task — otherwise the old conversation replays into the empty folder and the first task moves the person's own
- *  words along with it (red-team B5). The transcript alone is not a reason: a folder that was never a repo has a
- *  chat of its own stamped with its path. */
+/** A folder with no repo whose path once held one: what was here is set aside at the open, or the old conversation
+ *  replays into the empty folder and the first task moves the user's own words along with it. The transcript alone is
+ *  not a reason: a folder that was never a repo has a chat of its own stamped with its path. */
 const bareFolder = async (d: RenewDeps, folder: string, now: number): Promise<void> => {
   const rows = d.shared.hasRows(folder);
   if (!rows.ok || !rows.value) return;
@@ -263,18 +266,13 @@ const bareFolder = async (d: RenewDeps, folder: string, now: number): Promise<vo
   const oldId = old.ok && old.value !== null ? old.value.id : LEGACY;
   // Rows `^Z` brought back are here by the person's word; a re-open while still bare is no reason to move them.
   if (keptByHand(d, folder, oldId)) return;
+  await leaveOwnWork(folder);
   await setAside(d, { repo: folder, oldId, how: 'bare', now });
 };
 
-/** Settle what this folder holds, then sweep and scan — all before the front compiles its card, or the card is
- *  compiled from rows that are about to move. The scan is awaited too: fire-and-forget it never reached the
- *  session it was meant for, since a front's prefix is compiled once. `scan` is off for evals and tests, which
- *  scan on request so their briefs stay byte-identical.
- *
- *  A bare folder is asked about under the store's own spelling (`repoKey`), never the shell's: `cwd` is what the
- *  client typed — `/private/tmp/x` for the `/tmp/x` every row is keyed on (§23.4) — and `hasRows` is an exact
- *  match, so the old rows stayed on the empty folder and the first task carried the person's own chat off with
- *  them (R20 review, M2). `repo` already arrives keyed, by `attachRepo`. */
+/** Settle what this folder holds, then sweep and scan, awaited: a front's card is compiled once, and not from rows about to
+ *  move. `scan` is off for evals and tests, whose briefs stay byte-identical. A bare folder is asked about under the store's
+ *  own spelling (`repoKey`), as `hasRows` is an exact match; `repo` arrives keyed, by `attachRepo`. */
 export const renewRepo = async (d: RenewDeps, o: { readonly cwd: string; readonly repo: string; readonly scan: boolean }): Promise<Renewal> => {
   const now = Date.now();
   const mark = o.repo === '' ? await bareFolder(d, repoKey(o.cwd), now).then(() => '') : await settleMark(d, o.repo, now);
@@ -290,11 +288,8 @@ export const renewRepo = async (d: RenewDeps, o: { readonly cwd: string; readonl
 const LANDINGS: ReadonlySet<string> = new Set(['task.merged', 'goal.merged', 'task.reverted']);
 /** The one listener each repo's card is read again by: an attachment booted again replaces its own. */
 const following = new Map<string, () => void>();
-/** **The card follows the checkout** (the third walk, 2026-11-28: after a merge converted the project to TypeScript,
- *  `/memory` still said "files by type: js 3, md 1, json 1", "npm scripts: test=`node --test`" with a typecheck script
- *  added, and "README says: … No dependencies"). It was scanned once, at attach, and nothing read it again. Every landing
- *  Briefy makes or takes back now runs the same scan (`refreshCard`), one at a time for the repo, which replaces only
- *  the facts the files no longer say: read from the repo's own files by software, never a worker's words (decision 26). */
+/** **The card follows the checkout**: every landing Briefy makes or takes back runs the scan an attach runs (`refreshCard`),
+ *  one at a time for the repo, which replaces only the facts the files no longer say. */
 const followLandings = (d: Pick<RenewDeps, 'store' | 'curator' | 'bus'>, repo: string): void => {
   following.get(repo)?.();
   following.set(repo, d.bus.subscribe((e) => {
@@ -305,11 +300,10 @@ const followLandings = (d: Pick<RenewDeps, 'store' | 'curator' | 'bus'>, repo: s
   }));
 };
 
-/** `^Z` after a set-aside: the rows come back to this folder, and the mark with them. On a folder with no git
- *  config to read — no repo here — the set-aside's mark is left standing at its key as the receipt (see the
- *  header); a path that has a repo keeps the mark that repo minted, and needs none. The disk is asked, not the
- *  store: the mark a bare set-aside dropped can be back at the path already, re-written by the root walk the
- *  first attach left running behind it. */
+/** `^Z` after a set-aside: the rows come back to this folder, and the mark with them. With no git config to read, the
+ *  set-aside's mark is left standing at its key as the receipt (see the header); a path that has a repo keeps the mark
+ *  that repo minted. The disk is asked, not the store: the root walk of the first attach, still running behind it, can
+ *  have written back the mark a bare set-aside dropped. */
 export const renewUndo = (d: Pick<RenewDeps, 'shared' | 'bus'>, o: { readonly path: string; readonly previous: string }): string => {
   const now = Date.now();
   const aside = d.shared.markOf(o.previous);

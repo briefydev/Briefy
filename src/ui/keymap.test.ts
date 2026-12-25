@@ -3,8 +3,9 @@ import { keyContext, NO_KEYS } from '../evals/kit.js';
 import type { Profile } from '../harness/modes.js';
 import { routeKey, type Command, type KeyContext } from './keymap.js';
 import { call } from './keymap-cmd.js';
+import { PICKER_SHUT } from './keymap-screens.js';
 import type { Login } from './state.js';
-import { BOARD_PANE, BOARD_TABS, DIFF_PANE, DOCK_PANE, emptyCockpit, focusPane, openingCockpit, selectBoardTab, showIn, tabOf, type Cockpit } from './cockpit-tree.js';
+import { BOARD_PANE, BOARD_TABS, DIFF_PANE, DOCK_PANE, emptyCockpit, focusPane, openingCockpit, scrolledIn, selectBoardTab, showIn, tabOf, type Cockpit } from './cockpit-tree.js';
 import { UI } from '../core/budgets.js';
 import { frontList } from '../evals/frame-fixture.js';
 import { visible } from './key-report.js';
@@ -71,13 +72,15 @@ describe('E61 chord groups', () => {
     return { editor, ui: { ...keyContext().ui, search: { query, index: 0 } } };
   };
   const editing = (type: EditorAction['type']) => (cmds: readonly Command[]): boolean => cmds.some((c) => c.type === 'edit' && c.action.type === type);
+  const scrolled = { ...keyContext().ui, cockpit: scrolledIn(keyContext().ui.cockpit, DOCK_PANE, 5, { total: 50, shown: 10 }) };
+  const home = (cmds: readonly Command[]): boolean => cmds.some((c) => c.type === 'patch' && c.patch.screen === null && c.patch.cockpit !== undefined && tabOf(c.patch.cockpit).panes[DOCK_PANE]?.back === 0);
   const rows = [{ taskId: '3', adapter: 'raw-openai', state: 'running' }];
   const presses: readonly (readonly [string, () => KeyContext, readonly Command['type'][], ((cmds: readonly Command[]) => boolean)?])[] = [
     ['e61-control / ^C interrupts a turn', at({ ...ctrl('c'), busy: true }), ['call'], (c) => c.some((x) => x.type === 'call' && x.method === 'turn.cancel')],
     ['e61-control / ^C clears the draft', at(withText(ctrl('c'))), ['edit'], editing('clear')],
     ['e61-control / ^D deletes forward with text', at(withText(ctrl('d'))), ['edit'], editing('delete')],
-    ['e61-control / ^L redraws', at(ctrl('l')), ['patch'], (c) => c.some((x) => x.type === 'patch' && 'scroll' in x.patch)],
-    ['e61-control / ^L redraws under the new-task form', at({ ...ctrl('l'), ui: { ...keyContext().ui, newTask: '' } }), ['patch'], (c) => c.some((x) => x.type === 'patch' && 'scroll' in x.patch)],
+    ['e61-control / ^L redraws', at({ ...ctrl('l'), ui: scrolled }), ['patch'], home],
+    ['e61-control / ^L redraws under the new-task form', at({ ...ctrl('l'), ui: { ...scrolled, newTask: '' } }), ['patch'], home],
     ['e61-control / ^Z undoes the last thing that changed something', at(ctrl('z')), ['call'], (c) => c.some((x) => x.type === 'call' && x.method === 'undo')],
     ['e61-control / Esc interrupts', at({ key: { ...NO_KEYS, escape: true }, busy: true }), ['call'], (c) => c.some((x) => x.type === 'call' && x.method === 'turn.cancel')],
     ['e61-control / Esc Esc rewinds the draft', at(withText({ key: { ...NO_KEYS, escape: true }, now: 10_000, ui: { ...keyContext().ui, lastEsc: 9900 } })), ['clearDraft']],
@@ -555,14 +558,8 @@ describe("`+`'s dialog refuses a command in place (R27, the owner: `/model` was 
 describe('Esc on the picker', () => {
   const picker = (o: { readonly chosen: boolean }): ReturnType<typeof routeKey> => routeKey(keyContext({ key: { ...NO_KEYS, escape: true }, ui: { ...keyContext().ui, picking: true }, fronts: frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: o.chosen }) }));
 
-  it('on the first-run picker keeps the default, and keeping it is a choice — asked once per install', () => {
-    // Unwritten, `chosen` stayed false and the picker came back at every boot for ever (`front.ts select`): the
-    // row already ticked is picked, which is what Esc meant.
-    expect(picker({ chosen: false })).toEqual([{ type: 'pick', index: 0, role: 'front' }]);
-  });
-
-  it('on /model’s picker only closes it', () => {
-    expect(picker({ chosen: true })).toEqual([{ type: 'patch', patch: { picking: false, pick: -1, pickFor: 0 } }]);
+  it.each([false, true])('only closes it, a chat model chosen before or not (%s)', (chosen) => {
+    expect(picker({ chosen })).toEqual([{ type: 'patch', patch: PICKER_SHUT }]);
   });
 });
 

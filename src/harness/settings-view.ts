@@ -1,14 +1,11 @@
-// What the settings dialog reads off the daemon (2026-10-01, the owner: "show all briefy settings … extremely helpful,
-// no confusion at all"): every setting this client does not already hold, for the folder it is attached to, in one
-// answer — and the same reading as text for a client with no dialogs (`/settings` on the phone).
+// What the settings dialog reads off the daemon: every setting the client does not already hold, for the folder it is
+// attached to, in one answer; and the same reading as text for a client with no dialogs (`/settings` on the phone).
 //
-// **Answered from memory** (`config.ts heldConfig`): every write to the file from this process — `/review prs`,
-// `/linear team`, `/marks`, each from its own module — goes through `writeConfig`, which keeps the memory as the file
-// it wrote. So the dialog shows the change it is about to show, and opening it only stats the file: it is read again
-// when another process (`briefy pair`, `briefy relay`) or a person changed it.
+// **Answered from memory** (`config.ts heldConfig`): every write from this process goes through `writeConfig`, which keeps
+// the memory as the file it wrote, and the file is read again only when another process or a person changed it.
 //
-// **Never a secret** (the security floor): a door is `connected` because a token is kept for it (`hasDoor`, which does
-// not open it), a login is its site's name, and a relay is `set up` — no token, key or password crosses this line.
+// **Never a secret**: a door is `connected` because a token is kept for it (`hasDoor`, which does not open it), a login
+// is its site's name, and a relay is `set up`.
 import { OWN_EFFORT } from './effort.js';
 import { heldConfig, publishingIn, unreadFields } from '../core/config.js';
 import { paths } from '../core/paths.js';
@@ -39,6 +36,10 @@ export type ViewDeps = {
   readonly fleet: () => FleetStatus;
   /** The repo the attachment serves, '' for a folder git has never seen: where a rule can be kept for this folder alone. */
   readonly repo?: string;
+  /** Whether the client that asks is the user's own terminal on this machine. */
+  readonly setsOwnWork?: boolean;
+  /** The CLI this chat runs its commands in as the user whatever the switch says (`providers asYouIn`). */
+  readonly chat: string;
   /** Briefy's own config unless a test names another. */
   readonly config?: string;
 };
@@ -87,7 +88,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     chatgpt: holdsPlan(d.store),
     nativeCodex: { ...config.nativeCodex, command: await nativeLoginCommand(), usage: await nativeUsage() },
     keys: [...keyRows()],
-    rules: rulesOf(d.repo),
+    rules: rulesOf(d.repo), ownWork: { held: settingIn('ownWork', d.repo ?? ''), sets: d.setsOwnWork === true, chat: d.chat },
     drives: ((await d.tasks.roomClis?.()) ?? []).map((c) => ({ name: c.name ?? c.id, login: c.login ?? 'ready', ...(c.signIn?.plan === undefined ? {} : { plan: c.signIn.plan }) })),
     about: { version: runningVersion() ?? '', build: buildStamp(), bootAt: BOOT_AT, home: paths.home, jail: jailWord(), latest: config.update.latest, checkedAt: config.update.checkedAt, checks: config.update.check, auto: config.update.auto, skipped: [...unreadFields(config)] },
   };

@@ -19,7 +19,7 @@ import { plural } from '../core/words.js';
 import { paths } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { taskRows, type Store } from '../memory/store.js';
-import { roomWorkerId } from '../workers/pool-room.js';
+import { roomWorkerId } from './pool-room.js';
 
 const DAY_MS = 86_400_000;
 /** Between a room's home and the CLI a home set aside ran: `room-12~codex`. */

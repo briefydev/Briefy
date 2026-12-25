@@ -59,7 +59,7 @@ const rootsOf = (json: unknown): readonly string[] => {
 const markRow = (row: Record<string, unknown>): RepoMark => ({ repo: String(row['repo']), id: String(row['id']), roots: rootsOf(row['roots']), at: Number(row['at']) });
 
 /** The tables a repo path is a column of, with the column's name. */
-const KEYED: readonly string[] = ['memory_scope', 'tasks', 'goals', 'grants'];
+const KEYED: readonly string[] = ['memory_scope', 'tasks', 'goals', 'grants', 'memory_declared'];
 
 export const markStore = (db: Db, rekeyTasks: (from: string, to: string) => void, factsMoved: () => void): MarkStore => {
   const one = db.prepare('SELECT * FROM repo_marks WHERE repo = ?');
@@ -68,7 +68,8 @@ export const markStore = (db: Db, rekeyTasks: (from: string, to: string) => void
   const some = db.prepare(KEYED.map((t) => `SELECT 1 FROM ${t} WHERE repo = ?`).join(' UNION ALL ') + ' LIMIT 1');
   const keys = db.prepare(`${KEYED.map((t) => `SELECT DISTINCT repo FROM ${t} WHERE repo IS NOT NULL AND repo <> ''`).join(' UNION ')} UNION SELECT DISTINCT json_extract(body, '$.repo') AS repo FROM events WHERE json_extract(body, '$.repo') IS NOT NULL AND json_extract(body, '$.repo') <> '' UNION SELECT DISTINCT repo FROM repo_marks`);
   const facts = db.prepare('SELECT COUNT(*) AS n FROM memory_scope WHERE repo = ?');
-  const moves = KEYED.map((t) => db.prepare(`UPDATE ${t} SET repo = ? WHERE repo = ?`));
+  // What files state is read again at the next start, from the files at the path then: a mark never moves with the rows.
+  const moves = KEYED.map((t) => db.prepare(t === 'memory_declared' ? 'DELETE FROM memory_declared WHERE repo <> ? AND repo = ?' : `UPDATE ${t} SET repo = ? WHERE repo = ?`));
   const moveEvents = db.prepare("UPDATE events SET body = json_set(body, '$.repo', ?) WHERE json_extract(body, '$.repo') = ? AND (? IS NULL OR at < ?)");
   // The mark moves in two statements because its path is the PRIMARY KEY: an UPDATE onto a spelling that already
   // carries a mark throws, and the spelling that is already there is the one to keep.
@@ -106,9 +107,9 @@ export const markStore = (db: Db, rekeyTasks: (from: string, to: string) => void
           return { facts: facts ?? 0, tasks: tasks ?? 0 };
         });
         // Tasks moved outside updateTask: replace their kept contributions only after the transaction commits — and the
-        // facts' kept lists, which a fact's repo decides (`store-memories.ts byKind`).
+        // facts' kept lists, which a fact's repo and the repos that declare it decide (`store-memories.ts byKind`).
         if (moved.tasks > 0) rekeyTasks(from, to);
-        if (moved.facts > 0) factsMoved();
+        factsMoved();
         return moved;
       }),
   };

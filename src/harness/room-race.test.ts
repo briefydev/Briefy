@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBus, type KeptFile } from '../core/events.js';
 import { ok } from '../core/result.js';
+import { asPersonFor } from '../memory/work-origin.js';
 import { emptyReport } from '../workers/report.js';
 import { createRoomRace, judgeRace } from './room-race.js';
 import { deckKept } from './task-fixture.js';
@@ -68,6 +69,15 @@ describe('a race as its rooms run', () => {
     r.turn('2');
     expect(r.sent).toEqual(['1', '2']);
     r.race.close();
+  });
+
+  it('opens both rooms as the person’s where they started it, and neither where they did not', async () => {
+    const asPerson = asPersonFor('here'), opened: unknown[] = [];
+    const race = createRoomRace({ bus: createBus(), base: () => Promise.resolve(ok('abc123')), open: (_cli, how) => { opened.push(how.asPerson); return Promise.resolve(ok(String(opened.length))); }, done: () => Promise.resolve(ok('')), card: () => undefined, say: () => undefined });
+    await race.start(['codex', 'gemini'], 'add a login page', asPerson);
+    await race.start(['codex', 'gemini'], 'add a login page');
+    expect(opened).toEqual([asPerson, asPerson, undefined, undefined]);
+    race.close();
   });
 
   it('never takes a CLI starting — its spinner, then a dialog of its own at rest — for its turn (2026-09-30)', async () => {

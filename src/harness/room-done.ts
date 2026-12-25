@@ -10,6 +10,8 @@ import type { CompletionRef } from '../core/completion.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js'; import { claimAt } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import { commitsSeparate } from '../memory/task-filing.js';
+import type { AsPerson, Origin } from '../memory/work-origin.js';
 import { reachingAs } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { advanceBranch } from '../workers/head.js';
@@ -66,16 +68,21 @@ const git = async (cwd: string, args: readonly string[]): Promise<Result<string,
   return r.ok ? ok(r.value) : err(r.error.message);
 };
 
-/** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. */
-export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string): Result<string, string> => {
+/** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. `of`: the work it
+ *  carries on, whose separate commits stay asked for. `asPerson`: the person opened it. */
+export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction' | 'events' | 'task' | 'goalTasks'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string, of?: Pick<TaskRow, 'id'>, opened?: { readonly asPerson?: AsPerson | undefined }): Result<string, string> => {
+  const origin: Origin = { kind: 'room', ref: '' };
   const filed = d.store.transaction(() => {
-    const added = d.store.addTaskFrom({ kind: 'room', ref: '' }, brief, 'implement');
+    const added = d.store.addTaskFrom(opened?.asPerson?.(origin) ?? origin, brief, 'implement');
     if (!added.ok) return added;
     const stamped = d.store.updateTask(added.value, { repo: d.repo });
     return stamped.ok ? added : stamped;
   });
-  if (filed.ok) d.bus.forRepo(d.repo).emit({ type: 'task.created', taskId: filed.value, brief, compiled: null });
-  return filed.ok ? ok(filed.value) : err(filed.error.message);
+  if (!filed.ok) return err(filed.error.message);
+  const asked = of === undefined ? { separate: false } : commitsSeparate(d.store, of.id), bus = d.bus.forRepo(d.repo);
+  bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...(asked.separate ? { commits: 'separate' as const } : {}) });
+  if (asked.unread !== undefined) bus.emit({ type: 'task.alert', taskId: filed.value, kind: 'room', detail: asked.unread });
+  return filed;
 };
 
 const oneLine = (text: string): string => lineOf(text, LINE_CHARS);
