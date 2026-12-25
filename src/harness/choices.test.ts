@@ -183,10 +183,12 @@ describe('the settings a project made for a line keeps', () => {
     // A folder that kept nothing gives nothing: what a folder gone from that path once kept is not the new project's.
     await shared.save(carriedFrom('/quiet', '/made', { own: true, atMachine: true }));
     expect([shared.config().dials['/made'], shared.config().fullAuto, shared.config().roles['/made']]).toEqual([undefined, ['/home', '/asked'], undefined]);
+    expect(dialledHere(shared.config(), '/made', 'full-auto')).toBe(true);
     // Nor does a folder whose line was not typed at this machine.
     await shared.save({ dials: { '/made': 'full-auto' }, fullAuto: ['/home', '/made'], pins: { '/made': 'codex' } });
     await shared.save(carriedFrom('/home', '/made', { own: false, atMachine: false }));
     expect([shared.config().dials, shared.config().fullAuto, shared.config().pins]).toEqual([{}, ['/home'], {}]);
+    expect(dialledHere(shared.config(), '/made', 'full-auto')).toBe(false);
   });
 });
 

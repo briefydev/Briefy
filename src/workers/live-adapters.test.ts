@@ -243,6 +243,8 @@ describe('the worker on your API key', () => {
     }
   });
   it('lets only a worker open that is on manual where the dial was set elsewhere, with the user’s own rules and servers alone, in the terminal its task was typed in', () => onDaemon(async ({ b, adapters, started, start }) => {
+    // Another client's move ends what stands here, back to the same position included.
+    for (const position of ['auto-edits', 'full-auto'] as const) b.tasks.setProfile(position);
     for (const [text, own] of [['deploy on fridays', { owner: true }], ['deploy by hand', {}]] as const) b.store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: b.repo, ...own });
     for (const [name, how] of [['mine', { here: true }], ['other', { sender: 'program', from: 'a program' }]] as const) expect((await b.front.run(`/context add ${name} index-server`, how)).ok).toBe(true);
     for (const { capability: { id, rulesFile } } of adapters) {
