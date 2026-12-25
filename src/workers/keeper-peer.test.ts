@@ -136,7 +136,7 @@ describe('resident call cancellation', () => {
     const done = Promise.withResolvers<Answer>(), call = { tool: 'Bash', input: { command: 'cat .env' }, id: 'c-1', log: '', cwd: '' };
     const peers = pair((method) => (method === ON_CARD ? done.promise : Promise.resolve(ok('it reads a secret')))), silent = pair(() => new Promise(() => undefined));
     const callsIn = (): readonly OwnCall[] => [{ kind: 'read', path: '.env' }], record = { runs: () => Promise.resolve(true), answers: () => Promise.resolve({ unheard: '' }) };
-    const by = ({ caller }: typeof peers, reads: SessionReads, found: { readonly why: string; readonly held: boolean } | null = { why: 'it reads a secret', held: true }): ReturnType<typeof sessionCalls> => sessionCalls({ workerId: 'room-1', ask: caller.call, reads, weigh: () => Promise.resolve(found), asks: () => undefined });
+    const by = ({ caller }: typeof peers, reads: SessionReads, found: { readonly why: string; readonly held: boolean } | null = { why: 'it reads a secret', held: true }): ReturnType<typeof sessionCalls> => sessionCalls({ workerId: 'room-1', ask: caller.call, reads, weigh: () => Promise.resolve(found), whole: () => false, slow: () => undefined, asks: () => undefined });
     try {
       const waits = by(peers, { callsIn })(call), others = [by(silent, { callsIn })(call), by(silent, { callsIn, record })(call), by(silent, { callsIn }, null)(call)];
       await vi.advanceTimersByTimeAsync(5 * 30_000);

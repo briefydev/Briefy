@@ -26,6 +26,7 @@ import { OFFLINE, sessionOpener, type Ask } from './keeper-opening.js';
 import { keeperOperations, type HeldRoom } from './keeper-operations.js';
 import { environmentsHeld } from './keeper-start.js';
 import { holderEnd } from './keeper-stop.js';
+import { KNOWN, knownHeld } from './keeper-known.js';
 import { keeperLimit } from './keeper-wire.js';
 
 const IDLE_MS = 30_000;
@@ -84,10 +85,11 @@ export const serveKeeper = async (): Promise<void> => {
     ready: () => Promise.all([readyMasks(), seeInstalled()]), doorOf: (adapter) => adapters.find((a) => a.capability.id === adapter)?.room,
   });
   const operations = keeperOperations(rooms, openRoom, { closed: environments.drop, moved: left.drop, closing: left.closing });
+  const known = knownHeld(() => left.any() || [...rooms.values()].some((h) => h.open));
   let working = 0;
   const operate = async (method: string, value: unknown): Promise<Result<unknown, string>> => {
     working += 1;
-    try { return await operations(method, value); } finally { working -= 1; }
+    try { return await (method === KNOWN ? known.take(value) : operations(method, value)); } finally { working -= 1; }
   };
   const end = holderEnd({
     rooms, left, forget: environments.clear, over: () => { setTimeout(over, STEP_MS); },
@@ -117,7 +119,7 @@ export const serveKeeper = async (): Promise<void> => {
   const cleanup = (): void => { for (const file of [socket, place.pid, place.token]) rmSync(file, { force: true }); void lock.release(); };
   const over = (): void => { for (const peer of peers) peer.finish(); server.close(cleanup); clearInterval(idle); };
   const idle = setInterval(() => {
-    void left.look([...rooms].flatMap(([workerId, h]) => (h.open ? [workerId] : [])));
+    void left.look([...rooms].flatMap(([workerId, h]) => (h.open ? [workerId] : []))).then(known.look);
     if ((owner !== null && !end.wanted()) || rooms.size > 0 || working > 0 || left.any()) return;
     over();
   }, IDLE_MS);

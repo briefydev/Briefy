@@ -5,6 +5,7 @@ import { goalCeiling, moneyFloor, openSite, secretReadIn } from './floors.js';
 import { hostsIn } from '../core/hosts.js';
 import { SHELL_KEYS } from '../providers/shell-keys.js';
 import { holdSettings } from '../core/setting.js';
+import { digestsOf, dropDigests, holdDigests } from '../core/known-digests.js';
 import { useKeptOut } from '../core/secrets.js';
 import { learnKeptOut, takeShellEnv } from '../workers/kept-out.js';
 import { weighed } from './speed-fixture.js';
@@ -147,6 +148,15 @@ describe('what a task has read that is a secret (the taint)', () => {
     expect([read('NODE_ENV=development npm start'), read(`echo ${value('NODE_ENV')}`), read(`echo ${value('DB_PASSWORD')}`)]).toEqual([null, null, 'DB_PASSWORD']);
     useKeptOut([]);
     expect([read(`psql postgres://admin:${PASSWORD}@db.example.com/app`), read(`echo ${value('DB_PASSWORD')}`)]).toEqual([null, null]);
+  });
+  it('a value known by its digest taints as one that is known, and so does a read of its variable', () => {
+    const VALUE = 'correct-Horse-9-battery-staple', read = (command: string): string | null => secretReadIn({ input: { command }, what: 'Bash' }, there([]));
+    const lines = [`psql postgres://admin:${VALUE}@db.example.com/app`, `echo ${value('THEIR_WORD')}`, 'ls'];
+    try {
+      expect(holdDigests(digestsOf([{ said: 'the value of THEIR_WORD', value: VALUE }], ['THEIR_WORD'], 'a key'))).toBe(true);
+      expect(lines.map(read)).toEqual(['the value of THEIR_WORD', 'THEIR_WORD', null]);
+    } finally { dropDigests(); }
+    expect(lines.map(read)).toEqual([null, null, null]);
   });
   // A secret exported in the shell `briefy` was opened from, after the daemon started: the daemon's own environment
   // never held it, and its read and its value are held all the same.

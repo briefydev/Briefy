@@ -8,6 +8,7 @@ import { PTY } from '../core/budgets.js';
 import type { RoomDoor, RoomNews, RoomSpawn, SpawnOptions, Worker, WorkerAdapter } from './adapter.js';
 import { storeAt } from './daemon-git.js';
 import type { JailSpec } from './jail.js';
+import { tellKnown } from './keeper-known.js';
 import { keeperPacket } from './keeper-packet.js';
 import { BOUNDARY_CHANGED, NEEDS_LOGIN, NOT_STARTED, keeperSize, keeperNews } from './keeper-wire.js';
 import { registerKeeper } from './keeper-callbacks.js';
@@ -103,6 +104,10 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
   })();
   void where.then((w) => { if (!w.answer.ok && (!sent || w.answer.error.startsWith(NOT_STARTED))) at.room.open?.unsent?.(); });
   const link = where.then((w) => w.holder.link);
+  const refused = (error: string): void => {
+    if (error.startsWith(NEEDS_LOGIN)) unstarted(`${error}${early.typed ? ' · what you typed here was not sent either' : ''}`, { waits: true });
+    else unstarted(error);
+  };
   const opened = (async (): Promise<Result<string, string>> => {
     const { holder, answer } = await where;
     answered = true;
@@ -112,15 +117,12 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     const connected = await holder.link;
     if (!connected.ok) { unstarted(connected.error); return connected; }
     peer = connected.value;
-    if (!answer.ok) {
-      if (answer.error.startsWith(NEEDS_LOGIN)) unstarted(`${answer.error}${early.typed ? ' · what you typed here was not sent either' : ''}`, { waits: true });
-      else unstarted(answer.error);
-      return answer;
-    }
+    if (!answer.ok) { refused(answer.error); return answer; }
     watch = moveAtIdle(holder, at.room.told);
     const read = metadata.parse(answer.value);
     live = read.live; size = read.size; open = read.open; asks = read.asks; attached = true;
     at.room.open?.runs?.(open);
+    if (open) tellKnown(connected.value, () => live);
     // Said once: the holder's own account of the room carries its end too, where it had one by then.
     const ended = read.news.some((news) => news.kind === 'exit');
     // Where the program answered for is live, a kept end may be the one before it.

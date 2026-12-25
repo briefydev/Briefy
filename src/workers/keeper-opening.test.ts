@@ -4,8 +4,8 @@ import { mkdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Size } from '../core/cell.js';
 import { channel } from '../core/channel.js';
-import { err, ok } from '../core/result.js';
-import { MAYBE_UNREAD } from '../core/words.js';
+import { err, ok, type Result } from '../core/result.js';
+import { MAYBE_UNREAD, SLOW } from '../core/words.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { afterEach, describe, expect, vi } from 'vitest';
 import { z } from 'zod';
@@ -31,6 +31,7 @@ import { onwardFor } from './onward.js';
 import { NeedsSandbox, type OwnStart, type TrustSaid } from './own-start.js';
 import { asGiven, roomDoor } from './room-door.js';
 import { TerminalEnvironment } from './terminal-env.js';
+import { LATE } from './session-calls.js';
 import type { Way } from './worker-git.js';
 import { KEYS_UNSENT, TEXT_TYPED, TEXT_WAITS } from './trust-asked.js';
 
@@ -40,6 +41,7 @@ vi.mock('./keeper-link.js', async () => {
   const { err: no, ok: yes, tryCatch } = await import('../core/result.js');
   // As the link does (`keeper-peer.ts`): what the holder throws is answered.
   const call = async (method: string, value: unknown): Promise<unknown> => {
+    if (method === 'known') return yes(null);
     const said = await tryCatch(() => linked.operate(method, value));
     return said.ok ? said.value : no(said.error.message);
   };
@@ -55,7 +57,7 @@ const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonl
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
  *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
-const holderOf = async ({ starting = () => undefined, held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'trust' | 'hooksAwaitTrust' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; readonly opens?: RoomDoor['open'] } = {}) => {
+const holderOf = async ({ starting = () => undefined, judged = ok(null), held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'trust' | 'hooksAwaitTrust' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; /** What a daemon says of each call. */ readonly judged?: Result<null, string>; readonly opens?: RoomDoor['open'] } = {}) => {
   const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
   mkdirSync(vendorHome);
   const jail: JailSpec = { backend: 'off', worktree: home, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
@@ -77,7 +79,7 @@ const holderOf = async ({ starting = () => undefined, held, opens: own, hears, s
     left: { keep: (_id, done) => { kept.push(done); }, closing: () => Promise.resolve() },
     rooms, environments, tell: () => undefined, attached: () => true, stopping: () => false, ready: () => Promise.resolve(), held: { ...SESSIONS_HELD, ...held },
     doorOf: () => ({ ...door, ready: () => Promise.resolve(err('not asked')), prepare: (room) => { starting('prepare'); owns.push(room.own); return Promise.resolve([]); }, open: (o, r) => { starting('open'); given.push(o); spawns.push(r); owns.push(r.own); if (hears?.(given.length - 1) === true) o.hooked?.(); return own === undefined ? program() : own(o, r); } }),
-    ask: (method, value, signal) => { if (method === 'push') asks.push(signal); const told = method === 'news' ? toldSetup.safeParse(value) : null; if (told?.success === true) did.push(`told ${told.data.news.said}`); return Promise.resolve(ok(null)); },
+    ask: (method, value, signal) => { if (method === 'push') asks.push(signal); const told = method === 'news' ? toldSetup.safeParse(value) : null; if (told?.success === true) did.push(`told ${told.data.news.said}`); return Promise.resolve(method === 'judge' ? judged : ok(null)); },
   });
   const operate = keeperOperations(rooms, opens, { closed: environments.drop, moved: () => undefined });
   const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null, adapter: AdapterId = 'copilot') => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, own: setup, ...(open === undefined ? {} : { open }) }, { adapter, jail, protocol: PROTOCOL, store });
@@ -474,6 +476,18 @@ describe('the calls of a session', () => {
       await h.operate('close', { workerId: ID });
       await h.ask(inTerminal());
       expect(h.given.map((o) => typeof o.calls)).toEqual(['undefined', 'function']);
+    } finally { await h.end(); }
+  });
+
+  onHost('that Briefy does not answer in time have its row say once that it is slow, after what the row said', async () => {
+    const h = await holderOf({ reads: READS, judged: err(LATE), held: { whole: () => true } });
+    try {
+      await h.ask(inTerminal());
+      const calls = h.given[0]?.calls, call = { tool: 'x', input: null, id: 'c-1', log: '', cwd: '' };
+      expect([await calls?.(call), await calls?.(call)]).toEqual([null, null]);
+      expect(h.did.filter((line) => line.includes(SLOW))).toEqual([`told ${NO_SANDBOX} · ${SLOW}`]);
+      const news = h.rooms.get(ID)?.news.get('setup');
+      expect(news).toEqual({ kind: 'setup', said: `${NO_SANDBOX} · ${SLOW}` });
     } finally { await h.end(); }
   });
 

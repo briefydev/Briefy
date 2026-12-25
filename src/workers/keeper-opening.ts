@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createBus } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
-import { MAYBE_UNREAD } from '../core/words.js';
+import { MAYBE_UNREAD, SLOW } from '../core/words.js';
 import { cliFace } from '../providers/index.js';
 import type { RoomDoor, RoomNews, SpawnOptions, Worker } from './adapter.js';
 import { forSandbox, storeTo } from './checkout-common.js';
@@ -175,9 +175,17 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
       return result.ok && (result.value === 'allow' || result.value === 'deny') ? result.value : null;
     },
   });
+  /** Says it on the row, with what the row says already, and to a daemon that attaches later. */
+  const slowIn = (s: KeeperOpen): void => {
+    const news = rooms.get(s.workerId)?.news;
+    if (news === undefined) return;
+    const told = withSetup(news, { kind: 'setup', said: SLOW });
+    news.set('setup', told);
+    void ask('news', { workerId: s.workerId, news: told });
+  };
   const openOptions = (s: KeeperOpen, { start, door, environment, last }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'asksIn' | 'calls'> => (!start.open ? {} : {
     environment, session: sessionMark(s.workerId), pushes: start.pushes, asksIn: start.asksIn,
-    ...(door.reads === undefined ? {} : { calls: sessionCalls({ workerId: s.workerId, ask, reads: door.reads, at: { cwd: s.cwd, env: environment?.variables() ?? process.env }, weigh: o.held.weigh(s.cwd), asks: last.asks }) }),
+    ...(door.reads === undefined ? {} : { calls: sessionCalls({ workerId: s.workerId, ask, reads: door.reads, at: { cwd: s.cwd, env: environment?.variables() ?? process.env }, weigh: o.held.weigh(s.cwd), whole: o.held.whole, slow: () => { slowIn(s); }, asks: last.asks }) }),
   });
   const optionsOf = (s: KeeperOpen, by: Starting, at: Pick<SpawnOptions, 'jail' | 'egress'>): SpawnOptions => {
     const bus = createBus();

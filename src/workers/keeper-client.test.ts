@@ -11,6 +11,7 @@ import { residentWorker } from './keeper-client.js';
 import { BOUNDARY_CHANGED, keeperOpen, type KeeperOpen, NEEDS_LOGIN, NOT_STARTED } from './keeper-wire.js';
 import { hearKeeperOn } from './keeper-callbacks.js';
 import { PROTOCOL } from './keeper-place.js';
+import { KNOWN } from './keeper-known.js';
 import type { RoomDoor, RoomNews, RoomSpawn } from './adapter.js';
 import { TerminalEnvironment } from './terminal-env.js';
 import { spawnEnv } from './env.js';
@@ -87,6 +88,7 @@ describe('a session asked for with no sandbox', () => {
     expect(w.open?.()).toBe(false);
     await answers({ open: true });
     expect(w.open?.()).toBe(true);
+    expect(holder.heard.filter((h) => h.method === KNOWN)).toHaveLength(1);
   });
 
   it.each([['says it is sandboxed', { open: false }], ['says nothing of it', {}]])('is sandboxed where the holder %s', async (_what, said) => {
@@ -94,6 +96,7 @@ describe('a session asked for with no sandbox', () => {
     await looked();
     await answers(said);
     expect(w.open?.()).toBe(false);
+    expect(holder.heard.filter((h) => h.method === KNOWN)).toEqual([]);
   });
 
   it('is sent what the user’s own CLI gives it, read as it is asked for, and is not started where that cannot be read', async () => {

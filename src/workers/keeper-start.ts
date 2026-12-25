@@ -61,6 +61,8 @@ export type SessionsHeld = {
   readonly pushes: (ask: RoomPush, variables: Readonly<Record<string, string>>, o: { readonly under: string | undefined; readonly cwd: string; readonly way: Way }) => ReturnType<AsYou['start']>;
   /** Why Briefy asks about a call in `cwd`, read without the daemon. `held`: nothing but its answer lets the call go. */
   readonly weigh: (cwd: string) => (call: OwnCall) => Promise<{ readonly why: string; readonly held: boolean } | null>;
+  /** Whether `weigh` reads all of these to the end: each command whole, with the list of the secrets Briefy knows at hand. */
+  readonly whole: (calls: readonly OwnCall[]) => boolean;
 };
 
 type Through = { readonly through: boolean };

@@ -12,6 +12,7 @@
 // (code.claude.com/docs/en/legal-and-compliance). OpenAI: "store them in a secure location" (developers.openai.com/api/docs/
 // guides/production-best-practices). Never a key Briefy ships; never one person's key for another.
 import { createKeyLimits } from './key-limits.js';
+import { digestedNames } from '../core/known-digests.js';
 import { credentialsHidden, isCredential, keptOutNow, type Known } from '../core/secrets.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { z } from 'zod';
@@ -217,9 +218,9 @@ export const secretsHidden = (text: string): string => credentialsHidden(text, s
 
 /** The variables named here whose value, in this daemon's environment or a shell's hand-over, is a key Briefy holds or a
  *  credential by its format (`core/secrets.ts isCredential`), or that the person's environment holds and no worker is
- *  given (`keptOutNow`), wherever its value was seen: the held ones first; with none named, every variable there. */
+ *  given (`keptOutNow`), wherever its value was seen, or that a holder was told of (`digestedNames`): the held ones first; with none named, every variable there. */
 export const keyVariables = (names?: readonly string[]): readonly string[] => {
-  const held = new Set(keysHeld()), keptOut = new Set(keptOutNow().flatMap((k) => k.variable ?? []));
+  const held = new Set(keysHeld()), keptOut = new Set([...keptOutNow().flatMap((k) => k.variable ?? []), ...digestedNames()]);
   const valued = (names ?? [...new Set([...Object.keys(process.env), ...handed.keys(), ...keptOut])]).map((name) => ({ name, value: handed.get(name) ?? process.env[name] ?? '' }));
   return [...valued.filter((v) => held.has(v.value)), ...valued.filter((v) => !held.has(v.value) && (isCredential(v.value) || keptOut.has(v.name)))].map((v) => v.name);
 };

@@ -177,6 +177,8 @@ export const NATIVE_REFUSED = {
 export const MOVED_CALL = 'this session was ended: the task goes on in the sandbox, in a new session — stop here and do nothing else';
 /** A call of a session with no sandbox that got no answer from Briefy. */
 export const NOT_ANSWERING = 'Briefy is not answering, so this call was not made — try it again';
+/** The row of a session with no sandbox, once such a call went on without Briefy's answer. */
+export const SLOW = 'Briefy is slow to answer: a call in which it finds no publish, secret or deletion goes on after half a minute without the answer';
 /** The row of a session that moved as it started on text the user sent; the text follows. */
 export const MAYBE_UNREAD = 'this may not have been read before the session moved to the sandbox, so send it again if you need to';
 /** What became of text sent to a session whose start was given up: no program had it, or one that was closed as it started. */
