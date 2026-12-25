@@ -135,6 +135,17 @@ describe('the person’s own launch', () => {
     expect(await doorOn(ctx).asYou.first('u1', { kind: 'read', path, files }, false)).toBe(asks);
   });
 
+  it('asks nothing of a search of a project for lying in a hidden folder, and asks where logins are kept', async () => {
+    const { ctx } = watchedCtx('own-launch'), app = join(homedir(), '.briefy-none', 'app');
+    const asks = (cwd: string, path = '.', ...files: readonly string[]): Promise<boolean> => doorOn(ctx, { cwd }).asYou.first('u1', { kind: 'read', path, files }, false);
+    expect([await asks(app), await asks(app, app), await asks(app, '.', '**/*.ts')]).toEqual([false, false, false]);
+    expect([await asks(app, '.', '.env'), await asks(app, '.', '../other/a.ts'), await asks(app, join(homedir(), '.ssh'))]).toEqual([true, true, true]);
+    expect([await asks(join(homedir(), '.ssh')), await asks(join(homedir(), '.aws'))]).toEqual([true, true]);
+    // A project that holds a place for logins is searched as one.
+    vi.stubEnv('GH_CONFIG_DIR', join(app, 'gh'));
+    try { expect(await asks(app)).toBe(true); } finally { vi.unstubAllEnvs(); }
+  });
+
   it('names in its prompt the secret file a search is held to', async () => {
     const { dir, ctx } = watchedCtx('own-launch'), { door, cards } = doorOn(ctx);
     await door.permit({ kind: 'read', path: 'src', files: ['src/*.ts', 'src/.env'] }, undefined, 'u1', { reason: '', person: true });

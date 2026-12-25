@@ -16,6 +16,7 @@ import { agentShared, loginNamed } from '../workers/agent-homes.js';
 import { keptSecret, liesIn, secretToRead } from '../workers/jail.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { heldPlaces } from './held-places.js';
+import { inOwnSearch } from './hidden-project.js';
 import { calledAs, defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { inForce } from '../harness/shadow.js';
@@ -176,11 +177,12 @@ const whySecret = (cwd: string, { path: named, saved }: OwnRead): string | null 
   return [path, onDiskSoFar(path)].some(loginNamed) ? HOLDS : BESIDE;
 };
 /** The first place a read names that asks, and why, or null: a search names where it looks and each file it is held to. A
- *  `*` may stand for nothing, so `.env*` names `.env`. */
+ *  `*` may stand for nothing, so `.env*` names `.env`. A search of the project is no read beside logins where the project
+ *  only lies in a hidden folder. */
 export const secretRead = (cwd: string, call: OwnRead): { readonly path: string; readonly why: string } | null => {
   for (const path of [call.path, ...(call.files ?? [])]) {
     const why = whySecret(cwd, { ...call, path }) ?? (path !== call.path && riskOf(path.replaceAll('*', '')) === 'secret' ? HOLDS : null);
-    if (why !== null) return { path, why };
+    if (why !== null && !(why === BESIDE && inOwnSearch(cwd, call.path, path))) return { path, why };
   }
   return null;
 };
