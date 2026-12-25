@@ -577,7 +577,8 @@ const jailOf = (given: JailSpec, step: (j: Jailed) => Jailed): Jail => {
  *  is the forwarder's alone, never the worker's, and node and bun themselves never read it. That job alone starts
  *  in `/`: it needs nothing of the checkout. */
 /** How long the shell waits for its forwarder to say it listens, in steps of GNU sleep's: 2 s, then the program runs
- *  anyway — a forwarder that never listens is a jail with no way out, which fails closed. */
+ *  anyway — a forwarder that never listens is a jail with no way out, which fails closed and is said on the task
+ *  (`way-out.ts`). */
 const HOLD_STEPS = 200;
 const HOLD_STEP_S = '0.01';
 const HOLD = `cd / && ${BE_BUN}=1 "$1" -e "$2" >/dev/null 2>&1 & i=0; while [ ! -e ${READY} ] && [ $i -lt ${String(HOLD_STEPS)} ]; do sleep ${HOLD_STEP_S}; i=$((i+1)); done; shift 2 && exec "$0" "$@"`;
