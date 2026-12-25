@@ -395,7 +395,8 @@ describe('a publish from the chat’s own shell', () => {
       // The CLI's settings folder, made empty where it was not there, is bound read-only.
       expect(args.some((a, at) => a === '--ro-bind' && args[at + 2] === join(dir, CONFIG_DIR))).toBe(true);
       // The folder its browser goals' pictures go to is there and bound, read-only, before any is taken.
-      expect(boundReadOnly(realpathSync(chatPictures()))).toBe(true);
+      const pictures = realpathSync(chatPictures());
+      expect(args.some((a, at) => a === '--ro-bind-try' && args[at + 1] === pictures && args[at + 2] === pictures)).toBe(true);
       expect(bare.ok ? bare.value.shut : bare.error).toBe('it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line');
       for (const box of [repo, bare]) if (box.ok) box.value.done();
     } finally { vi.restoreAllMocks(); }

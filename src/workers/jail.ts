@@ -277,8 +277,8 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
  *  stands at the spawn: one dropped later lands in the same folder. */
 const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
 /** What the person dropped, the files of Briefy's home a jail reads (`JailSpec.reads`), and the certificates its commands are
- *  told to trust, bound read-only. */
-const readMounts = (s: JailSpec): readonly string[] => reals(existing([...dropsIn(), trustBundle(), ...(s.reads ?? [])]).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]);
+ *  told to trust, bound read-only. One of those files gone by the start, as a log can be, is passed over (`-try`). */
+const readMounts = (s: JailSpec): readonly string[] => ([['--ro-bind', [...dropsIn(), trustBundle()]], ['--ro-bind-try', s.reads ?? []]] as const).flatMap(([bind, places]) => reals(existing(places).filter(notLink)).flatMap((d) => [bind, d, d]));
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
 /** What a process of the jail never writes: the guarded paths, and the answers, spelled as the disk has them so far — a
