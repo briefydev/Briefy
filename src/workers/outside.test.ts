@@ -12,6 +12,7 @@ import { carryInstructions } from './codex-checkout.js';
 import { workerToolsFor } from './context-servers.js';
 import { isUnjailed, OUTSIDE_TOOL } from './describe.js';
 import { gitSync, NO_RULES, rawSpawn, refStoreOf, tempDir, tempRepo } from './fixture.js';
+import { terminalWith } from './terminal-env-fixture.js';
 import { jailFor, jailForCheckout, unjailed, type Jail } from './jail.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 import { nativeBrowser } from './native-browser.js';
@@ -48,6 +49,12 @@ describe('one command outside the sandbox', () => {
     const [cwd, command, jail, o] = run.mock.calls[0] ?? [];
     expect([cwd, command, jail?.backend, o?.ms]).toEqual([copyPlaceOf(dir), 'swift build', 'off', RAW.outsideMs]);
     expect(RAW.outsideMs).toBe(86_400_000);
+  });
+
+  it('runs for an open worker in the environment of its terminal, with a temp folder of the run’s own', async () => {
+    const outside = outsideIn(await tempDir(), { ...channels('allow'), launch: () => ({ terminal: terminalWith({ JAVA_HOME: '/opt/jdk', TMPDIR: '/var/ann' }) }) }, unjailed());
+    const ran = await outside('echo "$JAVA_HOME $TMPDIR"');
+    expect(ran.ok && ran.value).toContain(`\n/opt/jdk ${join(paths.home, 'outside')}`);
   });
 
   it('asks again for the same line on an unchanged folder', async () => {

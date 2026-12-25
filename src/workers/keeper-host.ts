@@ -9,7 +9,9 @@ import { logInto } from '../core/log.js';
 import { makeHome, OWNER_ONLY, paths, socketAnswers, writeOwnerOnly } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
+import { sessionsHeld } from '../tools/session-held.js';
 import type { WorkerAdapter } from './adapter.js';
+import { leftAsking } from './keeper-left.js';
 import { claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { codexAdapterFor } from './codex.js';
 import { sameSecret } from './egress.js';
@@ -21,8 +23,9 @@ import { seeInstalled } from './jail-home.js';
 import { readyTurns } from './jail-turn.js';
 import { keeperPeer, type KeeperPeer } from './keeper-peer.js';
 import { OFFLINE, sessionOpener, type Ask } from './keeper-opening.js';
-import { endRoom, keeperOperations, type HeldRoom } from './keeper-operations.js';
+import { keeperOperations, type HeldRoom } from './keeper-operations.js';
 import { environmentsHeld } from './keeper-start.js';
+import { holderEnd } from './keeper-stop.js';
 import { keeperLimit } from './keeper-wire.js';
 
 const IDLE_MS = 30_000;
@@ -61,8 +64,6 @@ export const serveKeeper = async (): Promise<void> => {
   rmSync(socket, { force: true });
   const rooms = new Map<string, HeldRoom>();
   const peers = new Set<KeeperPeer>();
-  let stopping = false;
-  const isStopping = (): boolean => stopping;
   let owner: KeeperPeer | null = null;
   // Only a daemon that read this holder's token takes it, and never from a newer daemon still holding it (scale step 3).
   const token = newToken();
@@ -77,30 +78,23 @@ export const serveKeeper = async (): Promise<void> => {
     await loginMasksReady(tokens);
   })();
   const adapters: WorkerAdapter[] = [claudeCodeAdapter, claudeCodeKeyAdapter, codexAdapterFor(null), ...roomOnlyAdapters()];
-  const environments = environmentsHeld();
+  const environments = environmentsHeld(), left = leftAsking();
   const openRoom = sessionOpener({
-    rooms, environments, ask, tell: (method, value) => owner?.tell(method, value), attached: () => owner !== null, stopping: isStopping,
+    rooms, environments, held: sessionsHeld, left, ask, tell: (method, value) => owner?.tell(method, value), attached: () => owner !== null, stopping: () => end.stopping(),
     ready: () => Promise.all([readyMasks(), seeInstalled()]), doorOf: (adapter) => adapters.find((a) => a.capability.id === adapter)?.room,
   });
-  const operations = keeperOperations(rooms, openRoom, environments.drop);
+  const operations = keeperOperations(rooms, openRoom, { closed: environments.drop, moved: left.drop, closing: left.closing });
   let working = 0;
   const operate = async (method: string, value: unknown): Promise<Result<unknown, string>> => {
     working += 1;
     try { return await operations(method, value); } finally { working -= 1; }
   };
-  const stop = async (value: unknown): Promise<Result<unknown, string>> => {
-    const request = z.object({ force: z.boolean() }).parse(value);
-    if (!request.force && [...rooms.values()].some((h) => h.worker.screen?.live() === true)) return err('rooms still run on the holder — `briefy stop --force` closes them');
-    stopping = true;
-    owner?.close(); owner = null;
-    while (working > 0) await sleep(STEP_MS);
-    for (const [workerId, h] of rooms) await endRoom(rooms, workerId, h);
-    environments.clear();
-    setTimeout(() => { for (const peer of peers) peer.finish(); server.close(cleanup); clearInterval(idle); }, STEP_MS);
-    return ok('stopped');
-  };
+  const end = holderEnd({
+    rooms, left, forget: environments.clear, over: () => { setTimeout(over, STEP_MS); },
+    quiet: async () => { owner?.close(); owner = null; while (working > 0) await sleep(STEP_MS); },
+  });
   const refusal = (value: unknown, peer: KeeperPeer): string | null => {
-    if (isStopping()) return 'the holder is stopping';
+    if (end.stopping()) return 'the holder is stopping';
     const claim = claimShape.parse(value);
     if (!sameSecret(claim.token, token)) return 'this claim does not carry the holder’s token';
     return owner !== null && owner !== peer && claim.generation < ownerGeneration ? 'a newer daemon holds the room holder' : null;
@@ -108,7 +102,7 @@ export const serveKeeper = async (): Promise<void> => {
   const server = createServer((connection) => {
     const peer = keeperPeer(connection, async (method, value) => {
       if (method === 'identity') return ok({ protocol: PROTOCOL, pid: process.pid, from: snapshotOf() });
-      if (method === 'stop') return stop(value);
+      if (method === 'stop') return end.stop(value);
       if (method === 'claim') {
         const refused = refusal(value, peer);
         if (refused !== null) return err(refused);
@@ -121,10 +115,11 @@ export const serveKeeper = async (): Promise<void> => {
     peers.add(peer);
   });
   const cleanup = (): void => { for (const file of [socket, place.pid, place.token]) rmSync(file, { force: true }); void lock.release(); };
+  const over = (): void => { for (const peer of peers) peer.finish(); server.close(cleanup); clearInterval(idle); };
   const idle = setInterval(() => {
-    if (owner !== null || rooms.size > 0 || working > 0) return;
-    clearInterval(idle);
-    server.close(cleanup);
+    void left.look([...rooms].flatMap(([workerId, h]) => (h.open ? [workerId] : [])));
+    if ((owner !== null && !end.wanted()) || rooms.size > 0 || working > 0 || left.any()) return;
+    over();
   }, IDLE_MS);
   idle.unref();
   // The token is on disk before anyone can connect, readable by its owner alone, in a home its jails never see.

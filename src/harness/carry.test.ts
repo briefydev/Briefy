@@ -19,9 +19,24 @@ describe('a task’s branch moved by Briefy', () => {
   it('moves its checkout too, so the next advance keeps it where it was put', async () => {
     const { repo, w } = await workedCheckout();
     const fix = await fixOn(repo, w.branch, () => git(repo, ['commit', '-q', '--allow-empty', '-m', 'the fix']));
-    expect((await carryTo(repo, { worktree: w.path, branch: w.branch }, fix)).ok).toBe(true);
+    expect((await carryTo(repo, { worktree: w.path, branch: w.branch, said: () => undefined }, fix)).ok).toBe(true);
     expect(git(w.path, ['rev-parse', 'HEAD'])).toBe(fix);
     await advanceBranch(w);
+    expect(git(repo, ['rev-parse', w.branch])).toBe(fix);
+  });
+
+  it.each([['a branch of the user’s', ['switch', '-q', '-c', 'mine']], ['a commit', ['checkout', '-q', '--detach']]] as const)('moves the branch alone where its checkout is on %s, and says so', async (_what, go) => {
+    const { repo, w } = await workedCheckout(), said: string[] = [], told = { worktree: w.path, branch: w.branch, said: (line: string) => { said.push(line); } };
+    git(w.path, ['commit', '-q', '--allow-empty', '-m', 'the work']);
+    await advanceBranch(w);
+    const fix = await fixOn(repo, w.branch, () => git(repo, ['commit', '-q', '--allow-empty', '-m', 'the fix']));
+    git(w.path, [...go, w.base]);
+    expect((await carryTo(repo, told, fix)).ok).toBe(true);
+    await advanceBranch(w);
+    expect([git(w.path, ['rev-parse', 'HEAD']), git(repo, ['rev-parse', w.branch])]).toEqual([w.base, fix]);
+    expect(said).toEqual([`the fix is on ${w.branch}. Its own checkout is left where you have it, and \`git switch --detach ${w.branch}\` there goes to the fix`]);
+    // A commit without the work it fixes is not taken.
+    expect((await carryTo(repo, told, w.base)).ok).toBe(false);
     expect(git(repo, ['rev-parse', w.branch])).toBe(fix);
   });
 
@@ -29,7 +44,7 @@ describe('a task’s branch moved by Briefy', () => {
     const { repo, w } = await workedCheckout();
     git(repo, ['commit', '-q', '--allow-empty', '-m', 'on main']);
     const sha = git(repo, ['rev-parse', 'HEAD']);
-    expect((await carryTo(repo, { worktree: '/no/such/checkout', branch: w.branch }, sha)).ok).toBe(true);
+    expect((await carryTo(repo, { worktree: '/no/such/checkout', branch: w.branch, said: () => undefined }, sha)).ok).toBe(true);
     expect(git(repo, ['rev-parse', w.branch])).toBe(sha);
   });
 
@@ -40,7 +55,7 @@ describe('a task’s branch moved by Briefy', () => {
     const { repo, w, block } = await notedCheckout();
     expect(block).toMatch(/^<!-- briefy:managed start -->/u);
     const fix = await fixOn(repo, w.branch, () => editNotes(repo, 'line two', 'line two, as the fix has it'));
-    expect(await carryTo(repo, { worktree: w.path, branch: w.branch }, fix)).toEqual({ ok: true, value: fix });
+    expect(await carryTo(repo, { worktree: w.path, branch: w.branch, said: () => undefined }, fix)).toEqual({ ok: true, value: fix });
     expect(git(w.path, ['show', 'HEAD:AGENTS.md'])).toBe('line one\nline two, as the fix has it\nline three');
     expect(await keptNotes(w.path)).toBe(block);
   });

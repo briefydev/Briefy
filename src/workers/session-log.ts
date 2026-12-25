@@ -90,6 +90,18 @@ export const scanBack = async <T>(path: string, pick: (line: string) => T | unde
   return scanned.ok ? scanned.value : undefined;
 };
 
+/** What the CLI writes as a tool call it was allowed to make starts, before the call does anything. */
+const startedSchema = z.object({ type: z.literal('call-started'), toolUseId: z.string() });
+const resultsSchema = z.object({ message: z.object({ content: z.array(z.object({ tool_use_id: z.string().optional() })) }) });
+/** Whether the log's last word of this tool call is that it was allowed and started, by whatever allowed it. A call whose
+ *  prompt is still up has no such record, and one that was refused or is over has a result. The record may be written before
+ *  the call's own. */
+export const callRuns = async (path: string, id: string): Promise<boolean> => id !== '' && await scanBack(path, (line) => {
+  const record = line.includes(id) ? recordOf(line) : null, started = startedSchema.safeParse(record), read = resultsSchema.safeParse(record);
+  if (started.success && started.data.toolUseId === id) return true;
+  return read.success && read.data.message.content.some((b) => b.tool_use_id === id) ? false : undefined;
+}) === true;
+
 /** **The effort the session last ran at**, from the end of its log, or undefined (task row 27, measured 2026-10-01 on
  *  2.1.286): `--resume` brings a session's model back but not its effort — a room begun at `--effort low` crashed,
  *  came back with none, and its next turn ran at `medium`. What the log's last main-thread turn says is what the

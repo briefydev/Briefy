@@ -127,7 +127,7 @@ queue or has an open pull request of its own is left alone.
 
 At a task's report, whatever it was filed to do, Briefy first commits its uncommitted work under the repository's Git identity and the
 owner's attribution preferences. A file with a secret-looking name, and a file of any name that holds a secret Briefy
-knows by where it came from (a value of your environment that no worker is given, as it is, percent-encoded or
+knows by where it came from (a value of your environment that no worker in the sandbox is given, as it is, percent-encoded or
 JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting; a value with spaces only once either said its variable holds a secret, and one under 16 characters never) or a credential in its vendor's published format (`docs/guide.md` lists them), are left out unless you say otherwise: one card names
 them and why, and asks whether to commit them too. Each file is read a piece at a time, a link by its own text and
 never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
@@ -1016,11 +1016,12 @@ When you open a CLI yourself, more of it is yours:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | The other vendor's CLI as a room, on its plan | passes through | passes through | passes through | unknown | works | passes through | passes through |
 | The other vendor's CLI, attached to a running worker | works | passes through | passes through | unknown | works | passes through | no |
-| Codex as a room | unknown | passes through | passes through | unknown | works | no | passes through |
+| Codex as a room | unknown | passes through | passes through | unknown | works | passes through with no sandbox, else no | passes through |
 
 - In these three the MCP servers are your own, not the ones from `/context`.
 - Attached to a running worker you share that worker's sub-agent limit, where you set one.
-- A Codex room trusts only the hooks the room itself writes, so your own do not run.
+- In the sandbox a Codex room trusts only the hooks the room itself writes, so your own do not run. With no sandbox the
+  hooks your own Codex trusts run beside them.
 
 ## Under the hood
 

@@ -52,7 +52,7 @@ const requirementsOnce = async (server: AppServer): Promise<Requirements | null>
   return said.success ? said.data.requirements ?? {} : null;
 };
 
-const SYSTEM = '/etc/codex';
+export const SYSTEM = '/etc/codex';
 const REQUIREMENTS = join(SYSTEM, 'requirements.toml');
 const requirementsAt = (): Promise<string> => access(REQUIREMENTS).then(() => REQUIREMENTS, () => 'the Codex requirements of an administrator');
 
@@ -81,13 +81,17 @@ export const asksElsewhere = (o: Imposed): string | null => {
   return has(required.allowedApprovalsReviewers, 'user') && !reviewed ? null : `${whereSet(o, ['approvals_reviewer'])} has Codex’s own reviewer answer what it asks`;
 };
 
+/** The `.codex` folders of the project whose config Codex reads. */
+export const projectFolders = ({ layers }: Pick<ConfigLayers, 'layers'>): readonly string[] =>
+  layers.flatMap(({ name, disabledReason }) => (typeof name.dotCodexFolder === 'string' && typeof disabledReason !== 'string' ? [name.dotCodexFolder] : []));
+
 /** The folders whose command rules a thread runs by: the computer's, and the repository's where a setting above the
  *  thread's trusts it. */
-const ruleFolders = ({ layers, above }: ConfigLayers): readonly string[] => {
+const ruleFolders = (o: ConfigLayers): readonly string[] => {
+  const { layers, above } = o;
   const system = layers.flatMap(({ name }) => (name.type === 'system' && typeof name.file === 'string' ? [dirname(name.file)] : []));
   const trusted = above.some((l) => valueAt(l.config, ['projects']) !== undefined);
-  const project = layers.flatMap(({ name, disabledReason }) => (trusted && typeof name.dotCodexFolder === 'string' && typeof disabledReason !== 'string' ? [name.dotCodexFolder] : []));
-  return [...new Set([SYSTEM, ...system, ...project])].map((folder) => join(folder, 'rules'));
+  return [...new Set([SYSTEM, ...system, ...(trusted ? projectFolders(o) : [])])].map((folder) => join(folder, 'rules'));
 };
 
 const rulesIn = async (folder: string): Promise<string | null> => {

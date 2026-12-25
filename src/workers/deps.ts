@@ -32,6 +32,7 @@ import { promisify } from 'node:util';
 import { LOCK_FILES } from '../core/changes.js';
 import { reached } from './git-pins.js';
 import { real } from './jail-paths.js';
+import { paths } from '../core/paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { shortWritten, wholeWritten } from './jail-written.js';
@@ -342,6 +343,15 @@ export const lockOf = (dir: string, names: readonly string[] = LOCKS): Lock | nu
   if (file === undefined) return null;
   const text = shortWritten(file);
   return text === null ? null : { file, text: String(text) };
+};
+
+/** The main checkout's own install of `name`, where `dir` may be given a copy of it: made from the lockfile `dir` holds, or
+ *  neither has one. `none`: nothing is installed there. `other`: it is another lockfile's, or a link into a task's folder. */
+export const installOfMain = async (repo: string, dir: string, name: string): Promise<{ readonly from: string } | 'none' | 'other'> => {
+  if (!complete(repo, name)) return 'none';
+  const lock = lockOf(dir), from = real(join(repo, name));
+  const same = lock === null ? lockOf(repo) === null : await madeFor(repo, name, lock);
+  return same && !within(real(paths.home), from) ? { from } : 'other';
 };
 
 /** What an install Briefy placed carries (`kept-install.ts`): the key of the lockfile it was made from, so it is known

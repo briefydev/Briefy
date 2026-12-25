@@ -289,7 +289,7 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     for (const dir of [keyed, app]) writeFileSync(join(dir, '.env'), 'API_KEY=k');
     for (const dir of [kept, other, keyed]) symlinkSync(dir, join(skills, basename(dir)));
     const jail = jailFor({ ...spec, home, vendor: [vendor], ...sharedWith(null, [], [], await workerShares(home)) });
-    await carrySetup(vendor, jail.rules.reads, serversStartIn(jail, 'row106-languages'), home);
+    await carrySetup(vendor, jail.rules.reads, serversStartIn(jail, 'row106-languages'), { from: home });
     expect(readdirSync(join(vendor, 'skills')).sort()).toEqual(['deploy', 'keyed', 'review']);
     const run = prefixed(jail, 'skills', worktree);
     expect([run(`sh ${join(vendor, 'skills', 'deploy', 'run.sh')}`), run(`sh ${join(vendor, 'skills', 'review', 'run.sh')}`), run(`cat ${join(vendor, 'skills', 'keyed', 'SKILL.md')}`)]).toEqual(['ran', 'ran', '# a skill']);

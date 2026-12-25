@@ -1,10 +1,6 @@
-// A room's `/done` (rooms P1b, task row 4; the reference's "proof-carrying branch"): done means the repo's own checks
-// passed and another model read the change — what the agent said it did never counts on its own (a false "done" in
-// 22.6% of agent sessions, the reference's E). What the room left uncommitted is committed where its HEAD is, with the
-// trailers a worker writes; its branch is moved there; the checks run inside the room's own jail; the review is the
-// one every task gets, on a model that did not write the change (`review.ts`); and the ready card puts what the CLI
-// claimed beside what was verified — the blockers first with their file and line, the size of the change, and what
-// was not checked. Nothing is taken unless you take it, whatever the dial: the room is yours.
+// A room's `/done`: the repo's own checks passed and another model read the change. What the room left uncommitted is committed
+// where its HEAD is and its branch moved there; the checks run inside the room's own jail; the review is the one every task
+// gets (`review.ts`); and the ready card puts what the CLI claimed beside what was verified. Nothing is taken unless you take it.
 import { CHECK_MARK, checkStatus } from '../core/check-mark.js';
 import type { CompletionRef } from '../core/completion.js';
 import type { EventBus } from '../core/events.js';
@@ -15,7 +11,7 @@ import type { Origin } from '../memory/work-origin.js'; import type { Asked } fr
 import type { RoomOpen } from './rooms-api.js';
 import { reachingAs } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { advanceBranch } from '../workers/head.js';
+import { advanceBranch, awayOf } from '../workers/head.js';
 import { keepRulesOut } from '../workers/rules-files.js';
 import { ownPaths, uncommittedWork } from '../workers/worktree.js';
 import type { Leased } from '../workers/pool.js';
@@ -144,6 +140,9 @@ const currentRoom = async (l: Leased, completion: CompletionRef | undefined): Pr
 /** Commit what is left, move the branch, and run the repo's checks on it in the room's own jail. What the CLI claimed
  *  is read once the work is committed: a turn's end shows on its title before its last hook says what it did. */
 const checkRoom = async (o: Pick<DoneDeps, 'store' | 'say'>, l: Leased, row: TaskRow, claimed: () => string): Promise<Result<Checked, string>> => {
+  // What is checked is what lands: the branch's own commits, never those of other work the checkout is on.
+  const away = await awayOf(l.worktree);
+  if (away !== null) return err(`nothing checked: the agent is ${away} — then /done`);
   const left = await commitLeft(l, row, o.store);
   if (!left.ok) return err(`what the CLI left could not be committed: ${left.error}`);
   if (left.value !== '') o.say(row.id, `committed what the CLI left ${left.value}`);
@@ -171,7 +170,7 @@ const verifyRoom = async (store: Store, l: Leased, row: TaskRow, work: { readonl
   const before = await beforeCompletion(store, row.id, l.worktree.path);
   if (!before.ok) return before;
   if (before.value.row.workerId !== l.worker.id) return err('the room no longer owns this task');
-  const v = await reachingAs(l.worktree.repo, row.id, () => verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail }));
+  const v = await reachingAs(l.worktree.repo, row.id, () => verifyWorktree({ cwd: l.worktree.path, branch: l.worktree.branch, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail }));
   if (!v.passed) return ok({ passed: false, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed });
   const completion = await recordCompletion({ store, cwd: l.worktree.path, at: before.value }, report, v);
   return completion.ok ? ok({ passed: true, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed, completion: completion.value }) : completion;

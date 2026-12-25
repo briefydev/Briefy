@@ -25,15 +25,16 @@ import { taken } from '../core/taken.js';
 import { rejectedIn } from '../workers/claude-denied.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import { PERMISSION_MODE } from '../workers/claude-code.js';
+import { ownSandbox } from '../workers/claude-switches.js';
 import type { Names } from '../workers/env.js';
 import { jailFor, jailSpecOf, type Jail } from '../workers/jail.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
-import { savedOutputs } from '../workers/own-chats.js';
 import { deltaIn, linesIn } from './calling.js';
-import { ownCallOf, shownOf } from './claude-calls.js';
-import { modeSaid, type CliAsk } from './claude-controls.js';
+import { shownOf } from './claude-calls.js';
+import type { CliAsk } from './claude-controls.js';
 import { elicited } from './claude-elicit.js';
-import { PLAN_DONE, PLAN_TOOLS, planned, STILL_PLANNING } from './claude-plan.js';
+import { askedWhere, callIn, firstHook, logNamed, LOOKS, OURS, type CallOf } from './claude-first.js';
+import { PLAN_DONE, planned, STILL_PLANNING } from './claude-plan.js';
 import { answered, QUESTION_TOOL } from './claude-question.js';
 import { plainWords, refusedFor } from './claude-refusal.js';
 import { claudeHome } from './login-homes.js';
@@ -43,14 +44,8 @@ import { OWN_SHELLS, whereCommandsRun, type AsYou, type HarnessAsk, type Launch,
  *  Its `Bash` runs each command in Briefy's sandbox (`sandboxed`); Briefy's shell is not given beside it, and Briefy's
  *  git is, for what the sandbox refuses: a push, a private fetch (`OWN_SHELLS`). */
 const OWN_TOOLS = { type: 'preset', preset: 'claude_code' } as const;
-/** Kept off: they work inside the CLI's own settings folder, which the chat's sandbox holds whole. */
+/** Kept off in the sandbox alone, which holds whole the settings folder of the CLI they work in. */
 const HELD_OFF: readonly string[] = ['EnterWorktree', 'ExitWorktree'];
-
-/** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
- *  background command): allowed without a card, as Briefy's own reads are. A phone turn's refusal still holds on the hook. Any other tool of
- *  its own that is no read, edit or command (`OwnCall.unknown`) runs or asks as the CLI itself has it, and the dial
- *  answers where it asks. */
-const LOOKS: ReadonlySet<string> = new Set(['WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'LSP', 'Agent', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
 
 /** What the chat is told of the harness it runs in, ahead of Briefy's own prompt. **It is Briefy here, not a chat of
  *  Briefy's** (`harness/prefix-segments.ts PROFILE`): told "You are Briefy’s chat" and that the git, shell and board
@@ -69,7 +64,7 @@ const HARNESS = [
  *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
-type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string; /** Opens that folder, and no other session's, to what the CLI starts (`opensTo`). */ opens: (saved: string | undefined) => Promise<void>; /** The person's own launch, where this session is one. */ readonly asYou: AsYou | undefined };
+type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string; /** Opens that folder, and no other session's, to what the CLI starts (`opensTo`). */ opens: (saved: string | undefined) => Promise<void>; /** The person's own launch, where this session is one. */ readonly asYou: AsYou | undefined; /** The folder the chat was opened in. */ readonly cwd: string };
 /** **Where the CLI keeps the `rm` it puts first on its commands' PATH**, a guard over the system's (read from 2.1.358): in
  *  its home, which is closed to them whole, so `rm` did not run. Opened to read and run, never to write; the login and
  *  settings beside it stay closed, and so does what a link in it names. */
@@ -106,8 +101,8 @@ const opensTo = (jail: Jail, redrawn: (jail: Jail) => void): Sandboxed['opens'] 
 };
 /** What the chat is told where the person's own line gave it no sandbox. */
 const AS_THE_USER = 'Your Bash commands run as the user on their own machine, with their logins, outside any sandbox. Claude Code’s permission mode decides each call and asks the user where it must, and git asks them at a push on which it runs its pre-push hook.';
-const asTheUser = (asYou: AsYou, state: Sandboxed) => async (): Promise<Shell> => {
-  const { env, said, done } = await asYou.start();
+const asTheUser = (asYou: AsYou, state: Sandboxed) => async (projects: readonly string[]): Promise<Shell> => {
+  const { env, said, done } = await asYou.start(() => ownSandbox(projects));
   state.done = done;
   return { env, said: said === undefined ? AS_THE_USER : `${AS_THE_USER}\n${said}`, mode: PERMISSION_MODE[asYou.dial()] };
 };
@@ -123,24 +118,9 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
   state.opens = opensTo(box.value.jail, prefixed);
   return { env: prefixed(box.value.jail), said };
 };
-/** How the CLI names a server's tool: the user's own, asked about as their CLI's settings say. */
-const SERVER_TOOL = 'mcp__';
-const ranIn = (state: Sandboxed): { readonly jailed?: true; readonly asYou?: true } => (state.asYou !== undefined ? { asYou: true } : state.jailed ? { jailed: true } : {});
-/** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and each command
- *  and read with the folder of the session's own saved outputs. */
-const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
-  const call = ownCallOf(tool, input);
-  if (call.kind === 'other' && tool !== QUESTION_TOOL && !PLAN_TOOLS.has(tool) && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
-  const saved = state.saved === undefined ? {} : { saved: state.saved };
-  if (call.kind === 'read') return { ...call, ...saved };
-  return call.kind === 'shell' ? { ...call, ...ranIn(state), ...saved } : call;
-};
-
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */
 const ours = (from: { readonly name: string; readonly source: string } | undefined): boolean => from?.source === 'sdk' && from.name === 'briefy';
 
-/** How the CLI names a tool of Briefy's. */
-const OURS = 'mcp__briefy__';
 /** Why the CLI asks. `classifier` is its own safety check, handing the call to the person. */
 const whyAsked = ({ decisionReason, decisionReasonType, toolUseID }: CliAsk, planning: ReadonlySet<string>): HarnessAsk => {
   const why = plainWords(decisionReason), person = decisionReasonType === 'classifier';
@@ -149,7 +129,6 @@ const whyAsked = ({ decisionReason, decisionReasonType, toolUseID }: CliAsk, pla
 
 /** The card the CLI asks for, as the dial answers it, or the person alone where its safety check hands them the call. A
  *  look is allowed, and Briefy's own tools: its dispatcher asks for them itself. */
-type CallOf = ReturnType<typeof callIn>;
 const looks = async (own: OwnDoor, tool: string, input: Record<string, unknown>, call: OwnCall): Promise<boolean> => LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true;
 /** Why a call made in plan mode waits for the plan, or null: an edit does, and a call to a tool of Briefy's that would change something. */
 const waits = async (own: OwnDoor, call: OwnCall, { planning, briefys }: HarnessAsk & { readonly briefys: { readonly tool: string; readonly input: unknown } | null }): Promise<string | null> => {
@@ -164,7 +143,7 @@ const gate =
     const { signal, mcpServer, toolUseID } = asking, asked = whyAsked(asking, calls.planning);
     if (tool === QUESTION_TOOL) return answered(own, input);
     if (tool === PLAN_DONE && !asked.person) return planned(own, input);
-    const call = callOf(tool, input), briefys = ours(mcpServer);
+    const call = callOf(tool, input, calls.folders.get(toolUseID)), briefys = ours(mcpServer);
     const wait = await waits(own, call, { ...asked, briefys: briefys ? { tool: tool.slice(OURS.length), input } : null });
     if (wait !== null) return { behavior: 'deny', message: wait };
     if (!asked.person && (briefys || (await looks(own, tool, input, call)))) return { behavior: 'allow', updatedInput: input };
@@ -175,16 +154,7 @@ const gate =
 /** The session's calls as its own messages wrote them, and the ones its hook has shown: a call the CLI's own input
  *  checks refuse — an edit whose text is not in the file, a file not read yet — never reaches a hook (measured on
  *  2.1.294, task row 100), so its row is drawn from these when its refusal comes back. */
-type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; /** Why the CLI refused a call by itself, until its answer comes back. */ readonly denied: Map<string, string>; readonly cwd: string };
-
-/** Where the session's long outputs are, off the log its hook names. */
-const logNamed = (state: Sandboxed, { transcript_path: log }: { readonly transcript_path: string }): void => { if (log !== '') state.saved = savedOutputs(log); };
-
-/** A hook's answer to whether a call is asked about: one Briefy could not weigh is. */
-const askedWhere = async (weigh: () => Promise<boolean>): ReturnType<HookCallback> => {
-  const asks = await tryCatch(weigh);
-  return !asks.ok || asks.value ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
-};
+type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; /** The folder the CLI said each runs in, until it is answered. */ readonly folders: Map<string, string>; /** Why the CLI refused a call by itself, until its answer comes back. */ readonly denied: Map<string, string>; readonly cwd: string };
 
 /** **A call Briefy decides goes to `gate` whatever the CLI's settings say**: an allow list lets a call run with no
  *  question, and `gate` never hears of it; this answer sends it there. */
@@ -202,31 +172,17 @@ const asksHook =
     });
   };
 
-/** Briefy's own tools and the CLI's that only look or ask by themselves: none is Briefy's to ask about first. */
-const askedElsewhere = (tool: string): boolean => tool.startsWith('mcp__briefy__') || tool === QUESTION_TOOL || PLAN_TOOLS.has(tool) || LOOKS.has(tool);
-/** **What Briefy asks about before the CLI's own check**, in the person's own launch. A mode the CLI
- *  does not name is not taken for the dial's; its plan mode is stricter than any dial, so it is no other mode. */
-const firstHook =
-  (asYou: AsYou, state: Sandboxed, callOf: CallOf): HookCallback =>
-  async (input) => {
-    if (input.hook_event_name !== 'PreToolUse' || askedElsewhere(input.tool_name)) return {};
-    return askedWhere(async () => {
-      logNamed(state, input);
-      const call = callOf(input.tool_name, isObject(input.tool_input) ? input.tool_input : {}), mode = input.permission_mode;
-      return asYou.first(input.tool_use_id, call, mode !== 'plan' && mode !== modeSaid(PERMISSION_MODE[asYou.dial()]));
-    });
-  };
-
 /** Every call, before it runs, whether it will ask or not: shown, and a file it edits kept as it was. */
 const seenHook =
   (own: OwnDoor, calls: Calls, callOf: CallOf): HookCallback =>
   (input) => {
     if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
     calls.shown.add(input.tool_use_id);
+    calls.folders.set(input.tool_use_id, input.cwd);
     if (input.permission_mode === 'plan') calls.planning.add(input.tool_use_id);
     const args = isObject(input.tool_input) ? input.tool_input : {};
     const shown = shownOf(input.tool_name, args, input.cwd);
-    if (shown !== null) own.seen(input.tool_use_id, callOf(input.tool_name, args), shown);
+    if (shown !== null) own.seen(input.tool_use_id, callOf(input.tool_name, args, input.cwd), shown);
     return Promise.resolve({});
   };
 
@@ -318,6 +274,7 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id, callOf);
     calls.planning.delete(block.tool_use_id);
+    calls.folders.delete(block.tool_use_id);
     const why = taken(calls.denied, block.tool_use_id);
     if (block.is_error === true) own.said(block.tool_use_id, refusedFor(block.content, why), true, refused.has(block.tool_use_id));
     else own.said(block.tool_use_id, fact ?? joined(block.content), false);
@@ -327,26 +284,26 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
 /** What a session in the whole harness is opened with, what it hears in its stream, and which of Briefy's tools it
  *  is given. */
 /** `shell`: what the CLI is started with so its commands run in Briefy's sandbox, read before it starts; `done` ends that
- *  sandbox's say on the proxy, as the session closes. */
-export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly shell?: () => Promise<Shell>; readonly done?: () => void };
+ *  sandbox's say on the proxy, as the session closes. `projects`: the folders whose settings the CLI is told to read. */
+export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly shell?: (projects: readonly string[]) => Promise<Shell>; readonly done?: () => void };
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string, launch: Launch = 'sandbox'): Harness => {
-  const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), denied: new Map(), cwd };
+  const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), folders: new Map(), denied: new Map(), cwd };
   const asYou = launch === 'yours' ? own.asYou : undefined;
   if (launch === 'yours' && asYou === undefined) throw new Error('This chat has no launch outside the sandbox.');
-  const state: Sandboxed = { jailed: false, done: () => undefined, opens: () => Promise.resolve(), asYou };
+  const state: Sandboxed = { jailed: false, done: () => undefined, opens: () => Promise.resolve(), asYou, cwd };
   const callOf = callIn(state);
   return {
     options: {
       systemPrompt: { type: 'preset', preset: 'claude_code', append: `${HARNESS}\n\n${prefix}` },
       tools: OWN_TOOLS,
-      disallowedTools: [...HELD_OFF],
-      // The developer's own settings, skills, plugins and servers — never the repo's project or local ones.
+      disallowedTools: asYou === undefined ? [...HELD_OFF] : [],
+      // The user's own settings, skills, plugins and servers. A chat adds the project's where the CLI trusts the folder (`claude-chat.ts`).
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own, calls, callOf, launch),
       onElicitation: elicited(own),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asYou === undefined ? asksHook(own, state, callOf) : firstHook(asYou, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], PostToolUseFailure: [{ hooks: [measuredHook(own)] }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asYou === undefined ? asksHook(own, state, callOf) : firstHook({ first: asYou.first, mode: () => PERMISSION_MODE[asYou.dial()] }, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], PostToolUseFailure: [{ hooks: [measuredHook(own)] }] },
     },
     heard: heardFrom(own, calls, callOf),
     hosts: (tool) => !OWN_SHELLS.has(tool) && tool !== 'ask_user',

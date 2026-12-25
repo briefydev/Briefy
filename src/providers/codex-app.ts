@@ -46,6 +46,8 @@ export type CodexWire = {
 
 /** How long the handshake may take before the binary is given up on: its own boot is ~1 s (0.160). */
 const START_S = 20;
+/** How long a process may take to end once it is told that no more comes. */
+const END_S = 5;
 const MS_PER_S = 1000;
 /** JSON-RPC's "method not found", for every request the server makes of us. */
 const NOT_FOUND = -32601;
@@ -190,14 +192,26 @@ const stdioWire = (child: ChildProcessWithoutNullStreams): CodexWire => ({
 /** **A process in Briefy's sandbox, whole** (`codex-jail.ts`): the jail it starts in, the environment it is given in
  *  place of the daemon's, a key of its own, so no other thread shares it, and its `program` by the path the disk has: a
  *  link to it can lie where the jail hides (`~/.codex/packages/standalone/current`). */
-export type Confined = { readonly key: string; readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly program: string };
-type Start = { readonly ownLogin?: true; readonly confined?: Confined; readonly onStart: (stop: () => void) => void };
+export type Confined = { readonly key: string; readonly jail: Pick<Jail, 'wrap'>; readonly env: Readonly<Record<string, string>>; readonly program: string };
+/** `ends`: released, it is told that no more comes and ends by itself; it is stopped only where it does not in time. */
+type Start = { readonly ends?: true; readonly ownLogin?: true; readonly confined?: Confined; readonly onStart: (stop: () => void) => void };
 
 /** The process's command and environment: in its jail where it is confined, else as the daemon runs. */
 const launchOf = (bin: string, args: readonly string[], o: Start, login: Readonly<Record<string, string>>): { readonly file: string; readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv } => {
   if (o.confined === undefined) return { file: bin, args, env: { ...process.env, ...login } };
   const jailed = o.confined.jail.wrap(o.confined.program, args);
   return { file: jailed.file, args: jailed.args, env: { ...o.confined.env, ...login } };
+};
+
+/** Its answer, or that it gave none in this many seconds. */
+export const inTime = async <T>(seconds: number, answer: Promise<Result<T, string>>): Promise<Result<T, string>> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Result<never, string>>((resolve) => {
+    timer = setTimeout(() => { resolve(err(`codex app-server did not answer in ${String(seconds)} s`)); }, seconds * MS_PER_S);
+  });
+  const first = await Promise.race([answer, late]);
+  clearTimeout(timer);
+  return first;
 };
 
 /** A process up and through its handshake, or why it is not. `onGone` is told once, when it stops. */
@@ -209,18 +223,17 @@ const started = async (bin: string, config: Readonly<Record<string, unknown>>, o
   const login = ownLogin ? { config: {}, env: {}, forget: () => undefined } : codexOnToken('your chat');
   const run = launchOf(bin, ['app-server', ...configFlags(login.config), ...configFlags(config)], o, login.env);
   const child = spawn(run.file, [...run.args], { stdio: ['pipe', 'pipe', 'pipe'], env: run.env });
-  o.onStart(() => { child.kill(); });
+  o.onStart(() => {
+    if (o.ends !== true) { child.kill(); return; }
+    child.stdin.end();
+    setTimeout(() => { child.kill(); }, END_S * MS_PER_S).unref();
+  });
   children.add(child);
   const server = connectCodex(stdioWire(child), () => {
     login.forget();
     onGone();
   });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<Result<never, string>>((resolve) => {
-    timer = setTimeout(() => { resolve(err(`codex app-server did not answer in ${String(START_S)} s`)); }, START_S * MS_PER_S);
-  });
-  const hello = await Promise.race([server.call('initialize', { clientInfo: { name: AGENT_NAME, title: AGENT_NAME, version: built.version ?? 'source' }, capabilities: { experimentalApi: true } }), late]);
-  clearTimeout(timer);
+  const hello = await inTime(START_S, server.call('initialize', { clientInfo: { name: AGENT_NAME, title: AGENT_NAME, version: built.version ?? 'source' }, capabilities: { experimentalApi: true } }));
   if (!hello.ok) {
     child.kill();
     return hello;
@@ -231,7 +244,7 @@ const started = async (bin: string, config: Readonly<Record<string, unknown>>, o
 
 /** The warm process for this binary, started with `config` on its command line: started on first use, shared after
  *  by every thread on the same binary and config, started again once it has gone. */
-export const warmServer = (bin: string, config: Readonly<Record<string, unknown>> = {}, o: { readonly ownLogin?: true; readonly owner?: object; readonly confined?: Confined } = {}): Promise<Result<AppServer, string>> => {
+export const warmServer = (bin: string, config: Readonly<Record<string, unknown>> = {}, o: { readonly ends?: true; readonly ownLogin?: true; readonly owner?: object; readonly confined?: Confined } = {}): Promise<Result<AppServer, string>> => {
   const named = Object.keys(config).length === 0 ? bin : `${bin} ${configFlags(config).join(' ')}`;
   const identity = o.confined === undefined ? named : `${o.confined.key} ${named}`;
   const key = o.ownLogin === true ? `own-login ${identity}` : identity;

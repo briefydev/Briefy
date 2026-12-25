@@ -11,6 +11,7 @@ import type { AdapterId, Forbid, RepoSay, RoomDoor, RoomSpawn, SpawnOptions, Wor
 import type { Egress } from './egress.js';
 import type { Jail, JailSpec, Net, WorkerNetwork } from './jail.js';
 import { jailSpecOf, netFor } from './jail.js';
+import type { SessionLaunch } from './sandbox-for.js';
 import { log } from '../core/log.js';
 import { opensNamed } from './named-folders.js';
 import { endLeg, endLegConfirmed, type Sweeper } from './owned.js';
@@ -42,11 +43,11 @@ export const lastWaits = (left: Pick<Left, 'before' | 'may'>, kept: Map<string, 
     kept.set(taskId, worktree);
     throw new Error(clear.ok ? 'its start was given up' : clear.error);
   },
-  clearIf: async ({ taskId, fits }) => fits && (await left.before(taskId)).ok && !left.may(taskId),
+  clearIf: async ({ taskId, fits }) => (await left.before(taskId)).ok && !left.may(taskId) && fits(),
 });
 type LastWaits = {
   readonly portFor: (taskId: string, worktree: Worktree, o?: { readonly port?: number | undefined; readonly room?: RoomClaim | undefined }) => Promise<number>;
-  readonly clearIf: (o: { readonly taskId: string; readonly fits: boolean }) => Promise<boolean>;
+  readonly clearIf: (o: { readonly taskId: string; readonly fits: () => boolean }) => Promise<boolean>;
 };
 
 /** A room's worker id, which names its private home too (`vendor-home.ts`): the same after a crash or a restart. */
@@ -106,13 +107,19 @@ export const taskReaderOf = (tasks: ReadonlyMap<string, { readonly taskId: strin
  *  opens to read alone, bubblewrap's too (task row 53); null for a worker and a door that shares none. */
 export const memoryOf = (room: RoomClaim | undefined, checkout: string): string | null => (room?.door.memory === undefined ? null : room.door.memory(checkout, room.spawn.cli));
 
+/** Whether a session's program runs with no sandbox, as its holder said. */
+export const openNow = (worker: Worker | null): Pick<WorkerRef, 'open'> => (worker?.open?.() === true ? { open: true } : {});
+
+/** What a room's program starts with: its first words too, but where they are not to be said any more. */
+const spawnNow = ({ spawn: { first, ...bare }, unsaid }: RoomClaim): RoomClaim['spawn'] => ({ ...bare, ...(first === undefined || unsaid?.() === true ? {} : { first }) });
+
 /** The worker a spawn makes: the room's terminal — told the folder of yours its jail opened — or the adapter's own. */
-export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open' | 'leaves'> }): Worker => {
+export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session, open }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open' | 'leaves'>; readonly open?: SessionLaunch | undefined }): Worker => {
   if (room === undefined) return adapter.spawn(options);
-  const { first, ...bare } = room.spawn;
-  const spawn = { ...bare, ...(first === undefined || room.unsaid?.() === true ? {} : { first }), ...session, ...(memory === null ? {} : { memory }) };
+  const { reads } = room.door, asked = session.open === undefined || reads === undefined ? {} : open?.session({ cwd: options.cwd, reads, permit: room.spawn.permit, told: room.spawn.told });
+  const spawn = { ...spawnNow(room), ...session, ...asked, ...(memory === null ? {} : { memory }) };
   const jail = jailSpecOf(options.jail);
-  return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail }) : room.door.open(options, spawn);
+  return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail, own: room.door.own }) : room.door.open(options, spawn);
 };
 
 /** A worker and the mark of the leg it runs (`owned.ts legMark`); none where the leg was not the pool's. `sweeper`: the
@@ -177,8 +184,9 @@ export const endAtClose = (l: Leg, keep: 'rooms' | 'nothing'): Promise<void> => 
 
 /** A worker's network. Where the pool has a proxy every worker's way out is that one, whoever makes its model calls: its
  *  commands install and fetch alike, and a site nobody allowed is one card. Without one only a CLI that calls its own
- *  vendor goes out directly; a worker whose calls the daemon makes stays closed (`jail.ts netFor`). */
-export const netOf = (egress: Egress | undefined, network: WorkerNetwork, mode: string): Net => throughEgress(egress, egress === undefined ? netFor(network, mode) : 'https');
+ *  vendor goes out directly; a worker whose calls the daemon makes stays closed (`jail.ts netFor`). An open worker goes out
+ *  as any program of the user's does. */
+export const netOf = (egress: Egress | undefined, network: WorkerNetwork, mode: string, open?: true): Net => open === true ? 'https' : throughEgress(egress, egress === undefined ? netFor(network, mode) : 'https');
 
 /** A worker's https, through the egress proxy where the pool has one (`egress.ts`): the jail then lets it reach only
  *  loopback, where the proxy is. A worker that reaches nothing, or only its own loopback, is left as it was. */

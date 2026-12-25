@@ -24,11 +24,13 @@ import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { chatReads, liesIn, ownHome, secretPlace, secretToRead } from '../workers/jail.js';
+import { ownSecret } from '../workers/own-secret.js';
 import type { OwnCall } from '../providers/types.js';
 import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
 import { cliActs } from './cli-writes.js';
 import { ghWrites } from './gh-writes.js';
+import { projectAt } from './call-place.js';
 import { takenSaid, takesYours } from './yours.js';
 
 const word = (w: string): string => basename(w.replace(/^\\/u, ''));
@@ -92,12 +94,12 @@ export const AT_ONCE: Readonly<Record<string, string>> = {
 
 /** One reading of a line in code: why it always takes the card, or nothing. */
 /** `there`: whether a path the line names is on disk, read before (`placesThere`). */
-export type Place = Pick<ToolContext, 'store' | 'repo' | 'cwd'>;
-type At = { readonly ctx: Place; /** `foldersOf` the whole line, and each line inside it. */ readonly from: readonly string[]; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** It runs in the person's own launch, where the CLI's own check decides the rest. */ readonly asYou: boolean; /** The one folder of the CLI's home the line may read: this session's own long outputs. */ readonly saved: string | undefined };
+type Place = Pick<ToolContext, 'cwd'>;
+type At = { readonly ctx: Place; /** `foldersOf` the whole line, and each line inside it. */ readonly from: readonly string[]; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** It runs in the person's own launch, where the CLI's own check decides the rest. */ readonly asYou: boolean; /** In a session with no sandbox. */ readonly own?: 'open' | undefined; /** The one folder of the CLI's home the line may read: this session's own long outputs. */ readonly saved: string | undefined };
 type Limit = (command: string, at: At) => string | undefined;
 // No word of a line shows that it pays, so none is read for it: the site a line reaches is the sandbox door's to ask
 // (`egress-policy.ts`). A CLI's own command its vendor's page says can be billed is told by its name (`cli-writes.ts`).
-const secretOf: Limit = (command, { ctx, from, there, door, saved }) => {
+const secretOf: Limit = (command, { ctx, from, there, door, saved, own: whose }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
   const secret = secretReadIn(req, there);
   if (secret !== null) {
@@ -107,8 +109,9 @@ const secretOf: Limit = (command, { ctx, from, there, door, saved }) => {
   }
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
   // In the sandbox it only reads there; outside it the line may change what it opens.
-  const closed = door ? secretToRead : secretPlace;
-  return placesOf(from, opened(command)).some((p) => closed(p) && !agentShared(p) && (saved === undefined || !liesIn(p, [saved]))) ? KEYS : undefined;
+  const closed = door ? secretToRead : secretPlace, places = placesOf(from, opened(command));
+  if (whose === 'open' && places.some(ownSecret)) return READS_SECRET;
+  return places.some((p) => closed(p) && !agentShared(p) && (saved === undefined || !liesIn(p, [saved]))) ? KEYS : undefined;
 };
 
 /** git's verbs beside `push` that send work elsewhere, two of them by the word after. */
@@ -120,12 +123,12 @@ const gitSends = (run: readonly string[]): boolean => {
 
 /** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's
  *  text, `grep "git push"`, `npm run security`, `git checkout -b ssh` and a script that says `.env` were each a card. */
-const gitPublishes = (run: readonly string[]): boolean => run[gitVerbAt(run)] === 'push';
+export const gitPublishes = (run: readonly string[]): boolean => run[gitVerbAt(run)] === 'push' || gitSends(run);
 /** Where a later push goes. */
 const setsRemote = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return word(run[0] ?? '') === 'git' && run[at] === 'remote' && ['add', 'set-url'].includes(run[at + 1] ?? ''); };
 /** A map, since any word of a line is looked up in it: a plain object has entries of its own, such as `constructor`. */
 const PUBLISHES: ReadonlyMap<string, (run: readonly string[]) => boolean> = new Map(Object.entries<(run: readonly string[]) => boolean>({
-  git: (run) => gitPublishes(run) || gitSends(run),
+  git: gitPublishes,
   gh: ghWrites,
   docker: ([, verb]) => verb === 'push',
 }));
@@ -134,9 +137,9 @@ const anyFrom = (run: readonly string[], is: (from: readonly string[]) => boolea
 const publishes = (from: readonly string[]): boolean => sends(from) !== undefined || PUBLISHES.get(word(from[0] ?? ''))?.(from) === true;
 /** No copy of the project holds its git store: a stash dropped is gone. */
 const stashLost = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return run[at] === 'stash' && ['drop', 'clear'].includes(run[at + 1] ?? ''); };
-type Runs = Pick<At, 'door' | 'asYou'>;
-/** `always`: read in the person's own launch as well. */
-const RUN_LIMITS: readonly (readonly [asks: (name: string, run: readonly string[], at: Runs) => boolean, why: string, read?: 'always'])[] = [
+type Runs = Pick<At, 'door' | 'asYou' | 'own'>;
+/** `always`: read in the person's own launch as well. `open`: read there in a session with no sandbox alone. */
+const RUN_LIMITS: readonly (readonly [asks: (name: string, run: readonly string[], at: Runs) => boolean, why: string, read?: 'always' | 'open'])[] = [
   [(name) => ADMIN.has(name), 'it runs as the administrator'],
   [(_name, run, { door }) => !door && anyFrom(run, publishes), PUBLISHING, 'always'],
   [(_name, run, { door }) => !door && anyFrom(run, setsRemote), PUBLISHING],
@@ -144,9 +147,9 @@ const RUN_LIMITS: readonly (readonly [asks: (name: string, run: readonly string[
   [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings or clipboard'],
   [(name, run) => name === 'diskutil' && erases(run), 'it erases a disk', 'always'],
   [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
-  [(name, run) => name === 'git' && stashLost(run), 'it throws away stashed work, which ^Z cannot bring back'],
+  [(name, run) => name === 'git' && stashLost(run), 'it throws away stashed work, which ^Z cannot bring back', 'open'],
 ];
-const runLimit = (run: readonly string[], at: Runs = { door: false, asYou: false }): string | undefined => RUN_LIMITS.find(([asks, , read]) => (!at.asYou || read === 'always') && asks(word(run[0] ?? ''), run, at))?.[1];
+const runLimit = (run: readonly string[], at: Runs = { door: false, asYou: false }): string | undefined => RUN_LIMITS.find(([asks, , read]) => (!at.asYou || read === 'always' || (read === 'open' && at.own === 'open')) && asks(word(run[0] ?? ''), run, at))?.[1];
 
 /** What a text hands back to the shell to run or fill in, outside single quotes: `$(…)`, backticks, `$NAME`. */
 const SUBSTITUTED = /\$\(([^()]*)\)|`([^`]*)`/gu;
@@ -167,7 +170,7 @@ const limitOf = (command: string, at: At): string | undefined => {
 /** A line, and every line it runs inside it, each with its heredoc bodies. */
 const wholeLinesIn = (command: string): readonly string[] => [command, ...innerOf(command, runsIn(bodiless(command))).flatMap(wholeLinesIn)];
 /** The same without them. */
-const linesIn = (command: string): readonly string[] => wholeLinesIn(command).map(bodiless);
+export const linesIn = (command: string): readonly string[] => wholeLinesIn(command).map(bodiless);
 /** Whether a program the line runs publishes, runs as the administrator or leaves this machine, whatever its files: an
  *  "always" for one such line covers that line alone (`permissions.ts targetOf`). */
 export const runsLimited = (command: string): boolean => scan(command).unsure || linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined || cliActs(run).length > 0);
@@ -193,15 +196,16 @@ const takenIn = async (command: string, cwd: string, o: Parameters<typeof takesY
 };
 
 /** **What one line does that is the person's to allow**, or null: read off the line and the disk, with no rule of theirs
- *  asked. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
+ *  asked. `ctx.cwd` is the folder it runs in, `project` the one kept for `^Z` where that is another. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
  *  scratch folder whose files are the line's to delete. `since`: a file born later is the line's own. `jailed`: the line
  *  runs in the chat's sandbox (`sandbox.ts`), where Briefy's own home takes no write and a code host or registry no
  *  write at all, so neither is read off its words. `asYou`: it runs in the person's own launch (`At`). `saved`: the
- *  session's own long outputs, which the line reads unasked. `signal` ends its wait on the names being asked about. */
-const limitIn = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly asYou?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
+ *  session's own long outputs, which the line reads unasked. `own`: in a session with
+ *  no sandbox, where of Briefy's own home its keys and tokens alone are asked about, and stashed work is. `signal` ends its wait on the names being asked about. */
+const limitIn = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly project?: string; readonly jailed?: boolean; readonly asYou?: boolean; readonly own?: 'open'; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
   const door = o.jailed === true, asYou = o.asYou === true;
   const from = foldersOf(ctx.cwd, linesIn(command));
-  const at = { ctx, from, there: await placesThere(from, command), door, asYou, saved: o.saved };
+  const at = { ctx, from, there: await placesThere(from, command), door, asYou, own: o.own, saved: o.saved };
   let said = limitOf(command, at);
   if (said === READS_ASKED) {
     await namesAnswered(o.signal);
@@ -210,9 +214,11 @@ const limitIn = async (command: string, ctx: Place, o: { readonly temp: string |
   // Still unanswered where the wait was cut short: a secret, as any value nobody has answered for.
   if (said !== undefined) return said === READS_ASKED ? READS_SECRET : said;
   if (hidesPublish(command, at)) return UNREAD_LINE;
-  if (!door && opensOwnHome(from, command)) return OWN_HOME;
+  if (!door && o.own !== 'open' && opensOwnHome(from, command)) return OWN_HOME;
   return takenIn(command, ctx.cwd, o);
 };
+/** Whether the line publishes, posts or may spend, whichever reason its card gives first. */
+export const sendsOrSpends = (command: string): boolean => linesIn(command).flatMap(runsIn).some((run) => anyFrom(run, publishes) || cliActs(run).length > 0);
 /** `limitIn`, and every reason a coding CLI's own commands in the line give, beside a publish alone. */
 export const lineLimit = async (command: string, ctx: Place, o: Parameters<typeof limitIn>[2]): Promise<string | null> => {
   const why = await limitIn(command, ctx, o);
@@ -224,5 +230,5 @@ export const lineLimit = async (command: string, ctx: Place, o: Parameters<typeo
 
 /** **Why a line of the chat's asks first**, or null (`lineLimit`). `run`: how its call runs it. The session's own long
  *  outputs are open to it where the sandbox opens them, and in the person's own launch, where the CLI's own check decides. */
-export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, run: Pick<Extract<OwnCall, { readonly kind: 'shell' }>, 'jailed' | 'asYou' | 'saved'> = {}): Promise<string | null> =>
-  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed: run.jailed === true, asYou: run.asYou === true, saved: run.jailed === true || run.asYou === true ? run.saved : undefined, signal: ctx.signal });
+export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null, run: Pick<Extract<OwnCall, { readonly kind: 'shell' }>, 'jailed' | 'asYou' | 'saved' | 'from'> = {}): Promise<string | null> =>
+  lineLimit(command, { ...ctx, cwd: run.from ?? ctx.cwd }, { temp, since: turnBegan(ctx.cwd, ctx.turnId), project: await projectAt(ctx.cwd, run.from), jailed: run.jailed === true, asYou: run.asYou === true, saved: run.jailed === true || run.asYou === true ? run.saved : undefined, signal: ctx.signal });

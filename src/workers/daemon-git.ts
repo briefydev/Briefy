@@ -48,10 +48,10 @@ import { spelledInside } from '../core/same-path.js';
 import { real, realBeside } from './jail.js';
 import { besideItself, foundOnDisk } from './jail-paths.js';
 import { execOff } from './spawn-off.js';
-import { pins, reached, type Pin } from './git-pins.js';
+import { pinOf, pins, reached, type Pin } from './git-pins.js';
 import { noteReached } from './deps.js';
 import { ImportFailed, storeTakenIn } from './store-import.js';
-import { commonNamed, layingOut, layOut, markLaying, ownStoreOf } from './checkout-common.js';
+import { commonNamed, layingOut, forSandbox, layOut, markLaying, ownStoreOf } from './checkout-common.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
 /** The most of a listing of a checkout's files git writes, read on the process thread where only the records a caller
@@ -117,7 +117,7 @@ export const pinFromRepo = (path: string, repo: string, how: Pick<Pin, 'shared'>
   const pin = vouch === null ? null : { ...vouch, ...how };
   pins.set(at, pin);
   if (pin === null) return Promise.resolve(ok(undefined));
-  const laid = layOut(pin).then((r) => {
+  const laid = layOut(pin, { keeps: 'store' }).then((r) => {
     if (!r.ok) pins.set(at, null);
     return r;
   });
@@ -166,18 +166,32 @@ const readText = (file: string): string | null => writtenText(file, POINTER_BYTE
  *  side before anything runs in it, and `closed`: code nobody has read runs in it, so no jail is given its git dir
  *  and the daemon's git there never reads the `.git` it holds. Its store is yours, never laid out as a
  *  worker's is (`checkout-common.ts commonNamed`). */
-export const cutClosed = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string, dir: string, ref: string): Promise<Result<string, E>> => {
+export const cutClosed = async <E>(git: Run<E>, repo: string, dir: string, ref: string): Promise<Result<string, E>> => {
+  const cut = await cutAt(git, repo, { dir, ref }, (pin) => ({ ...pin, closed: true }));
+  return cut.ok ? ok(cut.value.said) : cut;
+};
+type Run<E> = (cwd: string, args: readonly string[]) => Promise<Result<string, E>>;
+const cutAt = async <E>(git: Run<E>, repo: string, { dir, ref }: { readonly dir: string; readonly ref: string }, how: (pin: Pin) => Pin): Promise<Result<{ readonly said: string; readonly pin: Pin | null }, E>> => {
   const cut = await git(repo, [...CLOSED, 'worktree', 'add', '--detach', dir, ref]);
   if (!cut.ok) return cut;
   // Keyed as the disk spells it, which every other spelling of the path is looked up by (`heldAt`).
-  const at = await besideItself(resolve(dir));
-  const pin = vouched(at, repo);
-  pins.set(at, pin === null ? null : { ...pin, closed: true });
-  return cut;
+  const at = await besideItself(resolve(dir)), found = vouched(at, repo), pin = found === null ? null : how(found);
+  pins.set(at, pin);
+  return ok({ said: cut.value, pin });
+};
+/** **One cut for a check that runs with no sandbox** (`shared-checks.ts`), as `cutClosed` cuts, but laid out as a worker's.
+ *  Its store's state is still to be made its own (`outside-copy.ts ownState`). */
+export const cutOwn = async (git: Run<string>, repo: string, dir: string, ref: string): Promise<Result<Pin, string>> => {
+  const cut = await cutAt(git, repo, { dir, ref }, (pin) => pin);
+  if (!cut.ok) return cut;
+  const { pin } = cut.value;
+  if (pin === null) return err(UNVOUCHED);
+  const laid = await layOut(pin);
+  return laid.ok ? ok(pin) : err(laid.error.message);
 };
 
 /** That checkout removed, and its pin with it. */
-export const uncut = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string, dir: string): Promise<Result<string, E>> => {
+export const uncut = async <E>(git: Run<E>, repo: string, dir: string): Promise<Result<string, E>> => {
   const gone = await git(repo, ['worktree', 'remove', '--force', dir]);
   pins.delete(await besideItself(resolve(dir)));
   return gone;
@@ -306,6 +320,22 @@ export const daemonGit = async (path: string, args: readonly string[], io: Io = 
   const taken = await storeTakenIn(root, pin, WORKER_CLOSED);
   if (!taken.ok) return taken;
   return runIn([...WORKER_CLOSED, ...args], { cwd: at, env: { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_WORK_TREE: root } }, io);
+};
+
+/** **Where a session's git writes its objects**, for the holder that starts it (`keeper-opening.ts`): the git dirs of its
+ *  checkout, and whether what its own store holds is all in yours, so that git may leave that store. Null for a checkout
+ *  with no store of its own. */
+export type StoreAt = { readonly gitdir: string; readonly common: string; readonly takenIn: boolean };
+export const storeAt = async (path: string): Promise<StoreAt | null> => {
+  const pin = pinOf(path);
+  if (pin === undefined || !ownStoreOf(pin)) return null;
+  // Any read by the daemon takes the store in first.
+  return { gitdir: pin.gitdir, common: pin.common, takenIn: (await daemonGit(path, ['rev-parse', '--git-dir'])).ok };
+};
+/** A checkout a session with no sandbox was in, as a worker has it (`checkout-common.ts forSandbox`). */
+export const asWorkers = async (path: string): Promise<void> => {
+  const pin = pinOf(path);
+  if (pin !== undefined && ownStoreOf(pin)) await forSandbox(pin);
 };
 
 /** Git over a worker's tree with a store of Briefy's: stdout as git wrote it. */

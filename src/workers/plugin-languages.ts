@@ -39,12 +39,13 @@ const first = (chunk) => {
 };
 process.stdin.on('data', first);`;
 
-/** Each server's script is the worker's own, named by its place among them. */
-export const serversStartIn = (jail: Jail, who: string): ServerStart => {
+/** Each server's script is the worker's own, named by its place among them. `first`: the lines an open worker's run ahead of
+ *  it (`terminal-env.ts openFirst`). */
+export const serversStartIn = (jail: Jail, who: string, first?: string): ServerStart => {
   let made = 0;
   return (name, command, args) => {
     const { file, args: inside } = jail.wrap(command, args);
     made += 1;
-    return jailScript(`${who}-language-${String(made)}`, codeOnRuntime(RELAY, [file, ...inside]), WITH_FOLDER, { env: { [BE_BUN]: '1' }, note: `The language server ${quoted(name).replaceAll('\n', ' ')} of a plugin, in Briefy's sandbox.` });
+    return jailScript(`${who}-language-${String(made)}`, codeOnRuntime(RELAY, [file, ...inside]), WITH_FOLDER, { first, env: { [BE_BUN]: '1' }, note: `The language server ${quoted(name).replaceAll('\n', ' ')} of a plugin, in Briefy's sandbox.` });
   };
 };

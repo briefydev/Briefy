@@ -1,6 +1,7 @@
 // **Briefy rules on the call that runs.** A hook of yours may change a call after it was ruled on, so what will run is ruled
 // on again: while such a hook is in play every call but the CLI's own report asks (`worker-setup.ts stillAsks`), which
-// brings it to the permission callback as it will run.
+// brings it to the permission callback as it will run. Not so with no sandbox, where the CLI's own mode decides: there a
+// changed call is ruled on as the CLI itself does it (`claude-open.ts`).
 import type { CanUseTool, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
 import { fromItsFolder } from '../providers/command-actions.js';

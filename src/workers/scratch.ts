@@ -56,12 +56,14 @@ const toolHomeEnv = (home: string = toolHome()): Record<string, string> => ({
   GOPATH: join(home, 'go'), GOMODCACHE: join(home, 'go', 'pkg', 'mod'), GOCACHE: join(home, 'go-build'), CARGO_HOME: join(home, 'cargo'),
   PIP_CACHE_DIR: join(home, 'pip'), UV_CACHE_DIR: join(home, 'uv'), BUN_INSTALL_CACHE_DIR: join(home, 'bun'), YARN_GLOBAL_FOLDER: join(home, 'yarn'),
 });
+/** The names programs find their temporary folder by. */
+export const tempEnv = (dir: string): Readonly<Record<string, string>> => ({ TMPDIR: dir, TMP: dir, TEMP: dir });
 /** Whether there is a jail at all. Briefy's tool folders stand in for the person's, which a jail cannot write: with none, the person's are used. */
 const jailed = ({ backend }: Pick<Wrapped, 'backend'>): boolean => backend !== 'off';
 /** A jail that writes (a lease's scratch, or a goal branch's check that names a cache, `jail.ts jailForCheckout`) names
  *  the tool home too: the goal check runs offline, on what its tasks' runs left warm there. */
 export const scratchEnv = ({ backend, scratch, goalFiles, cache }: Pick<Wrapped, 'backend' | 'scratch' | 'goalFiles' | 'cache'>): Record<string, string> => ({
-  ...(scratch === undefined ? {} : { TMPDIR: scratch, TMP: scratch, TEMP: scratch, [SOCKET_SCRATCH]: scratch }),
+  ...(scratch === undefined ? {} : { ...tempEnv(scratch), [SOCKET_SCRATCH]: scratch }),
   ...(jailed({ backend }) && (scratch !== undefined || cache !== undefined) ? toolHomeEnv() : {}),
   ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }),
 });

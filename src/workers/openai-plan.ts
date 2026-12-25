@@ -14,6 +14,8 @@ import { keyNow, planBack, specOf } from '../providers/keys.js';
 import { CHATGPT_PLAN, onPlanOf } from '../providers/logins.js';
 import { planHeard, USAGE_LIMIT } from '../providers/plan-limits.js';
 import { createLoginMask, staleTokens } from './egress-link.js';
+import { SESSION_NAMES } from './jail-prefix.js';
+import type { CliNames } from './terminal-env.js';
 import type { RealToken } from './login-mask.js';
 
 /** What the forwarder tells a Codex it holds no token for — no OK on your plan, no key (task row 113) — which Codex prints in
@@ -69,6 +71,10 @@ export const openaiToken: RealToken = (turnedAway) => source(turnedAway);
 const PROVIDER = 'briefy_openai';
 /** The variable Codex reads its key from: the placeholder, never a token. */
 const TOKEN_ENV = 'BRIEFY_OPENAI_TOKEN';
+/** Codex takes a login, an address or its home from `OPENAI_API_KEY`, `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`, `CODEX_HOME` and
+ *  the `OPENAI_IDENTITY_*` of a federated sign-in, in 0.166.0. A terminal's are left out, so a Codex with no token runs
+ *  nothing; the certificate its connections are checked against is neither, and stays. */
+export const CODEX_NAMES: CliNames = { leftOut: { names: [], prefixes: ['OPENAI_', 'CODEX_'] }, kept: ['CODEX_CA_CERTIFICATE'], sets: [TOKEN_ENV, 'CODEX_HOME', ...SESSION_NAMES] };
 
 /** What a Codex is started with to run on that token: its provider config (for `--config`, or a thread's `config`), the
  *  placeholder in its environment, and what lets the placeholder go. */

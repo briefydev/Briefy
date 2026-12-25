@@ -69,7 +69,7 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
 const opening = async (r: Rooms, adapter: AdapterId, pick: RoomPick | undefined, by: Pick<RoomOpen, 'asPerson' | 'byPhone' | 'off'>): Promise<Result<string, string>> => {
   const how: RoomOpen = { ...openOf(pick), ...by }, gated = pick?.hands === true ? ok(null) : await r.gate(adapter, pick?.key);
   if (!gated.ok || gated.value === null) return gated.ok ? r.open(adapter, how) : gated;
-  return r.device(adapter, gated.value, () => void r.open(adapter, how));
+  return r.device(adapter, gated.value, () => r.open(adapter, how));
 };
 
 /** The boot: a room a restart cut short comes back on its session, whatever the dial — it is your own terminal. */

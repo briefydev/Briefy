@@ -90,6 +90,18 @@ describe.skipIf(insideJail() || TOOLS === '')('hooks a project installed, on a g
     } finally { await close(); }
   });
 
+  onHost.each(Object.entries(INSTALLED))('runs those of %s in a linked worktree, where a task works, and asks once at its push', async (_name, tool) => {
+    const at = await project(tool), linked = join(dirname(at.work), 'linked');
+    await must(at.work, at.env, ...tool.install);
+    await must(at.work, at.env, 'git', 'worktree', 'add', '-q', '-b', 'task', linked);
+    const { env, asked, close } = await chat(at.env, linked);
+    try {
+      if (tool.installs) await must(linked, env, ...tool.install);
+      const { went, ran, remote } = await worked({ ...at, work: linked }, env);
+      expect([went, remote, new Set(ran), asked.length]).toEqual([[true, true, true, false], 'main', new Set(['pre-commit', 'pre-push']), 1]);
+    } finally { await close(); }
+  });
+
   onHost.each(Object.entries(INSTALLED))('leaves its hooks folder as it is where %s installs from there', async (_name, tool) => {
     const at = await project(tool), { env, asked, hooks, close } = await chat(at.env, at.work), before = filesIn(hooks);
     try {

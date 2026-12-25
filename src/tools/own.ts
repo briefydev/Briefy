@@ -14,7 +14,9 @@ import { riskOf } from '../core/secrets.js';
 import type { FileDoing, HarnessAsk, Launch, OwnCall } from '../providers/types.js';
 import { agentShared, loginNamed } from '../workers/agent-homes.js';
 import { keptSecret, liesIn, secretToRead } from '../workers/jail.js';
+import { ownSecret } from '../workers/own-secret.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
+import { projectAt } from './call-place.js';
 import { heldPlaces } from './held-places.js';
 import { inOwnSearch } from './hidden-project.js';
 import { calledAs, defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
@@ -156,20 +158,24 @@ export const askedBy = (tool: Tool, { reason, person }: HarnessAsk, always: stri
   ...(person ? { alwaysOf: () => always } : {}),
   ...(reason === '' ? {} : { askedOf: async (input, place) => `${reason}\n${(await tool.askedOf?.(input, place)) ?? calledAs(tool.name, input)}` }),
 });
-/** A path as a card names it: from the folder where it is inside, else whole. */
-const namedAt = async (cwd: string, path: string): Promise<string> => ((await inFolder(cwd, path)) ? relative(cwd, resolve(cwd, path)) : resolve(cwd, path));
+type Naming = (path: string) => Promise<string>;
+/** A path as a card names it: from the chat's folder where it is inside, else whole, as every path of a call made in a worktree is. */
+const namedIn = async (cwd: string, chat: string, from: string | undefined): Promise<Naming> => {
+  const whole = (await projectAt(chat, from)) !== chat;
+  return async (path) => { const at = resolve(from ?? cwd, path); return !whole && (await inFolder(cwd, at)) ? relative(cwd, at) : at; };
+};
 /** What a call that deletes or moves a file does, for its card. */
-const saidDoing = async (path: string, does: FileDoing, cwd: string): Promise<string> => {
-  if (does === 'delete') return `delete ${await namedAt(cwd, path)}`;
-  const from = await namedAt(cwd, does.move), to = does.to === undefined ? '' : ` to ${await namedAt(cwd, does.to)}`;
+const saidDoing = async (path: string, does: FileDoing, named: Naming): Promise<string> => {
+  if (does === 'delete') return `delete ${await named(path)}`;
+  const from = await named(does.move), to = does.to === undefined ? '' : ` to ${await named(does.to)}`;
   return does.changed === true ? `change ${from} and move it${to}` : `move ${from}${to}`;
 };
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
  *  chat's own scratch (`inScratch`), an edit `^Z` undoes. */
-const editTool = async ({ path, change, does }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string): Promise<OwnDecided> => {
-  const shown = { ...(change === undefined ? {} : { change }), ...(does === undefined ? {} : { does: await saidDoing(path, does, cwd) }) };
-  const at = resolve(cwd, path), inside = await inFolder(cwd, path);
-  const decided = inside ? { tool: (await freeEdit(cwd, path)) ? edit : editAsked, input: { path: relative(cwd, at), ...shown } } : { tool: inScratch(at) ? edit : editOutside, input: { path: at, ...shown } };
+const editTool = async ({ path, from, change, does }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string, chat: string): Promise<OwnDecided> => {
+  const named = await namedIn(cwd, chat, from), at = resolve(cwd, path);
+  const shown = { ...(change === undefined ? {} : { change }), ...(does === undefined ? {} : { does: await saidDoing(path, does, named) }) };
+  const decided = (await inFolder(cwd, path)) ? { tool: (await freeEdit(cwd, path)) ? edit : editAsked, input: { path: await named(path), ...shown } } : { tool: inScratch(at) ? edit : editOutside, input: { path: at, ...shown } };
   return { ...decided, covers: does !== undefined || (await decided.tool.permissionOf(decided.input, { cwd })) === 'outward' ? null : at };
 };
 
@@ -180,29 +186,37 @@ const BESIDE = 'is kept where logins and keys are';
  *  project's own (`.env`, a key), as a command that reads one is. Briefy's own records are no secret to read, nor is a
  *  long output of this session's own calls, by where the disk has it: a link there to a login is the login. */
 type OwnRead = Extract<OwnCall, { readonly kind: 'read' }>;
-const whySecret = (cwd: string, { path: named, saved }: OwnRead): string | null => {
+const whySecret = (cwd: string, { path: named, saved }: OwnRead, own?: 'open'): string | null => {
   const path = resolve(cwd, named), given = saved !== undefined && liesIn(path, [saved]);
-  if (riskOf(path) === 'secret') return HOLDS;
+  if (riskOf(path) === 'secret' || (own === 'open' && ownSecret(path))) return HOLDS;
   if (!secretToRead(path) || given || agentShared(path)) return null;
   return [path, onDiskSoFar(path)].some(loginNamed) ? HOLDS : BESIDE;
 };
 /** The first place a read names that asks, and why, or null: a search names where it looks and each file it is held to. A
  *  `*` may stand for nothing, so `.env*` names `.env`. A search of the project is no read beside logins where the project
- *  only lies in a hidden folder. */
-export const secretRead = (cwd: string, call: OwnRead): { readonly path: string; readonly why: string } | null => {
+ *  only lies in a hidden folder. `own`: in a session with no sandbox, where Briefy's own keys and tokens
+ *  ask too. */
+export const secretRead = (cwd: string, call: OwnRead, own?: 'open'): { readonly path: string; readonly why: string } | null => {
   for (const path of [call.path, ...(call.files ?? [])]) {
-    const why = whySecret(cwd, { ...call, path }) ?? (path !== call.path && riskOf(path.replaceAll('*', '')) === 'secret' ? HOLDS : null);
+    const why = whySecret(cwd, { ...call, path }, own) ?? (path !== call.path && riskOf(path.replaceAll('*', '')) === 'secret' ? HOLDS : null);
     if (why !== null && !(why === BESIDE && inOwnSearch(cwd, call.path, path))) return { path, why };
   }
   return null;
 };
 
-/** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
- *  command is decided by what it does (`own-shell.ts`). */
-export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string): Promise<OwnDecided> => {
+/** The turn a read or an edit is decided in. An edit: in the worktree it was made in where its file is there. A read made
+ *  past the chat's folder: in the worktree it looks in. Else in the turn's own folder. */
+export const decidedAt = async <T extends { readonly cwd: string }>(ctx: T, call: Exclude<OwnCall, { readonly kind: 'shell' }>): Promise<T> => {
+  if (call.kind === 'other') return ctx;
+  const cwd = await projectAt(ctx.cwd, call.kind === 'read' && call.from !== undefined ? call.path : call.from);
+  return cwd !== ctx.cwd && (call.kind === 'read' || (await inFolder(cwd, call.path))) ? { ...ctx, cwd } : ctx;
+};
+/** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside, and
+ *  whole where that folder is not the chat's own (`chat`). A command is decided by what it does (`own-shell.ts`). */
+export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string, chat = cwd): Promise<OwnDecided> => {
   switch (call.kind) {
     case 'edit':
-      return editTool(call, cwd);
+      return editTool(call, cwd, chat);
     case 'read': {
       const secret = secretRead(cwd, call);
       return secret === null ? { tool: read, input: { path: call.path }, covers: resolve(cwd, call.path) } : { tool: readSecret, input: { path: resolve(cwd, secret.path), why: secret.why }, covers: null };

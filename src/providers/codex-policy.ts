@@ -4,7 +4,8 @@
 // other turn on Briefy's tools alone.
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
-import { asksElsewhere, imposedOn, valueAt, type Imposed, type Table } from './codex-imposed.js';
+import { codexSandbox } from '../workers/codex-switches.js';
+import { asksElsewhere, imposedOn, projectFolders, valueAt, type Imposed, type Table } from './codex-imposed.js';
 import { personServers, toolsAlone } from './codex-servers.js';
 import type { OwnDoor } from './types.js';
 
@@ -25,8 +26,10 @@ const ASKED: Way = { alone: false, shell: null, unasked: null, joins: true };
 const ALONE: Way = { ...ASKED, alone: true };
 
 type Answer = Readonly<Record<string, unknown>>;
-type Found = { readonly why: string; readonly unasked: string | null; /** The variables a command keeps, where a setting names them. */ readonly keeps: readonly unknown[]; /** Whether that is set above a thread's own settings. */ readonly keptAbove: boolean };
+type Found = { readonly why: string; readonly unasked: string | null; /** The variables a command keeps, where a setting names them. */ readonly keeps: readonly unknown[]; /** Whether that is set above a thread's own settings. */ readonly keptAbove: boolean; /** The project's `.codex` folders that Codex reads; null where it did not say. */ readonly folders: readonly string[] | null };
 
+/** How Codex's own sandbox may keep git from a folder of Briefy's. */
+const sandboxOn = (folders: Found['folders']): ReturnType<typeof codexSandbox> => (folders === null ? Promise.resolve('whose settings could not be read') : codexSandbox(folders));
 const ASKING: readonly unknown[] = ['untrusted', 'on-request', 'on-failure'];
 /** A Codex that names no policy or no reviewer changed none. */
 const policyIn = (answer: Answer): unknown => answer['approvalPolicy'] ?? 'untrusted';
@@ -42,6 +45,7 @@ const found = (answer: Answer, read: Result<Imposed, string>): Found => {
   return {
     why, unasked: ASKING.includes(policyIn(answer)) && reviewedByUser(answer) ? null : why,
     keeps: read.ok ? listAt(read.value.config) : [], keptAbove: read.ok && read.value.above.some((l) => listAt(l.config).length > 0),
+    folders: read.ok ? projectFolders(read.value) : null,
   };
 };
 
@@ -67,10 +71,10 @@ export const chatPolicy = (own: OwnDoor | null, o: { readonly cwd: string; reado
   // Kept by the way: a thread opened ahead of its first line can be on another than that line's turn.
   const said = new Set<string>(), whyOn = new Map<Way, string>(), heard = new Map<Way, readonly string[]>();
   /** Git asks at a push by variables of its own, so a command has to be given them. */
-  const typedWay = async ({ unasked, keeps, keptAbove }: Found): Promise<Result<Way, string>> => {
+  const typedWay = async ({ unasked, keeps, keptAbove, folders }: Found): Promise<Result<Way, string>> => {
     if (o.inside()) return ok({ ...ASKED, unasked, joins: false });
     if (keptAbove) return err('they keep from a command the variables by which git asks at a push');
-    const started = await tryCatch(async () => own?.asYou?.start());
+    const started = await tryCatch(async () => own?.asYou?.start(() => sandboxOn(folders)));
     if (!started.ok) return err(started.error.message);
     if (started.value === undefined) return err('git cannot ask at a push in this chat');
     const { env } = started.value;

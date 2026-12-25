@@ -9,7 +9,9 @@ import { givenBack, HAS_THE_MODEL, modelTurn, saidUntilFirst, untilFirstWord, WA
 import { asLines } from './render.js';
 import { withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { addUsage, answered, type ChatMessage, type ChatRequest, type Effort, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
+import type { CommandClock } from './command-clock.js';
 import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
+import { startedOnce } from './open-env.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { answerOf } from './filter.js';
 import { fuller, shownLess } from './mask.js';
@@ -183,9 +185,16 @@ const finalOutput = (r: Round, report: ReportContext | undefined): WorkerEvent |
 /** `wait.cut`: set while the leg waits its turn on a local model, or its first word (`model-turns.ts`). The wait holds the
  *  leg's clocks as a card does, and `interrupt` ends it. `thinks.at`: the effort chosen for it (`Worker.tune`), read each round.
  *  `hidden`: how many of the oldest tool outputs its requests let go (`mask.ts`). */
-type Session = { readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null }; readonly thinks: { at: Effort | undefined }; readonly hidden: { count: number } };
+/** What an open worker's commands run with, a command's clock held while a push of its waits for its answer. */
+const ownEnvOf = ({ start }: NonNullable<SpawnOptions['asYou']>) => {
+  let clock: CommandClock | undefined;
+  const { env, done } = startedOnce((over) => start(over, { asking: { waits: (answer) => { clock?.hold(answer); } } }));
+  return { env: (now: CommandClock, over: Readonly<Record<string, string>>): ReturnType<typeof env> => { clock = now; return env(over); }, done };
+};
 
-async function* leg({ spec, provider, o, history, thinks, hidden }: Session, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom']; readonly holds: Holds }): AsyncGenerator<WorkerEvent> {
+type Session = { readonly own: ReturnType<typeof ownEnvOf> | undefined; readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null }; readonly thinks: { at: Effort | undefined }; readonly hidden: { count: number } };
+
+async function* leg({ own, spec, provider, o, history, thinks, hidden }: Session, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom']; readonly holds: Holds }): AsyncGenerator<WorkerEvent> {
   const { report, invocation, room, holds } = options;
   let total = EMPTY_USAGE;
   let nudged = false, unreported = '';
@@ -205,7 +214,7 @@ async function* leg({ spec, provider, o, history, thinks, hidden }: Session, sig
     history.push(answered(r));
     for (const call of r.calls) {
       yield { type: 'tool', id: call.id, name: call.name, input: call.input, parent: null };
-      const result = call.name === REPORT_TOOL.name ? { ok: true as const, value: 'reported' } : await callRawTool(o, call.name, call.input);
+      const result = call.name === REPORT_TOOL.name ? { ok: true as const, value: 'reported' } : await callRawTool(o, call.name, call.input, own?.env);
       const output = result.ok ? result.value : result.error;
       history.push({ role: 'tool', callId: call.id, name: call.name, output, isError: !result.ok });
       // The call's end: until it, a command still running holds the turn's silence clock (`harness/silence.ts`).
@@ -271,9 +280,11 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
     // model request as it returns. `interrupt` below ends only a leg's wait for its turn on a local model, or for
     // its first word — only a leg's own signal ends a round — and nothing steers a turn. Its cap is hard: each call is asked of its request before it is sent, at its most input and output
     // (`mostOf`, `SendOptions.callRoom`), and one that cannot fit is not sent. Its shell runs in the jail, its one way out
-    // the egress proxy every worker has (`pool-room.ts netOf`); the loop, its file tools and the model calls are the daemon's.
+    // the egress proxy every sandboxed worker has (`pool-room.ts netOf`); the loop, its file tools and the model calls are the daemon's.
     controls: { stop: 'none', steer: 'none', permissions: 'per-call', usage: 'during-turn', spendCap: 'hard', confinement: 'commands', egress: 'commands' },
     id: spec.id, window: spec.window, toolReliability: 'medium', structuredOutput: true, cacheSemantics: 'automatic', rulesFile: 'AGENTS.md', quota: spec.quota, bootMs: 0, network: 'daemon', screen: 'stream', attach: false, render: asLines,
+    // The key stays with the daemon, which makes the model calls: no command of the worker's is given it.
+    mayOpen: '/bin/sh',
     get models(): readonly string[] {
       return spec.models?.() ?? (spec.atSpawn ? [] : [spec.model]);
     },
@@ -287,7 +298,7 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
       // used by the next task rather than after a restart (A8). `atSpawn` is absent for every API path, where
       // the model is a dated constant and re-resolving it would mean nothing.
       // A role that named a model wins over both; it is the developer's word (16.5).
-      const session: Session = { spec: { ...spec, model: o.model ?? spec.atSpawn?.() ?? spec.models?.()[0] ?? spec.model }, provider: spec.open(), o, history: [], wait: { cut: null }, thinks: { at: undefined }, hidden: { count: 0 } };
+      const session: Session = { own: o.asYou === undefined ? undefined : ownEnvOf(o.asYou), spec: { ...spec, model: o.model ?? spec.atSpawn?.() ?? spec.models?.()[0] ?? spec.model }, provider: spec.open(), o, history: [], wait: { cut: null }, thinks: { at: undefined }, hidden: { count: 0 } };
       return {
         id: o.workerId,
         capability,
@@ -295,7 +306,7 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
         interrupt: () => { session.wait.cut?.abort(); return Promise.resolve(); },
         tune: ({ effort }) => { session.thinks.at = LEVELS.find((l) => l === effort); return Promise.resolve(); },
         waitsTurn: () => session.wait.cut !== null,
-        close: () => session.provider.close(),
+        close: async () => { await session.own?.done(); await session.provider.close(); },
       };
     },
   };

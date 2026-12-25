@@ -5,18 +5,16 @@
 // more of what they — independently — took the task to mean. The count ranks before the reviews do (`race.ts better`);
 // a race with one finished attempt runs nothing.
 //
-// **Only the rival's own test files, each run alone, read case by case** (2026-11-16). This laid a rival's files over an
-// attempt and ran the repo's whole test check, so a red anywhere else in the suite was a loss, and a test that could not
-// run against the other build (a helper it lacks, a name it does not export) was a loss too. Now each file runs by
-// itself (`verify-scope.ts ownForm`) on its base, on its author's checkout and on each rival's, and `race-cases.ts`
-// says which cases failed, which could not run, and which count: red here on an assertion, green for its author, in a
-// file red on the base.
+// **Only the rival's own test files, each run alone, read case by case** (`verify-scope.ts ownForm`): on its base, on its
+// author's checkout and on each rival's, so a red elsewhere in the suite, or a test that cannot run against the other build, is
+// no loss. `race-cases.ts` says which cases failed, which could not run, and which count: red here on an assertion, green for
+// its author, in a file red on the base.
 import { placeInside } from '../core/files.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import type { TaskRow } from '../memory/store.js';
 import { declaredChecks, takesTests, type DeclaredCheck } from './checks.js';
-import { runnerIn } from './merge-after.js';
+import { runnerIn } from './merge-after.js'; import { checkedFor } from '../workers/check-door.js';
 import { fileRunOf, judged, lacking, standing, type FileRun, type Tally } from './race-cases.js';
 import { git } from './results.js';
 import { TEST_FILE } from './steady.js';
@@ -185,7 +183,10 @@ export const crossRuns = async (repo: string, done: readonly Attempt[], bench: B
   if (done.length < PAIR) return [];
   const written = (await Promise.all(done.map(async (a) => ({ a, files: await testsOf(repo, a) })))).filter((w) => w.files.length > 0);
   if (written.length === 0) return [];
-  const o: Ctx = { cut: bench.checkout ?? ((ref) => checkoutAt(git, repo, ref)), runner: bench.runner ?? ((dir) => runnerIn(dir, { whole: true })), checks: checksOf(repo) };
+  return checkedFor(repo, done.map((a) => a.id), () => crossed(repo, { done, written }, bench));
+};
+const crossed = async (repo: string, { done, written }: { readonly done: readonly Attempt[]; readonly written: readonly Written[] }, bench: Bench): Promise<readonly Crossed[]> => {
+  const o: Ctx = { cut: bench.checkout ?? ((ref) => checkoutAt(git, repo, ref, { shared: true })), runner: bench.runner ?? ((dir) => runnerIn(dir, { whole: true })), checks: checksOf(repo) };
   const bases = await onBases(repo, written, o);
   const seen = new Map<string, Seen>();
   for (const a of done) seen.set(a.id, await onAttempt(repo, a, { ...o, written, bases }));

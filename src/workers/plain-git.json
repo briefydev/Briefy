@@ -64,13 +64,13 @@
   "src/tools/held-places.ts": 2,
   "src/tools/push-secrets.ts": 1,
   "src/tools/sandbox.ts": 1,
+  "src/tools/session-held.ts": 1,
   "src/workers/born.ts": 5,
   "src/workers/checkout-common.ts": 1,
   "src/workers/claude-code.ts": 1,
   "src/workers/cut.ts": 6,
   "src/workers/daemon-git.ts": 1,
   "src/workers/dry-run.ts": 2,
-  "src/workers/env.ts": 1,
   "src/workers/head.ts": 2,
   "src/workers/jail-home.ts": 1,
   "src/workers/lacked-below.ts": 1,
@@ -78,5 +78,6 @@
   "src/workers/set-aside.ts": 2,
   "src/workers/slots.ts": 9,
   "src/workers/store-import.ts": 1,
+  "src/workers/worker-git.ts": 1,
   "src/workers/worktree.ts": 23
 }

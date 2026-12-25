@@ -295,7 +295,7 @@ const CONFLICT_SETTLED = `${CONFLICT_WORD} settled by `;
 const SETTLED_BY = ': ';
 export const conflictSettled = (by: string, answer: string): string => `${CONFLICT_SETTLED}${by}${SETTLED_BY}${answer}`;
 /** A permission card's answers, and the key that takes each on every surface that answers one (`ui/card-model.ts`). */
-export const PERMISSION_KEYS: Readonly<Record<string, string>> = { allow: 'y', always: 'a', deny: 'n' };
+export const PERMISSION_KEYS: Readonly<Record<string, string>> = { allow: 'y', session: 'r', project: 'a', always: 'a', deny: 'n' };
 /** **Which of a card's own answers a typed line is**: an option's exact text, or the key that takes it. Any other line
  *  is the person's own words and none of the card's answers, however much it reads like one. */
 export const optionSaid = (text: string, options: readonly string[], keys: Readonly<Record<string, string>> = {}): string | undefined => {

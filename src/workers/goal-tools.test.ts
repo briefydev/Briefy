@@ -45,7 +45,7 @@ describe('goal tools', () => {
     expect(drive).toHaveBeenCalledTimes(1);
     expect(await tool?.run({ ...access, worker: () => null }, { goal: 'goal', claim: 'claim' })).toBe('cannot drive in this worker session: its tool continuation is unavailable; no drive ran');
     const raw = RAW_TOOLS.find((t) => t.spec.name === name);
-    expect(await raw?.handler({ goal: 'goal', claim: 'claim' }, { cwd: '/', port: 0, browser: access, jail: jailFor({ backend: 'off', worktree: '/nowhere', writable: [], net: 'none', home: '/nowhere', denied: [], guarded: [], vendor: [] }) })).toEqual({ ok: false, error: 'cannot drive in this raw worker: its tool loop cannot receive screenshots and answer browser continuations; use a worker CLI with those tools. No drive ran.' });
+    expect(await raw?.handler({ goal: 'goal', claim: 'claim' }, { cwd: '/', port: 0, terminal: undefined, browser: access, jail: jailFor({ backend: 'off', worktree: '/nowhere', writable: [], net: 'none', home: '/nowhere', denied: [], guarded: [], vendor: [] }) })).toEqual({ ok: false, error: 'cannot drive in this raw worker: its tool loop cannot receive screenshots and answer browser continuations; use a worker CLI with those tools. No drive ran.' });
     expect(drive).toHaveBeenCalledTimes(1);
   });
 
@@ -169,10 +169,10 @@ describe('goal tools', () => {
     const read = GOAL_SPECS.find((g) => g.name === 'browser_read');
     expect(await read?.run(access, goalInputOf({ url: 'http://x/plans', from_line: 4 }))).toBe('Plans\n[lines 4-5 of 10; more from from_line 6]\nPlan | Price\nFree | $0\nlinks:\nline 5: Free → http://x/free');
     const raw = RAW_TOOLS.find((t) => t.spec.name === 'browser_do');
-    const told = await raw?.handler({ goal: 'x' }, { cwd: '/', port: 0, jail: jailFor({ backend: 'off', worktree: '/nowhere', writable: [], net: 'none', home: '/nowhere', denied: [], guarded: [], vendor: [] }) });
+    const told = await raw?.handler({ goal: 'x' }, { cwd: '/', port: 0, terminal: undefined, jail: jailFor({ backend: 'off', worktree: '/nowhere', writable: [], net: 'none', home: '/nowhere', denied: [], guarded: [], vendor: [] }) });
     expect(told?.ok && told.value).toContain('no paired Chrome');
     const phone = RAW_TOOLS.find((t) => t.spec.name === 'device_do');
-    const toldPhone = await phone?.handler({ goal: 'x' }, { cwd: '/', port: 0, jail: jailFor({ backend: 'off', worktree: '/nowhere', writable: [], net: 'none', home: '/nowhere', denied: [], guarded: [], vendor: [] }) });
+    const toldPhone = await phone?.handler({ goal: 'x' }, { cwd: '/', port: 0, terminal: undefined, jail: jailFor({ backend: 'off', worktree: '/nowhere', writable: [], net: 'none', home: '/nowhere', denied: [], guarded: [], vendor: [] }) });
     expect(toldPhone?.ok && toldPhone.value).toContain('no paired Chrome');
     const screen = GOAL_SPECS.find((g) => g.name === 'device_read');
     expect(await screen?.run({ session: () => Promise.resolve(null), goals: () => null, gate: () => null, device: () => ({ do: () => Promise.reject(new Error('no')), check: () => Promise.reject(new Error('no')), read: () => Promise.resolve(ok({ app: 'Fixture', view: 'Home', lines: ['button "Add"'] })) }) }, {})).toBe('Fixture · Home\nbutton "Add"');

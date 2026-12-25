@@ -4,11 +4,11 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { checkJail } from '../harness/merge-after.js';
 import { tempDir } from './fixture.js';
 import { onHost, plainSpec, shellIn } from './jail-fixture.js';
 import { detectedJail, jailFor, seatbeltProfile, type Jail, type JailSpec } from './jail.js';
 import { newTurnFolder, readyTurns, turnsFolder } from './jail-turn.js';
+import { checkJail } from './shared-checks.js';
 
 afterEach(() => { vi.unstubAllEnvs(); });
 

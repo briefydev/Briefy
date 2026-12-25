@@ -14,7 +14,7 @@
 // The CLI hands the script its whole shell line as `$1` ("including environment setup": it sources its shell snapshot
 // first), so the script runs `$1` with the shell the CLI wrote it for.
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { quoted } from '../core/shell.js';
 import { BE_BUN, codeOnRuntime, WITH_FOLDER, type Command } from '../core/runtime.js';
@@ -22,6 +22,7 @@ import { isObject } from '../core/schema.js';
 import type { Jail, Jailed } from './jail.js';
 import { spawnEnv, WORKER_NAMES, type Names } from './env.js';
 import { pendingOf, wholeWritten } from './jail-written.js';
+import type { TerminalEnvironment } from './terminal-env.js';
 
 /** The shells the CLI writes its lines for: bash and zsh alone ("Other shells such as fish are not supported"). */
 const SHELLS: readonly string[] = ['zsh', 'bash'];
@@ -88,6 +89,9 @@ child.once('close', (status) => {
 /** Its last argument is the folder the CLI starts in (`WITH_FOLDER`). */
 export const sessionCommand = (jailed: Jailed): Command => codeOnRuntime(SESSION, [jailed.file, ...jailed.args]);
 
+/** What a script that starts a CLI through that launcher sets for the launcher, and the CLI inherits. */
+export const SESSION_NAMES: readonly string[] = [BE_BUN, 'BRIEFY_SESSION_RECEIPT'];
+
 const EXIT_WAIT_MS = 10_000;
 const EXIT_POLL_MS = 25;
 /** The SDK can close its iterator before an aborted child exits. Only the launcher can attest its cleanup finished. */
@@ -102,8 +106,9 @@ export const sessionEnded = async (script: string): Promise<void> => {
 };
 
 /** What a jail script is told past the jailed command: `env`, set for what it runs over what the CLI's own environment
- *  says; `keep`, where that environment is held to a worker's names (`keptOnly`), the names it keeps past those. */
-type ScriptOptions = { readonly note?: string; readonly session?: boolean; readonly env?: Readonly<Record<string, string>>; readonly keep?: Names };
+ *  says; `keep`, where that environment is held to a worker's names (`keptOnly`), the names it keeps past those; `first`,
+ *  shell lines run ahead of it (`terminal-env.ts givenBack`). */
+type ScriptOptions = { readonly note?: string; readonly first?: string | undefined; readonly session?: boolean; readonly env?: Readonly<Record<string, string>>; readonly keep?: Names };
 
 /** A word in any case, anywhere in a name, as a `case` pattern: `KEY` is `*[Kk][Ee][Yy]*`. */
 const anyCase = (word: string): string => `*${Array.from(word, (c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toUpperCase()}${c.toLowerCase()}]`)).join('')}*`;
@@ -133,38 +138,45 @@ const keptOnly = (also: Names): string => {
   ].join('\n');
 };
 
+/** Where a script of Briefy's is kept, by name, and one written there, which its user alone can read or run. */
+export const scriptFile = (name: string): string => join(paths.home, 'jails', `${name}.sh`);
+export const writeScript = (script: string, text: string): string => {
+  mkdirSync(dirname(script), { recursive: true });
+  const pending = pendingOf(script);
+  writeFileSync(pending, `#!/bin/sh\n${text}`, { flag: 'wx', mode: OWNER_RUNS });
+  renameSync(pending, script);
+  return script;
+};
+
+const headOf = ({ note, first = '' }: ScriptOptions): string => `${note === undefined ? '' : `# ${note}\n`}${first}`;
+
 /** **A one-line script that enters the jail** — a CLI's own (`codex.ts`), or the prefix for a CLI's commands — under
  *  Briefy's home, which the jail hides: `exec` of the jailed command, `tail` after it ("$@", or "$1"). One that keeps
  *  only some names takes the line alone, as `$1`. Written again under its name, it is replaced whole: a command starting
  *  meanwhile runs the old script or the new one, never half of one. */
 export const jailScript = (name: string, jailed: Jailed, tail: string, options: ScriptOptions = {}): string => {
-  const { note = '', session = false, env = {}, keep } = options;
-  const dir = join(paths.home, 'jails');
-  mkdirSync(dir, { recursive: true });
-  const script = join(dir, `${name}.sh`);
+  const { session = false, env = {}, keep } = options;
+  const script = scriptFile(name);
   const set = Object.entries(env).map(([key, value]) => `${key}=${quoted(value)} `).join('');
   const prefix = `${set}${session ? `${BE_BUN}=1 BRIEFY_SESSION_RECEIPT=${quoted(`${script}.exit`)} ` : ''}`;
   // `env` sets in order, so what is set here wins over a name kept.
   const start = keep === undefined ? `${prefix}exec ` : `${keptOnly(keep)}exec env -i "$@" ${prefix}`;
   const [run, last] = session ? [sessionCommand(jailed), WITH_FOLDER] : [jailed, tail];
   const command = [run.file, ...run.args];
-  const pending = pendingOf(script);
-  writeFileSync(pending, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${start}${command.map(quoted).join(' ')} ${keep === undefined ? last : '"$line"'}\n`, { flag: 'wx', mode: OWNER_RUNS });
-  renameSync(pending, script);
-  return script;
+  return writeScript(script, `${headOf(options)}${start}${command.map(quoted).join(' ')} ${keep === undefined ? last : '"$line"'}\n`);
 };
 
 /** What a CLI's commands alone are told: `env`, such as their proxy; `keep`, where the CLI's own environment is wider
- *  than a worker's, the names they keep of it past a worker's. */
-type Told = Pick<ScriptOptions, 'env' | 'keep'>;
+ *  than a worker's, the names they keep of it past a worker's; `first`, what an open worker's run before them. */
+type Told = Pick<ScriptOptions, 'env' | 'keep' | 'first'>;
 
 /** The prefix for one worker, room or chat: the line the CLI hands it, run by `shell` inside `jail`, every process under
  *  it the jail's. */
 export const commandPrefix = (jail: Jail, who: string, shell: string, told: Told = {}): string => jailScript(`${who}-commands`, jail.wrap(shell, ['-c']), '"$1"', { note: `Every command ${who}'s CLI runs, in Briefy's jail (CLAUDE_CODE_SHELL_PREFIX).`, ...told });
 
 /** What a Claude Code outside the jail is started with so its commands are inside it: the prefix, and the shell it writes
- *  its lines for named, so the two can never differ. */
-export const jailedCommands = (jail: Jail, who: string, told: Told = {}): Readonly<Record<string, string>> => {
-  const shell = commandShell(spawnEnv({ port: 0, jail }));
+ *  its lines for named, so the two can never differ. `terminal`: an open worker's, whose own shell that is. */
+export const jailedCommands = (jail: Jail, who: string, told: Told = {}, terminal?: TerminalEnvironment): Readonly<Record<string, string>> => {
+  const shell = commandShell(spawnEnv({ port: 0, jail, terminal }));
   return { CLAUDE_CODE_SHELL: shell, CLAUDE_CODE_SHELL_PREFIX: commandPrefix(jail, who, shell, told) };
 };

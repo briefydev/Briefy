@@ -1,28 +1,29 @@
 // What an open session left running is stopped where another sender's words are recorded for its task, and nowhere else.
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { KILL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { ownWork, type Origin } from '../memory/work-origin.js';
-import { tempDir, until } from './fixture.js';
+import { rawSpawn, tempDir, until } from './fixture.js';
 import { onHost, signalPid } from './jail-fixture.js';
-import { asOpened, OPENED } from './owner-mark.js';
 import { sessionMark, sessionTable, THIS_MACHINE, type Held, type Sweeper } from './owned.js';
-import { leftBy, leftOf, type LeftRunning } from './session-left.js';
+import { gone, markedProgram } from './session-fixture.js';
+import { leftBy, leftOf, leftPushes, type LeftRunning } from './session-left.js';
+import { hearKeeperOn, hearLeft, registerKeeper } from './keeper-callbacks.js';
+import { PROTOCOL } from './keeper-place.js';
+import { MOVED_CALL } from '../core/words.js';
 
 afterEach(() => { vi.useRealTimers(); });
 
 const WAIT_MS = 15_000;
-const gone = (pid: number): boolean => { try { signalPid(pid, 0); return false; } catch { return true; } };
 
 /** A process detached from a program of its own that has ended, as a session's is once its program and holder are gone. It
  *  runs `code`, and is answered once that has said it is ready. */
 const detached = async (mark: string | null, code = ''): Promise<number> => {
   const runs = `${code}; setInterval(() => {}, 1000); process.stdout.write('ready');`;
   const script = `const c = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(runs)}], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] }); c.stdout.once('data', () => { process.stdout.write(String(c.pid), () => process.exit()); });`;
-  const env = asOpened(process.env), starter = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'], env: mark === null ? env : { ...env, [OPENED]: mark } });
+  const starter = markedProgram(mark, script);
   let said = '';
   starter.stdout.on('data', (bytes: Buffer) => { said += bytes.toString(); });
   await new Promise((resolve) => { starter.once('close', resolve); });
@@ -40,7 +41,7 @@ const ownTasks = (ids: readonly string[], m: Sweeper): { readonly own: ReturnTyp
   };
   const own: ReturnType<typeof ownWork> = ownWork({
     row: (id) => (ids.includes(id) ? { origin: { ...typed, facts: { ranAsPerson: true, others: others.has(id) } }, goalId: null } : undefined), tasks: () => [],
-    keep: (id) => { others.add(id); return true; }, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined,
+    keep: (id) => { others.add(id); return true; }, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined, filedFor: () => [], ran: () => true,
     moves: { input: () => [], left: leftBy(new Set([pool]), m) },
   });
   return { own, pool, told, closed };
@@ -261,4 +262,27 @@ it('lets a session be asked for with no sandbox only once that is recorded', () 
   expect(h.told).toEqual([]);
   expect(leftOf({ ...h.pool, sessions: { ...sessions, sessionOpens: () => err(new Error('the disk is full')) } }, h.m).asks('5')).toBe(false);
   expect(h.told).toEqual(['5 this session is in the sandbox: that it was asked for without one could not be recorded']);
+});
+
+const PUSH = { at: '/repo', remote: 'origin', url: 'https://host.test/a.git', refs: ['refs/heads/a 1 refs/heads/a 0'], whole: true, exact: 'its digest', allowed: null };
+it('has its pushes asked about under its task, and refused once that is no longer the user’s own or where no pool knows it', async () => {
+  const { pool, shared } = rig([]), asked: string[] = [], late = Promise.withResolvers<null>();
+  shared.clear();
+  const unheard = hearLeft(leftPushes(pool, (taskId) => () => { asked.push(taskId); return asked.length > 1 ? late.promise : Promise.resolve(null); }));
+  const push = (workerId: string): Promise<Result<unknown, string>> => hearKeeperOn(PROTOCOL)('push', { workerId, push: PUSH });
+  try {
+    expect(await push('room-5')).toEqual(ok(null));
+    // A yes that comes once the task has moved lets nothing go.
+    const waiting = push('room-5');
+    shared.add('5');
+    late.resolve(null);
+    expect([await waiting, await push('room-5')]).toEqual([ok(MOVED_CALL), ok(MOVED_CALL)]);
+    expect((await push('room-7')).ok).toBe(false);
+    expect(asked).toEqual(['5', '5']);
+    // The task's room may run again, in the sandbox, where none of its own pushes ask.
+    shared.clear();
+    const kept = registerKeeper({ ...rawSpawn({ cwd: '/repo', onPermission: () => Promise.resolve('deny') }), workerId: 'room-5' }, { session: 's', resume: false, cli: { file: '', version: '', note: '' }, token: null, told: () => undefined });
+    try { expect([await push('room-5'), asked.length]).toEqual([ok(null), 3]); } finally { kept.unregister(); }
+  } finally { unheard(); }
+  expect((await push('room-5')).ok).toBe(false);
 });

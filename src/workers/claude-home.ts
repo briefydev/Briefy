@@ -12,19 +12,31 @@ import type { SpawnOptions } from './adapter.js';
 import { FACTS_DIR } from './browser-asks.js';
 import type { Jail } from './jail.js';
 import type { ShutChats } from './jail-shut.js';
+import type { OwnStart } from './own-start.js';
 import { foldersMade, keptIn, writeMade } from './room-home.js';
+import { regularText } from './rules-files.js';
 import type { SessionLayout } from './session-carry.js';
 
 const CONFIG_FILE = '.claude.json';
 /** Claude Code's theme that reads the terminal's ground (OSC 11) and hears it change (mode 2031); read in 2.1.292. */
 const FOLLOW_PANE = 'auto';
 
+/** The checkouts whose trust Briefy wrote in a home. Any other trust there is the user's answer to the CLI's dialog, and stays. */
+export const TRUST_NOTE = 'trust-written.json';
+/** Null where the home does not say: then none of its entries is known to be the user's. */
+const trustWritten = (file: string): readonly string[] | null => {
+  const read = attempt((): unknown => JSON.parse(regularText(file) ?? ''));
+  return read.ok && Array.isArray(read.value) ? read.value.filter((dir) => typeof dir === 'string') : null;
+};
+
 /** The private home's config: onboarding done, this worktree trusted — the two dialogs an interactive session
  *  opens on a fresh directory, and would wait on forever with nobody at the keyboard (measured 2026-09-03).
  *  Headless the CLI reads the same file, and the attach terminal is interactive by definition. The trust grants
  *  nothing of the repo's: it is what armed the repo's own allow rules, and no settings of the repo's are read
- *  any more (`INSTRUCTIONS_ONLY`). */
-const seedInteractive = (home: string, cwd: string): void => {
+ *  any more (`INSTRUCTIONS_ONLY`).
+ *  `own`: a session with no sandbox reads the repository's settings, so it is trusted only where the user's own CLI has
+ *  their trust of it. Else what was written here for the checkout is taken back, and what they answered in it stays. */
+const seedInteractive = (home: string, cwd: string, own?: Pick<OwnStart, 'trusts'>): void => {
   const path = join(home, CONFIG_FILE);
   const config = keptIn(path);
   const projects = isObject(config['projects']) ? config['projects'] : {};
@@ -34,7 +46,12 @@ const seedInteractive = (home: string, cwd: string): void => {
   // reclaimed threw ENOENT straight out of a spawn nothing was catching, and the whole daemon died with it,
   // taking every repo and every other task on the machine (R27, 2026-09-04: `/drop` or `/merge`, then `/resume`).
   const real = attempt(() => realpathSync(cwd));
-  const trusted = Object.fromEntries([...new Set([cwd, ...(real.ok ? [real.value] : [])])].map((dir) => [dir, { ...(isObject(projects[dir]) ? projects[dir] : {}), hasTrustDialogAccepted: true }]));
+  const trust = own?.trusts !== null, dirs = [...new Set([cwd, ...(real.ok ? [real.value] : [])])], note = join(home, TRUST_NOTE), written = trustWritten(note);
+  const entryOf = (dir: string): Readonly<Record<string, unknown>> => { const at = projects[dir]; return isObject(at) ? at : {}; };
+  const theirs = new Set(dirs.filter((dir) => written !== null && !written.includes(dir) && entryOf(dir)['hasTrustDialogAccepted'] === true));
+  // Kept before the entries are written: one left out of the note would stay when the user takes their trust back.
+  writeMade(note, JSON.stringify([...(written ?? []).filter((dir) => !dirs.includes(dir)), ...dirs.filter((dir) => trust && !theirs.has(dir))]));
+  const trusted = Object.fromEntries(dirs.map((dir) => [dir, { ...entryOf(dir), hasTrustDialogAccepted: trust || theirs.has(dir) }]));
   // The Chrome-extension notice opened on a fresh home and held the session (17.3): the cached detection is seeded off.
   // A home with no theme of its own follows its pane (row 90): `auto` asks the ground Briefy's theme answers and asks
   // again when `/theme` changes it, where the CLI's own default, `dark`, drew dark bars on a paper pane.
@@ -124,11 +141,11 @@ export const SESSIONS: SessionLayout = { folder: 'projects', file: (session) => 
 /** The private home, seeded to open on no dialog — onboarding done and the worktree trusted — the folder in it the CLI's
  *  hooks and asks land in, and the jail the CLI's commands and file tools are held to (task row 106): the CLI outside it,
  *  they write nothing of its home but those two folders, since its settings could take a command out (`Jail.forCli`). */
-export const seededHome = (o: SpawnOptions, shut?: (home: string) => ShutChats | undefined): { readonly home: string; readonly facts: string; readonly jail: Jail } => {
+export const seededHome = (o: SpawnOptions, shut?: (home: string) => ShutChats | undefined, own?: Pick<OwnStart, 'trusts'>): { readonly home: string; readonly facts: string; readonly jail: Jail } => {
   const home = homeFor(o);
   const facts = join(home, FACTS_DIR);
   const open = [facts, join(home, PLANS_DIR)];
   for (const dir of open) foldersMade(dir);
-  seedInteractive(home, o.cwd);
+  seedInteractive(home, o.cwd, own);
   return { home, facts, jail: o.jail.forCli(open, shut?.(home)) };
 };

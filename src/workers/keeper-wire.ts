@@ -2,9 +2,10 @@
 import { z } from 'zod';
 import { MODES } from '../core/intent.js';
 import { meterSchema } from '../core/meter.js';
-import type { Push } from '../tools/push-ask.js';
 import type { RoomNews } from './adapter.js';
 import type { JailSpec } from './jail.js';
+import { ownStart, type OwnStart } from './own-start.js';
+import type { HeldPush } from './session-calls.js';
 import { TerminalEnvironment } from './terminal-env.js';
 
 const MAX_COLS = 500;
@@ -37,11 +38,13 @@ const jail = jailShape.transform((s): JailSpec => ({
 }));
 /** A session asked for with no sandbox, and the environment of the terminal it was asked in. Read as unknown: an error over
  *  a named shape would quote a variable's name. */
-const openShape = z.object({ environment: z.unknown() }).transform((sent) => ({ environment: TerminalEnvironment.from(sent.environment) }));
+const openShape = z.object({ environment: z.unknown(), own: ownStart.nullable(), joins: z.boolean() }).transform((sent) => ({ ...sent, environment: TerminalEnvironment.from(sent.environment) }));
 export const keeperOpen = z.object({
   /** `jail` is the sandbox the session has whenever it is not open. */
   open: openShape.nullable().default(null),
   workerId: z.string(), adapter: z.string(), cwd: z.string(), mode: z.enum(MODES), jail,
+  /** Its checkout's git dirs, where that has a store of its own (`daemon-git.ts storeAt`). */
+  store: z.object({ gitdir: z.string(), common: z.string(), takenIn: z.boolean() }).nullable().default(null),
   vendorHome: z.string().nullable(), port: z.number(), profile: z.enum(['manual', 'auto-edits', 'full-auto', 'plan']),
   model: z.string().nullable(), fast: z.boolean(), ground: z.object({ fg: z.string(), bg: z.string() }).nullable(),
   context: z.array(z.object({ name: z.string(), command: paths, url: z.string() })),
@@ -53,15 +56,17 @@ export const keeperOpen = z.object({
 });
 export type KeeperOpen = z.infer<typeof keeperOpen>;
 /** The same as the daemon sends it: the variables are written out for the holder's socket alone. */
-export type KeeperSent = Omit<KeeperOpen, 'open'> & { readonly open?: { readonly environment: Readonly<Record<string, string>> | null } };
+export type KeeperSent = Omit<KeeperOpen, 'open'> & { readonly open?: { readonly environment: Readonly<Record<string, string>> | null; readonly own: OwnStart | null; readonly joins: boolean } };
 
 /** How the holder refuses an `open` whose boundary or login is not the one its live program runs under: that program is
  *  closed, and the room is to be opened again on the current one (`keeper-host.ts previousRoom`). The daemon opens it
  *  again at once on hearing this (`keeper-client.ts`). */
 export const BOUNDARY_CHANGED = 'the room’s containment or login changed';
+/** …and an `open` that ended before any program was started for it. */
+export const NOT_STARTED = 'no program was started';
 
-/** A push the holder asks the daemon about, as `push-ask.ts` reads it from git's own hook. */
-export const keeperPush = z.object({ at: z.string(), remote: z.string().nullable(), url: z.string().nullable(), to: z.string(), refs: z.array(z.string()) }) satisfies z.ZodType<Push>;
+/** A push the holder asks the daemon about, as git's own hook gives it. */
+export const keeperPush = z.object({ at: z.string(), remote: z.string().nullable(), url: z.string().nullable(), refs: z.array(z.string()), whole: z.boolean(), exact: z.string(), allowed: z.string().nullable() }) satisfies z.ZodType<HeldPush>;
 
 const roomNews = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('reading'), state: z.enum(['starting', 'working', 'needs you', 'idle', 'unknown', 'closed']), line: z.string() }),

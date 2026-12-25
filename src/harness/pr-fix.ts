@@ -1,8 +1,6 @@
-// A PR that needs work (row 1, steps 5–6): red CI, a person's comment, a conflict with the base. The fix is a
-// task like any other — a worker on the PR's own branch, held to the same gate — and when it lands Briefy pushes
-// it to the PR, answers each comment on GitHub with "fixed in <sha>", and **learns**: a red check names a check
-// the local gate was missing, a comment names a rule the reviewer was missing. Next time both are caught before
-// the PR opens. That last part is Briefy's own; nobody else we read does it.
+// A PR that needs work: red CI, a person's comment, a conflict with the base. The fix is a task like any other, on the PR's own
+// branch and held to the same gate. When it lands Briefy pushes it to the PR and answers each comment on GitHub, and what it
+// learns is kept: a red check names a check the local gate missed, a comment names a rule the reviewer missed.
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { REVIEW } from '../core/budgets.js'; import { fitted } from '../core/fit.js';
@@ -306,7 +304,7 @@ export const landFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<v
   const sha = pushed.value;
   const was = beforeFix(prSnapshot(d.store, pr.workId), fix.id);
   // The task's own branch follows — its checkout with it (`carry.ts`) — so a later `/pr` pushes forward and never behind.
-  await carryTo(d.cwd, { worktree: checkoutOf(d.store, pr.workId), branch: pr.branch }, sha);
+  await carryTo(d.cwd, { worktree: checkoutOf(d.store, pr.workId), branch: pr.branch, said: (line) => { sayPr(d, pr.workId, line); } }, sha);
   let replied = 0;
   for (const a of answering) if (await repairReply(d, pr, a, { id: fix.id, sha })) replied += 1;
   const line = repairLine(pr, fix, sha, replied);

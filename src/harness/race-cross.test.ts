@@ -3,12 +3,13 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir } from '../workers/fixture.js';
 import { crossPassed, crossRuns } from './race-cross.js';
 import type { Check } from './verify.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { sharedChecksBy } from '../workers/shared-checks.js';
 
 const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 const TEST = (body: string): string => `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { adult } from './age.js';\n${body}\n`;
@@ -104,6 +105,12 @@ describe('crossRuns', () => {
     expect(sh(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
   });
 
+  it('runs them as the checks of every attempt at once', async () => {
+    const { repo, runner, done } = await threeAttempts(), asked = vi.fn(() => Promise.resolve(null)), stop = sharedChecksBy(repo, asked);
+    try { await crossRuns(repo, done, { runner }); } finally { stop(); }
+    expect(new Set(asked.mock.calls.map((call) => JSON.stringify(call)))).toEqual(new Set([JSON.stringify([['1', '2', '3']])]));
+  });
+
   it('names each case that counts against an attempt by its full name, with the cases it ran', async () => {
     const { runs } = await crossed();
     expect(verdict(runs, '2', '1')).toEqual({ attempt: '2', rival: '1', ran: 2, failed: [`${RIGHT} > adult > eighteen is adult`], unrun: [], unbound: [OLD] });
@@ -124,6 +131,17 @@ describe('crossRuns', () => {
     expect(verdict(runs, '1', '2')).toEqual({ attempt: '1', rival: '2', ran: 2, failed: [], unrun: [{ name: `${WRONG} > reads ps`, why: "red on its author's checkout too" }], unbound: [] });
     expect(verdict(runs, '3', '1')?.unbound).toEqual([OLD]);
     expect(calls.filter((c) => c.endsWith(OLD))).toEqual([`base ${OLD}`]);
+  });
+
+  it('counts no red of a run in the sandbox where its author’s run had none, and counts it where both ran alike', async () => {
+    const { repo, runner, done } = await threeAttempts(), boxed = 'its lockfile is not the repo’s';
+    const ranIn = (how: Readonly<Record<string, Pick<Check, 'open' | 'boxed'>>>) => crossRuns(repo, done, { runner: (dir) => {
+      const run = runner(dir), at = sh(dir, 'log', '-1', '--format=%s');
+      return run.ok ? ok(async (c) => ({ ...await run.value(c), ...how[at] })) : run;
+    } });
+    const mixed = verdict(await ranIn({ right: { open: true }, wrong: { boxed } }), '2', '1');
+    expect([mixed?.failed, mixed?.unrun]).toEqual([[], [{ name: `${RIGHT} > adult > eighteen is adult`, why: `one of the two runs was in Briefy’s sandbox and the other was not: ${boxed}` }]]);
+    for (const alike of [{ open: true }, { boxed }] as const) expect(verdict(await ranIn({ right: alike, wrong: alike }), '2', '1')?.failed).toEqual([`${RIGHT} > adult > eighteen is adult`]);
   });
 
   it('writes a rival’s test only inside the checkout: where a link of the attempt stands on its path it does not run, and says why', async () => {
