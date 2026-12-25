@@ -8,7 +8,7 @@ import { onHost } from '../workers/jail-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import * as config from '../core/config.js';
 import { listFiles } from '../core/files.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -748,7 +748,7 @@ describe('rules.write', () => {
     const link = join(await mkdtemp(join(paths.worktrees, 'link-')), 'escape');
     await symlink(outside, link);
     const t = await tableAt(await tempRepo());
-    const said = await t.call('rules.write', { dir: link, project: 'escape' });
+    const said = await t.call('rules.write', { dir: link });
     expect(said.ok).toBe(false);
     expect(errorOf(said)).toBe(`rules.write only writes under ${paths.worktrees}`);
     expect(existsSync(join(outside, 'AGENTS.md'))).toBe(false);
@@ -764,7 +764,7 @@ describe('rules.write', () => {
       for (const [id, checkout] of [['1', w], ['2', other.w]] as const) { b.store.ensureTask(id, `task ${id}`, 'implement'); b.store.updateTask(id, { worktree: checkout.path }); }
       const { handlers } = handlersFor({ ...b, front: { ...b.front, ownContext: (id) => id === '1' } });
       const wrote = async (dir: string): Promise<readonly boolean[]> => {
-        expect((await handlers.get('rules.write')?.({ dir, project: 'fixture' }, undefined, () => Promise.resolve('program')))?.ok).toBe(true);
+        expect((await handlers.get('rules.write')?.({ dir }, undefined, () => Promise.resolve('program')))?.ok).toBe(true);
         const text = await readFile(join(dir, RULES_FILES[0]), 'utf8');
         return ['ANOTHER SENDER’S rule', 'THE USER’S rule'].map((rule) => text.includes(rule));
       };
@@ -772,7 +772,7 @@ describe('rules.write', () => {
     } finally { await b.stop(); }
   });
 
-  it('rewrites rules for the target checkout, keeping its own instructions and every feedback line', async () => {
+  it('rewrites rules for the target checkout under the repository’s own name, keeping its own instructions and every feedback line', async () => {
     const repo = await tempRepo();
     await commitFiles(repo, { '.briefy.json': JSON.stringify({ checks: [] }), 'AGENTS.md': 'Keep repository instructions intact.\n' }, 'repository rules');
     // Exercise linked ancestors on every host, including macOS's /tmp -> /private/tmp layout.
@@ -785,11 +785,12 @@ describe('rules.write', () => {
       b.store.insertMemory({ kind: 'feedback', text: 'Dismissed review receipt.', source: 'dismiss:57', repo });
       b.store.ensureTask('1', 'another sender’s work', 'implement');
       b.store.updateTask('1', { worktree: w.path });
-      const said = await handlersFor(b).handlers.get('rules.write')?.({ dir: w.path, project: 'fixture' });
+      const said = await handlersFor(b).handlers.get('rules.write')?.({ dir: w.path, project: 'another name' });
       expect(said).toEqual(ok(RULES_FILES.map((name) => join(w.path, name))));
       const texts = await Promise.all(RULES_FILES.map((name) => readFile(join(w.path, name), 'utf8')));
       for (const text of texts) {
-        expect(text).toContain('# fixture — rules');
+        expect(text).toContain(`# ${basename(repo)} — rules`);
+        expect(text).not.toContain('another name');
         expect(text).toContain('Keep repository instructions intact.');
         expect(text).toContain('Keep this dismissed wording from the owner.');
         expect(text).toContain('Dismissed review receipt.');

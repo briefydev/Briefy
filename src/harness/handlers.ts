@@ -229,11 +229,11 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('task.events', taking(taskEventsParams, 'task.events needs {taskId}', (p) => mapErr(store.events(p.taskId, TASK_EVENT_LIMIT, p.types, p.before), (e) => e.message)));
   // The kernel resolves the directory, and the resolved one is written into: what was checked is what is written to. What
   // it is told is what the work it is for is told.
-  handlers.set('rules.write', taking(rulesParams, 'rules.write needs {dir, project}', async (p) => {
+  handlers.set('rules.write', taking(rulesParams, 'rules.write needs {dir}', async (p) => {
     const dir = await realDirIn(paths.worktrees, p.dir);
     if (dir === '') return err(`rules.write only writes under ${paths.worktrees}`);
     // `writeRulesFiles` opens O_NOFOLLOW: a rules file that is a symlink is refused with ELOOP, said in words.
-    return mapErr(await writeRulesFiles(compileMemory(toldIn({ store, repo: b.repo, ownContext: b.front.ownContext }, dir), b.repo), dir, p.project.replace(/[\r\n]+/gu, ' ')), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
+    return mapErr(await writeRulesFiles(compileMemory(toldIn({ store, repo: b.repo, ownContext: b.front.ownContext }, dir), b.repo), dir, basename(b.repo)), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
   }));
   // `^Z` (`undo-door.ts`), and the one inverse that is a door of its own: a line you sent, taken back whole.
   handlers.set('undo', undoHandler(b, handlers));
