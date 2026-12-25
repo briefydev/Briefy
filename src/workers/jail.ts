@@ -23,8 +23,8 @@ import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { ledFolders, namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { isTerminal, OWN_TERMINAL, OWN_TTY, terminalNamed, TTY_MARK } from './jail-tty.js';
-import { othersBelow, othersTurn, turnHolds, turnMounts, turnRule, turnsFolder } from './jail-turn.js';
-import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundles } from './scratch.js';
+import { othersBelow, othersTurn, trustPattern, trustThere, turnHolds, turnMounts, turnRule, turnsFolder } from './jail-turn.js';
+import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js'; import type { Opened } from './sandbox-for.js';
 import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths } from './jail-net.js';
@@ -278,8 +278,8 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
  *  stands at the spawn: one dropped later lands in the same folder. */
 const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
 /** What the person dropped, the files of Briefy's home a jail reads (`JailSpec.reads`), and the certificates its commands are
- *  told to trust, bound read-only. One of those files gone by the start, as a log can be, is passed over (`-try`). */
-const readMounts = (s: JailSpec): readonly string[] => ([['--ro-bind', [...dropsIn(), ...Object.values(trustBundles())]], ['--ro-bind-try', s.reads ?? []]] as const).flatMap(([bind, places]) => reals(existing(places).filter(notLink)).flatMap((d) => [bind, d, d]));
+ *  told to trust, any Briefy's, bound read-only. A file gone by the start, as a log can be, is passed over (`-try`). */
+const readMounts = (s: JailSpec): readonly string[] => ([['--ro-bind', dropsIn()], ['--ro-bind-try', [...(s.reads ?? []), ...trustThere()]]] as const).flatMap(([bind, places]) => reals(existing(places).filter(notLink)).flatMap((d) => [bind, d, d]));
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
 /** What a process of the jail never writes: the guarded paths, and the answers, spelled as the disk has them so far — a
@@ -332,7 +332,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // unjailed at the developer's next commit (R20 review, B2) — and the developer's own tags, `packed-refs` and
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
     ...guardRules(s, neverWritten(s)),
-    ...(s.unwritten ?? []).map((pattern) => `(deny file-write* (regex ${sbString(pattern)}))`),
+    ...(s.unwritten ?? []).map((pattern) => `(deny file-write* (regex ${sbString(pattern)}))`), `(deny file-write* file-link (regex ${sbString(trustPattern())}))`,
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
@@ -374,7 +374,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const guarded = guardedAt(s, neverWritten(s));
   const readOnly = s.readOnly === undefined ? null : { root: real(s.readOnly.root), writable: s.readOnly.writable.map(realBeside) };
   const pinned = new Set(pinnedIn(s));
-  const patterns = (s.unwritten ?? []).map((pattern) => new RegExp(pattern, 'u'));
+  const patterns = [...(s.unwritten ?? []), trustPattern()].map((pattern) => new RegExp(pattern, 'u'));
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
   if (s.chat !== true) recordWritten(readOnly === null ? own : [...own.filter((o) => !inside(o, [readOnly.root])), ...readOnly.writable]);
   const owners = [real(paths.toolOwners)];

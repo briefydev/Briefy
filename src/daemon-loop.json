@@ -21,7 +21,6 @@
   "src/device/helper.ts": {"fs": 4},
   "src/device/idb.ts": {"fs": 1},
   "src/device/ios.ts": {"fs": 5},
-  "src/device/platform.ts": {"fs": 3},
   "src/harness/audit.ts": {"fs": 1},
   "src/harness/browsers.ts": {"fs": 1},
   "src/harness/carry.ts": {"fs": 1},

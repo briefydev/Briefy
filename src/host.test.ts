@@ -10,8 +10,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { encode } from './core/rpc.js';
 import { runningVersion } from './harness/install.js';
 import { STOPPED_ON_PURPOSE } from './core/stop-mark.js';
-import { openHost, targetProblem } from './host.js';
+import { hostFits, openHost, targetProblem } from './host.js';
 import { insideJail } from './workers/jail-fixture.js';
+import { turnsFolder } from './workers/jail-turn.js';
 
 /** Records each call, links `-O forward`'s two ends as a forward would, answers the probe from FAKE_* — or fails as
  *  ssh fails: its reason in the `-E` log, exit 255. */
@@ -60,7 +61,7 @@ const serveFar = (): Promise<Server> =>
   });
 
 const calls = (): string => (existsSync(log) ? readFileSync(log, 'utf8') : '');
-const linkDirs = (): readonly string[] => readdirSync(tmpdir()).filter((d) => d.startsWith('briefy-host-'));
+const linkDirs = (): readonly string[] => [tmpdir(), turnsFolder()].flatMap((dir) => (existsSync(dir) ? readdirSync(dir) : [])).filter((d) => d.startsWith('briefy-host-') || d.startsWith(`${String(process.pid)}-`));
 
 beforeAll(async () => {
   if (insideJail()) return;
@@ -167,6 +168,11 @@ describe.skipIf(insideJail())('briefy --host', () => {
     expect(edit.args).toContain('-t');
     expect(host.there.run({ command: 'vendor-cli', args: ['/login'] }).args.at(-1)?.endsWith(`exec "$@"' 'sh' 'vendor-cli' '/login'`)).toBe(true);
     host.close();
+  });
+
+  it('has its sockets in Briefy’s own temp folder only where ssh can make both there', () => {
+    // 100 bytes at most: `/ssh` and the 17 characters ssh adds are the longer of the two.
+    expect([78, 79, 80].map((bytes) => hostFits(`/${'d'.repeat(bytes - 1)}`))).toEqual([true, true, false]);
   });
 
   it.each(['', '-oProxyCommand=sh', 'two words', 'tab\there'])('refuses %j as a machine before ssh is run', (target) => {

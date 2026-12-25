@@ -1,8 +1,6 @@
 // A picture file as a model is shown it: one dropped on the line (`harness/front-images.ts`), and one the chat opens itself.
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
@@ -12,6 +10,7 @@ import { attempt, err, tryCatch } from '../core/result.js';
 import { pngSizeOf } from '../ui/paint/png.js';
 import { pdfMessage } from './pdf.js';
 import type { ChatMessage, Dispatch, Image, Provider } from './types.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 /** Past this a picture is made smaller before it is sent: the vendors refuse one of five megabytes. */
 const MAX_BYTES = 4_500_000;
@@ -40,11 +39,15 @@ export const pictureAt = async (path: string): Promise<Image | null> => {
   if (kind === undefined) return await madePng(bytes);
   if (bytes.length <= MAX_BYTES) return { mediaType: kind.type, data: bytes.toString('base64') };
   if (process.platform !== 'darwin') return null;
-  const out = join(tmpdir(), `briefy-${randomUUID()}.jpg`);
-  const made = await tryCatch(() => sips(['-s', 'format', 'jpeg', '-Z', String(MAX_SIDE), path, '--out', out]));
+  const made = await tryCatch(async () => {
+    const dir = await ownTemp('picture'), out = join(dir, 'to.jpg');
+    try {
+      await sips(['-s', 'format', 'jpeg', '-Z', String(MAX_SIDE), path, '--out', out]);
+      return await readFile(out);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
   if (!made.ok) return null;
-  const small = await readFile(out);
-  await rm(out, { force: true });
+  const small = made.value;
   return small.length <= MAX_BYTES ? { mediaType: 'image/jpeg', data: small.toString('base64') } : null;
 };
 
@@ -73,7 +76,7 @@ const drawn = async (image: Encoded): Promise<Drawn> => {
 };
 /** Any picture as a PNG light enough to send, made by macOS's own `sips`: its side only ever made smaller. */
 const madeDrawable = async (bytes: Buffer): Promise<Drawn> => {
-  const dir = await mkdtemp(join(tmpdir(), 'briefy-picture-'));
+  const dir = await ownTemp('picture');
   const [from, to] = [join(dir, 'from'), join(dir, 'to.png')];
   const made = await tryCatch(async (): Promise<Drawn> => {
     await writeFile(from, bytes, { flag: 'wx' });

@@ -1,5 +1,6 @@
 // The folders of the chat's turns (`harness/turn-scratch.ts`): one parent in the user's temp folder, closed to every
-// sandbox, and in it a folder for each turn, open to the lines of that turn.
+// sandbox, and in it a folder for each turn, open to the lines of that turn. Briefy's own temporary files lie there too
+// (`own-temp.ts`).
 import { randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import { chmod, lstat, mkdir } from 'node:fs/promises';
@@ -57,9 +58,11 @@ const inside = (at: string, dir: string): boolean => at === dir || at.startsWith
 const inParent = (at: string): boolean => { const closed = new Set(names()); return at.split(sep).some((name) => closed.has(name)); };
 /** What of a jail's own places lies in a parent: the folder of the turn it is drawn for. */
 const ownTurns = (own: readonly string[]): readonly string[] => own.filter((d) => inParent(dirname(d)));
-/** The parents there now in the temp folders of this process: the system's and the one the user set. */
+/** The temp folders of this process: the system's and the one the user set. */
+const temps = (): readonly string[] => [...new Set([onDiskSoFar('/tmp'), temp()])];
+/** The parents there now in the temp folders of this process. */
 const parents = (): readonly string[] =>
-  [...new Set([onDiskSoFar('/tmp'), temp()])].flatMap((base) => names().map((name) => join(base, name))).filter((at) => notLink(at) && existing([`${at}${sep}.`]).length > 0);
+  temps().flatMap((base) => names().map((name) => join(base, name))).filter((at) => notLink(at) && existing([`${at}${sep}.`]).length > 0);
 
 /** Seatbelt's rule, a second name for a file there included. Metadata stays readable, as a walk of the temp folder asks for
  *  each entry's. */
@@ -82,8 +85,17 @@ export const turnMounts = (own: readonly string[], held: readonly string[]): rea
 };
 /** The same for the file tools of a CLI outside the sandbox: whether `at` is closed to a jail with these places. */
 export const othersTurn = (at: string, own: readonly string[]): boolean => inParent(at) && !ownTurns(own).some((d) => inside(at, d));
+/** How a turn's folder is named, and none of Briefy's own (`own-temp.ts`). */
+const TURN = /^\d+-[0-9a-f]{8}$/u;
 /** Whether another turn's folder lies below `at` now: a search made from there outside the sandbox would read it. */
 export const othersBelow = (at: string, own: readonly string[]): boolean =>
-  parents().filter((d) => inside(d, at)).some((d) => namesIn(d).some((name) => !own.some((o) => inside(o, join(d, name)))));
+  parents().filter((d) => inside(d, at)).some((d) => namesIn(d).some((name) => TURN.test(name) && !own.some((o) => inside(o, join(d, name)))));
 /** Whether a turn's folder lies in the parent this process found, and that parent still stands. */
 export const turnsStand = async (dir: string): Promise<boolean> => (await readyTurns()) && dirname(dir) === turnsFolder();
+
+/** The certificates in them that a sandboxed command is told to trust (`scratch.ts trustBundles`), for any process of Briefy's,
+ *  there or not: no jail writes one. */
+export const trustPattern = (): string =>
+  `^(${temps().map((dir) => dir.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')).join('|')})/briefy-code-hosts-[0-9]+\\.(pem|jks)$`;
+/** Those there now. */
+export const trustThere = (): readonly string[] => { const named = new RegExp(trustPattern(), 'u'); return temps().flatMap((dir) => namesIn(dir).map((name) => join(dir, name))).filter((at) => named.test(at)); };

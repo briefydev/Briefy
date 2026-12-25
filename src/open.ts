@@ -59,7 +59,7 @@ const connectForPreview = (preview: Term | null | undefined): Promise<Result<Cli
 
 const reloadHooks = (d: Daemon, reload: (kept: ReloadState) => void, notice: string) => ({ reload, ...(notice === '' ? {} : { notice }), ...(d.resume === undefined ? {} : { resume: d.resume }), ...(d.reloadProblem === undefined ? {} : { reloadProblem: d.reloadProblem }) });
 const reopen = async (kept: ReloadState, d: Daemon, freshened: string): Promise<void> => {
-  const problem = replaceClient(kept, d.there?.target);
+  const problem = await replaceClient(kept, d.there?.target);
   const back = await d.again();
   if (!back.ok) return failed(`Could not reconnect after reload: ${back.error}`);
   return open(back.value, { ...d, cwd: kept.folder, preview: null, resume: kept, reloadProblem: problem }, freshened);
@@ -153,7 +153,7 @@ const openThere = async (target: string, resume?: ReloadState): Promise<void> =>
 
 export const openClient = async (o: { readonly host?: string }, preview: Term | null = null): Promise<void> => {
   if (homeUnusable(paths.home) === '' && !(process.stdin.isTTY && process.stdout.isTTY)) return failed(NO_TERMINAL);
-  const resume = readClientReload();
+  const resume = await readClientReload();
   if (o.host !== undefined) return openThere(o.host, resume);
   try {
     // The cached frame already says connecting. A boot line on this same tty would invalidate its cells.

@@ -5,9 +5,7 @@
 // carries the word is the site's search as a routine (`drive/routines.ts`): "search <host> for {1}", one navigate for
 // the person's first real search there. Nothing is pressed but Enter in a search box, and never in the person's own
 // browser: their history, their account and their logins are not touched.
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import type { Look } from '../drive/hands.js';
 import type { PlanStep } from '../drive/plan.js';
 import { siteOf } from '../drive/scope.js';
@@ -15,6 +13,7 @@ import type { Backend } from './backend.js';
 import { createOwnChrome } from './backend-chrome.js';
 import { openTab } from './execute.js';
 import type { Ref } from './protocol.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 /** The word typed: a real word, so the site answers with a results page, and one nobody's search would be. */
 export const PROBE = 'briefy';
@@ -62,7 +61,7 @@ export const discoverSearch = async (backend: Backend, origin: string): Promise<
 
 /** A job on a throwaway browser: a fresh profile, headless, stopped and deleted after — whatever the job did. */
 export const inThrowaway = async <T>(binary: () => Promise<string | null>, log: (line: string) => void, job: (backend: Backend) => Promise<T>): Promise<T> => {
-  const profile = await mkdtemp(join(tmpdir(), 'briefy-learn-'));
+  const profile = await ownTemp('learn');
   const own = createOwnChrome({ binary, profile, log });
   try {
     return await job({ ask: (call, o) => own.ask(call, { ...o, headless: true }), onFact: own.onFact });

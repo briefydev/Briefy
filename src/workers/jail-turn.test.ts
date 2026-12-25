@@ -130,6 +130,18 @@ describe('the folder of a turn', () => {
     await expectClosed(cwd, [drawn(cwd), drawn(cwd, [await anothers()]), check.value]);
   });
 
+  onHost('leaves the certificates of any process of Briefy’s as they are', async () => {
+    const temp = await ownTemp(), cwd = await tempDir(), there = resolve(temp, 'briefy-code-hosts-1.pem'), late = resolve(temp, 'briefy-code-hosts-2.jks');
+    writeFileSync(there, 'certificates\n');
+    const jail = drawn(cwd), line = shellIn(jail, { cwd, home: homedir() });
+    expect(line(`cat ${there}; echo b > ${temp}/notes.txt && cat ${temp}/notes.txt`).stdout).toBe('certificates\nb\n');
+    for (const tried of [`echo own > ${there}`, `rm -f ${there}`, `echo own > mine && mv -f mine ${there}`, `ln ${there} second && echo own > second`,
+      ...(process.platform === 'darwin' ? [`echo own > ${late}`, `ln -s ${cwd}/mine ${late}`, `mkdir ${late}`] : [])]) line(tried);
+    expect(readFileSync(there, 'utf8')).toBe('certificates\n');
+    expect(readdirSync(temp).filter((name) => name.startsWith('briefy-code-hosts-'))).toEqual(['briefy-code-hosts-1.pem']);
+    expect([there, late, resolve(temp, 'notes.txt')].map((at) => jail.rules.writes(at))).toEqual([false, false, true]);
+  });
+
   onHost('leaves what the user has in the temp folder read and written from a sandboxed line', async () => {
     const temp = await ownTemp(), cwd = await tempDir(), folder = await anothers();
     writeFileSync(resolve(temp, 'notes.txt'), 'notes\n');

@@ -34,8 +34,7 @@
 // run, file by file.
 import { BUFFER_BYTES } from '../core/git-output.js';
 import { constants } from 'node:fs';
-import { access, lstat, mkdtemp, open, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, lstat, open, readdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { removeTree } from '../core/files.js';
 import { POINTER_BYTES } from '../core/git-pointer.js';
@@ -52,6 +51,7 @@ import { pinOf, pins, reached, type Pin } from './git-pins.js';
 import { noteReached } from './deps.js';
 import { ImportFailed, storeTakenIn } from './store-import.js';
 import { commonNamed, layingOut, forSandbox, layOut, markLaying, ownStoreOf } from './checkout-common.js';
+import { ownTemp } from './own-temp.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
 /** The most of a listing of a checkout's files git writes, read on the process thread where only the records a caller
@@ -346,7 +346,7 @@ export type StoreGit = (args: readonly string[], bounds?: Bounds) => Promise<Res
  *  the tree ignores is read from its own `.gitignore` files, the owner's global excludes and `excludes`, its repo's own
  *  list, and no config, hook or program of the tree's is. The store goes once `use` is done. */
 export const withEmptyStore = async <T>(path: string, excludes: string, use: (run: StoreGit) => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
-  const store = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-empty-store-')));
+  const store = await tryCatch(() => ownTemp('empty-store'));
   if (!store.ok) return store;
   try {
     const made = await runIn(['init', '--bare', '-q', store.value], {}, {});

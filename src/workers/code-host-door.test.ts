@@ -2,9 +2,9 @@ import { execFile } from 'node:child_process';
 import { createServer as httpServer, type IncomingMessage } from 'node:http';
 import { request } from 'node:https';
 import { createServer as netServer, type AddressInfo } from 'node:net';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { codeHostDoor, codeHostTrust, sweepBundles, writeOf } from './code-host-door.js';
 import { createEgress } from './egress.js';
 import { tempDir, tempRepo, until } from './fixture.js';
@@ -132,6 +132,21 @@ describe('the code-host door, end to end', () => {
 it('adds what a JVM trusts to the proxy it was told, and loses neither', () => {
   const told = codeHostTrust({ JAVA_TOOL_OPTIONS: '-Dhttps.proxyPort=1' });
   expect(told['JAVA_TOOL_OPTIONS']).toBe(`-Dhttps.proxyPort=1 -Djavax.net.ssl.trustStore=${(told['SSL_CERT_FILE'] ?? '').replace(/pem$/u, 'jks')} -Djavax.net.ssl.trustStoreType=JKS`);
+});
+
+it('puts its certificates in place of what stands at their names, a link or a folder too, and writes through neither', async () => {
+  const temp = await tempDir(), theirs = join(temp, 'theirs'), at = join(temp, `briefy-code-hosts-${String(process.pid)}`);
+  vi.stubEnv('TMPDIR', temp);
+  vi.stubEnv('BRIEFY_CODE_HOST_DOOR', '');
+  writeFileSync(theirs, 'theirs');
+  symlinkSync(theirs, `${at}.pem`);
+  mkdirSync(join(`${at}.jks`, 'inner'), { recursive: true });
+  vi.resetModules();
+  const door = await import('./code-host-door.js');
+  await door.codeHostReady();
+  expect([`${at}.pem`, `${at}.jks`].map((file) => lstatSync(file).isFile())).toEqual([true, true]);
+  expect([readFileSync(theirs, 'utf8'), readFileSync(`${at}.pem`, 'utf8').includes('BEGIN CERTIFICATE')]).toEqual(['theirs', true]);
+  vi.unstubAllEnvs();
 });
 
 // The fourth 17-job matrix, 2026-12-01: a 182 KB bundle stayed in temp after the daemon stopped.

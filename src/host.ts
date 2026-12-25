@@ -15,8 +15,7 @@
 // variable shaped like a secret (`isSecret`) is handed to ssh.
 import { execFile, spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { socketTooLong } from './core/paths.js';
@@ -30,6 +29,7 @@ import type { Program } from './ui/handover.js';
 import type { Wake } from './revive.js';
 import { USAGE_EXIT } from './verbs.js';
 import { isSecret } from './workers/env.js';
+import { ownTemp } from './workers/own-temp.js';
 
 /** The link's clocks. The first four are ssh options, set on the command line, which ssh reads before your config
  *  (ssh_config(5): "the first obtained value will be used"). */
@@ -184,11 +184,16 @@ type Host = {
   readonly close: () => void;
 };
 
+/** What ssh adds to its socket's path while it makes it: a dot and 16 characters. */
+const SSH_ADDS = 17;
+/** Whether both sockets of a link can have their paths in `dir`. */
+export const hostFits = (dir: string): boolean => socketTooLong(join(dir, SOCKET)) === '' && socketTooLong(`${join(dir, 'ssh')}${'x'.repeat(SSH_ADDS)}`) === '';
+
 /** The link to `target`, made — or why it could not be, in a sentence. */
 export const openHost = async (target: string): Promise<Result<Host, string>> => {
   const bad = targetProblem(target);
   if (bad !== '') return err(bad);
-  const dir = await mkdtemp(join(tmpdir(), 'briefy-host-'));
+  const dir = await ownTemp('host', { fits: hostFits });
   const socket = join(dir, SOCKET);
   const gone = (): void => {
     process.off('exit', gone);

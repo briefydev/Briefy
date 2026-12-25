@@ -3,8 +3,7 @@
 // the repo tracks. Built in a copy of the checkout's own index, so your staging, your HEAD and your branch are never
 // touched, and the copy keeps git's look at every file, so only what changed is read again.
 import { existsSync } from 'node:fs';
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -12,6 +11,7 @@ import { daemonGit, pinnedGitdir } from '../workers/daemon-git.js';
 import { awayOf } from '../workers/head.js';
 import { keepRulesOut } from '../workers/rules-files.js';
 import { ownPaths } from '../workers/worktree.js';
+import { ownTemp } from '../workers/own-temp.js';
 
 /** git's own words for a failure, as a line. */
 const said = (r: Result<string, Error>): Result<string, string> => (r.ok ? ok(r.value) : err(r.error.message.split('\n').find((l) => l.trim() !== '') ?? r.error.message));
@@ -32,7 +32,7 @@ export const indexOf = async (at: string): Promise<string | null> => {
 export const treeNow = async (at: string, own: readonly string[]): Promise<Result<string, string>> => {
   const real = await indexOf(at);
   if (real === null) return err('its checkout has no index');
-  const dir = await mkdtemp(join(tmpdir(), 'briefy-now-'));
+  const dir = await ownTemp('now');
   try {
     const index = join(dir, 'index');
     // No index yet (a checkout nothing was ever staged in) is an empty one: `add -A` then reads every file.
