@@ -2,18 +2,25 @@
 import { join } from 'node:path';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { z } from 'zod';
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, type TestContext } from 'vitest';
 import { onPath } from '../providers/cli-bins.js';
-import { workerEnv } from './env.js';
+import { createEgress, onList } from './egress.js';
+import { spawnEnv, workerEnv } from './env.js';
 import { standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
 import { watchHooks, type Hook } from './hooks.js';
-import { ended, needs, onHost, signalPid } from './jail-fixture.js';
-import { unjailed } from './jail.js';
+import { ended, hostBackend, needs, onHost, signalPid } from './jail-fixture.js';
+import { jailFor, unjailed } from './jail.js';
 import { kiloHome } from './kilo-room.js';
+import { tlsDoor } from './login-mask-tls.js';
 import { opencodeArgs, opencodeHome, roomArgs } from './opencode-room.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
 import { spawnPty } from './pty.js';
+import { roomAuthority } from './room-authority.js';
 import { roomHome } from './room-home.js';
+import { answersFor } from './vendor-home.js';
+
+// Its proxy's port is of the tests' own block, which no running daemon holds.
+await vi.hoisted(async () => (await import('./door-fixture.js')).testDoorBlock());
 
 vi.mock('node:os', async (real) => ({ ...(await real<typeof import('node:os')>()), homedir: () => process.env['HOME'] ?? '' }));
 
@@ -61,16 +68,27 @@ const standInOnly = (cli: string, url: string): Readonly<Record<string, string>>
 /** The process that runs the plugin, read from the name of the request it is waiting on. */
 const askedBy = (facts: string): number => Number(readdirSync(facts).find((name) => name.startsWith('PreToolUse.'))?.split(/[.-]/u)[1]);
 
+/** A checkout and a tab's home, under a home of the test's own. */
+const placed = async () => {
+  const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout'));
+  vi.stubEnv('HOME', root);
+  return { root, cwd, ...roomHome({ vendorHome: join(root, 'home'), workerId: '' }) };
+};
+/** A CLI on a terminal, and the last it drew there. */
+const opened = (o: Pick<Parameters<typeof spawnPty>[0], 'file' | 'args' | 'cwd' | 'env' | 'jail'>) => {
+  let drawn = '';
+  const tab = spawnPty({ ...o, size: { cols: 120, rows: 40 }, onData: (bytes) => { drawn = `${drawn}${bytes}`.slice(-SHOWN); }, onExit: () => undefined });
+  return { tab, drawn: () => drawn };
+};
+
 describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
   for (const { cli, version, pkg, tool, server, home: homeFor, args } of CLIS) onHost(`tells one session start, a refused call does not run, and what runs the plugin ends with the tab (${cli} ${version})`, { timeout: RUN_MS }, async (ctx) => {
     const file = onPath(`${cli}-${version}`);
     needs(ctx, { [`${cli} ${version} on the PATH as ${cli}-${version}, from ${pkg}-<system>-<processor>`]: file !== null });
     if (file === null) return;
-    const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout'));
-    vi.stubEnv('HOME', root);
-    const { home, facts } = roomHome({ vendorHome: join(root, 'home'), workerId: '' });
+    const { cwd, home, facts } = await placed();
     const told: Hook[] = [], commands: string[] = [];
-    let runner = 0, drawn = '';
+    let runner = 0;
     const model = await standIn(turnOf(tool));
     const watch = watchHooks(facts, (hook) => {
       told.push(hook);
@@ -80,20 +98,17 @@ describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
       commands.push(command);
       return Promise.resolve(command === REFUSED ? { permissionDecision: 'deny', permissionDecisionReason: RULE } : null);
     }, 'pass');
-    const tab = spawnPty({
+    const { tab, drawn } = opened({
       file,
       args: args({ session: '', resume: false, first: 'go', cli: { file, version, note: '' } }),
       cwd,
       env: { ...workerEnv(), ...ROOM_TERMINAL, ...homeFor({ home, facts, cwd }), ...standInOnly(cli, model.url) },
       jail: unjailed(),
-      size: { cols: 120, rows: 40 },
-      onData: (bytes) => { drawn = `${drawn}${bytes}`.slice(-SHOWN); },
-      onExit: () => undefined,
     });
     try {
       if (!tab.ok) throw new Error(tab.error);
       const over = await until(() => told.some((h) => h.hook_event_name === 'Stop' || h.hook_event_name === 'StopFailure'), TURN_MS);
-      expect(over, `told ${JSON.stringify(told)}; drawn ${JSON.stringify(drawn)}`).toBe(true);
+      expect(over, `told ${JSON.stringify(told)}; drawn ${JSON.stringify(drawn())}`).toBe(true);
       expect(told.filter((h) => h.hook_event_name === 'SessionStart')).toHaveLength(1);
       expect(commands).toEqual([REFUSED, ALLOWED]);
       expect({ refused: existsSync(join(cwd, 'refused')), allowed: existsSync(join(cwd, 'allowed')) }).toEqual({ refused: false, allowed: true });
@@ -112,4 +127,86 @@ describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+/** A newer Kilo than the one a tab is proven on, which CI installs as it does the releases above. */
+const NEWER = [
+  { cli: 'kilo', version: '7.11.3', pkg: '@kilocode/cli' },
+] as const;
+const KEYED = '7.8.3';
+/** Where Kilo's models are on a key, and where they are on a Kilo account. */
+const KEY_HOST = 'api.kilo.ai';
+const ACCOUNT_HOST = 'ai-gateway.kilo.ai';
+const HTTPS = 443;
+const PLACEHOLDER = 'briefy-masked-no-key-of-anyone';
+const CATALOG = JSON.stringify({ data: [{ id: 'stand/model', name: 'stand', context_length: 100_000, isFree: true, supported_parameters: ['tools'] }] });
+type Call = { readonly host: string; readonly path: string; readonly login: string };
+type Tab = { readonly calls: readonly Call[]; /** The hosts off the sandbox's list that were asked about. */ readonly asked: readonly string[]; readonly drawn: () => string };
+
+/** A sandboxed Kilo tab whose Kilo service is stood in for, until `over`. Of the hosts off the sandbox's list it reaches
+ *  `reached` alone, and no connection leaves this machine. */
+const kiloTab = async (ctx: TestContext, { version, reached }: { readonly version: string; readonly reached: readonly string[] }, over: (tab: Tab) => boolean): Promise<Tab> => {
+  const file = onPath(`kilo-${version}`);
+  needs(ctx, { [`kilo ${version} on the PATH as kilo-${version}`]: file !== null });
+  const { root, cwd, home, facts } = await placed();
+  const calls: Call[] = [], asked: string[] = [], authority = roomAuthority(['kilo.ai'], 'room-1');
+  const service = tlsDoor({ hosts: [{ host: /^(?:api|ai-gateway)\.kilo\.ai$/u, paths: {} }], permitted: ['kilo.ai'], reach: (host) => ({ host, port: HTTPS, secure: true }) }, (req, res, { host }) => {
+    const path = new URL(req.url ?? '/', `https://${host}`).pathname;
+    calls.push({ host, path, login: req.headers.authorization ?? '' });
+    req.resume();
+    const said = isTurn({ path }) ? turnOf('')({ url: path, beta: '', body: {} }) : { status: 200, type: 'application/json', body: path.endsWith('/models') ? CATALOG : '{}' };
+    res.writeHead(said.status, { 'content-type': said.type }).end(said.body);
+  });
+  const egress = createEgress(({ host }) => {
+    if (onList(host)) return Promise.resolve(true);
+    asked.push(host);
+    return Promise.resolve(reached.includes(host));
+  }, (host) => service(host, authority) ?? ((socket) => { socket.destroy(); }));
+  const proxy = await egress.listening?.() ?? 0;
+  const jail = jailFor({ backend: hostBackend(), worktree: cwd, home: root, writable: [], guarded: [], denied: [], vendor: [home], net: 'proxied', proxy, ...answersFor(home) });
+  const watch = watchHooks(facts, () => Promise.resolve(null), 'pass');
+  const { tab, drawn } = opened({
+    file: file ?? '',
+    args: roomArgs({ session: '', resume: false, first: 'go' }),
+    cwd,
+    env: {
+      ...spawnEnv({ port: 0, jail, egress: egress.env('room-1') }), ...ROOM_TERMINAL,
+      ...kiloHome({ home, facts, cwd, masked: { url: '', placeholder: PLACEHOLDER, ca: authority.pem, forget: () => undefined } }),
+      KILO_CONFIG_CONTENT: JSON.stringify({ model: 'kilo/stand/model', enabled_providers: ['kilo'] }),
+      KILO_DISABLE_MODELS_FETCH: 'true',
+    },
+    jail,
+  });
+  try {
+    if (!tab.ok) throw new Error(tab.error);
+    const seen: Tab = { calls, asked, drawn }, came = await until(() => over(seen), TURN_MS);
+    expect(came, JSON.stringify({ calls, asked, drawn: drawn() })).toBe(true);
+    return seen;
+  } finally {
+    if (tab.ok) await tab.value.kill();
+    watch.close();
+    egress.close?.();
+    vi.unstubAllEnvs();
+  }
+};
+const isTurn = ({ path }: Pick<Call, 'path'>): boolean => path.endsWith('/chat/completions');
+const turnsOf = ({ calls }: Tab): readonly Call[] => calls.filter(isTurn);
+
+describe('a sandboxed Kilo tab with a key given to Briefy', () => {
+  onHost(`asks its model on that key (kilo ${KEYED})`, { timeout: RUN_MS }, async (ctx) => {
+    const tab = await kiloTab(ctx, { version: KEYED, reached: [] }, (t) => turnsOf(t).length > 0);
+    for (const { host, login } of turnsOf(tab)) expect({ host, login }).toEqual({ host: KEY_HOST, login: `Bearer ${PLACEHOLDER}` });
+  });
+
+  for (const { version } of NEWER) {
+    onHost(`is asked about the address of its models, and has none of them where the answer is no (kilo ${version})`, { timeout: RUN_MS }, async (ctx) => {
+      const tab = await kiloTab(ctx, { version, reached: [] }, ({ asked }) => asked.includes(ACCOUNT_HOST));
+      expect(turnsOf(tab), tab.drawn()).toEqual([]);
+    });
+
+    onHost(`asks its model without that key where the address is allowed (kilo ${version})`, { timeout: RUN_MS }, async (ctx) => {
+      const tab = await kiloTab(ctx, { version, reached: [ACCOUNT_HOST] }, (t) => turnsOf(t).length > 0);
+      for (const { host, login } of turnsOf(tab)) expect({ host, login }).toEqual({ host: ACCOUNT_HOST, login: 'Bearer anonymous' });
+    });
+  }
 });
