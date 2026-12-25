@@ -117,12 +117,13 @@ export const boardText = (store: Boards, o: { readonly all: boolean; readonly ru
   ].join('\n');
 };
 
-/** The tasks and goals in play alone, '' where none is: what rides on a typed line. */
-export const liveText = (store: Boards, runs: Runs = {}): string => {
+/** The tasks and goals in play alone, '' where none is: what rides on a typed line. `brief`: the line of one said in
+ *  brief, null for one said in full. */
+export const liveText = (store: Boards, runs: Runs = {}, brief: (id: string) => string | null = () => null): string => {
   const rows = store.tasks(), goals = store.goals();
   return [
-    ...(rows.ok ? rows.value : []).filter((r) => !TERMINAL.has(r.state) && r.state !== 'dropped').map((r) => taskLine(r, { gate: null, made: '', runs })),
-    ...(goals.ok ? goals.value : []).filter(inPlay).map((g) => goalLine(g, { whole: false })),
+    ...(rows.ok ? rows.value : []).filter((r) => !TERMINAL.has(r.state) && r.state !== 'dropped').map((r) => brief(r.id) ?? taskLine(r, { gate: null, made: '', runs })),
+    ...(goals.ok ? goals.value : []).filter(inPlay).map((g) => brief(g.id) ?? goalLine(g, { whole: false })),
   ].join('\n');
 };
 

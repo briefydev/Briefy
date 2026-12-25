@@ -30,7 +30,7 @@ import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
 import { asideFor, chatOn, managed, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
-import { EVENT_PREFIX, newsInBrief } from './front-state.js';
+import { EVENT_PREFIX, workInBrief } from './front-state.js';
 import { createTold } from './front-told.js';
 import { createWake, shownNews, standsOf, type SaidNews } from './front-wake.js'; import { goalShut } from './goal-waits.js';
 import { planShut } from './front-offline.js';
@@ -178,7 +178,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   /** A slash command on this turn: a phone's runs only what a phone may (`phoneRefusal`). `here`: its words, and what it keeps and files, are the person's. */
   const commandOn = (via: FrontOptions, line: string, door: Door = turnDoor, { ownerResume = true, from, here, terminal, sender = 'typed', turn }: { readonly ownerResume?: boolean; readonly from?: string | undefined; readonly here?: boolean | undefined; readonly terminal?: TerminalEnvironment | undefined; readonly sender?: Speaker | undefined; readonly turn?: string } = {}): Promise<Answer> | Answer => { const asPerson = here === true && turn !== undefined ? mine.asPersonIn(terminal) : undefined, scoped = commandDoors(via, { heard: here === true ? asItIs : mine.heard(sender), asPerson, ownerResume, typed: typedHere({ door, from }), asked: typedBy(sender) }); return door === 'remote' ? (phoneRefusal(line, via.tasks.profile()) ?? command(scoped, front, line)) : command(scoped, front, line); };
-  const told = createTold((launch) => session.provider.threadOf?.(launch) ?? session.provider, seat, (id) => newsInBrief(o.store, id));
+  const told = createTold((launch) => session.provider.threadOf?.(launch) ?? session.provider, seat, (id) => workInBrief(o.store, id));
   const permits = askingPermits, dispatcher = told.through(createDispatcher({ registry: o.registry, bus: o.bus, permits, context, ready: grownFirst(o.growth, () => toolStop?.signal) })), dispatch = showing(managedDoor(dispatcher, () => session.accounting === true, () => turnParent), () => session.provider);
   const frontTools = createFrontTools({ tools: managed(o.registry), dispatch, folder: o.cwd, turn: () => toolStop === null || toolStop.signal.aborted ? null : { id: turnId, ...(toolOwner === undefined ? {} : { owner: toolOwner }) } });
   // Read each time it is asked, never once at boot: what each sign-in offers lands behind the boot (`discovery.ts`).
@@ -231,8 +231,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       return local(o, turnId, { kind: 'command', input, ...turnFrom, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
     const sat = await seated.sit(sitting(), (by) => satOn(session.provider, by, stop.signal));
-    const bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom }), telling = told.turn(stop.signal, { bare: bare !== null, of: only(), whole: seat() === 'yours' ? mine.traced : undefined });
-    const t = await frontInput({ options: seen(o), news: telling.opening }, { ...sat, here: turnHere, turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)) }, context);
+    const bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom }), whole = seat() === 'yours' ? mine.traced : undefined, telling = told.turn(stop.signal, { bare: bare !== null, of: only(), whole });
+    const t = await frontInput({ options: { ...seen(o), whole }, news: telling.opening }, { ...sat, here: turnHere, turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)) }, context);
     turnParent = t.parentRequest;
     const ended = turnId;
     // The turn's scratch folder goes with it (`turn-scratch.ts`).

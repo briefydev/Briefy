@@ -22,12 +22,12 @@ const HEAD = 'True now:';
 export const EVENT_PREFIX = 'event: ';
 
 /** This folder's cards up right now, one line each. That none is, only while a task is in play: the thread's older lines go
- *  stale. Other repositories' are counted. */
-const cards = (o: Pick<FrontOptions, 'asker' | 'store'>): readonly string[] => {
+ *  stale. Other repositories' are counted, and one about work told in brief (`Facts.whole`) is named without its words. */
+const cards = (o: Pick<Facts, 'asker' | 'store' | 'whole'>): readonly string[] => {
   const pending = o.asker.here(), others = o.asker.pending().length - pending.length;
   const elsewhere = others === 0 ? [] : [`cards waiting on the user in other repositories: ${String(others)}`];
   if (pending.length === 0) return [...(liveText(o.store) === '' ? [] : ['cards waiting on the user: none']), ...elsewhere];
-  return [`cards waiting on the user: ${String(pending.length)}`, ...pending.map((q) => `  ${q.taskId === undefined ? '' : `#${q.taskId}: `}${clip(q.text.split('\n')[0] ?? '', CARD_CHARS)}`), ...elsewhere];
+  return [`cards waiting on the user: ${String(pending.length)}`, ...pending.map((q) => `  ${q.taskId === undefined ? '' : `#${q.taskId}: `}${q.taskId === undefined || o.whole?.(q.taskId) !== false ? clip(q.text.split('\n')[0] ?? '', CARD_CHARS) : `a card the user sees whole · /report ${q.taskId} has the work’s details`}`), ...elsewhere];
 };
 
 /** How much of a selection the state carries: a paragraph, not a page — the page itself is the browser tool's to read. */
@@ -64,7 +64,7 @@ const rowNow = (line: string, { rows, runs }: { readonly rows: ReadonlyMap<strin
 };
 
 /** What the state reads of the front: the rows, the cards, and the prefix with the folder it was built for. */
-type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly tasks?: Runs; readonly checkout?: string };
+type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly tasks?: Runs; readonly checkout?: string; /** The work this turn is told of in full, any other in brief; absent, all of it. */ readonly whole?: ((id: string) => boolean) | undefined };
 
 /** Where the checkout stands, read at this turn: the thread's own git lines go stale. Nothing where no repo was read. */
 const checkoutText = (o: Facts): readonly string[] => {
@@ -93,8 +93,8 @@ const rulesText = (o: Facts): readonly string[] => {
 
 /** The tasks and goals in play. Nothing where none is: the newest finished ones, the spend, the limits, the model and the
  *  dial are the board tool's to say when they are asked about. */
-const boardNow = ({ store, tasks }: Pick<Facts, 'store' | 'tasks'>): readonly string[] => {
-  const live = liveText(store, tasks);
+const boardNow = ({ store, tasks, whole }: Pick<Facts, 'store' | 'tasks' | 'whole'>): readonly string[] => {
+  const live = liveText(store, tasks, (id) => (whole?.(id) === false ? workInBrief(store, id) : null));
   return live === '' ? [] : ['in play:', live];
 };
 
@@ -107,8 +107,8 @@ export const stateText = (o: Facts, context?: TabContext | null, news: readonly 
  *  front's own line under it, which takes no place of its own. Over the bound a routine line goes first, oldest first; a
  *  line that wants judgment goes only when nothing routine is left to drop. */
 export type Digest = readonly { readonly line: string; readonly routine: boolean; /** What it is about, where its event said. */ readonly about?: readonly NewsAbout[] | undefined; readonly by?: Act | undefined; /** The chat's sessions that have heard it. */ readonly told: WeakSet<object> }[];
-/** News of a piece of work as its id and where it stands now, with the command that shows the rest: none of its own words. */
-export const newsInBrief = (store: Pick<FrontOptions['store'], 'task' | 'goal'>, id: string): string => {
+/** A piece of work as its id and where it stands now, with the command that shows the rest: none of its own words. */
+export const workInBrief = (store: Pick<FrontOptions['store'], 'task' | 'goal'>, id: string): string => {
   const goal = isGoalId(id) ? store.goal(id) : null, state = goal === null ? taskWord(taskIn(store, id)) : goal.ok ? goal.value?.state ?? '' : '';
   return `${goal === null ? 'task' : 'goal'} ${workLabel(id)}${state === '' ? ' has news' : ` is ${state}`} · /report ${id} has the details`;
 };
