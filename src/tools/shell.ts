@@ -58,7 +58,7 @@ export const shell = measuring(defineTool({
     const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}), ...(box === undefined ? {} : { jailed: true }) }, ctx);
     const no = await refusedAt(where, input.command, why, ctx);
     if (no !== null) { box?.done(); return err(no); }
-    const copy = snap ?? await keptOnYes(why, ctx), pushes = await pushesOf(where, input.command, why, ctx);
+    const copy = snap ?? await keptOnYes(why, ctx.cwd, ctx), pushes = await pushesOf(where, input.command, why, ctx);
     const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;

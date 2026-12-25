@@ -26,7 +26,7 @@ const dialOf = (ctx: ToolContext): 'auto-edits' | 'full-auto' | null => {
 
 /** Why this command is a card on every dial, or null. */
 export const limitOn = async (call: Command, ctx: ToolContext): Promise<string | null> => hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call);
-export const onlyLooks = (command: string, ctx: ToolContext): boolean => plainlyLooks(describePermission('Bash', { command }, ctx.cwd));
+export const onlyLooks = (command: string, ctx: Pick<ToolContext, 'cwd'>): boolean => plainlyLooks(describePermission('Bash', { command }, ctx.cwd));
 
 /** Why this command asks, or null where it runs unasked; `snap` is the project kept for it. A command `jailed` runs in
  *  Briefy's sandbox (`sandbox.ts`), which decides what it publishes and keeps Briefy's own home from it. A line that may
@@ -42,10 +42,10 @@ export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readon
   return snap.ok ? { why: null, snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
 };
 
-/** The project kept for a line that may run a model, once it has its yes: `^Z` takes back what that model edits. */
-export const keptOnYes = async (why: string | null, ctx: ToolContext): Promise<Snap | null> => {
+/** `project` kept for a line that may run a model, once it has its yes: `^Z` takes back what that model edits. */
+export const keptOnYes = async (why: string | null, project: string, ctx: Pick<ToolContext, 'bus' | 'turnId'>): Promise<Snap | null> => {
   if (!mayRunModel(why)) return null;
-  const snap = await takeSnap(ctx.cwd);
+  const snap = await takeSnap(project);
   if (snap.ok) return snap.value;
   ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind: 'no copy', text: `^Z cannot put back what this command changes: ${snap.error}` });
   return null;

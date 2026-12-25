@@ -29,6 +29,7 @@ import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
 import { cliActs } from './cli-writes.js';
 import { ghWrites } from './gh-writes.js';
+import { projectAt } from './call-place.js';
 import { takenSaid, takesYours } from './yours.js';
 
 const word = (w: string): string => basename(w.replace(/^\\/u, ''));
@@ -193,12 +194,12 @@ const takenIn = async (command: string, cwd: string, o: Parameters<typeof takesY
 };
 
 /** **What one line does that is the person's to allow**, or null: read off the line and the disk, with no rule of theirs
- *  asked. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
+ *  asked. `ctx.cwd` is the folder it runs in, `project` the one kept for `^Z` where that is another. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
  *  scratch folder whose files are the line's to delete. `since`: a file born later is the line's own. `jailed`: the line
  *  runs in the chat's sandbox (`sandbox.ts`), where Briefy's own home takes no write and a code host or registry no
  *  write at all, so neither is read off its words. `asYou`: it runs in the person's own launch (`At`). `saved`: the
  *  session's own long outputs, which the line reads unasked. `signal` ends its wait on the names being asked about. */
-const limitIn = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly asYou?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
+const limitIn = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly project?: string; readonly jailed?: boolean; readonly asYou?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
   const door = o.jailed === true, asYou = o.asYou === true;
   const from = foldersOf(ctx.cwd, linesIn(command));
   const at = { ctx, from, there: await placesThere(from, command), door, asYou, saved: o.saved };
@@ -224,5 +225,5 @@ export const lineLimit = async (command: string, ctx: Place, o: Parameters<typeo
 
 /** **Why a line of the chat's asks first**, or null (`lineLimit`). `run`: how its call runs it. The session's own long
  *  outputs are open to it where the sandbox opens them, and in the person's own launch, where the CLI's own check decides. */
-export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, run: Pick<Extract<OwnCall, { readonly kind: 'shell' }>, 'jailed' | 'asYou' | 'saved'> = {}): Promise<string | null> =>
-  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed: run.jailed === true, asYou: run.asYou === true, saved: run.jailed === true || run.asYou === true ? run.saved : undefined, signal: ctx.signal });
+export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null, run: Pick<Extract<OwnCall, { readonly kind: 'shell' }>, 'jailed' | 'asYou' | 'saved' | 'from'> = {}): Promise<string | null> =>
+  lineLimit(command, { ...ctx, cwd: run.from ?? ctx.cwd }, { temp, since: turnBegan(ctx.cwd, ctx.turnId), project: await projectAt(ctx.cwd, run.from), jailed: run.jailed === true, asYou: run.asYou === true, saved: run.jailed === true || run.asYou === true ? run.saved : undefined, signal: ctx.signal });

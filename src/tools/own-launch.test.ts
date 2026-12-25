@@ -3,7 +3,11 @@
 import { BORN } from '../workers/owner-mark.js';
 import { MARKED_CLI } from '../workers/adapter.js';
 import { branchesIn, remotePair, toolCtx, watchedCtx, went } from './fixture.js';
+import { CONFIG_DIR } from '../workers/own-config.js';
+import { projectAt } from './call-place.js';
+import { decidedAt } from './own.js';
 import { ownLaunch } from './own-launch.js';
+import { takesYours } from './yours.js';
 import type { ToolContext } from './types.js';
 import type { OwnCall } from '../providers/types.js';
 import { createOwnDoor } from '../harness/own-door.js';
@@ -291,6 +295,83 @@ describe('the person’s own launch', () => {
       expect([await went(work, push, env), await went(work, push, env)]).toEqual([true, true]);
       expect(cards).toHaveLength(1);
     } finally { done(); }
+  });
+
+  it('reads a call made in a worktree of the project from there: the branch it pushes, the files it loses and the file it edits', async () => {
+    const { work, remote, door, asYou, cards, env, done } = await onRemote(), tree = join(work, CONFIG_DIR, 'worktrees', 'side');
+    try {
+      expect(await went(work, ['worktree', 'add', '-q', '-b', 'side', tree], {})).toBe(true);
+      expect(await commit(tree)).toBe(true);
+      const from = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true, from: tree }), handed = { reason: '', person: true };
+      expect(await asYou.first('u1', from('git push origin HEAD:side'), false)).toBe(true);
+      expect(await door.permit(from('git push origin HEAD:side'), undefined, 'u1', handed)).toBeNull();
+      // The yes was for the worktree's branch, so the push as git starts it there is the one it named.
+      expect(await went(tree, ['push', 'origin', 'HEAD:side'], env)).toBe(true);
+      expect([cards.length, branchesIn(remote)]).toEqual([1, 'side']);
+      const lost = await takesYours(tree, 'rm -rf ../side', { temp: null, since: Date.now() + 60_000, project: await projectAt(work, tree) });
+      expect(lost?.names).toEqual([expect.stringMatching(/\/worktrees\/side\/\.git$/u)]);
+      expect([await projectAt(work, tree), await projectAt(work, join(work, CONFIG_DIR)), await projectAt(work, undefined)]).toEqual([tree, work, work]);
+      const edit: OwnCall = { kind: 'edit', path: join(tree, 'a.ts'), from: tree };
+      expect(await asYou.first('u2', edit, false)).toBe(false);
+      expect(await door.permit(edit, undefined, 'u2', handed)).toBeNull();
+      expect(cards.at(-1)).toBe(`change ${join(tree, 'a.ts')}?`);
+    } finally { done(); }
+  });
+
+  /** The person's session on a project with a worktree, each card's options and words kept, and each that can be kept for good kept so. */
+  const inWorktree = async () => {
+    const { work } = await remotePair(), tree = join(work, CONFIG_DIR, 'worktrees', 'side'), offered: (readonly string[])[] = [], said: string[] = [];
+    expect(await went(work, ['worktree', 'add', '-q', '-b', 'side', tree], {})).toBe(true);
+    const ctx = toolCtx(work), { door, asYou } = doorOn(ctx, { ask: (text, options) => { said.push(text); offered.push(options); return Promise.resolve(options.includes('always') ? 'always' : 'y'); } });
+    const yours = door.apart?.(() => true, 'yours');
+    if (yours === undefined) throw new Error('the door has no session of its own');
+    /** What the prompt of this call offered, or null where it raised none. */
+    const prompt = async (call: OwnCall): Promise<readonly string[] | null> => { offered.length = 0; expect(await yours.permit(call, undefined, 'u1', { reason: '', person: true })).toBeNull(); return offered[0] ?? null; };
+    return { work, tree, ctx, asYou, said, prompt };
+  };
+  const ALWAYS = ['allow', 'deny', 'always'], ONCE = ['y', 'n'];
+  const ranFrom = (command: string, from: string): OwnCall => ({ kind: 'shell', command, asYou: true, from });
+
+  it('holds an "always" for a command in the project and its worktrees, but for no push, deletion or secret there', async () => {
+    const { work, tree, prompt } = await inWorktree();
+    expect([await prompt(line('npm test')), await prompt(ranFrom('npm test', tree)), await prompt(ranFrom('npm test', join(work, CONFIG_DIR)))]).toEqual([ALWAYS, null, null]);
+    for (const command of ['git push', 'cat .env', 'rm -f /etc/hosts']) expect([await prompt(ranFrom(command, tree)), await prompt(ranFrom(command, tree))]).toEqual([ONCE, ONCE]);
+  });
+
+  it('holds an "always" for a command in any other folder there alone', async () => {
+    const { prompt } = await inWorktree(), other = await tempDir(), third = await tempDir();
+    expect([await prompt(ranFrom('npm test', other)), await prompt(ranFrom('npm test', other))]).toEqual([ALWAYS, null]);
+    expect([await prompt(ranFrom('npm test', third)), await prompt(line('npm test'))]).toEqual([ALWAYS, ALWAYS]);
+  });
+
+  it('searches a worktree of the project with no card, as the project it is, and asks about a file of secrets there', async () => {
+    const { work, tree, ctx, asYou } = await inWorktree();
+    const search = (path: string, file: string): Extract<OwnCall, { readonly kind: 'read' }> => ({ kind: 'read', path, files: [join(path, file)], from: tree });
+    expect([(await decidedAt(ctx, search(tree, '*.ts'))).cwd, (await decidedAt(ctx, search(work, '*.ts'))).cwd]).toEqual([tree, work]);
+    expect([await asYou.first('u1', search(tree, '*.ts'), false), await asYou.first('u1', search(tree, '.env'), false)]).toEqual([false, true]);
+  });
+
+  it('names whole the files a call made in a worktree deletes or moves, each from the folder it runs in', async () => {
+    const { work, tree, said, prompt } = await inWorktree(), from = join(tree, 'src');
+    mkdirSync(from);
+    await prompt({ kind: 'edit', path: join(from, 'a.ts'), from, does: 'delete' });
+    await prompt({ kind: 'edit', path: join(from, 'a.ts'), from, does: { move: 'a.ts', to: '../b.ts' } });
+    await prompt({ kind: 'edit', path: join(work, 'c.ts'), from, does: { move: 'a.ts', to: join(work, 'c.ts') } });
+    expect(said).toEqual([
+      expect.stringContaining(`delete ${join(from, 'a.ts')}?`),
+      expect.stringContaining(`move ${join(from, 'a.ts')} to ${join(tree, 'b.ts')}?`),
+      expect.stringContaining(`move ${join(from, 'a.ts')} to ${join(work, 'c.ts')}?`),
+    ]);
+  });
+
+  it('keeps the worktree that a post is made from, so ^Z takes back what its run changes there', async () => {
+    const { tree, ctx } = await inWorktree(), { door } = doorOn(ctx), kept: string[] = [], post = ranFrom('copilot -p hi --share-gist', tree);
+    ctx.bus.subscribe((e) => { if (e.type === 'chat.ran') kept.push(e.root); });
+    door.seen('u1', post, { name: 'shell', input: {} });
+    expect(await door.permit(post, undefined, 'u1', { reason: '', person: true })).toBeNull();
+    writeFileSync(join(tree, 'made.md'), 'by its run\n');
+    door.said('u1', '', false);
+    await vi.waitFor(() => { expect(kept).toEqual([tree]); });
   });
 
   it('takes a yes for the one push it named: another that starts first asks by itself, and leaves that yes as it was', async () => {

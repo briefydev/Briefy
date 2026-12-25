@@ -87,7 +87,7 @@ const namedOn = (command: string): Words => {
 };
 
 /** The places a line deletes or writes over, as far as its words say; `unsure` where only the shell knows which. */
-const takenBy = async (cwd: string, line: string, o: { readonly temp: string | null; readonly emptied: (place: string) => boolean }): Promise<{ readonly places: readonly Place[]; readonly unsure: boolean }> => {
+const takenBy = async (cwd: string, line: string, o: { readonly project: string; readonly temp: string | null; readonly emptied: (place: string) => boolean }): Promise<{ readonly places: readonly Place[]; readonly unsure: boolean }> => {
   const command = line.replace(MADE_TEMP, join(tmpdir(), 'made'));
   const shell = followed(cwd, o.temp);
   const code = bodiless(command), { heredocs } = scan(command);
@@ -98,8 +98,8 @@ const takenBy = async (cwd: string, line: string, o: { readonly temp: string | n
     const said = (TAKES.get(program) ?? named)(rest);
     if (!COPIES.has(program) && said.some((w) => shell.placed(w) === null)) unread.push(program);
     // A folder deleted whole goes with its git store, which no copy of the project holds.
-    const whole = program === 'rm' && named(rest).some((w) => !GLOB.test(shell.filled(w)) && shell.placed(w) === resolve(cwd));
-    return [...places(said.filter((w) => !w.startsWith('=')), { file: false }), ...places(said.filter((w) => w.startsWith('=')).map((w) => w.slice(1)), { file: true }), ...(whole ? [{ at: join(cwd, '.git'), tail: '', file: false }] : [])];
+    const whole = program === 'rm' && named(rest).some((w) => !GLOB.test(shell.filled(w)) && shell.placed(w) === resolve(o.project));
+    return [...places(said.filter((w) => !w.startsWith('=')), { file: false }), ...places(said.filter((w) => w.startsWith('=')).map((w) => w.slice(1)), { file: true }), ...(whole ? [{ at: join(o.project, '.git'), tail: '', file: false }] : [])];
   };
   /** What one program of the line takes: what it loses, or a file it moves where the temp folder is emptied. */
   const takenIn = async (program: string, words: Words, rest: Words): Promise<readonly Place[]> => {
@@ -141,9 +141,10 @@ const nameOf = ({ at, tail }: Place): string => {
 };
 
 export type Taken = { readonly names: readonly string[]; /** Only the shell knows which: the names are those the line could mean. */ readonly unsure: boolean };
-/** **The files of the person's `command` deletes or writes over**, or null for none. `since`: when the turn began. */
-export const takesYours = async (cwd: string, command: string, o: { readonly temp: string | null; readonly since: number }): Promise<Taken | null> => {
-  const project = onDiskSoFar(cwd);
+/** **The files of the person's `command` deletes or writes over**, or null for none. `since`: when the turn began.
+ *  `project`: the folder kept for `^Z`, where the command runs in another (`cwd`). */
+export const takesYours = async (cwd: string, command: string, o: { readonly temp: string | null; readonly since: number; readonly project?: string }): Promise<Taken | null> => {
+  const kept = o.project ?? cwd, project = onDiskSoFar(kept);
   const open = [tmpdir(), '/tmp', '/var/tmp', ...toolCaches()].map(onDiskSoFar);
   const emptied = (p: string): boolean => open.some((d) => p !== d && within(p, d));
   // A home opened as the project is no project: none of it is kept for `^Z` (`snapshot.ts keepable`).
@@ -155,7 +156,7 @@ export const takesYours = async (cwd: string, command: string, o: { readonly tem
     const is = await tryCatch(() => lstat(p));
     return is.ok && (!file || is.value.isFile()) && is.value.birthtimeMs < o.since;
   };
-  const { places, unsure } = await takenBy(cwd, command, { temp: o.temp, emptied: (p) => emptied(onDiskSoFar(p)) });
+  const { places, unsure } = await takenBy(cwd, command, { project: kept, temp: o.temp, emptied: (p) => emptied(onDiskSoFar(p)) });
   const lost = await Promise.all(places.map(async (place) => ((await yours(place)) ? [nameOf(place)] : [])));
   const names = [...new Set(lost.flat())];
   return names.length === 0 ? null : { names, unsure };

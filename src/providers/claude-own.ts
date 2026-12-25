@@ -17,7 +17,7 @@
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
@@ -69,7 +69,7 @@ const HARNESS = [
  *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
-type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string; /** Opens that folder, and no other session's, to what the CLI starts (`opensTo`). */ opens: (saved: string | undefined) => Promise<void>; /** The person's own launch, where this session is one. */ readonly asYou: AsYou | undefined };
+type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string; /** Opens that folder, and no other session's, to what the CLI starts (`opensTo`). */ opens: (saved: string | undefined) => Promise<void>; /** The person's own launch, where this session is one. */ readonly asYou: AsYou | undefined; /** The folder the chat was opened in. */ readonly cwd: string };
 /** **Where the CLI keeps the `rm` it puts first on its commands' PATH**, a guard over the system's (read from 2.1.358): in
  *  its home, which is closed to them whole, so `rm` did not run. Opened to read and run, never to write; the login and
  *  settings beside it stay closed, and so does what a link in it names. */
@@ -126,9 +126,20 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
 /** How the CLI names a server's tool: the user's own, asked about as their CLI's settings say. */
 const SERVER_TOOL = 'mcp__';
 const ranIn = (state: Sandboxed): { readonly jailed?: true; readonly asYou?: true } => (state.asYou !== undefined ? { asYou: true } : state.jailed ? { jailed: true } : {});
+/** The folder a call runs in, where the CLI has moved from the chat's: into a worktree, or by a command's own `cd`. Read in
+ *  the person's own launch alone; the sandboxed one stays in the folder it was opened in. */
+const movedTo = (state: Sandboxed, at: string | undefined): string | undefined => (state.asYou === undefined || at === undefined || at === '' || at === state.cwd ? undefined : at);
+const placedIn = (call: OwnCall, from: string | undefined): OwnCall => {
+  if (from === undefined || call.kind === 'other') return call;
+  if (call.kind === 'shell') return { ...call, from };
+  const at = (path: string): string => resolve(from, path), placed = { path: at(call.path), from };
+  if (call.kind === 'read') return { ...call, ...placed, ...(call.files === undefined ? {} : { files: call.files.map(at) }) };
+  return { ...call, ...placed };
+};
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and each command
- *  and read with the folder of the session's own saved outputs. */
-const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
+ *  and read with the folder of the session's own saved outputs. `at`: the folder the CLI said it runs in. */
+const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>, at?: string): OwnCall => placedIn(callOfTool(state, tool, input), movedTo(state, at));
+const callOfTool = (state: Sandboxed, tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
   if (call.kind === 'other' && tool !== QUESTION_TOOL && !PLAN_TOOLS.has(tool) && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
   const saved = state.saved === undefined ? {} : { saved: state.saved };
@@ -164,7 +175,7 @@ const gate =
     const { signal, mcpServer, toolUseID } = asking, asked = whyAsked(asking, calls.planning);
     if (tool === QUESTION_TOOL) return answered(own, input);
     if (tool === PLAN_DONE && !asked.person) return planned(own, input);
-    const call = callOf(tool, input), briefys = ours(mcpServer);
+    const call = callOf(tool, input, calls.folders.get(toolUseID)), briefys = ours(mcpServer);
     const wait = await waits(own, call, { ...asked, briefys: briefys ? { tool: tool.slice(OURS.length), input } : null });
     if (wait !== null) return { behavior: 'deny', message: wait };
     if (!asked.person && (briefys || (await looks(own, tool, input, call)))) return { behavior: 'allow', updatedInput: input };
@@ -175,7 +186,7 @@ const gate =
 /** The session's calls as its own messages wrote them, and the ones its hook has shown: a call the CLI's own input
  *  checks refuse — an edit whose text is not in the file, a file not read yet — never reaches a hook (measured on
  *  2.1.294, task row 100), so its row is drawn from these when its refusal comes back. */
-type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; /** Why the CLI refused a call by itself, until its answer comes back. */ readonly denied: Map<string, string>; readonly cwd: string };
+type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; /** The folder the CLI said each runs in, until it is answered. */ readonly folders: Map<string, string>; /** Why the CLI refused a call by itself, until its answer comes back. */ readonly denied: Map<string, string>; readonly cwd: string };
 
 /** Where the session's long outputs are, off the log its hook names. */
 const logNamed = (state: Sandboxed, { transcript_path: log }: { readonly transcript_path: string }): void => { if (log !== '') state.saved = savedOutputs(log); };
@@ -212,7 +223,7 @@ const firstHook =
     if (input.hook_event_name !== 'PreToolUse' || askedElsewhere(input.tool_name)) return {};
     return askedWhere(async () => {
       logNamed(state, input);
-      const call = callOf(input.tool_name, isObject(input.tool_input) ? input.tool_input : {}), mode = input.permission_mode;
+      const call = callOf(input.tool_name, isObject(input.tool_input) ? input.tool_input : {}, input.cwd), mode = input.permission_mode;
       return asYou.first(input.tool_use_id, call, mode !== 'plan' && mode !== modeSaid(PERMISSION_MODE[asYou.dial()]));
     });
   };
@@ -223,10 +234,11 @@ const seenHook =
   (input) => {
     if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
     calls.shown.add(input.tool_use_id);
+    calls.folders.set(input.tool_use_id, input.cwd);
     if (input.permission_mode === 'plan') calls.planning.add(input.tool_use_id);
     const args = isObject(input.tool_input) ? input.tool_input : {};
     const shown = shownOf(input.tool_name, args, input.cwd);
-    if (shown !== null) own.seen(input.tool_use_id, callOf(input.tool_name, args), shown);
+    if (shown !== null) own.seen(input.tool_use_id, callOf(input.tool_name, args, input.cwd), shown);
     return Promise.resolve({});
   };
 
@@ -318,6 +330,7 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id, callOf);
     calls.planning.delete(block.tool_use_id);
+    calls.folders.delete(block.tool_use_id);
     const why = taken(calls.denied, block.tool_use_id);
     if (block.is_error === true) own.said(block.tool_use_id, refusedFor(block.content, why), true, refused.has(block.tool_use_id));
     else own.said(block.tool_use_id, fact ?? joined(block.content), false);
@@ -331,10 +344,10 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
 export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly shell?: () => Promise<Shell>; readonly done?: () => void };
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string, launch: Launch = 'sandbox'): Harness => {
-  const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), denied: new Map(), cwd };
+  const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), folders: new Map(), denied: new Map(), cwd };
   const asYou = launch === 'yours' ? own.asYou : undefined;
   if (launch === 'yours' && asYou === undefined) throw new Error('This chat has no launch outside the sandbox.');
-  const state: Sandboxed = { jailed: false, done: () => undefined, opens: () => Promise.resolve(), asYou };
+  const state: Sandboxed = { jailed: false, done: () => undefined, opens: () => Promise.resolve(), asYou, cwd };
   const callOf = callIn(state);
   return {
     options: {

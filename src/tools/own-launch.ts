@@ -5,9 +5,9 @@ import { log } from '../core/log.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { BORN } from '../workers/owner-mark.js';
 import { inForce } from '../harness/shadow.js';
-import type { AsYou } from '../providers/types.js';
+import type { AsYou, OwnCall } from '../providers/types.js';
 import { replacedBy } from './named-push.js';
-import { onOwnDial, ownTool, secretRead } from './own.js';
+import { decidedAt, onOwnDial, ownTool, secretRead } from './own.js';
 import type { ownCommands } from './own-shell.js';
 import { CONFIG_HOOKS_FROM, firstWay, othersKept, pushAsks, pushSaid, type Push, type Way } from './push-ask.js';
 import { pushedSecret } from './push-secrets.js';
@@ -42,6 +42,15 @@ const sayGits = async (ctx: ToolContext, way: Way, others: NonNullable<Launching
   if (!found.ok) log(`the other gits on the PATH could not be read: ${found.error.message}`);
 };
 
+/** Whether Briefy asks about a call that is no command: a read of a secret, an edit that is a card on every dial, and all but a read where the dial has `drifted`. */
+const asksOf = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>, ctx: ToolContext, { drifted }: { readonly drifted: boolean }): Promise<boolean> => {
+  if (call.kind === 'other' || (drifted && call.kind === 'edit')) return drifted;
+  const at = await decidedAt(ctx, call);
+  if (call.kind === 'read') return secretRead(at.cwd, call) !== null;
+  const { tool, input } = await ownTool(call, at.cwd, ctx.cwd);
+  return (await tool.permissionOf(input, at)) === 'outward';
+};
+
 export const ownLaunch = (o: Launching): AsYou => {
   /** How this session's git asks, until its first call says so: a session can start before a turn has a row for it. */
   let unsaid: Way | null = null;
@@ -61,11 +70,8 @@ export const ownLaunch = (o: Launching): AsYou => {
       const ctx = o.context();
       if (unsaid !== null) void sayGits(ctx, unsaid, o.others ?? ((folder, way) => othersKept({ env: process.env, folder, way })));
       unsaid = null;
-      if (call.kind === 'shell') return (await o.commands.first(id, call, ctx)) || ((drifted || ctx.tasks.profile() === 'plan') && !onlyLooks(call.command, ctx));
-      if (call.kind === 'read') return secretRead(ctx.cwd, call) !== null;
-      if (call.kind === 'other' || drifted) return drifted;
-      const { tool, input } = await ownTool(call, ctx.cwd);
-      return (await tool.permissionOf(input, ctx)) === 'outward';
+      if (call.kind === 'shell') return (await o.commands.first(id, call, ctx)) || ((drifted || ctx.tasks.profile() === 'plan') && !onlyLooks(call.command, { cwd: call.from ?? ctx.cwd }));
+      return asksOf(call, ctx, { drifted });
     },
   };
 };

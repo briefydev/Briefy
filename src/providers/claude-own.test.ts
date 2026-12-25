@@ -708,6 +708,24 @@ describe('the launch the person’s own line gets', () => {
     expect((await harness.shell?.())?.said.split('\n').at(-1)).toBe('Of this git.');
   });
 
+  it('hands each call on with the folder the CLI says it runs in, where that is not the chat’s', async () => {
+    const { h, harness: { options } } = harnessOf(), tree = '/repo/.claude/worktrees/x';
+    const permits = async (tool: string, input: Record<string, unknown>, cwd: string): Promise<void> => {
+      for (const hook of options.hooks?.PreToolUse?.[0]?.hooks ?? []) await run(hook, { ...pre(tool, input, 'u1'), cwd });
+      await options.canUseTool?.(tool, input, { ...ask, toolUseID: 'u1' });
+    };
+    await permits('Bash', { command: 'rm a.txt' }, tree);
+    await permits('Edit', { file_path: 'a.ts', old_string: 'a', new_string: 'b' }, tree);
+    await permits('Grep', { pattern: 'x', glob: 'src/*.ts' }, tree);
+    await permits('Bash', { command: 'rm a.txt' }, '/repo');
+    expect(h.permitted).toEqual([
+      { kind: 'shell', command: 'rm a.txt', asYou: true, from: tree },
+      expect.objectContaining({ kind: 'edit', path: `${tree}/a.ts`, from: tree }),
+      expect.objectContaining({ kind: 'read', path: tree, files: [`${tree}/src/*.ts`], from: tree }),
+      { kind: 'shell', command: 'rm a.txt', asYou: true },
+    ]);
+  });
+
   it('holds none of the CLI’s tools off', () => {
     expect(harnessOf().harness.options.disallowedTools).toEqual([]);
   });
