@@ -12,6 +12,7 @@ import { carryOwnWork, holdNoOpen, leaveOwnWork } from '../core/own-work.js';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Config } from '../core/config.js';
+import { dialledHere } from '../core/profile.js';
 import type { EventBus } from '../core/events.js';
 import { log } from '../core/log.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -150,8 +151,8 @@ const say = (d: Pick<RenewDeps, 'bus'>, e: Omit<Renewed, 'name'> & { readonly pa
 type Aside = { readonly repo: string; readonly oldId: string; readonly how: 'new' | 'legacy' | 'bare'; readonly now: number };
 
 /** Every row under the path goes under its set-aside key, with a mark of its own so `/repo` can list it, and a
- *  full-auto confirmation the old repo earned, a dial set for it at this machine, or a setting that takes the sandbox off,
- *  is not the new one's. Its checkouts are the attach's sweep to take (`settleMark`), and only the ones no row still points
+ *  full-auto confirmation the old repo earned, a dial set for it, or a setting that takes the sandbox off, is not the new
+ *  one's: where it had a dial, the user's own work asks until they set it for this one. Its checkouts are the attach's sweep to take (`settleMark`), and only the ones no row still points
  *  at, as the old repo may be alive one folder over. A bare folder's all stay: it may come back from the Trash with its `.git`. */
 const setAside = async (d: RenewDeps, a: Aside): Promise<void> => {
   const previous = previousKey(a.repo, a.oldId);
@@ -164,7 +165,7 @@ const setAside = async (d: RenewDeps, a: Aside): Promise<void> => {
   }
   d.shared.setMark({ repo: previous, id: a.oldId, roots: old.ok && old.value !== null ? old.value.roots : [] }, a.now);
   const c = d.config();
-  if (c.fullAuto.includes(a.repo) || c.dialsHere[a.repo] !== undefined) await d.save({ fullAuto: c.fullAuto.filter((r) => r !== a.repo), dialsHere: Object.fromEntries(Object.entries(c.dialsHere).filter(([at]) => at !== a.repo)) });
+  if (c.fullAuto.includes(a.repo) || (c.dialsHere[a.repo] ?? c.dials[a.repo]) !== undefined) await d.save({ fullAuto: c.fullAuto.filter((r) => r !== a.repo), dialsHere: { ...c.dialsHere, [a.repo]: '' } });
   say(d, { path: a.repo, previous, label, tasks: moved.value.tasks, facts: moved.value.facts, how: a.how });
 };
 
@@ -178,6 +179,12 @@ const carried = (d: Pick<RenewDeps, 'shared' | 'bus'>, c: Carry): string => {
   const folder = c.how === 'back' ? c.repo : c.from;
   say(d, { path: c.repo, previous: c.from, label: asideLabel(folder, c.now), tasks: moved.value.tasks, facts: moved.value.facts, how: c.how, from: basename(folder) });
   return c.how === 'moved' ? `moved here from ${c.from} — its rows came along` : 'back where its rows were set aside — they are back too';
+};
+
+/** The dial stays with the path a repo moved from: where the user's own work asked there, it asks here too. */
+const asksToo = async (d: RenewDeps, from: string, to: string): Promise<void> => {
+  const c = d.config();
+  if (!dialledHere(c, from, 'full-auto')) await d.save({ dialsHere: { ...c.dialsHere, [to]: '' } });
 };
 
 type Acted = { readonly mark: string; readonly what: string };
@@ -223,6 +230,7 @@ const acted = async (d: RenewDeps, repo: string, v: Verdict, now: number): Promi
       const what = carried(d, { repo, from: v.from.repo, how: 'moved', now });
       await carryOwnWork(v.from.repo, repo);
       await leaveOwnWork(v.from.repo);
+      await asksToo(d, v.from.repo, repo);
       return { mark: await marked(d, repo, v.id, v.from.roots), what };
     }
     case 'back': {

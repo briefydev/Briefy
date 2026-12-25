@@ -200,15 +200,15 @@ it('holds the dial as set at this machine until another client moves it, back to
   try {
     let b = await attached();
     const set = async (profile: Profile, who: 'here' | 'window' | 'program'): Promise<boolean | undefined> => { await handlersFor(b).handlers.get('profile.set')?.({ profile }, undefined, () => Promise.resolve(who)); return b.tasks.dialledHere(); };
-    // The position a folder starts on was set by nobody.
-    expect(b.tasks.dialledHere()).toBe(false);
+    // The position a folder starts on was set by nobody, and stands.
+    expect(b.tasks.dialledHere()).toBe(true);
     const stands = (): readonly unknown[] => [b.tasks.profile(), b.tasks.dialledHere(), b.tasks.shadow().state, b.tasks.shadow().elsewhere];
     const heard: unknown[] = [];
     b.bus.subscribe((e) => { if (e.type === 'shadow.changed') heard.push(e.elsewhere); });
     expect([await set('full-auto', 'here'), await set('full-auto', 'program')]).toEqual([true, true]);
-    // Confirmed, not moved: full-auto stays switched on, and every client hears that the position counts here.
+    // Confirmed, not moved: full-auto stays switched on, and there is nothing new to hear.
     await shared.save({});
-    expect([stands(), heard]).toEqual([['full-auto', true, 'live', undefined], [undefined]]);
+    expect([stands(), heard]).toEqual([['full-auto', true, 'live', undefined], []]);
     b = await restarted(b);
     expect(stands()).toEqual(['full-auto', true, 'live', undefined]);
     expect([await set('manual', 'program'), await set('full-auto', 'window')]).toEqual([false, false]);
@@ -625,17 +625,18 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     });
   });
 
-  it('says as a task of the user’s own is filed that it may ask first, and not once they set the dial here', async () => {
+  it('says as a task of the user’s own is filed that it may ask first where another client moved the dial, and not where nobody did or they set it here', async () => {
     await whereOpen(async (b) => {
       const start = vi.spyOn(b.tasks, 'start').mockReturnValue(undefined), told: string[] = [];
       b.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail === ASKS_FIRST) told.push(e.taskId); });
-      b.tasks.setProfile('full-auto');
+      await filedOn(b, 'tidy the reader', 'typed');
+      b.tasks.setProfile('auto-edits');
       const own = await filedOn(b, 'tidy the parser', 'typed');
       await filedOn(b, 'tidy the lexer', 'program');
-      await vi.waitFor(() => { expect(start).toHaveBeenCalledTimes(2); });
+      await vi.waitFor(() => { expect(start).toHaveBeenCalledTimes(3); });
       b.tasks.setProfile('full-auto', { here: true });
       await filedOn(b, 'tidy the printer', 'typed');
-      await vi.waitFor(() => { expect(start).toHaveBeenCalledTimes(3); });
+      await vi.waitFor(() => { expect(start).toHaveBeenCalledTimes(4); });
       expect(told).toEqual(own);
     });
   });
