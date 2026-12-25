@@ -167,6 +167,7 @@ export const roomDoor =
   (s: DoorSpec) =>
   (capability: Capability): RoomDoor => ({
     resident: true,
+    noTaskPort: true,
     ...(s.masked === undefined ? {} : { masks: true as const }),
     prepare: async (room) => { await s.masked?.masks.ready(); return (await s.prepare?.(room)) ?? []; },
     ...checkOf(s),

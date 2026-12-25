@@ -668,9 +668,9 @@ export type RoomDoor = {
   readonly reads?: SessionReads; /** How long its CLI may take to tell its first event through Briefy's hook, where it tells one before the user can give it a prompt. */ readonly firstHookMs?: number; /** Its CLI may ask the user a question before it runs a hook: whether they trust the folder, or one Briefy cannot read. Where one may be open, it is heard in an empty folder. */ readonly hooksAwaitTrust?: true; /** Whether its home holds a conversation brought into it, which goes on under its id alone. */ readonly brought?: (home: string) => boolean; /** What the CLI of a session with no sandbox goes by for its folder now. Absent: it is not known to ask as it starts. */ readonly trust?: (at: { readonly home: string; readonly cwd: string; readonly own: OwnStart; readonly env: NodeJS.ProcessEnv }) => TrustSaid;
   /** The key it runs on is swapped for a placeholder and put back by the proxy or forwarder its traffic goes through. */
   readonly masks?: true;
-  readonly login?: RoomLogin; /** Whether the version of the CLI that `ready` last read runs on a key. Absent: each does. */ readonly readsKey?: () => boolean; /** Whether its sessions with no sandbox run on the user's own sign-ins now. */ readonly ownLogin?: () => boolean;
-  /** Its sessions with no sandbox start as the user starts the CLI: a key given to Briefy is not used there. */
-  readonly asStarted?: true;
+  /** Its sandbox gives no task port: a process that holds a credential runs in it, and no command there may read its memory. */
+  readonly noTaskPort?: true;
+  readonly login?: RoomLogin; /** Whether the version of the CLI that `ready` last read runs on a key. Absent: each does. */ readonly readsKey?: () => boolean; /** Whether its sessions with no sandbox run on the user's own sign-ins now. */ readonly ownLogin?: () => boolean; /** Its sessions with no sandbox start as the user starts the CLI: a key given to Briefy is not used there. */ readonly asStarted?: true;
   /** How you sign this CLI in its vendor's own way (`RoomSignIn`). Absent: it runs on a key you gave its agents. */
   readonly signIn?: RoomSignIn;
   /** **Signed in its vendor's own way, right now** (task row 106): Claude Code's own word on its login, Briefy's ChatGPT
@@ -725,7 +725,7 @@ export type RepoSay = { readonly files: readonly string[]; readonly folders?: re
 /** One of the room's hook files Briefy writes, and the folder it alone owns, if any (`RoomDoor.held`). */
 export type HeldHook = { readonly file: string; readonly owns?: string };
 
-export type WorkerAdapter = {
+export type WorkerAdapter = Pick<RoomDoor, 'noTaskPort'> & {
   readonly capability: Capability;
   spawn(o: SpawnOptions): Worker;
   /** **A worker's own hook files, where its CLI reads them** (2026-11-16): held in its jail as a room's are

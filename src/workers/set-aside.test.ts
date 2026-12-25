@@ -5,8 +5,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { RepoSay } from './adapter.js';
+import { claudeCodeAdapter } from './claude-code.js';
+import { codexAdapterFor } from './codex.js';
 import { commitAll, gitIn, headSha, tempDir, tempRepo } from './fixture.js';
 import { roomOnlyAdapters } from './index.js';
+import { seatbeltProfile } from './jail.js';
+import { plainSpec } from './jail-fixture.js';
+import { keeperOpen } from './keeper-wire.js';
 import { guardNote, heldOf, type RoomClaim } from './pool-room.js';
 import { GUARD_NOTE, roomWord } from './room-home.js';
 import { setAsideIn } from './set-aside.js';
@@ -97,6 +102,19 @@ describe('a room’s say set back before its start', () => {
     expect(setAsideIn({ ...w, base: '0'.repeat(40) }, SAY, aside)).toEqual([]);
     expect(setAsideIn({ ...w, base: '' }, SAY, aside)).toEqual([]);
     expect(readFileSync(join(w.path, '.mcp.json'), 'utf8')).toContain('agent');
+  });
+});
+
+describe('a room whose CLI runs inside its sandbox', () => {
+  it('has a sandbox that gives no task port, in the daemon and as the holder reads it', async () => {
+    const { w } = await repoAndTask(), home = await tempDir();
+    const given = [claudeCodeAdapter, codexAdapterFor(null), ...roomOnlyAdapters()].flatMap(({ capability, room: door }) => {
+      if (door === undefined) return [];
+      const { noTaskPort } = heldOf({ door, spawn: { session: 's', resume: false, cli: { file: '/usr/local/bin/cli', version: '1', note: '' }, told: () => undefined, token: null } }, home, w);
+      const sent = keeperOpen.shape.jail.parse({ ...plainSpec(home), ...(noTaskPort === undefined ? {} : { noTaskPort }) });
+      return seatbeltProfile(sent).includes('task-port') ? [capability.id] : [];
+    });
+    expect(given).toEqual(['claude-code']);
   });
 });
 

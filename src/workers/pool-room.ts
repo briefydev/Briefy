@@ -221,13 +221,14 @@ export const guardNote = (cli: string, say: RepoSay, aside: readonly SetAside[])
  *  checkout — set back to the repo's own first (`set-aside.ts`), named in the room's word, then guarded, with what of it
  *  bubblewrap holds by an empty folder while it is not there. A worker's: its adapter's own hook files, where it has some
  *  (`WorkerAdapter.held`, the Codex exec worker's call hook, 2026-11-16). */
-export const heldOf = (room: RoomClaim | undefined, home: string | null, w: Worktree, worker?: Pick<WorkerAdapter, 'held'>): Pick<JailSpec, 'guarded' | 'blanks'> & { readonly pinned: NonNullable<JailSpec['pinned']> } => {
-  const hooks = heldIn(room === undefined ? worker : room.door, home);
+export const heldOf = (room: RoomClaim | undefined, home: string | null, w: Worktree, worker?: Pick<WorkerAdapter, 'held' | 'noTaskPort'>): Pick<JailSpec, 'guarded' | 'blanks' | 'noTaskPort'> & { readonly pinned: NonNullable<JailSpec['pinned']> } => {
+  const by = room === undefined ? worker : room.door;
+  const hooks = { ...heldIn(by, home), ...(by?.noTaskPort === undefined ? {} : { noTaskPort: by.noTaskPort }) };
   const say = room?.door.guarded;
   if (room === undefined || say === undefined) return hooks;
   const aside = setAsideIn(w, say);
   if (home !== null) writeMade(join(home, GUARD_NOTE), guardNote(basename(room.spawn.cli.file), say, aside));
-  return { guarded: [...hooks.guarded, ...sayIn(say, w.path)], pinned: hooks.pinned, blanks: blanksIn(say, w.path) };
+  return { ...hooks, guarded: [...hooks.guarded, ...sayIn(say, w.path)], blanks: blanksIn(say, w.path) };
 };
 
 /** Current host policy callbacks travel through the resident link, never through an agent's environment. */

@@ -22,7 +22,7 @@ import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bri
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { ledFolders, namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
-import { isTerminal, OWN_TERMINAL, OWN_TTY, terminalNamed, TTY_MARK } from './jail-tty.js';
+import { isTerminal, OWN_TERMINAL, TERMINALS, TTY_MARK } from './jail-tty.js';
 import { othersBelow, othersTurn, trustPattern, trustThere, turnHolds, turnMounts, turnRule, turnsFolder } from './jail-turn.js';
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
@@ -58,7 +58,7 @@ export type JailSpec = Programs & Named & {
   readonly readOnly?: { readonly root: string; readonly writable: readonly string[] };
   /** **The chat's own** (`tools/sandbox.ts`, `harness/shell.ts`): lines run for the person in their own folder, never a
    *  worker's code, so its writable roots are not recorded as a worker's places (`worker-places.ts`). */
-  readonly chat?: true;
+  readonly chat?: true; /** What runs in it may read no other process's memory, its own sandbox's included. */ readonly noTaskPort?: true | undefined;
   readonly net: Net;
   /** The home whose secrets are hidden and whose vendor state directories stay writable. */
   readonly home: string;
@@ -293,23 +293,25 @@ const neverWritten = (s: JailSpec): readonly string[] => [...new Set([...s.guard
  *  in under a writable root (`jail-guards.ts`, task row 124). */
 const pinnedIn = (s: JailSpec): readonly string[] => [...reals(s.pinned ?? []), ...guardFolders(s), ...readOnlyParents(s)];
 
+/** A debugger of the project's reads and stops what its own jail runs, as it may signal it, and nothing outside. No worker's
+ *  CLI in its jail holds its login: a placeholder at most. */
+const taskPort = (s: JailSpec): readonly string[] => (s.noTaskPort === true ? [] : ['(allow mach-priv-task-port (target same-sandbox))', '(allow system-debug (target same-sandbox))']);
 export const seatbeltProfile = (s: JailSpec): string => {
   const { hidden, secrets, own, kept, scratch, line } = linesOf(s);
   const sockets = s.scratch === undefined ? [] : [s.scratch].filter(notLink).map(realBeside);
   const pinned = s.pinned ?? [], shut = pinnedIn({ ...s, pinned: pinned.filter((d) => d !== s.scratch) });
   return [
-    '(version 1)',
-    '(deny default)',
+    '(version 1)', '(deny default)',
     // A signal to any process was allowed: a worker could kill the daemon (R20 review). Its own tree only, and so is a
     // priority: `nice` and `renice` lower its own, and the system lets none raise one.
-    '(allow process-exec* process-fork sysctl-read ipc-posix-shm)',
+    '(allow process-exec* process-fork sysctl-read ipc-posix-shm ipc-posix-sem)',
     // The system services a jailed process may reach, and no other (`jail-services.ts`).
     ...serviceRules(),
-    '(allow signal (target same-sandbox))', '(allow system-sched (target same-sandbox))',
+    '(allow signal (target same-sandbox))', '(allow system-sched (target same-sandbox))', ...taskPort(s),
     // A worker's real terminal (M17 17.2): the program sizes and reads its own tty with ioctls, and only its own —
     // `wrapOnTty` writes the name in. Every other tty the developer owns stays as it was (R20 review: an ioctl
-    // allowance on all of /dev let a worker resize and lock the developer's other windows).
-    `(allow file-ioctl ${TTY_MARK} ${terminalNamed(OWN_TTY)})`,
+    // allowance on all of /dev let a worker resize and lock the developer's other windows), but those its jail opened.
+    ...TERMINALS,
     '(allow file-read*)',
     // Briefy's home is unreadable — the store, the socket, the config — but a worktree lives under it, and a
     // process resolving that path lstat()s every ancestor (E9 found it): metadata stays readable, data does not.
@@ -572,7 +574,7 @@ const jailOf = (given: JailSpec, step: (j: Jailed) => Jailed): Jail => {
   readyCaches(s);
   const confined = confinement(s);
   const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => step(run(file, args)); };
-  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: checkWrap(s, wrap(confined.wrap, { kept: false }), (door, open, installs) => jailOf({ ...s, doors: [door], verifies: open, ...(installs === undefined ? {} : { installs }) }, step).wrap), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (step === gentle && noDoor(s) ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailOf({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }, (j) => j) };
+  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: checkWrap(s, wrap(confined.wrap, { kept: false }), (door, open, installs) => jailOf({ ...s, doors: [door], verifies: open, ...(installs === undefined ? {} : { installs }) }, step).wrap), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (step === gentle && noDoor(s) && s.noTaskPort !== true ? jail : jailFor({ ...s, net: 'local', doors: [], noTaskPort: undefined })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailOf({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }, (j) => j) };
   specifications.set(jail, s); return jail;
 };
 
