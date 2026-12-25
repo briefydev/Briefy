@@ -290,11 +290,18 @@ describe('the one reading of which commands ask first', () => {
   it('asks where a patch deletes files of yours, each in the folder its command runs in', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'one' }, 'base');
     symlinkSync('/etc', join(dir, 'apply_patch_tests'));
-    const said = async (line: string): Promise<string | null> => lineLimit(line, toolCtx(dir), { temp: null, since: Date.now() });
+    const said = async (line: string, from?: string): Promise<string | null> => lineLimit(line, { cwd: from ?? dir }, { temp: null, since: Date.now(), project: dir });
     expect(await said(`cd apply_patch_tests && ${patch('hosts')}`)).toMatch(/project: \S+\/apply_patch_tests\/hosts \(on disk/u);
     expect(await said(`echo "running apply_patch" && cd /etc && ${patch('hosts')}`)).toMatch(/project: \/etc\/hosts/u);
     expect(await said(`cd /etc && ${patch('hosts')}\ncd / && ${patch('etc/shells')}`)).toMatch(/\/etc\/hosts.*\/etc\/shells/u);
+    expect(await said(patch('hosts'), '/etc')).toMatch(/project: \/etc\/hosts/u);
     expect([await said(patch('a.txt')), await said(patch('hosts')), await said(`echo ${patch('/etc/hosts').replace('apply_patch', 'x')}`)]).toEqual([null, null, null]);
+  });
+
+  it('reads a line in the folder it starts in, and keeps the project the only place whose files are its own', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one' }, 'base'), at = { temp: null, since: Date.now(), project: dir };
+    expect(await lineLimit('rm -f hosts', { cwd: '/etc' }, at)).toMatch(/project: \/etc\/hosts/u);
+    expect(await lineLimit(`rm -f ${join(dir, 'a.txt')}`, { cwd: '/etc' }, at)).toBeNull();
   });
 
   it('reads a home opened as the project as no project: nothing in it is kept for ^Z', async () => {

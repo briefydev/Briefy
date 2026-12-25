@@ -18,7 +18,8 @@ import { terminalEnv } from '../workers/terminal-env.js';
 import { AT_ONCE, lineLimit } from './hard-limit.js';
 import { forcedSaid, mayLast, pushNamed, sendsWork, spends, type Named } from './named-push.js';
 import { pushed, startedAsking } from './own-launch.js';
-import { ownTool, secretRead } from './own.js';
+import { projectAt } from './call-place.js';
+import { decidedAt, ownTool, secretRead } from './own.js';
 import { othersKept, pushSaid, workersWay, type Push } from './push-ask.js';
 
 /** How git names the local side of a ref it deletes (`githooks(5)`, pre-push). */
@@ -82,16 +83,16 @@ export const personal = (req: PermissionRequest, why = ''): PermissionRequest =>
 type Now = Pick<PermissionRequest, 'cliDecidesNow'>;
 type Weighed = { readonly why: string; readonly secret: boolean };
 
-type Weighs = { readonly weigh: (call: OwnCall, now: Now) => Promise<Weighed | null>; readonly lineOver: (command: string, now: Now) => Promise<string | null> };
+type Weighs = { readonly weigh: (call: OwnCall, now: Now) => Promise<Weighed | null>; readonly lineOver: (command: string, now: Now, from?: string) => Promise<string | null> };
 /** How much of a command is read, by whether the CLI's own check decides this call. */
 type Reading = (now: Now) => Pick<Parameters<typeof lineLimit>[2], 'asYou' | 'own'>;
 /** What is read of a command and of a read; an edit and any other call are none of it. */
 const weighLines = (cwd: string, reading: Reading): Weighs => {
-  const since = Date.now(), lineOver: Weighs['lineOver'] = (command, now) => lineLimit(command, { cwd }, { temp: null, since, ...reading(now) });
+  const since = Date.now(), lineOver: Weighs['lineOver'] = async (command, now, from) => lineLimit(command, { cwd: from ?? cwd }, { temp: null, since, project: await projectAt(cwd, from), ...reading(now) });
   return { lineOver, weigh: async (call, now) => {
-    if (call.kind === 'read') return secretRead(cwd, call, reading(now).own) ? { why: 'it reads a secret', secret: true } : null;
+    if (call.kind === 'read') return secretRead(call.from === cwd ? cwd : (await decidedAt({ cwd }, call)).cwd, call, reading(now).own) ? { why: 'it reads a secret', secret: true } : null;
     if (call.kind !== 'shell') return null;
-    const why = await lineOver(call.command, now);
+    const why = await lineOver(call.command, now, call.from);
     return why === null ? null : { why, secret: why in AT_ONCE };
   } };
 };

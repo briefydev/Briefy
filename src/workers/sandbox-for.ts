@@ -3,7 +3,7 @@ import type { EventBus } from '../core/events.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
-import type { RoomDoor, RoomSpawn, SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { RoomCli, RoomDoor, RoomSpawn, SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { CommandShell } from './open-launch.js';
 import type { RoomPush, SessionReads } from './session-calls.js';
 import type { Egress } from './egress.js';
@@ -36,7 +36,7 @@ const mayOpen = ({ capability }: Pick<WorkerAdapter, 'capability'>): boolean => 
 export const couldOpen = ({ jail, repo, adapters }: { readonly jail: ReturnType<typeof detectJailBackend>; readonly repo: string; readonly adapters: () => readonly Pick<WorkerAdapter, 'capability'>[] }): boolean =>
   jail.ok && jail.value !== 'off' && isOpen(repo) && adapters().some(mayOpen);
 
-type Start = Asked & { /** Undefined for a name no adapter has. */ readonly adapter: Pick<WorkerAdapter, 'capability' | 'ownSandbox'> | undefined; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: { readonly door: Pick<RoomDoor, 'resident' | 'own'> } | undefined };
+type Start = Asked & { /** Undefined for a name no adapter has. */ readonly adapter: Pick<WorkerAdapter, 'capability' | 'ownSandbox'> | undefined; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: { readonly door: Pick<RoomDoor, 'resident' | 'own'>; readonly spawn?: { readonly cli: Pick<RoomCli, 'boxed'> } } | undefined };
 /** A pool's starts. `jail`: what this machine confines a worker with. One that confines nothing (`BRIEFY_JAIL=off`) opens
  *  no worker: it runs work from every sender alike. `traced`: whether a task leads back to a line the user typed at this
  *  machine, and was able to open as it was filed (`memory/work-origin.ts`). `terminalOf`: the environment of the terminal it was typed in, while that is held.
@@ -174,9 +174,14 @@ export const opensOn = (pool: Pool): {
     if (taskId === null || !theirs({ taskId })) return;
     while (pool.ranSandboxed?.(taskId) === true && !pool.ranSandboxed(taskId, new Set(answers.keys()))) await Promise.race(answers.values());
   };
+  /** What was last read of that git, or why its CLI's version alone keeps the program in the sandbox. */
+  const readFor = (s: Start, shell: CommandShell): Result<Way, string> => {
+    const boxed = s.room?.spawn?.cli.boxed;
+    return boxed === undefined ? readings.get(terminalOf(s) ?? pool)?.get(shell) ?? err(UNREAD) : err(boxed);
+  };
   /** How the git a new program starts in this shell asks at a push, or what keeps that program in the sandbox. */
   const wayIn = (s: Start, shell: CommandShell): Result<Way, string> => {
-    const read = readings.get(terminalOf(s) ?? pool)?.get(shell) ?? err(UNREAD);
+    const read = readFor(s, shell);
     return read.ok && s.taskId !== null && pool.ranSandboxed?.(s.taskId) === true ? err(STAYS) : read;
   };
   /** The same of an open start, or why it is none. */

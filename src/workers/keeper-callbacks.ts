@@ -31,7 +31,7 @@ const leftPush = (value: unknown, signal?: AbortSignal): ReturnType<LeftPush> =>
 };
 type Handle = (value: unknown, at: Callbacks, signal?: AbortSignal) => Promise<Result<unknown, string>>;
 /** `call` comes with one of a session with no sandbox: a worker's rules are none of its, so it moves its HEAD as the user does. */
-const callShape = z.object({ id: z.string(), log: z.string() }), judged = z.object({ tool: z.string(), input: z.unknown() });
+const callShape = z.object({ id: z.string(), log: z.string(), cwd: z.string() }), judged = z.object({ tool: z.string(), input: z.unknown() });
 const judge: Handle = async (value, at) => {
   const { call, ...said } = judged.extend({ call: callShape.optional() }).parse(value);
   if (call === undefined) return ok(at.options.forbid(said.tool, said.input));

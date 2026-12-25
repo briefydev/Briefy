@@ -42,7 +42,7 @@ const session = async (answers: readonly Said[] = [], kept: Kept = { recorded: t
   const session = {
     work, remote, cards, done, told, heard,
     /** The CLI asks its hook about a command, which its log then has. */
-    asks: async (id: string, command = COMMAND) => { const call = { tool: 'Bash', input: { command }, id, log }, found = await asks(call), why = kept.recorded || found === null ? found : await card(call); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
+    asks: async (id: string, command = COMMAND) => { const call = { tool: 'Bash', input: { command }, id, log, cwd: '' }, found = await asks(call), why = kept.recorded || found === null ? found : await card(call); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
     /** Its prompt for the command. Answered in the terminal, or no longer waited for, its card is taken down. */
     prompt: (where: 'card' | 'terminal') => permit(describePermission('Bash', { command: COMMAND }, work), where === 'card' ? new AbortController().signal : AbortSignal.abort(), { here: true }),
     /** The CLI says that the user allowed this call in its prompt. */

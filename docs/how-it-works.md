@@ -1011,11 +1011,12 @@ When you open a CLI yourself, more of it is yours:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | The other vendor's CLI as a room, on its plan | passes through | passes through | passes through | unknown | works | passes through | passes through |
 | The other vendor's CLI, attached to a running worker | works | passes through | passes through | unknown | works | passes through | no |
-| Codex as a room | unknown | passes through | passes through | unknown | works | no | passes through |
+| Codex as a room | unknown | passes through | passes through | unknown | works | passes through with no sandbox, else no | passes through |
 
 - In these three the MCP servers are your own, not the ones from `/context`.
 - Attached to a running worker you share that worker's sub-agent limit, where you set one.
-- A Codex room trusts only the hooks the room itself writes, so your own do not run.
+- In the sandbox a Codex room trusts only the hooks the room itself writes, so your own do not run. With no sandbox the
+  hooks your own Codex trusts run beside them.
 
 ## Under the hood
 

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { claudeCodeAdapter } from './claude-code.js';
 import { seededHome, TRUST_NOTE } from './claude-home.js';
 import { projectKey } from './claude-memory.js';
-import { memoryIn, memorySeeded, openPermissions, openSettings, ownStartOf } from './claude-own.js';
+import { openPermissions, openSettings, ownStartOf } from './claude-own.js';
+import { memoryIn, memorySeeded } from './own-memory.js';
 import { ROOM_VERSIONS } from './claude-room.js';
 import { rawSpawn, tempDir } from './fixture.js';
 import type { OwnStart } from './own-start.js';
@@ -90,7 +91,7 @@ describe('the memory it keeps', () => {
     writeFileSync(join(from, 'MEMORY.md'), 'use pnpm');
     // A link to nothing cannot be copied, whoever runs this.
     symlinkSync('missing', join(from, 'gone.md'));
-    expect(await memorySeeded(from, to)).toEqual([expect.stringMatching(/^your memory of this repository left out: /u)]);
+    expect(await memorySeeded(from, to)).toEqual([expect.stringMatching(/^your memory is left out: /u)]);
     expect(existsSync(to)).toBe(false);
   });
 });

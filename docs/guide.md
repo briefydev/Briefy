@@ -949,12 +949,12 @@ sandbox too:
   a new task there starts with no sandbox and reads the project's settings as they landed. Where you leave landing to
   Briefy, that includes sandboxed work nobody read.
 - **An agent's tab with no sandbox.** Where work of your own runs outside the sandbox, a tab of the installed CLI
-  marked ✳ (not Codex) starts as that CLI does in your terminal: in the environment of the terminal you opened it
+  marked ✳, or of Codex, starts as that CLI does in your terminal: in the environment of the terminal you opened it
   from, with your settings and the project's, your permission mode and your rules. Its row says there is no sandbox,
   and that the sites it reaches are not asked about. Its project's declared checks run with no sandbox while it does. A
   tab that still runs when Briefy starts again goes on as it was started. A tab of any other CLI stays in the sandbox
   and its row says so.
-  That CLI asks you whether you trust the repository, unless it has recorded that you do. A yes in the tab is kept for
+  The CLI marked ✳ asks you whether you trust the repository, unless it has recorded that you do. A yes in the tab is kept for
   that tab; another tab asks until you trust the repository in your own terminal. It reads the hooks, tool servers,
   skills, commands and agents in the task's own checkout, as it would in your terminal, and applies a hook that
   changes there while it runs. Where a setting of yours turns all hooks off, the project's hooks, tool servers,
@@ -965,9 +965,29 @@ sandbox too:
   task's branch stays at its last commit and the row says where the checkout is; the diff is then the task's branch, and
   `/done` checks nothing until you go back with `git switch --detach <the task's branch>`. The tab has a private home, so
   that CLI started from inside it, or a tool server added with it there, uses that home and not yours.
+- **A Codex tab with no sandbox** reads your config, instructions, hooks, rules, prompts, plugins, agents and skills,
+  and the project's once you trust it. Your approval policy and Codex's own sandbox stay as you set them. Codex asks
+  whether you trust the repository unless your config says so. The tab starts from a copy of your `config.toml` each
+  time it is opened, so what Codex saves there in the tab is gone at the next opening: a yes to the repository, a yes
+  to a hook, and any setting you change. A command you allow for good is saved in your own Codex rules. A plugin you
+  install or remove in the tab changes the plugin files you share with your own Codex, and not your own config. Where
+  your config turns hooks off, only Briefy's run. Codex keeps one memory for all repositories; the tab has a copy of
+  it, made once, and what Codex learns there stays with the tab. Codex does not say who answered its prompt, so what
+  Briefy asks about is asked on a card at this machine: a command that publishes, reads a secret or deletes your
+  files, and a patch that deletes them, each read in the folder it runs in. In a shell command that is a patch written
+  in the command itself. What is typed into a command that already runs is not asked about, except a push it starts.
+  No other call waits for a card, and Codex may still ask by its own prompt after your yes. This needs Codex 0.166.0
+  or later, and a Codex that lists Briefy's hook as one it runs; on any other the tab runs in the sandbox, and the row
+  names the version and says why. That task stays in the sandbox; a new task is checked again. With Codex 0.175.0 and
+  later, a patch in a shell command that deletes your files may be asked about twice. The tab runs the newer of your
+  installed Codex and the one that comes with Briefy. The tab runs on the sign-in Briefy uses for Codex, and a tool
+  server you signed in to may ask you to sign in again. The variables in your Codex folder's `.env` are left out, and
+  the row says so. Where your config or the project's chooses which variables commands are given, or one of the
+  git settings in your terminal's `GIT_CONFIG_` variables is named by an address that holds a sign-in, those git
+  settings do not reach them.
 - **What Briefy asks about in such a tab.** Three things: a publish, a read of a secret and a deletion of your files:
   files outside the project, anything in a `.git` folder and stashed work. A deletion in the task's own checkout is not
-  asked about. The question is that CLI's own prompt, with Briefy's reason. Everything else is decided by that CLI's
+  asked about. The question is that CLI's own prompt, with Briefy's reason, or for Codex a card. Everything else is decided by that CLI's
   own permission mode
   and rules, also a command that runs as the administrator or reaches another machine.
   With Briefy closed, a publish and a read of a secret are refused, and say so. Where a CLI does not say who answered its
@@ -983,14 +1003,14 @@ sandbox too:
   that keeps no record of the commands it was allowed to run asks twice for each push a command names, and a command of
   a subagent may too. If the program that holds the tab crashes, a push that waits is refused only when its time to
   answer has passed. The limits of a worker's push above hold here too.
-- **How Briefy knows who answered.** It starts that CLI with its telemetry on, sent to Briefy on this machine alone, and
+- **How Briefy knows who answered.** It starts the CLI marked ✳ with its telemetry on, sent to Briefy on this machine alone, and
   reads from it only which call was allowed and by whom. Telemetry that you or your organization set up is left as it
   is, and so is the CLI's where one of its settings files cannot be read; then each push is asked on a card, and the
   tab's row says so. Settings that your organization serves are read from the copy the CLI keeps on this machine. In a
   CLI's first session after they are served there is no copy yet: where they name a collector, that session's decision
   events go there, and each push is asked on a card.
 - **Its memory is a copy.** Such a tab starts with a copy of what your CLI remembers of the repository, and what it
-  learns stays with the tab. A rule keeps it from changing your own memory folder. The rule binds the CLI's own file
+  learns stays with the tab. In the CLI marked ✳ a rule keeps it from changing your own memory folder. The rule binds the CLI's own file
   tools and the shell commands it recognises; a program the session runs has your own reach, as with any CLI outside a
   sandbox.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through

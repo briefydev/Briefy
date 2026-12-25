@@ -17,7 +17,7 @@ type Row = { readonly value: object; /** What it is answered while the session r
 const refused = { ok: false, error: MOVED_CALL };
 const ROWS: Readonly<Record<Callback, Row>> = {
   judge: { value: { tool: 'Bash', input: { command: 'ls' } }, before: ok(null), after: refused },
-  judgeOnCard: { value: { tool: 'Bash', input: { command: 'cat .env' }, call: { id: 'c-1', log: '' } }, before: ok(null), after: refused },
+  judgeOnCard: { value: { tool: 'Bash', input: { command: 'cat .env' }, call: { id: 'c-1', log: '', cwd: '' } }, before: ok(null), after: refused },
   egress: { value: { host: 'host.test' }, before: ok(true), after: ok(false) },
   browser: { value: { ask: { kind: 'check', text: 'the page loads' } }, before: expect.objectContaining({ ok: true }), after: refused },
   permission: { value: { req: READ }, before: ok('allow'), after: ok(null) },
@@ -69,7 +69,7 @@ describe('a call of an open session', () => {
 
   it('is asked about by what Briefy makes of it, where it comes with its id and its log', async () => {
     const asked: unknown[] = [], s = session({ asks: (call) => { asked.push(call); return Promise.resolve('it publishes'); } });
-    const said = { workerId: ID, tool: 'Bash', input: { command: 'git push' } }, call = { id: 'c-1', log: '/a/log' };
+    const said = { workerId: ID, tool: 'Bash', input: { command: 'git push' } }, call = { id: 'c-1', log: '/a/log', cwd: '' };
     try {
       expect([await hearKeeperOn(PROTOCOL)('judge', { ...said, call }), await hearKeeperOn(PROTOCOL)('judge', said)]).toEqual([ok('it publishes'), ok(null)]);
       expect(asked).toEqual([{ tool: said.tool, input: said.input, ...call }]);
@@ -77,7 +77,7 @@ describe('a call of an open session', () => {
   });
 
   it('may move its HEAD, which a session in the sandbox may not', async () => {
-    const s = session({ asks: () => Promise.resolve(null), forbid: keepingHead('/repo', () => null) }), call = { id: 'c-1', log: '' };
+    const s = session({ asks: () => Promise.resolve(null), forbid: keepingHead('/repo', () => null) }), call = { id: 'c-1', log: '', cwd: '' };
     try {
       for (const command of ['git switch -c mine', 'git checkout -b mine']) {
         const said = { workerId: ID, tool: 'Bash', input: { command } };
@@ -89,7 +89,7 @@ describe('a call of an open session', () => {
   it('is left to its holder to read where nothing here reads its calls', async () => {
     const s = session(), said = { workerId: ID, tool: 'Bash', input: { command: 'git push' } };
     try {
-      expect([(await hearKeeperOn(PROTOCOL)('judge', { ...said, call: { id: 'c-1', log: '/a/log' } })).ok, await hearKeeperOn(PROTOCOL)('judge', said)]).toEqual([false, ok(null)]);
+      expect([(await hearKeeperOn(PROTOCOL)('judge', { ...said, call: { id: 'c-1', log: '/a/log', cwd: '' } })).ok, await hearKeeperOn(PROTOCOL)('judge', said)]).toEqual([false, ok(null)]);
     } finally { s.unregister(); }
   });
 

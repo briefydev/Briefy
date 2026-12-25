@@ -13,6 +13,8 @@
     "src/workers/claude-local.ts": 3,
     "src/workers/claude-sessions.ts": 1,
     "src/workers/claude-switches.ts": 2,
+    "src/workers/codex-beside.ts": 1,
+    "src/workers/codex-own.ts": 1,
     "src/workers/cli-temp.ts": 1,
     "src/workers/codex-switches.ts": 1,
     "src/workers/own-config.ts": 2,

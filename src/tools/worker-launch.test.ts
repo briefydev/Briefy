@@ -1,9 +1,9 @@
 // A worker with no sandbox, on the real gate and a real remote: what its commands push asks as the dial says, whatever
 // starts the push.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { createBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
@@ -16,10 +16,11 @@ import { denialOf, SHOWN_AS_COMMAND, type Decision, type PermissionRequest, type
 import type { PushAsking } from '../workers/open-launch.js';
 import { describePermission, isUnjailed } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
-import { gitIn, tempDir } from '../workers/fixture.js';
+import { commitFiles, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
 import { terminalWith } from '../workers/terminal-env-fixture.js';
 import { unjailed } from '../workers/jail.js';
 import { outsideIn } from '../workers/outside.js';
+import { CONFIG_DIR } from '../workers/own-config.js';
 import { terminalWay } from '../workers/worker-git.js';
 import { opensOn } from '../workers/sandbox-for.js';
 import { callKey } from '../workers/waits.js';
@@ -283,6 +284,20 @@ describe('a file tool’s read in a session with no sandbox', () => {
     symlinkSync(token, join(cwd, 'link.json'));
     const said = await Promise.all([token, 'link.json', join(paths.home, 'notes.txt')].map((path) => weigh({ kind: 'read', path })));
     expect(said.map((one) => one?.why)).toEqual(['it reads a secret', 'it reads a secret', undefined]);
+  });
+});
+
+describe('a command in a session with no sandbox that has moved into a worktree', () => {
+  it('deletes the worktree’s own files unasked, and asks before it deletes one of the main checkout', async () => {
+    // Past the temp folder, where a file counts as the user's.
+    const dir = mkdtempSync(join(process.cwd(), '.scratch-moved-'));
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }); });
+    const work = await tempRepo(dir), tree = join(work, CONFIG_DIR, 'worktrees', 'side');
+    await commitFiles(work, { 'a.txt': 'one\n' }, 'base');
+    gitIn(work, ['worktree', 'add', '-q', '--detach', tree]);
+    const weigh = weighSession(work), said = async (command: string): Promise<string | undefined> => (await weigh({ kind: 'shell', command, from: tree }))?.why;
+    expect(await said('rm a.txt')).toBeUndefined();
+    expect(await said(`rm ${join(relative(tree, work), 'a.txt')}`)).toMatch(/^it deletes or replaces a file of yours past the project/u);
   });
 });
 

@@ -21,6 +21,9 @@
 // - **A session it names itself**: the id arrives in its SessionStart hook, which Codex runs with the first turn; a room
 //   reopened before that has no session of Codex's to take up, and starts one.
 //
+// A session of the user's own work may run with no sandbox (`RoomSpawn.own`). It then starts as Codex does in their terminal
+// (`codex-own.ts`): the points above on the repo's config, the permission mode and the skills are the sandbox's alone.
+//
 // From 0.157, an untrusted folder opens on Codex's own "Folder access" screen, every time, and its choices are to open
 // restricted — the room's own, made above — or to quit: the room answers it (`FOLDER_ACCESS`, `room-opening.ts`).
 import { specOf } from '../providers/keys.js';
@@ -34,11 +37,15 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import { ok } from '../core/result.js';
-import type { Capability, RoomDoor, RoomSignIn, SpawnOptions } from './adapter.js';
+import type { Capability, RoomDoor, RoomSignIn, RoomSpawn, SpawnOptions } from './adapter.js';
 import { tomlChosen, type ChosenSources } from './room-chosen.js';
 import { hooksFileIn, writeRoomHooks, type HookTrust } from './codex-hooks.js';
 import { codexBilling, codexOnToken, configFlags, hasOpenaiToken, NO_PLAN_SEEN, openaiMasks } from './openai-plan.js';
 import { self } from '../core/runtime.js';
+import { codexBeside } from './codex-beside.js';
+import { unheld } from './codex-holds.js';
+import { hooksListed } from './codex-hooks-list.js';
+import { asksFlags, CODEX_READS, codexOwnStart, pushFlags, theirHooks, writeOwnInstructions } from './codex-own.js';
 import { skillsOff, unrunnable } from './codex-skills.js';
 import type { Opening } from './room-opening.js';
 import type { Refusal } from './room-refusal.js';
@@ -86,31 +93,38 @@ export const approvalFor = (home: string): string | null => {
   return /^[^\S\n\r\u2028\u2029]*approval_policy\s*[=.]/mu.test(top) ? null : 'on-request';
 };
 
-/** A table as one line of TOML, for `-c`: every key quoted, every leaf a string. */
+/** A table as one line of TOML, for `-c`: every key quoted, a boolean as it is and every other leaf a string. */
 const inline = (table: Readonly<Record<string, unknown>>): string =>
   `{${Object.entries(table)
-    .map(([key, value]) => `${JSON.stringify(key)} = ${isObject(value) ? inline(value) : JSON.stringify(String(value))}`)
+    .map(([key, value]) => `${JSON.stringify(key)} = ${isObject(value) ? inline(value) : typeof value === 'boolean' ? String(value) : JSON.stringify(String(value))}`)
     .join(', ')}}`;
 
 /** The effort the `+` form chose, the way the vendor's own SDK passes it (`--config model_reasoning_effort="…"`). */
 const EFFORT = (level: string): readonly string[] => ['-c', `model_reasoning_effort=${JSON.stringify(level)}`];
 
+/** What a room in Briefy's sandbox sets over your config: Codex's own sandbox off, the worktree untrusted, no turn spent on a
+ *  recap, the daemon's PATH kept and the skills it cannot run left out. */
+type Sandboxed = { readonly projects: Readonly<Record<string, unknown>>; readonly approval: string | null; readonly off?: readonly string[] };
+const sandboxedFlags = (o: Sandboxed): readonly string[] => [
+  '--sandbox', 'danger-full-access',
+  ...(o.approval === null ? [] : ['--ask-for-approval', o.approval]),
+  '-c', 'tui.auto_recap=false',
+  '-c', `projects=${inline(o.projects)}`,
+  ...configFlags(CODEX_SHELL_CONFIG),
+  ...skillsOff(o.off ?? []),
+];
+
 /** The room's command line: a new session, or the room's own taken up again, with the room's settings as flags —
  *  they outrank your config and leave the file as yours. A resume is handed the model and effort its session last ran
  *  on (`lastTurn`): `codex resume` takes up neither and falls back to your config's. */
-export const roomArgs = (o: Chosen & { readonly projects: Readonly<Record<string, unknown>>; readonly trust: HookTrust; readonly version: string; readonly session: string; readonly resume: boolean; readonly approval: string | null; readonly off?: readonly string[]; readonly first?: string | undefined; /** Its provider on Briefy's token (`openai-plan.ts`). */ readonly flags?: readonly string[] }): readonly string[] => [
+export const roomArgs = (o: Chosen & Sandboxed & { /** What a session with no sandbox is started with in place of what the sandbox sets (`codex-own.ts`). */ readonly own?: readonly string[] | undefined; readonly trust: HookTrust; readonly version: string; readonly session: string; readonly resume: boolean; readonly first?: string | undefined; /** Its provider on Briefy's token (`openai-plan.ts`). */ readonly flags?: readonly string[] }): readonly string[] => [
   ...(o.resume ? ['resume'] : []),
-  '--sandbox', 'danger-full-access',
-  ...(o.approval === null ? [] : ['--ask-for-approval', o.approval]),
+  ...(o.own ?? sandboxedFlags(o)),
   '--no-alt-screen',
   ...(newer(NO_DAEMON_FROM, o.version) ? [] : ['--no-daemon']),
   '-c', 'check_for_update_on_startup=false',
-  '-c', 'tui.auto_recap=false',
-  '-c', `projects=${inline(o.projects)}`,
   '-c', `hooks=${inline({ state: o.trust })}`,
   ...(o.flags ?? []),
-  ...configFlags(CODEX_SHELL_CONFIG),
-  ...skillsOff(o.off ?? []),
   ...chosenFlags(o, EFFORT),
   ...(o.resume ? [o.session] : []),
   ...firstPrompt(o),
@@ -145,11 +159,20 @@ export const lastTurn = (file: string): Chosen =>
 
 /** The room's private home, readied to open on: the folder its hooks write into, the hooks with their trust, and
  *  its instructions. The pool seeds the home with your login and your config; a bare spawn gets an empty one. */
-const readied = (o: Pick<SpawnOptions, 'vendorHome' | 'workerId' | 'cwd'>): { readonly home: string; readonly facts: string; readonly trust: HookTrust } => {
+type Readied = { readonly home: string; readonly facts: string; readonly trust: HookTrust };
+const readied = (o: Pick<SpawnOptions, 'vendorHome' | 'workerId' | 'cwd'>, own: RoomSpawn['own']): Readied => {
   const { home, facts } = roomHome(o);
-  writeInstructions(home, o.cwd);
-  return { home, facts, trust: writeRoomHooks(home, facts) };
+  if (own === undefined) {
+    writeInstructions(home, o.cwd);
+    return { home, facts, trust: writeRoomHooks(home, facts) };
+  }
+  writeOwnInstructions(home);
+  return { home, facts, trust: writeRoomHooks(home, facts, { theirs: theirHooks(home, own), asks: { reads: CODEX_READS } }) };
 };
+/** What its command line has in the sandbox, and in its place with none: nothing over the user's config but that hooks run,
+ *  Briefy's among them, and that git's question at a push reaches its commands. */
+const launchOf = (o: SpawnOptions, own: RoomSpawn['own'], home: string): Sandboxed & { readonly own?: readonly string[] } =>
+  own === undefined ? { projects: untrusted(o.cwd), approval: approvalFor(home), off: unrunnable(o.cwd) } : { projects: {}, approval: null, own: ['--enable', 'hooks', ...asksFlags(o, { home, cwd: o.cwd, own }), ...pushFlags(o, spawnEnv(o), { home, cwd: o.cwd, own })] };
 
 /** **Sign in on the fly** (2026-10-05), Briefy's own way for Codex since task row 106: Sign in with ChatGPT, once, in your
  *  browser — `briefy login chatgpt`, run as you on this terminal, whose loopback the browser comes back to. Codex's own
@@ -191,10 +214,16 @@ export const codexRoom = (capability: Capability): RoomDoor => ({
     // yours on the PATH.
     const cli = await readyCli({ cli: CLI, file: pickedBin(CLI) ?? onPath(CLI) ?? shippedCodex(), versions: ROOM_VERSIONS, update: `${CLI} update` });
     if (!cli.ok) return cli;
-    const catalog = await readRoomCatalog(cli.value.file);
-    return catalog.ok ? ok({ ...cli.value, modelCatalog: catalog.value }) : catalog;
+    const [catalog, boxed] = await Promise.all([readRoomCatalog(cli.value.file), unheld(cli.value)]);
+    return catalog.ok ? ok({ ...cli.value, modelCatalog: catalog.value, ...(boxed === null ? {} : { boxed }) }) : catalog;
   },
   takesModel: true,
+  reads: CODEX_READS,
+  own: codexOwnStart,
+  prepare: async ({ home, own, cwd, file }) => {
+    const said = await codexBeside(home, own);
+    return own?.hooks === false ? [...said, ...await hooksListed({ home, cwd, file: real(file), trusts: own.trusts })] : said;
+  },
   // A switch to it is the same chat (task row 122): proven on 0.160.0, 2026-10-10 (`room-chat.ts`).
   chat: '0.160.0',
   signIn: SIGN_IN,
@@ -202,7 +231,7 @@ export const codexRoom = (capability: Capability): RoomDoor => ({
   signedIn: () => Promise.resolve(hasOpenaiToken()),
   open: (o, r) => {
     if (r.cli.modelCatalog === undefined) throw new Error('Codex’s model settings are missing. Reopen the agent tab to check its CLI again.');
-    const { home, facts, trust } = readied(o);
+    const { home, facts, trust } = readied(o, r.own);
     // Startup-only in Codex: a later thread override has no effect. Use the common wire format on this
     // connection even before plan sign-in, since the forwarder can receive that sign-in while a room stays open.
     writeMade(roomCatalogFile(home), r.cli.modelCatalog);
@@ -212,8 +241,8 @@ export const codexRoom = (capability: Capability): RoomDoor => ({
     const chosen = file === undefined ? { model: o.model, effort: r.effort } : r.retune === true ? over(lastTurn(file), { model: o.model, effort: r.effort }) : lastTurn(file);
     // On Briefy's token (task row 106): the key you gave its agents, else Briefy's plan or your key — a placeholder here.
     const login = codexOnToken(o.workerId, r.token);
-    const args = roomArgs({ projects: untrusted(o.cwd), trust, version: r.cli.version, session: r.session, resume: file !== undefined, approval: approvalFor(home), off: unrunnable(o.cwd), first: r.first, flags: configFlags({ ...login.config, model_catalog_json: roomCatalogFile(home) }), ...chosen });
-    const room = roomTerminal({ ...o, capability, told: r.told, file: real(r.cli.file), args, env: () => ({ ...spawnEnv(o), ...ROOM_TERMINAL, CODEX_HOME: home, ...login.env }), factsDir: facts, titles: ROOM_TITLES, floor: 'deny', opening: FOLDER_ACCESS, refusal: USAGE_LIMIT, signedOut: SIGNED_OUT, chosen: chosenIn(home), meter: codexMeter(home, { billing: r.token === null ? codexBilling : 'api' }), tells: true });
+    const args = roomArgs({ ...launchOf(o, r.own, home), trust, version: r.cli.version, session: r.session, resume: file !== undefined, first: r.first, flags: configFlags({ ...login.config, model_catalog_json: roomCatalogFile(home) }), ...chosen });
+    const room = roomTerminal({ ...o, capability, told: r.told, file: real(r.cli.file), args, env: () => ({ ...spawnEnv(o), ...ROOM_TERMINAL, CODEX_HOME: home, ...login.env }), factsDir: facts, titles: ROOM_TITLES, floor: 'deny', ...(r.own === undefined ? { opening: FOLDER_ACCESS } : {}), refusal: USAGE_LIMIT, signedOut: SIGNED_OUT, chosen: chosenIn(home), meter: codexMeter(home, { billing: r.token === null ? codexBilling : 'api' }), tells: true });
     return {
       ...room,
       close: async () => {

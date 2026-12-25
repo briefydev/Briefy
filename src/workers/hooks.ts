@@ -39,7 +39,7 @@ export type HookEvent = (typeof ROOM_EVENTS)[number];
 
 // Codex declares the transcript a nullable string (its `pre-tool-use.command.input` schema, CLI 0.166.0): a null read as
 // unreadable would refuse every call a Codex worker makes.
-const base = { transcript_path: z.string().nullish().transform((path) => path ?? ''), session_id: z.string().optional() };
+const base = { transcript_path: z.string().nullish().transform((path) => path ?? ''), session_id: z.string().optional(), /** The folder the event is of: for a call, the one it runs in. */ cwd: z.string().optional() };
 const call = { tool_name: z.string(), tool_input: z.unknown() };
 
 /** The events, parsed rather than trusted: a field the CLI stops sending becomes a default, never a crash. */

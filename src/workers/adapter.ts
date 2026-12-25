@@ -599,7 +599,7 @@ export type RoomNews =
 
 /** The CLI a room runs, as it was checked when the room opened: where it is, its version, and a note about that
  *  version for the room's first line ('' when there is nothing to say). */
-export type RoomCli = { readonly file: string; readonly version: string; readonly note: string; /** Checked startup catalog JSON, carried to the resident holder. */ readonly modelCatalog?: string | undefined };
+export type RoomCli = { readonly file: string; readonly version: string; readonly note: string; /** Checked startup catalog JSON, carried to the resident holder. */ readonly modelCatalog?: string | undefined; /** Why a session on this version of it is always in the sandbox. */ readonly boxed?: string | undefined };
 
 /** A room's session: the vendor session the room owns and whether it is reopened. `session` is preset for a CLI that
  *  takes an id up front and '' for one that names its own, which then says it (`RoomNews` `session`). `told` hears the

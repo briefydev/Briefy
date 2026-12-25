@@ -8,7 +8,7 @@ import { within } from '../core/time.js';
 import type { OwnCall } from '../providers/types.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { describePermission } from '../workers/describe.js';
-import { eachSaid, whyAll, type CallSaid, type RoomPush, type SessionCall, type StartedPush } from '../workers/session-calls.js';
+import { callsAt, eachSaid, whyAll, type CallSaid, type RoomPush, type SessionCall, type StartedPush } from '../workers/session-calls.js';
 import type { SessionLaunch } from '../workers/sandbox-for.js';
 import { forcedSaid, pushNamed, replacedBy, spends, type Named } from './named-push.js';
 import type { Push } from './push-ask.js';
@@ -32,7 +32,7 @@ type Asked = { readonly id: string; readonly log: string; readonly command: stri
 
 /** A call as Briefy's own card says it. */
 const cardOf = (call: OwnCall, cwd: string): PermissionRequest =>
-  call.kind === 'shell' ? describePermission('Bash', { command: call.command }, cwd)
+  call.kind === 'shell' ? describePermission('Bash', { command: call.command }, call.from ?? cwd)
     : call.kind === 'read' ? readAs(call.path, cwd)
       : call.kind === 'edit' ? describePermission('Edit', { file_path: call.path }, cwd) : describePermission(call.name, fields(call.input), cwd);
 
@@ -47,12 +47,12 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard }) 
     if (call.kind === 'shell') asked = null;
     const weighed = await weigh(call);
     if (weighed === null) return null;
-    const push = call.kind === 'shell' ? await within(pushNamed(call.command, cwd), NAMING_MS) : null;
+    const push = call.kind === 'shell' ? await within(pushNamed(call.command, call.from ?? cwd), NAMING_MS) : null;
     return { call, push, why: push === null ? weighed.why : `${weighed.why}, to ${shownAddress(push.to) ?? NOT_SHOWN}${forcedSaid(push)}` };
   };
   type By = Pick<SessionCall, 'id' | 'log'>;
   const keep = (found: readonly Found[], by: By, { allowed }: Pick<Asked, 'allowed'>): void => {
-    for (const { call, push } of found) if (push !== null && call.kind === 'shell') asked = { ...by, command: call.command, push, allowed };
+    for (const { call, push } of found) if (push !== null && call.kind === 'shell') asked = { id: by.id, log: by.log, command: call.command, push, allowed };
   };
   /** The question on one card of Briefy's, which the call waits for. The card says each thing the call does that is asked about. */
   const onCard = async (found: readonly [Found, ...Found[]], by: By, signal: AbortSignal | undefined): Promise<CallSaid> => {
@@ -82,8 +82,8 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard }) 
     return false;
   };
   return {
-    asks: async ({ tool, input, id, log }) => {
-      const calls = reads.callsIn(tool, input, log);
+    asks: async (made) => {
+      const calls = callsAt(reads, made);
       // Its card names the push, once the hook knows to wait for it.
       if (reads.record === undefined) {
         if (calls.some(({ kind }) => kind === 'shell')) asked = null;
@@ -92,12 +92,12 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard }) 
       }
       const found = await eachSaid(calls, whyOf);
       if (found.length === 0) return null;
-      keep(found, { id, log }, { allowed: false });
+      keep(found, made, { allowed: false });
       return whyAll(found);
     },
-    card: async ({ tool, input, id, log }, signal) => {
-      const [first, ...more] = await eachSaid(reads.callsIn(tool, input, log), whyOf);
-      return first === undefined ? null : onCard([first, ...more], { id, log }, signal);
+    card: async (made, signal) => {
+      const [first, ...more] = await eachSaid(callsAt(reads, made), whyOf);
+      return first === undefined ? null : onCard([first, ...more], made, signal);
     },
     // A yes on Briefy's card has no record that says its command is over, so it ends with the turn at the latest.
     told: (news) => { if (reads.record === undefined && (news.kind === 'ended' || news.kind === 'asked')) asked = null; return heard(news); },

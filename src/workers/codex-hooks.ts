@@ -14,11 +14,10 @@
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { PTY } from '../core/budgets.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { SpawnOptions } from './adapter.js';
-import { LONGEST_S, roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
+import { LONGEST_S, roomHookCommand, roomWaitFor, watchHooks, type Hook, type HookAnswer, type RoomAsks } from './hooks.js';
 import { walledCall } from './jail-calls.js';
 import { writeMade } from './room-home.js';
 import { commandOf, guardRefusal, PATCH_TOOL, patchedFiles } from './tool-calls.js';
@@ -39,13 +38,13 @@ export const hooksFileIn = (home: string): string => join(home, HOOKS_FILE);
 type Handler = { readonly type: 'command'; readonly command: string; readonly timeout: number; readonly async: boolean };
 
 /** The hook of a call is ended by its own clock (`hooks.ts LONGEST_S`). */
-const limitOf = (event: CodexEvent): number => (event === 'PreToolUse' ? LONGEST_S : SHORT.has(event) ? SHORT_S : PTY.roomHookS);
+const limitOf = (event: CodexEvent, asks: RoomAsks): number => (event === 'PreToolUse' ? LONGEST_S : SHORT.has(event) ? SHORT_S : roomWaitFor(event, asks));
 
 /** One event's handler, waited on: a hook left in the background could land after the stop it came before. */
-const handlerOf = (facts: string, event: CodexEvent): Handler => ({
+const handlerOf = (facts: string, event: CodexEvent, asks: RoomAsks): Handler => ({
   type: 'command',
-  command: roomHookCommand(facts, event),
-  timeout: limitOf(event),
+  command: roomHookCommand(facts, event, asks),
+  timeout: limitOf(event, asks),
   async: false,
 });
 
@@ -64,21 +63,26 @@ export const hookHash = (event: string, handler: Readonly<Record<string, unknown
   `sha256:${createHash('sha256').update(JSON.stringify(canonical({ event_name: snakeOf(event), hooks: [handler] }))).digest('hex')}`;
 
 /** Trust as Codex records it, keyed by the hook's place: its file, its event, its group and its handler. */
-export type HookTrust = Readonly<Record<string, { readonly trusted_hash: string }>>;
+export type HookTrust = Readonly<Record<string, { readonly trusted_hash?: string; readonly enabled?: boolean }>>;
+/** The user's own hooks file, which Briefy's are written after, so each of theirs keeps its place, and their trust. */
+export type TheirHooks = { readonly file: Readonly<Record<string, unknown>>; readonly trust: HookTrust };
+const NONE: TheirHooks = { file: {}, trust: {} };
+type Written = { readonly events: readonly CodexEvent[]; readonly theirs?: TheirHooks | undefined; readonly asks?: RoomAsks };
 
 /** A hooks file of `events`, written into `home`, and their trust. The file is named by its real path: Codex resolves
  *  its home before it keys anything in it. */
-const writeHooks = (home: string, facts: string, events: readonly CodexEvent[]): HookTrust => {
+const writeHooks = (home: string, facts: string, { events, theirs = NONE, asks = {} }: Written): HookTrust => {
   const file = hooksFileIn(home);
-  const handlers = events.map((event) => ({ event, handler: handlerOf(facts, event) }));
-  writeMade(file, JSON.stringify({ hooks: Object.fromEntries(handlers.map((h) => [h.event, [{ hooks: [h.handler] }]])) }));
+  const set = isObject(theirs.file['hooks']) ? theirs.file['hooks'] : {};
+  const handlers = events.map((event) => { const said = set[event], before: readonly unknown[] = Array.isArray(said) ? said : []; return { event, before, handler: handlerOf(facts, event, asks) }; });
+  writeMade(file, JSON.stringify({ ...theirs.file, hooks: { ...set, ...Object.fromEntries(handlers.map((h) => [h.event, [...h.before, { hooks: [h.handler] }]])) } }));
   const real = attempt(() => realpathSync(file));
   const at = real.ok ? real.value : file;
-  return Object.fromEntries(handlers.map((h) => [`${at}:${snakeOf(h.event)}:0:0`, { trusted_hash: hookHash(h.event, h.handler) }]));
+  return { ...theirs.trust, ...Object.fromEntries(handlers.map((h) => [`${at}:${snakeOf(h.event)}:${String(h.before.length)}:0`, { trusted_hash: hookHash(h.event, h.handler) }])) };
 };
 
 /** The room's hooks, written into `home`, and their trust. */
-export const writeRoomHooks = (home: string, facts: string): HookTrust => writeHooks(home, facts, CODEX_EVENTS);
+export const writeRoomHooks = (home: string, facts: string, o: Omit<Written, 'events'> = {}): HookTrust => writeHooks(home, facts, { ...o, events: CODEX_EVENTS });
 
 /** The folder a Codex exec worker's call hook writes into: its own, beside its browser asks' (`browser-asks.ts`). */
 export const CALLS_DIR = 'briefy-calls';
@@ -169,7 +173,7 @@ export const holdCodexCalls = (o: Holder & Pick<SpawnOptions, 'vendorHome'>): Re
   const home = o.vendorHome;
   if (home === null) return err(`${UNHELD}: it has no private home to hold its hook in.`);
   const facts = join(home, CALLS_DIR);
-  const trust = attempt(() => writeHooks(home, facts, ['PreToolUse']));
+  const trust = attempt(() => writeHooks(home, facts, { events: ['PreToolUse'] }));
   if (!trust.ok) return err(`${UNHELD}: its hook could not be written (${trust.error.message}).`);
   const watch = attempt(() => watchHooks(facts, (hook) => Promise.resolve(hook.hook_event_name === 'PreToolUse' ? codexVerdict(o, hook) : null), 'deny'));
   if (!watch.ok) return err(`${UNHELD}: its hook could not be watched (${watch.error.message}).`);

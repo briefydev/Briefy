@@ -118,7 +118,7 @@ describe('resident call cancellation', () => {
 
   it('lets a call wait for its card past the timeout and is answered without the daemon where the daemon does not say in time what it makes of it', async () => {
     vi.useFakeTimers();
-    const done = Promise.withResolvers<Answer>(), call = { tool: 'Bash', input: { command: 'cat .env' }, id: 'c-1', log: '' };
+    const done = Promise.withResolvers<Answer>(), call = { tool: 'Bash', input: { command: 'cat .env' }, id: 'c-1', log: '', cwd: '' };
     const peers = pair((method) => (method === ON_CARD ? done.promise : Promise.resolve(ok('it reads a secret')))), silent = pair(() => new Promise(() => undefined));
     const callsIn = (): readonly OwnCall[] => [{ kind: 'read', path: '.env' }], record = { runs: () => Promise.resolve(true), answers: () => Promise.resolve({ unheard: '' }) };
     const by = ({ caller }: typeof peers, reads: SessionReads): ReturnType<typeof sessionCalls> => sessionCalls({ workerId: 'room-1', ask: caller.call, reads, weigh: () => Promise.resolve({ why: 'it reads a secret', held: true }), asks: () => undefined });

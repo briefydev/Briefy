@@ -3,13 +3,15 @@
 import { z } from 'zod';
 import { tryCatch, type Result } from '../core/result.js';
 import { MOVED_CALL } from '../core/words.js';
+import { placedIn } from '../providers/command-actions.js';
 import type { OwnCall } from '../providers/types.js';
 import type { Push } from '../tools/push-ask.js';
 import type { CommandShell } from './open-launch.js';
 import type { SessionsHeld } from './keeper-start.js';
 
-/** One tool call of a session: its id, and the log the CLI keeps of the session, as its hook names both. */
-export type SessionCall = { readonly tool: string; readonly input: unknown; readonly id: string; readonly log: string };
+/** One tool call of a session: its id, the log the CLI keeps of the session and the folder the call runs in, as its hook names
+ *  them; '' for one it does not name. */
+export type SessionCall = { readonly tool: string; readonly input: unknown; readonly id: string; readonly log: string; readonly cwd: string };
 export type SessionReads = {
   /** The shell the CLI hands its commands to; absent where it may be any. */
   readonly shell?: CommandShell;
@@ -23,6 +25,11 @@ export type SessionReads = {
     /** Has a CLI that starts in these variables say who answered its prompts, or why it cannot. */
     readonly answers: (variables: Readonly<Record<string, string>>) => Promise<CallAnswers | { readonly unheard: string }>;
   };
+};
+/** What a call does, in the folder it runs in. */
+export const callsAt = ({ callsIn }: Pick<SessionReads, 'callsIn'>, { tool, input, log, cwd }: SessionCall): readonly OwnCall[] => {
+  const from = cwd === '' ? undefined : cwd;
+  return callsIn(tool, input, log).map((call) => placedIn(call, from));
 };
 /** Whether a call that Briefy asks about waits for a card of its own. */
 export const asksOnCard = (reads: Pick<SessionReads, 'record'> | undefined): boolean => reads !== undefined && reads.record === undefined;
@@ -84,8 +91,8 @@ export const whyAll = (said: readonly { readonly why: string }[]): string => [..
 type Weighed = readonly { readonly why: string; readonly held: boolean }[];
 /** What the holder itself finds in a call that Briefy asks about. Its hook hears of it before the daemon answers, so a
  *  daemon that does not answer holds no other call back. */
-const weighed = async ({ reads, weigh }: Pick<Given, 'reads' | 'weigh'>, { tool, input, log }: SessionCall, waiting: Waiting | undefined): Promise<Weighed> => {
-  const read = await tryCatch(() => eachSaid(reads.callsIn(tool, input, log), weigh)), found = read.ok ? read.value : [UNREAD];
+const weighed = async ({ reads, weigh }: Pick<Given, 'reads' | 'weigh'>, call: SessionCall, waiting: Waiting | undefined): Promise<Weighed> => {
+  const read = await tryCatch(() => eachSaid(callsAt(reads, call), weigh)), found = read.ok ? read.value : [UNREAD];
   if (found.length > 0) waiting?.asked();
   return found;
 };
@@ -95,9 +102,9 @@ const alone = (reads: SessionReads, found: Weighed): Awaited<ReturnType<SessionC
   return asksOnCard(reads) || found.some(({ held }) => held) ? { refused: `${whyAll(found)}, and ${NOBODY}` } : { asks: whyAll(found) };
 };
 export const sessionCalls = ({ workerId, ask, asks, ...by }: Given): SessionCalls => async (call, waiting) => {
-  const { tool, input, id, log } = call;
+  const { tool, input, id, log, cwd } = call;
   const put = async (method: string): Promise<CallSaid | undefined> => {
-    const said = await ask(method, { workerId, tool, input, call: { id, log } }, waiting?.signal), answer = callSaid.safeParse(said.ok ? said.value : undefined);
+    const said = await ask(method, { workerId, tool, input, call: { id, log, cwd } }, waiting?.signal), answer = callSaid.safeParse(said.ok ? said.value : undefined);
     return !said.ok && said.error === MOVED_CALL ? { refused: MOVED_CALL } : answer.data;
   };
   const [found, said] = await Promise.all([weighed(by, call, waiting), put('judge')]);

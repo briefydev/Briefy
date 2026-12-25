@@ -206,7 +206,7 @@ export const secretRead = (cwd: string, call: OwnRead, own?: 'open'): { readonly
 
 /** The turn a read or an edit is decided in. An edit: in the worktree it was made in where its file is there. A read made
  *  past the chat's folder: in the worktree it looks in. Else in the turn's own folder. */
-export const decidedAt = async (ctx: ToolContext, call: Exclude<OwnCall, { readonly kind: 'shell' }>): Promise<ToolContext> => {
+export const decidedAt = async <T extends { readonly cwd: string }>(ctx: T, call: Exclude<OwnCall, { readonly kind: 'shell' }>): Promise<T> => {
   if (call.kind === 'other') return ctx;
   const cwd = await projectAt(ctx.cwd, call.kind === 'read' && call.from !== undefined ? call.path : call.from);
   return cwd !== ctx.cwd && (call.kind === 'read' || (await inFolder(cwd, call.path))) ? { ...ctx, cwd } : ctx;

@@ -1,8 +1,6 @@
 // A session with no sandbox starts as the user's own CLI would in their terminal: their settings, the project's once they have
 // trusted it, and their permission mode and rules. Its memory is a copy: what it learns stays with the session.
-import { access, cp, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tryCatch } from '../core/result.js';
 import { INSTRUCTIONS_ONLY } from './claude-home.js';
 import { openRules } from './claude-local.js';
 import { ownMemoryOf, projectOf } from './claude-memory.js';
@@ -11,7 +9,6 @@ import { real } from './jail-paths.js';
 import { FOLDER_SETTINGS, objectIn, ownFolder, SETTINGS, terminalSettings } from './own-config.js';
 import type { OwnStart } from './own-start.js';
 import { userTrustsRepo } from './repo-trust.js';
-import { foldersMade } from './room-home.js';
 
 const HOOKS_OFF = 'disableAllHooks';
 /** Whether the user's settings leave hooks on, for themselves or, in the `main` checkout, for the project: a task's copy has no say. */
@@ -47,19 +44,3 @@ export const asksSettings = (asksIn: string | undefined): Readonly<Record<string
 /** Which settings its CLI reads. With hooks off it reads the user's alone, and the project's instructions by name. */
 export const openSources = ({ hooks }: Pick<OwnStart, 'hooks'>, cwd: string): readonly string[] => (hooks ? ['--setting-sources=user,project,local'] : ['--setting-sources=user', '--add-dir', cwd]);
 export const openReads = ({ hooks }: Pick<OwnStart, 'hooks'>): Readonly<Record<string, string>> => (hooks ? {} : INSTRUCTIONS_ONLY);
-
-/** Where a session in `home` keeps its memory: not the CLI's own place for it, which a session in the sandbox would read there. */
-export const memoryIn = (home: string): string => join(home, 'own-memory');
-
-/** The user's memory of the repository copied to `to`, once: a session keeps what it has. Answers what to say of a failure. */
-export const memorySeeded = async (from: string | null, to: string): Promise<readonly string[]> => {
-  if (from === null || !(await tryCatch(() => access(from))).ok) return [];
-  const copied = await tryCatch(async () => {
-    foldersMade(to);
-    if ((await readdir(to)).length === 0) await cp(from, to, { recursive: true, dereference: true });
-  });
-  if (copied.ok) return [];
-  // Part of a copy would be taken for the session's own at the next start.
-  await rm(to, { recursive: true, force: true }).catch(() => undefined);
-  return [`your memory of this repository left out: ${copied.error.message}`];
-};

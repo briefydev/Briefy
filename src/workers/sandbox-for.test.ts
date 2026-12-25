@@ -152,12 +152,14 @@ describe('whether a worker starts open', () => {
     }
   });
 
-  it.each<{ readonly what: string; readonly start: Partial<Start> }>([
-    { what: 'adapter', start: { adapter: { capability: CLI } } }, { what: 'session’s CLI', start: { room: SHUT_ROOM } },
-  ])('is not where its $what cannot open yet, which the row says once', ({ start }) => {
+  const SHUT = 'Briefy cannot run claude-code outside it yet';
+  it.each<{ readonly what: string; readonly start: Partial<Start>; readonly reason: string }>([
+    { what: 'adapter', start: { adapter: { capability: CLI } }, reason: SHUT }, { what: 'session’s CLI', start: { room: SHUT_ROOM }, reason: SHUT },
+    { what: 'session’s CLI at this version', start: { room: { ...ROOM, spawn: { cli: { boxed: 'Codex 0.165.0 cannot' } } } }, reason: 'Codex 0.165.0 cannot' },
+  ])('is not where its $what cannot open yet, which the row says once', ({ start, reason }) => {
     const { starts, notes } = noted(), shut: Start = { ...START, ...start };
     expect([starts.opens(shut), starts.runsOf(shut).run, starts.runsOf(shut).run]).toEqual([false, {}, {}]);
-    expect(notes).toEqual([['1', `${SANDBOXED}Briefy cannot run claude-code outside it yet`]]);
+    expect(notes).toEqual([['1', `${SANDBOXED}${reason}`]]);
   });
 
   it.each<{ readonly what: string; readonly start: Partial<Start> }>([

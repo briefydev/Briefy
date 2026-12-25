@@ -4,11 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import { scan } from '../core/shell-scan.js';
 import { MOVED_CALL } from '../core/words.js';
+import type { OwnCall } from '../providers/types.js';
 import { sessionsHeld } from '../tools/session-held.js';
 import { MARKED_CLI } from './adapter.js';
 import { claudeCodeAdapter } from './claude-code.js';
 import { tempDir, until } from './fixture.js';
-import { lastAsked, sessionCalls, type SessionReads } from './session-calls.js';
+import { callsAt, lastAsked, sessionCalls, type SessionReads } from './session-calls.js';
 
 const reads = claudeCodeAdapter.room?.reads;
 if (reads === undefined) throw new Error('the CLI’s calls are not read');
@@ -16,7 +17,7 @@ const GONE = err('the daemon is reconnecting');
 const said = async (tool: string, input: object, answer: Result<unknown, string>, by: SessionReads = reads): Promise<{ readonly said: unknown; readonly asked: readonly unknown[]; readonly waits: readonly string[] }> => {
   const cwd = await tempDir(), asked: unknown[] = [], waits: string[] = [];
   const calls = sessionCalls({ workerId: 'room-1', ask: (...call) => { asked.push(call); return Promise.resolve(answer); }, reads: by, weigh: sessionsHeld.weigh(cwd), asks: (id) => { waits.push(id); } });
-  return { said: await calls({ tool, input, id: 'c-1', log: '' }), asked, waits };
+  return { said: await calls({ tool, input, id: 'c-1', log: '', cwd: '' }), asked, waits };
 };
 
 describe('a call of a session with no sandbox', () => {
@@ -24,7 +25,7 @@ describe('a call of a session with no sandbox', () => {
     ['is refused where the daemon’s card said no', ok({ refused: 'denied by user' }), { refused: 'denied by user' }],
     ['is refused once its task goes on in the sandbox', err(MOVED_CALL), { refused: MOVED_CALL }]] as const)('%s', async (_what, answer, told) => {
     const input = { command: 'ls' };
-    expect(await said('Bash', input, answer)).toEqual({ said: told, asked: [['judge', { workerId: 'room-1', tool: 'Bash', input, call: { id: 'c-1', log: '' } }, undefined]], waits: answer.ok && typeof answer.value === 'string' ? ['c-1'] : [] });
+    expect(await said('Bash', input, answer)).toEqual({ said: told, asked: [['judge', { workerId: 'room-1', tool: 'Bash', input, call: { id: 'c-1', log: '', cwd: '' } }, undefined]], waits: answer.ok && typeof answer.value === 'string' ? ['c-1'] : [] });
   });
 
   it('is the CLI’s own with no daemon, but for a publish and a read of a secret, which say what makes them pass', async () => {
@@ -53,7 +54,7 @@ describe('a call of a session with no sandbox', () => {
 
   it('that cannot be read is the CLI’s own by the daemon’s word, and with no daemon is not run and may be made again', async () => {
     const answered = async (answer: Result<unknown, string>): Promise<unknown> =>
-      sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(answer), reads, weigh: () => Promise.reject(new Error('unreadable')), asks: () => undefined })({ tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '' });
+      sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(answer), reads, weigh: () => Promise.reject(new Error('unreadable')), asks: () => undefined })({ tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '', cwd: '' });
     expect([await answered(ok(null)), await answered(GONE)]).toEqual([null, { refused: 'not run yet: Briefy could not read this call, which is no rule against it, and Briefy could not be asked. Open Briefy, then try again.' }]);
   });
 
@@ -61,14 +62,14 @@ describe('a call of a session with no sandbox', () => {
     const by = { callsIn: reads.callsIn }, refused = (why: string): object => ({ refused: `${why}, and Briefy could not be asked. Open Briefy, then try again.` });
     const rows = [['git push origin main', refused('it publishes')], ['cat .env', refused('it reads a secret')], ['git stash clear', refused('it throws away stashed work, which ^Z cannot bring back')], ['sudo ls', null], ['ssh host.test', null], ['ls', null]] as const;
     expect(await Promise.all(rows.map(async ([command]) => (await said('Bash', { command }, GONE, by)).said))).toEqual(rows.map(([, told]) => told));
-    expect((await said('Bash', { command: 'ls' }, ok(null), by)).asked).toEqual([['judge', { workerId: 'room-1', tool: 'Bash', input: { command: 'ls' }, call: { id: 'c-1', log: '' } }, undefined]]);
+    expect((await said('Bash', { command: 'ls' }, ok(null), by)).asked).toEqual([['judge', { workerId: 'room-1', tool: 'Bash', input: { command: 'ls' }, call: { id: 'c-1', log: '', cwd: '' } }, undefined]]);
   });
 
   it('has its hook told that it is asked about before the daemon answers, and no other call', async () => {
     const cwd = await tempDir(), told: string[] = [];
     const run = (command: string, answer: Promise<Result<unknown, string>>): ReturnType<ReturnType<typeof sessionCalls>> => {
       const calls = sessionCalls({ workerId: 'room-1', ask: () => answer, reads, weigh: sessionsHeld.weigh(cwd), asks: () => undefined });
-      return calls({ tool: 'Bash', input: { command }, id: 'c-1', log: '' }, { signal: new AbortController().signal, asked: () => { told.push(command); } });
+      return calls({ tool: 'Bash', input: { command }, id: 'c-1', log: '', cwd: '' }, { signal: new AbortController().signal, asked: () => { told.push(command); } });
     };
     expect([await run('npm test', Promise.resolve(ok(null))), told]).toEqual([null, []]);
     const answer = Promise.withResolvers<Result<unknown, string>>(), pushes = run('git push origin main', answer.promise);
@@ -81,19 +82,27 @@ describe('a call of a session with no sandbox', () => {
     'that the daemon alone finds something in has its hook told before it is asked about, %s', async (_where, by, methods, told) => {
       const seen: string[] = [], ask = (method: string): Promise<Result<unknown, string>> => { seen.push(method); return Promise.resolve(ok(method === 'judge' ? 'it reads a secret' : null)); };
       const calls = sessionCalls({ workerId: 'room-1', ask, reads: by, weigh: () => Promise.resolve(null), asks: () => undefined });
-      expect(await calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '' }, { signal: new AbortController().signal, asked: () => { seen.push('told'); } })).toEqual(told);
+      expect(await calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '', cwd: '' }, { signal: new AbortController().signal, asked: () => { seen.push('told'); } })).toEqual(told);
       expect(seen).toEqual(['judge', 'told', ...methods.slice(1)]);
     });
 
   it('is refused where the daemon found something in it and is gone before its card is answered', async () => {
     const ask = (method: string): Promise<Result<unknown, string>> => Promise.resolve(method === 'judge' ? ok('it reads a secret') : GONE);
     const calls = sessionCalls({ workerId: 'room-1', ask, reads: { callsIn: reads.callsIn }, weigh: () => Promise.resolve(null), asks: () => undefined });
-    expect(await calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '' })).toEqual({ refused: 'it reads a secret, and Briefy could not be asked. Open Briefy, then try again.' });
+    expect(await calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '', cwd: '' })).toEqual({ refused: 'it reads a secret, and Briefy could not be asked. Open Briefy, then try again.' });
   });
 
   it('says everything it is asked about, not the first alone', async () => {
     const by: SessionReads = { callsIn: () => [{ kind: 'read', path: 'notes.txt' }, { kind: 'read', path: '.env' }, { kind: 'shell', command: 'git stash clear' }] };
     expect((await said('Many', {}, GONE, by)).said).toEqual({ refused: 'it reads a secret; it throws away stashed work, which ^Z cannot bring back, and Briefy could not be asked. Open Briefy, then try again.' });
+  });
+});
+
+describe('what a call does', () => {
+  it('is read in the folder the call runs in, where its hook names one', () => {
+    const calls: readonly OwnCall[] = [{ kind: 'shell', command: 'rm -rf notes' }, { kind: 'read', path: '.env' }, { kind: 'other', name: 'x', input: null }];
+    const at = (cwd: string): unknown => callsAt({ callsIn: () => calls }, { tool: 'Bash', input: null, id: '', log: '', cwd });
+    expect([at(''), at('/elsewhere')]).toEqual([calls, [{ kind: 'shell', command: 'rm -rf notes', from: '/elsewhere' }, { kind: 'read', path: '/elsewhere/.env', from: '/elsewhere' }, calls[2]]]);
   });
 });
 

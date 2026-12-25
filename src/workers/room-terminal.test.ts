@@ -190,8 +190,8 @@ describe('a room', () => {
     ['is asked about by its CLI', { asks: 'it publishes' }, { permissionDecision: 'ask', permissionDecisionReason: 'Briefy asks first: it publishes' }]] as const)('with no sandbox, a call %s, and neither the sandbox’s paths nor its rule are read for it', async (_what, said, answered) => {
     const heard: unknown[] = [], input = { file_path: '/etc/hosts', content: 'git push' };
     const calls: RoomTerminal['calls'] = (call) => { heard.push(call); return Promise.resolve(said); };
-    expect(await answerTo({ tool_use_id: 'c-1', transcript_path: '/a/log', tool_name: 'Write', tool_input: input }, { calls })).toMatchObject({ hookSpecificOutput: answered });
-    expect(heard).toEqual([{ tool: 'Write', input, id: 'c-1', log: '/a/log' }]);
+    expect(await answerTo({ tool_use_id: 'c-1', transcript_path: '/a/log', cwd: '/elsewhere', tool_name: 'Write', tool_input: input }, { calls })).toMatchObject({ hookSpecificOutput: answered });
+    expect(heard).toEqual([{ tool: 'Write', input, id: 'c-1', log: '/a/log', cwd: '/elsewhere' }]);
   });
 
   onHost('owns its session, and its row follows the hooks and the title through a turn', async () => {

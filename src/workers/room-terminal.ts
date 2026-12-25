@@ -78,8 +78,8 @@ const endedBy = (hook: Hook, refusal: string | null): RoomNews | null => {
 
 type Called = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
 /** The same of a session with no sandbox: the CLI's own permission mode decides each call Briefy says nothing of. */
-const openAnswer = async (calls: SessionCalls, floor: RoomTerminal['floor'], { tool_name: tool, tool_input: input, tool_use_id: id = '', transcript_path: log }: Called, waiting: Waiting | undefined): Promise<HookAnswer | null> => {
-  const said = await calls({ tool, input, id, log }, waiting);
+const openAnswer = async (calls: SessionCalls, floor: RoomTerminal['floor'], { tool_name: tool, tool_input: input, tool_use_id: id = '', transcript_path: log, cwd = '' }: Called, waiting: Waiting | undefined): Promise<HookAnswer | null> => {
+  const said = await calls({ tool, input, id, log, cwd }, waiting);
   if (said === null) return null;
   return 'refused' in said ? { permissionDecision: 'deny', permissionDecisionReason: said.refused } : { permissionDecision: floor, permissionDecisionReason: `Briefy asks first: ${said.asks}` };
 };

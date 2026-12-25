@@ -9,7 +9,7 @@ import { ownCallOf } from './claude-calls.js';
 import { modeSaid } from './claude-controls.js';
 import { PLAN_TOOLS } from './claude-plan.js';
 import { QUESTION_TOOL } from './claude-question.js';
-import { folderOf, fromItsFolder } from './command-actions.js';
+import { folderOf, fromItsFolder, placedIn } from './command-actions.js';
 import type { AsYou, OwnCall } from './types.js';
 
 /** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
@@ -28,13 +28,6 @@ const ranIn = (state: Session): { readonly jailed?: true; readonly asYou?: true 
 /** The folder a call runs in, where the CLI has moved from the chat's: into a worktree, or by a command's own `cd`. Read in
  *  the person's own launch alone; the sandboxed one stays in the folder it was opened in. */
 const movedTo = (state: Session, at: string | undefined): string | undefined => (state.asYou === undefined || at === undefined || at === '' || at === state.cwd ? undefined : at);
-const placedIn = (call: OwnCall, from: string | undefined): OwnCall => {
-  if (from === undefined || call.kind === 'other') return call;
-  if (call.kind === 'shell') return { ...call, from };
-  const at = (path: string): string => resolve(from, path), placed = { path: at(call.path), from };
-  if (call.kind === 'read') return { ...call, ...placed, ...(call.files === undefined ? {} : { files: call.files.map(at) }) };
-  return { ...call, ...placed };
-};
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and each command
  *  and read with the folder of the session's own saved outputs. `at`: the folder the CLI said it runs in. */
 export const callIn = (state: Session) => (tool: string, input: Readonly<Record<string, unknown>>, at?: string): OwnCall => placedIn(callOfTool(state, tool, input), movedTo(state, at));
