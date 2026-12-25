@@ -27,16 +27,24 @@ const ROWS: Readonly<Record<Callback, Row>> = {
 };
 const methods = Object.keys(ROWS).filter((method): method is Callback => method in ROWS);
 
-type Session = { readonly ask: (method: Callback) => Promise<Result<unknown, string>>; readonly leaves: AbortController; readonly told: RoomNews[]; readonly permitted: unknown[]; readonly unregister: () => void };
+type Session = { readonly ask: (method: Callback) => Promise<Result<unknown, string>>; readonly leaves: AbortController; readonly told: RoomNews[]; readonly permitted: unknown[]; readonly asked: unknown[]; readonly unregister: () => void };
 const session = (o: Partial<Pick<RoomSpawn, 'permit' | 'push' | 'told'>> = {}): Session => {
-  const leaves = new AbortController(), told: RoomNews[] = [], permitted: unknown[] = [];
+  const leaves = new AbortController(), told: RoomNews[] = [], permitted: unknown[] = [], asked: unknown[] = [];
   const room: RoomSpawn = {
     session: 's', resume: false, cli: { file: '', version: '', note: '' }, token: null, told: (news) => { told.push(news); return news.kind === 'asked' ? Promise.resolve('it lands on main') : undefined; },
     permit: (_req, _signal, how) => { permitted.push(how); return Promise.resolve('allow'); }, push: () => Promise.resolve(null), open: { environment: undefined }, leaves: leaves.signal, ...o,
   };
-  const { unregister } = registerKeeper({ ...rawSpawn({ cwd: '/repo', onPermission: () => Promise.resolve('deny') }), workerId: ID, bus: createBus(), forbid: () => null, allowHost: () => Promise.resolve(true) }, room, () => Promise.resolve(true));
-  return { leaves, told, permitted, unregister, ask: (method) => hearKeeperOn(PROTOCOL)(method, { workerId: ID, ...ROWS[method].value }) };
+  const { unregister } = registerKeeper({ ...rawSpawn({ cwd: '/repo', onPermission: () => Promise.resolve('deny') }), workerId: ID, bus: createBus(), forbid: () => null, allowHost: (at) => { asked.push(at); return Promise.resolve(true); } }, room, () => Promise.resolve(true));
+  return { leaves, told, permitted, asked, unregister, ask: (method) => hearKeeperOn(PROTOCOL)(method, { workerId: ID, ...ROWS[method].value }) };
 };
+
+describe('a site a held session asks for', () => {
+  it('reaches the daemon as it was asked, a raw connection to a port as one', async () => {
+    const s = session(), sent = [{ host: 'db.test', port: 5432, tunnel: true }, { host: 'site.test', port: 8080 }];
+    try { for (const at of sent) await hearKeeperOn(PROTOCOL)('egress', { workerId: ID, ...at }); } finally { s.unregister(); }
+    expect(s.asked).toEqual(sent.map((at) => ({ ...at, workerId: ID })));
+  });
+});
 
 describe('a call of an open session', () => {
   it.each(methods)('%s is answered until its task goes on in the sandbox, and does nothing for it from then on', async (method) => {

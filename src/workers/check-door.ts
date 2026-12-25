@@ -139,11 +139,11 @@ const doorsFor = ({ open }: { readonly open: boolean }): DoorOf => {
   return sealed === null ? () => null : codeHostDoor(authorityFrom(sealed));
 };
 
-/** What a run is told to trust so that door can answer it, once its file is there. */
-const trustFor = async ({ open }: { readonly open: boolean }): Promise<Readonly<Record<string, string>>> => {
-  if (!open) return {};
+/** What a run is told, with what to trust so that door can answer it, once its file is there. */
+const trusting = async (told: Readonly<Record<string, string>>, { open }: { readonly open: boolean }): Promise<Readonly<Record<string, string>>> => {
+  if (!open) return told;
   await codeHostReady();
-  return codeHostTrust();
+  return codeHostTrust(told);
 };
 
 type Run<T> = (at: Jailed, told: Readonly<Record<string, string>>, waited: () => number, started?: (pid: number) => void) => Promise<T>;
@@ -191,8 +191,7 @@ export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>)
   try {
     const port = (await door.listening?.()) ?? 0;
     if (port === 0) return refusing(await run(jailed, {}, () => 0), [EVERY_SITE]);
-    const own = ownNames(), trust = await trustFor({ open });
-    const at = jailed.through(port, open), told = { ...door.env(CHECK), NO_PROXY: own, no_proxy: own, ...trust };
+    const own = ownNames(), told = await trusting({ ...door.env(CHECK), NO_PROXY: own, no_proxy: own }, { open }), at = jailed.through(port, open);
     const ran = await watched(port, (started) => run(at, told, clock.waited, started));
     return refusing(ran, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
   } finally {

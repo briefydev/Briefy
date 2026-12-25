@@ -82,9 +82,18 @@ const formsOf = (value: string): readonly string[] => {
   return [...new Set([uri, strict, lower(uri), lower(strict), json, json.replaceAll('/', '\\/'), value])];
 };
 
-/** `text` with each of `values`, in each of its forms, said as `[secret hidden]`. */
+/** **The passwords Briefy's own proxy gave out and still takes.** Known by value, as no format tells one, and no secret of
+ *  the user's: a command that prints its own (a JVM says the options it was given) has read none. */
+const passes = new Set<string>();
+export const passGiven = (password: string): void => { passes.add(password); };
+export const passEnded = (password: string | undefined): void => { if (password !== undefined) passes.delete(password); };
+
+/** `text` with each of `values`, in each of its forms, and each password of the proxy's said as `[secret hidden]`. */
 const valuesHidden = (text: string, values: readonly string[]): string =>
-  values.flatMap(formsOf).reduce((said, form) => said.replaceAll(form, SECRET_HIDDEN), text);
+  [...values, ...passes].flatMap(formsOf).reduce((said, form) => said.replaceAll(form, SECRET_HIDDEN), text);
+
+/** `text` with each password of the proxy's said as `[secret hidden]`. */
+export const passesHidden = (text: string): string => valuesHidden(text, []);
 
 /** `text` with every credential in it, by its format or as one of `held`, said as `[secret hidden]`; the words stay. */
 export const credentialsHidden = (text: string, held: readonly string[]): string => valuesHidden(text, held).replace(new RegExp(CREDENTIAL, 'gu'), SECRET_HIDDEN);

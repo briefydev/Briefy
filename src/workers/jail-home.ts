@@ -22,7 +22,7 @@ import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js'
 import { seeCacheLogins } from './cache-logins.js';
 import { installedCaches } from './installed-caches.js';
 import { installedPrograms, lookForInstalled } from './installed-programs.js';
-import { jailTemps, NPM_CONTENT, trustBundle } from './scratch.js';
+import { jailTemps, NPM_CONTENT, trustBundles } from './scratch.js';
 
 /** Open under the home, each as a path from it. One with a folder in it opens that much of its first folder alone:
  *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins; `.npm/_cacache` is npm's,
@@ -115,7 +115,7 @@ export type Owned = { readonly vouched: readonly string[]; readonly written?: re
 export const RUNTIME = real(process.execPath);
 const ownedBy = (s: JailSpec): Owned => ({
   vouched: [paths.home, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.cache === undefined ? [] : [s.cache]), ...jailTemps(s, () => []).own.filter((t) => s.temps?.includes(t) !== true)],
-  written: [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.temps ?? []), ...[s.scratch, s.goalFiles].filter((p) => p !== undefined), trustBundle()],
+  written: [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.temps ?? []), ...[s.scratch, s.goalFiles].filter((p) => p !== undefined), ...Object.values(trustBundles())],
   exact: [...(s.linked ?? []), ...(s.named ?? []), ...(forwards(s) ? [RUNTIME] : [])],
 });
 

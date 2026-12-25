@@ -10,7 +10,7 @@ import { err } from '../core/result.js';
 import { ANY_SITE_GRANT, grantState } from '../memory/grants.js';
 import { createTaint } from '../tools/taint.js';
 import type { CheckReach } from '../workers/check-door.js';
-import type { EgressPolicy } from '../workers/egress.js';
+import type { EgressAsk, EgressPolicy } from '../workers/egress.js';
 import { namesBeingAsked, SETTING } from '../workers/kept-out-fixture.js';
 import { closedLine, createAsker } from './ask.js';
 import { fakeDone } from './completion-fixture.js';
@@ -132,6 +132,32 @@ describe('the egress policy', () => {
     expect(p.cards).toEqual(['a worker wants to reach example.com', 'a worker wants to reach example.com:8080', 'a worker wants to reach example.com:8081']);
   });
 
+  it('gives a raw connection to a port a card of its own, by site and port', async () => {
+    const p = heldCards(ALWAYS), at = { host: 'db.example.com', workerId: 'w-1', port: 8080 } as const;
+    expect(await p.allowed(at)).toBe(true);
+    expect(await p.allowed({ ...at, tunnel: true })).toBe(true);
+    expect(await p.allowed({ ...at, port: 5432, tunnel: true })).toBe(true);
+    expect(p.cards).toEqual(['8080', '8080/tcp', '5432/tcp'].map((port) => `a worker wants to reach example.com (db.example.com:${port})`));
+    const later = egressPolicy({ store: p.store, asker: { withdraw: () => 0, ask: vi.fn(() => Promise.resolve('no')) }, bus: p.bus, repo: REPO }), on = { host: 'example.com', workerId: 'w-2' };
+    expect([await later({ ...on, port: 5432, tunnel: true }), await later({ ...on, port: 5432 }), await later({ ...on, port: 5433, tunnel: true })]).toEqual([true, false, false]);
+  });
+
+  it('keeps an “always” for a port’s web pages, or one that names no port, from a raw connection to it', async () => {
+    const p = heldCards('no'), now = Date.now();
+    for (const target of ['example.com:8080', 'example.com']) {
+      const given = p.store.grant({ repo: REPO, tool: 'egress', target, createdAt: now, expiresAt: now + 60_000, source: 'egress:w-old' });
+      if (!given.ok) throw given.error;
+    }
+    const on = { host: 'example.com', workerId: 'w-1' };
+    expect([await p.allowed({ ...on, port: 8080 }), await p.allowed({ ...on, port: 8080, tunnel: true }), await p.allowed({ ...on, port: 80, tunnel: true })]).toEqual([true, false, false]);
+  });
+
+  it('refuses a raw connection to a git host or a registry packages are published to, with no card', async () => {
+    const p = heldCards(ONCE);
+    for (const host of ['github.com', 'registry.npmjs.org']) expect(await p.allowed({ host, workerId: 'w-1', port: 22, tunnel: true })).toBe(false);
+    expect(p.cards).toEqual([]);
+  });
+
   it('holds a no for that worker, never asking twice', async () => {
     const p = heldCards('no');
     expect(await p.allowed({ host: 'example.com', workerId: 'w-1' })).toBe(false);
@@ -236,7 +262,7 @@ const proxied = (store = seedStore([]), repo = REPO) => {
   };
   return {
     store, bus, asker, raised, release, starts, move, taint, close,
-    reach: (workerId: string, host = 'docs.example.com') => allows({ host, workerId }),
+    reach: (workerId: string, host = 'docs.example.com', port: Pick<EgressAsk, 'port' | 'tunnel'> = {}) => allows({ host, workerId, ...port }),
     running: (workerId: string): string => filedTask({ store }, `read the docs on ${workerId}`, { state: 'running', workerId }),
     /** The runner's own word on a run's end: a failure, or a pause. */
     ends: (id: string, why: string): void => { announce({ store, bus, curator: createCurator(store, bus, REPO), repo: REPO }, id, err(why), ''); },
@@ -714,6 +740,15 @@ describe('a card answered “any site for this task”', () => {
     await p.taint.of(id);
     return p.kept();
   };
+
+  it('covers https and plain http, and never a raw connection to a port, whose card does not offer it', async () => {
+    const p = proxied(), id = p.running('w-1'), first = p.reach('w-1', 'a.org');
+    await p.answered(ANY, first);
+    expect(await p.reach('w-1', 'b.org', { port: 8080 })).toBe(true);
+    const raw = p.reach('w-1', 'a.org', { port: 22, tunnel: true });
+    await vi.waitFor(() => { expect(p.asker.pending().map((q) => [q.text, q.options.includes(ANY)])).toEqual([[`#${id} wants to reach a.org:22/tcp`, false]]); });
+    expect(await p.answered('no', raw)).toEqual([false]);
+  });
 
   it('lets the task’s other waiting sites and its later ones through, each said on its row, and no other task’s', async () => {
     const p = proxied();

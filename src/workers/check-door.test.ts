@@ -87,9 +87,9 @@ describe('the door of one run of a check', () => {
     const cwd = await tempDir(), beside = join(await tempDir(), 'beside');
     writeFileSync(beside, 'held\n');
     const jail = jailFor({ backend: hostBackend(), worktree: cwd, writable: [], guarded: [], vendor: [], net: 'local', doors: [], home: dirname(tmpdir()), denied: [], scratch: await tempDir() });
-    const read = jail.wrap('/bin/sh', ['-c', 'head -n 1 "$npm_config_cafile"; cat "$0"; true', beside]);
+    const read = jail.wrap('/bin/sh', ['-c', 'head -n 1 "$npm_config_cafile"; [ -r "${npm_config_cafile%pem}jks" ] && echo for Java; cat "$0"; true', beside]);
     const ran = await reachingAs(REPO, '4', () => runCheck(cwd, read, { ms: 20_000 }));
-    expect(ran.stdout).toBe('-----BEGIN CERTIFICATE-----\n');
+    expect(ran.stdout).toBe('-----BEGIN CERTIFICATE-----\nfor Java\n');
   });
 
   /** Whether a site is let through at the door of the run it is told about. */
@@ -201,6 +201,12 @@ describe('a check in its jail', () => {
     const dir = await tempDir();
     return command(dir, 'unit', checksJail(dir).wrap('/bin/sh', ['-c', line]));
   };
+
+  onHost('keeps the password of its proxy out of what it said, whatever it prints', async () => {
+    const said = await checked('echo "$HTTPS_PROXY"; echo "$JAVA_TOOL_OPTIONS" >&2; exit 1');
+    expect(said.evidence).toContain(':[secret hidden]@127.0.0.1');
+    expect(said.evidence).toContain('-Dhttps.proxyPassword=[secret hidden]');
+  });
 
   onHost('is red with the host it tried to reach, where its tool was refused one', async () => {
     const red = await checked('curl -sS --max-time 10 https://github.com/');

@@ -919,14 +919,21 @@ sandbox too:
   runs on, and none of your others.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
-  list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
+  list (model APIs, git hosts, package registries, and the download hosts of Gradle, Maven, Android, CocoaPods, rustup, Node and Electron, with `plugins-artifacts.gradle.org`, where Gradle's plugin portal sends a download), allowed for this repo, or allowed on a card you answered.
   A task's card also offers “any site for this task”: every site it asks for by name passes with no further card,
   each one said in the conversation, until its work lands, it fails or is stopped, it reads a secret, or you revoke it in
   `/memory`. A restart of Briefy keeps it, but not for an agent in a tab. The task could send project files to any of them.
-  On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
+  On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems, the Gradle plugin portal and `plugins-artifacts.gradle.org`), a
   sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
   whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
-  HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
+  A card for plain HTTP, or for any port but 443, names the host and port; approvals cover that port only, and the list covers HTTP 80 and
+  HTTPS 443. A connection to another port that is not plain HTTP gets its own card, marked `/tcp`, which neither “any site for this task”
+  nor an approval for plain HTTP covers. A sandboxed command opens none to a git host or such a registry. Java programs are told the proxy in `JAVA_TOOL_OPTIONS`, which
+  Java repeats in one line on its error output. On Linux a
+  program that sends the proxy no password still reaches what its sandbox may, as the sandbox itself gives the password; a
+  password the program does send is kept. On macOS such a program, Maven before 3.10 among them, reaches the listed hosts from a
+  worker's commands and no site at all from the chat's or from a check, which need what it downloads to be there already; use Maven 3.10 or later.
+  Maven 3.9.0 does not take the proxy from those properties, on either system: use 3.9.1 or later, or pass `-Dmaven.resolver.transport=wagon`.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card

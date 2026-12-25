@@ -15,13 +15,14 @@ import { log } from '../core/log.js';
 import { attempt } from '../core/result.js';
 import { siteOf } from '../core/site.js';
 import { anySiteAnswers } from '../memory/any-site.js';
-import { allowSite, EGRESS_GRANT, siteGranted, siteTarget } from '../memory/grants.js';
+import { allowSite, EGRESS_GRANT, siteGranted, siteTarget, type SiteAt } from '../memory/grants.js';
 import type { Store } from '../memory/store.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import { closesTask, endsTask, isClosed, isKill, isOver } from '../memory/task-end.js';
 import type { Taint } from '../tools/taint.js';
 import { EGRESS_RULES, onList, TUNNELS_PER_WORKER, type Egress, type EgressAsk, type EgressPolicy, type EgressRules } from '../workers/egress.js';
 import { checksReachBy, type CheckReach } from '../workers/check-door.js';
+import { isCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { ownAnswer, WITHDRAWN, type Asker } from './ask.js';
 
@@ -35,7 +36,7 @@ const HTTPS = 443;
 export type EgressDeps = { readonly store: Pick<Store, 'grant' | 'grants' | 'matchGrant' | 'revokeGrant' | 'events' | 'onRow' | 'task' | 'tasks' | 'goalTasks'>; readonly asker: Pick<Asker, 'ask' | 'withdraw'> & Partial<Pick<Asker, 'pending' | 'answer'>>; /** What a task has read that is a secret; absent, `ANY` is never offered. */ readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'>; readonly bus: Pick<EventBus, 'emit' | 'subscribe'>; readonly repo: string; /** How the proxy holds each worker to its own (`egressRulesOf`); absent, Briefy's own. */ readonly rules?: EgressRules };
 /** A check that asks: the task its reach is said on, and the task or goal whose work it runs. */
 type ByCheck = { readonly taskId: string; readonly work: string; /** Its run waits on no card any more. */ readonly unasked?: (() => boolean) | undefined };
-type Requester = { readonly workerId: string; readonly taskId: string | null; readonly port: number; readonly plain: boolean; readonly check?: ByCheck | undefined };
+type Requester = { readonly workerId: string; readonly taskId: string | null; readonly port: number; readonly tunnel?: true | undefined; readonly plain: boolean; readonly check?: ByCheck | undefined };
 
 /** The proxy's rules as the config says them (scale step 2): each worker's password, its tunnels' limit, and each
  *  worker held to a port of its own and its doors. */
@@ -70,9 +71,9 @@ const verdictOf = (answer: string): boolean | null => (answer === LAPSED || !own
 /** A site's card as it reads: who wants it, where, and what each answer lets through, said before it is taken and after. */
 const cardOf = (host: string, site: string, o: Requester, any = false): { readonly text: string; readonly covers: Readonly<Record<string, string>>; readonly destination: string } => {
   const who = o.taskId === null ? 'a worker' : `#${o.taskId}`;
-  const destination = o.plain ? siteTarget(host, o.port) : host;
+  const destination = o.plain ? siteTarget(host, o.port, o.tunnel) : host;
   const reach = site === host ? destination : `${site} (${destination})`;
-  const scope = `${site} and its hosts on port ${String(o.port)}`;
+  const scope = `${site} and its hosts on port ${String(o.port)}${o.tunnel === true ? ', by any protocol' : ''}`;
   return { text: `${o.check === undefined ? '' : 'a check of '}${who} wants to reach ${reach}`, destination, covers: { [ONCE]: `${scope} for this worker's life, and for the checks of its work`, [ALWAYS]: `${scope} for this repo’s workers and chat, ${GRANT_LASTS} or until you revoke it`, [NO]: 'refused — its request fails', ...(any ? { [ANY]: `every site ${who} asks for by name, until its work lands, it fails or is stopped, or it reads a secret — it could send project files to any of them` } : {}) } };
 };
 
@@ -116,15 +117,15 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
     }
   };
   const taskFor = (workerId: string, check?: ByCheck): string | null => check?.taskId ?? taskOf(d.store, workerId);
-  const through = (o: { readonly host: string; readonly site: string; readonly port: number; readonly workerId: string; readonly check?: ByCheck | undefined; readonly why: typeof LIST_WHY | typeof OPEN_WHY | typeof GRANT_WHY | typeof ANY_WHY | typeof ONCE_WHY }): true => {
-    const key = `${o.check?.work ?? ''}\u0000${o.workerId}\u0000${siteTarget(o.site, o.port)}`;
+  const through = (o: SiteAt & { readonly site: string; readonly workerId: string; readonly check?: ByCheck | undefined; readonly why: typeof LIST_WHY | typeof OPEN_WHY | typeof GRANT_WHY | typeof ANY_WHY | typeof ONCE_WHY }): true => {
+    const key = `${o.check?.work ?? ''}\u0000${o.workerId}\u0000${siteTarget(o.site, o.port, o.tunnel)}`;
     if (told.has(key)) {
       keep();
       return true;
     }
     told.add(key);
     const by = askerOf(o);
-    const reach: Reach = { taskId: taskFor(o.workerId, o.check) ?? '', kind: o.why.kind, detail: `${by}reached ${siteTarget(o.site, o.port)} without asking — ${o.why.words}`, why: siteTarget(o.host, o.port) };
+    const reach: Reach = { taskId: taskFor(o.workerId, o.check) ?? '', kind: o.why.kind, detail: `${by}reached ${siteTarget(o.site, o.port, o.tunnel)} without asking — ${o.why.words}`, why: siteTarget(o.host, o.port, o.tunnel) };
     const again = `${reach.taskId}\u0000${reach.detail}`; if (reach.taskId === '' || !told.has(again)) unkept.push(reach); told.add(again);
     keep(); if (o.why === ANY_WHY) anyFor.used(reach.taskId);
     if (unkept.includes(reach)) log(`egress: ${reach.detail} (${reach.why}); its record could not be written yet`);
@@ -159,22 +160,22 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
   };
   const takeDown = (key: string, gone: Gone, cause?: 'stopped'): void => { attempt(() => d.asker.withdraw(key, cause)); gone.end(); };
   /** **A card closed by nobody's words**: every task that waited on it goes on without the site, each said on its row. */
-  const nobodys = (o: { readonly site: string; readonly destination: string; readonly port: number; readonly taskId: string; readonly check?: ByCheck | undefined }): null => {
+  const nobodys = (o: Omit<SiteAt, 'host'> & { readonly site: string; readonly destination: string; readonly taskId: string; readonly check?: ByCheck | undefined }): null => {
     const sites = o.check === undefined ? lapsed : ofChecks;
-    sites.set(o.taskId, new Set([...(sites.get(o.taskId) ?? []), siteTarget(o.site, o.port)]));
+    sites.set(o.taskId, new Set([...(sites.get(o.taskId) ?? []), siteTarget(o.site, o.port, o.tunnel)]));
     attempt(() => d.bus.emit({ type: 'task.alert', taskId: o.taskId, kind: 'skipped', detail: `went on without ${o.site}: nobody answered its card — ${o.check === undefined ? 'its next command that wants it' : `/resume ${o.taskId}`} asks again`, why: o.destination }));
     return null;
   };
   /** The tasks you said `ANY` to. */
   const anyFor = anySiteAnswers(d);
-  /** Whether `ANY` may cover this: a site by name, never an address or this machine's own, for a task that has read no
+  /** Whether `ANY` may cover this: a site by name, over https or plain http, never an address or this machine's own, for a task that has read no
    *  secret, nor may have — what leaves after one is asked about site by site. */
-  const mayCover = (taskId: string | null, host: string): taskId is string => taskId !== null && isIP(host) === 0 && host.includes('.') && anyFor.clear(taskId);
-  const anySite = (taskId: string | null, host: string): boolean => mayCover(taskId, host) && anyFor.stands(taskId);
+  const mayCover = (taskId: string | null, { host, tunnel }: Pick<SiteAt, 'host' | 'tunnel'>): taskId is string => taskId !== null && tunnel !== true && isIP(host) === 0 && host.includes('.') && anyFor.clear(taskId);
+  const anySite = (taskId: string | null, at: Pick<SiteAt, 'host' | 'tunnel'>): boolean => mayCover(taskId, at) && anyFor.stands(taskId);
   /** `ANY` said on a card: the task's other cards that offered it take it too, each site said, as nobody named it. The
    *  card's own site is let through as once — all the yes comes to where a secret was read while the card was up. */
   const openTo = (taskId: string, reach: Omit<Parameters<typeof through>[0], 'why'>): typeof ONCE => {
-    if (!mayCover(taskId, reach.host)) return ONCE;
+    if (!mayCover(taskId, reach)) return ONCE;
     if (anyFor.stands(taskId)) through({ ...reach, why: ANY_WHY });
     else anyFor.say(taskId, reach.workerId);
     for (const { questionId, options } of [...(d.asker.pending?.() ?? [])]) if (questionId.startsWith(`${cardsOf(taskId)}:`) && options.includes(ANY)) d.asker.answer?.(questionId, ANY);
@@ -182,8 +183,8 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
   };
   /** The card for one worker, site and port, asked once however many connections — and hosts of it — wait on it. */
   const ask = async (host: string, site: string, o: Requester & { readonly gone: Gone; readonly key: string }): Promise<string> => {
-    const { workerId, taskId } = o;
-    const any = mayCover(taskId, host);
+    const { workerId, taskId, tunnel } = o;
+    const any = mayCover(taskId, { host, tunnel });
     const { text, covers, destination } = cardOf(host, site, o, any);
     const leave = taskId === null ? undefined : d.bus.subscribe((e) => { if (endsTask(e, taskId)) takeDown(o.key, o.gone, isKill(e) ? 'stopped' : undefined); });
     const id = `${o.key}:card`;
@@ -192,15 +193,15 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
     const answer = await Promise.race([card, o.gone.ended]).finally(() => { leave?.(); stop(); });
     // Answered as its task ended: nothing is left to let through, and no grant is made.
     if (over(taskId)) return WITHDRAWN;
-    if (taskId !== null && answer === LAPSED) { attempt(() => d.asker.withdraw(o.key)); nobodys({ site, destination, port: o.port, taskId, check: o.check }); }
+    if (taskId !== null && answer === LAPSED) { attempt(() => d.asker.withdraw(o.key)); nobodys({ site, destination, port: o.port, tunnel: o.tunnel, taskId, check: o.check }); }
     if (any && answer === ANY) return openTo(taskId, { host, site, port: o.port, workerId, check: o.check });
-    if (answer === ALWAYS) allowSite(d, { host: site, port: o.port, source: `egress:${workerId}` });
+    if (answer === ALWAYS) allowSite(d, { host: site, port: o.port, tunnel, source: `egress:${workerId}` });
     return answer;
   };
   /** Let through with no card, and said: a grant of the repo's, or your `ANY` for the task. */
   const passes = (w: Omit<Parameters<typeof through>[0], 'why'> & { readonly taskId: string | null }): true | undefined => {
-    if (siteGranted(d.store, { repo: d.repo, host: w.host, port: w.port })) return through({ ...w, why: GRANT_WHY });
-    return anySite(w.taskId, w.host) ? through({ ...w, why: ANY_WHY }) : undefined;
+    if (siteGranted(d.store, { repo: d.repo, host: w.host, port: w.port, tunnel: w.tunnel })) return through({ ...w, why: GRANT_WHY });
+    return anySite(w.taskId, w) ? through({ ...w, why: ANY_WHY }) : undefined;
   };
   /** What a card's answer is to one who waited on it: its own answer where it asked it, else what
    *  lets it through with no card — or undefined, to ask its own. */
@@ -210,15 +211,15 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
     if (answer === LAPSED && w.ofCheck && !(w.own && o.check !== undefined)) return undefined;
     if (w.own) return verdictOf(answer);
     if (over(o.taskId)) return null;
-    const { taskId, port, workerId, check } = o;
-    return passes({ host, site, port, workerId, taskId, check }) ?? (answer === LAPSED && taskId !== null ? nobodys({ site, destination: cardOf(host, site, o).destination, port, taskId, check }) : undefined);
+    const { taskId, port, tunnel, workerId, check } = o;
+    return passes({ host, site, port, tunnel, workerId, taskId, check }) ?? (answer === LAPSED && taskId !== null ? nobodys({ site, destination: cardOf(host, site, o).destination, port, tunnel, taskId, check }) : undefined);
   };
   /** **One open card per site and port** : a task whose worker was replaced while its card was up — a rotation, a resume — joins the card that is up and takes its answer; what it answered is kept per worker, so "allow once"
    *  holds for the life of the worker it was said to. Another task waits for it, then goes through on the repo's grant
    *  where the answer made one, else asks its own — unless it ended while it waited. Null is a refusal nobody said. */
   const decide = async (host: string, site: string, o: Requester): Promise<boolean | null> => {
     const by = o.taskId ?? o.workerId;
-    const scope = siteTarget(site, o.port);
+    const scope = siteTarget(site, o.port, o.tunnel);
     for (let up = asking.get(scope); up !== undefined; up = asking.get(scope)) {
       const answer = await up.answer.catch(() => WITHDRAWN);
       if (asking.get(scope) === up) asking.delete(scope);
@@ -247,27 +248,28 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
     if ('taskId' in e && typeof e.taskId === 'string' && closesTask(e, e.taskId)) anyFor.end(e.taskId);
   });
   const stop = (): void => { unhear(); anyFor.stop(); };
-  const saidKey = (workerId: string, site: string, port: number): string => `${workerId}\u0000${siteTarget(site, port)}`;
-  const decided = async ({ host, workerId, port }: EgressAsk, check?: ByCheck): Promise<boolean | null> => {
+  const saidKey = (workerId: string, site: string, { port, tunnel }: Pick<SiteAt, 'port' | 'tunnel'>): string => `${workerId}\u0000${siteTarget(site, port, tunnel)}`;
+  const decided = async ({ host, workerId, port, tunnel }: EgressAsk, check?: ByCheck): Promise<boolean | null> => {
     const plain = port !== undefined;
-    const listed = onList(host, port);
+    const listed = onList(host, port, tunnel);
     port ??= HTTPS;
     const site = siteOf(host);
     if (listed) return through({ host, site, port, workerId, check, why: LIST_WHY });
-    if (workerId === '') return false;
+    // Read-only by its door on 443; what another port's protocol writes there, nothing reads.
+    if (workerId === '' || (tunnel === true && isCodeHost(host))) return false;
     // What the worker was told comes first: an install's hundreds of connections never read every task row (the review).
-    return said.get(saidKey(workerId, site, port)) ?? unsaid(host, site, { workerId, taskId: taskFor(workerId, check), port, plain, check });
+    return said.get(saidKey(workerId, site, { port, tunnel })) ?? unsaid(host, site, { workerId, taskId: taskFor(workerId, check), port, tunnel, plain, check });
   };
   /** A site its worker was not told of yet, decided once what its task read before this process is known. */
   const unsaid = async (host: string, site: string, o: Requester): Promise<boolean | null> => {
-    const { workerId, taskId, port, check } = o, recalled = taskId === null ? undefined : anyFor.recall(taskId);
+    const { workerId, taskId, port, tunnel, check } = o, recalled = taskId === null ? undefined : anyFor.recall(taskId);
     if (recalled !== undefined) await recalled;
-    if (passes({ host, site, port, workerId, taskId, check }) === true) return true;
-    if (isLapsed(taskId, siteTarget(site, port), check)) return null;
+    if (passes({ host, site, port, tunnel, workerId, taskId, check }) === true) return true;
+    if (isLapsed(taskId, siteTarget(site, port, tunnel), check)) return null;
     const allowed = await decide(host, site, o);
     // Under `ANY` nothing is kept for the worker: a secret read, or the task's end, is met at its next reach.
-    if (allowed !== null && !(allowed && anySite(taskId, host))) said.set(saidKey(workerNow(workerId, check), site, port), allowed);
-    return toldAs(allowed, taskId, siteTarget(site, port), check);
+    if (allowed !== null && !(allowed && anySite(taskId, { host, tunnel }))) said.set(saidKey(workerNow(workerId, check), site, o), allowed);
+    return toldAs(allowed, taskId, siteTarget(site, port, tunnel), check);
   };
   /** The task's worker by now: one replaced while its check's card was up leaves the answer to the next. */
   const workerNow = (workerId: string, check?: ByCheck): string => (check === undefined ? workerId : (workOf(check.taskId).at(-1)?.workerId ?? workerId));
@@ -286,6 +288,14 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
   };
   /** The task whose `ANY` its finished work still has: its own, until that is closed. A goal's branch has none. */
   const toLand = (work: string, last: TaskRow): string | null => (last.id === work && !isClosed(d.store, work) ? work : null);
+  /** What a check of work nobody is asked for may reach. */
+  const unasked = async ({ host, port: at, tunnel }: Omit<EgressAsk, 'workerId'>, { work, rows, last, workerId, check }: { readonly work: string; readonly rows: readonly TaskRow[]; readonly last: TaskRow; readonly workerId: string; readonly check: ByCheck }): Promise<boolean> => {
+    const port = at ?? HTTPS, site = siteOf(host), reach = { host, site, port, tunnel, workerId, check };
+    if (tunnel === true && isCodeHost(host)) return false;
+    if (onList(host, at, tunnel)) return through({ ...reach, why: LIST_WHY });
+    await anyFor.recall(work);
+    return passes({ ...reach, taskId: toLand(work, last) }) ?? (onceOfAll(rows).includes(siteTarget(site, port, tunnel)) && through({ ...reach, why: ONCE_WHY }));
+  };
   /** **What the checks of one task's or goal's work may reach** (`workers/check-door.ts`): what its worker may. An
    *  unfinished task's check asks on that task's card. Nobody is asked for work that is over, nor for a goal's branch: there the
    *  list, the repo's grants, a site every task of it was let through to once and, for a task's own work, its `ANY` are all of it. */
@@ -295,12 +305,9 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & Required<Pick<Egress
       if (last === undefined) return false;
       const check = { taskId: last.id, work, unasked: ask.unasked }, workerId = last.workerId ?? '';
       if (last.id === work && workerId !== '' && !over(work)) return decided({ ...ask, workerId }, check);
-      const { host } = ask, port = ask.port ?? HTTPS, site = siteOf(host), reach = { host, site, port, workerId, check };
-      if (onList(host, ask.port)) return through({ ...reach, why: LIST_WHY });
-      await anyFor.recall(work);
-      return passes({ ...reach, taskId: toLand(work, last) }) ?? (onceOfAll(rows).includes(siteTarget(site, port)) && through({ ...reach, why: ONCE_WHY }));
+      return unasked(ask, { work, rows, last, workerId, check });
     },
-    refused: (host) => said.get(saidKey(workOf(work).at(-1)?.workerId ?? '', siteOf(host), HTTPS)) === false,
+    refused: (host) => said.get(saidKey(workOf(work).at(-1)?.workerId ?? '', siteOf(host), { port: HTTPS })) === false,
     answers: () => {
       const grants = d.store.grants(d.repo), now = Date.now();
       const always = grants.ok ? grants.value.filter((g) => g.tool === EGRESS_GRANT && g.revokedAt === null && g.expiresAt > now).map((g) => g.target) : [];

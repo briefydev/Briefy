@@ -3,6 +3,7 @@
 import { EGRESS_RULES, type Egress, type EgressPolicy, type ProxyRules } from './egress.js';
 import { workerEnv } from './env.js';
 import type { KeeperOpen } from './keeper-wire.js';
+import { javaTold } from './java-trust.js';
 import { forwardsFor } from './login-mask.js';
 import { authoritiesOf, besideProxy, onwardOf, sendOnward } from './onward.js';
 import type { TerminalEnvironment } from './terminal-env.js';
@@ -50,13 +51,15 @@ export type Start = {
   readonly end: () => void;
 };
 const unproxied = (workerId: string, { through }: Through): readonly string[] => (through ? [PASSES_PROXY] : forwardsFor(workerId) ? [LOGIN_PASSES_PROXY] : []);
+/** The proxy an open session is told, with the options the user's environment gives every JVM. */
+const besideJava = (told: Readonly<Record<string, string>>, user: Readonly<Record<string, string>>): Readonly<Record<string, string>> => ({ ...told, ...javaTold(user, told['JAVA_TOOL_OPTIONS'] ?? '') });
 type Asked = Pick<KeeperOpen, 'open' | 'workerId' | 'cwd'>;
 const openStart = async (s: Asked, environment: TerminalEnvironment | undefined): Promise<Start> => {
   const variables = (): Readonly<Record<string, string>> => environment?.variables() ?? workerEnv();
   const authorities = await authoritiesOf(variables(), s.cwd), over = new AbortController(), way = onwardOf(variables(), authorities, over.signal), stop = sendOnward(s.workerId, way);
   return {
     open: true, rules: { ...EGRESS_RULES, tunnels: 0, open: { way } }, policy: () => () => Promise.resolve(true),
-    told: (egress, { through }) => (through ? egress.env(s.workerId) : besideProxy(variables())),
+    told: (egress, { through }) => (through ? besideJava(egress.env(s.workerId), variables()) : besideProxy(variables())),
     notes: ({ through }) => [...(environment === undefined ? [NO_ENVIRONMENT] : []), ...(way.unused ? unproxied(s.workerId, { through }) : [])],
     end: () => { over.abort(); stop(); },
   };

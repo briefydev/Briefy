@@ -85,7 +85,7 @@ export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenM
    *  waited on — and any other host the daemon's to say. On a strict proxy every host is, the list's too. */
   const policyOf = (id: number, { strict = false }: EgressRules) => async (at: EgressAsk): Promise<boolean | null> => {
     const said = ask(answers, (q) => ({ t: 'ask', q, id, ask: at }));
-    return (!strict && onList(at.host, at.port)) || (await said);
+    return (!strict && onList(at.host, at.port, at.tunnel)) || (await said);
   };
   /** The real token behind a placeholder: kept `tokenMs`, unless its vendor just turned it away. */
   const realOf = (id: number, held: Held, placeholder: string): RealToken => async (turnedAway) => {

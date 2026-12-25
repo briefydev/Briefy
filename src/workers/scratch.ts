@@ -160,8 +160,12 @@ export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: bo
 export const CHECKOUT_PICTURES = join('shots', 'pages');
 export const picturesOf = (checkout: string): string => join(paths.home, CHECKOUT_PICTURES, scratchKey(checkout));
 /** The certificates a sandboxed command is told to trust (`code-host-door.ts codeHostTrust`): in the daemon's temp folder, which
- *  a lease's jail hides, so each jail opens this one file of it. Public, and named for this daemon. */
-export const trustBundle = (): string => join(tmpdir(), `briefy-code-hosts-${String(process.pid)}.pem`);
+ *  a lease's jail hides, so each jail opens these files of it alone. Public, and named for this daemon. `java`: the same
+ *  certificates in the key store a JVM reads. */
+export const trustBundles = (): { readonly pem: string; readonly java: string } => {
+  const at = join(tmpdir(), `briefy-code-hosts-${String(process.pid)}`);
+  return { pem: `${at}.pem`, java: `${at}.jks` };
+};
 
 /** …and the chat's. */
 export const CHAT_PICTURES = join('shots', 'chat');

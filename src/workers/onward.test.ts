@@ -13,6 +13,8 @@ import { callThrough, connectVia, joined, maskedRoom, portOf, proxyStandIn, tunn
 import { tryCatch } from '../core/result.js';
 import { authoritiesOf, besideProxy, dial, dialSecure, onwardOf, sendOnward, type Address } from './onward.js';
 import { LOGIN_PASSES_PROXY, PASSES_PROXY, startOf } from './keeper-start.js';
+import { unjailed } from './jail.js';
+import { egressFor } from './pool-room.js';
 import { TerminalEnvironment } from './terminal-env.js';
 import { roomAuthority } from './room-authority.js';
 
@@ -115,6 +117,20 @@ describe('an open session’s own proxy', () => {
     return { asks, egress, user: `${via.username}:${via.password}` };
   };
 
+  onHost('is all a JVM is told besides the user’s own certificates, and a worker with no sandbox is told of none', async () => {
+    const trust = '-Djavax.net.ssl.trustStore=/corp/trust.jks', yours = { JAVA_TOOL_OPTIONS: trust, SSL_CERT_FILE: '/corp/roots.pem', NODE_EXTRA_CA_CERTS: '/corp/roots.pem' };
+    const environment = TerminalEnvironment.from(yours), start = await startOf({ workerId: 'w-open', cwd: '/', open: { environment } }, environment);
+    const { egress } = await openProxy({});
+    try {
+      const { HTTPS_PROXY, JAVA_TOOL_OPTIONS = '' } = egress.env('w-open'), told = { ...yours, ...start.told(egress, { through: true }) };
+      expect(JAVA_TOOL_OPTIONS).toContain('-Dhttps.proxyPort=');
+      expect(told).toMatchObject({ ...yours, HTTPS_PROXY, JAVA_TOOL_OPTIONS: `${trust} ${JAVA_TOOL_OPTIONS}` });
+      expect(told.JAVA_TOOL_OPTIONS.split('trustStore=')).toHaveLength(2);
+      expect(start.told(egress, { through: false })).toEqual({});
+      expect(egressFor(egress, unjailed().net, 'w-open')).toEqual({});
+    } finally { start.end(); egress.close?.(); }
+  });
+
   onHost('carries any port on through the user’s proxy, with its login, and what the other end says first', async () => {
     const ssh = await portOf(rawServer((socket) => { socket.on('error', () => undefined); socket.write('SSH-2.0-stand-in'); socket.on('data', () => { socket.write('SSH-2.0-stand-in'); }); })), user = await proxyStandIn({ 'git.test:22': ssh });
     const { egress, user: who } = await openProxy({ HTTPS_PROXY: `http://me:p%20w@127.0.0.1:${String(user.port)}` });
@@ -180,7 +196,7 @@ describe('an open session’s own proxy', () => {
   onHost('reaches a caller without its password on the list alone, as every session’s does', async () => {
     const { egress, asks } = await openProxy({});
     try {
-      expect(await connectVia(egress.port(), 'git.test:22', 'w-open:wrong')).toBe('HTTP/1.1 403 Forbidden');
+      expect(await connectVia(egress.port(), 'git.test:22', 'w-open:wrong')).toContain('HTTP/1.1 407 Proxy Authentication Required');
       expect(asks).toEqual([]);
     } finally { egress.close?.(); }
   });
@@ -214,6 +230,11 @@ describe('a login call Briefy sends on for an open session', () => {
       for (const { m } of opened) expect(await callThrough(m, m.placeholder, '/v1/messages')).toEqual({ status: 200, body: 'answered' });
       expect([api.seen, one.asked, other.asked]).toEqual([['Bearer token-of-w-socks-1', 'Bearer token-of-w-socks-2'], [at], [at]]);
     } finally { for (const { m, stop } of opened) { stop(); m.forget(); } }
+  });
+
+  it('gives a JVM the user’s own options, and Briefy’s proxy after them', async () => {
+    const environment = TerminalEnvironment.from({ JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8' }), start = await startOf({ workerId: 'w-java', cwd: '/', open: { environment } }, environment);
+    try { expect(start.told({ port: () => 1, env: () => ({ JAVA_TOOL_OPTIONS: '-Dhttps.proxyPort=1' }) }, { through: true })).toEqual({ JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8 -Dhttps.proxyPort=1' }); } finally { start.end(); }
   });
 
   onHost('is not sent through a SOCKS4 proxy, which the session’s row says, and only where a login is sent on for it', async () => {

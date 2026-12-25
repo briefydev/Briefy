@@ -88,24 +88,27 @@ export const EGRESS_GRANT = 'egress';
 export const ANY_SITE_GRANT = 'any-site';
 /** The end of a grant its task's close ends, not a date. */
 export const NO_DATE = Number.MAX_SAFE_INTEGER;
-export const siteTarget = (host: string, port: number): string => `${host.includes(':') ? `[${host}]` : host}:${String(port)}`;
+export const siteTarget = (host: string, port: number, tunnel?: true): string => `${host.includes(':') ? `[${host}]` : host}:${String(port)}${tunnel === true ? '/tcp' : ''}`;
 const HTTP = 80, HTTPS = 443;
+/** Where a site is reached. `tunnel`: a raw connection to a port but 443 (`workers/egress.ts EgressAsk`). */
+export type SiteAt = { readonly host: string; readonly port: number; readonly tunnel?: true | undefined };
 /** **Whether an "always for this repo" covers this host and port**, for a worker's reach and the chat's alike: given for
- *  its site, which takes in its hosts. An old grant that names no port covers the web's own ports, never another. */
-export const siteGranted = (store: Pick<GrantStore, 'matchGrant'>, { repo, host, port }: { readonly repo: string; readonly host: string; readonly port: number }): boolean =>
-  [...new Set([siteOf(host), host].flatMap((at) => [siteTarget(at, port), ...(port === HTTP || port === HTTPS ? [at] : [])]))].some((target) => {
+ *  its site, which takes in its hosts. An old grant that names no port covers the web's own ports, never another, and one for
+ *  a port's web pages no `tunnel` to it. */
+export const siteGranted = (store: Pick<GrantStore, 'matchGrant'>, { repo, host, port, tunnel }: { readonly repo: string } & SiteAt): boolean =>
+  [...new Set([siteOf(host), host].flatMap((at) => [siteTarget(at, port, tunnel), ...(tunnel !== true && (port === HTTP || port === HTTPS) ? [at] : [])]))].some((target) => {
     const g = store.matchGrant({ repo, tool: EGRESS_GRANT, target, now: Date.now() });
     return g.ok && g.value !== null;
   });
 
 /** The sites a card asks about, and the repo whose grants of them are its yes. */
-export type SitesAsked = { readonly repo: string; readonly at: readonly { readonly host: string; readonly port: number }[] };
+export type SitesAsked = { readonly repo: string; readonly at: readonly SiteAt[] };
 type Cards = { readonly pending?: () => readonly { readonly questionId: string; readonly sites?: SitesAsked }[]; readonly answer?: (questionId: string, answer: string) => boolean };
 /** **Your "always for this repo" for a site**, kept, and the yes of every card up whose sites this repo's grants now all
  *  cover: a card for one more site than that still asks. A card that cannot be answered stays up. */
-export const allowSite = (d: { readonly store: Pick<GrantStore, 'grant' | 'matchGrant'>; readonly asker: Cards; readonly repo: string }, { host, port, source }: { readonly host: string; readonly port: number; readonly source: string }): void => {
+export const allowSite = (d: { readonly store: Pick<GrantStore, 'grant' | 'matchGrant'>; readonly asker: Cards; readonly repo: string }, { host, port, tunnel, source }: SiteAt & { readonly source: string }): void => {
   const now = Date.now(), { store, asker, repo } = d;
-  store.grant({ repo, tool: EGRESS_GRANT, target: siteTarget(host, port), createdAt: now, expiresAt: now + GRANT.ttlMs, source });
+  store.grant({ repo, tool: EGRESS_GRANT, target: siteTarget(host, port, tunnel), createdAt: now, expiresAt: now + GRANT.ttlMs, source });
   for (const { questionId, sites } of [...(asker.pending?.() ?? [])]) {
     if (sites?.repo === repo && sites.at.length > 0 && sites.at.every((at) => siteGranted(store, { repo, ...at }))) attempt(() => asker.answer?.(questionId, 'y'));
   }
