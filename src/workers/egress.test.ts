@@ -377,8 +377,8 @@ public class Ask { public static void main(String[] args) throws Exception {
     // The film tool's fonts, by their exact hosts — never the rest of Google's APIs.
     expect([onList('fonts.googleapis.com'), onList('fonts.gstatic.com'), onList('storage.googleapis.com'), onList('googleapis.com')]).toEqual([true, true, false, false]);
     // What builds download from; never a storage host anyone may upload to, nor a registry's upload no door meets.
-    expect(['services.gradle.org', 'plugins.gradle.org', 'plugins-artifacts.gradle.org', 'repo.maven.apache.org', 'dl.google.com', 'cdn.cocoapods.org', 'static.rust-lang.org', 'nodejs.org', 'artifacts.electronjs.org'].every((host) => onList(host))).toBe(true);
-    expect(['google.com', 'gradle.org', 'pub.dev', 'trunk.cocoapods.org'].filter((host) => onList(host))).toEqual([]);
+    expect(['services.gradle.org', 'plugins.gradle.org', 'plugins-artifacts.gradle.org', 'repo.maven.apache.org', 'dl.google.com', 'cdn.cocoapods.org', 'cdn.jsdelivr.net', 'static.rust-lang.org', 'nodejs.org', 'artifacts.electronjs.org'].every((host) => onList(host))).toBe(true);
+    expect(['google.com', 'gradle.org', 'pub.dev', 'trunk.cocoapods.org', 'jsdelivr.net', 'data.jsdelivr.net'].filter((host) => onList(host))).toEqual([]);
     for (const host of ['api.mistral.ai', 'chat.mistral.ai', 'console.mistral.ai']) {
       expect(onList(host)).toBe(false);
       expect(onList(`sub.${host}`)).toBe(false);

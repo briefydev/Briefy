@@ -110,9 +110,10 @@ const LISTED: readonly string[] = [
   // video stopped on a card for them; the owner, 2026-11-29: allow them, no card. By their exact hosts: fonts only.
   'fonts.googleapis.com', 'fonts.gstatic.com',
   // Where Gradle, Maven, Android, CocoaPods, rustup and native Node and Electron modules download from, by exact host where
-  // the domain serves more. A registry that also takes uploads is here only where the code hosts' door meets it.
+  // the domain serves more; CocoaPods' own host sends its downloads on to jsDelivr's. A registry that also takes uploads is
+  // here only where the code hosts' door meets it.
   'services.gradle.org', 'downloads.gradle.org', 'plugins.gradle.org', 'plugins-artifacts.gradle.org', 'repo.maven.apache.org', 'repo1.maven.org', 'dl.google.com', 'maven.google.com', 'jitpack.io',
-  'cdn.cocoapods.org', 'static.rust-lang.org', 'nodejs.org', 'electronjs.org',
+  'cdn.cocoapods.org', 'cdn.jsdelivr.net', 'static.rust-lang.org', 'nodejs.org', 'electronjs.org',
 ];
 
 const HTTPS = 443;
