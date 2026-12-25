@@ -1,7 +1,9 @@
 // One spelling per repo, settled at boot. The owner's `~/Desktop/F_0` became `~/Desktop/f_0` between two days of
 // use; until the daemon spelled them alike the store held two repos and the sidebar drew two rows (2026-09-15).
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, type Config } from '../core/config.js';
+import { DEFAULT_CONFIG, writeConfig, type Config } from '../core/config.js';
+import { paths } from '../core/paths.js';
+import { holdSettings, settingIn } from '../core/setting.js';
 import { basename, dirname, join } from 'node:path';
 import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { previousKey } from '../core/repo.js';
@@ -92,6 +94,17 @@ describe('reconciling repo spellings at boot', () => {
     const mark = s.markOf(dir);
     expect(mark.ok && mark.value?.id).toBe('new-id-5678');
     expect(c.lines.some((l) => l.includes('set aside'))).toBe(true);
+  });
+
+  it.runIf(darwin)('spells a project’s own setting for the user’s work the way the disk does', async () => {
+    const dir = join(root, 'own-work'), s = freshStore();
+    mkdirSync(dir);
+    taskIn(s, upper(dir));
+    holdSettings({ [upper(dir)]: { ownWork: 'sandbox' } });
+    await reconcileRepoKeys(deps(s, held({})));
+    expect(settingIn('ownWork', dir)).toEqual({ value: 'sandbox', here: true });
+    holdSettings({});
+    await writeConfig(paths.config, { prefer: {} });
   });
 
   it('follows a symlink onto the folder it points at, and leaves spellings that are gone as they are', async () => {

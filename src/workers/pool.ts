@@ -251,7 +251,7 @@ export const createPool = (o: PoolOptions): Pool => {
     allocated = ownership.wrap(worker); return { admit: ownership.admit, ownerCheck: ownership.valid, retirementAuthority: ownership.owns, worker: allocated, worktree, adapter: adapter.capability.id, model: model ?? null, taskId, mode, ...answerSession({ answer, ...carried }), jail, ...start.run, ...start.leaves, port, leg, sweeper: o.sweeper, warm: false, context: JSON.stringify(o.context?.() ?? []), ...spawnedOn };
   };
 
-  const nextSlot = slotNames(), moves = moverOf({ active, ending: parked, traced: o.traced, restsOn: o.restsOn, parked: holds.held, close: (l) => { track(closeLeg(l)); }, bus: o.bus }); o.movers?.add(moves);
+  const nextSlot = slotNames(), moves = moverOf({ repo: o.repo, active, ending: parked, traced: o.traced, restsOn: o.restsOn, parked: holds.held, close: (l) => { track(closeLeg(l)); }, bus: o.bus }); o.movers?.add(moves);
 
   // When this pool last put a worker on a task of its repo (M17 E6). Back-to-back tasks of one repo share the
   // brief's stable head, so the second one's prefix is still cached; the semaphore is what puts them back to

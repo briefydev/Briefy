@@ -19,12 +19,12 @@ export const aboutOnly = (via: FrontOptions, of: ((id: string) => boolean) | und
  *  an agent's `say` and a script's line only move the dial, and hear first what that changed, so it never reads as a refusal. */
 const ONLY_YOU = 'the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy';
 const onlyYou = ({ person, here }: { readonly person: boolean; readonly here: boolean }, tasks: FrontOptions['tasks']): Pick<FrontOptions['tasks'], 'confirmFullAuto'> => (person ? { confirmFullAuto: () => tasks.confirmFullAuto({ here }) } : { confirmFullAuto: () => Promise.resolve(err(ONLY_YOU)) });
-/** Whether the dial moved by this line is set by the user at this machine. */
+/** Whether what this line sets, the dial or their own work's sandbox, is set by the user at this machine. */
 const setHere = (o: { readonly asPerson: AsPerson | undefined; readonly ownerResume: boolean; readonly typed: boolean }): boolean => o.asPerson !== undefined && o.ownerResume && o.typed;
 /** A slash command's doors: what it says to a task goes through `heard`, and on a turn of the person's (`asPerson`) what it files is theirs, and what it keeps
  *  where they `asked`: not on a turn the chat took by itself. */
 export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; readonly asPerson: AsPerson | undefined; readonly ownerResume: boolean; readonly typed: boolean; readonly asked: boolean }): FrontOptions => ({
-  ...via, heard: o.heard, ...(o.asPerson === undefined ? {} : { asPerson: o.asPerson, curator: forOwner(via.curator, via.store, { typed: o.asked }) }),
+  ...via, heard: o.heard, setHere: setHere(o), ...(o.asPerson === undefined ? {} : { asPerson: o.asPerson, curator: forOwner(via.curator, via.store, { typed: o.asked }) }),
   tasks: { ...via.tasks, tell: (id, text, by) => o.heard(id, () => via.tasks.tell(id, text, by)), ...onlyYou({ person: o.ownerResume && o.typed, here: setHere(o) }, via.tasks), setProfile: (p) => { via.tasks.setProfile(p, { here: setHere(o) }); }, resume: (id, settled, by) => {
     const goOn = (): ReturnType<typeof via.tasks.resume> => via.tasks.resume(id, settled, by, o.ownerResume ? true : undefined);
     return settled === undefined || settled === '' ? goOn() : Promise.resolve(o.heard(id, goOn));

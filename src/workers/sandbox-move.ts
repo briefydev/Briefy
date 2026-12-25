@@ -6,6 +6,7 @@ import type { EventBus } from '../core/events.js';
 import { workLabel } from '../core/goal.js';
 import { log } from '../core/log.js';
 import { attempt } from '../core/result.js';
+import { ownWorkOpens } from '../core/setting.js';
 import type { Forbid, SpawnOptions } from './adapter.js';
 import type { Jail, JailBackend } from './jail.js';
 import type { Leased } from './pool.js';
@@ -13,15 +14,17 @@ import type { Leased } from './pool.js';
 /** Closes each open worker whose task is not known to be the user's own, and answers the tasks that rest on the work `on`, whose
  *  rows say `why`. Any other was closed as its own origin could not be read, and its row says that. */
 export type MoveOpen = (on: string, why: (taskId: string) => string) => readonly string[];
-/** One pool's part of a move: its open workers closed, and each row still to be told. */
-export type Mover = () => readonly { readonly taskId: string; readonly restsOn: (on: string) => boolean; readonly say: (detail: string, o?: Parameters<EventBus['emit']>[1]) => void }[];
+/** One pool's part of a move: its open workers closed, and each row still to be told: what `own` says, where the setting moved it. A
+ *  repository's chat has a part too, which ends its own session where the setting puts it in the sandbox, and tells no row. */
+export type Mover = () => readonly { readonly taskId: string; readonly own?: string; readonly restsOn: (on: string) => boolean; readonly say: (detail: string, o?: Parameters<EventBus['emit']>[1]) => void }[];
+const SET_OFF = 'your tasks now run in the sandbox (/settings own-work), so this goes on there';
 const UNCONFIRMED = 'this work could not be confirmed as yours, so it goes on in the sandbox until it can be';
 /** The move of every attached repository's pool: work of one can be spoken to, or joined, from another. Every worker is
  *  closed before a row is told: a row that cannot be saved is still shown, leaves none open, and stops nothing that asked for the move. */
 export const moveAll = (movers: ReadonlySet<Mover>): MoveOpen => (on, why) => {
   const moved = [...movers].flatMap((move) => move()).map((each) => ({ ...each, rests: each.restsOn(on) }));
-  for (const { taskId, rests, say } of moved) {
-    const detail = rests ? why(taskId) : UNCONFIRMED, saved = attempt(() => { say(detail); });
+  for (const { taskId, own, rests, say } of moved) {
+    const detail = own ?? (rests ? why(taskId) : UNCONFIRMED), saved = attempt(() => { say(detail); });
     if (saved.ok) continue;
     log(`${workLabel(taskId)}: could not save its row "${detail}": ${saved.error.message}`);
     say(detail, { onPersistError: 'deliver' });
@@ -98,13 +101,15 @@ export const unlessLeft = async (lease: Pick<Leased, 'leaves'>, work: () => Prom
 };
 
 /** The pool's own move. `ending`: leases it is closing already, whose calls stop as well. */
-export const moverOf = (o: { readonly active: ReadonlySet<Leased>; readonly ending: ReadonlySet<Leased>; readonly traced: ((taskId: string) => boolean) | undefined; readonly restsOn: ((taskId: string, on: string) => boolean) | undefined; readonly parked: (workerId: string) => boolean; readonly close: (l: Leased) => void; readonly bus: EventBus }): Mover => () =>
-  [...o.active, ...o.ending].flatMap((l) => {
+export const moverOf = (o: { readonly repo: string; readonly active: ReadonlySet<Leased>; readonly ending: ReadonlySet<Leased>; readonly traced: ((taskId: string) => boolean) | undefined; readonly restsOn: ((taskId: string, on: string) => boolean) | undefined; readonly parked: (workerId: string) => boolean; readonly close: (l: Leased) => void; readonly bus: EventBus }): Mover => () => {
+  const opens = ownWorkOpens('worker', o.repo), stays = (taskId: string): boolean => opens && o.traced?.(taskId) === true;
+  return [...o.active, ...o.ending].flatMap((l) => {
     const { taskId } = l;
-    if (l.leaves === undefined || hasLeft(l) || taskId === null || o.traced?.(taskId) === true) return [];
+    if (l.leaves === undefined || hasLeft(l) || taskId === null || stays(taskId)) return [];
     const parked = o.parked(l.worker.id);
     l.leaves.abort(parked ? PARKED : undefined);
     if (!o.active.has(l)) return [];
     if (!parked) o.close(l);
-    return [{ taskId, restsOn: (on: string) => o.restsOn?.(taskId, on) === true, say: (detail, how) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, how); } }];
+    return [{ taskId, ...(opens ? {} : { own: SET_OFF }), restsOn: (on: string) => o.restsOn?.(taskId, on) === true, say: (detail, how) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, how); } }];
   });
+};

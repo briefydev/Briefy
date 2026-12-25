@@ -138,7 +138,8 @@ const settingMore = (row: SettingRow, input: SettingsInput): string => {
   const value = row.kind === 'choice'
     ? row.choices.map((x) => `${x.word === row.current(input) ? '● ' : '  '}${row.means(x.word, input)}${x.word === row.standard ? ' (default)' : ''}`).join('\n')
     : row.more(input);
-  return [value, thirdLine(row, input), row.details ?? ''].filter((p) => p !== '').join('\n\n');
+  const more = typeof row.details === 'function' ? row.details(input) : row.details ?? '';
+  return [value, thirdLine(row, input), more].filter((p) => p !== '').join('\n\n');
 };
 const details = (s: Session): void => {
   const at = s.state().ui.settings;

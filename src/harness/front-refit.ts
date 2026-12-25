@@ -2,11 +2,14 @@
 // them moves, at its next quiet moment, to the model you chose, or the default where that is gone too. A move made here is
 // never written, so `/key on` finds your choice again. Nothing else moves it, but a new key pasted over the one it runs on
 // opens it again on the same model.
+import { ownWorkOpens } from '../core/setting.js';
 import type { Candidate } from '../providers/index.js';
 import { chooseFront, planTwin, startingFront } from '../providers/front.js';
 import { KEYS, keyNow, onKeysChanged } from '../providers/keys.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { isPlanChat } from '../providers/logins.js';
+
+import type { FrontOptions } from './front-options.js';
 
 export type { KeyDoor } from './key-door.js';
 
@@ -16,6 +19,24 @@ type Setup = Pick<NonNullable<Parameters<typeof startingFront>[2]>, 'planLogin' 
 /** A successful opt-out stops the plan turn already running, without replacing the remembered model. */
 export const stopPlanChat = (candidate: string, enabled: (() => boolean) | undefined, turn: AbortController | null): void => {
   if (isPlanChat(candidate) && enabled?.() !== true) turn?.abort('plan chat turned off');
+};
+
+type Sits = <B extends { readonly mine: boolean }, T>(by: B, sat: (by: B) => Promise<T>) => Promise<T>;
+/** The chat's part of a move (`workers/sandbox-move.ts`): where the setting puts the user's own work in the sandbox, its own
+ *  session is closed, and the answer that sat there, or is about to (`sit`), stops. Any other goes on. It tells no row. */
+export const onSandboxed = (o: Pick<FrontOptions, 'repo' | 'movers'>, chat: { readonly sits: () => boolean; readonly stop: () => void; readonly unseat: () => void }): { readonly off: () => void; readonly sit: Sits } => {
+  let sitting = false;
+  const part = (): readonly [] => {
+    if (ownWorkOpens('chat', o.repo)) return [];
+    if (sitting || chat.sits()) chat.stop();
+    chat.unseat();
+    return [];
+  };
+  o.movers?.add(part);
+  return {
+    off: () => { o.movers?.delete(part); },
+    sit: (by, sat) => { sitting = by.mine; return sat(by).finally(() => { sitting = false; }); },
+  };
 };
 
 /** Where the chat on `current` goes when the models it can run changed, or null where it stays. */

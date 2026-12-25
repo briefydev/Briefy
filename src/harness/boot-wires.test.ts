@@ -21,6 +21,8 @@ import type { PoolOptions } from '../workers/pool.js';
 import { taskIn } from '../memory/store.js';
 import * as configFile from '../core/config.js';
 import { paths } from '../core/paths.js';
+import { holdSettings, settingIn } from '../core/setting.js';
+import type { OfferDeps } from './offer-init.js';
 import * as reviewConstructors from './review.js';
 import * as transcriptConstructors from './keep-log.js';
 import * as checkpointConstructors from './checkpoints.js';
@@ -54,6 +56,16 @@ vi.mock('./disposition.js', async (importOriginal) => {
       return actual.createDisposition(o);
     },
   };
+});
+
+/** What boot does to carry the settings of the folder a line was typed in to the project made for it. */
+let carries: OfferDeps['carry'];
+vi.mock('./offer-init.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./offer-init.js')>();
+  return { ...actual, createOffer: (d: OfferDeps) => {
+    carries = d.carry;
+    return actual.createOffer(d);
+  } };
 });
 
 vi.mock('./pr-watch.js', async (importOriginal) => {
@@ -333,6 +345,23 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       expect(b.chatDrive).toBe(frontOptions.at(-1)?.chatDrive);
       expect(typeof b.chatDrive).toBe(workers === 'cold' ? 'function' : 'undefined');
     } finally { await b.stop(); }
+  });
+
+  it('keeps for a project made for a line both the sandbox and the choices of the folder it was typed in', async () => {
+    const shared = valueOf(await bootShared({ cwd: process.cwd(), db: ':memory:', auth: NO_AUTH, workers: 'none' }));
+    const before = shared.config();
+    try {
+      await shared.save({ dials: { '/typed': 'plan' }, efforts: { '/typed': 'high' } });
+      expect((await configFile.keepSetting('/typed', { ownWork: 'sandbox' })).ok).toBe(true);
+      await carries?.('/typed', '/made', { own: true });
+      const inFile = await configFile.readConfig(paths.config);
+      expect([inFile, shared.config()].map((c) => [c.dials['/made'], c.efforts['/made']])).toEqual([['plan', 'high'], ['plan', 'high']]);
+      expect([inFile.prefer['/made'], settingIn('ownWork', '/made')]).toEqual([{ ownWork: 'sandbox' }, { value: 'sandbox', here: true }]);
+    } finally {
+      await shared.save({ dials: before.dials, efforts: before.efforts, prefer: {} });
+      await shared.close();
+      holdSettings({});
+    }
   });
 
   it('reports a failed boot preference write and boots with the last durable choices', async () => {

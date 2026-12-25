@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_MARKS, DEFAULT_THEME } from './theme.js';
 import { limitsSchema } from './limits.js';
-import { holdSettings, patched, settingsSchema, type SettingPatch, type Settings } from './setting.js';
+import { EVERY, holdSaved, holdSettings, patched, settingsSchema, type SettingChange, type Settings } from './setting.js';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { isObject } from './schema.js';
 import { cockpitSizes } from './rpc.js';
@@ -237,6 +237,10 @@ const schema = z.object({
 export type Config = z.infer<typeof schema>;
 
 const DEFAULTS: Config = schema.parse({});
+/** The settings where the ones the user kept cannot be read: their own work stays in the sandbox, as they may have set. */
+const SANDBOXED: Settings = { [EVERY]: { ownWork: 'sandbox' } };
+/** What a file that exists and cannot be read answers; a missing one is a new home, and answers the defaults. */
+const UNREAD: Config = { ...DEFAULTS, prefer: SANDBOXED };
 
 /** What a boot that must not touch the developer's file uses instead (evals, tests). */
 export const DEFAULT_CONFIG: Config = DEFAULTS;
@@ -285,9 +289,11 @@ export const relayOf = (config: Pick<Config, 'relay' | 'off'>): Config['relay'] 
 const salvage = (value: Fields): Config => {
   const fields = fieldsOf(value);
   const whole = schema.safeParse(fields);
-  if (!whole.success) return DEFAULTS;
-  unread.set(whole.data, new Set(Object.keys(value).filter((key) => !(key in fields))));
-  return whole.data;
+  if (!whole.success) return UNREAD;
+  const lost = new Set(Object.keys(value).filter((key) => !(key in fields)));
+  const config = lost.has('prefer') ? { ...whole.data, prefer: SANDBOXED } : whole.data;
+  unread.set(config, lost);
+  return config;
 };
 
 /** The fields of a file each config read from one could not be read from: their default stands in it. */
@@ -300,7 +306,7 @@ export const unreadFields = (config: Config): readonly string[] => [...(unread.g
  *  answers, and for a field whose own value could not be read. */
 export const readWhole = (config: Config, ...fields: readonly (keyof Config)[]): boolean => {
   const lost = unread.get(config);
-  return config !== DEFAULTS && !fields.some((f) => lost?.has(f) === true);
+  return config !== DEFAULTS && config !== UNREAD && !fields.some((f) => lost?.has(f) === true);
 };
 
 /** Each field of `source` the schema can read, on its own. */
@@ -356,9 +362,9 @@ const stepped = async (path: string, file: Fields): Promise<{ readonly file: Fie
  *  text it was rewritten to where a step was taken. */
 const readFileConfig = async (path: string): Promise<{ readonly config: Config; readonly readable: boolean; readonly read: boolean; readonly unopened?: string; readonly raw?: Fields; readonly text?: string }> => {
   const raw = await tryCatch(() => readFile(path, 'utf8'));
-  if (!raw.ok) return { config: DEFAULTS, readable: true, read: false, ...('code' in raw.error && raw.error.code === 'ENOENT' ? {} : { unopened: raw.error.message }) };
+  if (!raw.ok) return 'code' in raw.error && raw.error.code === 'ENOENT' ? { config: DEFAULTS, readable: true, read: false } : { config: UNREAD, readable: true, read: false, unopened: raw.error.message };
   const json = attempt((): unknown => JSON.parse(raw.value));
-  if (!json.ok || !isObject(json.value)) return { config: DEFAULTS, readable: false, read: false };
+  if (!json.ok || !isObject(json.value)) return { config: UNREAD, readable: false, read: false };
   const { file, text } = await stepped(path, json.value);
   return { config: salvage(file), readable: true, read: true, raw: file, ...(text === undefined ? {} : { text }) };
 };
@@ -503,13 +509,19 @@ export const githubSaid = async (door: PublishingDoor, rest: readonly string[]):
   return ok(w === null ? `github: not chosen — asked before the first push · /github ${WORDS}` : `github ${w}: ${PUBLISHING_SAID[w]}`);
 };
 
-/** Keep a change to the settings of `scope` (`core/setting.ts`) in the file, and hold what the file then says. */
-export const keepSetting = async (scope: string, patch: SettingPatch, path: string = paths.config): Promise<Result<void, string>> => {
+/** The settings a daemon starts on, held; and said where what the user kept for their own work could not be read. */
+export const holdPreferred = (config: Config, path: string = paths.config): void => {
+  holdSettings(config.prefer);
+  if (config === UNREAD || unreadFields(config).includes('prefer')) noteOnce(`${path} could not be read for how your own work runs, so it runs in the sandbox · /settings own-work`);
+};
+
+/** Keep a change to the settings of `scope` (`core/setting.ts`) in the file, and hold what the file then says (`holdSaved`). */
+export const keepSetting = async (scope: string, patch: SettingChange, path: string = paths.config): Promise<Result<void, string>> => {
   let next: Settings = {};
   const kept = await writeConfig(path, (c) => {
     next = patched(c.prefer, scope, patch);
     return { prefer: next };
   });
-  if (kept.ok) holdSettings(next);
+  if (kept.ok) holdSaved(next);
   return kept;
 };

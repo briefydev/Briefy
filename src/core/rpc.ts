@@ -8,7 +8,7 @@ import { heardLimitSchema, nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
 import { eachOf, exactEnum, wireEnum } from './schema.js';
-import { settingPatchSchema } from './setting.js';
+import { ownWorkView, rulesView, settingPatchSchema } from './setting.js';
 import { MADE_TYPES } from './made.js';
 import { updateShown } from './update-check.js';
 
@@ -500,17 +500,10 @@ export const settingsView = z.object({
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
   keys: eachOf(keyRow).optional(),
-  /** **Your settings that set how Briefy works** (`core/setting.ts`): where a new rule holds, and each setting in force
-   *  with where it holds. A daemon that
-   *  predates them says nothing, which reads as no rule. */
-  rules: z
-    .object({
-      fresh: exactEnum(['here', 'everywhere']).catch('everywhere'),
-      held: eachOf(z.object({ kind: exactEnum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), where: exactEnum(['here', 'everywhere']) })),
-      /** Whether this folder can keep a rule for itself (task row 97): a folder git has never seen keeps every rule everywhere. */
-      here: z.boolean().default(true),
-    })
-    .default({ fresh: 'everywhere', held: [], here: true }),
+  /** **Your settings that set how Briefy works** (`core/setting.ts`): the rules in force, and where the user's own work runs.
+   *  A daemon that predates either says nothing, which reads as no rule and the default. */
+  rules: rulesView,
+  ownWork: ownWorkView,
   /** Each CLI you can drive here, by name, and where it stands on a login (sign in on the fly): information only — the
    *  `+` form signs it in as it opens. */
   drives: eachOf(z.object({ name: z.string(), login: exactEnum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),

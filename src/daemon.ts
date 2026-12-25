@@ -38,6 +38,7 @@ import { watchRelay } from './harness/relay-keys.js';
 import type { Doors } from './core/sealed-tokens.js';
 import { phoneReads, phoneRoute, startPhones, type PhoneReads } from './harness/relay-phones.js';
 import { onConfigNote, readConfig } from './core/config.js';
+import { sayOwnWorkOnce } from './core/own-work.js';
 import { exitCodeAtStop } from './harness/safe-update.js';
 import { importedBy } from './harness/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
@@ -86,8 +87,7 @@ const STUCK_PROBE_MS = 1500;
 const repoPaths = (store: Store, c: Config): readonly string[] => {
   const [keys, tasks] = [store.repoKeys(), store.tasks()];
   return [
-    ...c.repos, ...c.archived, ...c.fullAuto,
-    ...Object.keys(c.roles), ...Object.keys(c.pins), ...c.schedules.map((s) => s.folder),
+    ...c.repos, ...c.archived, ...c.fullAuto, ...Object.keys(c.roles), ...Object.keys(c.pins), ...c.schedules.map((s) => s.folder),
     ...(keys.ok ? keys.value : []),
     ...(tasks.ok ? tasks.value.flatMap((t) => [t.repo ?? '', t.worktree ?? '']) : []),
   ];
@@ -160,7 +160,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins earlier versions kept (task row 106), lines no agent can act on (task row 114) and rules that held
   // an act: each set right or named once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void archiveLeftOpen().catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
+  void archiveLeftOpen().catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store }), await sayOwnWorkOnce({ home: paths.home })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });

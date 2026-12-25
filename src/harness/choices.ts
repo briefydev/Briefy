@@ -3,9 +3,8 @@
 //
 // It sits apart from `boot.ts` because that file is at its line cap (R6, §23.5) and this is a whole
 // responsibility of its own — the one place that reads and writes `config.json`, for every caller that boots.
-import { DEFAULT_CONFIG, rolesIn, writeConfig, type Config } from '../core/config.js'; import { sealedConfig, type Doors } from '../core/sealed-tokens.js';
+import { DEFAULT_CONFIG, holdPreferred, rolesIn, writeConfig, type Config } from '../core/config.js'; import { sealedConfig, type Doors } from '../core/sealed-tokens.js';
 import { listeners } from '../core/listeners.js';
-import { holdSettings } from '../core/setting.js';
 import { moveDialogRulesAtBoot } from '../memory/dialog-rules.js';
 import { paths } from '../core/paths.js';
 import { isObject } from '../core/schema.js';
@@ -32,7 +31,7 @@ export const choices = async (o: BootOptions, doors: Doors): Promise<Choices> =>
     const kept = await writeConfig(paths.config, patch);
     if (!kept.ok) throw new Error(kept.error);
   });
-  holdSettings(live.config().prefer);
+  holdPreferred(live.config());
   return { config: live.config, save: live.save, saved: savedOf(live.config()), changed: live.changed };
 };
 
@@ -54,11 +53,9 @@ const rebased = (before: unknown, patch: unknown, current: unknown): unknown => 
   return next;
 };
 
-/** A change to the config: the fields it sets, or how to make them from the latest durable config. A field map
- *  built from `config()` cannot tell an entry it copied from one it set back to the value it read, so the rebase
- *  took a reversal queued behind a pending write for a copy and lost it: a dial set to B and back to A before the
- *  first write finished stayed B on disk while the live dial read A (review finding). The function form runs inside
- *  the queue, after every save before it is durable, as a transaction reads under its lock: nothing to rebase. */
+/** A change to the config: the fields it sets, or how to make them from the latest durable config. A field map built from
+ *  `config()` cannot tell an entry it copied from one it set back to the value it read; the function form runs inside the
+ *  queue, after every save before it is durable, so it has nothing to rebase. */
 export type ConfigPatch = Partial<Config> | ((now: Config) => Partial<Config>);
 
 /** A config read live: saves run in order, rebasing changes from the caller's snapshot onto the last durable
@@ -156,7 +153,7 @@ const keptFor = <T>(by: Readonly<Record<string, T>>, from: string, to: string): 
 };
 
 /** **A project Briefy makes for a line keeps the settings of the folder the line was typed in.** Every choice kept by
- *  folder goes with it: the dial and whether full-auto is switched
+ *  folder goes with it (the user's own work's is `core/own-work.ts carrySandbox`): the dial and whether full-auto is switched
  *  on, the effort, the worker model, Briefy's own calls, each role's model (the chat's CLI among them), the pin, and the
  *  cockpit's edges. Not the folder's ties outside — a Linear team, PR reviews, a schedule — which would act twice. Built
  *  from the durable config when its turn comes (`ConfigPatch`), so a dial moved a moment before is the one carried. That

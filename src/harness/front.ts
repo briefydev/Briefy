@@ -11,8 +11,8 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Role } from './roles.js';
 import { rowsNamed, taskIn } from '../memory/store.js';
 import { calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
-import { refitOnKeys, stopPlanChat } from './front-refit.js';
-import { candidates, keyGate, keysIn, legacyCandidates, type Candidate, type CandidateContext } from '../providers/index.js';
+import { onSandboxed, refitOnKeys, stopPlanChat } from './front-refit.js';
+import { asYouIn, candidates, keyGate, keysIn, legacyCandidates, type Candidate, type CandidateContext } from '../providers/index.js';
 import { acpInstallation } from '../providers/acp.js';
 import type { Billing, Launch } from '../providers/types.js';
 import type { ToolContext } from '../tools/types.js'; import { onOwnDial } from '../tools/own.js';
@@ -22,7 +22,7 @@ import { markedTells, ownedPlans } from './tell-card.js';
 import { heldOffer } from './offer-init.js';
 import type { FleetStatus } from './limits.js';
 import { createFrontTools, type FrontTools } from './front-tools.js';
-import { asItIs, type Heard, type OriginKind, type Speaker } from '../memory/work-origin.js'; import { forOwner } from '../memory/curator.js'; import { openings } from './prefix-segments.js'; import { aboutOnly, commandDoors, undoFor } from './front-doors.js'; import { ownWorkIn } from '../memory/store-goals.js'; import { keptHere } from '../memory/store-repo.js'; import { satOn } from '../providers/two-sessions.js'; import { delegated, type Said } from './delegated.js'; import { createBoxStops, growingDoor, grownFirst } from './front-grow.js';
+import { asItIs, type Heard, type Origin, type OriginKind, type Speaker } from '../memory/work-origin.js'; import { forOwner } from '../memory/curator.js'; import { openings } from './prefix-segments.js'; import { aboutOnly, commandDoors, undoFor } from './front-doors.js'; import { ownWorkIn } from '../memory/store-goals.js'; import { keptHere } from '../memory/store-repo.js'; import { satOn } from '../providers/two-sessions.js'; import { ownWorkOpens, type OwnWorkSet } from '../core/setting.js'; import { SET_TO_SANDBOX, setOwnWork } from '../core/own-work.js'; import { delegated, type Said } from './delegated.js'; import { createBoxStops, growingDoor, grownFirst } from './front-grow.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
 import { fullAutoOn } from './shadow.js';
 import { command, knownTo, phoneRefusal, type Answer } from './front-commands.js';
@@ -123,7 +123,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   /** The person's own terminal is here (`Provider.expects`). */ readonly expects: () => void;
   /** **The settings dialog's door**: a settings line answered by the command table with **no turn on the bus**, so it never
    *  waits behind a streaming reply; and the fleet, whose limits the dialog shows. */
-  readonly settings: { readonly line: (line: string) => Promise<Result<string, string>>; readonly fleet: () => FleetStatus };
+  readonly settings: { readonly line: (line: string) => Promise<Result<string, string>>; readonly fleet: () => FleetStatus; /** For the user's own terminal alone, which the caller has checked. */ readonly ownWork: (p: OwnWorkSet) => Promise<Result<string, string>> };
 };
 
 /** Why a turn stopped and the thread was new, when the conversation started again (task row 104). */
@@ -144,7 +144,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let turnFrom: { readonly from?: string } = {}, turnHere = false, turnWhy: string | undefined; // …which of the chat's two sessions it is on, `seat` asks of the one that knows (`providers/two-sessions.ts`).
   const seat = (): Launch | undefined => session.provider.seat?.(), typedBy = (sender?: Speaker): boolean => sender !== 'delegated' || turnKind !== 'event', hereCard = (): { readonly here?: true } => (seat() === 'yours' ? { here: true } : {});
   // The work that leads back to a turn that ran as the person: all that a turn the chat takes by itself as them is shown.
-  const mine = ownWorkIn(() => o.store, (taskId, detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, { onPersistError: 'deliver' }); }, o.moves), only = (): ((id: string) => boolean) | undefined => (turnKind === 'event' && turnHere ? mine.traced : undefined);
+  const work = ownWorkIn(() => o.store, (taskId, detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, { onPersistError: 'deliver' }); }, o.moves), opens = (): boolean => ownWorkOpens('chat', o.repo);
+  // What is filed while the setting keeps the user's own work in the sandbox stays there, whatever it is set to later.
+  const mine = { ...work, asPerson: (origin: Origin): Origin => (opens() ? work.asPerson(origin) : origin) }, sitting = (): { readonly mine: boolean; readonly why: string | undefined } => (turnHere && !opens() ? { mine: false, why: SET_TO_SANDBOX } : { mine: turnHere, why: turnWhy }), only = (): ((id: string) => boolean) | undefined => (turnKind === 'event' && turnHere ? mine.traced : undefined);
   // …and on its own session, of what is remembered, only what the person kept.
   const ownWork = (via: FrontOptions): FrontOptions => aboutOnly(via, only()), seen = (via: FrontOptions): FrontOptions => ownWork(seat() === 'yours' ? { ...via, store: keptHere(via.store), segments: opened.of('yours').segments } : via);
   // The model's `delegate`, `act` and `git` go through the same doors as the composer's `+` and slash commands.
@@ -204,9 +206,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let turnParent: RequestIdentity | undefined;
   // **One asker a turn** (`onModel`): its cards come down at its end from the asker they went up on, even where the folder
   // grew into a repo meanwhile and the repo's own asker answers from then on.
-  let asker = o.asker;
-  let closed = false;
-  const unheld = o.bus.subscribe((e) => { if (e.type === 'settings.changed') stopPlanChat(session.candidate.id, ctx.planChat, inFlight); });
+  let asker = o.asker, closed = false;
+  const seated = onSandboxed(o, { sits: () => seat() === 'yours', stop: () => { inFlight?.abort(SET_TO_SANDBOX); }, unseat: () => { void session.provider.unseats?.(); } }), unheld = o.bus.subscribe((e) => { if (e.type === 'settings.changed') stopPlanChat(session.candidate.id, ctx.planChat, inFlight); });
   // A key kept, switched or forgotten (task row 109): the chat settles on a model it can run, at its next quiet moment.
   const unkeyed = refitOnKeys({ available, current: () => session.candidate.id, preferred: () => exact() ? (o.roles().front ?? null) : preferred(), keepChat, setup: { planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) }, run: (work) => lane.run(work), apply: async (fit) => { await session.provider.close(); open(session, fit.to, o.keys?.because() ?? fit.reason); } });
   const selection = { cancelled: () => inFlight?.signal.aborted === true, current: () => session.candidate.id, available, keep: (id: string) => exact() ? o.chooseRole('front', id) : o.remember(id), apply: async (next: Candidate, reason: string) => { await session.provider.close(); open(session, next, reason); } };
@@ -229,7 +230,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       stop.abort(); toolStop = null; inFlight = null;
       return local(o, turnId, { kind: 'command', input, ...turnFrom, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
-    const sat = await satOn(session.provider, { mine: turnHere, why: turnWhy }, stop.signal);
+    const sat = await seated.sit(sitting(), (by) => satOn(session.provider, by, stop.signal));
     const bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom }), telling = told.turn(stop.signal, { bare: bare !== null, of: only() });
     const t = await frontInput({ options: seen(o), news: telling.opening }, { ...sat, here: turnHere, turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)) }, context);
     turnParent = t.parentRequest;
@@ -270,9 +271,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   /** A turn of the chat's own, on what `says` gives by the time the lane reaches it, unless that is null. It runs as the
    *  person only where all the work it is about is theirs, on a chat a line of theirs was answered on: one opened since takes none. */
   const ownTurn = (about: () => readonly string[], says: (here: boolean) => string | null, said?: () => void): Promise<unknown> => withoutCancellation(() => answered(lane.byItself, () => {
-    const ids = about(), here = session.provider.sits !== undefined && told.answered('yours') && ids.length > 0 && ids.every(mine.traced), line = says(here);
+    const ids = about(), theirs = ids.length > 0 && ids.every(mine.traced), here = theirs && opens() && session.provider.sits !== undefined && told.answered('yours'), line = says(here), why = theirs && !opens() ? SET_TO_SANDBOX : ids.flatMap((id) => mine.why(id) ?? [])[0];
     if (line === null) return Promise.resolve(err('nothing to go on with'));
-    begin('event', '', 'here', { here, why: here ? undefined : ids.flatMap((id) => mine.why(id) ?? [])[0] });
+    begin('event', '', 'here', { here, why: here ? undefined : why });
     return onModel('event', line).then((r) => { if (r.ok) said?.(); return r; });
   })).catch((e: unknown) => { log(`the chat could not go on by itself: ${e instanceof Error ? e.message : String(e)}`); });
   // A worker waits on this one, on every dial: it goes ahead of the work coming to rest.
@@ -294,8 +295,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     get candidate() { return session.candidate.id; },
     get prefixHash() { return opened.of('sandbox').hash; },
     ...frontTools,
-    settings: { line: async (line) => saidIn(await command(o, front, line)), fleet: o.fleet },
-    join: requests.join, expects: () => { if (!closed) session.provider.expects?.(); },
+    settings: { line: async (line) => saidIn(await command(o, front, line)), fleet: o.fleet, ownWork: async (p) => { const said = await setOwnWork({ ...o, chat: asYouIn(session.candidate.id) }, p); o.bus.emit({ type: 'settings.changed', what: '/settings' }); return said; } },
+    join: requests.join, expects: () => { if (!closed && opens()) session.provider.expects?.(); },
     holdsRequest: requests.holds,
     run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, ...(opts.from === undefined ? {} : { from: opts.from }), answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
       opts = { ...opts, signal: caller };
@@ -395,7 +396,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       // The turn's tools hear the front close: a model's `shell` line stops with the `!` lines.
       toolStop?.abort();
       await shells.close();
-      unheld(); unkeyed(); unshut(); handed.stop();
+      unheld(); seated.off(); unkeyed(); unshut(); handed.stop();
       // A line still waiting its turn starts now, sees the stop, and says so: before the store closes, not after it.
       await lane.drained();
       await session.provider.close();

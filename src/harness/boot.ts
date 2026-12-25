@@ -1,6 +1,7 @@
 // Everything a front needs, built once (R7): store, bus, asker, curator, tools, workers. Daemon, evals and tests boot here.
 // A folder's attachment is two layers: what lives while it is attached — this file's front, bus and dial — and what
 // depends on it being a repo, booted again when a bare folder grows into one (`attach-body.ts`).
+import { carrySandbox } from '../core/own-work.js';
 import { reconcileReservations } from './spend-reservations.js';
 import { closeLeftCards } from './cards-left.js';
 import { rowFacts, rowNews } from './row-news.js';
@@ -94,9 +95,8 @@ export type Shared = {
    *  hears each save. */
   readonly config: () => Config; readonly save: (patch: ConfigPatch) => Promise<void>; readonly changed?: (listener: () => void) => () => void;
   readonly saved: { readonly policy: Policy; readonly pin: string };
-  /** The folders attached right now, repos and bare folders alike (§4b), for what is built before `repos.ts` owns
-   *  them: `/repo remove` names every row the sidebar draws (2026-10-08). `repos.ts` fills it; a fixture that never
-   *  attaches leaves it out. */
+  /** The folders attached right now, repos and bare folders alike, for what is built before `repos.ts` owns them.
+   *  `repos.ts` fills it; a fixture that never attaches leaves it out. */
   readonly attached?: { current: () => readonly string[] };
   /** **The daemon's door into any folder** (the owner, 2026-11-30): its attachment, and that attachment's own filing door —
    *  where a line made a project, it is filed there in the same call (`delegated.ts`). `repos.ts` fills it. */
@@ -105,9 +105,8 @@ export type Shared = {
 };
 
 export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>> => {
-  // The store loses a write nobody branches on quietly by design; it says so once, and the daemon puts that one
-  // sentence where a person will see it — its own log, and the room — and once more when writes land again. The bus does not exist when the store opens,
-  // so the sink reads it when it fires rather than when it is made (bugs.md open 10, R29, 2026-09-05).
+  // A write the store loses is said once, in the daemon's log and the room, and once more when writes land again. The bus
+  // does not exist when the store opens, so the sink reads it when it fires.
   let live: EventBus | null = null;
   // Delivered though it cannot be kept: the store this is about is the one that would keep it.
   const degraded = (over: { readonly over?: true }) => (detail: string): void => { live?.emit({ type: 'store.degraded', detail, ...over }, { onPersistError: 'deliver' }); }; const store = openStore(o.db, degraded({}), { onBack: degraded({ over: true }) });
@@ -137,15 +136,12 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
   // The plan's pace and this machine's load and free memory slow new starts, never a running worker nor an owner's
   // answer (`harness/pressure.ts`). Only the daemon reads this host's; any other boot is calm unless it states one.
   const pressure = createPressure({ bus, load: o.load ?? (() => CALM_LOAD), ...(o.memory === undefined ? {} : { memory: o.memory }) });
-  // The owner's rules are read for the daemon's own cap too, live and from the store, so a count said in chat holds
-  // from the next start and again after a restart (S198).
+  // The kept rules are read live for the daemon's own cap too, so a count said in chat holds from the next start.
   const limits = createFleet({ global: () => asLimitPatch(config().limits), count: () => (config().scale.countFollowsMemory ? 'memory' : 'fixed'), ...(o.machine === undefined ? {} : { machine: o.machine }), pressure: pressure.admission, login: pressure.login, budget: pressure.budget, cpuBudget: pressure.cpuBudget });
   const slots = createSemaphore(limits.caps);
-  // Every row change said to the clients that read rows (scale step 6b, `row-news.ts`), and each row's change and plan
-  // counted when it moves, every repo's off its own row (board data, 2026-10-24).
-  // **Every boot keeps its receipts** (2026-11-16), the bench's doors and a test's as the daemon's: a check that passed on
-  // a tree is not run again on it within the boot (`receipts.ts`), and the progress watch's run of the gate is what the
-  // verifier finds (`gate-run.ts`). Until then only the daemon had a book, so no bench run could show either.
+  // Every row change is said to the clients that read rows (`row-news.ts`), and each row's change and plan are counted when
+  // it moves. Every boot keeps its receipts: a check that passed on a tree is not run again on it within the boot
+  // (`receipts.ts`), and the progress watch's run of the gate is what the verifier finds (`gate-run.ts`).
   const unwatch = pressure.watch(slots.admit); const unrow = rowNews(store.value, bus, () => config().scale.subscriptions); const unfacts = rowFacts(store.value, bus); const unbook = receiptsIn(store.value); let closing: Promise<void> | undefined;
   return ok({
     store: store.value, bus, native: registeredNativeLogin({ config, save, store: store.value, asker }),
@@ -154,7 +150,7 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
     warmth: createWarmth({ idleMs: WORKER.idleSpareMs }),
     asker, askers: new Set(), tellers: new Map(), movers: new Set(),
     // A project made for a line keeps the settings of the folder it was typed in; a later call of the line finds it by its key.
-    offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to, by) => save(carriedFrom(from, to, by)).catch((e: unknown) => { process.stderr.write(`could not keep the settings of ${from} for ${to}: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
+    offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to, by) => carrySandbox(from, to).then(() => save(carriedFrom(from, to, by))).catch((e: unknown) => { process.stderr.write(`could not keep the settings of ${from} for ${to}: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
     prepare: createPrepare({ asker, bus, home: homedir(), stateOf: folderState }),
     // The daemon's own logins read the key ring where they are used (task row 109): a key given while it runs needs no restart.
     auth: o.auth ?? (await detectAuth(config().endpoints, { plan: holdsPlan(store.value), live: ownRing(o, store.value, config, save), nativeCodex: config().nativeCodex.enabled })),
@@ -192,21 +188,14 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   // The front is not built until below (it needs `tasks`, which needs the workers the body is booting) — read
   // through a box filled in once it exists, the same way `dial` already stands in for a not-yet-final review (R27).
   const frontRef: { current: Front | null } = { current: null };
-  // Per-role choices survive a restart (16.5b): saved beside the pins, in the same file, read back through the same
-  // config the pin is — and **kept by folder, like the dial**. Keyed on `repo`, a choice made before the folder was a
-  // repo went under `''`, shared by every bare folder at once, and `git init` lost it: proof run 12's
-  // `/role worker …` came back as the chat's own model on every task while the table had named the pick (T55's
-  // open point). A repo's folder is its root, so every choice a repo already holds reads as before.
+  // Per-role choices are saved beside the pins and **kept by folder, like the dial**: a bare folder has no repo to key them
+  // by, and a repo's folder is its root.
   const roles = (): Readonly<Partial<Record<Role, string>>> => rolesIn(shared.config(), folder);
   // The `/suggest` word (task row 96): the boot's own where it fixes one; an eval's or a test's store guesses nothing.
   const suggestNow = (): SuggestMode => o.suggest ?? (o.db === ':memory:' ? 'off' : suggestModeOf(shared.config().suggest));
   const roleDeps: RoleDeps = { chosen: roles, front: () => frontRef.current?.candidate ?? '', fronts: () => frontRef.current?.candidates() ?? [], workerModel: () => workerModelOf(shared.config(), folder), signedOut: () => signedOutWorkers(auth) };
-  // **Where this repo stands with full-auto** (part E item 3, split 3). Derived from the dial and the one bit
-  // the config keeps, every time it is asked — a state of its own, stored beside the dial, is a state that can
-  // disagree with the dial the owner is looking at, and that is the one thing this item cannot afford.
-  // Kept by folder, like the dial: a bare folder and the repo `git init` makes of it are one key, so full-auto
-  // dialled and switched on before the repo existed is still on after — the owner's run of 2026-09-25 dialled it on
-  // a bare folder, where no card could be raised, and every finished task then waited in silence for a `/merge`.
+  // **Where this repo stands with full-auto**, derived from the dial and the one bit the config keeps each time it is asked,
+  // so it cannot disagree with the dial. Kept by folder: a bare folder and the repo `git init` makes of it are one key.
   const shadow = (): ShadowState => shadowState({ profile: dial.profile, confirmed: switchedOn(shared.config(), folder, o.dial === undefined) });
   const keys = keyDoor({ store: shared.store, config: shared.config, save: shared.save, bus: shared.bus, file: catalogPath(), log: () => undefined, preferred: () => (o.preferred === undefined ? shared.config().front : o.preferred) });
   const sh: Shell = { shared, o, auth, folder, bus, dial, frontRef, roles: roleDeps, shadow, suggest: suggestNow, keys };
@@ -228,7 +217,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const front = createFront({
     answers: (c, late) => answers(c, undefined, { late }), auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys,
     fleet: () => ({ wip: shared.slots.state(), reviews: shared.slots.reviews(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),
-    growth: { now: () => growth.now, grow: () => grow({ again: true }) }, moves: moveAll(shared.movers), undo, fileIn: (at, line, said) => shared.fileIn?.current(at, line, said) ?? Promise.resolve(NO_DOOR),
+    growth: { now: () => growth.now, grow: () => grow({ again: true }) }, moves: moveAll(shared.movers), movers: shared.movers, undo, fileIn: (at, line, said) => shared.fileIn?.current(at, line, said) ?? Promise.resolve(NO_DOOR),
     // Read through to the body the folder has now, never copied: the front outlives a bare folder's body (`grow`).
     get repo() { return body.repo; }, get store() { return body.store; }, get curator() { return body.curator; }, get asker() { return body.asker; },
     get offer() { return body.offer; }, get tasks() { return body.tasks; }, get segments() { return body.segments; }, get chatDrive() { return body.chatDrive; },

@@ -21,7 +21,7 @@ it('leaves up the card of a worker that gave its process back to wait for the an
     worker: { id: 'w', capability: capabilityNamed('codex', 'plan'), interrupt: () => Promise.resolve(), close: () => Promise.resolve(), async *send() { /* never sent to */ } },
   };
   const waiting = onPermission(LOOK);
-  moverOf({ active: new Set([lease]), ending: new Set(), traced: () => false, restsOn: () => true, parked: () => true, close: (l) => { closed.push(l.worker.id); }, bus: createBus() })();
+  moverOf({ repo: '/r', active: new Set([lease]), ending: new Set(), traced: () => false, restsOn: () => true, parked: () => true, close: (l) => { closed.push(l.worker.id); }, bus: createBus() })();
   expect([signals[0]?.aborted, closed, start.forbid(() => null)('Bash', {})]).toEqual([false, [], MOVED_CALL]);
   answer.resolve('allow');
   expect(await waiting).toBe('allow');
@@ -55,14 +55,21 @@ it('refuses a worker that left the answer kept for it from before it parked', as
   } finally { await p.pool.close(); }
 });
 
+/** Two repositories' pools under one move, and each row it tells. */
+const twoPools = async (bus: ReturnType<typeof createBus>) => {
+  const movers = new Set<Mover>(), shown: string[] = [];
+  bus.subscribe((e) => { if (e.type === 'task.alert') shown.push(`${e.taskId} ${e.detail}`); });
+  const first = await openPool({ movers, bus }), second = await openPool({ movers, bus });
+  return { first, second, shown, close: async () => { await first.pool.close(); await second.pool.close(); } };
+};
+
 it('closes every open worker of every pool though a row cannot be saved, and shows that row all the same', async () => {
   let seq = 0;
-  const movers = new Set<Mover>(), shown: string[] = [], bus = createBus((e) => {
+  const bus = createBus((e) => {
     if (e.type === 'task.alert' && e.taskId === '1') throw new Error('the disk is full');
     return (seq += 1);
   });
-  bus.subscribe((e) => { if (e.type === 'task.alert') shown.push(`${e.taskId} ${e.detail}`); });
-  const first = await openPool({ movers, bus }), second = await openPool({ movers, bus });
+  const { first, second, shown, close } = await twoPools(bus);
   try {
     const leases = [await first.start('1'), await first.start('2'), await second.start('3')], closed = (): readonly string[] => [...first.closed, ...second.closed];
     first.own.clear();
@@ -72,5 +79,18 @@ it('closes every open worker of every pool though a row cannot be saved, and sho
     // A close reads the process table before it reaches the worker.
     expect(await until(() => closed().length === leases.length, 10_000)).toBe(true);
     expect(new Set(closed())).toEqual(new Set(leases.map((l) => l.worker.id)));
-  } finally { await first.pool.close(); await second.pool.close(); }
+  } finally { await close(); }
+});
+
+it('closes the worker of the user’s own task once they set the sandbox, with that as the reason, and none where a project keeps its own', async () => {
+  const { first, second, shown, close } = await twoPools(createBus());
+  try {
+    const leases = [await first.start('1'), await second.start('2')];
+    expect([first.move(), leases.map(hasLeft)]).toEqual([[], [false, false]]);
+    holdSettings({ '': { ownWork: 'sandbox' }, [second.repo]: { ownWork: 'open' } });
+    first.move();
+    expect([leases.map(hasLeft), shown]).toEqual([[true, false], ['1 your tasks now run in the sandbox (/settings own-work), so this goes on there']]);
+    const next = await first.pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/own-again' });
+    expect(next.ok ? next.value.open : next.error).toBeUndefined();
+  } finally { await close(); }
 });
