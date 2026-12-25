@@ -1,12 +1,8 @@
-// A switch on an agent (task row 50; in place since task row 113, the owner: "we should start in the same tab without
-// loosing any context because thats like handoff to another model"). The agent stays itself — its number, tab, name,
-// checkout, branch and turn ledger (`room-carry.ts`) — and only its CLI changes. Since task row 122 (the owner: "cant we
-// just switch model instantly in the same chat ?") the chat goes on in the new CLI: one that draws a chat written into its
-// own session file begins on the chat itself — what you asked, in order, each with the answer it got — and is told where
-// the work stands in the room's word, unseen (`workers/room-chat.ts`, `room-home.ts roomWord`); any other is told the
-// whole hand-over there; a room with no word of its own types it as its first words, as every switch did before. Your
-// line, where you gave one, is its first words. The same CLI on another model or effort takes its own session up again
-// on it, with nothing to hand over and nothing lost.
+// A switch on an agent. The agent stays itself — its number, tab, name, checkout, branch and turn ledger (`room-carry.ts`) —
+// and only its CLI changes. The chat goes on in the new CLI: one that draws a chat written into its own session file begins on
+// the chat itself and is told where the work stands in the room's word, unseen (`workers/room-chat.ts`, `room-home.ts
+// roomWord`); any other is told the whole hand-over there; a room with no word of its own types it as its first words. Your
+// line, where you gave one, is its first words. The same CLI on another model or effort takes its own session up again.
 import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import { cliFace } from '../providers/index.js';
@@ -151,6 +147,7 @@ const carryOf = (l: Ledgered, to: SwitchOn, first: string | undefined, handed: H
   ...saying(first),
   ...(handed === undefined ? {} : { handed }),
   line: switchingRow(SWITCH_STEP.closing, `closing ${cliFace(l.adapter).name}`),
+  rests: l.rests,
 });
 
 /** The model and effort a switch chose, as the answer says them: `gpt-6.1-sol · high`, or nothing. */

@@ -160,6 +160,24 @@ it('keeps a session from starting in the sandbox beside what could not be stoppe
   expect([(await starts).ok, vi.getTimerCount()]).toEqual([false, 0]);
 });
 
+it.each([['closed by the user', 'the session stays closed until you open it', '; the session stays closed until you open it'], ['ended for good', undefined, '']] as const)('says what is so of a session %s where a stop fails and no start waits for it', async (_how, after, said) => {
+  const h = rig([mine], Infinity), left = leftOf(h.pool, h.m), stops = leftBy(new Set([h.pool]), h.m);
+  const starts = left.start('5', () => left.before('5'));
+  stops('5');
+  left.letBe('5', after);
+  h.close.resolve(undefined);
+  expect((await starts).ok).toBe(false);
+  expect(await until(() => h.told.length === 1, WAIT_MS)).toBe(true);
+  expect(h.told).toEqual([`5 what a session with no sandbox left running could not be stopped: ps is gone${said}`]);
+  // Its next start waits for the same again, and the row says so.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const again = left.before('5');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.told[1]).toBe(`5 ${TRYING}`);
+  left.letBe('5');
+  expect((await again).ok).toBe(false);
+});
+
 it('starts by itself once what held it is stopped, tried for at each interval and said once', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const h = rig([mine], 2), held: string[] = [], starts = leftOf(h.pool, h.m, (id, line) => { held.push(`${id} ${line}`); }).before('5');

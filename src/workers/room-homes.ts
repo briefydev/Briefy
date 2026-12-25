@@ -19,6 +19,7 @@ import { plural } from '../core/words.js';
 import { paths } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { taskRows, type Store } from '../memory/store.js';
+import { there } from './kept-install.js';
 import { roomWorkerId } from './pool-room.js';
 
 const DAY_MS = 86_400_000;
@@ -36,6 +37,14 @@ export const homeAside = async (taskId: string, cli: string, vendor: string = jo
   const aside = `${home}${ASIDE}${cli}`;
   await rm(aside, { recursive: true, force: true });
   await tryCatch(() => rename(home, aside));
+};
+
+/** That undone: `cli`'s home the room's own again, and the one `other` was to run on set aside. */
+export const homeBack = async (taskId: string, { cli, other }: { readonly cli: string; readonly other: string }, vendor: string = join(paths.home, 'vendor')): Promise<void> => {
+  await homeAside(taskId, other, vendor);
+  const home = homeOf(taskId, vendor), aside = `${home}${ASIDE}${cli}`;
+  // A CLI that never had a home of the room left none aside.
+  if (await there(aside)) await rename(aside, home);
 };
 
 /** A room's homes: its own, and every one set aside by a switch. */

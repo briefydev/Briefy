@@ -54,7 +54,7 @@ const stopOne = async ({ pool, taskId }: Opened, m: Sweeper): Promise<Result<voi
     await pool.closed(taskId);
     return endSession(sessionMark(roomWorkerId(taskId)), m);
   }), ended = tried.ok ? tried.value : err(tried.error.message);
-  if (!ended.ok) return err(`${COULD_NOT}: ${ended.error}; ${NEXT}`);
+  if (!ended.ok) return err(`${COULD_NOT}: ${ended.error}`);
   if (ended.value.length > 0) pool.say(taskId, endedLine(ended.value));
   pool.sessions?.sessionEnded(taskId);
   return ok(undefined);
@@ -67,6 +67,10 @@ const stopped = (of: Opened, m: Sweeper): Promise<Result<void, string>> => {
 
 /** The starts under way, by task. What holds one is said by that start, and by nothing else that stops the same. */
 const starts = new Map<string, { readonly pool: LeftRunning; readonly given: AbortController }>();
+/** What is so of each task whose start was given up, until its next one: '' where there is nothing to say. */
+const resting = new WeakMap<LeftRunning, Map<string, string>>();
+/** A stop that failed, as said where no start waits for it. */
+const failedLine = ({ pool, taskId }: Opened, error: string): string => [error, resting.get(pool)?.get(taskId) ?? NEXT].filter((part) => part !== '').join('; ');
 /** Tries until nothing is left, or the start is given up. Each try is a whole stop: no exit is heard of a process that is not this
  *  one's child, and its pid alone says neither what it started nor whether another program has that pid now. */
 const waited = async (of: Opened, m: Sweeper, { given, held }: { readonly given: AbortSignal; readonly held: LeftRunning['say'] }): Promise<Result<void, string>> => {
@@ -77,7 +81,7 @@ const waited = async (of: Opened, m: Sweeper, { given, held }: { readonly given:
       const ended = await Promise.race([over.promise, stopped(of, m)]);
       if (ended === null) break;
       if (ended.ok) return ended;
-      if (ended.error !== said) held(of.taskId, `${ended.error}, ${TRYING}`);
+      if (ended.error !== said) held(of.taskId, `${ended.error}; ${NEXT}, ${TRYING}`);
       said = ended.error;
       await Promise.race([over.promise, new Promise((resolve) => { timer = setTimeout(resolve, KILL.leftoverRetryMs); })]);
     }
@@ -91,7 +95,8 @@ const stopEach = async (pools: Iterable<LeftRunning>, m: Sweeper, on?: string): 
   const found = read.flatMap(({ pool, tasks }) => (tasks.ok ? [...tasks.value].filter((taskId) => reached(pool, taskId, on ?? taskId)).map((taskId) => ({ pool, taskId })) : []));
   const ended = await Promise.all(found.map(async (each) => {
     const now = await stopped(each, m);
-    if (!now.ok && !starts.has(each.taskId)) each.pool.say(each.taskId, now.error);
+    const waits = starts.get(each.taskId)?.given.signal.aborted === false;
+    if (!now.ok && !waits) each.pool.say(each.taskId, failedLine(each, now.error));
     return now.ok;
   }));
   const failed = read.find(({ tasks }) => !tasks.ok)?.tasks;
@@ -128,18 +133,22 @@ export type Left = {
   readonly before: (taskId: string) => Promise<Result<void, string>>;
   /** A start of the task, from the moment it is asked for: given up at any point of it, no `before` in it waits. */
   readonly start: <T>(taskId: string, work: () => Promise<T>) => Promise<T>;
-  /** Gives up the start of a task that waits; of every task, and of any after, where none is named. */
-  readonly letBe: (taskId?: string) => void;
+  /** Gives up the start of a task that waits; of every task, and of any after, where none is named. `after`: what is so of the
+   *  task until it is started again, for a stop that fails then. */
+  readonly letBe: (taskId?: string, after?: string) => void;
   /** As the daemon starts. */
   readonly all: () => void;
 };
 /** `held`: puts on a task's row what its start waits for. */
 export const leftOf = (pool: LeftRunning, m: Sweeper = SESSIONS, held: LeftRunning['say'] = pool.say): Left => {
+  const rests = new Map<string, string>();
+  resting.set(pool, rests);
   let closed = false;
   const start: Left['start'] = async (taskId, work) => {
     const mine = { pool, given: new AbortController() };
     if (closed) mine.given.abort();
     starts.set(taskId, mine);
+    rests.delete(taskId);
     try { return await work(); } finally { if (starts.get(taskId) === mine) starts.delete(taskId); }
   };
   const before: Left['before'] = async (taskId) => {
@@ -155,7 +164,8 @@ export const leftOf = (pool: LeftRunning, m: Sweeper = SESSIONS, held: LeftRunni
       return recorded;
     },
     may: (taskId) => mayHaveLeft(pool, taskId), start, before,
-    letBe: (taskId) => {
+    letBe: (taskId, after = '') => {
+      if (taskId !== undefined) rests.set(taskId, after);
       closed ||= taskId === undefined;
       for (const [id, each] of starts) if (each.pool === pool && (taskId === undefined || id === taskId)) each.given.abort();
     },

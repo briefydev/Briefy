@@ -100,6 +100,14 @@ export const handingOver = async (): Promise<Held> => {
   return roomsOn('go on in raw-ollama (this machine)', { also: [other] });
 };
 
+/** A room opened and asked one thing: a session is written at its first prompt, and only a written one is taken up again. */
+export const helloed = async (h: Held): Promise<string> => {
+  const id = await opened(h);
+  typed(h, id, 'hello\r');
+  if (!(await until(() => h.rooms.said(id)?.claimed === 'did: hello', WAIT_MS))) throw new Error('its first turn did not end');
+  return id;
+};
+
 /** Its CLI says it is out of quota, and the card carries it on in `raw-ollama` (`handingOver`, task row 113): whether
  *  its row came to say so. */
 export const outOfQuota = (h: Held, id: string): Promise<boolean> => {
