@@ -29,7 +29,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
-import { PTY } from '../core/budgets.js';
 import { createLoginMask } from './egress-link.js';
 import { doorOnly } from './login-mask.js';
 import type { RoomVersions } from './room-cli.js';
@@ -69,12 +68,15 @@ const installedIn = (home: string): string => join(pluginsIn(home), 'installed.j
 /** When the room's plugin says it was installed: a fixed day, so its record never changes. */
 const INSTALLED = '2026-10-10T00:00:00.000Z';
 
+/** The most seconds Kimi's schema takes for a hook. */
+const LONGEST_CALL_S = 600;
+
 /** The room's plugin manifest: its hooks, the first CLI's events. */
 export const roomPlugin = (facts: string): Readonly<Record<string, unknown>> => ({
   name: PLUGIN,
   version: '1.0.0',
   description: "Briefy's room",
-  hooks: Object.entries(hooksFor(facts, EVENTS, (command) => command)).map(([event, command]) => ({ event, command, timeout: PTY.roomHookS })),
+  hooks: Object.values(hooksFor(facts, EVENTS, (command, event, timeout) => ({ event, command, timeout }), { longestS: LONGEST_CALL_S })),
 });
 
 /** The room's plugin installed and on, and no other. */

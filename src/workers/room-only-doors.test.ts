@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { PTY } from '../core/budgets.js';
 import { isObject } from '../core/schema.js';
 import { fireHook, keptHooks, tempDir } from './fixture.js';
-import { roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
+import { LONGEST_S, roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { paths } from '../core/paths.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { AI_CREDITS, COPILOT_DIALECT, copilotHome, roomArgs as copilotArgs } from './copilot-room.js';
@@ -289,7 +289,7 @@ describe('the qwen door', () => {
     const cwd = await tempDir();
     const held = join(home, 'qwen-held', 'settings.json');
     expect(qwenHome({ home, facts: join(home, 'briefy'), cwd, masked: null })).toEqual({ QWEN_HOME: join(home, 'qwen'), QWEN_CODE_SYSTEM_SETTINGS_PATH: held });
-    expect(JSON.parse(readFileSync(held, 'utf8'))).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ type: 'command' }] }] }, disableAllHooks: false });
+    expect(JSON.parse(readFileSync(held, 'utf8'))).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', timeout: 600, onFailure: 'block' }] }], Stop: [{ hooks: [{ timeout: PTY.roomHookS }] }] }, disableAllHooks: false });
     expect(JSON.parse(readFileSync(join(home, 'qwen', 'settings.json'), 'utf8'))).not.toHaveProperty('hooks');
     expect(JSON.parse(readFileSync(join(home, 'qwen', 'trustedFolders.json'), 'utf8'))).toEqual({ [cwd]: 'DO_NOT_TRUST' });
     expect(readFileSync(join(home, 'qwen', 'QWEN.md'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
@@ -302,7 +302,8 @@ describe('the kimi door', () => {
     expect(config).toBe('telemetry = false\n\n[providers."moonshot-ai"]\ntype = "kimi"\nbase_url = "https://api.moonshot.ai/v1"\napi_key_env = "KIMI_API_KEY"\n');
     const plugin = kimiPlugin('/f');
     expect(plugin['hooks']).toHaveLength(10);
-    expect(plugin['hooks']).toContainEqual({ event: 'PreToolUse', command: roomHookCommand('/f', 'PreToolUse'), timeout: PTY.roomHookS });
+    expect(plugin['hooks']).toContainEqual({ event: 'PreToolUse', command: roomHookCommand('/f', 'PreToolUse'), timeout: 600 });
+    expect(plugin['hooks']).toContainEqual({ event: 'Stop', command: roomHookCommand('/f', 'Stop'), timeout: PTY.roomHookS });
     expect(plugin['hooks']).toContainEqual(expect.objectContaining({ event: 'Interrupt' }));
   });
 
@@ -350,7 +351,7 @@ describe('the crush door', () => {
     const env = crushHome({ home, facts: join(home, 'briefy'), cwd: await tempDir(), masked: null });
     expect(env).toMatchObject({ XDG_CONFIG_HOME: join(home, 'xdg'), CRUSH_DISABLE_METRICS: '1' });
     const config: unknown = JSON.parse(readFileSync(join(home, 'xdg', 'crush', 'crush.json'), 'utf8'));
-    expect(config).toMatchObject({ options: { disable_metrics: true, disable_provider_auto_update: true }, hooks: { PreToolUse: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse') }] } });
+    expect(config).toMatchObject({ options: { disable_metrics: true, disable_provider_auto_update: true }, hooks: { PreToolUse: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse'), timeout: LONGEST_S }] } });
     expect(readFileSync(join(home, 'xdg', 'crush', 'CRUSH.md'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
   });
 });
@@ -372,7 +373,9 @@ describe('the goose door', () => {
     expect(gooseArgs({ session: 'u9', resume: true })).toEqual(['session', '--provider', 'anthropic', '--resume', '--name', 'u9']);
     const home = await tempDir();
     expect(gooseHome({ home, facts: join(home, 'briefy'), masked: null })).toEqual({ GOOSE_PATH_ROOT: join(home, 'goose'), GOOSE_DISABLE_KEYRING: '1', GOOSE_TELEMETRY_OFF: '1' });
-    expect(readFileSync(join(home, 'goose', '.agents', 'plugins', 'briefy-room', 'hooks', 'hooks.json'), 'utf8')).toContain(JSON.stringify(roomHookCommand(join(home, 'briefy'), 'PreToolUse')));
+    const hooks: unknown = JSON.parse(readFileSync(join(home, 'goose', '.agents', 'plugins', 'briefy-room', 'hooks', 'hooks.json'), 'utf8'));
+    expect(hooks).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse'), timeout: LONGEST_S, on_failure: 'block' }] }] } });
+    expect(hooks).toHaveProperty('hooks.Stop', [{ hooks: [{ type: 'command', command: roomHookCommand(join(home, 'briefy'), 'Stop'), timeout: PTY.roomHookS }] }]);
     expect(readFileSync(join(home, 'goose', 'config', '.goosehints'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
   });
 });

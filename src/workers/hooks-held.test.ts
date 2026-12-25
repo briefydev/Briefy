@@ -89,6 +89,9 @@ describe('a hook believes only the daemon', () => {
     const [push, stopped] = [await shimmed({ sleeps: false }), await shimmed({ sleeps: false })];
     const [call, stop] = await Promise.all([fire(push.on(roomHookCommand(dir, 'PreToolUse')), PUSH), fire(stopped.on(roomHookCommand(dir, 'Stop')), { hook_event_name: 'Stop', session_id: 's1' })]);
     expect([held(call), stop]).toEqual([true, '']);
+    // The same call sent again goes through once Briefy answers.
+    const { watch } = keptHooks(dir, () => null, 'deny');
+    try { expect(await fire(roomHookCommand(dir, 'PreToolUse'), PUSH)).toBe(''); } finally { watch.close(); }
     // Its first read set the deadline and its last found it passed: the seconds between, on a clock a second a read.
     const waited = [push.dates() - 1, stopped.dates() - 1];
     expect(waited.filter((s) => s > 0 && s < PTY.roomHookS)).toEqual(waited);

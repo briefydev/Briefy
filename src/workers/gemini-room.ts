@@ -19,9 +19,8 @@
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { PTY } from '../core/budgets.js';
 import { isObject } from '../core/schema.js';
-import type { HookDialect } from './hooks.js';
+import { LONGEST_S, type HookDialect } from './hooks.js';
 import { createLoginMask } from './egress-link.js';
 import type { RoomVersions } from './room-cli.js';
 import { firstArg, roomDoor, sessionArgs, type Opening, type Readied } from './room-door.js';
@@ -99,10 +98,8 @@ const extensionIn = (home: string): string => join(home, '.gemini', 'extensions'
 const hooksIn = (dir: string): string => join(dir, 'hooks', 'hooks.json');
 const manifestIn = (dir: string): string => join(dir, 'gemini-extension.json');
 
-/** The most milliseconds a timer takes. The hook of a call is ended by its own clock alone, which refuses the call. */
-const NO_LIMIT_MS = 2_147_483_647;
 const writeExtension = (dir: string, facts: string, o: Pick<Readied, 'cwd' | 'home'>): void => {
-  const hooks = hooksFor(facts, EVENTS, (command, event) => [{ hooks: [{ type: 'command', command, timeout: event === 'BeforeTool' ? NO_LIMIT_MS : PTY.roomHookS * MS_PER_S }] }]);
+  const hooks = hooksFor(facts, EVENTS, (command, _event, timeoutS) => [{ hooks: [{ type: 'command', command, timeout: timeoutS * MS_PER_S }] }], { longestS: LONGEST_S });
   writeMade(hooksIn(dir), JSON.stringify({ hooks }));
   writeInstructionsTo(join(dir, CONTEXT), join(homedir(), '.gemini', CONTEXT), { cwd: o.cwd, names: INSTRUCTIONS, home: o.home });
   writeMade(manifestIn(dir), JSON.stringify({ name: EXTENSION, version: '1.0.0', contextFileName: CONTEXT }));

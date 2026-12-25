@@ -30,7 +30,7 @@
 import { rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { PTY } from '../core/budgets.js';
+import { REFUSES } from './hooks.js';
 import { isObject } from '../core/schema.js';
 import { createLoginMask } from './egress-link.js';
 import { doorOnly } from './login-mask.js';
@@ -89,10 +89,13 @@ export const roomSettings = (own: Readonly<Record<string, unknown>>): Readonly<R
  *  starts, which the jail refuses a held one. */
 const SETTINGS_VERSION = 4;
 
+/** Qwen reads 1000 and more as milliseconds, and says so. */
+const LONGEST_CALL_S = 600;
+
 /** The room's hooks as the system's settings, and every hook on: no setting of the room's own switches them off. */
 const roomSystem = (facts: string): Readonly<Record<string, unknown>> => ({
   $version: SETTINGS_VERSION,
-  hooks: hooksFor(facts, EVENTS, (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]),
+  hooks: hooksFor(facts, EVENTS, (command, event, timeout) => [{ hooks: [{ type: 'command', command, timeout, ...(event === 'PreToolUse' ? { onFailure: REFUSES } : {}) }] }], { longestS: LONGEST_CALL_S }),
   disableAllHooks: false,
 });
 

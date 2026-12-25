@@ -31,7 +31,8 @@ const HOOK_EVENTS = ['SessionStart', 'PreToolUse', 'Stop', 'Notification'] as co
  *  call's news after the turn's stop, the room left "working" for good — because each hook is a process of its own
  *  whose start the machine's load decides (measured 2026-09-27: a file's own time only moved the race). Waited on,
  *  they arrive in the order the CLI made them, for about one look each (`PTY.roomPollS`) — what the tool call's
- *  hook already paid — and a daemon that cannot answer in `PTY.roomHookS` lets the CLI go on without it. */
+ *  hook already paid. Where the daemon does not answer in `PTY.roomHookS`, a tool call is refused and any other event
+ *  goes on without it. */
 export const ROOM_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'] as const;
 export type HookEvent = (typeof ROOM_EVENTS)[number];
 
@@ -96,9 +97,8 @@ const POLL_S = '0.05';
  *  `sleep` process, and 100 a second for an hour of a card nobody answers is a core's worth of forks. */
 const QUICK_S = 1;
 const SLOW_S = '0.25';
-/** A hook gives up this long before its CLI's own timeout would end it: what a timeout leaves is the CLI's, and the
- *  first CLI lets a tool call go on past a hook it timed out (task row 116). Two seconds: the clock it reads counts
- *  whole ones, and a loaded machine is slow to start each look. */
+/** A hook gives up this long before the time its event is given, which for most is also its CLI's limit, so that it says so
+ *  itself. Two seconds: its clock counts whole ones, and a loaded machine is slow to start each look. */
 const BEFORE_S = 2;
 const MS_PER_S = 1000;
 
@@ -123,10 +123,9 @@ const writing = (dir: string, event: Hook['hook_event_name']): string => `f=$(mk
  *  starts a `sleep`, and a card nobody has answered yet must not start one every 10 ms.
  *
  *  **The wait ends with the CLI that started it** (row 41, 2026-10-01). A room's CLI killed under a hook left this
- *  loop polling for ever, handed to launchd — one was found 7 h 41 min old, starting 100 `sleep`s a second. A live
- *  CLI ends a hook at `timeoutS`; so the loop gives up `BEFORE_S` ahead of that, by the clock at every look — a
- *  count of looks ran past it, each `sleep` slower to start than it sleeps — taking its request back. Timed, not signalled: the jail refuses `kill -0` even to a live parent, so asking after the CLI would
- *  have ended every card at once (measured, 2026-10-01).
+ *  loop polling for ever, handed to launchd — one was found 7 h 41 min old, starting 100 `sleep`s a second. So
+ *  the loop ends by its own clock, read at every look, `BEFORE_S` ahead of `timeoutS`, and takes its request back. It does
+ *  not ask after the CLI: the sandbox refuses `kill -0` even to a live parent.
  *
  *  **Only the answer to the request it wrote** (task row 116): the hook keeps its request, and prints an answer only
  *  where the daemon's copy of what it judged is that request; one taken from under it, or left unanswered, is
@@ -156,6 +155,13 @@ export const commandFor = (dir: string, event: HookEvent): string => (ANSWERED.h
 /** A hook handler as a CLI's settings carry one. */
 type Handler = Readonly<Record<string, unknown>>;
 
+/** The most whole seconds a timer takes. A CLI that takes a limit this long gets it for the hook of a call, which its own
+ *  clock ends: that clock refuses the call. */
+export const LONGEST_S = 2_147_483;
+/** Said with the hook of a call to a CLI that knows it: a hook that fails refuses the call. */
+export const REFUSES = 'block';
+const commandHook = (event: HookEvent, command: string, timeout: number): Handler => ({ type: 'command', command, ...(event === 'PreToolUse' ? { timeout: LONGEST_S, onFailure: REFUSES } : { timeout }) });
+
 /** An event's handlers: its command, and for the tool call the wall's own beside it (`wall-hook.ts`, task row 106). */
 const handlersFor = (event: HookEvent, command: Handler, wall: readonly Handler[]): readonly Handler[] => (event === 'PreToolUse' ? [command, ...wall] : [command]);
 
@@ -163,7 +169,7 @@ const handlersFor = (event: HookEvent, command: Handler, wall: readonly Handler[
  *  adapter wants said there — and the wall's HTTP hook beside the tool call's, where the CLI runs outside the jail; then
  *  `own`, the hooks of yours it runs beside them. */
 export const hookSettings = (dir: string, extra: Readonly<Record<string, unknown>> = {}, wall: readonly Handler[] = [], own: Hooks = {}): string =>
-  JSON.stringify({ ...extra, hooks: joinedHooks([Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: handlersFor(event, { type: 'command', command: commandFor(dir, event), timeout: timeoutFor(event) }, wall) }]])), own]) });
+  JSON.stringify({ ...extra, hooks: joinedHooks([Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: handlersFor(event, commandHook(event, commandFor(dir, event), timeoutFor(event)), wall) }]])), own]) });
 
 /** The command a room's hook runs for `event`, writing into `dir` and waiting on its answer — the one every CLI's
  *  room installs, however it installs its hooks (a flag for one, a file in its home for another). */
@@ -182,7 +188,7 @@ type RoomAsks = { readonly asks?: boolean };
 /** A room's hooks (`ROOM_EVENTS`) as the settings a flag carries — and the wall's beside the tool call's, as above.
  *  `o.asks`: its permission dialog is also a card (`RoomAsks`). */
 export const roomHookSettings = (dir: string, extra: Readonly<Record<string, unknown>> = {}, wall: readonly Handler[] = [], o: RoomAsks = {}): string =>
-  JSON.stringify({ ...extra, hooks: Object.fromEntries(ROOM_EVENTS.map((event) => [event, [{ hooks: handlersFor(event, { type: 'command', command: waiting(dir, event, PTY.roomPollS, { timeoutS: roomWaitFor(event, o), ...(asksOn(event, o) ? { ended: true as const } : {}) }), timeout: roomWaitFor(event, o) }, wall) }]])) });
+  JSON.stringify({ ...extra, hooks: Object.fromEntries(ROOM_EVENTS.map((event) => [event, [{ hooks: handlersFor(event, commandHook(event, waiting(dir, event, PTY.roomPollS, { timeoutS: roomWaitFor(event, o), ...(asksOn(event, o) ? { ended: true as const } : {}) }), roomWaitFor(event, o)), wall) }]])) });
 
 export type HookWatch = { readonly close: () => void };
 

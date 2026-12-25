@@ -142,10 +142,10 @@ export const PTY = {
   logPollMs: 200, // how often the vendor's session log is read for the turn's tokens
   effortTailBytes: 262_144, // a resumed room reads its session's last effort from this much of the log's end
   killGraceMs: 2000, // SIGTERM to the process group, then SIGKILL
-  hookSlackS: 60, // the vendor's own hook timeout: a card's wait, plus this
+  hookSlackS: 60, // a hook that waits for a card is given the card's wait, plus this
   hookPlainS: 30, // a hook that answers nothing (a stop, a notification) is written and done
   roomPollS: '0.01', // a room's hook looks for its answer this often: the daemon answers at once, so each event pays about one look, not a card's 50 ms
-  roomHookS: 5, // a room's hook the daemon has not answered by then is let go: the CLI carries on, never held long by a busy daemon
+  roomHookS: 5, // a room's hook ends itself before this, answered or not: with no answer a tool call is refused, and any other event goes on
   draftQuietMs: 250, // a room's screen still this long before a draft is typed: a CLI redraws its prompt after its turn's last hook (Linux typed into that redraw, 2026-09-30)
   draftWaitMs: 3000, // …and a screen that never goes still takes the draft after this long all the same
   maskTokenMs: 60_000, // a masked room's forwarder reads your login's current token at most this often (`login-mask.ts`)
