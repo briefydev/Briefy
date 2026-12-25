@@ -13,10 +13,10 @@ import type { Store, TaskRow } from '../memory/store.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { newer } from '../core/update-check.js';
-import { SWITCH_STEP, SWITCH_STEPS, switchingRow } from '../core/words.js';
+import { MAYBE_UNREAD, SWITCH_STEP, SWITCH_STEPS, switchingRow } from '../core/words.js';
 import { cliFace } from '../providers/index.js';
 import { carriedInto } from '../workers/room-home.js';
-import { homeAside, homeOf } from '../workers/room-homes.js';
+import { homeAside, homeOf } from '../workers/room-homes.js'; import { hasLeft } from '../workers/sandbox-move.js';
 import { roomRefused } from './room-login.js';
 import { roomStarted, type Carried, type Carry, type Handed } from './rooms-api.js';
 import { board } from './task-row.js';
@@ -28,10 +28,11 @@ export type Target = Carry & { readonly adapter: AdapterId; readonly door: RoomD
 type Swapping = { adapter: AdapterId; door: RoomDoor; claimed: string; said: string };
 
 /** A switch's CLI found and checked while the room's own still runs — a CLI that cannot open here leaves the room as it
- *  was — or why it cannot take the room: none held here, one opening now, no such CLI, no key for one that runs on one. */
-export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; readonly doorOf: (cli: AdapterId) => RoomDoor | undefined }, at: { readonly taskId: string; readonly h: { readonly adapter: AdapterId; readonly phase: string } | undefined }, to: Carry): Promise<Result<Target, string>> => {
+ *  was — or why it cannot take the room: none held here, one opening now, no such CLI, no key for one that runs on one. One
+ *  starting again in the sandbox takes it: the switch waits for that (`rooms.ts reopen`). */
+export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; readonly doorOf: (cli: AdapterId) => RoomDoor | undefined }, at: { readonly taskId: string; readonly h: { readonly adapter: AdapterId; readonly phase: string; readonly lease: Pick<Leased, 'leaves'> | null } | undefined }, to: Carry): Promise<Result<Target, string>> => {
   if (at.h === undefined) return err(`#${at.taskId} is not an agent here`);
-  if (at.h.phase === 'resuming' || at.h.phase === 'closing') return err(`#${at.taskId} is opening — switch it once it is up`);
+  if ((at.h.phase === 'resuming' || at.h.phase === 'closing') && (at.h.lease === null || !hasLeft(at.h.lease))) return err(`#${at.taskId} is opening — switch it once it is up`);
   const adapter = to.adapter ?? at.h.adapter;
   const door = o.doorOf(adapter);
   if (door === undefined) return err(`${adapter} cannot be driven here`);
@@ -40,8 +41,13 @@ export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; read
   return checked.ok ? ok({ ...to, adapter, door, cli: checked.value }) : checked;
 };
 
+/** `first`: words its CLI takes as its next prompt; `ours`: its program's end is no death; `to`: a switch's. */
+export type Reopening = { readonly first?: string | undefined; readonly ours?: true; readonly to?: Target };
+/** Words for a room that is already starting again go with that one; a switch waits for it. */ export const withWords = (waiting: Reopening, next: Reopening): Reopening | null => (next.to !== undefined ? null : { ...waiting, first: [waiting.first, next.first].filter((said) => said !== undefined).join('\n\n') || undefined });
+
 /** The words a CLI starts on, where there are any. */
 export const saying = (first: string | undefined): { readonly first?: string } => (first === undefined ? {} : { first });
+/** Words a program was started on that left as it started, said once: nothing tells whether it read them. */ export const sayUnread = (l: Leased, first: string | undefined, say: (line: string) => void): void => { if (first !== undefined && hasLeft(l)) say(`${MAYBE_UNREAD}: ${first}`); };
 
 /** **How the chat reaches the CLI a switch hands the room to** (task row 122): as the CLI's own session, where its door
  *  draws a chat written there (`RoomDoor` `chat`) and there is one; else unseen in the room's word; else — a room with no

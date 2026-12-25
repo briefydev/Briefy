@@ -51,7 +51,7 @@ import { roleSet } from './role-command.js';
 import { browserLink } from '../clients/browser.js'; import { updatePill } from '../clients/update-pill.js';
 import { prTask } from './pr-open.js';
 import { settingsHandlers } from './settings-handlers.js';
-import { closedLine } from './ask.js';
+import { answersCard, closedLine } from './ask.js';
 import { steerHandler } from './front-steer.js';
 import { roomHandlers } from './room-handlers.js';
 import { taking, type Asked, type Handler } from './taking.js';
@@ -80,8 +80,10 @@ const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged',
 const named = (p: z.infer<typeof turnParams>): boolean => p.door === 'remote' || p.via !== undefined;
 /** A line as its client sent it, and who that is. */
 const lineSaid = (p: z.infer<typeof turnParams>, who: Who | undefined): Parameters<Booted['front']['run']>[1] => ({ ...lineFrom(p, who), sender: lineSender(p, who), ...(p.ref === undefined ? {} : { ref: p.ref }), ...(p.kind === undefined ? {} : { as: p.kind }), ...(p.context === undefined ? {} : { context: p.context }), ...(p.door === undefined ? {} : { door: p.door }), ...(p.toolOwner === undefined ? {} : { toolOwner: p.toolOwner }) });
-/** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is. */
-const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, answer: string, { own }: { readonly own: boolean }): boolean => card?.options.includes(answer) === true && !(card.toWorker === true && own);
+/** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is, but where
+ *  only this machine's terminal answers the card: elsewhere it is refused, and moves nothing. */
+const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, answer: string, { own }: { readonly own: boolean }): boolean =>
+  card !== undefined && (card.kind === 'permission' ? answersCard(card, answer) : card.options.includes(answer)) && !(card.toWorker === true && own && card.here !== true);
 /** Each attachment's lines in flight, whichever of its tables took them. */
 const lines = new WeakMap<Booted, { n: number }>();
 
@@ -149,7 +151,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('task.detach', taking(taskParams, 'task.detach needs {taskId}', (p) => b.tasks.detach(p.taskId)));
   // The agents' calls — `task.room`, `room.clis`, `room.signed`, `task.offers`, `task.switch`, `task.rename` — are
   // `room-handlers.ts`'s (task row 113).
-  handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', async (p, who) => (await heardFrom(who))(p.taskId, () => b.tasks.keys(p.taskId, keysIn(p)))));
+  handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', async (p, who) => { const elsewhere = (await who?.()) !== 'here'; return (await heardFrom(who))(p.taskId, () => b.tasks.keys(p.taskId, keysIn(p), { elsewhere })); }));
   handlers.set('task.resize', taking(resizeParams, 'task.resize needs {taskId, cols, rows}', (p) => b.tasks.resize(p.taskId, { cols: p.cols, rows: p.rows })));
   handlers.set('task.pause', taking(taskParams, 'task.pause needs {taskId}', (p) => b.tasks.pause(p.taskId)));
   handlers.set('task.kill', taking(taskParams, 'task.kill needs {taskId}', (p) => b.tasks.kill(p.taskId)));
@@ -275,11 +277,11 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   }));
   handlers.set('rules.export', () => inRepo(async (root) => mapErr(await exportManagedSection(compileMemory(store, b.repo), root, basename(root)), (e) => e.message)));
   handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who) => {
-    const by = await who?.(), card = asker.pending().find((q) => q.questionId === p.questionId), no = notAnswered(by, card);
-    if (no !== null) return err(no);
+    const by = await who?.(), heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open();
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    const heard = about === undefined || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? asItIs : await heardFrom(who);
-    return heard(about ?? '', () => (asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId)))));
+    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
+    // Any answer that is input is heard for the work first, which takes down the prompt of an agent that moves: the text then goes to the one after it.
+    return about === undefined || by === 'child' || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? close() : heard(about, () => (card?.kind === 'permission' && open() === undefined ? mapOk(b.tasks.tell(about, p.answer), () => `#${about} is starting again in the sandbox with your text`) : close()));
   }));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
   // at a card: the sentence a late answer is refused with (`ask.ts closedLine`), and never a guess at it.

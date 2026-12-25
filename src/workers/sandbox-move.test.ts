@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { createBus } from '../core/events.js';
 import { holdSettings } from '../core/setting.js';
+import { MOVED_CALL } from '../core/words.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { openPool } from '../harness/rooms-fixture.js';
 import type { Origin } from '../memory/work-origin.js';
@@ -10,7 +11,7 @@ import type { Decision, SpawnOptions } from './adapter.js';
 import type { Leased } from './pool.js';
 import { NO_RULES, until } from './fixture.js';
 import { unjailed } from './jail.js';
-import { MOVED_CALL, hasLeft, joinedBy, moverOf, startOf, unlessLeft, type Mover } from './sandbox-move.js';
+import { hasLeft, joinedBy, moveAll, moverOf, sessionsOn, startOf, unlessLeft, type Mover } from './sandbox-move.js';
 
 afterEach(() => { holdSettings({}); });
 
@@ -33,6 +34,54 @@ it('leaves up the card of a worker that gave its process back to wait for the an
 it('changes nothing of a sandboxed start', () => {
   const start = startOf({ open: false, backend: 'seatbelt' }), channels: Pick<SpawnOptions, 'onPermission' | 'onAsk'> = { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }, forbid = (): null => null, jail = unjailed();
   expect([start.run, start.leaves, start.ask(channels) === channels, start.gate(channels) === channels, start.forbid(forbid) === forbid, start.jail(() => jail) === jail]).toEqual([{}, {}, true, true, true, true]);
+});
+
+/** A session asked for open, and the pool's own move over it. */
+const session = (): { readonly start: ReturnType<typeof startOf>; readonly lease: Leased; readonly mover: Mover; readonly did: string[] } => {
+  const did: string[] = [], bus = createBus();
+  const start = startOf({ open: true, backend: 'seatbelt', session: sessionsOn({ terminalOf: undefined, asks: () => true, mover: () => mover })({ spawn: { told: ({ kind }) => { did.push(kind); return undefined; } } }, '1') });
+  const lease: Leased = {
+    ...start.leaves, worktree: { path: '/r', repo: '/r', branch: 'feat/x', base: '' }, taskId: '1', adapter: 'claude-code', mode: 'implement', model: null, warm: false, port: 0,
+    jail: start.jail((backend) => ({ ...unjailed(), backend, forChecks: () => ({ ...unjailed(), backend, wrap: () => ({ file: backend, args: [] }) }) })),
+    worker: { id: 'room-1', capability: capabilityNamed('claude-code', 'plan'), interrupt: () => Promise.resolve(), close: () => Promise.resolve(), async *send() { /* never sent to */ } },
+  };
+  bus.subscribe((e) => { if (e.type === 'task.alert') did.push(e.detail); });
+  const mover = moverOf({ repo: '/r', active: new Set([lease]), ending: new Set(), traced: () => false, shared: () => true, sessions: undefined, ends: () => Promise.resolve(), restsOn: () => true, parked: () => false, close: () => { did.push('closed'); }, closed: () => Promise.resolve(), bus });
+  return { start, lease, mover, did };
+};
+
+it('starts a session again that its holder says is open, where its work is no longer known to be the user’s, and runs its checks in the sandbox from then on', () => {
+  holdSettings({ '': { ownWork: 'open' } });
+  const { start, lease, did } = session(), checks = lease.jail.forChecks(), runsIn = (): string => checks.wrap('ls', []).file;
+  // It counts as sandboxed until its holder has said how it runs, and is sent the sandbox it has otherwise.
+  expect([start.run, lease.jail.backend, runsIn(), did]).toEqual([{}, 'seatbelt', 'seatbelt', []]);
+  start.session.open?.runs?.(true);
+  expect(did).toEqual(['move', 'this work could not be confirmed as yours, so it goes on in the sandbox until it can be']);
+  expect([hasLeft(lease), runsIn()]).toEqual([true, 'seatbelt']);
+});
+
+it('starts a session again once the user sets the sandbox, with that as the reason', () => {
+  holdSettings({ '': { ownWork: 'sandbox' } });
+  const { start, lease, mover, did } = session();
+  // Whether its holder has answered yet or not.
+  moveAll(new Set([mover])).open('', () => '');
+  start.session.open?.runs?.(true);
+  expect([hasLeft(lease), did]).toEqual([true, ['move', 'your tasks now run in the sandbox (/settings own-work), so this goes on there']]);
+});
+
+it('runs the checks of a session that is open as it runs, and in the sandbox once it leaves', () => {
+  const open = startOf({ open: true, backend: 'seatbelt', session: { environment: undefined, records: () => true, again: () => undefined, confirm: () => undefined } });
+  const checks = open.jail((backend) => ({ ...unjailed(), forChecks: () => ({ ...unjailed(), backend }) })).forChecks();
+  open.session.open?.runs?.(true);
+  expect(checks.backend).toBe('off');
+  open.leaves.leaves?.abort();
+  expect(checks.backend).toBe('seatbelt');
+});
+
+it('leaves alone a session its holder kept in the sandbox', () => {
+  const { start, lease, mover, did } = session();
+  start.session.open?.runs?.(false);
+  expect([mover.open(), hasLeft(lease), did]).toEqual([[], false, []]);
 });
 
 it('stops waiting on work of a worker that leaves', async () => {

@@ -108,7 +108,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** Close it again (Esc): the pane goes back to Briefy's rendering, the worker carries on where it was. */
   readonly detach: (taskId: string) => Result<string, string>;
   /** Raw keys into that terminal — what `a` on the floor sends (17.3); every byte lands as a keystroke. */
-  readonly keys: (taskId: string, bytes: Uint8Array) => Result<string, string>;
+  /** `elsewhere`: from another sender than the user at this machine, who is told where they reach nothing. */
+  readonly keys: (taskId: string, bytes: Uint8Array, how?: { readonly elsewhere: boolean }) => Result<string, string>;
   /** The floor's live pane sizes the worker's terminal (17.3). */
   readonly resize: (taskId: string, size: Size) => Result<string, string>;
   /** Stop after the next checkpoint, resumable by id. `why` is who asked, said in the row it leaves behind:

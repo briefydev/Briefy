@@ -104,8 +104,9 @@ const SHOWN: ReadonlySet<string> = new Set(['turn.run', 'profile.set', 'settings
 
 /** What the corner says for an ok: `said`, the caller's own line — a card's `allowed, and remembered`, spoken once
  *  the daemon has answered ok and not before, since said on the keypress it stood beside `rejected: no such
- *  question` for the same key (#79, 2026-09-20) — else a string the daemon answered with. */
-const spoken = (method: string, value: unknown, said: string | undefined): string | null => said ?? (typeof value === 'string' && value !== '' && !SHOWN.has(method) ? value : null);
+ *  question` for the same key (#79, 2026-09-20) — else a string the daemon answered with. A
+ *  card's answer that went elsewhere than to the card is said in the daemon's words, over the caller's. */
+const spoken = (method: string, value: unknown, said: string | undefined): string | null => (method === 'question.answer' && typeof value === 'string' ? value : said) ?? (typeof value === 'string' && value !== '' && !SHOWN.has(method) ? value : null);
 
 /** One call to the daemon, its answer said in the corner: the refusal alone when it refused. `refused` is the
  *  one caller that has something to undo when it did — the card a client closed on sending its answer (row 10) —

@@ -88,9 +88,9 @@ export const taskReaderOf = (tasks: ReadonlyMap<string, { readonly taskId: strin
 export const memoryOf = (room: RoomClaim | undefined, checkout: string): string | null => (room?.door.memory === undefined ? null : room.door.memory(checkout, room.spawn.cli));
 
 /** The worker a spawn makes: the room's terminal — told the folder of yours its jail opened — or the adapter's own. */
-export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, memory: string | null): Worker => {
+export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open'> }): Worker => {
   if (room === undefined) return adapter.spawn(options);
-  const spawn = memory === null ? room.spawn : { ...room.spawn, memory };
+  const spawn = { ...room.spawn, ...session, ...(memory === null ? {} : { memory }) };
   const jail = jailSpecOf(options.jail);
   return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail }) : room.door.open(options, spawn);
 };

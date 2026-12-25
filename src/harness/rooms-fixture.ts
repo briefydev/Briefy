@@ -60,7 +60,7 @@ export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> 
 };
 
 /** A repo whose checks say `hello.txt` must be there, and the rooms of it; every card answered `answer`. */
-export const roomsOn = async (answer: string, o: { readonly checks?: readonly { readonly name: string; readonly run: string }[]; readonly also?: readonly WorkerAdapter[] } = {}): Promise<Held> => {
+export const roomsOn = async (answer: string, o: { readonly checks?: readonly { readonly name: string; readonly run: string }[]; readonly also?: readonly WorkerAdapter[]; /** The stand-in's terminal is held outside the daemon, and what the pool is given beyond its defaults. */ readonly held?: (store: Store) => Partial<PoolOptions> } = {}): Promise<Held> => {
   const repo = await tempRepo();
   writeFileSync(join(repo, '.briefy.json'), JSON.stringify({ checks: o.checks ?? [{ name: 'hello', run: 'test -f hello.txt' }] }));
   // The repo's own agents file, tracked: a checkout Briefy cuts writes its compiled rules over it.
@@ -78,8 +78,8 @@ export const roomsOn = async (answer: string, o: { readonly checks?: readonly { 
   });
   // Two models, as the `+` form offers them (`rooms.ts clis`): the stand-in says which it was started on.
   const capability = capabilityNamed(CLI, 'api', MODELS);
-  const adapter: WorkerAdapter = { capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: standInDoor(dir, capability) };
-  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter, ...(o.also ?? [])], bus });
+  const adapter: WorkerAdapter = { capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: { ...standInDoor(dir, capability), ...(o.held === undefined ? {} : { resident: true as const }) } };
+  const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter, ...(o.also ?? [])], bus, ...o.held?.(store) });
   const quota = createQuota([adapter, ...(o.also ?? [])], store, bus);
   const holder = (): Rooms => createRooms({ store, bus, asker, repo, pool, adapters: [adapter, ...(o.also ?? [])], quota, traced: ownWorkIn(() => store, () => undefined).traced });
   const rooms = holder();

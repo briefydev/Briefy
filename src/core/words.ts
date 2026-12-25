@@ -173,6 +173,10 @@ export const NATIVE_REFUSED = {
   reached: 'Your optional Codex stop at ',
   off: 'Briefy’s own Codex login is off. Enable it in Settings and restart Briefy, then retry.',
 } as const;
+/** What a call of a closed worker is told. */
+export const MOVED_CALL = 'this session was ended: the task goes on in the sandbox, in a new session — stop here and do nothing else';
+/** The row of a session that moved as it started on text the user sent; the text follows. */
+export const MAYBE_UNREAD = 'this may not have been read before the session moved to the sandbox, so send it again if you need to';
 /** An opted-in stop that has no weekly reading, with the vendor's reason when its read failed. Kept a refusal by its start. */
 export const nativeUnread = (reason: string | null): string => reason === null ? NATIVE_REFUSED.unread : `${NATIVE_REFUSED.unread} Codex said: ${reason}`;
 /** **How a failure opens when the fault is Briefy's own**: a brief its own code could not build, no worker's fault and

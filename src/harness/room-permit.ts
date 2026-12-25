@@ -12,11 +12,11 @@ import type { Asker } from './ask.js';
 const CHOICES: readonly string[] = ['allow', 'deny'];
 
 /** The card for `taskId`'s dialog, raised by `who` (its worker), answered with your allow or deny alone. */
-export const roomPermit = (o: { readonly asker: Asker; readonly bus: Pick<EventBus, 'emit'> }, taskId: string, who: () => string): RoomPermit => async (req, signal) => {
+export const roomPermit = (o: { readonly asker: Asker; readonly bus: Pick<EventBus, 'emit'> }, taskId: string, who: () => string): RoomPermit => async (req, signal, how) => {
   const requestId = `room-${taskId}-${randomUUID()}`;
   const workerId = who();
   o.bus.emit({ type: 'permission.request', ...req, requestId, taskId, workerId });
-  const answer = await o.asker.ask(`${workerId}: ${req.what}`, CHOICES, { input: req.input, id: requestId, taskId, kind: 'permission', detail: { who: workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, signal });
+  const answer = await o.asker.ask(`${workerId}: ${req.what}`, CHOICES, { input: req.input, id: requestId, taskId, kind: 'permission', detail: { who: workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, signal, ...how });
   // Every card ends with its decision, as a worker's does (`permissions.ts askTheUser`), or the board's worker waits on
   // it for good. One taken down — answered at the Mac, the room stopped — is closed already, so it adds no refusal.
   o.bus.emit({ type: 'permission.decision', requestId, decision: answer === 'allow' ? 'allow' : 'deny' });

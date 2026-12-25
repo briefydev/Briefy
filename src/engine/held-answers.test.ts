@@ -74,6 +74,14 @@ const landsOnce = async (c: ReturnType<typeof cockpit>, d: ReturnType<typeof dae
   c.stop();
 };
 
+describe('a card answer the daemon took', () => {
+  it.each([[true, '#7 · allowed once'], ['#7 is starting again in the sandbox with your text', '#7 is starting again in the sandbox with your text']])('is said as the client words it, or as the daemon does where the text went elsewhere: %s', async (value, line) => {
+    const said: string[] = [], call = createCall({ call: () => Promise.resolve(ok(value)) }, (t) => { said.push(t); });
+    call('question.answer', answerParams(CARD, 'allow'), '#7 · allowed once');
+    await vi.waitFor(() => { expect(said).toEqual([line]); }, POLL);
+  });
+});
+
 describe('a card answer across a reconnect', () => {
   it('entered while the daemon is gone: held, not rejected, the card left open on the daemon; back, it lands once', async () => {
     const d = daemon();
