@@ -16,7 +16,7 @@ import { AI_CREDITS, COPILOT_DIALECT, copilotHome, roomArgs as copilotArgs } fro
 import { refusedIn } from './room-refusal.js';
 import { CURSOR_DIALECT, roomArgs as cursorArgs } from './cursor-room.js';
 import { GEMINI_DIALECT, roomArgs as geminiArgs, roomSettings } from './gemini-room.js';
-import { opencodeHome, pluginSource, roomArgs as opencodeArgs } from './opencode-room.js';
+import { opencodeHome, pluginSource, opencodeArgs, roomArgs as forkArgs } from './opencode-room.js';
 import { DECISION_DIALECT, writeAboveWorktree } from './room-home.js';
 import { roomArgs as aiderArgs } from './aider-room.js';
 import { kiloHome } from './kilo-room.js';
@@ -71,9 +71,17 @@ const written = async (source: string): Promise<string> => {
   return file;
 };
 
-/** The plugin as OpenCode loads it: the module imported, its one export called. */
+/** What a plugin's default export makes by `name`. */
+const madeByPlugin = async (file: string, name: 'server' | 'setup', args: readonly unknown[]): Promise<unknown> => {
+  const loaded: unknown = await import(pathToFileURL(file).href), plugin: unknown = isObject(loaded) ? loaded['default'] : undefined;
+  const make: unknown = isObject(plugin) && plugin['id'] === 'briefy-room' ? plugin[name] : undefined;
+  if (typeof make !== 'function') throw new Error(`the plugin has no ${name}`);
+  return Reflect.apply(make, undefined, [...args]);
+};
+
+/** The plugin as OpenCode 1 loads it: its `server` called. */
 const pluginOf = async (file: string): Promise<PluginHooks> => {
-  const made = await madeBy(file, 'BriefyRoom', []);
+  const made = await madeByPlugin(file, 'server', []);
   if (!isHooks(made)) throw new Error('the plugin made no hooks');
   return made;
 };
@@ -184,6 +192,42 @@ describe('the opencode door', () => {
     r.close();
   });
 
+  it('its plugin tells the same to the room from OpenCode 2, where a refused call throws and a subagent ends no turn', async () => {
+    const r = await room(undefined, 'deny'), hooks: Record<string, (event: unknown) => Promise<void>> = {};
+    const hook = (name: string, handler: (event: unknown) => Promise<void>): Promise<void> => { hooks[name] = handler; return Promise.resolve(); };
+    const events = [
+      { type: 'session.created', data: { sessionID: 'ses_4' } },
+      { type: 'session.created', data: { sessionID: 'ses_5', parentID: 'ses_4' } },
+      { type: 'session.execution.succeeded', data: { sessionID: 'ses_5' } },
+      { type: 'permission.asked', data: { sessionID: 'ses_5', action: 'shell' } },
+      { type: 'session.execution.failed', data: { sessionID: 'ses_4', error: { type: 'unknown', message: 'overloaded' } } },
+      { type: 'session.execution.interrupted', data: { sessionID: 'ses_4' } },
+    ];
+    const subscribe = async function* (): AsyncGenerator { for (const event of events) yield await Promise.resolve(event); };
+    const end = await madeByPlugin(await written(pluginSource(r.dir)), 'setup', [{ tool: { hook }, session: { hook }, event: { subscribe } }]);
+    await expect.poll(() => r.seen).toHaveLength(4);
+    expect(r.seen).toMatchObject([{ hook_event_name: 'SessionStart', session_id: 'ses_4' }, { hook_event_name: 'Notification', session_id: 'ses_5' }, { hook_event_name: 'StopFailure', error_details: 'overloaded' }, { hook_event_name: 'Stop', session_id: 'ses_4' }]);
+    await hooks['prompt']?.({ sessionID: 'ses_4', prompt: { text: 'push it' } });
+    await hooks['prompt']?.({ sessionID: 'ses_5', prompt: { text: 'a task' } });
+    await expect(hooks['execute.before']?.({ tool: 'shell', sessionID: 'ses_5', input: { command: 'git push' } })).rejects.toThrow(RULE);
+    expect(r.seen.slice(4)).toMatchObject([{ hook_event_name: 'UserPromptSubmit', prompt: 'push it' }, { hook_event_name: 'PreToolUse', tool_name: 'bash', tool_input: { command: 'git push' } }]);
+    expect(typeof end).toBe('function');
+    r.close();
+  });
+
+  it('its plugin registers and tells nothing by its setup where the context has no tools, as with OpenCode 1', async () => {
+    const r = await room(undefined, 'deny'), used: string[] = [];
+    const hook = (name: string): void => { used.push(name); }, subscribe = (): void => { used.push('events'); };
+    expect(await madeByPlugin(await written(pluginSource(r.dir)), 'setup', [{ session: { hook }, event: { subscribe } }])).toBeUndefined();
+    expect([used, readdirSync(r.dir).filter((name) => name.endsWith('.req'))]).toEqual([[], []]);
+    r.close();
+  });
+
+  it('has a server of its own from OpenCode 2 on', () => {
+    const args = (version: string): readonly string[] => opencodeArgs({ session: 'ses_4', resume: true, cli: { file: '/opencode', version, note: '' } });
+    expect([args('1.19.6'), args('2.0.0'), args('2.6.7')]).toEqual([['--session', 'ses_4'], ['--standalone', '--session', 'ses_4'], ['--standalone', '--session', 'ses_4']]);
+  });
+
   // Task row 116: its answers come from where the jail cannot write, and a call it cannot stand behind is refused.
   it('its plugin refuses a call whose request is taken, or that no answer comes for', { timeout: 15_000 }, async () => {
     const r = await room(undefined, 'deny');
@@ -200,12 +244,12 @@ describe('the opencode door', () => {
   });
 
   it('takes a session up again, or starts on a first prompt', () => {
-    expect(opencodeArgs({ session: 'ses_4', resume: true })).toEqual(['--session', 'ses_4']);
+    expect(forkArgs({ session: 'ses_4', resume: true })).toEqual(['--session', 'ses_4']);
     // Its session's screen never reads `--prompt`: told words are not put there, and its door says so for `/tell`.
-    expect(opencodeArgs({ session: 'ses_4', resume: true, first: 'told' })).toEqual(['--session', 'ses_4']);
+    expect(forkArgs({ session: 'ses_4', resume: true, first: 'told' })).toEqual(['--session', 'ses_4']);
     const told = Object.fromEntries(roomOnlyAdapters().map((a) => [a.capability.id, a.room?.toldOnResume ?? 'same session']));
     expect(told).toMatchObject({ opencode: 'dropped', cursor: 'new session', gemini: 'same session', copilot: 'same session' });
-    expect(opencodeArgs({ session: '', resume: false, first: 'go' })).toEqual(['--prompt', 'go']);
+    expect(forkArgs({ session: '', resume: false, first: 'go' })).toEqual(['--prompt', 'go']);
   });
 });
 
@@ -224,6 +268,7 @@ describe('the kilo door', () => {
     const env = kiloHome({ home: r, facts: join(r, 'briefy'), cwd: await tempDir() });
     expect(env).toMatchObject({ KILO_DISABLE_PROJECT_CONFIG: 'true', KILO_DISABLE_AUTOUPDATE: 'true', KILO_DISABLE_SESSION_INGEST: 'true', KILO_TELEMETRY_LEVEL: 'off', XDG_CONFIG_HOME: join(r, 'xdg') });
     expect(readFileSync(join(r, 'config', 'plugins', 'briefy-room.js'), 'utf8')).toBe(pluginSource(join(r, 'briefy')));
+    expect(readFileSync(join(r, 'config', 'AGENTS.md'), 'utf8')).toContain(ROOM_BROWSER_NOTE);
     expect(roomOnlyAdapters().find((a) => a.capability.id === 'kilo')?.room?.toldOnResume).toBe('dropped');
   });
 
@@ -412,7 +457,7 @@ describe('Briefy’s browser, told to each room-only CLI', () => {
     const { home, cwd } = await readied();
     writeFileSync(join(cwd, 'AGENTS.md'), 'the repo’s');
     opencodeHome({ home, facts: join(home, 'briefy'), cwd });
-    const told = readFileSync(join(home, 'xdg', 'opencode', 'AGENTS.md'), 'utf8');
+    const told = readFileSync(join(home, 'config', 'AGENTS.md'), 'utf8');
     expect(told.endsWith(`the repo’s\n\n${ROOM_BROWSER_NOTE}`)).toBe(true);
   });
 
