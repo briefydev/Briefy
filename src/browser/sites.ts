@@ -12,6 +12,7 @@ import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { log } from '../core/log.js';
+import { paths } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { self } from '../core/runtime.js';
 import type { Kept } from '../drive/flows.js';
@@ -20,6 +21,7 @@ import type { PlanStep } from '../drive/plan.js';
 import type { Curator } from '../memory/curator.js';
 import type { FlowStore } from '../memory/store-flows.js';
 import { runningFrom } from '../harness/install.js';
+import { workerEnv } from '../workers/env.js';
 import { detectJailBackend, jailForCheckout } from '../workers/jail.js';
 import { step } from './protocol.js';
 import { commitModule, moduleFile, readyRepo, renderModule, revertModule, SITES_DIR } from './sites-repo.js';
@@ -68,10 +70,10 @@ const evaluated = (name: string, what: 'test' | 'goal', ctx: string): Promise<Re
     // Briefy's home and the developer's secrets (`jail.ts`). Bun has no permission model, and the compiled binary has
     // no runner file to hand one (T13), so the home is closed but for the program itself: the jail alone kept a
     // module off the named secrets, and it read any other file of the home. Its packages are named apart, as a
-    // worktree links them in from another checkout.
+    // worktree links them in from another checkout. Its environment is a worker's: no key the daemon holds.
     const child = self('site-eval', [join(SITES_DIR, name), what, ctx]);
     const cmd = backend.ok ? jailForCheckout(backend.value, SITES_DIR, { writable: [], guarded: [], closed: [runningFrom(), join(runningFrom(), 'node_modules'), process.execPath] }).wrap(child.file, child.args) : child;
-    execFile(cmd.file, [...cmd.args], { timeout: EVAL_MS, maxBuffer: OUT_BYTES, cwd: SITES_DIR, env: child.env }, (e, stdout, stderr) => {
+    execFile(cmd.file, [...cmd.args], { timeout: EVAL_MS, maxBuffer: OUT_BYTES, cwd: SITES_DIR, env: { ...workerEnv(child.env), BRIEFY_HOME: paths.home } }, (e, stdout, stderr) => {
       if (e !== null) {
         resolve(err(`the site module ${name} did not answer: ${stderr.trim().split('\n').at(-1) ?? e.message}`));
         return;

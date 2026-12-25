@@ -57,7 +57,7 @@ const status = (h: HeldRoom, notes: readonly string[] = []): unknown => {
 };
 /** The room's home made ready before its CLI starts. What that left out is kept with the room's news: a daemon reads
  *  it with every answer to an open, so one that attaches later says it on the row again. */
-const prepared = async (door: RoomDoor, room: { readonly home: string; readonly reads: (path: string) => boolean }, news: HeldRoom['news']): Promise<void> => {
+const prepared = async (door: RoomDoor, room: Parameters<NonNullable<RoomDoor['prepare']>>[0], news: HeldRoom['news']): Promise<void> => {
   const left = (await door.prepare?.(room)) ?? [];
   if (left.length > 0) news.set('setup', { kind: 'setup', said: left.join(' · ') });
 };
@@ -139,7 +139,7 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen) => Promise<Result<unk
     // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
     const { home } = roomHome({ workerId: s.workerId, vendorHome: s.vendorHome }), jail = jailFor(heldJail(s, egress.port()));
     const news: HeldRoom['news'] = new Map(), early = start.notes({ through });
-    await prepared(door, { home, reads: jail.rules.reads }, news);
+    await prepared(door, { home, cwd: s.cwd, file: s.room.cli.file, jail, reads: jail.rules.reads }, news);
     // Said before the program starts: its first call may go out before its open is answered.
     if (early.length > 0) await ask('news', { workerId: s.workerId, news: { kind: 'setup', said: early.join(' · ') } });
     if (o.stopping()) return err(STOPPING);

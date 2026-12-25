@@ -4,11 +4,11 @@
 // (`rm -rf "$d"`, `… | xargs rm`), it may be any the line names, and each of those is read; a line that names none asks nothing.
 import { lstat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, resolve, sep } from 'node:path';
 import { within } from '../core/files.js';
 import { tryCatch } from '../core/result.js';
 import { bodiless } from '../core/shell-line.js';
-import { commandsOf, programsIn } from '../core/shell-pieces.js';
+import { commandsOf, literal, programsIn, type Piece } from '../core/shell-pieces.js';
 import { scan } from '../core/shell-scan.js';
 import { segmentLoses } from '../harness/shell.js';
 import { toolCaches } from '../harness/typed-reach.js';
@@ -54,8 +54,10 @@ type Place = { readonly at: string; /** What the shell alone fills in past `at`:
 
 /** What of a word only the shell can fill, from the folder it is in: nothing where the word is whole. */
 const tailOf = (said: string): string => { const cut = said.search(GLOB); return cut < 0 ? '' : said.slice(said.lastIndexOf('/', cut) + 1); };
+/** Where a folder named outright is, from a base that may not be known. */
+const entered = (base: string | null, folder: string): string | null => (base === null && !isAbsolute(folder) ? null : resolve(base ?? sep, folder));
 /** A shell's folder and names as a line goes on, and a word of it as a place. */
-const followed = (cwd: string, temp: string | null): { readonly cd: (to: string) => void; readonly set: (words: Words) => void; readonly filled: (word: string) => string; readonly placed: (word: string) => string | null; readonly here: () => string } => {
+const followed = (cwd: string, temp: string | null): { readonly cd: (line: string, to: Piece | undefined) => void; readonly set: (words: Words) => void; readonly filled: (word: string) => string; readonly placed: (word: string) => string | null; readonly here: () => string } => {
   const names = new Map([['HOME', homedir()], ['PWD', cwd], ['TMPDIR', temp ?? tmpdir()]]);
   let base: string | null = cwd;
   const filled = (word: string): string => word.replace(/^~(?=\/|$)/u, homedir()).replace(/\$(?:\{(\w+)\}|(\w+))/gu, (all: string, braced?: string, bare?: string) => names.get(braced ?? bare ?? '') ?? process.env[braced ?? bare ?? ''] ?? all);
@@ -67,7 +69,11 @@ const followed = (cwd: string, temp: string | null): { readonly cd: (to: string)
     return resolve(base ?? sep, plain);
   };
   return {
-    cd: (to) => { base = to === '-' ? null : placed(to); },
+    cd: (line, to) => {
+      const folder = to?.said ?? '~';
+      if (folder === '-') base = null;
+      else base = to !== undefined && literal(line, to) ? entered(base, folder) : placed(folder);
+    },
     set: (words) => { for (const w of words) { const [, name, value = ''] = SETS.exec(w) ?? []; if (name !== undefined) names.set(name, filled(value)); } },
     filled, placed, here: () => base ?? cwd,
   };
@@ -118,7 +124,7 @@ const takenBy = async (cwd: string, line: string, o: { readonly temp: string | n
     if (program === '') shell.set(words);
     taken.push(...places(c.targets.filter(([, how]) => ['>', '>|', '&>', '>&'].includes(how)).map(([to]) => to.said), { file: true }));
     if (PATCHES.has(program)) taken.push(...patched(c));
-    if (program === 'cd') shell.cd(rest[0] ?? '~');
+    if (program === 'cd') shell.cd(code, c.words[words.length - rest.length]);
     else taken.push(...(await takenIn(program, words, rest)));
   }
   return unread.length > 0 ? { places: [...taken, ...places(namedOn(code), { file: false })], unsure: true } : { places: taken, unsure: false };

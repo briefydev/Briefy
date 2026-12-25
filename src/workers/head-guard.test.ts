@@ -1,6 +1,7 @@
 // A worker never moves its HEAD (proof runs 10 and 11, 2026-09-26): a switch or a checkout of a branch is refused
 // before it runs, with the way out; a file restore, a merge and another repository's git are left alone.
 import { afterAll, describe, expect, it } from 'vitest';
+import { quoted } from '../core/shell.js';
 import { HEAD_REFUSAL, keepingHead } from './head-guard.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,6 +64,17 @@ describe('a worker never moves its HEAD', () => {
     ['gh pr view 12'],
   ])('leaves %s', (command) => {
     expect(run(command)).toBeNull();
+  });
+
+  it('takes a quoted folder by its very name', () => {
+    const said = (at: string, folder: string): string | null => keepingHead(at, () => null)('Bash', { command: `cd ${quoted(folder)} && git switch main` });
+    expect([['/work/my app', '/work/my app/src'], ['/work/it\'s', '/work/it\'s/src'], [root, join(root, 'src', '$id')], [root, 'src/[slug]']].map(([at = '', folder = '']) => said(at, folder))).toEqual(Array.from({ length: 4 }, () => HEAD_REFUSAL));
+    expect(said('/work/my app', '/work/my')).toBeNull();
+  });
+
+  it.each(['if [ -d /tmp/x ]; then cd /tmp/x; git checkout main; fi', '{ cd /tmp/x; git checkout main; }', '! cd /tmp/x; git checkout main', 'A=b cd /tmp/x; git checkout main', 'cd "/tmp/x" && git checkout main'])('follows the folder of %s, and refuses the same line for its own checkout', (line) => {
+    expect(run(line)).toBeNull();
+    expect(run(line.replace(/\/tmp\/x/gu, join(root, 'src')))).toBe(HEAD_REFUSAL);
   });
 
   it('reads only a shell call, and the owner’s rule answers first', () => {

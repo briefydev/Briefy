@@ -1,18 +1,20 @@
 // **The launch the person's own line gets** (`providers/two-sessions.ts`): the CLI's commands run as them, and its own
 // permission mode, set from the dial, decides each call. Briefy asks before that check only at a hard limit, a secret and
-// an edit no dial lets through; it keeps the project first for `^Z`, and git asks at every push of the session.
+// an edit no dial lets through; it keeps the project first for `^Z`, and git asks at a push on which it runs its pre-push hook.
+import { log } from '../core/log.js';
+import { tryCatch, type Result } from '../core/result.js';
 import { BORN } from '../workers/owner-mark.js';
 import { inForce } from '../harness/shadow.js';
 import type { AsYou } from '../providers/types.js';
 import { replacedBy } from './named-push.js';
 import { onOwnDial, ownTool, secretRead } from './own.js';
 import type { ownCommands } from './own-shell.js';
-import { NO_PUSH_SIGNAL, pushAsks, pushSaid, runsConfigHooks, type Push } from './push-ask.js';
+import { CONFIG_HOOKS_FROM, firstWay, othersKept, pushAsks, pushSaid, type Push, type Way } from './push-ask.js';
 import { pushedSecret } from './push-secrets.js';
 import type { ToolContext } from './types.js';
 import { onlyLooks } from './weighed.js';
 
-type Launching = { readonly context: () => ToolContext; readonly commands: Pick<ReturnType<typeof ownCommands>, 'first' | 'pushNamed'>; /** The turn running now, asked for alone; the context's where it is not given. */ readonly turn?: (() => string) | undefined; /** Whether this git asks at a push (`runsConfigHooks`). */ readonly asks?: (git: string) => Promise<boolean> };
+type Launching = { readonly context: () => ToolContext; readonly commands: Pick<ReturnType<typeof ownCommands>, 'first' | 'pushNamed'>; /** The turn running now, asked for alone; the context's where it is not given. */ readonly turn?: (() => string) | undefined; /** How this session's git asks at a push, or why it would at none (`firstWay`). */ readonly asks?: () => Promise<Result<Way, string>>; /** What is said of the other gits on the PATH (`othersKept`). */ readonly others?: (folder: string, way: Way) => Promise<readonly string[]> };
 
 /** A push as git starts it: what it sends is read for secrets, then it asks, unless a command's own card named this very push. */
 const pushed = ({ context, commands }: Launching) => async (push: Push): Promise<string | null> => {
@@ -23,21 +25,47 @@ const pushed = ({ context, commands }: Launching) => async (push: Push): Promise
   return await context().ask(`A command this chat runs pushes: ${pushSaid(push, replaced)}. Let it?`, ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
 };
 
-export const ownLaunch = (o: Launching): AsYou => ({
-  start: async () => {
-    if (!(await (o.asks ?? runsConfigHooks)('git'))) throw new Error(NO_PUSH_SIGNAL);
-    const { env, close } = await pushAsks(pushed(o));
-    // Marked as every process the daemon starts.
-    return { env: { ...env, [BORN]: '1' }, done: () => { void close(); } };
-  },
-  dial: () => { const { tasks } = onOwnDial(o.context()); return inForce(tasks.profile(), tasks.shadow().state); },
-  turn: o.turn ?? (() => o.context().turnId),
-  first: async (id, call, drifted) => {
-    const ctx = o.context();
-    if (call.kind === 'shell') return (await o.commands.first(id, call, ctx)) || ((drifted || ctx.tasks.profile() === 'plan') && !onlyLooks(call.command, ctx));
-    if (call.kind === 'read') return secretRead(ctx.cwd, call) !== null;
-    if (call.kind === 'other' || drifted) return drifted;
-    const { tool, input } = await ownTool(call, ctx.cwd);
-    return (await tool.permissionOf(input, ctx)) === 'outward';
-  },
-});
+/** Said to the user, and to the model, where pushes ask from a hooks folder: what installs hooks finds that folder. */
+const FOLDER_ROW = `To install git hooks, run the command yourself: type it with ! before it, or use your own terminal. From this chat such a command may fail on this git. Hooks already installed run as usual. Git ${CONFIG_HOOKS_FROM} or later has no such limit.`;
+const FOLDER_TOLD = 'A command that installs git hooks, an npm install whose prepare script does included, may fail from this chat on this git. The user runs it with ! before the line, or in their own terminal. Hooks already installed run as usual.';
+
+/** What was said of the machine's gits, once in the daemon's life: the chat opens a door for each session. */
+const toldGits = new Set<string>();
+const sayGit = (ctx: ToolContext, kind: string, text: string): void => {
+  if (toldGits.has(text)) return;
+  toldGits.add(text);
+  ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind, text });
+};
+const sayGits = async (ctx: ToolContext, way: Way, others: NonNullable<Launching['others']>): Promise<void> => {
+  if (way === 'folder') sayGit(ctx, 'git hooks', FOLDER_ROW);
+  const found = await tryCatch(async () => { for (const text of await others(ctx.cwd, way)) sayGit(ctx, 'another git', text); });
+  if (!found.ok) log(`the other gits on the PATH could not be read: ${found.error.message}`);
+};
+
+export const ownLaunch = (o: Launching): AsYou => {
+  /** How this session's git asks, until its first call says so: a session can start before a turn has a row for it. */
+  let unsaid: Way | null = null;
+  return {
+    start: async () => {
+      // The chat's CLI runs in the daemon's whole environment.
+      const from = { env: process.env, folder: o.context().cwd }, asks = await (o.asks ?? (() => firstWay(from)))();
+      if (!asks.ok) throw new Error(asks.error);
+      const { env, close } = await pushAsks(pushed(o), { ...from, way: asks.value });
+      unsaid = asks.value;
+      // Marked as every process the daemon starts.
+      return { env: { ...env, [BORN]: '1' }, ...(asks.value === 'folder' ? { said: FOLDER_TOLD } : {}), done: () => { void close(); } };
+    },
+    dial: () => { const { tasks } = onOwnDial(o.context()); return inForce(tasks.profile(), tasks.shadow().state); },
+    turn: o.turn ?? (() => o.context().turnId),
+    first: async (id, call, drifted) => {
+      const ctx = o.context();
+      if (unsaid !== null) void sayGits(ctx, unsaid, o.others ?? ((folder, way) => othersKept({ env: process.env, folder, way })));
+      unsaid = null;
+      if (call.kind === 'shell') return (await o.commands.first(id, call, ctx)) || ((drifted || ctx.tasks.profile() === 'plan') && !onlyLooks(call.command, ctx));
+      if (call.kind === 'read') return secretRead(ctx.cwd, call) !== null;
+      if (call.kind === 'other' || drifted) return drifted;
+      const { tool, input } = await ownTool(call, ctx.cwd);
+      return (await tool.permissionOf(input, ctx)) === 'outward';
+    },
+  };
+};

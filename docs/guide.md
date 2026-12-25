@@ -79,7 +79,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
   each repo forgets the checkouts. Task branches stay in your repos as ordinary branches; Briefy's own bookkeeping refs
   are under `refs/briefy/`, and `git for-each-ref --format='%(refname)' refs/briefy | xargs -n 1 git update-ref -d`
   removes them from a repo. Files git ignores that a task made are kept under `~/.briefy/set-aside` when its checkout
-  goes, and go with the home too.
+  goes, and go with the home too. If `rm` says "Permission denied" under
+  `~/.briefy/push-hooks`, a chat was still running when Briefy ended: run `chmod -R u+w ~/.briefy/push-hooks` and delete again.
 - **Browsers.** `/browser pair` writes `com.briefy.daemon.json` into each browser's `NativeMessagingHosts` folder
   (Firefox: `native-messaging-hosts` on Linux). `find ~/Library/Application\ Support ~/.config ~/.mozilla -name
   com.briefy.daemon.json 2>/dev/null` lists them; add `-delete` to remove them. Remove the extension on the browser's
@@ -387,7 +388,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   A goal's merge says a note its tasks share once, with how many or which of them share it. No second review reads the
   fix.
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. At plan the
-  chat's edits are refused, and a command that may change something asks on a card that says plan mode is on. A folder
+  chat's edits are refused, and a command that may change something asks on a card that says plan mode is on. A card
+  for a file says whether the chat's CLI changes, deletes or moves it, and where to if the CLI says. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
   no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
@@ -900,7 +902,8 @@ sandbox too:
 - **The sandbox.** Every command a task's worker or an agent in a tab runs is in the OS's own sandbox: seatbelt on macOS, bubblewrap on
   Linux. The kernel refuses its writes outside the worktree, temp folders, package caches and the agent's own home and
   git files. Some agents' own process runs outside it
-  ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which).
+  ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which). A command reads and writes the terminal it
+  runs on, and none of your others.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, git hosts, package registries, and the download hosts of Gradle, Maven, Android, CocoaPods, rustup, Node and Electron), allowed for this repo, or allowed on a card you answered.
@@ -963,6 +966,7 @@ sandbox too:
   `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
   the chat runs and each of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page)
   a new, empty one in `/tmp`, removed when it ends or is stopped, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
+  A command that runs with no sandbox is given none of these folders, nor Briefy's tool home: its tools use your own folders.
   What you installed under a cache is named to a sandboxed command by its tool's own variable and opened read-only:
   Playwright's browsers (`PLAYWRIGHT_BROWSERS_PATH`), Cypress's binary (`CYPRESS_CACHE_FOLDER`), Deno's modules
   (`DENO_DIR`), Puppeteer's browsers (`PUPPETEER_CACHE_DIR`), Corepack's package managers (`COREPACK_HOME`), Hugging
@@ -1117,10 +1121,14 @@ sandbox too:
   that holds the secret it stands for; it changes the lines around it instead. These secrets and credentials pasted into what you tell Briefy are
   hidden before your words reach a brief or a review. This is a reading of the command's text: a script can do what its line does not say, and a program written on the
   line runs as a script does. A git push from a line of Briefy's own shell that runs as you (outside the sandbox, or on
-  a machine with none) is the exception: git asks at the push itself, so one from a script, an alias or another program
-  is read for a secret in what it would publish, and takes the card unless its line's card already named the push,
-  naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's git 2.50
-  does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone.
+  a machine with none) is the exception, where git runs its pre-push hook from that line's environment: git asks at the
+  push itself, so one from a script, an alias or another program is read for a secret in what it would publish, and
+  takes the card unless its line's card already named the push, naming what it sends and where. A push with nothing to
+  send asks nothing. On a git that runs hooks set in its config (git 2.54 and later) your repository's own hooks folder
+  is not touched; on an older one, such as Apple's git 2.50, the line's git is pointed at a hooks folder of Briefy's,
+  which passes on to the hooks your repository has (what differs there is under "Pushes on an older git" below). `briefy doctor` says on its git
+  line where a git asks in neither way, and names any other git on your PATH that does not ask, or that it did not check. It covers
+  a push made by the git this line starts, where git runs its hooks. Never from a phone.
 - **What you type to the chat on your plan's own CLI runs as you.** On the installed CLI marked ✳ (not the Codex
   chat), a line you type in a terminal at this machine runs its commands outside the sandbox, with your logins, as that
   CLI does by itself. So does a turn the chat takes to go on with work, where all of that work leads back to such a
@@ -1176,14 +1184,17 @@ sandbox too:
     itself is told only of work that began with you. The first time after this change your session has no conversation
     of its own yet, and starts from a short recap of the chat as it was.
   - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI does not take the dial's mode (the
-    row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
+    row gives the CLI's own reason), its session does not start, or your git was not seen to ask at a push (`briefy doctor` says why), or the git your `PATH` finds first
+    is on a relative or empty entry, which Briefy does not start to check it. After
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
-  - **What still asks first**: every git push, asked by git itself and read for secrets (your yes is for that one push,
+  - **What still asks first**: a git push, where git runs its pre-push hook from that session, asked by git itself and
+    read for secrets (your yes is for that one push,
     to that place, and no other, with the commits the branch holds when git starts it, and never in a later turn; a push
     that replaces commits on the remote asks again and says so, unless the command you
     said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
-    again), and a publish, a secret, Briefy's own home, an erased disk or a delete past the project that Briefy reads in the
-    command.
+    again; a push with nothing to send asks nothing), and a publish, a secret, Briefy's own home, an erased disk or a delete past the project that Briefy reads in the
+    command. A publish is also a post that others read, made with `gh`: a comment, a review, a merge, a change to a
+    pull request, an issue, a discussion, a gist or a repository, a release, a published skill, or a `gh api` call that writes.
     Everything else is that CLI's own permission mode to ask about, as in a plain terminal: `sudo`, another machine, the
     machine's settings, the clipboard, a remote added or changed, a stash dropped. `^Z` puts
     back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
@@ -1192,9 +1203,25 @@ sandbox too:
     answer itself says, in this folder and this session of the chat alone, for a week; `/memory` lists it and takes it
     back.
   - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins
-    are kept; a program that publishes some other way than git is checked only by the CLI's own check; a shell
+    are kept; git asks at a push made by the git this session starts, where git runs its hooks, and what else publishes is
+    checked by the CLI's own check and by what Briefy reads in the command; once per start of Briefy, a row names any other git on your PATH that does not ask or was not checked; a shell
     command can write git's hooks and settings, and Briefy's own home, so Briefy cannot always tell what such a command
     does from what you do. Use another dial, or give the work to a worker, where that matters.
+  - **Pushes on an older git.** Before git 2.54, git runs no hook set in its config, so what runs as you is
+    pointed at a hooks folder of Briefy's, for that run alone: nothing in your repository or your git settings
+    changes. Your repository's own hooks run from it as before, wherever they are kept. A row in the chat says so once. There:
+    - A command that installs hooks may fail: `pre-commit install` and `lefthook install` stop with an error, and so
+      does what runs them, such as an `npm install` whose `prepare` script does. Run it yourself, with `!` before it or in
+      your own terminal. Husky's setup works.
+    - `git lfs install` and Git LFS itself add no hook files. In a repository that uses Git LFS and has none, Briefy's
+      folder runs what Git LFS would have installed, so a push sends the large files.
+    - A `reference-transaction` or `post-index-change` hook runs only where the project had it when the session, or the
+      line, began, and not in another repository. With a relative hooks path, `git worktree add` looks for `post-checkout` in the new
+      worktree.
+    - A `push-to-checkout` hook does not run for a git server the chat starts, and `git hook run` finds only the hooks git
+      itself names.
+    - A program that reads the hooks folder itself finds Briefy's, and git gives no hint about a hook file that is not executable.
+    - A commit, a checkout and the like take a little longer: a few short processes for each hook git comes to.
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without
   asking, runs here without asking; what it asks leave for, your permission mode answers. An "always" on the card of
   a tool of your own server holds for every call of that tool, and the answer says so. The ones that may act later

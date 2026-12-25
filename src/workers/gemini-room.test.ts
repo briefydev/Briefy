@@ -1,0 +1,71 @@
+// Briefy's extension in a Gemini tab, as the real Gemini CLI loads it inside Briefy's own sandbox.
+import { mkdirSync, realpathSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { text } from 'node:stream/consumers';
+import { join } from 'node:path';
+import { describe, expect } from 'vitest';
+import { onPath } from '../providers/cli-bins.js';
+import { agentReads } from './agent-homes.js';
+import { listenLocal } from './env.js';
+import { tempDir } from './fixture.js';
+import { egressOutside } from './forward.js';
+import { GEMINI_DIALECT, geminiHome, linked } from './gemini-room.js';
+import { watchHooks } from './hooks.js';
+import { hostBackend, needs, onHost, sandboxBuilt } from './jail-fixture.js';
+import { jailFor } from './jail.js';
+import { roomHome } from './room-home.js';
+import { execOff } from './spawn-off.js';
+import { answersFor } from './vendor-home.js';
+
+/** The releases it is proven on, the oldest a tab opens on and the first that asks for a record. CI installs each of them, as
+ *  `gemini-<version>`, from this line. */
+const GEMINIS = ['0.61.0', '0.74.1'] as const;
+const RUN_MS = 90_000;
+const RULE = 'not in this checkout, says the rule';
+const TOOL = 'list_directory';
+
+/** Gemini's API for one turn: a call of `TOOL`, then an answer. Its requests are kept. What it asks without a stream, such as
+ *  which model to use, has to be JSON: it tries again for a minute where it is not. */
+const standIn = async (): Promise<{ readonly port: number; readonly asked: readonly string[]; readonly close: () => void }> => {
+  const asked: string[] = [];
+  let called = false;
+  const server = createServer((req, res) => void (async () => {
+    const body = await text(req), streams = req.url?.includes('stream') === true, calls = streams && !called;
+    asked.push(body);
+    called ||= streams;
+    const part = calls ? { functionCall: { name: TOOL, args: { dir_path: '.' } } } : { text: streams ? 'done' : '{}' };
+    const answer = JSON.stringify({ candidates: [{ content: { role: 'model', parts: [part] }, finishReason: 'STOP', index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } });
+    res.setHeader('content-type', streams ? 'text/event-stream' : 'application/json').end(streams ? `data: ${answer}\n\n` : answer);
+  })());
+  const port = await listenLocal(server);
+  return { port, asked, close: () => { server.closeAllConnections(); server.close(); } };
+};
+
+describe('Briefy’s extension in a Gemini tab', () => {
+  for (const version of GEMINIS) onHost(`is loaded in Briefy’s own sandbox, and its hook asks Briefy before a call (${version})`, { timeout: RUN_MS }, async (ctx) => {
+    const file = onPath(`gemini-${version}`);
+    needs(ctx, { [`Gemini CLI ${version} on the PATH as gemini-${version}`]: file !== null, 'Briefy’s sandbox': sandboxBuilt() });
+    if (file === null) return;
+    const root = realpathSync(await tempDir()), home = join(root, 'home'), cwd = join(root, 'checkout');
+    for (const dir of [home, cwd]) mkdirSync(dir);
+    const model = await standIn(), carried = process.platform === 'linux' ? egressOutside(model.port) : null;
+    const { facts } = roomHome({ vendorHome: home, workerId: '' }), heard: string[] = [];
+    const watch = watchHooks(facts, (hook) => {
+      if (hook.hook_event_name !== 'PreToolUse') return Promise.resolve(null);
+      heard.push(hook.tool_name);
+      return Promise.resolve({ permissionDecision: 'deny', permissionDecisionReason: RULE });
+    }, 'deny', GEMINI_DIALECT);
+    try {
+      const jail = jailFor({ backend: hostBackend(), worktree: cwd, home: root, writable: [home], net: 'proxied', proxy: model.port, doors: [model.port], denied: [], guarded: [], vendor: [], shared: await agentReads(root), ...answersFor(home) });
+      expect(await linked({ home, cwd, file, reads: () => true, jail })).toEqual([]);
+      const env = { PATH: process.env['PATH'], HOME: root, ...geminiHome({ home, facts, cwd, token: null, masked: { url: `http://127.0.0.1:${String(model.port)}`, placeholder: `AIza${'x'.repeat(35)}`, forget: () => undefined } }) };
+      const run = (args: readonly string[], over: Readonly<Record<string, string>> = {}): ReturnType<typeof execOff> => { const at = jail.wrap(file, args); return execOff(at.file, at.args, { cwd, env: { ...env, ...over }, timeout: RUN_MS }); };
+      const { stdout, stderr } = await run(['extensions', 'list']);
+      expect(`${stdout}${stderr}`).toMatch(/briefy-room[\s\S]*Enabled \(Workspace\): true/u);
+      // With no terminal Gemini runs only in a trusted folder; an extension's hooks run in every folder.
+      await run(['--prompt', 'go'], { GEMINI_CLI_TRUST_WORKSPACE: 'true' });
+      expect(heard).toEqual([TOOL]);
+      expect(model.asked.join('\n')).toContain(RULE);
+    } finally { watch.close(); carried?.(); model.close(); }
+  });
+});

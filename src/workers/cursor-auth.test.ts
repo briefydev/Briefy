@@ -14,6 +14,7 @@ import { watchHooks } from './hooks.js';
 import type { RealToken } from './login-mask.js';
 import { spawnPty, variablesOf } from './pty.js';
 import { roomOnlyAdapter } from './room-only.js';
+import { unjailed } from './jail.js';
 
 const upstream = vi.hoisted((): { readonly readers: RealToken[] } => ({ readers: [] }));
 vi.mock('node:https', { spy: true });
@@ -49,7 +50,7 @@ const openRoom = async (token: string | null = KEY) => {
   const door = adapter.room;
   if (door === undefined) throw new Error('missing Cursor room');
   const home = await tempDir();
-  await door.prepare?.({ home, reads: () => true });
+  await door.prepare?.({ home, cwd: '/w', file: '/cli', jail: unjailed(), reads: () => true });
   const tape: string[] = [];
   const news: RoomNews[] = [];
   const room = door.open({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: home, tape: (bytes) => { tape.push(bytes); } }, {

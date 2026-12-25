@@ -703,6 +703,11 @@ describe('the launch the person’s own line gets', () => {
     expect([shell?.env, shell?.mode, shell?.said.includes('outside any sandbox'), shell?.said.includes('run in Briefy’s sandbox')]).toEqual([{ MARK: '1' }, 'auto', true, false]);
   });
 
+  it('is told what its launch says of the git it has, on a line of its own', async () => {
+    const { harness } = harnessOf({ start: () => Promise.resolve({ env: {}, said: 'Of this git.', done: () => undefined }) });
+    expect((await harness.shell?.())?.said.split('\n').at(-1)).toBe('Of this git.');
+  });
+
   it('is refused by a door that has none, never opened in its place', () => {
     expect(() => wholeHarness(heardDoor().door, '', '/repo', 'yours')).toThrow('no launch outside the sandbox');
   });

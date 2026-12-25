@@ -1,0 +1,51 @@
+name: push-hooks
+# The hooks folder pushes ask from on a git that runs no hook set in config (`src/tools/push-hooks.ts`), against the tools
+# projects install hooks with, installed for this run alone. It runs on a pull request that touches the files below and by
+# hand, and not in the merge queue, so it is no required check: whoever lands a change here looks at its run. It tests
+# Ubuntu's older git, not Apple's.
+on:
+  pull_request:
+    branches: [main]
+    paths: ["src/tools/push-*", "src/workers/hooks.ts", ".github/workflows/push-hooks.yml"]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "push-hooks-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  installed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      # Ubuntu's signed package, unpacked beside the runner's newer git, which stays as it is.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/older/bin" && cd "$RUNNER_TEMP/older"
+          from="-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-"
+          sudo apt-get update $from
+          apt-get download $from git/noble-updates
+          dpkg-deb -x git_*.deb .
+          printf '#!/bin/sh\nGIT_EXEC_PATH=%s/usr/lib/git-core exec %s/usr/bin/git "$@"\n' "$PWD" "$PWD" > bin/git
+          chmod +x bin/git
+          bin/git --version
+          # A git that runs hooks set in config never takes the hooks folder, and the tests below would prove nothing of it.
+          if bin/git help --config | grep -q '^hook\.'; then echo '::error::this git runs hooks set in config'; exit 1; fi
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts husky@9.1.7 lefthook@2.3.3
+          pipx install pre-commit==4.7.0
+          git lfs version
+          echo "BRIEFY_HOOK_TOOLS=$RUNNER_TEMP/older/bin:$RUNNER_TEMP/tools/node_modules/.bin:$(pipx environment --value PIPX_BIN_DIR)" >> "$GITHUB_ENV"
+      # A run that leaves its tests out is green by itself, so what ran is counted.
+      - run: |
+          test -n "$BRIEFY_HOOK_TOOLS"
+          bun --bun node_modules/vitest/vitest.mjs run --configLoader runner --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/installed.json" src/tools/push-installed.test.ts
+          jq -e '.numPassedTests > 0 and .numPassedTests == .numTotalTests' "$RUNNER_TEMP/installed.json"
+      - run: |
+          export PATH="$RUNNER_TEMP/older/bin:$PATH"
+          bun --bun node_modules/vitest/vitest.mjs run --configLoader runner --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/asks.json" src/tools/push-ask.test.ts -t "from its folder|a hooks folder that asks"
+          jq -e '.numPassedTests > 0' "$RUNNER_TEMP/asks.json"

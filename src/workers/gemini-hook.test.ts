@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { z } from 'zod';
+import { tryCatch } from '../core/result.js';
 import { onPath } from '../providers/cli-bins.js';
 import { keptHooks, tempDir } from './fixture.js';
 import { modelRunning } from './gemini-fixture.js';
@@ -13,6 +14,8 @@ import { roomHome } from './room-home.js';
 import { execOff } from './spawn-off.js';
 
 const RUN_MS = 90_000;
+/** Gemini is ended before the test is, so that a failure says how far it came. */
+const GEMINI_MS = 75_000;
 const written = z.object({ hooks: z.record(z.string(), z.unknown()) });
 
 describe('a call in a Gemini tab', () => {
@@ -32,9 +35,11 @@ describe('a call in a Gemini tab', () => {
       const { hooks } = written.parse(JSON.parse(readFileSync(join(home, at), 'utf8')));
       writeFileSync(join(plain, '.gemini', 'settings.json'), JSON.stringify({ hooks, security: { auth: { selectedType: 'gemini-api-key' } }, privacy: { usageStatisticsEnabled: false }, general: { enableAutoUpdate: false } }));
       // With no terminal Gemini runs only in a trusted folder.
-      await execOff(file ?? '', ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env: { PATH: process.env['PATH'], HOME: plain, ...env, GEMINI_CLI_HOME: plain, GEMINI_CLI_TRUST_WORKSPACE: 'true' }, timeout: RUN_MS });
-      expect(existsSync(join(cwd, 'ran'))).toBe(false);
-      expect(model.sent.some((body) => body.includes('briefy held this call back'))).toBe(true);
+      const ended = await tryCatch(() => execOff(file ?? '', ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env: { PATH: process.env['PATH'], HOME: plain, ...env, GEMINI_CLI_HOME: plain, GEMINI_CLI_TRUST_WORKSPACE: 'true' }, timeout: GEMINI_MS }));
+      const why = `${String(model.sent.length)} requests reached the model; ${ended.ok ? `it said ${ended.value.stdout}${ended.value.stderr}` : `${ended.error.message} ${JSON.stringify(ended.error)}`}`;
+      expect(existsSync(join(cwd, 'ran')), why).toBe(false);
+      expect(model.sent.some((body) => body.includes('briefy held this call back')), why).toBe(true);
+      expect(ended.ok, why).toBe(true);
     } finally { model.close(); }
   });
 });

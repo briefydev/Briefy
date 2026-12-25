@@ -1,11 +1,13 @@
 // Codex's own harness behind Briefy's dial (task row 99), as codex 0.160 asks: every command with its own reading of it,
 // and every file change after its item has started with its paths. A command made only of reads runs silently, every
 // other call is put to the dial, and a file is shown and kept before its change is let through.
+import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ok } from '../core/result.js';
 import { pngOf } from '../evals/png-fixture.js';
+import { tempDir } from '../workers/fixture.js';
 import { scriptedNativeServer } from '../workers/native-fixture.js';
 import type { AppServer, Notice } from './codex-app.js';
 import { codexHarness } from './codex-own.js';
@@ -65,6 +67,55 @@ describe('codexHarness', () => {
     expect(await answer('item/permissions/requestApproval', { threadId: 't' })).toBeNull();
   });
 
+  it('puts a command to the dial, and shows it, with the folder it runs in where that is not the chat’s', async () => {
+    const { h, answer, observe } = harnessed(), ask = 'item/commandExecution/requestApproval', made = [{ type: 'unknown', command: 'touch made.txt' }];
+    for (const cwd of ['/r', '/other/my app']) {
+      observe(notice('item/started', { type: 'commandExecution', id: 'c', command: '/bin/zsh -c …', commandActions: made, cwd, status: 'inProgress' }));
+      await answer(ask, command(made, { cwd }));
+    }
+    const lines = ['touch made.txt', "cd '/other/my app' && touch made.txt"];
+    expect(h.permitted).toEqual(lines.map((line) => ({ kind: 'shell', command: line })));
+    expect(h.seen).toEqual(lines.map((line) => `c shell shell ${JSON.stringify({ command: line })}`));
+  });
+
+  it('names a folder reached by a link as the disk has it', async () => {
+    const { h, door } = heardDoor(), at = realpathSync(await tempDir()), chat = join(at, 'chat'), away = join(at, 'away');
+    for (const folder of [join(chat, 'src'), away]) mkdirSync(folder, { recursive: true });
+    symlinkSync(away, join(chat, 'out'));
+    symlinkSync(join(chat, 'src'), join(at, 'in'));
+    symlinkSync(chat, join(at, 'opened'));
+    const { answer } = codexHarness(door, join(at, 'opened'));
+    for (const cwd of [join(chat, 'out'), join(at, 'in'), chat]) await answer('item/commandExecution/requestApproval', command([{ type: 'unknown', command: 'touch x' }], { cwd }));
+    expect(h.permitted.map((call) => (call.kind === 'shell' ? call.command : call))).toEqual([`cd '${away}' && touch x`, `cd '${join(at, 'opened', 'src')}' && touch x`, 'touch x']);
+  });
+
+  it('puts what a command lists and searches to the dial by the folder it works in', async () => {
+    const { h, answer } = harnessed(), look = [{ type: 'listFiles', command: 'ls', path: null }, { type: 'search', command: 'rg x sub', query: 'x', path: 'sub' }];
+    const read = async (line: string, cwd: string): Promise<readonly unknown[]> => {
+      await answer('item/commandExecution/requestApproval', command(look, { command: `/bin/zsh -c '${line}'`, cwd }));
+      return h.permitted.splice(0).map((call) => (call.kind === 'read' ? call.path : call));
+    };
+    expect(await read('ls && rg x sub', '/r')).toEqual(['.', 'sub']);
+    expect(await read('ls && rg x sub', '/other')).toEqual(['/other', '/other/sub']);
+    expect(await read('cd in && ls && rg x sub', '/r')).toEqual(['.', 'sub', '/r/in', '/r/in/sub']);
+  });
+
+  it('reads the folders a listing or a search names from the command itself', async () => {
+    const { h, answer } = harnessed(), listed = { type: 'listFiles', command: 'rg --files /other/keys/src', path: 'keys' };
+    const searched = { type: 'search', command: "rg -g '!x/y' a/b ../notes/src '~/it/src'", query: 'a/b', path: 'notes' };
+    await answer('item/commandExecution/requestApproval', command([listed, searched], { command: "/bin/zsh -c …", cwd: '/r' }));
+    expect(h.permitted.map((call) => (call.kind === 'read' ? call.path : call))).toEqual(['keys', 'notes', '/other/keys/src', '/notes/src', join(homedir(), 'it', 'src')]);
+  });
+
+  it('takes a search’s text for a path only where the CLI names no path and the disk has it', async () => {
+    const { h, answer } = harnessed(), dir = realpathSync(await tempDir());
+    mkdirSync(join(dir, 'conf'));
+    const search = (line: string, query: string, path: string | null) => ({ type: 'search', command: line, query, path });
+    const looks = [search('rg conf/x', 'conf/x', null), search('rg a/b a/b', 'a/b', 'b'), search('rg --regexp=foo ./conf', './conf', null)];
+    await answer('item/commandExecution/requestApproval', command(looks, { command: '/bin/zsh -c …', cwd: dir }));
+    expect(h.permitted.map((call) => (call.kind === 'read' ? call.path : call))).toEqual([dir, join(dir, 'b'), join(dir, 'a', 'b'), join(dir, 'conf')]);
+  });
+
   it('shows a file change from its start, puts each of its files to the dial, and says how it ended', async () => {
     const { h, answer, observe } = harnessed();
     const change = { type: 'fileChange', id: 'f1', changes: [{ path: '/r/README.md', kind: { type: 'update', move_path: null }, diff: '+hello' }], status: 'inProgress' };
@@ -77,6 +128,20 @@ describe('codexHarness', () => {
     expect(h.said).toEqual(['f1:0 {"added":1,"removed":0} false']);
     // An ask for a change whose start was never heard has no files to show the dial: it is declined, not guessed.
     expect(await answer('item/fileChange/requestApproval', { threadId: 't', itemId: 'f9' })).toEqual({ decision: 'decline' });
+  });
+
+  it('says which file a change deletes and where it moves one, and whether the moved one changes too', async () => {
+    const { h, answer, observe } = harnessed();
+    const moves = (from: string, to: string, diff: string): Record<string, unknown> => ({ path: from, kind: { type: 'update', move_path: to }, diff });
+    observe(notice('item/started', { type: 'fileChange', id: 'f1', status: 'inProgress', changes: [
+      { path: '/r/gone.ts', kind: { type: 'delete' }, diff: 'one' }, moves('/r/a.ts', '/r/b.ts', '\n\nMoved to: /r/b.ts'), moves('/r/c.ts', '/r/d.ts', '@@ -1 +1 @@\n-one\n+two'),
+    ] }));
+    expect(await answer('item/fileChange/requestApproval', { threadId: 't', itemId: 'f1' })).toEqual({ decision: 'accept' });
+    const kept = { move: '/r/a.ts', to: '/r/b.ts' }, changed = { move: '/r/c.ts', to: '/r/d.ts', changed: true };
+    expect(h.permitted).toEqual([
+      { kind: 'edit', path: '/r/gone.ts', does: 'delete' }, { kind: 'edit', path: '/r/a.ts', does: kept }, { kind: 'edit', path: '/r/c.ts', does: changed },
+      { kind: 'edit', path: '/r/b.ts', does: kept }, { kind: 'edit', path: '/r/d.ts', does: changed },
+    ]);
   });
 
   it('puts a server’s call to the dial by its tool’s name, and draws only a call that asks', async () => {

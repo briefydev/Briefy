@@ -37,9 +37,10 @@ export const WORKER_NAMES = { kept: { names: KEEP, prefixes: KEEP_PREFIX }, secr
 export const isSecret = (name: string): boolean => SECRET.test(name) || SECRET_PREFIX.some((p) => name.startsWith(p));
 const isKept = (name: string): boolean => KEEP.includes(name) || KEEP_PREFIX.some((p) => name.startsWith(p));
 
-/** Allowlist first, then a secret-shaped name is dropped even if it slipped through the allowlist. */
-export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> =>
-  Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && isKept(e[0]) && !isSecret(e[0])));
+/** The whole environment but its secret-shaped names: for a program of Briefy's own that reads what a worker wrote. */
+export const withoutSecrets = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && !isSecret(e[0])));
+/** The names a worker keeps, less any that is secret-shaped. */
+export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => Object.fromEntries(Object.entries(withoutSecrets(base)).filter(([name]) => isKept(name)));
 
 const commandPath = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_PATH'] ?? env['PATH'] ?? '/usr/bin:/bin';
 const commandShell = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_SHELL'] ?? env['SHELL'] ?? '/bin/zsh';
@@ -83,10 +84,12 @@ const inWorkerShells = (env: Readonly<Record<string, string>>, dir?: string): Re
 /** Existing callers keep the string error; acquisition can distinguish an absent executable from a broken Git. */
 export type WorkerGitResult = Result<{ readonly file: string; readonly version: string }, string> & { readonly missing?: 'git' };
 
+/** How long a git asked about itself may take to answer. */
+export const GIT_PROBE_MS = 5000;
+
 /** Only an unprepared shell's spawn failure retries: installed Git failures and prepared launchers stay errors. */
 const probeGitShell = async (shell: string, file: string, o: { readonly cwd: string; readonly env: Record<string, string>; readonly prepared: boolean }): ReturnType<typeof execOff> => {
-  const run = process.platform === 'win32' ? { file, args: ['--version'] } : { file: shell, args: ['-lc', 'git --version && command -v git'] };
-  const options = { cwd: o.cwd, env: o.env, timeout: 5000 };
+  const run = process.platform === 'win32' ? { file, args: ['--version'] } : { file: shell, args: ['-lc', 'git --version && command -v git'] }, options = { cwd: o.cwd, env: o.env, timeout: GIT_PROBE_MS };
   const result = await tryCatch(() => execOff(run.file, run.args, options));
   if (result.ok) return result.value;
   if (o.prepared || process.platform === 'win32' || shell === '/bin/sh' || !('code' in result.error) || result.error.code !== 'ENOENT') throw result.error;
@@ -457,8 +460,8 @@ const listenIn = async (walk: Cursor, server: Server, host: string, again: numbe
  *  in its checkout, and the jail's egress proxy, where its web traffic must go through one (`egress.ts`). A leg's mark,
  *  where the pool gave one, in place of its owner's: what the leg starts is ended with it (`owned.ts endLeg`). An open
  *  session starts from the environment of the terminal it was opened in. */
-export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined }): Record<string, string> => {
+export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'> & Partial<Pick<Jail, 'backend'>>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined }): Record<string, string> => {
   // The prepared shells set the daemon's PATH, which is not the terminal's.
   const base = o.environment?.variables() ?? workerEnv(), shells = o.environment === undefined ? inWorkerShells(base, o.jail?.shells) : { [BORN]: '1' };
-  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail?.scratch, o.jail?.goalFiles), ...shells, ...(o.leg === undefined ? {} : { [OWNER]: o.leg }), ...(o.session === undefined ? {} : { [OPENED]: o.session }) };
+  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail ?? {}), ...shells, ...(o.leg === undefined ? {} : { [OWNER]: o.leg }), ...(o.session === undefined ? {} : { [OPENED]: o.session }) };
 };

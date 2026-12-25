@@ -1,10 +1,10 @@
 import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { ChildProcess, execFile, type ExecException } from 'node:child_process';
+import { ChildProcess, execFile, spawnSync, type ExecException } from 'node:child_process';
 import { connect, createServer, Server } from 'node:net';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { moveHome, spawnDaemon } from '../core/runtime.js';
-import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, workerEnv, workerGit } from './env.js';
+import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, withoutSecrets, workerEnv, workerGit } from './env.js';
 import { doorRange } from './door-range.js';
 import * as commands from '../providers/cli-bins.js';
 import * as processes from './spawn-off.js';
@@ -13,7 +13,7 @@ import { TerminalEnvironment } from './terminal-env.js';
 import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { createScratches, picturesOf } from './scratch.js';
-import { jailFor, jailForCheckout, jailSpecOf } from './jail.js';
+import { jailFor, jailForCheckout, jailSpecOf, type JailBackend } from './jail.js';
 import { paths, toolHome } from '../core/paths.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 import { testRoot } from '../../vitest.config.js';
@@ -173,6 +173,10 @@ describe('worker Git probe', () => {
 });
 
 describe('worker environment', () => {
+  it('leaves a program of Briefy’s own everything but the secret-shaped names', () => {
+    expect(withoutSecrets({ PATH: '/bin', EDITOR: 'vi', OPENAI_API_KEY: 'k', GH_TOKEN: 't', GIT_CONFIG_KEY_0: 'core.abbrev' })).toEqual({ PATH: '/bin', EDITOR: 'vi' });
+  });
+
   it('keeps the daemon command path and shell through a worker scrub without losing the jail mark', async () => {
     const env = workerEnv({
       PATH: '/worker/shells:/opt/homebrew/bin:/usr/bin:/bin',
@@ -258,7 +262,7 @@ describe('worker environment', () => {
     vi.stubEnv('GOCACHE', '/Users/someone/Library/Caches/go-build');
     try {
       const scratch = scratches.for(checkout);
-      const jail = jailFor({ backend: 'off', worktree: checkout, writable: [scratch], net: 'none', home: checkout, denied: [], guarded: [], vendor: [], scratch });
+      const jail = jailFor({ backend: 'seatbelt', worktree: checkout, writable: [scratch], net: 'none', home: checkout, denied: [], guarded: [], vendor: [], scratch });
       for (const boundary of [jail, jail.forChecks(), jail.forCli([])]) {
         const env = spawnEnv({ port: 1, jail: boundary, egress: { TMPDIR: '/wrong' } });
         expect([env['TMPDIR'], env['TMP'], env['TEMP']]).toEqual([scratch, scratch, scratch]);
@@ -294,7 +298,7 @@ describe('worker environment', () => {
   it('gives a goal branch check the tool home though its jail has no scratch', () => {
     // go-http (2026-12-05): the goal check failed at setup on ~/Library/Caches a moment after its task's check passed.
     // It runs offline, on the caches its tasks' runs left warm in the one tool home.
-    const jail = jailForCheckout('off', '/goal/branch', { writable: [], guarded: [] });
+    const jail = jailForCheckout('seatbelt', '/goal/branch', { writable: [], guarded: [] });
     for (const boundary of [jail, jail.forChecks()]) {
       const args = boundary.wrap('/bin/true', []).args, env = args.lastIndexOf('/usr/bin/env');
       expect([args.slice(env - 4, env + 1), args.slice(-9)]).toEqual([['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own', '/usr/bin/env'], [...toolArgs(), '/bin/true']]);
@@ -304,11 +308,34 @@ describe('worker environment', () => {
   it('gives each command of the daemon’s own jails a cache of its own, a merge’s gate as a goal’s check', () => {
     // A merge's gate has neither a scratch nor a cache (`merge-after.ts runnerIn`), and runs the branch's code: its cache
     // is made for the one command, never shared with the next, never your closed `~/.cache`.
-    const gate = jailFor({ backend: 'off', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
-    expect(gate.wrap('/bin/true', []).args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('XDG_CACHE_HOME=$p/cache'), 'own', '/bin/true']);
+    const gate = jailFor({ backend: 'seatbelt', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
+    const npm = ['/usr/bin/env', `npm_config_cache=${join(toolHome(), 'npm')}`, 'npm_config_prefer_offline=true'];
+    expect(gate.wrap('/bin/true', []).args.slice(-8)).toEqual(['/bin/sh', '-c', expect.stringContaining('XDG_CACHE_HOME=$p/cache'), 'own', ...npm, '/bin/true']);
     // On a terminal it is only the default: a room's CLI that names its own keeps it.
     const tty = gate.wrapOnTty('/bin/true', []);
-    expect(tty.args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'kept', '/bin/true']);
+    expect(tty.args.slice(-8)).toEqual(['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'kept', ...npm, '/bin/true']);
+  });
+
+  /** The user's own tool folders and cache, and a jail whose task has a scratch folder and a goal's files. */
+  const THEIRS = { GOPATH: '/theirs/go', CARGO_HOME: '/theirs/cargo', XDG_CACHE_HOME: '/theirs/cache' };
+  const drawn = (backend: JailBackend) => jailFor({ backend, worktree: '/w', writable: [], net: 'local', doors: [], home: '/w', denied: [], guarded: [], vendor: [], scratch: '/scratch', goalFiles: '/goal' });
+
+  onHost('names no tool home around a command that has no sandbox', () => {
+    const open = drawn('off'), print = ['-c', 'printf "%s " "$GOPATH" "$CARGO_HOME" "$XDG_CACHE_HOME" "$TMPDIR" "$BRIEFY_GOAL_FILES"'];
+    for (const started of [open.wrap, open.wrapWorker, open.wrapOnTty, open.forChecks().wrap]) {
+      const { file, args } = started('/bin/sh', print);
+      expect(spawnSync(file, [...args], { encoding: 'utf8', env: { PATH: process.env['PATH'], ...THEIRS } }).stdout).toBe('/theirs/go /theirs/cargo /theirs/cache /scratch /goal ');
+      // Nothing else is named: not a tool the user set no folder for.
+      expect(args.filter((arg) => /^\w+=/u.test(arg)).map((arg) => arg.split('=')[0])).toEqual(['TMPDIR', 'TMP', 'TEMP', 'BRIEFY_SOCKET_SCRATCH', 'BRIEFY_GOAL_FILES']);
+    }
+  });
+
+  it('starts a session with no sandbox on the tool folders of its terminal, and one in a sandbox on the tool home', () => {
+    const started = (backend: JailBackend): Record<string, string> => spawnEnv({ port: 7, environment: TerminalEnvironment.from({ PATH: '/bin', ...THEIRS }), jail: drawn(backend) });
+    const open = started('off');
+    expect(open).toMatchObject({ ...THEIRS, TMPDIR: '/scratch', BRIEFY_GOAL_FILES: '/goal' });
+    expect(open).not.toHaveProperty('GOCACHE');
+    expect(started('seatbelt')).toMatchObject({ GOPATH: join(toolHome(), 'go'), CARGO_HOME: join(toolHome(), 'cargo') });
   });
 
   it('keeps the variables that name where you installed a tool’s browsers or models, as you set them', () => {

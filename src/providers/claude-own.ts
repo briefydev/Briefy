@@ -105,11 +105,11 @@ const opensTo = (jail: Jail, redrawn: (jail: Jail) => void): Sandboxed['opens'] 
   };
 };
 /** What the chat is told where the person's own line gave it no sandbox. */
-const AS_THE_USER = 'Your Bash commands run as the user on their own machine, with their logins, outside any sandbox. Claude Code’s permission mode decides each call and asks the user where it must, and git asks them at each push.';
+const AS_THE_USER = 'Your Bash commands run as the user on their own machine, with their logins, outside any sandbox. Claude Code’s permission mode decides each call and asks the user where it must, and git asks them at a push on which it runs its pre-push hook.';
 const asTheUser = (asYou: AsYou, state: Sandboxed) => async (): Promise<Shell> => {
-  const { env, done } = await asYou.start();
+  const { env, said, done } = await asYou.start();
   state.done = done;
-  return { env, said: AS_THE_USER, mode: PERMISSION_MODE[asYou.dial()] };
+  return { env, said: said === undefined ? AS_THE_USER : `${AS_THE_USER}\n${said}`, mode: PERMISSION_MODE[asYou.dial()] };
 };
 const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> => {
   const box = await own.sandbox?.({ programs: [rmGuard()] });
