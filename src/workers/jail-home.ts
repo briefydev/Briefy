@@ -250,10 +250,10 @@ const sealedOf = (line: HomeLine, folders: readonly string[]): Seal => {
  *  the file itself, so the file is what is denied; the services TLS verification asks stay open, and a vendor CLI
  *  that finds no keychain keeps its login in its private home instead. Linux's keyring files likewise. */
 const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
-/** The profiles and files browsers, Thunderbird and password apps keep sign-ins and saved passwords in, and nothing beside
- *  them: you may name a folder that holds one, and all but these opens (`named-folders.ts`). */
+/** The profiles and files browsers, Thunderbird, password apps and Kilo keep sign-ins and saved passwords in, and nothing
+ *  beside them: you may name a folder that holds one, and all but these opens (`named-folders.ts`). */
 const SIGN_INS: readonly string[] = [
-  ...['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Dev', 'Google/Chrome Canary', 'Chromium', 'Microsoft Edge', 'Microsoft Edge Beta', 'Microsoft Edge Dev', 'Microsoft Edge Canary', 'BraveSoftware/Brave-Browser', 'Arc/User Data', 'Dia/User Data', 'Comet', 'Vivaldi', 'com.operasoftware.Opera', 'com.operasoftware.OperaGX', 'Firefox/Profiles', 'Bitwarden/data.json'].map((d) => `Library/Application Support/${d}`),
+  ...['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Dev', 'Google/Chrome Canary', 'Chromium', 'Microsoft Edge', 'Microsoft Edge Beta', 'Microsoft Edge Dev', 'Microsoft Edge Canary', 'BraveSoftware/Brave-Browser', 'Arc/User Data', 'Dia/User Data', 'Comet', 'Vivaldi', 'com.operasoftware.Opera', 'com.operasoftware.OperaGX', 'Firefox/Profiles', 'Bitwarden/data.json', 'kilo-uts'].map((d) => `Library/Application Support/${d}`),
   'Library/Cookies', 'Library/Thunderbird/Profiles', 'Library/Containers/com.apple.Safari/Data/Library/Cookies', 'Library/Containers/com.bitwarden.desktop/Data/Library/Application Support/Bitwarden/data.json', 'Library/Group Containers/2BUA8C4S2C.com.1password',
   '.mozilla/firefox', '.thunderbird', ...['google-chrome', 'google-chrome-beta', 'google-chrome-unstable', 'chromium', 'microsoft-edge', 'microsoft-edge-beta', 'microsoft-edge-dev', 'BraveSoftware/Brave-Browser', 'vivaldi', 'opera', '1Password', 'Bitwarden/data.json'].map((d) => `.config/${d}`),
 ];
