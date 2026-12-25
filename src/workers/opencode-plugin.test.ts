@@ -1,6 +1,7 @@
 // Briefy's plugin in an OpenCode or a Kilo tab, as each real CLI loads it on a terminal, with a model stood in on loopback.
+import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
 import { describe, expect, vi, type TestContext } from 'vitest';
@@ -40,6 +41,10 @@ const TABS = [
   ...[CLIS[0], CLIS[2]].map((each) => ({ ...each, setup: 'the user’s setup', own: OWN, starts: 2 })),
 ] as const;
 const RUN_MS = 150_000;
+let began = 0;
+const trace = (what: string): void => { process.stdout.write(`TRACE ${((performance.now() - began) / 1000).toFixed(2)}s ${what}\n`); };
+/** Every file below a folder, node_modules named and not entered. */
+const below = (dir: string): readonly string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() && e.name !== 'node_modules' && e.name !== '.git' ? below(join(dir, e.name)) : [join(dir, e.name)])) : []);
 const TURN_MS = 90_000;
 const END_MS = 15_000;
 const SHOWN = 4000;
@@ -54,8 +59,9 @@ const shellInput = z.object({ command: z.string() });
 
 /** The model's turn: the refused command, then the allowed one, then an answer. A request with no tools, as for a title, is
  *  answered at once. */
-const turnOf = (tool: string) => ({ body }: Heard): Said => {
+const turnOf = (tool: string) => ({ url, body }: Heard): Said => {
   const { tools, messages } = asked.parse(body);
+  trace(`request ${url} tools ${String(tools.length)} roles ${messages.map((m) => m.role).join(',')} last ${JSON.stringify(messages.at(-1)).slice(0, 160)}`);
   const ran = messages.filter((m) => m.role === 'tool').length;
   const command = tools.length === 0 ? undefined : [REFUSED, ALLOWED][ran];
   const delta = command === undefined ? { content: 'done' } : { tool_calls: [{ index: 0, id: `call-${String(ran)}`, type: 'function', function: { name: tool, arguments: JSON.stringify({ command }) } }] };
@@ -64,6 +70,7 @@ const turnOf = (tool: string) => ({ body }: Heard): Said => {
 };
 
 /** The stand-in as the one provider: in the tab's environment, or for a tab on the user's setup in their config file. */
+let proxied = '';
 const standInOnly = (cli: string, url: string, config: string | null): Readonly<Record<string, string>> => {
   const model = { name: 'model', tool_call: true, limit: { context: 100_000, output: 1000 }, modalities: { input: ['text'], output: ['text'] } };
   const provider = { stand: { name: 'stand', npm: '@ai-sdk/openai-compatible', options: { baseURL: `${url}/v1`, apiKey: 'unused' }, models: { model } } };
@@ -76,7 +83,7 @@ const standInOnly = (cli: string, url: string, config: string | null): Readonly<
     ...(config === null ? { [`${cli.toUpperCase()}_CONFIG_CONTENT`]: only } : {}),
     [`${cli.toUpperCase()}_DISABLE_MODELS_FETCH`]: 'true',
     // Every address but loopback is closed.
-    HTTPS_PROXY: 'http://127.0.0.1:9',
+    HTTPS_PROXY: proxied,
     NO_PROXY: '127.0.0.1,localhost',
   };
 };
@@ -106,11 +113,17 @@ describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
     if (file === null) return;
     const { root, cwd, home, facts } = await placed();
     for (const name of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']) vi.stubEnv(name, undefined);
+    began = performance.now();
+    const closed = createServer((socket) => { socket.on('error', () => undefined); socket.once('data', (d) => { trace(`proxy ${d.toString('latin1').split('\r\n', 1).join('')}`); socket.destroy(); }); });
+    await new Promise<void>((done) => { closed.listen(0, '127.0.0.1', done); });
+    const at = closed.address();
+    proxied = `http://127.0.0.1:${String(typeof at === 'object' ? at?.port : 9)}`;
     const told: Hook[] = [], commands: string[] = [];
     let runner = 0;
     const model = await standIn(turnOf(tool));
     const watch = watchHooks(facts, (hook) => {
       told.push(hook);
+      trace(`hook ${JSON.stringify(hook).slice(0, 220)}`);
       if (hook.hook_event_name !== 'PreToolUse') return Promise.resolve(null);
       runner = askedBy(facts);
       const { command } = shellInput.parse(hook.tool_input);
@@ -127,6 +140,10 @@ describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
     try {
       if (!tab.ok) throw new Error(tab.error);
       const over = await until(() => told.some((h) => h.hook_event_name === 'Stop' || h.hook_event_name === 'StopFailure'), TURN_MS);
+      trace(`over ${String(over)} refused ${String(existsSync(join(cwd, 'refused')))} allowed ${String(existsSync(join(cwd, 'allowed')))}`);
+      const files = below(root).filter((path) => !path.includes('/checkout/'));
+      trace(`files ${files.map((path) => path.slice(root.length)).slice(0, 80).join(' ')}`);
+      for (const log of files.filter((path) => path.endsWith('.log'))) for (const line of readFileSync(log, 'utf8').split('\n').slice(0, 400)) trace(`log ${line.slice(0, 330)}`);
       expect(over, `told ${JSON.stringify(told)}; drawn ${JSON.stringify(drawn())}`).toBe(true);
       expect(told.filter((h) => h.hook_event_name === 'SessionStart')).toHaveLength(starts);
       expect(commands).toEqual([REFUSED, ALLOWED]);
@@ -143,6 +160,7 @@ describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
       if (runner > 1 && !ended(runner)) signalPid(runner, 'SIGKILL');
       watch.close();
       model.close();
+      closed.close();
       vi.unstubAllEnvs();
     }
   });
