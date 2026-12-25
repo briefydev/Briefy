@@ -11,12 +11,14 @@ import { byPhone } from '../memory/work-origin.js';
 import type { RoomDoor, RoomSpawn, Worker } from '../workers/adapter.js';
 import * as environment from '../workers/env.js';
 import * as roomFixture from '../workers/room-fixture.js';
+import * as roomHomes from '../workers/room-homes.js';
+import * as landing from './lands-on.js';
 import type { RoomOpen } from './rooms-api.js';
 import { CLI, handingOver, helloed, typed, WAIT_MS, type Held } from './rooms-fixture.js';
 
 const CLOSED = 'closed · its CLI was closed by you — ^A a opens it again on its session';
-const LOST = 'closed · its CLI was closed by you — the text sent to it was not delivered — ^A a opens it again on its session';
-const UNREAD = 'closed · its CLI was closed by you — the text sent to it may not have been read — ^A a opens it again on its session';
+const LOST = 'closed · its CLI was closed by you — the text sent to it was not delivered: use pnpm — ^A a opens it again on its session';
+const UNREAD = 'closed · its CLI was closed by you — the text sent to it may not have been read: use pnpm — ^A a opens it again on its session';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -26,11 +28,15 @@ type Session = {
   readonly opens: readonly string[];
   /** Holds each check of a CLI from here on, and says how to let them go once one is held. */
   readonly held: () => { readonly asked: () => Promise<boolean>; readonly go: () => void };
+  /** Has the next check of a CLI fail. */
+  readonly fails: (why: string) => void;
   readonly line: () => string;
   /** All its row said, in order. */
   readonly rows: readonly string[];
   /** Runs once, as the next program starts. */
   readonly asOneStarts: (then: (program: Worker) => void) => void;
+  /** Nothing is heard of a prompt or a turn of the next program. */
+  readonly unheard: () => void;
 };
 /** The stand-in's door with `over` in place of what it has, for each CLI. */
 const onDoor = (over: (door: RoomDoor, cli: string) => Partial<RoomDoor>): void => {
@@ -43,11 +49,13 @@ const onDoor = (over: (door: RoomDoor, cli: string) => Partial<RoomDoor>): void 
 /** A session asked one thing, so that opening it again takes it up. */
 const asked = async (then: (s: Session) => Promise<void>): Promise<void> => {
   const opens: string[] = [], rows: string[] = [];
-  let starting: (program: Worker) => void = () => undefined, checks = 0, gate: PromiseWithResolvers<undefined> | null = null;
-  onDoor((door, cli) => ({ ready: async () => { checks += 1; await gate?.promise; return door.ready(); }, open: (o, r) => { 
+  let starting: (program: Worker) => void = () => undefined, mute = false, checks = 0, gate: PromiseWithResolvers<undefined> | null = null, broken: string | null = null;
+  onDoor((door, cli) => ({ ready: async () => { checks += 1; await gate?.promise; const why = broken; broken = null; return why === null ? door.ready() : err(why); }, open: (o, r) => { 
     opens.push(cli);
-    const now = starting, program = door.open(o, r);
+    const told: typeof r.told = (news) => (news.kind === 'asked' || news.kind === 'reading' ? undefined : r.told(news));
+    const now = starting, program = door.open(o, mute ? { ...r, told } : r);
     starting = () => undefined;
+    mute = false;
     now(program);
     return program;
   } }));
@@ -60,7 +68,7 @@ const asked = async (then: (s: Session) => Promise<void>): Promise<void> => {
       gate = now;
       return { asked: () => until(() => checks > before, WAIT_MS), go: () => { gate = null; now.resolve(undefined); } };
     };
-    await then({ h, id, opens, held, rows, line: () => h.row(id).lastAction, asOneStarts: (now) => { starting = now; } });
+    await then({ h, id, opens, held, fails: (why) => { broken = why; }, rows, line: () => h.row(id).lastAction, asOneStarts: (now) => { starting = now; }, unheard: () => { mute = true; } });
   } finally { await h.close(); }
 };
 /** Paused, and then `go` lets on what the pause gave up: its end says the close on the row once more, and no program started. */
@@ -102,6 +110,13 @@ onHost.each([
   expect(s.opens).toEqual([CLI, CLI]);
 }));
 
+onHost('has the text it was told on its row where the check of its CLI fails, and starts no program', () => asked(async (s) => {
+  s.fails('its CLI is gone');
+  s.h.rooms.tell(s.id, 'use pnpm');
+  expect(await until(() => s.line() === 'closed · failed to resume: its CLI is gone — the text sent to it was not delivered: use pnpm — ^A a tries again', WAIT_MS)).toBe(true);
+  expect(s.opens).toEqual([CLI]);
+}));
+
 onHost('starts no program for a session that has had none since its daemon restarted, once it is paused', () => asked(async (s) => {
   const { h, id, opens } = s, session = h.row(id).room;
   await h.rooms.rest(id);
@@ -128,18 +143,26 @@ onHost('makes no switch asked for before a pause, says so, and makes one asked f
   expect(opens).toEqual([CLI, CLI]);
 }));
 
+type Pausing = (s: Session, rest: () => void) => Off | undefined;
+const asItStarts: Pausing = (s, rest) => {
+  s.h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.includes('starting ')) rest(); });
+  return undefined;
+};
+/** Paused, as `begin` says, in a switch that may carry a line. */
+const pausedAsSwitched = async (s: Session, begin: Pausing, first?: string): Promise<number> => {
+  const { h, id } = s, rested: Promise<unknown>[] = [];
+  const off = begin(s, () => { if (rested.length === 0) rested.push(h.rooms.rest(id)); });
+  expect((await h.rooms.carry(id, { adapter: 'raw-ollama', off, ...(first === undefined ? {} : { first }) })).ok).toBe(false);
+  await Promise.all(rested);
+  return rested.length;
+};
+
 onHost.each([
-  ['the CLI of a switch is about to start', (s: Session, rest: () => void): Off | undefined => {
-    s.h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.includes('starting ')) rest(); });
-    return undefined;
-  }],
+  ['the CLI of a switch is about to start', asItStarts],
   ['the switch is refused', (_s: Session, rest: () => void): Off | undefined => () => { rest(); return CUT_OFF; }],
 ] as const)('goes back to the CLI and the session it was on where the pause comes as %s', (_what, begin) => asked(async (s) => {
-  const { h, id } = s, session = h.row(id).room, rested: Promise<unknown>[] = [];
-  const off = begin(s, () => { if (rested.length === 0) rested.push(h.rooms.rest(id)); });
-  expect((await h.rooms.carry(id, { adapter: 'raw-ollama', off })).ok).toBe(false);
-  await Promise.all(rested);
-  expect([rested.length, s.opens, s.line(), h.row(id).room]).toEqual([1, [CLI], CLOSED, session]);
+  const { h, id } = s, session = h.row(id).room;
+  expect([await pausedAsSwitched(s, begin), s.opens, s.line(), h.row(id).room]).toEqual([1, [CLI], CLOSED, session]);
   await opensOnce(s, session);
 }));
 
@@ -246,6 +269,12 @@ onHost('says why it did not open where it is paused meanwhile, and nothing of th
   });
 });
 
+onHost('has the line of a paused switch on its row where the switch cannot be undone', () => asked(async (s) => {
+  vi.spyOn(roomHomes, 'homeBack').mockRejectedValueOnce(new Error('the disk is full'));
+  expect([await pausedAsSwitched(s, asItStarts, 'use pnpm'), s.opens]).toEqual([1, [CLI]]);
+  expect(s.rows).toContain('closed · failed to resume: the switch could not be undone: the disk is full — the text sent to it was not delivered: use pnpm — ^A a tries again');
+}));
+
 onHost('starts one program where it is opened again before the start the pause gave up has ended', () => asked(async (s) => {
   const { session, go } = await pausedAsTold(s);
   const again = opensOnce(s, session);
@@ -253,7 +282,7 @@ onHost('starts one program where it is opened again before the start the pause g
   await again;
   expect(s.opens).toEqual([CLI, CLI]);
   expect(s.rows).toContain(LOST);
-  expect(s.rows).toContain('resuming · the text sent before was not delivered');
+  expect(s.rows).toContain('resuming · the text sent to it was not delivered: use pnpm');
 }));
 
 onHost('starts no program where it is paused, opened and paused again before the start given up first has ended', () => asked(async (s) => {
@@ -293,15 +322,67 @@ onHost('says that it was closed by the user, and what may still run, where a pro
   });
   s.h.rooms.tell(s.id, 'use pnpm');
   expect(await until(() => s.line().includes('it would not stop'), WAIT_MS)).toBe(true);
-  expect(s.line()).toMatch(/^closed · its CLI was closed by you, but a program of it could not be stopped: it would not stop.* — the text sent to it may not have been read — \^A a tries again$/u);
+  expect(s.line()).toMatch(/^closed · its CLI was closed by you, but a program of it could not be stopped: it would not stop.* — the text sent to it may not have been read: use pnpm — \^A a tries again$/u);
 }));
 
-onHost('answers a switch that its session was closed where it is closed for good as its program starts', () => asked(async ({ h, id, opens }) => {
-  const at = h.row(id).worktree ?? '', { freePort } = environment;
-  // Work of its own, so the close leaves the checkout the program starts in.
+/** Told a line, and closed for good once a program has it and its start is still under way: that program does not stop at once. */
+const closedAsTold = async (s: Session, before: () => Promise<unknown>): Promise<void> => {
+  const closes: Result<string, string>[] = [], programs: Worker[] = [], { sayLanding } = landing, given = Promise.withResolvers<undefined>();
+  s.asOneStarts((program) => { programs.push(program); });
+  vi.spyOn(landing, 'sayLanding').mockImplementationOnce(async (...of) => {
+    await before();
+    for (const program of programs) vi.spyOn(program, 'close').mockRejectedValueOnce(new Error('it would not stop'));
+    closes.push(await s.h.rooms.close(s.id, 'by a test'));
+    given.resolve(undefined);
+    return sayLanding(...of);
+  });
+  s.h.rooms.tell(s.id, 'use pnpm');
+  await given.promise;
+  expect([closes.map((each) => each.ok), programs.length, s.opens]).toEqual([[false], 1, [CLI, CLI]]);
+};
+
+onHost('gives up a start that a close came to where its program could not be stopped at once, and opens again', () => asked(async (s) => {
+  const session = s.h.row(s.id).room, text = 'the text sent to it may not have been read: use pnpm';
+  s.unheard();
+  await closedAsTold(s, () => Promise.resolve());
+  await expect.poll(() => s.line(), { timeout: WAIT_MS }).toContain(text);
+  expect(s.line().split(text)).toHaveLength(2);
+  await opensOnce(s, session);
+}));
+
+onHost('says of no text that it was not read where its program was heard to have it before such a close', () => asked(async (s) => {
+  const session = s.h.row(s.id).room;
+  await closedAsTold(s, () => expect.poll(() => s.h.rooms.said(s.id)?.asked, { timeout: WAIT_MS }).toContain('use pnpm'));
+  await opensOnce(s, session);
+  expect(s.rows.filter((line) => line.includes('the text sent to it'))).toEqual([]);
+}));
+
+/** Work of its own in a session, so that a close leaves the checkout its next program starts in. It comes after the turn before
+ *  is kept: in that turn it would be a change to check, and a check takes a port as a start does. */
+const worked = async ({ h, id }: Session): Promise<void> => {
+  const at = h.row(id).worktree ?? '', l = h.rooms.ledger(id);
+  if (!l.ok) throw new Error(l.error);
+  await expect.poll(async () => (await l.value.ledger.turns()).map((turn) => turn.after !== null), { timeout: WAIT_MS }).toEqual([true]);
   writeFileSync(join(at, 'kept.txt'), 'kept');
   commitAll(at, 'keep it');
+};
+
+onHost('answers a switch that its session was closed where it is closed for good before its program starts, and starts none', () => asked(async (s) => {
+  const { h, id, opens } = s, { freePort } = environment;
+  await worked(s);
   vi.spyOn(environment, 'freePort').mockImplementationOnce(async () => { await h.rooms.close(id, 'by a test'); return freePort(); });
   expect(await h.rooms.carry(id, { model: 'm-2' })).toEqual(err(`#${id} was closed while it opened`));
-  expect(opens).toEqual([CLI, CLI]);
+  expect(opens).toEqual([CLI]);
+}));
+
+onHost('answers a switch that its session was closed where it is closed for good as its program starts', () => asked(async (s) => {
+  const { h, id, opens } = s, stopped: Promise<Result<string, string>>[] = [], closes: (() => number)[] = [];
+  await worked(s);
+  s.asOneStarts((program) => {
+    const close = vi.spyOn(program, 'close');
+    closes.push(() => close.mock.calls.length);
+    stopped.push(h.rooms.close(id, 'by a test'));
+  });
+  expect(await h.rooms.carry(id, { model: 'm-2' })).toEqual(err(`#${id} was closed while it opened`));
+  expect([(await Promise.all(stopped)).map((each) => each.ok), opens, closes.map((times) => times() > 0)]).toEqual([[true], [CLI, CLI], [true]]);
 }));

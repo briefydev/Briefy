@@ -183,7 +183,7 @@ export const MAYBE_UNREAD = 'this may not have been read before the session move
 export type TextFate = 'lost' | 'unread';
 const FATES: Readonly<Record<TextFate, string>> = { lost: 'was not delivered', unread: 'may not have been read' };
 /** That, on the row of the session, and on the row of its next start. */
-export const textRow = (fate: TextFate): string => `the text sent to it ${FATES[fate]}`, textBeforeRow = (fate: TextFate): string => `the text sent before ${FATES[fate]}`;
+export const textRow = (fate: TextFate): string => `the text sent to it ${FATES[fate]}`;
 /** An opted-in stop that has no weekly reading, with the vendor's reason when its read failed. Kept a refusal by its start. */
 export const nativeUnread = (reason: string | null): string => reason === null ? NATIVE_REFUSED.unread : `${NATIVE_REFUSED.unread} Codex said: ${reason}`;
 /** **How a failure opens when the fault is Briefy's own**: a brief its own code could not build, no worker's fault and

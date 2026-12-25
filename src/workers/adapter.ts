@@ -1,7 +1,7 @@
 import type { CliRelease } from '../providers/cli-news.js'; import type { WorkerUsageLookup } from '../core/worker-usage.js';
 // Every model is a peer (R13): an adapter declares what it can do, then spawns workers that all speak this contract.
 import type { ContextServer } from './context-servers.js';
-import type { Size } from '../core/cell.js'; import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
+import type { TextFate } from '../core/words.js'; import type { Size } from '../core/cell.js'; import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import type { Ground } from '../core/vt-talk.js';
 import type { EventBus, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
 import type { BrowserAccess } from './browser-tool.js'; import type { Profile } from '../core/profile.js'; import type { Result } from '../core/result.js';
@@ -590,7 +590,9 @@ export type RoomNews =
   | { readonly kind: 'model'; readonly model: string; readonly effort?: string }
   /** What its CLI says it has left — its context and its plan's windows (task row 115, `room-meter.ts`). */
   | { readonly kind: 'meter'; readonly meter: Meter }
-  | { readonly kind: 'exit'; readonly code: number | null; readonly said: string; /** It waits for what signs it in, so it is not started again by itself. */ readonly waits?: true }
+  /** `fate`: no program answered its start, and what became of text that was given with it. `waits`: it waits for what signs it
+   *  in, so it is not started again by itself. */
+  | { readonly kind: 'exit'; readonly code: number | null; readonly said: string; readonly fate?: TextFate; readonly waits?: true }
   /** What its home was made ready without (`RoomDoor.prepare`): kept on its row while its CLI runs. */
   | { readonly kind: 'setup'; readonly said: string }
   /** The daemon's own, never a holder's (scale step 3, `keeper-move.ts`): the room is idle on a holder of an older
