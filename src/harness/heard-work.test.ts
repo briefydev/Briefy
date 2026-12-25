@@ -151,6 +151,17 @@ const twoOpen = async () => {
 
 /** A task filed into the goal, somebody else's unless `origin` says otherwise. */
 const joinedBy = (s: Stand, goal: string, origin: Origin = { kind: 'issue', ref: '5' }) => s.b.tasks.join(goal, 'fix the reported typo', 'investigate', { dependsOn: [], origin });
+/** The task of the goal that is none of `ids`. */
+const joinedOf = (s: Stand, goal: string, ids: readonly string[]): string | undefined => {
+  const rows = s.b.store.goalTasks(goal);
+  return rows.ok ? rows.value.find((row) => !ids.includes(row.id))?.id : undefined;
+};
+/** Whether each start was open, in order, without those of `taskId`: a joined task starts by itself, before or after the
+ *  others go on. A start no task is known for still counts. */
+const startsBeside = (s: Stand, taskId: string | undefined): readonly boolean[] => {
+  const its = new Set(s.seen.flatMap((e) => (e.type === 'task.started' && e.taskId === taskId ? [e.workerId] : [])));
+  return s.log.sent.flatMap((each) => (its.has(each.worker) ? [] : [each.open]));
+};
 
 it('closes an open worker another sender’s words are for, and hands them to its session in the sandbox', async () => {
   const s = await stand({ steers: true }), id = s.file(OWN), done = s.run(id);
@@ -203,8 +214,7 @@ it.each([
   const { s, goal, ids, runs } = await twoOpen();
   holdSettings({ [s.b.repo]: { ownWork } });
   expect(joinedBy(s, goal, origin)).toMatchObject({ ok: true });
-  const rows = s.b.store.goalTasks(goal), added = rows.ok ? rows.value.find((row) => !ids.includes(row.id))?.id : undefined;
-  const line = said(`#${String(added)} joined ${goal}`);
+  const line = said(`#${String(joinedOf(s, goal, ids))} joined ${goal}`);
   expect(ids.map(s.rows)).toEqual([[line], [line]]);
   for (const run of runs) expect((await run).ok).toBe(true);
   expect(s.log.sent.filter((each) => each.open)).toHaveLength(ids.length);
@@ -341,7 +351,9 @@ it('files a task that joins a goal, and closes the goal’s open workers, though
   expect(joinedBy(s, goal)).toMatchObject({ ok: true });
   expect([lost.length, ...ids.map((id) => s.rows(id).length)]).toEqual([1, 1, 1]);
   await Promise.all(runs);
-  expect(s.log.sent.map((each) => each.open)).toEqual([true, true, false, false]);
+  const joined = joinedOf(s, goal, ids);
+  expect(joined).toBeDefined();
+  expect(startsBeside(s, joined)).toEqual([true, true, false, false]);
 }, CASE_MS);
 
 it('passes on what another sender said to a task at rest, and shows its row, though the row cannot be saved', async () => {
