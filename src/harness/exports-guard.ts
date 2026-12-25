@@ -6,7 +6,7 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BUFFER_BYTES, git } from '../core/git-output.js';
-import { ok, tryCatch, type Result } from '../core/result.js';
+import { mapOk, ok, tryCatch, type Result } from '../core/result.js';
 import { execOff } from '../workers/spawn-off.js';
 
 const EXPORTS = 'Exports';
@@ -18,10 +18,8 @@ const NOT_IGNORED = 1;
 
 /** The files git tracks in the project's Exports, in either letter case — on a disk that tells no case apart an
  *  `exports/` of yours is that folder — as paths from the project's top. */
-export const trackedInExports = async (root: string): Promise<Result<readonly string[], string>> => {
-  const listed = await git(root, ['ls-files', '-z', '--', `:(icase)${EXPORTS}`]);
-  return listed.ok ? ok(listed.value.split('\0').filter((path) => path !== '')) : listed;
-};
+export const trackedInExports = async (root: string): Promise<Result<readonly string[], string>> =>
+  mapOk(await git(root, ['ls-files', '-z', '--', `:(icase)${EXPORTS}`]), (listed) => listed.split('\0').filter((path) => path !== ''));
 
 /** git's exit code: 0 where it succeeded, its own code where it failed, -1 where it said none. */
 const exitOf = async (repo: string, args: readonly string[]): Promise<number> => {

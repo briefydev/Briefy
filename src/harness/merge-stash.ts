@@ -2,7 +2,7 @@
 // and leave it there: the merge line said nothing of it, and your edits and untracked files stayed in `git stash list`
 // until you went looking. Like Git's MERGE_AUTOSTASH, a work's ref holds the stash commit until restoration finishes.
 // Boot restores pending refs before any merge resumes. A claim prevents a second application after a cut during apply.
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, valueOr, type Result } from '../core/result.js';
 import { git } from '../core/git-output.js';
 import { repoRoot } from '../core/repo.js';
 import { repoKey } from '../core/same-path.js';
@@ -62,10 +62,7 @@ const asides = async (git: Git, repo: string): Promise<Result<Asides, string>> =
 };
 
 /** The newest stash's commit; '' where there is none. */
-const newest = async (git: Git, repo: string): Promise<string> => {
-  const at = await git(repo, ['rev-parse', '--verify', '--quiet', 'refs/stash']);
-  return at.ok ? at.value.trim() : '';
-};
+const newest = async (git: Git, repo: string): Promise<string> => valueOr(await git(repo, ['rev-parse', '--verify', '--quiet', 'refs/stash']), '').trim();
 
 /** Your checkout set aside, untracked files and all; what comes back is the stash's commit, which `putAsideBack` puts
  *  back by — never `stash@{0}`, which is whatever was stashed last. A push that stashed nothing is refused, so an older

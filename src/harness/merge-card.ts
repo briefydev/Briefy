@@ -6,7 +6,7 @@
 //
 // It is raised only where a person asked. A disposition merge runs unattended (M16 16.4) and there is nobody at
 // the keyboard to answer a card, so that path keeps a refusal that names this card.
-import { err, ok, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
+import { err, mapOk, ok, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
 import { plural } from '../core/words.js';
 import { WORKER } from '../core/budgets.js';
 import { NO_CLIENT, WITHDRAWN, type Asker } from './ask.js';
@@ -201,10 +201,7 @@ const untrackedKept = async (b: Blocked, paths: readonly string[]): Promise<read
 
 /** The answer the card was given, done: a commit leaves nothing to put back, a stash its own. */
 const answered = async (b: Blocked, answer: string, paths: readonly string[], kept: readonly string[]): Promise<Result<Cleared, string>> => {
-  if (answer === COMMIT) {
-    const made = await b.commit(commitMessage(b.label), kept);
-    return made.ok ? ok(NOTHING_CLEARED) : made;
-  }
+  if (answer === COMMIT) return mapOk(await b.commit(commitMessage(b.label), kept), () => NOTHING_CLEARED);
   if (answer !== STASH) return err(`nothing was merged and nothing was changed — ${plural(paths.length, 'path')} still uncommitted in your checkout`);
   const stash = await b.stash();
   return stash.ok ? ok({ said: '', stash: stash.value }) : stash;

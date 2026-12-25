@@ -16,7 +16,7 @@
 // policy, read twice, so a goal and a task can never come to disagree about what an independent review is (R7).
 // A daemon that restarted between a task's review and its goal's last task has no verdict for it and **holds**,
 // naming the task: the alternative is merging a goal on the strength of a review nothing in this process saw.
-import { attempt, valueOr } from '../core/result.js';
+import { attempt, valueOr, valuesOf } from '../core/result.js';
 import { saidOnce } from '../core/words.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { NOT_TAKEN } from '../memory/goal-completion.js';
@@ -86,10 +86,7 @@ export type GoalDeps = DispositionOptions & {
 
 /** A goal's own tasks. A review's own task and the fix it asks for are the loop's, never work the developer asked
  *  for: the goal's report does not count them and neither does anything here (`goals.ts report`, `mine`). */
-const ownTasks = (store: Store, goalId: string): readonly TaskRow[] => {
-  const rows = store.goalTasks(goalId);
-  return rows.ok ? rows.value.filter((r) => r.reviewOf === null) : [];
-};
+const ownTasks = (store: Store, goalId: string): readonly TaskRow[] => valuesOf(store.goalTasks(goalId)).filter((r) => r.reviewOf === null);
 
 /** A verdict is asked only of the tasks a review reads (`reviewable`): a goal's merge plumbing, an investigation or a
  *  docs pass that changed nothing is never reviewed, so it never had one — g164 waited on "#2214 was reviewed before

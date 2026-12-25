@@ -6,7 +6,7 @@ import { goalApprovalBasis } from './goal-plan-filing.js';
 // plan itself is a document on disk, so `^G` can open it and what you saved is what runs.
 import type { EventBus, Stamped } from '../core/events.js';
 import { CONFLICT } from './conflict.js';
-import { err, ok, orThrow, type Result } from '../core/result.js';
+import { err, ok, orThrow, valueOr, type Result } from '../core/result.js';
 import { PLAN_ANSWERS, planCard, type Plan, type PlanVerdict } from '../core/goal.js';
 import type { Profile } from './modes.js';
 import type { GoalRow, Store } from '../memory/store.js';
@@ -96,10 +96,8 @@ const accepted = (plan: Plan, profile: Profile, expected: string | undefined): A
  *  hides the card behind it, so a note only the card carried was a note nobody saw (§25.87 row 6). */
 /** **The plan's one estimate**: its goal's repo's own finished work, read once the same way for the card's words and for
  *  the dialog `goal.planned` draws (the first-time walk, 2026-11-28: two readings, two answers on one screen). */
-const planEstimate = (o: Pick<CardOptions, 'store'>, goalId: string, plan: Plan): ReturnType<typeof estimateFromStore> => {
-  const goal = o.store.goal(goalId);
-  return estimateFromStore(o.store, plan, goal.ok ? goal.value?.repo ?? null : null);
-};
+const planEstimate = (o: Pick<CardOptions, 'store'>, goalId: string, plan: Plan): ReturnType<typeof estimateFromStore> =>
+  estimateFromStore(o.store, plan, valueOr(o.store.goal(goalId), null)?.repo ?? null);
 
 const show = async (o: CardOptions, goalId: string, line: string, { plan, note }: { readonly plan: Plan; readonly note: string }): Promise<{ readonly expected?: string } | null> => {
   if (o.stopped?.() === true || discardGoalPlan(o.store, goalId)) return null;

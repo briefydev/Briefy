@@ -1,7 +1,7 @@
 // Publication uses the original complete receipt validation, never mutable headers alone.
 import { z } from 'zod';
 import type { Stamped } from '../core/events.js';
-import { attempt, orThrow, type Result } from '../core/result.js';
+import { attempt, orThrow, valueOr, type Result } from '../core/result.js';
 import { ACCEPTED_OVER, acceptedOverRed, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED, SET_ASIDE } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { completionBasis, latestCompletion } from '../memory/task-completion.js';
@@ -109,10 +109,8 @@ const acceptorOf = (store: Store, receipt: string): string => {
   return `accepted by Briefy: ${ruleOf(decided, events.slice(at + 1)) ?? 'by which rule is not recorded'}`;
 };
 /** Who accepted a red check, from the recorded events alone: the owner only by their own answer on its card. */
-const acceptedBy = (store: Store, receipt: string | undefined): string => {
-  const said = attempt(() => receipt === undefined ? NOT_RECORDED : acceptorOf(store, receipt));
-  return said.ok ? said.value : NOT_RECORDED;
-};
+const acceptedBy = (store: Store, receipt: string | undefined): string =>
+  valueOr(attempt(() => receipt === undefined ? NOT_RECORDED : acceptorOf(store, receipt)), NOT_RECORDED);
 /** Accepted red or ungated work may be published, never represented as passing verification. */
 export const publicationBody = (store: Store, body: string, proof: { readonly evidence?: string | undefined; readonly evidenceDisposition?: CompletionRef['disposition'] | undefined }): string => {
   if (proof.evidenceDisposition === 'passing') return body;

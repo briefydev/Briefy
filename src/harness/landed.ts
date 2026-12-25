@@ -9,7 +9,7 @@
 // of Briefy's is landing this moment, whose re-gate may still take it back.
 import type { EventBus } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
-import { attempt, err, mapErr, ok, orThrow, tryCatch, valueOr, type Result } from '../core/result.js';
+import { attempt, err, mapErr, mapOk, ok, orThrow, tryCatch, valueOr, type Result } from '../core/result.js';
 import { settingIn } from '../core/setting.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { goalRows, taskIn, taskRows, type GoalRow, type Origin, type Store, type TaskRow } from '../memory/store.js';
@@ -87,10 +87,7 @@ const ontoOf = async (repo: string): Promise<string> => {
 };
 
 /** The branch your checkout is on — '' where it is on none (a detached checkout). */
-export const checkoutBranch = async (repo: string): Promise<string> => {
-  const here = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-  return here.ok ? here.value.trim() : '';
-};
+export const checkoutBranch = async (repo: string): Promise<string> => valueOr(await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']), '').trim();
 
 /** **Your landing branch**: your setting's, else the repo's default — `origin`'s, else `main` or `master`. '' where it has none. */
 const homeOf = async (repo: string): Promise<string> => {
@@ -186,12 +183,8 @@ const goalWork = (g: GoalRow): Work | null => asWork({ ...g, brief: g.line });
 /** A task or a goal by its id: one row read by its key, never the table — and a read that failed said so, never taken
  *  for a row that is not there. */
 const workRead = (store: Store, id: string): Result<Work | null, Error> => {
-  if (!isGoalId(id)) {
-    const row = store.task(id);
-    return row.ok ? ok(row.value === null ? null : asWork(row.value)) : row;
-  }
-  const goal = store.goal(id);
-  return goal.ok ? ok(goal.value === null ? null : goalWork(goal.value)) : goal;
+  if (!isGoalId(id)) return mapOk(store.task(id), (row) => (row === null ? null : asWork(row)));
+  return mapOk(store.goal(id), (goal) => (goal === null ? null : goalWork(goal)));
 };
 
 /** What `/merge` and `/drop` take for a task: its goal where it is part of one, which merges as one. */

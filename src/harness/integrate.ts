@@ -4,7 +4,7 @@
 import { briefLine, parseBriefLine, typedDone, type Intent } from '../core/intent.js';
 import { guarded } from '../core/guard.js';
 import { emptyReport, parseWorkerOutput } from '../workers/report.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, valueOr, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { goalBranchOf } from '../core/branch.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -33,10 +33,8 @@ const inGoal = (goal: Worktree, args: readonly string[]): ReturnType<typeof daem
 /** git is the record of what is integrated: a branch already merged is an ancestor of the goal branch. */
 export const isLanded = async (goal: Worktree, branch: string): Promise<boolean> => (await inGoal(goal, ['merge-base', '--is-ancestor', branch, `refs/heads/${goal.branch}`])).ok;
 
-const unmerged = async (goal: Worktree): Promise<readonly string[]> => {
-  const listed = await inGoal(goal, ['diff', '--name-only', '--diff-filter=U']);
-  return listed.ok ? listed.value.split('\n').filter((p) => p !== '') : [];
-};
+const unmerged = async (goal: Worktree): Promise<readonly string[]> =>
+  valueOr(await inGoal(goal, ['diff', '--name-only', '--diff-filter=U']), '').split('\n').filter((p) => p !== '');
 
 /** Tracked changes only. Files the checks left behind (a `.build/`, a cache) are nobody's work: git's own merge refuses
  *  only where landing would overwrite one (owner, 2026-12-05: Briefy's own leftovers never hold work). */

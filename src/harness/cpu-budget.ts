@@ -8,7 +8,7 @@
 // 2026-12-15, and a big test suite, a build or a video render is the work, not a fault. `/pause` or `/kill` is the
 // person's. A task you drive yourself is not said: a room, or a worker whose terminal you opened.
 import { realpath } from 'node:fs/promises';
-import { tryCatch, type Result } from '../core/result.js';
+import { tryCatch, valueOr, type Result } from '../core/result.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
 import { marksOf, spentTable, type Spent } from '../workers/cpu.js';
 import { ownerOf, SAME_OWNER_S } from '../workers/owned.js';
@@ -45,10 +45,7 @@ type Seen = Measured & { readonly worker: boolean };
 type Charged = { readonly repo: Repo; readonly task: TaskRow; readonly procs: readonly Seen[] };
 
 /** A path with its links followed, read off the loop (design §4.1), or as it is where it is not there. */
-const resolved = async (path: string): Promise<string> => {
-  const r = await tryCatch(() => realpath(path));
-  return r.ok ? r.value : path;
-};
+const resolved = async (path: string): Promise<string> => valueOr(await tryCatch(() => realpath(path)), path);
 /** This daemon's own, or a leg's it runs: both name the same owner. */
 const ours = (mark: string, mine: string): boolean => {
   const owner = ownerOf(mark);
