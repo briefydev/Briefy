@@ -270,7 +270,7 @@ describe('the opencode door', () => {
     // Its session's screen never reads `--prompt`: told words are not put there, and its door says so for `/tell`.
     expect(forkArgs({ session: 'ses_4', resume: true, first: 'told' })).toEqual(['--session', 'ses_4']);
     const told = Object.fromEntries(roomOnlyAdapters().map((a) => [a.capability.id, a.room?.toldOnResume ?? 'same session']));
-    expect(told).toMatchObject({ opencode: 'dropped', cursor: 'new session', gemini: 'same session', copilot: 'same session' });
+    expect(told).toMatchObject({ opencode: 'dropped', cursor: 'new session', gemini: 'same session', copilot: 'same session', aider: 'dropped', amp: 'dropped' });
     expect(forkArgs({ session: '', resume: false, first: 'go' })).toEqual(['--prompt', 'go']);
   });
 });

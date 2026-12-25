@@ -65,6 +65,7 @@ export const ampRoom = roomDoor({
   args: () => [],
   titles: null,
   floor: 'deny',
+  toldOnResume: 'dropped',
   // An access token starts with sgamp_; the session token `amp login` stores is refused by Amp's own CLI (its execute-mode
   // docs, read 2026-11-03: https://ampcode.com/docs/cli/execute-mode), so the card says so rather than keep it.
   login: { env: KEY, asks: 'an Amp access token', make: MAKE, shape: /^sgamp_[\w-]{14,}$/u, refused: `that is not an Amp access token — the session token \`amp login\` stores does not work here; make an access token at ${MAKE} (it starts with sgamp_)` },
