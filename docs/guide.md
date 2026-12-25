@@ -1197,7 +1197,8 @@ sandbox too:
   `~/.cargo/credentials.toml`, nor a login among the packages themselves: a git clone's own `config` and files such as
   `.npmrc`, `.netrc` and `credentials.toml` stay closed there. A command can see that a clone's `config` is there (on
   macOS its size and its date too), and not what it holds, which is enough for Cargo to build offline with a git dependency it has
-  already checked out. Yarn 1's cache stays closed whole; `rustup`'s toolchains; what tools
+  already checked out. Yarn 1's cache stays closed whole; `rustup`'s toolchains; .NET's programs in
+  `~/.dotnet`; what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
   `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
