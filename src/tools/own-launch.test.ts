@@ -94,6 +94,33 @@ describe('the person’s own launch', () => {
     expect([await first(line('ls'), true), await first(line('npm test'), true), await first({ kind: 'edit', path: 'a.ts' }, true)]).toEqual([false, true, true]);
   });
 
+  // The CLI goes on asking; the person's "always" answers it, for that very call and in this session alone.
+  it('offers "always" on what the CLI asks about, and asks each time at a publish, a secret and a deletion', async () => {
+    const { ctx, dir } = watchedCtx('own-launch'), offered: (readonly string[])[] = [], dial: { profile: Profile } = { profile: 'full-auto' };
+    writeFileSync(join(dir, '.env'), 'KEY=1\n');
+    const { door } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => dial.profile, dialledHere: () => true }, ask: (_text, options) => { offered.push(options); return Promise.resolve(options.includes('always') ? 'always' : 'y'); } });
+    const yours = door.apart?.(() => true, 'yours'), boxed = door.apart?.(() => true, 'sandbox'), handed = { reason: 'it may write', person: true };
+    if (yours === undefined || boxed === undefined) throw new Error('the door has no session of its own');
+    /** What each prompt of these calls offered, those that raised none left out. */
+    const prompts = async (on: typeof yours, calls: readonly OwnCall[], asked: Parameters<typeof on.permit>[3] = handed): Promise<readonly (readonly string[])[]> => { offered.length = 0; for (const call of calls) expect(await on.permit(call, undefined, 'u1', asked)).toBeNull(); return [...offered]; };
+    const each: readonly OwnCall[] = [line('npm test'), { kind: 'edit', path: 'a.ts' }, { kind: 'read', path: 'b.ts' }, { kind: 'other', name: 'mcp__docs__create', input: {} }, { kind: 'other', name: 'NewTool', input: { to: 'x' }, unknown: true }];
+    const always = ['allow', 'deny', 'always'], once = ['y', 'n'];
+    // Asked while the turn plans, nothing is kept, and what is kept is not used.
+    dial.profile = 'manual';
+    expect(await prompts(yours, [line('npm test')], { ...handed, planning: 'still planning' })).toEqual([once]);
+    dial.profile = 'full-auto';
+    expect(await prompts(yours, each)).toEqual(each.map(() => always));
+    expect(await prompts(yours, each)).toEqual([]);
+    dial.profile = 'plan';
+    expect(await prompts(yours, [line('npm test')])).toEqual([once]);
+    dial.profile = 'full-auto';
+    // Another line, file or input is another call; the sandboxed session has its own.
+    expect(await prompts(yours, [line('npm test -- a'), { kind: 'edit', path: 'c.ts' }, { kind: 'other', name: 'NewTool', input: { to: 'y' }, unknown: true }])).toEqual([always, always, always]);
+    expect(await prompts(boxed, each)).toEqual(each.map(() => once));
+    const limits: readonly OwnCall[] = [line('git push'), line('cat .env'), line('rm -f /etc/hosts'), { kind: 'read', path: '.env' }, { kind: 'edit', path: '/etc/hosts' }];
+    expect(await prompts(yours, [...limits, ...limits])).toEqual([...limits, ...limits].map(() => once));
+  });
+
   it('asks about all but a look on plan', async () => {
     const { ctx } = watchedCtx('own-launch'), { asYou } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'plan', dialledHere: () => true } });
     expect([await asYou.first('u1', line('ls'), false), await asYou.first('u1', line('npm test'), false)]).toEqual([false, true]);

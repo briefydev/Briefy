@@ -1174,6 +1174,9 @@ sandbox too:
     said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
     again), and a publish, a secret or a delete past the project that Briefy reads in the command. `^Z` puts
     back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
+  - **Its cards offer an "always"**, but at a publish, a secret or a delete past the project, and while the chat plans. It
+    covers that very command, file or call, or that one tool of a server of yours, in this folder and this session of the
+    chat alone, for a week; `/memory` lists it and takes it back.
   - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins
     are kept; a program that publishes some other way than git is checked only by the CLI's own check; a shell
     command can write git's hooks and settings, and Briefy's own home, so Briefy cannot always tell what such a command

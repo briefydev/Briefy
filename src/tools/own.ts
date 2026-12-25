@@ -137,20 +137,26 @@ const inScratch = (path: string): boolean => {
   if (within(own, at) || within(at, own) || keptSecret(at)) return false;
   return temps().some((t) => at !== t && within(t, at));
 };
-/** A call's tool and the input its card reads. */
-export type OwnDecided = { readonly tool: Tool; readonly input: unknown };
-/** The harness's own reason over the card's question. A call its safety check hands to the person takes no "always". */
-export const askedBy = (tool: Tool, { reason, person }: HarnessAsk): Tool => ({
+/** A call's tool and the input its card reads. `covers`: what an "always" on its card covers in the person's own session,
+ *  the exact command, file or call; null where each one is asked about: a publish, a secret, a deletion. */
+export type OwnDecided = { readonly tool: Tool; readonly input: unknown; readonly covers: string | null };
+/** What an "always" on this card is kept as, or null where it offers none: in the person's own session alone, and never
+ *  while the turn plans. Kept apart from every other, so it answers for no sandboxed work, nor any of theirs for it. */
+export const alwaysYours = ({ covers }: Pick<OwnDecided, 'covers'>, { asYou, tasks }: Pick<ToolContext, 'asYou' | 'tasks'>, { planning }: HarnessAsk): string | null =>
+  asYou !== true || covers === null || planning !== undefined || tasks.profile() === 'plan' ? null : `as you: ${covers}`;
+/** The harness's own reason over the card's question. A call it hands to the person takes no "always" but `always`. */
+export const askedBy = (tool: Tool, { reason, person }: HarnessAsk, always: string | null = null): Tool => ({
   ...tool,
-  ...(person ? { alwaysOf: () => null } : {}),
+  ...(person ? { alwaysOf: () => always } : {}),
   ...(reason === '' ? {} : { askedOf: async (input, place) => `${reason}\n${(await tool.askedOf?.(input, place)) ?? calledAs(tool.name, input)}` }),
 });
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
  *  chat's own scratch (`inScratch`), an edit `^Z` undoes. */
 const editTool = async ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string): Promise<OwnDecided> => {
   const shown = change === undefined ? {} : { change };
-  if (!(await inFolder(cwd, path))) return { tool: inScratch(resolve(cwd, path)) ? edit : editOutside, input: { path: resolve(cwd, path), ...shown } };
-  return { tool: (await freeEdit(cwd, path)) ? edit : editAsked, input: { path: relative(cwd, resolve(cwd, path)), ...shown } };
+  const at = resolve(cwd, path), inside = await inFolder(cwd, path);
+  const decided = inside ? { tool: (await freeEdit(cwd, path)) ? edit : editAsked, input: { path: relative(cwd, at), ...shown } } : { tool: inScratch(at) ? edit : editOutside, input: { path: at, ...shown } };
+  return { ...decided, covers: (await decided.tool.permissionOf(decided.input, { cwd })) === 'outward' ? null : at };
 };
 
 const HOLDS = 'holds secrets';
@@ -174,10 +180,10 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
       return editTool(call, cwd);
     case 'read': {
       const why = secretRead(cwd, call);
-      return why === null ? { tool: read, input: { path: call.path } } : { tool: readSecret, input: { path: resolve(cwd, call.path), why } };
+      return why === null ? { tool: read, input: { path: call.path }, covers: resolve(cwd, call.path) } : { tool: readSecret, input: { path: resolve(cwd, call.path), why }, covers: null };
     }
     case 'other':
-      return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input } };
+      return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input }, covers: call.name.startsWith(SERVER_TOOL) ? call.name : `${call.name} ${JSON.stringify(call.input ?? {})}` };
   }
 };
 
