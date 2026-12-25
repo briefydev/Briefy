@@ -17,7 +17,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { quoted } from '../core/shell.js';
-import { BE_BUN } from '../core/runtime.js';
+import { BE_BUN, codeOnRuntime, WITH_FOLDER, type Command } from '../core/runtime.js';
 import { isObject } from '../core/schema.js';
 import type { Jail, Jailed } from './jail.js';
 import { spawnEnv, WORKER_NAMES, type Names } from './env.js';
@@ -46,7 +46,8 @@ const { writeFileSync } = require('node:fs');
 const receipt = process.env.BRIEFY_SESSION_RECEIPT;
 const record = (state) => { if (receipt) writeFileSync(receipt, state); };
 record('running');
-const child = spawn(process.argv[1], process.argv.slice(2), { detached: true, stdio: 'inherit' });
+const cwd = process.argv.pop();
+const child = spawn(process.argv[1], process.argv.slice(2), { cwd, detached: true, stdio: 'inherit' });
 let stopped = false, force, members = [];
 const table = () => {
   const result = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,stat=,lstart='], { encoding: 'utf8' });
@@ -84,7 +85,8 @@ child.once('close', (status) => {
   wait();
 });`;
 
-export const sessionCommand = (jailed: Jailed): Jailed => ({ file: process.execPath, args: ['-e', SESSION, '--', jailed.file, ...jailed.args] });
+/** Its last argument is the folder the CLI starts in (`WITH_FOLDER`). */
+export const sessionCommand = (jailed: Jailed): Command => codeOnRuntime(SESSION, [jailed.file, ...jailed.args]);
 
 const EXIT_WAIT_MS = 10_000;
 const EXIT_POLL_MS = 25;
@@ -139,9 +141,9 @@ export const jailScript = (name: string, jailed: Jailed, tail: string, options: 
   const prefix = `${set}${session ? `${BE_BUN}=1 BRIEFY_SESSION_RECEIPT=${quoted(`${script}.exit`)} ` : ''}`;
   // `env` sets in order, so what is set here wins over a name kept.
   const start = keep === undefined ? `${prefix}exec ` : `${keptOnly(keep)}exec env -i "$@" ${prefix}`;
-  const run = session ? sessionCommand(jailed) : jailed;
+  const [run, last] = session ? [sessionCommand(jailed), WITH_FOLDER] : [jailed, tail];
   const command = [run.file, ...run.args];
-  writeFileSync(script, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${start}${command.map(quoted).join(' ')} ${keep === undefined ? tail : '"$line"'}\n`, { mode: OWNER_RUNS });
+  writeFileSync(script, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${start}${command.map(quoted).join(' ')} ${keep === undefined ? last : '"$line"'}\n`, { mode: OWNER_RUNS });
   chmodSync(script, OWNER_RUNS);
   return script;
 };
