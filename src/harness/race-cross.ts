@@ -11,6 +11,7 @@
 // itself (`verify-scope.ts ownForm`) on its base, on its author's checkout and on each rival's, and `race-cases.ts`
 // says which cases failed, which could not run, and which count: red here on an assertion, green for its author, in a
 // file red on the base.
+import { placeInside } from '../core/files.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import type { TaskRow } from '../memory/store.js';
@@ -22,9 +23,9 @@ import { TEST_FILE } from './steady.js';
 import { checkoutAt } from './throwaway.js';
 import { changedIn, type Check } from './verify.js';
 import { existsIn, ownForm } from './verify-scope.js';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { wholeWritten } from '../workers/jail-written.js';
-import { dirname, join, posix } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { jailWritten, wholeWritten } from '../workers/jail-written.js';
+import { basename, dirname, join, posix } from 'node:path';
 
 type Attempt = Pick<TaskRow, 'id' | 'branch' | 'base'>;
 type Cut = { readonly dir: string; readonly drop: () => Promise<void> };
@@ -49,17 +50,21 @@ const NOT_RUN: FileRun = { kind: 'unknown', why: 'not run' };
 /** The test files an attempt's branch changed since it forked: what it says the task means. */
 const testsOf = async (repo: string, a: Attempt): Promise<readonly string[]> => ((await changedIn(repo, `${a.base ?? ''}..${a.branch ?? ''}`)) ?? []).filter((p) => TEST_FILE.test(p));
 
-/** `rival`'s test files written over the checkout at `dir`, as its branch has them: each path written, with its text. */
-const laidOver = async (repo: string, dir: string, rival: Attempt, paths: readonly string[]): Promise<ReadonlyMap<string, string>> => {
-  const written = new Map<string, string>();
+/** `rival`'s test files written over the checkout at `dir`, as its branch has them: each path written, with its text, and
+ *  each `left` out, since a link or a file of the checkout stands on its path. */
+const laidOver = async (repo: string, dir: string, rival: Attempt, paths: readonly string[]): Promise<{ readonly written: ReadonlyMap<string, string>; readonly left: readonly string[] }> => {
+  const written = new Map<string, string>(), left: string[] = [];
   for (const p of paths) {
     const blob = await git(repo, ['show', `${rival.branch ?? ''}:${p}`]);
     if (!blob.ok) continue;
-    await mkdir(dirname(join(dir, p)), { recursive: true });
-    await writeFile(join(dir, p), blob.value);
-    written.set(p, blob.value);
+    const at = await placeInside(dir, p);
+    if (at === null) { left.push(p); continue; }
+    await mkdir(dirname(at), { recursive: true });
+    const put = await jailWritten(dirname(at), dir).write(basename(at), blob.value, { keepMode: true });
+    if (put.ok) written.set(p, blob.value);
+    else left.push(p);
   }
-  return written;
+  return { written, left };
 };
 
 /** The checkout back to its own commit: rivals' files restored where it had them, removed where it did not. */
@@ -117,12 +122,12 @@ const binding = (w: Written, bases: ReadonlyMap<string, Runs>): readonly string[
  *  the checkout given back as it was. Nothing laid, nothing run — and nothing cleaned: `git clean` named no path cleans
  *  every untracked one, the packages' link among them (`throwaway.ts reinstallIn`). */
 const overlaid = async (repo: string, dir: string, w: Written, o: Ctx & { readonly base: string; readonly files: readonly string[] }): Promise<Here> => {
-  const laid = await laidOver(repo, dir, w.a, o.files);
-  if (laid.size === 0) return { runs: new Map(), lacks: new Map() };
+  const { written: laid, left } = await laidOver(repo, dir, w.a, o.files), unlaid = unknownAll(left, 'a link or a file stands on its path');
+  if (laid.size === 0) return { runs: unlaid, lacks: new Map() };
   const lacks = new Map(await Promise.all([...laid].map(async ([file, text]) => [file, await lacking(text, file, readIn(dir))] as const)));
   const runs = await ranAlone(dir, [...laid.keys()], o);
   await restored(dir, [...laid.keys()]);
-  return { runs, lacks };
+  return { runs: new Map([...runs, ...unlaid]), lacks };
 };
 
 /** Each rival's files on its own base, one checkout per base. A file its branch deleted is not there to run. */

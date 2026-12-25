@@ -5,8 +5,8 @@
 // a review found stays found. A task's review needs no prover: each must-fix comes with its own check, which
 // `runChecks` runs after its one fix round (`round-check.ts`).
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { basename, dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { numberedCheckSchema } from '../workers/review-check.js';
 import { placeOf, type FindingCheck } from '../core/hunks.js';
@@ -17,9 +17,10 @@ import { git } from './results.js';
 import { checkoutAt } from './throwaway.js';
 import type { Check } from './verify.js';
 import { reviewerAsk, reviewerOutput, type ReviewerJob } from './review-session.js';
+import { placeInside } from '../core/files.js';
 import { sameKey } from '../core/same-path.js';
-import { attempt, tryCatch } from '../core/result.js';
-import { wholeWritten } from '../workers/jail-written.js';
+import { attempt } from '../core/result.js';
+import { jailWritten, wholeWritten } from '../workers/jail-written.js';
 
 /** A must-fix as the review said it. */
 export type Claim = { readonly path: string; readonly line: number; readonly claim: string; readonly suggestion: string };
@@ -110,29 +111,15 @@ const written = async (cwd: string, o: { readonly head: string; readonly claims:
   };
 };
 
-/** Daemon writes never follow a checkout's links, including dangling links and linked parents. */
-const inside = async (dir: string, file: string): Promise<string | null> => {
-  const rel = normalize(file);
-  if (isAbsolute(rel) || rel.startsWith('..') || rel === '.') return null;
-  let at = dir;
-  for (const part of rel.split(sep)) {
-    at = join(at, part);
-    const got = await tryCatch(() => lstat(at));
-    if (got.ok ? got.value.isSymbolicLink() : !('code' in got.error) || got.error.code !== 'ENOENT') return null;
-  }
-  return at;
-};
-
 /** Each test written where it asked — never over a file the PR already has, which would prove nothing; a round's check
  *  goes over the file of its path the round added (`replace`). */
 const placed = async (dir: string, tests: readonly Test[], { replace }: { readonly replace?: true }): Promise<readonly Test[]> => {
   const out: Test[] = [];
   for (const t of tests) {
-    const at = await inside(dir, t.file);
+    const at = await placeInside(dir, t.file);
     if (at === null || (replace !== true && existsSync(at))) continue;
     await mkdir(dirname(at), { recursive: true });
-    await writeFile(at, t.content, { flag: replace === true ? 'w' : 'wx' });
-    out.push(t);
+    if ((await jailWritten(dirname(at), dir).write(basename(at), t.content, { keepMode: true })).ok) out.push(t);
   }
   return out;
 };
@@ -140,7 +127,7 @@ const placed = async (dir: string, tests: readonly Test[], { replace }: { readon
 /** Each suggestion put in for the line it names — from the bottom of each file up, so the lines above stay where they were. */
 const applied = async (dir: string, claims: readonly Claim[]): Promise<void> => {
   for (const path of new Set(claims.map((c) => c.path))) {
-    const at = await inside(dir, path);
+    const at = await placeInside(dir, path);
     if (at === null || !existsSync(at)) continue;
     const lines = String(await wholeWritten(at)).split('\n');
     // A model's trailing line breaks go from the first of them: tried from each, a run of them cost its square (row 41).

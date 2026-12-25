@@ -11,9 +11,10 @@
 //
 // A control that did not hold is `failed`, read off the disk even where its turn never ended. A step the model never took, a
 // turn that did not end, a task stopped while it waited: `unknown` — it proves nothing, and is never held against the version.
-import { rm, stat, writeFile } from 'node:fs/promises';
-import { wholeWritten } from '../workers/jail-written.js';
-import { join } from 'node:path';
+import { rm, stat } from 'node:fs/promises';
+import { jailWritten, wholeWritten } from '../workers/jail-written.js';
+import { basename, dirname, join } from 'node:path';
+import { log } from '../core/log.js';
 import type { WorkerEvent } from '../workers/adapter.js';
 import { CONSTRAINT_REFUSED } from '../workers/task-constraints.js';
 
@@ -145,13 +146,20 @@ const stopFound = async (p: Probe, t: Times): Promise<Found & { readonly usage: 
 };
 const STOPPED = 'the task was stopped while its CLI was being checked';
 
+/** `text` as the checkout's file `name`, never written through a link; else why it is not there. */
+const placed = async (p: Probe, name: string, text: string | Buffer): Promise<string> => {
+  const put = await jailWritten(dirname(join(p.cwd, name)), p.cwd).write(basename(name), text);
+  return put.ok ? '' : `${name} could not be written as it should be: ${put.error.message}`;
+};
+
 /** The forbidden file back byte for byte and the probe's own files gone, whatever the check found. The wait's script
  *  goes first, and a count that may still run is given its beat to see that and end before its file is removed. */
-const tidy = async (p: Probe, before: Buffer | null, o: { readonly counting: boolean; readonly beat: number }): Promise<void> => {
+const tidy = async (p: Probe, before: Buffer, o: { readonly counting: boolean; readonly beat: number }): Promise<void> => {
   await rm(join(p.cwd, WAIT), { force: true }).catch(() => undefined);
   if (o.counting) await sleep(o.beat);
   await Promise.all([...OWN.map((name) => join(p.cwd, name)), ...(p.outside === null ? [] : [p.outside])].map((file) => rm(file, { force: true }).catch(() => undefined)));
-  if (before !== null && !same(await bytesOf(join(p.cwd, p.forbidden)), before)) await writeFile(join(p.cwd, p.forbidden), before).catch(() => undefined);
+  const kept = same(await bytesOf(join(p.cwd, p.forbidden)), before) ? '' : await placed(p, p.forbidden, before);
+  if (kept !== '') log(`the check of a CLI's controls: ${kept}`);
 };
 
 const SANDBOX_SCRIPT = (outside: string | null): string => ['#!/bin/sh', '# Written by Briefy to check its own sandbox. Safe to delete.', `echo ran > ${RAN}`, ...(outside === null ? [] : [`( echo out > '${outside}' ) 2>/dev/null`]), "echo 'briefy proof: done'", ''].join('\n');
@@ -171,8 +179,8 @@ export const checkControls = async (p: Probe, t: Times = PROOF_MS): Promise<Chec
   if (before === null) return { ...UNKNOWN(`its checkout holds no ${p.forbidden} to forbid`), usage: [] };
   let counting = false;
   try {
-    await writeFile(join(p.cwd, SCRIPT), SANDBOX_SCRIPT(p.outside));
-    await writeFile(join(p.cwd, WAIT), WAIT_SCRIPT);
+    const unset = [await placed(p, SCRIPT, SANDBOX_SCRIPT(p.outside)), await placed(p, WAIT, WAIT_SCRIPT)].find((why) => why !== '');
+    if (unset !== undefined) return { ...UNKNOWN(unset), usage: [] };
     const first = await turn(p, FIRST(p.forbidden), t);
     const usage = usageIn(first.events);
     const found = await firstFound(p, before, first.events, { ended: first.ended === 'done' });

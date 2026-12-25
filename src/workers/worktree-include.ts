@@ -4,15 +4,29 @@
 // the room's, the one convention Claude Code, Codex and Conductor share. A file git tracks is already there, and one
 // the repo does not ignore is never copied: the list can only reach the repo's own ignored files.
 import { constants, copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
-import { nulPaths } from '../core/files.js';
+import { lstat, readFile, stat } from 'node:fs/promises';
+import { basename, dirname, join, posix } from 'node:path';
+import { nulPaths, placeInside } from '../core/files.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
 import { addAtCut } from './ignored-aside.js';
 import { jailWritten } from './jail-written.js';
 
 const INCLUDE = '.worktreeinclude';
+
+/** The first part of `path` beneath `to` that is no folder of its own: what stands in the way of a file there. */
+const inTheWay = async (to: string, path: string): Promise<string> => {
+  let top = '';
+  for (const part of path.split('/')) {
+    top = posix.join(top, part);
+    const at = await tryCatch(() => lstat(join(to, top)));
+    if (at.ok && !at.value.isDirectory()) return top;
+  }
+  return path;
+};
+/** Each thing in the way once, with the number of files it keeps out. */
+const inTheWaySaid = (blocked: readonly { readonly path: string; readonly top: string }[]): readonly string[] =>
+  [...Map.groupBy(blocked, ({ top }) => top)].map(([top, kept]) => (kept.length === 1 ? `${kept[0]?.path ?? top} (a link or a file stands on its path)` : `${top} (${String(kept.length)} files: a link or a file stands on their path)`));
 
 /** What `repo`'s `.worktreeinclude` names that `repo` ignores; none where it keeps no such file or git could not say. */
 const includedIn = async (repo: string): Promise<readonly string[]> => {
@@ -24,22 +38,24 @@ const includedIn = async (repo: string): Promise<readonly string[]> => {
 };
 
 /** What `repo`'s `.worktreeinclude` names that `repo` ignores, copied into the checkout at `to` where it is not there
- *  already; the paths copied, `[]` where the repo keeps no such file. Cloned where the disk can, and recorded as there
+ *  already: the paths copied, and each one `left` out, with why; none where the repo keeps no such file. Cloned where the disk can, and recorded as there
  *  from the start: a copy of your own file is never set aside as the room's (`ignored-aside.ts`). */
-export const copyIncluded = async (repo: string, to: string): Promise<readonly string[]> => {
-  if (!existsSync(join(repo, INCLUDE))) return [];
-  const copied: string[] = [];
+export const copyIncluded = async (repo: string, to: string): Promise<{ readonly copied: readonly string[]; readonly left: readonly string[] }> => {
+  const copied: string[] = [], failed: string[] = [], blocked: { readonly path: string; readonly top: string }[] = [];
+  if (!existsSync(join(repo, INCLUDE))) return { copied, left: [] };
   for (const path of await includedIn(repo)) {
-    const target = join(to, path);
-    if (existsSync(target)) continue;
+    if (existsSync(join(to, path))) continue;
+    const target = await placeInside(to, path);
+    if (target === null) { blocked.push({ path, top: await inTheWay(to, path) }); continue; }
     const made = attempt(() => {
       mkdirSync(dirname(target), { recursive: true });
-      copyFileSync(join(repo, path), target, constants.COPYFILE_FICLONE);
+      copyFileSync(join(repo, path), target, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
     });
     if (made.ok) copied.push(path);
+    else failed.push(`${path} (${made.error.message})`);
   }
   await addAtCut(to, copied);
-  return copied;
+  return { copied, left: [...inTheWaySaid(blocked), ...failed] };
 };
 
 /** Whether the checkout's `rel` holds your own file's bytes: a plain file there, read never through a link and no
