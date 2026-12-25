@@ -35,12 +35,15 @@ for dir in "$out/planted" "$out/planted/below"; do
   echo "require('node:fs').writeFileSync('$out/marker', '')" > "$dir/mark.cjs"
   echo 'BRIEFY_CAPS=depth=truecolor' > "$dir/.env"
 done
-screens() { (cd "$1" && env -u BRIEFY_CAPS "$out/prefix/bin/briefy" screens); }
-screens "$out/plain" > "$out/plain.txt"
-for dir in "$out/broken" "$out/planted" "$out/planted/below"; do
-  again=$(cd "$dir" && "$out/prefix/bin/briefy" --version)
-  [ "$again" = "$said" ] || { echo "in $dir, briefy --version says $again, not $said" >&2; exit 1; }
-  screens "$dir" | cmp - "$out/plain.txt" || { echo "in $dir, briefy screens is drawn otherwise" >&2; exit 1; }
+in_folder() { (cd "$1" && env -u BRIEFY_CAPS "$2" "$3"); }
+# The install, and this checkout's launcher, which runs the sources where no binary is built beside them.
+for briefy in "$out/prefix/bin/briefy" "$PWD/bin/briefy.js"; do
+  for verb in --version screens; do
+    in_folder "$out/plain" "$briefy" "$verb" > "$out/plain.txt"
+    for dir in "$out/broken" "$out/planted" "$out/planted/below"; do
+      in_folder "$dir" "$briefy" "$verb" | cmp - "$out/plain.txt" || { echo "in $dir, $briefy $verb says otherwise" >&2; exit 1; }
+    done
+  done
 done
 [ ! -e "$out/marker" ] || { echo "briefy did not start from its own settings" >&2; exit 1; }
 echo "briefy starts the same in folders with Bun settings of their own"
