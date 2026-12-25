@@ -17,7 +17,7 @@ const landed = (): Promise<void> => new Promise((done) => { setImmediate(() => {
 /** The news as the front keeps it, on a bus, with a chat whose thread a test can change. */
 const chat = (bus: EventBus = createBus()) => {
   let thread = offlineCandidate().open(), on: Launch = 'sandbox';
-  const yours = {}, told = createTold((launch) => (launch === 'yours' ? yours : thread), () => on);
+  const yours = {}, told = createTold((launch) => (launch === 'yours' ? yours : thread), () => on, (id) => `${id} in brief`);
   createWake({ bus, by: told.by, push: (_input, routine, _news, each) => { for (const { line, about, by } of each) told.lands({ lines: line.split('\n'), routine, about, by }); return Promise.resolve(); } });
   return {
     bus, told,
@@ -111,6 +111,29 @@ describe('a chat of two sessions', () => {
     expect(heard(await c.call())).toEqual(['7']);
     turn.ended({ ok: true });
     expect(c.told.unheard('yours').map((n) => n.about?.[0]?.taskId)).toEqual(['6', '8']);
+  });
+
+  it('is told of other work in brief, once for each piece, and in full of its own and of what names no work', () => {
+    const c = chat(), mine = (id: string): boolean => id === '5';
+    c.sits('yours');
+    c.told.lands({ lines: ['task #6 done', 'review of #6'], routine: true, about: [{ taskId: '6' }, { taskId: '6' }] });
+    c.told.lands({ lines: ['task #5 done'], routine: true, about: [{ taskId: '5' }] });
+    c.told.lands({ lines: ['a race is over'], routine: false, about: [{}] });
+    c.told.lands({ lines: ['goal g2 done'], routine: true, about: [{ goalId: 'g2' }] });
+    const own = c.told.turn(live(), { bare: false, whole: mine });
+    expect(own.opening).toEqual(['6 in brief', 'task #5 done', 'a race is over', 'g2 in brief']);
+    own.ended({ ok: true });
+    expect(c.told.unheard('yours')).toEqual([]);
+    c.sits('sandbox');
+    expect(c.told.turn(live(), { bare: false }).opening).toEqual(['task #6 done', 'review of #6', 'task #5 done', 'a race is over', 'goal g2 done']);
+  });
+
+  it('is told of other work in brief beside its calls too', async () => {
+    const c = chat();
+    c.sits('yours');
+    c.told.turn(live(), { bare: false, whole: () => false });
+    await c.fails('7');
+    expect((await c.call()).news?.()).toMatch(/event: 7 in brief$/u);
   });
 
   it('counts a session as answered on after a turn of the model that went well, and no other', () => {
