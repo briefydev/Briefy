@@ -11,7 +11,7 @@ import { startShell } from '../harness/shell.js';
 import { workerEnv } from './env.js';
 import { until } from './fixture.js';
 import { onHost, signalPid } from './jail-fixture.js';
-import { asLaunched, asOpened, BORN, markOf, OWNER, ownChildren } from './owner-mark.js';
+import { asLaunched, asOpened, BORN, markOf, OPENED, OWNER, ownChildren } from './owner-mark.js';
 import { chainOf, keptCheck, peerFrom, peerReader, pidReader } from './peer.js';
 import { environmentsOf } from './process-env.js';
 
@@ -77,9 +77,10 @@ describe('what Briefy starts, and what it opens for the person', () => {
     vi.stubEnv(OWNER, undefined);
     vi.stubEnv(BORN, undefined);
     ownChildren();
+    vi.stubEnv(OPENED, 'room-1 /home');
     const [started, opened] = [asLaunched(workerEnv()), asOpened(process.env)];
     expect([started[OWNER], started[BORN]]).toEqual([undefined, '1']);
-    expect([OWNER in opened, BORN in opened, opened['PATH']]).toEqual([false, false, process.env['PATH']]);
+    expect([OWNER in opened, BORN in opened, OPENED in opened, opened['PATH']]).toEqual([false, false, false, process.env['PATH']]);
   });
 });
 

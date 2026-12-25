@@ -27,6 +27,7 @@ import type { GoalInput } from './goal-tools.js';
 import { NO_CLOCK } from '../drive/clock.js';
 import { ok } from '../core/result.js';
 import { channel } from '../core/channel.js';
+import { variablesOf } from './pty.js';
 import * as binaryLookup from '../providers/cli-bins.js';
 import type { SpawnOptions, Worker, WorkerEvent } from './adapter.js';
 import { createToolBridge, type ToolLease } from '../providers/mcp-rpc.js';
@@ -69,7 +70,7 @@ const terminals: { readonly env: Readonly<Record<string, string>> }[] = [];
 vi.mock('./pty-worker.js', async (original) => {
   const actual = await original<typeof import('./pty-worker.js')>();
   return { ...actual, ptyWorker: (o: Parameters<typeof actual.ptyWorker>[0]): Worker => {
-    terminals.push({ env: o.env });
+    terminals.push({ env: variablesOf(o.env) });
     const quiet = channel<WorkerEvent>();
     quiet.close();
     return { id: o.workerId, capability: o.capability, send: () => quiet, interrupt: () => Promise.resolve(), close: () => Promise.resolve(), screen: blankScreen() };

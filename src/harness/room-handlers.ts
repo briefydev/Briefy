@@ -19,11 +19,11 @@ import { taking, type Asked, type Handler } from './taking.js';
 const waitsOf = (way: RoomWay, cli: string): RoomWay & { readonly id: string; readonly name: string } => ({ ...way, id: roomAdapterOf(cli) ?? cli, name: cliFace(roomAdapterOf(cli) ?? cli).name });
 
 /** A room opened as asked, or the login it waits on. */
-const opens = (b: Pick<Booted, 'tasks'>) => async (p: RoomPick & { readonly cli: string }, who?: Asked): Promise<Result<unknown, string>> => {
+const opens = (b: Pick<Booted, 'tasks'>) => async (p: RoomPick & { readonly cli: string }, who?: Asked, terminal?: Parameters<Handler>[3]): Promise<Result<unknown, string>> => {
   const gated = p.hands === true ? ((await b.tasks.roomGate?.(p.cli, p.key)) ?? ok(null)) : ok(null);
   if (!gated.ok) return gated;
   if (gated.value !== null) return ok(waitsOf(gated.value, p.cli));
-  const opened = await b.tasks.room(p.cli, p, asPersonFor(await who?.()));
+  const opened = await b.tasks.room(p.cli, p, asPersonFor(await who?.(), await terminal?.()));
   return opened.ok ? ok({ taskId: opened.value, signIn: await b.tasks.roomSignIn(p.cli), mark: cliFace(roomAdapterOf(p.cli) ?? p.cli).mark }) : opened;
 };
 

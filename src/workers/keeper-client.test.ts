@@ -1,7 +1,8 @@
 // A room's terminal over the holder's socket (`keeper-client.ts`): a size asked for before the holder has answered is
 // kept and sent once it has. A switch's carry (`rooms.ts relaunch`) was refused there, and the new CLI ran at the default
 // 78×40 under a smaller pane, its top cut off where no wheel could reach it (the owner, 2026-10-14, task 187).
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { createBus } from '../core/events.js';
 import { looked, rawSpawn } from './fixture.js';
 import { roomAdapters } from './index.js';
@@ -10,12 +11,13 @@ import { residentWorker } from './keeper-client.js';
 import { BOUNDARY_CHANGED, keeperOpen, type KeeperOpen } from './keeper-wire.js';
 import { hearKeeperOn } from './keeper-callbacks.js';
 import { PROTOCOL } from './keeper-place.js';
-import type { RoomNews } from './adapter.js';
+import type { RoomNews, RoomSpawn } from './adapter.js';
+import { TerminalEnvironment } from './terminal-env.js';
 import { spawnEnv } from './env.js';
 
 /** The holder, faked: every call it hears, and the `open` it answers only when the test says so. */
-type Holder = { readonly heard: { readonly method: string; readonly value: unknown }[]; answer: (value: unknown) => void; refuse: (why: string) => void };
-const holder = vi.hoisted((): Holder => ({ heard: [], answer: () => undefined, refuse: () => undefined }));
+type Holder = { /** The older protocol that still holds the rooms, or none. */ older: number | null; readonly heard: { readonly method: string; readonly value: unknown }[]; answer: (value: unknown) => void; refuse: (why: string) => void };
+const holder = vi.hoisted((): Holder => ({ older: null, heard: [], answer: () => undefined, refuse: () => undefined }));
 
 vi.mock('./keeper-link.js', async () => {
   const { err, ok } = await import('../core/result.js');
@@ -27,20 +29,21 @@ vi.mock('./keeper-link.js', async () => {
       holder.refuse = (why) => { resolve(err(why)); };
     });
   };
-  // No holder of an older protocol runs here (scale step 3): every room opens on this daemon's own.
-  return { linkKeeper: () => Promise.resolve(ok({ call, tell: () => undefined, close: () => undefined, finish: () => undefined, live: () => true })), linkOlder: () => Promise.resolve(err('no holder answers')) };
+  const linked = () => Promise.resolve(ok({ call, tell: () => undefined, close: () => undefined, finish: () => undefined, live: () => true }));
+  // Unless a case names one, no holder of an older protocol runs here (scale step 3): every room opens on this daemon's own.
+  return { linkKeeper: linked, linkOlder: (protocol: number) => (protocol === holder.older ? linked() : Promise.resolve(err('no holder answers'))) };
 });
 
 const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], net: 'proxied', home: '/tmp/home', denied: [], guarded: [], vendor: [], scratch: '/tmp/private-room-9', pinned: ['/tmp/private-room-9'], reads: ['/tmp/pictures-of-room-9'] };
 const DEFAULT = { cols: 78, rows: 40 };
 const PANE = { cols: 55, rows: 35 };
 
-const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined): ReturnType<typeof residentWorker> => {
+const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined, open?: RoomSpawn['open']): ReturnType<typeof residentWorker> => {
   holder.heard.length = 0;
   const adapter = roomAdapters([]).find((a) => a.capability.id === 'claude-code');
   if (adapter === undefined) throw new Error('no claude-code room door');
   const options = { ...rawSpawn({ cwd: SPEC.worktree, onPermission: () => Promise.resolve('deny' as const) }), workerId, bus: createBus(), vendorHome: null, jail: jailFor(SPEC) };
-  return residentWorker(adapter, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told }, jail: SPEC });
+  return residentWorker(adapter, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told, ...(open === undefined ? {} : { open }) }, jail: SPEC });
 };
 const resizes = (): readonly unknown[] => holder.heard.filter((h) => h.method === 'resize').map((h) => h.value);
 /** The holder has been asked to open the room, and answers: the program started at `size`. The link and every call on
@@ -69,6 +72,52 @@ const hearing = async (workerId: string): Promise<RoomNews[]> => {
   await looked();
   return news;
 };
+
+describe('a session asked for with no sandbox', () => {
+  const SENT = { DEPLOY_TOKEN: 'a-value-nobody-prints' }, open = { environment: TerminalEnvironment.from(SENT) };
+  afterEach(() => { holder.older = null; });
+  const asked = (): unknown => holder.heard.find((h) => h.method === 'open')?.value;
+  const answers = async (said: object): Promise<void> => { holder.answer({ size: DEFAULT, live: true, news: [], ...said }); await looked(); };
+
+  it('is sent the environment and the sandbox it has otherwise, and counts as sandboxed until the holder answers that it is open', async () => {
+    const w = opened('room-open', undefined, undefined, open);
+    await looked();
+    expect(asked()).toMatchObject({ open: { environment: SENT }, jail: { backend: SPEC.backend, worktree: SPEC.worktree } });
+    expect(w.open?.()).toBe(false);
+    await answers({ open: true });
+    expect(w.open?.()).toBe(true);
+  });
+
+  it.each([['says it is sandboxed', { open: false }], ['says nothing of it', {}]])('is sandboxed where the holder %s', async (_what, said) => {
+    const w = opened('room-shut', undefined, undefined, open);
+    await looked();
+    await answers(said);
+    expect(w.open?.()).toBe(false);
+  });
+
+  it('is asked of a holder on protocol 5 as that holder knows it, with nothing of the environment, and is sandboxed there', async () => {
+    holder.older = 5;
+    const w = opened('room-five', undefined, undefined, open);
+    await looked();
+    expect(asked()).not.toHaveProperty('open');
+    expect(JSON.stringify(holder.heard)).not.toContain(SENT.DEPLOY_TOKEN);
+    await answers({});
+    expect(w.open?.()).toBe(false);
+  });
+
+  it('is read by the holder into what shows no variable, and an unreadable environment is none, unnamed in any error', async () => {
+    opened('room-read');
+    await looked();
+    const sent = z.looseObject({}).parse(asked());
+    const read = keeperOpen.parse({ ...sent, open: { environment: SENT } });
+    expect(read.open?.environment?.variables()).toEqual(SENT);
+    expect(JSON.stringify(read)).not.toMatch(/DEPLOY_TOKEN|a-value-nobody-prints/u);
+    const broken = keeperOpen.safeParse({ ...sent, cwd: 1, open: { environment: { ...SENT, DEPLOY_TOKEN: 7 } } });
+    expect(JSON.stringify(broken.error?.issues)).toContain('cwd');
+    expect(JSON.stringify(broken.error?.issues)).not.toContain('DEPLOY_TOKEN');
+    expect(keeperOpen.parse({ ...sent, open: { environment: null } }).open).toEqual({ environment: undefined });
+  });
+});
 
 describe('a room’s terminal over the holder', () => {
   it('carries checked startup model settings through the holder’s parsed packet', async () => {

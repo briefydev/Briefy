@@ -7,7 +7,7 @@ import type { EventBus } from '../core/events.js';
 import { err, type Result } from '../core/result.js';
 import { DARK_GROUND, type Ground } from '../core/vt-talk.js';
 import type { Capability, SpawnOptions, WorkerScreen } from './adapter.js';
-import { spawnPty, type Pty, type PtyOptions } from './pty.js';
+import { spawnPty, type Pty, type PtyOptions, type StartsWith } from './pty.js';
 import { roomVt, type RoomVt } from './room-vt.js';
 import type { Signs } from './vt-thread.js';
 
@@ -17,7 +17,7 @@ export type TerminalProgram = {
   readonly capability: Capability;
   readonly file: string;
   readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
+  readonly env: StartsWith;
   readonly factsDir: string;
   /** Keys a CLI must hold itself: removed before its output reaches a tape, screen or room news. */
   readonly secrets?: readonly string[];

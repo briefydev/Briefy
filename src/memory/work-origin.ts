@@ -92,8 +92,10 @@ export const filedForSandbox = (origin: Origin | undefined): boolean => origin !
 /** An origin as a turn that runs as the person files a row with it, which says so (`OriginFacts.ranAsPerson`). */
 export type AsPerson = (origin: Origin) => Origin;
 const ranAsPerson: AsPerson = (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } });
-/** The same for a call that is no turn, by who the daemon found on its connection: only the person at this machine gets one. */
-export const asPersonFor = (who: Who | undefined): AsPerson | undefined => (who === 'here' ? ranAsPerson : undefined);
+const asPersonIn = (terminal: TerminalEnvironment | undefined): AsPerson => (terminal === undefined ? ranAsPerson : (origin) => ({ ...ranAsPerson(origin), terminal }));
+/** The same for a call that is no turn, by who the daemon found on its connection and the environment of the terminal there:
+ *  only the person at this machine gets one. */
+export const asPersonFor = (who: Who | undefined, terminal?: TerminalEnvironment): AsPerson | undefined => (who === 'here' ? asPersonIn(terminal) : undefined);
 
 export type OwnWork = {
   /** For the door that sees a turn run as the person: only this files work as theirs. */
@@ -204,7 +206,6 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
     if (said instanceof Promise) void said.then(ended, () => { over('took'); }); else ended(said);
     return said;
   };
-  const asPersonIn: OwnWork['asPersonIn'] = (terminal) => (origin) => ({ ...ranAsPerson(origin), ...(terminal === undefined ? {} : { terminal }) });
   return { asPerson: ranAsPerson, asPersonIn, traced, restsOn, ownContext, heard, terminalOf, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 

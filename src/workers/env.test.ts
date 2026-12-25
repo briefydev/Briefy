@@ -9,6 +9,7 @@ import { doorRange } from './door-range.js';
 import * as commands from '../providers/cli-bins.js';
 import * as processes from './spawn-off.js';
 import { tempDir } from './fixture.js';
+import { TerminalEnvironment } from './terminal-env.js';
 import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { createScratches, picturesOf } from './scratch.js';
@@ -342,6 +343,15 @@ describe('worker environment', () => {
 
   // Row 41 (2026-10-01), measured on a fresh repo with no .gitignore: a worker's own `python -m pytest` (Homebrew's
   // 3.14, pytest 9.1) left `?? __pycache__/` — two .pyc files the gate then read as uncommitted work, on a green task.
+  it('starts an open session from its terminal’s environment, whole, with Briefy’s own variables over it', () => {
+    const theirs = { PATH: '/theirs/bin', AWS_PROFILE: 'work', HTTPS_PROXY: 'http://proxy.test:1', BRIEFY_OWNER: 'another' }, environment = TerminalEnvironment.from(theirs);
+    const env = spawnEnv({ port: 7, environment, session: 'room-1 /home', jail: { shells: '/prepared' }, egress: { HTTPS_PROXY: 'http://holder.test:2' } });
+    expect(env).toMatchObject({ ...theirs, PORT: '7', BRIEFY_OPENED: 'room-1 /home', HTTPS_PROXY: 'http://holder.test:2' });
+    // The prepared shells are for the daemon's own PATH.
+    expect(env).not.toHaveProperty('BRIEFY_WORKER_PATH');
+    expect(spawnEnv({ port: 7 })).not.toHaveProperty('AWS_PROFILE');
+  });
+
   it('keeps Python’s bytecode out of the checkout a worker writes, as every check does', () => {
     expect(spawnEnv({ port: 1 })['PYTHONDONTWRITEBYTECODE']).toBe('1');
   });

@@ -29,6 +29,7 @@ import { watchSignedOut } from './room-signed-out.js';
 import { watchChosen, type ChosenSources } from './room-chosen.js';
 import { watchMeter, type MeterSource } from './room-meter.js';
 import { firstReading, heardHook, heardSigns, outOfQuota, stillness, STILL_MS, type Reading, type Titles } from './room-signals.js';
+import { variablesOf } from './pty.js';
 import { maskText, openTerminal, type TerminalProgram } from './terminal-open.js';
 
 export type RoomTerminal = SpawnOptions &
@@ -189,7 +190,7 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
   });
   const { pty, vt, screen, close } = openTerminal({
     ...o,
-    env: { ...o.env, ...factsEnv(o.factsDir) },
+    env: () => ({ ...variablesOf(o.env), ...factsEnv(o.factsDir) }),
     onData: () => {
       wrote = Date.now();
     },
@@ -268,14 +269,14 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
     // Typed once the screen is still: a CLI redraws its prompt after its turn's last hook, and a draft typed into
     // that redraw landed in the middle of it (the other session's find on Linux, 2026-09-30). A draft with no evidence
     // is the line alone: an empty paste is a paste all the same to a CLI. And a
-    // draft still waiting when a key of yours comes is dropped: your words are never broken by a draft.
+    // draft still waiting when a key of yours comes, or a close begins, is dropped: your words are never broken by a draft.
     draft: (d) => {
       if (!vt.paste()) return false;
       const asked = Date.now();
       const line = d.ask.replace(/\s+/gu, ' ').trim();
       const typed = d.evidence === '' ? line : `${line} ${PASTE_ON}${d.evidence.replaceAll(PASTE_OFF, '')}${PASTE_OFF}`;
       const typeWhenStill = (): void => {
-        if (keyed >= asked) return;
+        if (keyed >= asked || closing) return;
         const still = Date.now() - wrote;
         if (still >= PTY.draftQuietMs || Date.now() - asked >= PTY.draftWaitMs) screen.type(Buffer.from(typed));
         else setTimeout(typeWhenStill, PTY.draftQuietMs - still);

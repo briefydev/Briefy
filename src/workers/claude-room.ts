@@ -190,7 +190,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
       capability,
       file: r.cli.file,
       args: roomArgs({ facts, shell, cwd: o.cwd, session: r.session, resume, mcp: servers.path, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (kept ? lastEffort(log) : r.effort), version: r.cli.version, memory: r.memory, wall: wall.hooks, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
-      env: { ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...ROOM_TERMINAL, CLAUDE_CONFIG_DIR: home, ...sharedLogin(), ...shell, CLAUDE_CODE_DISABLE_AGENT_VIEW: '1', CLAUDE_CODE_PROJECT_DIR_NAME: o.workerId },
+      env: () => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...ROOM_TERMINAL, CLAUDE_CONFIG_DIR: home, ...sharedLogin(), ...shell, CLAUDE_CODE_DISABLE_AGENT_VIEW: '1', CLAUDE_CODE_PROJECT_DIR_NAME: o.workerId }),
       factsDir: facts,
       titles: ROOM_TITLES,
       floor: 'ask',

@@ -25,7 +25,7 @@ const watching = (protocol: number): { readonly watch: ReturnType<typeof moveAtI
 describe('moving a room at its idle', () => {
   afterEach(() => { vi.useRealTimers(); });
 
-  it.each([1, 2])('moves a v%i room once, only when idle and nothing has been typed for a while', async (protocol) => {
+  it.each([1, 2, 5])('moves a v%i room once, only when idle and nothing has been typed for a while', async (protocol) => {
     const { watch, told } = watching(protocol);
     watch.heard({ kind: 'reading', state: 'working', line: '' });
     await vi.advanceTimersByTimeAsync(QUIET_MS + LOOK_MS);
@@ -46,7 +46,7 @@ describe('moving a room at its idle', () => {
     expect(told).toEqual([]);
   });
 
-  onSocket.each([1, 2])('finds a room on the v%i holder and stops it only after both rooms have left', async (protocol) => {
+  onSocket.each([1, 2, 5])('finds a room on the v%i holder and stops it only after both rooms have left', async (protocol) => {
     mkdirSync(paths.home, { recursive: true });
     const names = [`room-a-${String(protocol)}`, `room-b-${String(protocol)}`] as const;
     const held = new Set<string>(names);
