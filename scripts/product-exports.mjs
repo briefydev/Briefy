@@ -31,6 +31,7 @@ const TEST_ONLY = {
   'src/harness/crash-point-fixture.ts': 'stops a flow at each durable store write and reboots it on the same store, for the crash-point tests of PR opening and the merge push; the product never interrupts its own writes',
   'src/harness/restart-crash-part-fixture.ts': 'runs one part of the seeded daemon kill/restarts as a test, one file a part, so CI\'s jobs share them; the product never kills its own daemon',
   'src/harness/pr-publication-fixture.ts': 'scripts remote PR responses and readbacks for publication recovery tests; production calls GitHub directly',
+  'src/workers/gemini-fixture.ts': 'runs the real Gemini CLI on a stand-in model, for the test of the hooks Briefy writes for it; production opens the user\'s Gemini on their own login',
   'src/providers/link-cli-fixture.ts': 'plays an installed CLI on a line in memory, for the test of what a call over its link carries back; production starts the real CLI',
   'src/workers/submodule-fixture.ts': 'builds a repo with one committed submodule for the tests of the git a shell line can reach past the jail; the product reads the person\'s own repos and never makes one',
   'src/workers/codex-home-fixture.ts': 'makes an empty home with a Codex home in it, so a skills test never reads this machine\'s own; the product reads the person\'s home',

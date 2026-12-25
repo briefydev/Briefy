@@ -300,16 +300,17 @@ const followLandings = (d: Pick<RenewDeps, 'store' | 'curator' | 'bus'>, repo: s
   }));
 };
 
-/** `^Z` after a set-aside: the rows come back to this folder, and the mark with them. With no git config to read, the
- *  set-aside's mark is left standing at its key as the receipt (see the header); a path that has a repo keeps the mark
- *  that repo minted. The disk is asked, not the store: the root walk of the first attach, still running behind it, can
- *  have written back the mark a bare set-aside dropped. */
+/** `^Z` after a set-aside: the rows come back to the folder they were set aside from, and to no other, and the mark with
+ *  them. With no git config to read, the set-aside's mark is left standing at its key as the receipt (see the header); a
+ *  path that has a repo keeps the mark that repo minted. The disk is asked, not the store: the root walk of the first
+ *  attach, still running behind it, can have written back the mark a bare set-aside dropped. */
 export const renewUndo = (d: Pick<RenewDeps, 'shared' | 'bus'>, o: { readonly path: string; readonly previous: string }): string => {
   const now = Date.now();
   const aside = d.shared.markOf(o.previous);
+  if (!aside.ok || aside.value === null || asideFolder(o.previous, aside.value.id) !== o.path) return `could not bring them back — ${o.previous} is not a set-aside of ${o.path}`;
   const said = carried(d, { repo: o.path, from: o.previous, how: 'back', now });
   const name = basename(o.path) || o.path;
   if (said.startsWith(o.previous)) return `could not bring them back — ${said}`;
-  if (!repoIdOf(o.path).ok && aside.ok && aside.value !== null) d.shared.setMark({ repo: o.previous, id: aside.value.id, roots: aside.value.roots }, now);
+  if (!repoIdOf(o.path).ok) d.shared.setMark({ repo: o.previous, id: aside.value.id, roots: aside.value.roots }, now);
   return `kept the old ${name}'s tasks and notes for this folder`;
 };

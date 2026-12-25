@@ -16,19 +16,21 @@ import { execFile } from 'node:child_process';
 import { readFile, readdir, realpath } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
+import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
-import { sleep } from '../core/time.js';
+import { sleep, within } from '../core/time.js';
+import { log } from '../core/log.js';
 import { megabytes } from '../core/words.js';
 import { cwdsOf, treeUnder, type Proc } from './weigh.js';
 import { darwinVariables } from './process-env.js';
 import { endedState, stateIn } from '../pid.js';
-import { markOf, OWNER, thisOwner, type Owner } from './owner-mark.js';
+import { markOf, OPENED, OWNER, thisOwner, type Owner } from './owner-mark.js';
 
 const run = promisify(execFile);
 
 /** One row of the table: its pid, parent and resident kB (`weigh.ts`), when it started, the mark it carries (null with
- *  none, or one this user cannot read) and a short name for a person. */
-export type Held = Proc & { readonly start: number; readonly mark: string | null; readonly name: string; readonly pgid?: number };
+ *  none, or where its environment could not be read, which `unread` says) and a short name for a person. */
+export type Held = Proc & { readonly start: number; readonly mark: string | null; readonly name: string; readonly pgid?: number; readonly unread?: true };
 
 const MS = 1000;
 const KB = 1024;
@@ -56,6 +58,10 @@ export const ownerOf = (mark: string): Owner | null => {
 let legs = 0;
 export const legMark = (): string => `${markOf(thisOwner())}.${String((legs += 1))}`;
 
+/** **What an open session starts is found by its task**: by this home and the session's id, which a reopened session keeps, so
+ *  a program or a holder that is gone changes nothing. It names no owner, so no sweep of strays reads it. */
+export const sessionMark = (workerId: string): string => `${workerId} ${paths.home}`;
+
 const NAME_WORDS = 2;
 /** A short name for a person: the program, and the script or verb after it. */
 const nameOf = (command: string): string =>
@@ -66,9 +72,9 @@ const nameOf = (command: string): string =>
     .join(' ');
 
 /** A mark from entries already separated from argv by the kernel. */
-const markIn = (words: readonly string[]): string | null => {
-  const found = words.findLast((w) => w.startsWith(`${OWNER}=`));
-  return found === undefined ? null : found.slice(OWNER.length + 1);
+const markIn = (words: readonly string[], variable: string): string | null => {
+  const found = words.findLast((w) => w.startsWith(`${variable}=`));
+  return found === undefined ? null : found.slice(variable.length + 1);
 };
 
 const ETIME = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/u;
@@ -101,8 +107,8 @@ const PS_BUFFER_MB = 64;
 const PS_BUFFER = PS_BUFFER_MB * KB * KB;
 
 /** Every process's row of `ps -A -o <columns>`, and the second it was read at (`cpu.ts` reads it too). */
-export const psLines = async (columns: readonly string[]): Promise<Result<{ readonly lines: readonly string[]; readonly now: number }, string>> => {
-  const listed = await tryCatch(() => run('ps', ['-A', '-ww', '-o', columns.map((c) => `${c}=`).join(',')], { maxBuffer: PS_BUFFER }));
+export const psLines = async (columns: readonly string[], o: { readonly signal?: AbortSignal } = {}): Promise<Result<{ readonly lines: readonly string[]; readonly now: number }, string>> => {
+  const listed = await tryCatch(() => run('ps', ['-A', '-ww', '-o', columns.map((c) => `${c}=`).join(',')], { maxBuffer: PS_BUFFER, ...o }));
   return listed.ok ? ok({ lines: listed.value.stdout.split('\n'), now: Math.round(Date.now() / MS) }) : err(listed.error.message);
 };
 
@@ -113,15 +119,21 @@ const SLOW_TABLE_S = 10;
 /** Why a table read from `before` to `now` (seconds) is too slow to judge by, or null where it is not. */
 export const tooSlowToJudge = (before: number, now: number): string | null =>
   now - before > SLOW_TABLE_S ? `the process table took ${String(now - before)} s to read: too slow to tell a living owner from a gone one, so nothing was stopped this round` : null;
-const psTable = async (): Promise<Result<readonly Held[], string>> => {
+let saidUnread = false;
+const sayUnread = (why: string): void => { if (!saidUnread) log(`${why}; until they can be, no process Briefy left is found by its mark`); saidUnread = true; };
+/** `strict`: for a session's end alone, where no mark at all is an error, and a listing that hangs is ended by the signal. */
+const psTable = async (variable: string, strict?: { readonly signal: AbortSignal }): Promise<Result<readonly Held[], string>> => {
   const before = Math.round(Date.now() / MS);
-  const listed = await psLines(['pid', 'ppid', 'stat', 'etime', 'rss', 'pgid', 'command']);
+  const listed = await psLines(['pid', 'ppid', 'stat', 'etime', 'rss', 'pgid', 'command'], strict);
   if (!listed.ok) return listed;
   const slow = tooSlowToJudge(before, listed.value.now);
   if (slow !== null) return err(slow);
   const rows = listed.value.lines.flatMap((line) => psRow(line, listed.value.now) ?? []);
-  const marks = await darwinVariables(rows.map((p) => p.pid), OWNER);
-  return ok(rows.map((p) => ({ ...p, mark: marks.get(p.pid) ?? null })));
+  const marks = await darwinVariables(rows.map((p) => p.pid), variable);
+  if (marks.ok) return ok(rows.map((p) => ({ ...p, mark: marks.value.get(p.pid) ?? null, ...(marks.value.has(p.pid) ? {} : { unread: true }) })));
+  if (strict !== undefined) return marks;
+  sayUnread(marks.error);
+  return ok(rows);
 };
 
 /** Clock ticks a second on every Linux Briefy runs on (`getconf CLK_TCK`). */
@@ -143,29 +155,40 @@ const statOf = (stat: string): { readonly ppid: number; readonly pgid: number; r
   return Number.isNaN(ppid) || Number.isNaN(ticks) ? null : { ppid, pgid: Number(fields[PGID_AT]), ticks, comm: stat.slice(stat.indexOf('(') + 1, close) };
 };
 
+const markOff = (environ: Result<string, Error>, variable: string): Pick<Held, 'mark' | 'unread'> => (environ.ok ? { mark: markIn(environ.value.split('\0'), variable) } : { mark: null, ...(variable === OWNER ? {} : { unread: true }) });
 /** One process off `/proc`, its start as Unix seconds from the boot's (`btime`); null once any read it needs fails — it
  *  went while the table was read — so the rest stand, and null for one ended unreaped (`psRow`). Its environment
- *  unreadable (another user's) is no mark. */
-export const procRow = async (pid: number, boot: number, read: Read): Promise<Held | null> => {
+ *  unreadable (another user's) is no mark, which `unread` says where a session's is looked for. */
+export const procRow = async (pid: number, boot: number, read: Read, variable: string = OWNER): Promise<Held | null> => {
   const at = `/proc/${String(pid)}`;
   const [stat, status, environ] = await Promise.all([tryCatch(() => read(`${at}/stat`)), tryCatch(() => read(`${at}/status`)), tryCatch(() => read(`${at}/environ`))]);
   const s = stat.ok && !endedState(stateIn(stat.value)) ? statOf(stat.value) : null;
   if (s === null || !status.ok) return null;
-  return { pid, ppid: s.ppid, pgid: s.pgid, kb: Number(VM_RSS.exec(status.value)?.[1] ?? 0), start: boot + Math.round(s.ticks / TICKS), mark: environ.ok ? markIn(environ.value.split('\0')) : null, name: s.comm };
+  return { pid, ppid: s.ppid, pgid: s.pgid, kb: Number(VM_RSS.exec(status.value)?.[1] ?? 0), start: boot + Math.round(s.ticks / TICKS), ...markOff(environ, variable), name: s.comm };
 };
 
 const BTIME = /^btime\s+(\d+)$/mu;
-const procTable = async (read: Read = (path) => readFile(path, 'utf8')): Promise<Result<readonly Held[], string>> => {
+const read: Read = (path) => readFile(path, 'utf8');
+const procTable = async (variable: string): Promise<Result<readonly Held[], string>> => {
   const [names, stat] = await Promise.all([tryCatch(() => readdir('/proc')), tryCatch(() => read('/proc/stat'))]);
   if (!names.ok) return err(names.error.message);
   const boot = stat.ok ? Number(BTIME.exec(stat.value)?.[1] ?? NaN) : NaN;
   if (Number.isNaN(boot)) return err('/proc/stat says no boot time');
-  const rows = await Promise.all(names.value.filter((n) => /^\d+$/u.test(n)).map((n) => procRow(Number(n), boot, read)));
+  const rows = await Promise.all(names.value.filter((n) => /^\d+$/u.test(n)).map((n) => procRow(Number(n), boot, read, variable)));
   return ok(rows.filter((r): r is Held => r !== null));
 };
 
-/** Every process on this machine, with its start and its mark. */
-export const heldTable = (): Promise<Result<readonly Held[], string>> => (process.platform === 'linux' ? procTable() : psTable());
+/** Every process on this machine, with its start and the mark that `variable` carries: its owner's, or its session's. */
+export const heldTable = (variable: string = OWNER): Promise<Result<readonly Held[], string>> => (process.platform === 'linux' ? procTable(variable) : psTable(variable));
+
+const SESSION_TABLE_MS = (SLOW_TABLE_S + 1) * MS;
+/** The same by the mark of sessions, for the end of one (`session-end.ts`), which gives up on a system that does not answer. */
+export const sessionTable = async (limitMs: number = SESSION_TABLE_MS): Promise<Result<readonly Held[], string>> => {
+  const before = Math.round(Date.now() / MS), stop = new AbortController();
+  const table = await within(process.platform === 'linux' ? procTable(OPENED) : psTable(OPENED, stop), limitMs);
+  stop.abort();
+  return table ?? err(tooSlowToJudge(before, Math.round(Date.now() / MS)) ?? 'the process table could not be read in time');
+};
 
 /** Whether `owner` is still the process it was: its pid in the table, started when the mark says. */
 export const ownerLives = (table: readonly Held[], owner: Owner): boolean => table.some((p) => p.pid === owner.pid && Math.abs(p.start - owner.start) <= SAME_OWNER_S);
@@ -224,7 +247,9 @@ const FENCE_EVERY_MS = 2000;
 export const THIS_FENCE: Fence = { table: () => heldTable(), cwdsOf, self: thisOwner(), reads: FENCE_READS, everyMs: FENCE_EVERY_MS };
 
 /** The machine a sweep reads and signals: this one, or a test's. */
-export type Sweeper = { readonly table: () => Promise<Result<readonly Held[], string>>; readonly kill: (pid: number, signal: NodeJS.Signals) => void; readonly graceMs: number; readonly self: number };
+export type Sweeper = { readonly table: () => Promise<Result<readonly Held[], string>>; readonly kill: (pid: number, signal: NodeJS.Signals) => void; readonly graceMs: number; readonly self: number;
+  /** Whether a process still runs, where the grace is over as soon as none does (`session-end.ts`). */
+  readonly lives?: (pid: number) => boolean };
 
 const GRACE_MS = 2000;
 export const THIS_MACHINE: Sweeper = { table: heldTable, kill: (pid, signal) => process.kill(pid, signal), graceMs: GRACE_MS, self: process.pid };
@@ -232,14 +257,16 @@ export const THIS_MACHINE: Sweeper = { table: heldTable, kill: (pid, signal) => 
 export type Swept = { readonly count: number; readonly kb: number; readonly forced: number };
 
 /** Only groups owned by the selected legs, never the daemon's or another live leader's. Keep their original members
- *  so escalation still reaches an unmarked child after the leader exits, without signalling a reused group number. */
-const groupsOf = (picked: readonly Held[], table: readonly Held[], self: number): readonly (readonly Held[])[] => {
+ *  so escalation still reaches an unmarked child after the leader exits, without signalling a reused group number.
+ *  `leads`: a leader not selected whose group is taken all the same. */
+export const groupsOf = (picked: readonly Held[], table: readonly Held[], self: number, leads: (leader: Held) => boolean = () => false): readonly (readonly Held[])[] => {
   const ownGroup = table.find((p) => p.pid === self)?.pgid;
   const groups = new Set(picked.flatMap((p) => p.pgid !== undefined && Number.isSafeInteger(p.pgid) && p.pgid > 1 && p.pgid !== ownGroup && p.pgid !== self ? [p.pgid] : []));
-  return [...groups].filter((g) => !table.some((p) => p.pid === g && !picked.includes(p))).map((g) => table.filter((p) => p.pgid === g));
+  return [...groups].filter((g) => !table.some((p) => p.pid === g && !picked.includes(p) && !leads(p))).map((g) => table.filter((p) => p.pgid === g));
 };
 
-const sameProcess = (p: Held, q: Held): boolean => q.pid === p.pid && q.mark === p.mark && Math.abs(q.start - p.start) <= SAME_ROW_S;
+export const sameStart = (p: Held, q: Held): boolean => q.pid === p.pid && Math.abs(q.start - p.start) <= SAME_ROW_S;
+const sameProcess = (p: Held, q: Held): boolean => q.mark === p.mark && sameStart(p, q);
 const signalGroups = (groups: readonly (readonly Held[])[], table: readonly Held[], m: Sweeper, signal: NodeJS.Signals): { readonly failures: string[]; readonly sent: ReadonlySet<number> } => {
   const failures: string[] = [];
   const sent = new Set<number>();
@@ -251,6 +278,14 @@ const signalGroups = (groups: readonly (readonly Held[])[], table: readonly Held
     else if (!('code' in result.error && result.error.code === 'ESRCH')) failures.push(`could not send ${signal} to process group ${String(pgid)}: ${result.error.message}`);
   }
   return { failures, sent };
+};
+
+const GONE_EVERY_MS = 50;
+export const graceOf = async (m: Sweeper, pids: readonly number[]): Promise<void> => {
+  const { lives } = m;
+  if (lives === undefined) { await sleep(m.graceMs); return; }
+  const until = Date.now() + m.graceMs;
+  while (Date.now() < until && pids.some(lives)) await sleep(GONE_EVERY_MS);
 };
 
 /** Each process `picked` from the table asked to stop, then — after the grace — told, where the table still holds that
@@ -284,7 +319,7 @@ export const endLeg = (leg: string, m: Sweeper = THIS_MACHINE): Promise<Result<S
 
 /** Native ownership needs observation of absence, rather than a successful signal attempt. Other sweep callers
  * retain their existing contract. Keep original owned groups in view even if a child dropped its mark. */
-const rememberChildren = (previous: Held[], members: readonly Held[]): void => { for (const member of members) if (!previous.some((p) => p.pid === member.pid && Math.abs(p.start - member.start) <= SAME_ROW_S)) previous.push(member); };
+const rememberChildren = (previous: Held[], members: readonly Held[]): void => { for (const member of members) if (!previous.some((p) => sameStart(p, member))) previous.push(member); };
 export const endLegConfirmed = async (leg: string, m: Sweeper = THIS_MACHINE, close?: () => Promise<void>, previous: Held[] = []): Promise<Result<Swept, string>> => {
   const before = await m.table();
   const table = before.ok ? before.value : [], picked = table.filter((p) => p.mark === leg && p.pid !== m.self);
@@ -304,11 +339,11 @@ export const endLegConfirmed = async (leg: string, m: Sweeper = THIS_MACHINE, cl
   const after = await observed.table();
   if (!after.ok) return after;
   if (failures.length > 0) return err(failures.join('; '));
-  const remains = after.value.some((p) => p.pid !== m.self && (p.mark === leg || (p.pgid !== undefined && groups.has(p.pgid)) || previous.some((original) => original.pid === p.pid && Math.abs(original.start - p.start) <= SAME_ROW_S)));
+  const remains = after.value.some((p) => p.pid !== m.self && (p.mark === leg || (p.pgid !== undefined && groups.has(p.pgid)) || previous.some((original) => sameStart(original, p))));
   return remains ? err('Native leg cleanup remains unresolved; tracked processes are still present.') : ended;
 };
 
-const processes = (n: number): string => `${String(n)} process${n === 1 ? '' : 'es'}`;
+export const processes = (n: number): string => `${String(n)} process${n === 1 ? '' : 'es'}`;
 const mb = (kb: number): string => megabytes(kb * KB);
 
 /** The sweep in one line, or null when it stopped nothing. */

@@ -5,7 +5,10 @@ import { createBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { SwitchTo } from '../core/rpc.js';
 import { RELAY_METHODS } from '../core/relay.js';
-import { asItIs } from '../memory/work-origin.js';
+import { TERMINAL_CLIENT, WIRE } from '../core/hello.js';
+import { asItIs, type Origin } from '../memory/work-origin.js';
+import { TerminalEnvironment } from '../workers/terminal-env.js';
+import { askedOn } from './hello.js';
 import type { TaskControls } from '../tools/types.js';
 import { freshStore, noTasks } from './fixture.js';
 import type { RoomWay } from './room-login.js';
@@ -69,6 +72,21 @@ describe('room.bring, a conversation of yours picked at your own keyboard', () =
     expect(picks).toEqual(['c-1', undefined]);
     expect((await all.get('room.bring')?.({ cli: 'codex' }))?.ok).toBe(false);
     expect(['room.bring', 'command.options'].filter((m) => RELAY_METHODS.has(m))).toEqual([]);
+  });
+});
+
+describe('the environment an agent is opened in', () => {
+  it.each(['task.room', 'room.bring'])('goes with the user’s own %s, and with nobody else’s', async (method) => {
+    const environment = TerminalEnvironment.from({ PATH: '/theirs' }), opened: (Origin | undefined)[] = [];
+    const room: TaskControls['room'] = (_cli, _pick, asPerson) => { opened.push(asPerson?.({ kind: 'room', ref: '' })); return Promise.resolve(ok('9')); };
+    const open = new Map(roomHandlers({ tasks: { ...noTasks, room }, store: freshStore(), bus: createBus() }, heardFrom)).get(method);
+    for (const peer of ['here', 'child', 'unknown'] as const) {
+      // The connection's own check decides (`hello.ts askedOn`): each of these sent the same environment.
+      const on = askedOn({ hello: { wire: WIRE, client: TERMINAL_CLIENT, capabilities: [] }, terminal: environment, peer: () => Promise.resolve(peer) });
+      await open?.({ cli: 'codex', chat: 'c-1' }, undefined, on.who, on.terminal);
+    }
+    expect(opened.map((origin) => origin?.terminal)).toEqual([environment, undefined, undefined]);
+    expect(opened.map((origin) => origin?.facts?.ranAsPerson)).toEqual([true, undefined, undefined]);
   });
 });
 

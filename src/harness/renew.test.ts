@@ -400,6 +400,19 @@ describe('which repo a folder holds now', () => {
     expect(said).toContain('kept the old');
     rowsBack(d, repo, ['new', 'back']);
   });
+
+  it('^Z brings back only a set-aside of the folder it names, and moves no other repo\'s rows', async () => {
+    const { repo, d, old } = await known();
+    const other = repoKey(await tempRepo());
+    await renew(d, other);
+    expect(renewUndo(d, { path: other, previous: repo })).toContain('is not a set-aside of');
+    rebuilt(repo);
+    await renew(d, repo);
+    const aside = previousKey(repo, old);
+    expect(renewUndo(d, { path: other, previous: aside })).toContain('is not a set-aside of');
+    expect([briefs(d.shared, other), briefs(d.shared, aside)]).toEqual([[], ['build a todo app']]);
+    expect(renewed(d).map((x) => x.how)).toEqual(['new']);
+  });
 });
 
 // The third walk, 2026-11-28: after a merge converted the project to TypeScript, `/memory` still listed "files by type:

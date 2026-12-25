@@ -41,8 +41,7 @@ import type { RepoSay } from './adapter.js';
 import type { RoomVersions } from './room-cli.js';
 import { ANTHROPIC_KEY_LOGIN, asGiven, bundleLogin, roomDoor, type Opening, type Readied } from './room-door.js';
 import { DECISION_DIALECT, keepWithoutSay, writeInstructionsTo, writeMade, xdgRoom } from './room-home.js';
-import { roomHookCommand } from './hooks.js';
-import { PTY } from '../core/budgets.js';
+import { LONGEST_S, roomHookCommand } from './hooks.js';
 
 const CLI = 'crush';
 
@@ -56,7 +55,7 @@ const ROOM_VERSIONS: RoomVersions = { oldest: '0.97.1', proven: '0.97.1' };
  *  every call. */
 const roomConfig = (facts: string): Readonly<Record<string, unknown>> => ({
   options: { disable_metrics: true, disable_provider_auto_update: true, notifications: 'bell' },
-  hooks: { PreToolUse: [{ name: 'briefy-room', command: roomHookCommand(facts, 'PreToolUse'), timeout: PTY.roomHookS }] },
+  hooks: { PreToolUse: [{ name: 'briefy-room', command: roomHookCommand(facts, 'PreToolUse'), timeout: LONGEST_S }] },
 });
 
 /** What Crush reads as your say over its agent in a config it writes itself (0.98.1): hooks added, tools it runs

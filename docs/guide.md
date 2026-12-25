@@ -1166,9 +1166,11 @@ sandbox too:
     limit follow the folder's dial, for this work as for any other.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
     conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
-    told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of
-    work that began with you. The first time after this change your session has no conversation of its own yet, and
-    starts from a short recap of the chat as it was.
+    told in short what the other was asked, by whom, and what it answered. It is told the news of your own work in
+    full, and of other work each task's or goal's number, its state and the `/report` command that shows the rest; the
+    chat pane shows you every line of news whole. A turn it takes by itself is told only of work that began with you.
+    The first time after this change your session has no conversation of its own yet, and starts from a short recap of
+    the chat as it was.
   - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI does not take the dial's mode (the
     row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
@@ -1178,14 +1180,20 @@ sandbox too:
     said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
     again), and a publish, a secret or a delete past the project that Briefy reads in the command. `^Z` puts
     back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
+  - **Its cards offer an "always"**, but at a publish, a secret or a delete past the project, and while the chat plans.
+    It covers that very command, file or call, or, for a tool of a server of yours, every call of that tool, as the
+    answer itself says, in this folder and this session of the chat alone, for a week; `/memory` lists it and takes it
+    back.
   - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins
     are kept; a program that publishes some other way than git is checked only by the CLI's own check; a shell
     command can write git's hooks and settings, and Briefy's own home, so Briefy cannot always tell what such a command
     does from what you do. Use another dial, or give the work to a worker, where that matters.
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without
-  asking, runs here without asking; what it asks leave for, your permission mode answers. The ones that may act later
+  asking, runs here without asking; what it asks leave for, your permission mode answers. An "always" on the card of
+  a tool of your own server holds for every call of that tool, and the answer says so. The ones that may act later
   or elsewhere, such as a schedule, a workflow or a message to another session, run only on a line you type at your own
-  machine, never on a phone's, a script's or a turn the chat starts by itself. Its questions come up on Briefy's card,
+  machine or in the session that runs as you, whose own follow-on turns are told only of work that began with you; never
+  on a phone's or a script's line, or on a turn the sandboxed session starts by itself. Its questions come up on Briefy's card,
   one at a time; the card takes one choice, and the chat is told so where a question allowed several. A question one of
   your own tool servers asks comes up there too, a card a field, and the server is told no where you decline or nobody
   is asked. While it is in its own plan mode it changes nothing in your project: Briefy's own tools hold to that mode
@@ -1310,6 +1318,10 @@ sandbox too:
 - **One CLI runs outside the sandbox.** The other CLI Briefy runs as a worker must read your own login, which only it
   may do, so its own process runs as you run it. Every command it starts is in the sandbox, and its file tools are
   held to the same lines by a hook.
+- **What an agent left running without the sandbox.** When its task goes on in the sandbox because another
+  sender wrote to it, Briefy stops every program that carries the mark of that agent, its process group, and the
+  programs below it whose environment the system hides; any other program keeps running. The agent starts again only
+  once those are gone: Briefy keeps trying to stop them, the row says so, and `/kill` ends the wait.
 - **Spend ceilings are advisory, and controls differ by route.** No agent route enforces a maximum per action, so a
   ceiling stops new work once reported usage reaches it and a running turn can pass it. Some routes cannot be steered
   mid-turn, and some cannot be stopped mid-turn. [The table](how-it-works.md#what-briefy-can-control-on-each-route)

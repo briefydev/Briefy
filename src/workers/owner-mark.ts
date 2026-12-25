@@ -8,6 +8,9 @@ export const OWNER = 'BRIEFY_OWNER';
  *  outlives the daemon and the parents between; the sweep reads only the mark. */
 export const BORN = 'BRIEFY_BORN';
 
+/** Names the open session a process was started in (`owned.ts sessionMark`): the task's, whichever program or holder ran it. */
+export const OPENED = 'BRIEFY_OPENED';
+
 /** A process that starts others, by its pid and the second it started (Unix time). */
 export type Owner = { readonly pid: number; readonly start: number };
 
@@ -38,4 +41,4 @@ export const asLaunched = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
 
 /** `env` for what is opened for the person — a browser, the file manager, an editor — or for the next daemon: theirs or
  *  its own from here, so a terminal opened from it is not taken for a process Briefy started. */
-export const asOpened = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => without(asLaunched(env), BORN);
+export const asOpened = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => without(without(asLaunched(env), BORN), OPENED);

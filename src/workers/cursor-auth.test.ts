@@ -12,7 +12,7 @@ import { cursorRoom } from './cursor-room.js';
 import { rawSpawn, screenText, tempDir } from './fixture.js';
 import { watchHooks } from './hooks.js';
 import type { RealToken } from './login-mask.js';
-import { spawnPty } from './pty.js';
+import { spawnPty, variablesOf } from './pty.js';
 import { roomOnlyAdapter } from './room-only.js';
 
 const upstream = vi.hoisted((): { readonly readers: RealToken[] } => ({ readers: [] }));
@@ -58,7 +58,7 @@ const openRoom = async (token: string | null = KEY) => {
   });
   const program = vi.mocked(spawnPty).mock.calls.at(-1)?.[0];
   if (program === undefined || room.screen === undefined) throw new Error('Cursor did not open its terminal');
-  return { room, screen: room.screen, program, home, tape, news, requestSpy };
+  return { room, screen: room.screen, program: { ...program, env: variablesOf(program.env) }, home, tape, news, requestSpy };
 };
 
 describe('Cursor CLI owns its API-key authentication', () => {

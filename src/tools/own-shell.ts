@@ -20,9 +20,10 @@ type Native = OwnDecided & { readonly snap: Snap | null; readonly why: string | 
 
 const nativeCommand = async (call: Command, ctx: ToolContext): Promise<Native> => {
   // In the person's own launch the project was kept as the call came (`first`), and what is asked is theirs to answer.
-  const { why, snap } = call.asYou === true ? { why: await limitOn(call, ctx) ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx);
+  const limit = call.asYou === true ? await limitOn(call, ctx) : null;
+  const { why, snap } = call.asYou === true ? { why: limit ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx);
   const push = call.asYou === true && why === PUBLISHING ? await pushNamed(call.command, ctx.cwd) : null, said = push === null ? why : `${PUBLISHING}${forcedSaid(push)}`;
-  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, snap, why, push };
+  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, covers: limit === null ? call.command : null, snap, why, push };
 };
 
 /** Read by the model beside the answer of a command the project was kept before: it told a user a deleted file was gone. */
@@ -67,8 +68,8 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
       return id !== undefined && named.delete(id);
     },
     permit: async (call, ctx, { callId, asked }) => {
-      const { tool, input, snap, why, push } = await nativeCommand(call, ctx);
-      const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input }, ctx, asked);
+      const { tool, input, covers, snap, why, push } = await nativeCommand(call, ctx);
+      const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input, covers }, ctx, asked);
       if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
       if (refused === null && push !== null && callId !== undefined) named.set(callId, { ...push, turnId: ctx.turnId });
       return refused;

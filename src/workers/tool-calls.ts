@@ -14,7 +14,7 @@ import type { Forbid } from './adapter.js';
 const SHELLS: ReadonlySet<string> = new Set(['Bash', 'bash', 'command']);
 
 /** The file tools that write, by each route's name, and the field that names the file. */
-const WRITES: Readonly<Record<string, string>> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path', write_file: 'path', edit_file: 'path' };
+const WRITES: ReadonlyMap<string, string> = new Map(Object.entries({ Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path', write_file: 'path', edit_file: 'path' }));
 
 /** The vendor's patch tool, whose `command` is the patch itself. */
 export const PATCH_TOOL = 'apply_patch';
@@ -37,7 +37,7 @@ export const commandOf = (tool: string, input: unknown): string | null => (SHELL
 
 /** The file a file tool writes, as the call names it; null for a call that writes no file of its own. */
 export const writtenBy = (tool: string, input: unknown): string | null => {
-  const name = WRITES[tool];
+  const name = WRITES.get(tool);
   return name === undefined ? null : fieldOf(input, name);
 };
 

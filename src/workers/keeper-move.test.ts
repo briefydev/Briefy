@@ -1,6 +1,6 @@
 // A room on a holder of an older protocol (scale step 3, the owner 2026-10-22: "Move each at idle"): found where it
 // runs, asked to move only once it is idle and quiet, and the old holder told to stop when the last one has left.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
@@ -8,7 +8,7 @@ import { err, ok } from '../core/result.js';
 import type { RoomNews } from './adapter.js';
 import { holderAt } from './keeper-fixture.js';
 import { keeperPeer } from './keeper-peer.js';
-import { holderOf, leftOlder, moveAtIdle } from './keeper-move.js';
+import { endOpen, holderOf, leftOlder, moveAtIdle } from './keeper-move.js';
 import { onSocket } from './jail-fixture.js';
 import { claimOf, placeOf, PROTOCOL } from './keeper-place.js';
 
@@ -25,7 +25,7 @@ const watching = (protocol: number): { readonly watch: ReturnType<typeof moveAtI
 describe('moving a room at its idle', () => {
   afterEach(() => { vi.useRealTimers(); });
 
-  it.each([1, 2])('moves a v%i room once, only when idle and nothing has been typed for a while', async (protocol) => {
+  it.each([1, 2, 5])('moves a v%i room once, only when idle and nothing has been typed for a while', async (protocol) => {
     const { watch, told } = watching(protocol);
     watch.heard({ kind: 'reading', state: 'working', line: '' });
     await vi.advanceTimersByTimeAsync(QUIET_MS + LOOK_MS);
@@ -46,7 +46,7 @@ describe('moving a room at its idle', () => {
     expect(told).toEqual([]);
   });
 
-  onSocket.each([1, 2])('finds a room on the v%i holder and stops it only after both rooms have left', async (protocol) => {
+  onSocket.each([1, 2, 5])('finds a room on the v%i holder and stops it only after both rooms have left', async (protocol) => {
     mkdirSync(paths.home, { recursive: true });
     const names = [`room-a-${String(protocol)}`, `room-b-${String(protocol)}`] as const;
     const held = new Set<string>(names);
@@ -69,6 +69,22 @@ describe('moving a room at its idle', () => {
       expect(stops).toEqual([]);
       await leftOlder(b, names[1]);
       expect(stops).toEqual([{ force: false }]);
+    } finally { server.close(); }
+  });
+});
+
+describe('ending an open session', () => {
+  onSocket('asks the holder that runs, and starts none', async () => {
+    mkdirSync(paths.home, { recursive: true });
+    await endOpen('room-7');
+    expect(existsSync(placeOf(PROTOCOL).socket)).toBe(false);
+    writeFileSync(placeOf(PROTOCOL).token, 'test-holder-token');
+    const asked: unknown[] = [], server = await holderAt(paths.home, (socket) => {
+      keeperPeer(socket, (method, value) => { if (method === 'endOpen') asked.push(value); return Promise.resolve(ok(method)); }, () => undefined);
+    }, PROTOCOL);
+    try {
+      await endOpen('room-7');
+      expect(asked).toEqual([{ workerId: 'room-7' }]);
     } finally { server.close(); }
   });
 });

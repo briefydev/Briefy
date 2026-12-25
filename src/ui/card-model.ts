@@ -2,6 +2,7 @@
 // read this, so a key the card shows is a key that works — and each kind asks the way it means (§4a S5, S6).
 import { PLAN_ANSWERS } from '../core/goal.js';
 import { GRANT_LASTS } from '../core/budgets.js';
+import { forWord } from '../core/schema.js';
 import { PERMISSION_KEYS } from '../core/words.js';
 import { holdingKeys } from './breakpoint.js';
 import type { Ui } from './keymap.js';
@@ -101,16 +102,18 @@ const planApproval = (q: Question): boolean => q.kind === 'plan' && q.options.le
  *  that plans again, and the file `e` opens; the rest offer the generic `say` row when they take words at all. */
 const tail = (q: Question): readonly CardChoice[] => (planApproval(q) ? [CHANGE, EDIT_PLAN] : takesWords(q) ? [SAY] : []);
 
+/** What the card says an option does. */
+const costOf = (q: Question, o: string): string | undefined => forWord<string | undefined>(q.consequences ?? {}, o, undefined);
 /** An option's word or two for the key row: its letter's word, its plan answer's, or — for a letter with neither —
  *  what its card says it does. */
-const shortOf = (q: Question, o: string): string => LETTER_SHORT[o] ?? PLAN_SHORT[o] ?? (o.length === 1 ? q.consequences?.[o] : undefined) ?? o;
+const shortOf = (q: Question, o: string): string => forWord({ ...PLAN_SHORT, ...LETTER_SHORT }, o, (o.length === 1 ? costOf(q, o) : undefined) ?? o);
 /** An option's row: its sentence, and what it costs on the line under it. A letter with no sentence of its own reads as
  *  the key and what its card says it does, on the one row — `S starts Briefy again here` — where it read `1. S`, its
  *  words on the line under it (walk 2, 2026-11-28). */
 const rowOf = (q: Question, o: string): Pick<CardChoice, 'label' | 'cost'> => {
-  const cost = q.consequences?.[o];
-  if (LETTER_LABELS[o] === undefined && o.length === 1 && cost !== undefined) return { label: `${o} ${cost}` };
-  return { label: LETTER_LABELS[o] ?? o, ...(cost === undefined ? {} : { cost }) };
+  const cost = costOf(q, o);
+  if (!Object.hasOwn(LETTER_LABELS, o) && o.length === 1 && cost !== undefined) return { label: `${o} ${cost}` };
+  return { label: forWord(LETTER_LABELS, o, o), ...(cost === undefined ? {} : { cost }) };
 };
 
 /** The choices a card offers, in the order the arrows walk them. A free-text card offers the one row that opens
@@ -126,7 +129,7 @@ export const choicesFor = (q: Question): readonly CardChoice[] => {
   // A one-letter option is its own key (`y`/`n` confirmations) and reads as the word it stands for — `y yes
   // n no`, never `y y  n n` (the owner's screenshot); longer ones take their place's digit. A letter with no word of
   // its own here reads as what its card says it does: the stopped card's footer read `S S` (walk 2, 2026-11-28).
-  const named = q.options.map((o, i) => ({ key: o.length === 1 ? o : (VERB_KEYS[o] ?? String(i + 1)), answer: o, short: shortOf(q, o), ...rowOf(q, o) }));
+  const named = q.options.map((o, i) => ({ key: o.length === 1 ? o : forWord(VERB_KEYS, o, String(i + 1)), answer: o, short: shortOf(q, o), ...rowOf(q, o) }));
   // The `v` and `e` rows are a permission's. A question that carries its call's change (the chat's own edit,
   // `tools/types.ts shown`) draws it, and names `v` on the cut line only where there is more of it to show.
   return [...named, ...tail(q)];

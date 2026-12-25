@@ -6,6 +6,7 @@ import type { RoomCli } from './adapter.js';
 import { claudeCodeAdapter } from './claude-code.js';
 import { roomArgs, ROOM_VERSIONS } from './claude-room.js';
 import { rawSpawn, tempDir } from './fixture.js';
+import { variablesOf } from './pty.js';
 import * as config from './own-config.js';
 import * as terminal from './room-terminal.js';
 import * as bins from '../providers/cli-bins.js';
@@ -96,7 +97,7 @@ describe('the CLI a room opens on', () => {
     const started = vi.spyOn(terminal, 'roomTerminal'), cwd = await tempDir(), home = await tempDir();
     started.mockImplementation(() => { throw new Error('nothing is started here'); });
     expect(() => claudeCodeAdapter.room?.open({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), vendorHome: home }, { session: 's-1', token: '', resume: false, cli: { file: '/stand-in/claude', version: ROOM_VERSIONS.proven, note: '' }, told: () => Promise.resolve(undefined) })).toThrow('nothing is started here');
-    const { args = [], env = {} } = started.mock.calls[0]?.[0] ?? {}, settings: unknown = JSON.parse(args[args.indexOf('--settings') + 1] ?? '');
+    const { args = [], env: starts = {} } = started.mock.calls[0]?.[0] ?? {}, env = variablesOf(starts), settings: unknown = JSON.parse(args[args.indexOf('--settings') + 1] ?? '');
     expect(env['CLAUDE_CODE_SHELL_PREFIX']).toMatch(/-commands\.sh$/u);
     expect(settings).toMatchObject({ env: { CLAUDE_CODE_SHELL: env['CLAUDE_CODE_SHELL'], CLAUDE_CODE_SHELL_PREFIX: env['CLAUDE_CODE_SHELL_PREFIX'] } });
   });

@@ -272,6 +272,14 @@ describe('panelDoor', () => {
     expect(p.said.at(-1)).toEqual({ type: 'line', text: 'error: unknown method: question.answer' });
   });
 
+  it('says where the text of an answer went when its card had come down', async () => {
+    const went = '#7 is starting again in the sandbox with your text', c = fakeClient({ status: STATUS, 'board.list': [], 'question.answer': went });
+    const p = await seated(() => Promise.resolve(ok(c.client)));
+    p.speak({ type: 'answer', questionId: 'q1', answer: 'use pnpm' });
+    await tick();
+    expect(p.said.at(-1)).toEqual({ type: 'line', text: went });
+  });
+
   it('says a turn that refused once — the bus carries that one', async () => {
     // 2026-09-22 row 7: a command that refuses is a `turn.error` now, so `/merge 2` that did not land reaches
     // the panel twice — once off the call's own answer and once off the bus — unless the caller keeps quiet.

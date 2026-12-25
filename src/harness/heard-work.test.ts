@@ -7,6 +7,7 @@ import { notAnswered, type Who } from '../core/hello.js';
 import { err, ok, type Result } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { MOVED } from '../core/worker-instructions.js';
+import { MOVED_CALL } from '../core/words.js';
 import { mustBoot, NO_AUTH, observed, reportEvent, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { Store } from '../memory/store.js';
@@ -15,7 +16,6 @@ import { denialOf, PARKED_CALL, wordsOf, type Decision, type SpawnOptions, type 
 import { fixtureRepo, gitSync, until } from '../workers/fixture.js';
 import { cuttable } from '../workers/parking.js';
 import { emptyCheckpoint } from '../workers/report.js';
-import { MOVED_CALL } from '../workers/sandbox-move.js';
 import type { Booted } from './boot.js';
 import { handlersFor } from './handlers.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
@@ -258,8 +258,8 @@ it('takes the answer to the prompt of a sandboxed worker from another client', a
 
 it('starts work another sender spoke to, or may have, in the sandbox after a restart', async () => {
   const s = await stand();
-  for (const facts of [{ others: true }, { coming: true }] as const) expect((await s.run(s.file({ ...OWN, ...facts }))).ok).toBe(true);
-  expect(s.log.sent.map((each) => each.open)).toEqual([false, false]);
+  for (const facts of [{ others: true }, { coming: 'an earlier daemon' }, { coming: true }] as const) expect((await s.run(s.file({ ...OWN, ...facts }))).ok).toBe(true);
+  expect(s.log.sent.map((each) => each.open)).toEqual([false, false, false]);
 }, CASE_MS);
 
 /** Whether the row keeps that somebody else spoke to it. */

@@ -5,6 +5,27 @@
 // `MERGE_HEAD` mid-merge, and its `HEAD^1..HEAD` file list would name the winner's files as its own. Typing
 // `/merge` twice needed two keystrokes; disposition merges unattended, so the race became routine (R20 review).
 
+/** **One run at a time, and what is asked meanwhile joins it.** `run` reads what was asked `now`, and `takes` it once it uses
+ *  it; until then `join` may add what is asked next. Anything else is run after it. The first is begun at once. */
+export type AskedRun<I> = { readonly now: () => I; readonly takes: () => I };
+export const joined = <I, R>(run: (asked: AskedRun<I>) => Promise<R>, join: (waiting: I, next: I) => I | null): ((input: I) => Promise<R>) => {
+  let going: { input: I; taken: boolean; readonly done: Promise<R> } | null = null;
+  const begin = (input: I): Promise<R> => {
+    const { promise, resolve, reject } = Promise.withResolvers<R>(), mine = { input, taken: false, done: promise };
+    going = mine;
+    run({ now: () => mine.input, takes: () => { mine.taken = true; return mine.input; } }).finally(() => { going = null; }).then(resolve, reject);
+    return promise;
+  };
+  const ask = (input: I): Promise<R> => {
+    if (going === null) return begin(input);
+    const both = going.taken ? null : join(going.input, input);
+    if (both === null) return going.done.then(() => ask(input), () => ask(input));
+    going.input = both;
+    return going.done;
+  };
+  return ask;
+};
+
 /** In-flight work per key. A key with nothing running is absent, so the map does not grow with idle repos. */
 const running = new Map<string, Promise<unknown>>();
 

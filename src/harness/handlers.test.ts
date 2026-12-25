@@ -8,7 +8,7 @@ import { onHost } from '../workers/jail-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import * as config from '../core/config.js';
 import { listFiles } from '../core/files.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -413,6 +413,52 @@ describe('the person’s own terminal, connected', () => {
     await b.stop();
   });
 
+  it('is the one place an open agent’s prompt is answered at: an option picked elsewhere moves nothing, one that is input for its worker too, and text typed there moves the agent, takes the prompt down and is given to the one after it', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), moved: string[] = [], over = new AbortController();
+    vi.spyOn(b.front, 'heard').mockReturnValue((id, then) => { moved.push(id); over.abort(); return then(); });
+    vi.spyOn(b.front, 'ownContext').mockReturnValue(true);
+    const tell = vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));
+    const said = b.asker.ask('run: ls', ['allow', 'always', 'deny'], { taskId: '7', kind: 'permission', here: true, toWorker: true, signal: over.signal, stopsWithTask: true }), questionId = b.asker.pending()[0]?.questionId;
+    const answers = (answer: string): unknown => handlers.get('question.answer')?.({ questionId, answer }, undefined, () => Promise.resolve('window'));
+    for (const option of ['allow', 'always', 'deny', 'y', 'a', 'n', '1']) expect(await answers(option)).toEqual(err('this card is for Briefy’s own terminal window on this machine, because what asks runs as you, with no sandbox: answer it there. It is still waiting'));
+    expect([moved, b.asker.pending().length]).toEqual([[], 1]);
+    expect(tell).not.toHaveBeenCalled();
+    expect(await answers('use pnpm instead')).toEqual(ok('#7 is starting again in the sandbox with your text'));
+    expect([moved, b.asker.pending(), tell.mock.calls]).toEqual([['7'], [], [['7', 'use pnpm instead']]]);
+    expect(['allow', 'deny', 'use pnpm instead']).not.toContain(await said);
+    await b.stop();
+  });
+
+  it('takes only an option of that very prompt as a pick: one of another prompt is text', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), moved: string[] = [];
+    vi.spyOn(b.front, 'heard').mockReturnValue((id, then) => { moved.push(id); return then(); });
+    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true });
+    void b.asker.ask('which one?', ['staging', 'production'], { taskId: '7' });
+    const questionId = b.asker.pending().find((q) => q.options.includes('allow'))?.questionId;
+    const answers = (answer: string): unknown => handlers.get('question.answer')?.({ questionId, answer }, undefined, () => Promise.resolve('window'));
+    expect([await answers('deny'), moved]).toEqual([expect.objectContaining({ ok: false }), []]);
+    expect([await answers('staging'), moved]).toEqual([expect.objectContaining({ ok: false }), ['7']]);
+    await b.stop();
+  });
+
+  it('is told why where the agent that starts again takes no text', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), over = new AbortController();
+    vi.spyOn(b.front, 'heard').mockReturnValue((_id, then) => { over.abort(); return then(); });
+    vi.spyOn(b.tasks, 'tell').mockReturnValue(err('its CLI reads no words when it opens again'));
+    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true, signal: over.signal });
+    expect(await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'use pnpm' })).toEqual(err('its CLI reads no words when it opens again'));
+    await b.stop();
+  });
+
+  it('leaves an open agent’s prompt waiting where words typed elsewhere moved nothing', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), over = new AbortController();
+    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', here: true, signal: over.signal });
+    const said = await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'yes, go on' }, undefined, () => Promise.resolve('program'));
+    expect([said?.ok, b.asker.pending().length]).toEqual([false, 1]);
+    over.abort();
+    await b.stop();
+  });
+
   it('is the one whose taken back answer or hunk leaves a task the person’s alone, and a resume with no words leaves it so for anybody', async () => {
     const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), coming: string[] = [];
     vi.spyOn(b.store, 'othersComing').mockImplementation((id) => { coming.push(id); return ok(undefined); });
@@ -702,7 +748,7 @@ describe('rules.write', () => {
     const link = join(await mkdtemp(join(paths.worktrees, 'link-')), 'escape');
     await symlink(outside, link);
     const t = await tableAt(await tempRepo());
-    const said = await t.call('rules.write', { dir: link, project: 'escape' });
+    const said = await t.call('rules.write', { dir: link });
     expect(said.ok).toBe(false);
     expect(errorOf(said)).toBe(`rules.write only writes under ${paths.worktrees}`);
     expect(existsSync(join(outside, 'AGENTS.md'))).toBe(false);
@@ -718,7 +764,7 @@ describe('rules.write', () => {
       for (const [id, checkout] of [['1', w], ['2', other.w]] as const) { b.store.ensureTask(id, `task ${id}`, 'implement'); b.store.updateTask(id, { worktree: checkout.path }); }
       const { handlers } = handlersFor({ ...b, front: { ...b.front, ownContext: (id) => id === '1' } });
       const wrote = async (dir: string): Promise<readonly boolean[]> => {
-        expect((await handlers.get('rules.write')?.({ dir, project: 'fixture' }, undefined, () => Promise.resolve('program')))?.ok).toBe(true);
+        expect((await handlers.get('rules.write')?.({ dir }, undefined, () => Promise.resolve('program')))?.ok).toBe(true);
         const text = await readFile(join(dir, RULES_FILES[0]), 'utf8');
         return ['ANOTHER SENDER’S rule', 'THE USER’S rule'].map((rule) => text.includes(rule));
       };
@@ -726,7 +772,7 @@ describe('rules.write', () => {
     } finally { await b.stop(); }
   });
 
-  it('rewrites rules for the target checkout, keeping its own instructions and every feedback line', async () => {
+  it('rewrites rules for the target checkout under the repository’s own name, keeping its own instructions and every feedback line', async () => {
     const repo = await tempRepo();
     await commitFiles(repo, { '.briefy.json': JSON.stringify({ checks: [] }), 'AGENTS.md': 'Keep repository instructions intact.\n' }, 'repository rules');
     // Exercise linked ancestors on every host, including macOS's /tmp -> /private/tmp layout.
@@ -739,11 +785,12 @@ describe('rules.write', () => {
       b.store.insertMemory({ kind: 'feedback', text: 'Dismissed review receipt.', source: 'dismiss:57', repo });
       b.store.ensureTask('1', 'another sender’s work', 'implement');
       b.store.updateTask('1', { worktree: w.path });
-      const said = await handlersFor(b).handlers.get('rules.write')?.({ dir: w.path, project: 'fixture' });
+      const said = await handlersFor(b).handlers.get('rules.write')?.({ dir: w.path, project: 'another name' });
       expect(said).toEqual(ok(RULES_FILES.map((name) => join(w.path, name))));
       const texts = await Promise.all(RULES_FILES.map((name) => readFile(join(w.path, name), 'utf8')));
       for (const text of texts) {
-        expect(text).toContain('# fixture — rules');
+        expect(text).toContain(`# ${basename(repo)} — rules`);
+        expect(text).not.toContain('another name');
         expect(text).toContain('Keep repository instructions intact.');
         expect(text).toContain('Keep this dismissed wording from the owner.');
         expect(text).toContain('Dismissed review receipt.');

@@ -4,9 +4,10 @@
 import type { TabContext } from '../browser/protocol.js';
 import { FRONT } from '../core/budgets.js';
 import type { NewsAbout } from '../core/events.js';
+import { isGoalId, workLabel } from '../core/goal.js';
 import { sharedWithin } from '../core/time.js';
-import { CHECKOUT_UNREAD, FRONT_ONLY } from '../core/words.js';
-import { taskRows, type TaskRow } from '../memory/store.js';
+import { CHECKOUT_UNREAD, FRONT_ONLY, taskWord } from '../core/words.js';
+import { taskIn, taskRows, type TaskRow } from '../memory/store.js';
 import { liveText, stateSaid, type Runs } from '../tools/board.js';
 import type { FrontOptions } from './front.js';
 import { clip } from './landing.js';
@@ -106,6 +107,11 @@ export const stateText = (o: Facts, context?: TabContext | null, news: readonly 
  *  front's own line under it, which takes no place of its own. Over the bound a routine line goes first, oldest first; a
  *  line that wants judgment goes only when nothing routine is left to drop. */
 export type Digest = readonly { readonly line: string; readonly routine: boolean; /** What it is about, where its event said. */ readonly about?: readonly NewsAbout[] | undefined; readonly by?: Act | undefined; /** The chat's sessions that have heard it. */ readonly told: WeakSet<object> }[];
+/** News of a piece of work as its id and where it stands now, with the command that shows the rest: none of its own words. */
+export const newsInBrief = (store: Pick<FrontOptions['store'], 'task' | 'goal'>, id: string): string => {
+  const goal = isGoalId(id) ? store.goal(id) : null, state = goal === null ? taskWord(taskIn(store, id)) : goal.ok ? goal.value?.state ?? '' : '';
+  return `${goal === null ? 'task' : 'goal'} ${workLabel(id)}${state === '' ? ' has news' : ` is ${state}`} · /report ${id} has the details`;
+};
 /** One call of the chat's own: the work its command names, whether it has answered, and the sessions its answer went to. */
 export type Act = { readonly names: Set<string>; over: boolean; readonly told: WeakSet<object> };
 /** `by`: the chat's own call these lines say the doing of, where they are one's (`front-told.ts`). */

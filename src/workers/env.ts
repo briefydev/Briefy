@@ -14,12 +14,13 @@ import { ok, err, tryCatch, type Result } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import type { Jail } from './jail.js';
-import { OWNER } from './owner-mark.js';
+import { BORN, OPENED, OWNER } from './owner-mark.js';
 import { scratchEnv } from './scratch.js';
 import { INSTALLED_NAMES } from './installed-caches.js';
 import { execOff } from './spawn-off.js';
 import { doorRange, PRODUCTION_DOORS } from './door-range.js';
 import { doorProbes } from './door-probes.js';
+import type { TerminalEnvironment } from './terminal-env.js';
 const KEEP: readonly string[] = ['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ', 'NODE_OPTIONS', 'NVM_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CI', 'COLUMNS', 'LINES', 'BRIEFY_OWNER', 'BRIEFY_BORN', 'BRIEFY_JAILED', 'BRIEFY_WORKER_PATH', 'BRIEFY_WORKER_SHELL', 'COPILOT_BASH_PATH', ...INSTALLED_NAMES];
 const KEEP_PREFIX: readonly string[] = ['LC_', 'NVM_', 'npm_config_'];
 /** Matched in any case, anywhere in a name. */
@@ -454,8 +455,10 @@ const listenIn = async (walk: Cursor, server: Server, host: string, again: numbe
 
 /** The scrubbed environment with this worker's own port in it — what every process a worker starts reads — no bytecode
  *  in its checkout, and the jail's egress proxy, where its web traffic must go through one (`egress.ts`). A leg's mark,
- *  where the pool gave one, in place of its owner's: what the leg starts is ended with it (`owned.ts endLeg`). */
-export const spawnEnv = (o: { readonly port: number; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined }): Record<string, string> => {
-  const base = workerEnv();
-  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail?.scratch, o.jail?.goalFiles), ...inWorkerShells(base, o.jail?.shells), ...(o.leg === undefined ? {} : { [OWNER]: o.leg }) };
+ *  where the pool gave one, in place of its owner's: what the leg starts is ended with it (`owned.ts endLeg`). An open
+ *  session starts from the environment of the terminal it was opened in. */
+export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined }): Record<string, string> => {
+  // The prepared shells set the daemon's PATH, which is not the terminal's.
+  const base = o.environment?.variables() ?? workerEnv(), shells = o.environment === undefined ? inWorkerShells(base, o.jail?.shells) : { [BORN]: '1' };
+  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail?.scratch, o.jail?.goalFiles), ...shells, ...(o.leg === undefined ? {} : { [OWNER]: o.leg }), ...(o.session === undefined ? {} : { [OPENED]: o.session }) };
 };

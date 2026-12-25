@@ -83,9 +83,9 @@ const yourHooks = (own: Readonly<Record<string, unknown>> | null): ReturnType<ty
 
 /** Your settings as a worker's home holds them (see the file comment), for the headless session and the attached terminal
  *  both: your hooks but those that may change a call, which the headless session alone is handed (`carrySetup`). */
-export const workerSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
+export const workerSettings = (own: Readonly<Record<string, unknown>>, folder: string): Readonly<Record<string, unknown>> => {
   const hooks = Object.fromEntries(Object.entries(yourHooks(own).kept).filter(([event]) => event !== REWRITES));
-  return { ...settingsCarried(own), ...(Object.keys(hooks).length === 0 ? {} : { hooks }) };
+  return { ...settingsCarried(own, folder), ...(Object.keys(hooks).length === 0 ? {} : { hooks }) };
 };
 
 /** The folder your hooks' scripts are kept in, for the jail to read (`WorkerAdapter.shares`): none where no hook of yours
@@ -289,7 +289,7 @@ export const carrySetup = async (home: string, reads: (path: string) => boolean,
     carryPlugins(home, reads, from, start), syncedSaid(dir, SKILLS), syncedSaid(dir, 'plugins'),
   ]);
   const hooks = yourHooks(own), changing = REWRITES in hooks.kept ? { [REWRITES]: hooks.kept[REWRITES] ?? [] } : {};
-  const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(own)), { mode: OWNER_ONLY }));
+  const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(own, dir)), { mode: OWNER_ONLY }));
   const lines = [
     ...copied, ...keys, ...skills, ...synced.flat(), ...hooks.out, ...(REWRITES in changing ? [onlyHeadless('your')] : []),
     ...settingsLeftOut(own), ...plugins.said, ...(settings.ok ? [] : [settings.error.message]),

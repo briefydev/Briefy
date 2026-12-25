@@ -180,35 +180,41 @@ type Calls = { readonly written: Map<string, { readonly tool: string; readonly i
 /** Where the session's long outputs are, off the log its hook names. */
 const logNamed = (state: Sandboxed, { transcript_path: log }: { readonly transcript_path: string }): void => { if (log !== '') state.saved = savedOutputs(log); };
 
+/** A hook's answer to whether a call is asked about: one Briefy could not weigh is. */
+const askedWhere = async (weigh: () => Promise<boolean>): ReturnType<HookCallback> => {
+  const asks = await tryCatch(weigh);
+  return !asks.ok || asks.value ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
+};
+
 /** **A call Briefy decides goes to `gate` whatever the CLI's settings say**: an allow list lets a call run with no
  *  question, and `gate` never hears of it; this answer sends it there. */
 const asksHook =
   (own: OwnDoor, state: Sandboxed, callOf: CallOf): HookCallback =>
   async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
-    logNamed(state, input);
-    const args = isObject(input.tool_input) ? input.tool_input : {};
-    const call = callOf(input.tool_name, args);
-    await state.opens(state.saved);
-    // Its own plan mode asks for every edit but the plan file it writes; asked here, that file would be refused too.
-    if (call.kind === 'edit' && input.permission_mode === 'plan') return {};
-    const asks = await own.asks?.(input.tool_name, args, call);
-    return asks === true ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
+    return askedWhere(async () => {
+      logNamed(state, input);
+      const args = isObject(input.tool_input) ? input.tool_input : {};
+      const call = callOf(input.tool_name, args);
+      await state.opens(state.saved);
+      // Its own plan mode asks for every edit but the plan file it writes; asked here, that file would be refused too.
+      return !(call.kind === 'edit' && input.permission_mode === 'plan') && (await own.asks?.(input.tool_name, args, call)) === true;
+    });
   };
 
 /** Briefy's own tools and the CLI's that only look or ask by themselves: none is Briefy's to ask about first. */
 const askedElsewhere = (tool: string): boolean => tool.startsWith('mcp__briefy__') || tool === QUESTION_TOOL || PLAN_TOOLS.has(tool) || LOOKS.has(tool);
-/** **What Briefy asks about before the CLI's own check**, in the person's own launch. A call it could not weigh is asked
- *  about: the CLI goes on past a hook that failed. A mode the CLI does not name is not taken for the dial's; its plan
- *  mode is stricter than any dial, so it is no other mode. */
+/** **What Briefy asks about before the CLI's own check**, in the person's own launch. A mode the CLI
+ *  does not name is not taken for the dial's; its plan mode is stricter than any dial, so it is no other mode. */
 const firstHook =
   (asYou: AsYou, state: Sandboxed, callOf: CallOf): HookCallback =>
   async (input) => {
     if (input.hook_event_name !== 'PreToolUse' || askedElsewhere(input.tool_name)) return {};
-    logNamed(state, input);
-    const call = callOf(input.tool_name, isObject(input.tool_input) ? input.tool_input : {}), mode = input.permission_mode;
-    const asks = await tryCatch(() => asYou.first(input.tool_use_id, call, mode !== 'plan' && mode !== modeSaid(PERMISSION_MODE[asYou.dial()])));
-    return !asks.ok || asks.value ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
+    return askedWhere(async () => {
+      logNamed(state, input);
+      const call = callOf(input.tool_name, isObject(input.tool_input) ? input.tool_input : {}), mode = input.permission_mode;
+      return asYou.first(input.tool_use_id, call, mode !== 'plan' && mode !== modeSaid(PERMISSION_MODE[asYou.dial()]));
+    });
   };
 
 /** Every call, before it runs, whether it will ask or not: shown, and a file it edits kept as it was. */

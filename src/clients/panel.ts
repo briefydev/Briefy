@@ -138,6 +138,8 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   // (2026-09-22 row 7) that is every `/merge` that did not land, and the panel said each one twice.
   const said = (method: string, r: Result<unknown, string>): void => {
     if (!r.ok && !saidOnTheBus(method, r.error)) tell(peer, { type: 'line', text: `error: ${r.error}` });
+    // Where its text went instead of to the card, which only this reply says.
+    if (r.ok && method === 'question.answer' && typeof r.value === 'string') tell(peer, { type: 'line', text: r.value });
   };
   const receive = async (m: FromPanel): Promise<void> => {
     if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));

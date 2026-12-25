@@ -18,7 +18,7 @@ const after = (rest: Words, ...flags: Words): Words => rest.filter((_w, i) => fl
 /** A copy's own place, and where it lies in a folder by its name: the files it is made from are only read. */
 const lands = (rest: Words): Words => { const to = named(rest).at(-1) ?? ''; return named(rest).slice(0, -1).map((f) => join(to, basename(f))).concat(`=${to}`); };
 /** The words each program loses, where they are not all it names. One after `=` counts only as a file. */
-const TAKES: Readonly<Record<string, (rest: Words) => Words>> = {
+const TAKES: ReadonlyMap<string, (rest: Words) => Words> = new Map(Object.entries<(rest: Words) => Words>({
   cp: lands,
   ln: lands,
   dd: (rest) => rest.filter((w) => w.startsWith('of=')).map((w) => w.slice('of='.length)),
@@ -35,7 +35,7 @@ const TAKES: Readonly<Record<string, (rest: Words) => Words>> = {
   sed: (rest) => named(rest).filter((w, i) => w !== '' && !['-e', '-f'].includes(rest[rest.indexOf(w) - 1] ?? '') && (rest.some((f) => /^-[a-zE]*[ef]$/u.test(f)) || i > named(rest).findIndex((n) => n !== ''))),
   sips: (rest) => (rest.includes('-o') || rest.includes('--out') ? after(rest, '-o', '--out') : named(rest)),
   unzip: (rest) => [after(rest, '-d')[0] ?? '.'],
-};
+}));
 /** A program `find` hands what it finds to, or a shell's line with one in it, that deletes it. */
 const FOUND_LOST = /(?:^|[\s/;&|])(?:rm|rmdir|unlink|shred|mv|trash)(?:\s|$)/u;
 /** Programs that only copy: where their place cannot be read, the files the line names are what they read. */
@@ -83,7 +83,7 @@ const takenBy = async (cwd: string, line: string, o: { readonly temp: string | n
   const unread: string[] = [];
   const places = (words: Words, o: { readonly file: boolean }): readonly Place[] => words.flatMap((w) => { const at = shell.placed(w); return at === null ? [] : [{ at, tail: tailOf(shell.filled(w)), file: o.file }]; });
   const lost = (program: string, rest: Words): readonly Place[] => {
-    const said = (TAKES[program] ?? named)(rest);
+    const said = (TAKES.get(program) ?? named)(rest);
     if (!COPIES.has(program) && said.some((w) => shell.placed(w) === null)) unread.push(program);
     // A folder deleted whole goes with its git store, which no copy of the project holds.
     const whole = program === 'rm' && named(rest).some((w) => !GLOB.test(shell.filled(w)) && shell.placed(w) === resolve(cwd));

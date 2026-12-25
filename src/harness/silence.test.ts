@@ -4,6 +4,7 @@ import { hasWorked, startupWatch, turnWatch } from './silence.js';
 import { WORKER } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { SCRIPTED } from '../evals/scripted.js';
+import { HAS_THE_MODEL, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { unjailed } from '../workers/jail.js';
 import type { Worker, WorkerEvent } from '../workers/adapter.js';
 import { emptyCheckpoint } from '../workers/report.js';
@@ -233,6 +234,18 @@ describe('the inactivity clock', () => {
     const quiet = afterHold();
     quiet.seen({ type: 'text', text: 'on with it' });
     cutAt(quiet, BUDGET_MS);
+  });
+
+  // The wait for a turn on the model is said as a retry: left standing, the next look said it as the vendor's.
+  it('says nothing of a wait that ended, though no word follows until the turn is cut', () => {
+    let held = true;
+    const say = vi.fn(), quiet = turnWatch({}, LONG_TOOL_MS, () => held, say);
+    quiet.seen({ type: 'retry', reason: WAITS_FOR_MODEL, attempt: null, of: null, inMs: null });
+    vi.advanceTimersByTime(BUDGET_MS);
+    held = false;
+    quiet.seen({ type: 'unmodeled', kind: 'model turn', text: HAS_THE_MODEL });
+    cutAt(quiet, LONG_TOOL_MS);
+    expect(say).not.toHaveBeenCalled();
   });
 
   // A terminal worker's hook names no call id and sends no result: held by it, a dead session was never replaced.

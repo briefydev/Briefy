@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
+import { MOVED_CALL } from '../core/words.js';
 import { openPool } from '../harness/rooms-fixture.js';
 import { NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
@@ -13,7 +14,6 @@ import { forbidHook } from './claude-stream.js';
 import { heldRefusal } from './codex-hooks.js';
 import { adaptersFor, signedOutWorkers } from './index.js';
 import { callRawTool } from './raw-tools.js';
-import { MOVED_CALL } from './sandbox-move.js';
 
 const CLAUDE_KEY = 'sk-ant-api03-kept-in-briefy-0123456789';
 const LIVE: AuthStatus = { ...NOTHING_SIGNED_IN, live: true };

@@ -80,7 +80,7 @@
   "src/memory/work-request.ts": {"sqlite": 4},
   "src/memory/usage-asked.ts": {"sqlite": 2},
   "src/memory/usage-models.ts": {"sqlite": 1},
-  "src/memory/work-origin.ts": {"sqlite": 6},
+  "src/memory/work-origin.ts": {"sqlite": 7},
   "src/memory/store-requests.ts": {"sqlite": 6},
   "src/memory/store-secrets.ts": {"fs": 4, "sqlite": 8},
   "src/memory/store-sessions.ts": {"sqlite": 6},

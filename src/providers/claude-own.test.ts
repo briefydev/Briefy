@@ -220,6 +220,14 @@ describe('wholeHarness', () => {
     expect(h.permitted).toHaveLength(1);
   });
 
+  it('asks about a call it could not read, and nothing for one it read as free', async () => {
+    const { door } = heardDoor();
+    const answers = (asks: NonNullable<typeof door.asks>) => run(wholeHarness({ ...door, asks }, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks[1], pre('Bash', { command: 'ls' }, 'p1'));
+    expect(await answers(() => Promise.reject(new Error('unread')))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+    expect(await answers(() => { throw new Error('unread'); })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+    expect(await answers(() => Promise.resolve(false))).toEqual({});
+  });
+
   describe('the CLI’s own question tool', () => {
     const which = { question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: 'one file' }, { label: 'postgres', description: 'a server', preview: 'docker run postgres' }] };
     const checks = { question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'lint', description: '' }, { label: 'types', description: '' }] };
@@ -400,6 +408,20 @@ describe('wholeHarness', () => {
     }
   });
 
+  it('leaves such a tool to the CLI’s own permission on every turn of the person’s own session but a phone’s', async () => {
+    const { ctx, dir } = watchedCtx('own-unknown-yours'), at = { ctx: { ...ctx, turnLine: 'watch the build' } as typeof ctx };
+    const door = createOwnDoor({ context: () => at.ctx, permits: askingPermits }), own = door.apart?.(() => true, 'yours');
+    if (own === undefined) throw new Error('the door has no session of its own');
+    const [forbid, first] = wholeHarness({ ...own, asYou: { start: () => Promise.resolve({ env: {}, done: () => undefined }), dial: () => 'full-auto', turn: () => 't1', first: () => Promise.resolve(false) } }, '', dir, 'yours').options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+    const call = pre('ToolOfANewerCli', { to: 'x' }, 'u1');
+    for (const turn of [{}, { turnKind: 'event' as const, turnLine: '' }, { turnLine: '' }]) {
+      at.ctx = { ...ctx, turnLine: 'watch the build', ...turn };
+      expect([await run(forbid, call), await run(first, { ...call, permission_mode: 'auto' })]).toEqual([{}, {}]);
+    }
+    at.ctx = { ...ctx, turnDoor: 'remote' };
+    expect(JSON.stringify(await run(forbid, call))).toContain('ToolOfANewerCli runs only on a line the user typed at their own machine');
+  });
+
   // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything, and so does a command (2026-12-15).
   it('puts checkout edits to the dial in the callback and the always-run hook, and a native git write too', async () => {
     const { dir, door } = checkoutDoor();
@@ -463,6 +485,7 @@ describe('ownCallOf and shownOf', () => {
   it('say a call as every path says it, and draw it in Briefy’s words', () => {
     expect(ownCallOf('NotebookEdit', { notebook_path: 'a.ipynb' })).toEqual({ kind: 'edit', path: 'a.ipynb' });
     expect(ownCallOf('Glob', { pattern: '**/*.ts' })).toEqual({ kind: 'read', path: '.' });
+    expect(ownCallOf('constructor', { a: 1 })).toEqual({ kind: 'other', name: 'constructor', input: { a: 1 } });
     expect(ownCallOf('mcp__docs__create', { title: 'x' })).toEqual({ kind: 'other', name: 'mcp__docs__create', input: { title: 'x' } });
     // A file in the folder as Briefy's own rows name one; one outside it whole.
     expect(shownOf('Write', { file_path: '/repo/docs/a.md' }, '/repo')).toEqual({ name: 'edit', input: { path: 'docs/a.md' } });
@@ -472,6 +495,7 @@ describe('ownCallOf and shownOf', () => {
     expect(ownCallOf('Monitor', { command: 'tail -f log' })).toEqual({ kind: 'shell', command: 'tail -f log', background: true });
     expect(shownOf('Agent', { description: 'find callers', prompt: 'long' }, '/repo')).toEqual({ name: 'agent', input: { description: 'find callers' } });
     expect(shownOf('Skill', { skill: 'debug' }, '/repo')).toEqual({ name: 'skill', input: { skill: 'debug' } });
+    expect(shownOf('constructor', { a: 1 }, '/repo')).toEqual({ name: 'constructor', input: { a: 1 } });
   });
 });
 

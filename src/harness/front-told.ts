@@ -15,23 +15,25 @@ const BESIDE = '[From Briefy itself, while you work: not part of the answer abov
 
 /** Whether a piece of work is what a turn may hear of. */
 type Of = ((id: string) => boolean) | undefined;
-type Turn = { readonly signal: AbortSignal; readonly of: Of; readonly opening: Digest; undo: readonly (() => void)[] };
+type Turn = { readonly signal: AbortSignal; readonly of: Of; readonly whole: Of; readonly opening: Digest; undo: readonly (() => void)[] };
 type Told = {
   /** `of`: only what is about that work alone; a line that names no work is not. */
   readonly unheard: (launch?: Launch, of?: Of) => Digest;
   /** Whether a turn was answered on that session as it is now. */
   readonly answered: (launch: Launch) => boolean;
   readonly lands: (said: Parameters<typeof digested>[1]) => void;
-  /** A turn begun: `opening` is what its own message tells it. `bare`: a CLI's own command, sent with no news. `wentOn`: the
+  /** A turn begun: `opening` is what its own message tells it. `bare`: a CLI's own command, sent with no news. `whole`: the work
+   *  whose news it is told in full; of other work, in brief. A line that names no work is Briefy's own, and whole. `wentOn`: the
    *  model did, so the answers it was given arrived, and the news beside them. */
-  readonly turn: (signal: AbortSignal, how: { readonly bare: boolean; readonly of?: Of }) => { readonly opening: readonly string[]; readonly wentOn: () => void; readonly ended: (how: { readonly ok: boolean }) => void };
+  readonly turn: (signal: AbortSignal, how: { readonly bare: boolean; readonly of?: Of; readonly whole?: Of }) => { readonly opening: readonly string[]; readonly wentOn: () => void; readonly ended: (how: { readonly ok: boolean }) => void };
   readonly through: (d: Dispatcher) => Dispatcher;
   readonly doing: <T extends Pick<FrontOptions, 'bus' | 'tasks'>>(via: T, callId: string | undefined, line: string) => T;
   readonly by: (e: Stamped) => Act | undefined;
 };
 
-/** `threadOf`: what stands for a session of the chat's; a new one has been told nothing. `seat`: the one its turn is on. */
-export const createTold = (threadOf: (launch?: Launch) => object, seat: () => Launch | undefined = () => undefined): Told => {
+/** `threadOf`: what stands for a session of the chat's; a new one has been told nothing. `seat`: the one its turn is on.
+ *  `brief`: a piece of work's news in brief, by its id (`front-state.ts newsInBrief`). */
+export const createTold = (threadOf: (launch?: Launch) => object, seat: () => Launch | undefined, brief: (id: string) => string): Told => {
   const thread = (): object => threadOf(seat()), spoken = new WeakSet();
   let news: Digest = [];
   let turn: Turn | null = null;
@@ -39,6 +41,11 @@ export const createTold = (threadOf: (launch?: Launch) => object, seat: () => La
   const acting = new AsyncLocalStorage<Act>();
   const calls = new Map<string, Act>();
   const isOf = (n: Digest[number], of: Of): boolean => of === undefined || (n.about !== undefined && n.about.length > 0 && n.about.every((a) => of(a.taskId ?? a.goalId ?? '')));
+  /** The lines as the turn is told them. One finish can be several lines: in brief it is said once. */
+  const worded = (lines: Digest, whole: Of): readonly string[] => lines.reduce<readonly string[]>((out, n) => {
+    const ids = (n.about ?? []).map((a) => a.taskId ?? a.goalId ?? '').filter((id) => id !== '');
+    return [...out, ...(whole === undefined || ids.every(whole) ? [n.line] : [...new Set(ids.map(brief))].filter((line) => !out.includes(line)))];
+  }, []);
   const unheard: Told['unheard'] = (launch, of) => {
     const to = threadOf(launch);
     return news.filter((n) => !n.told.has(to) && n.by?.told.has(to) !== true && isOf(n, of));
@@ -49,17 +56,17 @@ export const createTold = (threadOf: (launch?: Launch) => object, seat: () => La
     if (lines.length === 0) return undefined;
     for (const n of lines) n.told.add(to);
     at.undo = [...at.undo, ...lines.map((n) => () => { n.told.delete(to); })];
-    return `${BESIDE}${EVENT_PREFIX}${lines.map((n) => n.line).join('\n')}`;
+    return `${BESIDE}${EVENT_PREFIX}${worded(lines, at.whole).join('\n')}`;
   };
   return {
     unheard,
     answered: (launch) => spoken.has(threadOf(launch)),
     lands: (said) => { news = digested(news, said); },
-    turn: (signal, { bare, of }) => {
-      const mine: Turn = { signal, of, opening: bare ? [] : unheard(seat(), of), undo: [] };
+    turn: (signal, { bare, of, whole }) => {
+      const mine: Turn = { signal, of, whole, opening: bare ? [] : unheard(seat(), of), undo: [] };
       turn = mine;
       return {
-        opening: mine.opening.map((n) => n.line),
+        opening: worded(mine.opening, whole),
         wentOn: () => { mine.undo = []; },
         // A turn that failed is told its opening again, and what rode on an answer it never went on from.
         ended: ({ ok }) => {

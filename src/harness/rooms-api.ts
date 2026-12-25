@@ -79,15 +79,6 @@ export type Ledgered = { readonly id: string; readonly ledger: TurnLedger; reado
 export const rowLineOf = (h: { readonly out?: boolean; readonly line: string; readonly quiet: { readonly word: () => string } | null; readonly setup?: string | undefined }): string =>
   (h.out === true ? SIGNED_OUT_ROW : [h.line, h.quiet?.word() ?? '', h.setup ?? ''].filter((w) => w !== '').join(' · '));
 
-/** A room's screen as the pane and your keys reach it. Your keys are the study's minutes (`room-study.ts`, `typed`).
- *  Between programs — resuming, closing, closed — a key reaches none and is dropped quietly: refused, it said "has
- *  finished" once per key (the review, 2026-10-01). Here from `rooms.ts`, at its cap (task row 113). */
-export const roomScreen = (h: { readonly phase: string; readonly lease: { readonly worker: { readonly screen?: WorkerScreen | undefined } } | null } | undefined, taskId: string, typed: () => void): Result<WorkerScreen, string> => {
-  const screen = h?.lease?.worker.screen;
-  const between = (): boolean => h?.phase !== 'open';
-  return screen === undefined ? err(`agent #${taskId} has no screen yet`) : ok({ ...screen, live: () => between() || screen.live(), type: (bytes) => { if (between()) return; typed(); screen.type(bytes); } });
-};
-
 /** A room's row is a room at work — said to the bus the way any task's start is: at its opening, at work again after
  *  its `/done`, and carried on in another CLI (task row 113), whose tab and row then wear that CLI. */
 export const roomStarted = (bus: Pick<EventBus, 'emit'>, at: { readonly taskId: string; readonly lease: Leased; readonly row: Pick<TaskRow, 'rulesHash' | 'cardHash'> }, reason = ''): void => {

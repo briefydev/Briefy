@@ -213,27 +213,27 @@ describe('whose work it is', () => {
     expect(said).toEqual(['1 took words from your phone, so what comes of it and of g1 runs in the sandbox']);
   });
 
-  it('has its running work moved before the words are passed on, and the row told once', () => {
+  it('has its running work moved, and the words recorded, before they are passed on, and the row told once', () => {
     const order: string[] = [], said: string[] = [], rows: Parameters<typeof ownIn>[0] = { g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'goal', ref: 'g1', goalId: 'g1' } };
     const own: ReturnType<typeof ownWork> = ownWork({
       row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; },
       tasks: () => ['1', '2'], keep: () => true, coming: () => true, refused: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); }, terminal: () => undefined,
-      moves: (_on, why) => { order.push(`moved ${String(own.traced('1') || own.traced('2'))}`); said.push(...['1', '2'].map((id) => `${id} ${why(id)}`)); return ['1', '2']; },
+      moves: { input: (_on, why) => { order.push(`moved ${String(own.traced('1') || own.traced('2'))}`); said.push(...['1', '2'].map((id) => `${id} ${why(id, 'on')}`)); return ['1', '2']; }, left: (on) => { order.push(`left of ${on}`); } },
     });
     own.heard('phone')('1', () => { order.push('told'); return ok('told'); });
-    expect(order).toEqual(['moved false', 'told']);
+    expect(order).toEqual(['moved false', 'left of 1', 'told']);
     expect(said).toEqual(['1 words came from your phone, so it goes on in the sandbox, and so does the rest of g1', '2 words for #1 came from your phone, so this goes on in the sandbox too']);
   });
 
   it('is no longer the person’s once its worker moved for words it then refused, and stays theirs where none did', () => {
-    const open = new Set(['1']), others = new Set<string>(), refused: string[] = [];
+    const open = new Set(['1']), others = new Set<string>(), refused: string[] = [], left: string[] = [];
     const own: ReturnType<typeof ownWork> = ownWork({
       row: (id) => ({ origin: { kind: 'typed', ref: 't1', facts: { ...THEIRS, others: others.has(id) } }, goalId: null }),
       tasks: () => [], keep: (id) => { others.add(id); return true; }, coming: () => true, refused: (id) => { refused.push(id); }, say: () => undefined, terminal: () => undefined,
-      moves: () => [...open].filter((id) => !own.traced(id)),
+      moves: { input: () => [...open].filter((id) => !own.traced(id)), left: (on) => { left.push(on); } },
     });
     for (const id of ['2', '1']) expect(own.heard('phone')(id, () => err('its card has closed'))).toEqual(err('its card has closed'));
-    expect([own.traced('1'), own.traced('2'), [...others], refused]).toEqual([false, true, ['1'], ['2']]);
+    expect([own.traced('1'), own.traced('2'), [...others], refused, left]).toEqual([false, true, ['1'], ['2'], ['1']]);
   });
 
   it('rests on its goal, that goal’s other work and what each was filed for, and on nothing else', () => {
@@ -285,6 +285,57 @@ describe('whose work it is', () => {
   it('is not where another sender’s task joined its goal', () => {
     const traced = at({ g1: { kind: 'delegated', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'delegated', ref: 't2', goalId: 'g1' } });
     expect(['g1', '1', '2'].filter(traced)).toEqual([]);
+  });
+
+  it('is shared once another sender’s words or work are recorded for it or for work it rests on, and not where that is only not known', () => {
+    const rows = { g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 3: { kind: 'merge-fix', ref: '1' }, 4: { kind: 'typed', ref: 't1', facts: THEIRS } } as const, ids = Object.keys(rows);
+    const shared = (of: Parameters<typeof ownIn>[0]): readonly string[] => ids.filter(ownIn(of).shared);
+    expect(shared(rows)).toEqual([]);
+    expect(shared({ ...rows, 2: { ...rows[2], facts: { others: true } } })).toEqual(['1', '2', '3', 'g1']);
+    expect(shared({ ...rows, 2: { kind: 'phone', ref: 't2', goalId: 'g1' } })).toEqual(['1', '2', '3', 'g1']);
+    // Left by a daemon that ended with words on their way: they may have been taken.
+    for (const coming of ['an earlier daemon', true] as const) expect(shared({ ...rows, 4: { ...rows[4], facts: { ...THEIRS, coming } } })).toEqual(['4']);
+    expect(ownIn(rows).shared('unknown')).toBe(false);
+  });
+
+  it('is shared once words were taken that its row could not keep, with all that rests on it', () => {
+    const own = ownIn({ g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'typed', ref: 't1', facts: THEIRS } }, () => false);
+    own.heard('phone')('g1', () => ok('told'));
+    expect(['g1', '1', '2'].map(own.shared)).toEqual([true, true, false]);
+  });
+
+  it('is shared once words were taken while its row could not be read, and not before', () => {
+    const own = ownWork({ row: () => null, tasks: () => null, keep: () => true, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined });
+    expect(own.shared('1')).toBe(false);
+    own.heard('phone')('1', () => ok('told'));
+    expect(own.shared('1')).toBe(true);
+  });
+
+  it('reads a row marked before the mark named its daemon as left by an earlier one, with its other facts, and settles it with the next words', () => {
+    const store = opened(), facts = { ...THEIRS, tip: 'abc', coming: true } as const, id = value(store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'a', 'implement')), own = ownWorkIn(() => store, () => undefined);
+    expect([value(store.task(id))?.origin?.facts, own.traced(id), own.shared(id)]).toEqual([facts, false, true]);
+    own.heard('phone')(id, () => err('it has ended'));
+    expect([value(store.task(id))?.origin?.facts, own.traced(id), own.shared(id)]).toEqual([{ ...THEIRS, tip: 'abc', others: true }, false, true]);
+    store.close();
+  });
+
+  it('keeps which tasks a session was asked for with no sandbox for, beside its other facts, until that has ended', () => {
+    const store = opened(), one = value(store.addTaskFrom({ kind: 'typed', ref: 't1' }, 'a', 'implement')), two = value(store.addTaskFrom({ kind: 'typed', ref: 't1', facts: THEIRS }, 'b', 'implement'));
+    const none = value(store.addTask('c', 'implement'));
+    const asked = (): readonly string[] => [...value(store.sessionsOpened())].toSorted();
+    expect([asked(), store.sessionOpens(one).ok, store.sessionOpens(two).ok, store.sessionOpens(none).ok]).toEqual([[], true, true, false]);
+    expect(asked()).toEqual([one, two].toSorted());
+    expect([store.sessionEnded(one).ok, asked(), [one, two].map((id) => value(store.task(id))?.origin?.facts)]).toEqual([true, [two], [undefined, { ...THEIRS, opened: true }]]);
+    store.close();
+  });
+
+  it('is not shared for words still on their way in this daemon, whichever of its repositories they came through', () => {
+    const store = opened(), id = value(store.addTaskFrom({ kind: 'typed', ref: 't1', facts: THEIRS }, 'a', 'implement')), other = ownWorkIn(() => store, () => undefined);
+    value(store.othersComing(id));
+    expect([other.shared(id), other.traced(id)]).toEqual([false, false]);
+    value(store.othersRefused(id));
+    expect([other.shared(id), other.traced(id)]).toEqual([false, true]);
+    store.close();
   });
 
   it('keeps what another sender said with the row, beside its facts, and gives a row of no known origin none', () => {

@@ -13,7 +13,7 @@ import { taken } from '../core/taken.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
-import { askedBy, askedElsewhere, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
+import { alwaysYours, askedBy, askedElsewhere, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
 import { ownLaunch } from '../tools/own-launch.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
 import { heldInPlan, plannedTurn } from '../tools/planning.js';
@@ -51,8 +51,12 @@ export const keepNow = (path: string): Copy | undefined => {
   return copied.ok ? { path, id, kept } : undefined;
 };
 
-/** Whose turn a call is on. The line is spent as its turn ends: a turn the CLI starts itself after it is nobody's. */
-const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] => ({ remote: ctx.turnDoor === 'remote', typed: personTyped(ctx) && (ctx.turnLine ?? '') !== '' });
+/** Whose turn a call is on. The line is spent as its turn ends: a turn the CLI starts itself after it is nobody's, but in
+ *  the person's own session, which takes no turn of anyone else's. */
+const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] => {
+  const remote = ctx.turnDoor === 'remote';
+  return { remote, theirs: (ctx.asYou === true && !remote) || (personTyped(ctx) && (ctx.turnLine ?? '') !== '') };
+};
 
 export const createOwnDoor = (o: { readonly permits: Permits; readonly context: () => ToolContext; readonly turn?: () => string }): OwnDoor => {
   const open = new Map<string, Open>();
@@ -75,10 +79,10 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   /** Each edit's measured line, kept for its row: the CLI's hook measures before the answer comes back. */
   const lines = new Map<string, string>();
   /** The dial's answer, or the person's on a card where the harness hands them the call. */
-  const dialled = async ({ tool, input }: OwnDecided, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
+  const dialled = async ({ tool, input, ...kept }: OwnDecided, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
     const why = tool.name === 'other' || (await tool.permissionOf(input, ctx)) === 'write' ? askedElsewhere(ctx, tool.name === 'edit' ? 'edit' : 'other') : '';
     const reason = [asked.reason, why].filter((part) => part !== '').join('\n');
-    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }), input, ctx);
+    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }, alwaysYours(kept, ctx, asked)), input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
   /** What a read or an edit is told with nobody asked. */

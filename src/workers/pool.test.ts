@@ -23,7 +23,7 @@ import { createWarmth, type Warmth } from './warmth.js';
 import { adapterOf, capabilityNamed } from '../evals/kit.js';
 import type { AdapterId, Decision, SpawnOptions, WorkerEvent, WorkerAdapter, WorkerRef } from './adapter.js';
 import { holdSettings } from '../core/setting.js';
-import { MOVED_CALL, moveAll, type Mover } from './sandbox-move.js';
+import { moveAll, type Mover } from './sandbox-move.js';
 import { ownWorkIn } from '../memory/store-goals.js';
 import { OWNER } from './owner-mark.js';
 import { HEAD_REFUSAL } from './head-guard.js';
@@ -44,7 +44,8 @@ import * as homes from './agent-homes.js';
 import * as config from '../core/config.js';
 import { seeNamed } from './named-folders.js';
 import * as unreached from './unreached.js';
-import { err, ok, tryCatch } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { MOVED_CALL } from '../core/words.js';
 import { standInDoor } from './room-fixture.js';
 import * as owned from './owned.js';
 import { SOCKET_SCRATCH } from './jail-backend.js';
@@ -102,7 +103,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
+type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -125,8 +126,10 @@ afterEach(async () => {
   stands.clear();
 });
 
-const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers' | 'dialledHere'> => ({
+const sharedOf = (o: Daemonish): Pick<PoolOptions, 'shared' | 'sessions' | 'held'> => ({ ...(o.held === undefined ? {} : { held: o.held }), ...(o.shared === undefined ? {} : { shared: o.shared }), ...(o.sessions === undefined ? {} : { sessions: o.sessions }) });
+const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'shared' | 'sessions' | 'restsOn' | 'movers' | 'dialledHere'> => ({
   dialledHere: () => o.dialledHere?.() === true,
+  ...sharedOf(o),
   ...(o.movers === undefined ? {} : { movers: o.movers }),
   ...(o.traced === undefined ? {} : { traced: o.traced }),
   ...(o.restsOn === undefined ? {} : { restsOn: o.restsOn }),
@@ -911,6 +914,23 @@ describe('whose work a worker runs', () => {
     } finally { await held.pool.close(); await pool.close(); }
   });
 
+  it.each([['before its checkout is cut', 0], ['as its worker is about to start', 1]] as const)('starts no worker beside what a session of its task left running with no sandbox, found %s, and starts it in that checkout once it is gone', async (_when, unseen) => {
+    const held: string[] = []; let looks = 0, left: Result<readonly owned.Held[], string> = err('ps is gone');
+    const table = vi.spyOn(owned, 'sessionTable').mockImplementation(() => Promise.resolve(left));
+    const { pool, spawned } = await poolOn({ spareModel: () => null, size: () => 0, held: (id, line) => { held.push(`${id} ${line}`); }, shared: () => true, restsOn: (id, on) => id === on, sessions: { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => ok(new Set(looks++ < unseen ? [] : ['1'])) } });
+    try {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+      const starts = pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/one' });
+      expect(await until(() => held.length === 1, 10_000)).toBe(true);
+      expect([held, spawned.length]).toEqual([[expect.stringMatching(/^1 .*ps is gone; the work starts once it is gone, and Briefy keeps trying$/u)], 0]);
+      left = ok([]);
+      vi.advanceTimersByTime(KILL.leftoverRetryMs);
+      const got = await starts;
+      expect(got.ok && got.value.worktree.branch).toBe('feat/one');
+      expect(spawned).toHaveLength(1);
+    } finally { vi.useRealTimers(); table.mockRestore(); await pool.close(); }
+  });
+
   it('asks again whose work it is at each start of a task', async () => {
     let own = true;
     const { pool } = await ownOn({ traced: () => own });
@@ -929,7 +949,7 @@ describe('whose work a worker runs', () => {
       const checks = gone.jail.forChecks(), before = checks.backend;
       expect(alive()).toBe(3);
       own.delete(OWN);
-      expect(moveAll(movers)(OWN, (id) => `#${id} moved`)).toEqual([OWN]);
+      expect(moveAll(movers).open(OWN, (id) => `#${id} moved`)).toEqual([OWN]);
       expect([asks(gone), asks(other), asks(kept)].map((s) => s?.forbid('Bash', { command: 'ls' }))).toEqual([MOVED_CALL, null, null]);
       expect([await asks(gone)?.asks(LOOK), askedBy]).toEqual([{ refused: MOVED_CALL }, []]);
       expect([before, checks.backend, kept.jail.forChecks().backend]).toEqual(['off', 'seatbelt', 'off']);
@@ -1571,6 +1591,22 @@ describe('supervised native pool ownership admission', () => {
       expect(stand.closed).toEqual([]);
       expect(claim).not.toHaveBeenCalled();
     } finally { await stand.pool.close(); }
+  });
+
+  it('tells the permission gate that a session is open only once its holder has answered so', async () => {
+    const stand = await onNative(), runs = { open: false }, capability = capabilityNamed('codex-native', 'plan', [MODEL]);
+    const scripted = adapterOf(() => async function* (): AsyncGenerator<WorkerEvent> { await Promise.resolve(); }, capability);
+    const asks: SpawnOptions['onPermission'][] = [];
+    const door = { ...standInDoor(await tempDir(), capability), open: (s: SpawnOptions) => { asks.push(s.onPermission); return { ...scripted.spawn(s), open: () => runs.open }; } };
+    try {
+      const got = await stand.pool.acquire({ adapter: 'codex-native', taskId: 'room', mode: 'implement', branch: 'feat/open-room', room: { door, spawn: { session: 'room-session', resume: false, cli: { file: '/stand-in', version: '1', note: '' }, told: () => undefined, token: null } } });
+      expect(got.ok).toBe(true);
+      const request = { tool: 'Bash', input: {}, what: 'ls', blastRadius: '', reversible: true };
+      await asks[0]?.(request);
+      runs.open = true;
+      await asks[0]?.(request);
+      expect(stand.askedBy.map((ref) => ref.open)).toEqual([undefined, true]);
+    } finally { await stand.finish(); }
   });
 
   it('leaves an injected CLI room outside supervised native ownership', async () => {

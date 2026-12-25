@@ -83,6 +83,7 @@ describe('ownTool', () => {
     expect(tool.askedOf?.({ name: 'SendMessage', input: 'x'.repeat(170) })).toBe(`use SendMessage — ${'x'.repeat(160)}… (10 more characters)?`);
     // One name is one tool only where a server's name is in it: a harness's own call by a loose name offers no "always".
     expect([tool.alwaysOf?.(input), tool.alwaysOf?.({ name: 'stdin', input: {} })]).toEqual(['mcp__docs__create', null]);
+    expect(tool.alwaysSaid).toBe('always, for every call of this tool');
   });
 });
 
