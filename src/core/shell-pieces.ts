@@ -2,6 +2,8 @@
 // each end of a command. Read off the scanned line (`shell-scan.ts`), where a quote's inside and an escaped character
 // are blanks and so never cut a word. The reading of a line as it runs (`shell-as-run.ts`) and the words it runs as
 // programs (`programsIn`, read by `workers/describe.ts`) cut a line the same way.
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import { scan, spliced } from './shell-scan.js';
 import { wordText } from './shell-word.js';
 
@@ -109,4 +111,54 @@ const programsOfCommand = (words: readonly Piece[]): readonly Piece[] => {
  *  comment or a heredoc is text, never a program. */
 export const runsIn = (line: string): readonly (readonly string[])[] =>
   commandsOf(line).flatMap((c) => programsOfCommand(c.words).map((p) => c.words.slice(c.words.indexOf(p)).map((w) => w.said)));
+/** A path-like word as the shell will reach it from `cwd`. */
+export const placeOf = (cwd: string, w: string): string => resolve(cwd, w.replace(/^~(?=\/|$)/u, homedir()).replace(/^\$\{?HOME\}?(?=\/|$)/u, homedir()));
+/** A word written wholly in quotes the shell reads nothing in. */
+export const literal = (line: string, word: Piece): boolean => /^(?:'[^']*'|\\'|"[^"$`\\]*")+$/u.test(line.slice(word.from, word.to));
+/** Where a word of a line leads, from a folder. */
+const leadsTo = (line: string, word: Piece): ((dir: string) => string) => (dir) => (literal(line, word) ? resolve(dir, word.said) : placeOf(dir, word.said));
+type Move = (dir: string) => string;
+/** What a line does to the folder it works in: a `cd`, or a bracket of a shell of its own. */
+type Step = { readonly from: number; readonly does: Move | '(' | ')' };
+const movesOf = ({ words: all, from }: Command, line: string): readonly Step[] => {
+  const words = all.slice(all.findIndex((w) => w.said !== '{'));
+  return programsOfCommand(words).filter((p) => p.said === 'cd').map((p) => {
+    const to = words.slice(words.indexOf(p) + 1).find((w) => !w.said.startsWith('-'));
+    return { from, does: to === undefined ? () => homedir() : leadsTo(line, to) };
+  });
+};
+const stepsOf = (line: string): readonly Step[] => [
+  ...commandsOf(line).flatMap((c) => movesOf(c, line)),
+  ...piecesOf(line).flatMap(({ kind, said, from }): Step[] => (kind === 'end' && (said === '(' || said === ')') ? [{ from, does: said }] : [])),
+].sort((a, b) => a.from - b.from);
+/** The most folders a line is followed through in every order its `cd`s could work in. */
+const MOST_FOLDERS = 32;
+/** Where a `cd` leaves a line that may be in any of `now`, and the most folders it is followed through. */
+type Going = { readonly to: (now: readonly string[], move: Move) => readonly string[]; readonly most: number };
+/** Every folder a line can work in from `start`: a shell in brackets keeps its own. */
+const through = (start: readonly string[], steps: readonly Step[], going: Going): readonly string[] => {
+  const seen = new Set(start), held: (readonly string[])[] = [];
+  let now = start;
+  for (const { does } of steps) {
+    if (does === '(') held.push(now);
+    else now = does === ')' ? held.pop() ?? now : going.to(now, does);
+    for (const dir of now) seen.add(dir);
+    if (seen.size > going.most) break;
+  }
+  return [...seen];
+};
+/** A `cd` that may have failed, or not been run. */
+const either: Going = { to: (now, move) => [...new Set([...now, ...now.map(move)])], most: MOST_FOLDERS };
+/** One that worked. */
+const entered: Going = { to: (now, move) => now.map(move), most: Infinity };
+/** Where the words of these lines may be placed from: the folder they start in, and each one a `cd` in them can lead to,
+ *  whichever of the others it starts from. Where those are too many to read: each `cd` from the start, and from the one
+ *  before it. */
+export const foldersOf = (cwd: string, lines: readonly string[]): readonly string[] => {
+  const steps = lines.map(stepsOf);
+  const all = steps.reduce<readonly string[]>((dirs, line) => (dirs.length > MOST_FOLDERS ? dirs : through(dirs, line, either)), [cwd]);
+  if (all.length <= MOST_FOLDERS) return all;
+  const alone = steps.flat().flatMap(({ does }) => (typeof does === 'string' ? [] : [does(cwd)]));
+  return [...new Set([cwd, ...alone, ...through([cwd], steps.flat(), entered)])];
+};
 export const programsIn = (line: string): readonly Piece[] => commandsOf(line).flatMap((c) => programsOfCommand(c.words));

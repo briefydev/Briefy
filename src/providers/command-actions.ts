@@ -2,7 +2,15 @@
 // (`workers/native-heard.ts`): a command's own reading of it — each part a read, a listing, a search, or something
 // else — and a file change's paths and lines. The shapes are the CLI's (codex 0.163, `codex app-server generate-ts`,
 // v2/ThreadItem.ts `CommandAction`, `FileUpdateChange`).
+import { access } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
+import { within } from '../core/files.js';
 import { isObject } from '../core/schema.js';
+import { tryCatch } from '../core/result.js';
+import { quoted } from '../core/shell.js';
+import { inlineProgramOf } from '../core/shell-line.js';
+import { commandsOf, foldersOf, placeOf } from '../core/shell-pieces.js';
+import { onDiskSoFar } from '../workers/jail-paths.js';
 import { deltaIn, linesIn } from './calling.js';
 
 type Item = Readonly<Record<string, unknown>>;
@@ -33,7 +41,7 @@ const actionOf = (a: Item): CommandAction => {
 export const actionsOf = (p: Item): readonly CommandAction[] => list(p['commandActions']).map(actionOf);
 
 /** The path one part of a command reads, lists or searches; empty where it named none. */
-export const pathOfAction = (a: CommandAction): string => (a.type === 'unknown' ? '' : (a.path ?? ''));
+const pathOfAction = (a: CommandAction): string => (a.type === 'unknown' ? '' : (a.path ?? ''));
 
 /** Whether a command does nothing but read: every part of it a read, a listing or a search. */
 export const onlyReads = (actions: readonly CommandAction[]): boolean => actions.length > 0 && actions.every((a) => a.type !== 'unknown');
@@ -42,6 +50,47 @@ export const onlyReads = (actions: readonly CommandAction[]): boolean => actions
 export const commandOf = (p: Item): string => {
   const said = list(p['commandActions']).map((a) => text(a['command'])).filter((c) => c !== '');
   return said.length > 0 ? said.join(' && ') : text(p['command']);
+};
+
+/** A command without the shell the CLI starts it in. */
+const unwrapped = (command: string): string => (commandsOf(command).length === 1 ? inlineProgramOf(command) ?? command : command);
+
+/** The folder a call runs in, as the disk has it: under `cwd` as that is spelled where it lies in it. */
+const folderOf = (p: Item, cwd: string): string => {
+  const root = onDiskSoFar(cwd), at = onDiskSoFar(text(p['cwd']) || cwd);
+  return within(at, root) ? join(cwd, relative(root, at)) : at;
+};
+
+/** `line`, with the folder its call runs in named first where that is not `cwd`. */
+export const fromItsFolder = (p: Item, cwd: string, line: string): string => {
+  const at = folderOf(p, cwd);
+  return at === cwd ? line : `cd ${quoted(at)} && ${line}`;
+};
+
+/** A path as it is from a folder, or none where the disk has to have it and does not. */
+type Placed = (dir: string) => string | Promise<readonly string[]>;
+/** The folders and files a listing or a search names. The CLI says one by the last part of its path alone, so each word
+ *  written as a path is read from its `command` too: words Codex quotes again in its own way, so their quotes say nothing of
+ *  how the line was written. Its search text is no path, unless the CLI names no path and the disk has one by that name. */
+const lookedAt = (a: Item): readonly Placed[] => {
+  const words = a['type'] === 'read' ? [] : commandsOf(text(a['command'])).flatMap((c) => c.words.slice(1).map((w) => w.said));
+  const searched = words.indexOf(text(a['query'])), alone = text(a['path']) === '';
+  return words.flatMap((said, i): Placed[] => {
+    // An option is no path, nor what a search leaves out (`-g '!…'`).
+    if (/^[-!]/u.test(said) || !(said.includes('/') || said === '~')) return [];
+    if (i !== searched) return [(dir) => placeOf(dir, said)];
+    return alone ? [async (dir) => { const at = placeOf(dir, said); return (await tryCatch(() => access(at))).ok ? [at] : []; }] : [];
+  });
+};
+
+/** What a command made only of reads opens, from every folder it can be in; null for any other. */
+export const readsOf = async (p: Item, cwd: string): Promise<readonly string[] | null> => {
+  const actions = actionsOf(p);
+  if (!onlyReads(actions)) return null;
+  const said = actions.map((a) => pathOfAction(a) || '.').map((path): Placed => (dir) => (dir === cwd ? path : resolve(dir, path)));
+  const places = [...said, ...list(p['commandActions']).flatMap(lookedAt)];
+  const folders = foldersOf(folderOf(p, cwd), [unwrapped(text(p['command']))]);
+  return [...new Set((await Promise.all(folders.flatMap((dir) => places.map(async (at) => at(dir))))).flat())];
 };
 
 /** The paths of a file change, as its item said them when it started. */

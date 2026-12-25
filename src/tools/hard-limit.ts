@@ -13,10 +13,9 @@
 // no "always" ever covers one (`permissions.ts ONCE`). In the launch that runs as the person (`own-launch.ts`) only a
 // publish, a secret, Briefy's own home and a deletion are read: the CLI's own permission mode decides the rest.
 import { access } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { basename, resolve } from 'node:path';
+import { basename } from 'node:path';
 import { bodiesRun, bodiless, gitVerbAt } from '../core/shell-line.js';
-import { piecesOf, runsIn } from '../core/shell-pieces.js';
+import { foldersOf, piecesOf, placeOf, runsIn } from '../core/shell-pieces.js';
 import { scan } from '../core/shell-scan.js';
 import { opened, secretReadIn } from '../harness/floors.js';
 import { shellWords } from '../harness/shell.js';
@@ -55,10 +54,8 @@ const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc',
 const AWAY = /^[^\s/:'"-][^\s/:'"]*:/u;
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
-/** A path-like word as the shell will reach it. */
-const placeOf = (cwd: string, w: string): string => resolve(cwd, w.replace(/^~(?=\/|$)/u, homedir()).replace(/^\$\{?HOME\}?(?=\/|$)/u, homedir()));
 const pathish = (w: string): boolean => w.includes('/') || w.startsWith('.') || w.startsWith('~') || w.startsWith('$HOME');
-const placesOf = (cwd: string, command: string): readonly string[] => shellWords(command).filter(pathish).map((w) => placeOf(cwd, w));
+const placesOf = (from: readonly string[], command: string): readonly string[] => shellWords(command).filter(pathish).flatMap((w) => from.map((dir) => placeOf(dir, w)));
 const own = (place: string): boolean => ownHome(place) && !chatReads(place);
 /** Every piece of a text between quotes, spaces, `=` and the shell's joins. */
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
@@ -83,11 +80,11 @@ export const AT_ONCE: Readonly<Record<string, string>> = {
 /** One reading of a line in code: why it always takes the card, or nothing. */
 /** `there`: whether a path the line names is on disk, read before (`placesThere`). */
 export type Place = Pick<ToolContext, 'store' | 'repo' | 'cwd'>;
-type At = { readonly ctx: Place; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** It runs in the person's own launch, where the CLI's own check decides the rest. */ readonly asYou: boolean; /** The one folder of the CLI's home the line may read: this session's own long outputs. */ readonly saved: string | undefined };
+type At = { readonly ctx: Place; /** `foldersOf` the whole line, and each line inside it. */ readonly from: readonly string[]; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** It runs in the person's own launch, where the CLI's own check decides the rest. */ readonly asYou: boolean; /** The one folder of the CLI's home the line may read: this session's own long outputs. */ readonly saved: string | undefined };
 type Limit = (command: string, at: At) => string | undefined;
 // No word of a line shows that it pays, so none is read for it: the site a line reaches is the sandbox door's to ask
 // (`egress-policy.ts`).
-const secretOf: Limit = (command, { ctx, there, door, saved }) => {
+const secretOf: Limit = (command, { ctx, from, there, door, saved }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
   const secret = secretReadIn(req, there);
   if (secret !== null) {
@@ -98,7 +95,7 @@ const secretOf: Limit = (command, { ctx, there, door, saved }) => {
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
   // In the sandbox it only reads there; outside it the line may change what it opens.
   const closed = door ? secretToRead : secretPlace;
-  return placesOf(ctx.cwd, opened(command)).some((p) => closed(p) && !agentShared(p) && (saved === undefined || !liesIn(p, [saved]))) ? KEYS : undefined;
+  return placesOf(from, opened(command)).some((p) => closed(p) && !agentShared(p) && (saved === undefined || !liesIn(p, [saved]))) ? KEYS : undefined;
 };
 
 /** git's verbs beside `push` that send work elsewhere, two of them by the word after. */
@@ -162,16 +159,25 @@ const linesIn = (command: string): readonly string[] => wholeLinesIn(command).ma
  *  "always" for one such line covers that line alone (`permissions.ts targetOf`). */
 export const runsLimited = (command: string): boolean => scan(command).unsure || linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined);
 /** **Which of the places a line could name are on disk**, asked once, without blocking: every piece of its text between
- *  quotes, spaces, `=` and the shell's joins, as the folder places it. */
-const placesThere = async (cwd: string, command: string): Promise<(path: string) => boolean> => {
+ *  quotes, spaces, `=` and the shell's joins, as each of its folders places it. */
+const placesThere = async (from: readonly string[], command: string): Promise<(path: string) => boolean> => {
   const pieces = [...new Set(command.split(PIECES).filter((p) => p !== ''))];
-  const found = await Promise.all(pieces.map(async (p) => ((await access(placeOf(cwd, p)).then(() => true, () => false)) ? [placeOf(cwd, p)] : [])));
+  const found = await Promise.all(pieces.flatMap((p) => from.map(async (dir) => ((await access(placeOf(dir, p)).then(() => true, () => false)) ? [placeOf(dir, p)] : []))));
   const there = new Set(found.flat());
-  return (path) => there.has(placeOf(cwd, path));
+  return (path) => from.some((dir) => there.has(placeOf(dir, path)));
 };
 
 const hidesPublish = (command: string, { door, asYou }: Runs): boolean => !door && !asYou && scan(command).unsure;
-const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command).some((line) => placesOf(cwd, line).some(own));
+const opensOwnHome = (from: readonly string[], command: string): boolean => linesIn(command).some((line) => placesOf(from, line).some(own));
+
+/** The files of the person's a line, or a line inside it, deletes or writes over, as the card says them; null for none. */
+const takenIn = async (command: string, cwd: string, o: Parameters<typeof takesYours>[2]): Promise<string | null> => {
+  for (const line of wholeLinesIn(command)) {
+    const taken = await takesYours(cwd, line, o);
+    if (taken !== null) return takenSaid(taken);
+  }
+  return null;
+};
 
 /** **What one line does that is the person's to allow**, or null: read off the line and the disk, with no rule of theirs
  *  asked. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
@@ -181,7 +187,8 @@ const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command)
  *  session's own long outputs, which the line reads unasked. `signal` ends its wait on the names being asked about. */
 export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly asYou?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
   const door = o.jailed === true, asYou = o.asYou === true;
-  const at = { ctx, there: await placesThere(ctx.cwd, command), door, asYou, saved: o.saved };
+  const from = foldersOf(ctx.cwd, linesIn(command));
+  const at = { ctx, from, there: await placesThere(from, command), door, asYou, saved: o.saved };
   let said = limitOf(command, at);
   if (said === READS_ASKED) {
     await namesAnswered(o.signal);
@@ -190,12 +197,8 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
   // Still unanswered where the wait was cut short: a secret, as any value nobody has answered for.
   if (said !== undefined) return said === READS_ASKED ? READS_SECRET : said;
   if (hidesPublish(command, at)) return UNREAD_LINE;
-  if (!door && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
-  for (const line of wholeLinesIn(command)) {
-    const taken = await takesYours(ctx.cwd, line, o);
-    if (taken !== null) return takenSaid(taken);
-  }
-  return null;
+  if (!door && opensOwnHome(from, command)) return OWN_HOME;
+  return takenIn(command, ctx.cwd, o);
 };
 
 /** **Why a line of the chat's asks first**, or null (`lineLimit`). `run`: how its call runs it. The session's own long
