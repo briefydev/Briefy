@@ -596,7 +596,8 @@ on, asked of Ollama once as the turn starts: that the model is loading first, or
 conversation. Where the server does not say, the line says there is no word yet and why that can take a while. No time
 limit ends that wait for Ollama or for a server you added at an address of this machine (`localhost`, `127.0.0.1`): it
 lasts until the model answers or you stop it. A worker's row says the same after ten seconds and then each minute, with
-how long it has waited. Then the line says that it is thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
+how long it has waited. On the board and on the task's card, whatever a running task waits for stands in place of its
+worker's last words until the wait ends. Then the line says that it is thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
 turns, a whole turn each, so each keeps its prompt in the model's cache; the one waiting says it waits for the model,
 and says so again when its turn comes. The chat's turn includes the summary it writes of itself when its conversation
 restarts, and the picker's question, the judge's, and the one on your environment's variable names wait their turn

@@ -137,6 +137,7 @@ export const taskPatch = (r: BoardRow): Partial<TaskNode> => ({
   ...factsOf(r),
   brief: r.brief,
   lastAction: whyRestored(r),
+  wait: r.wait,
   state: stateOf(r.state),
   summary: r.summary,
   report: r.report,
@@ -178,14 +179,31 @@ export const livePatch = (was: TaskNode, r: BoardRow): Partial<TaskNode> => {
     branch: r.branch ?? was.branch, landsOn: r.landsOn ?? was.landsOn,
     ...kindOfRow(was, r),
     ...(sameWait(was, r) ? { lastAction: r.lastAction } : {}),
+    ...(sameHead(was, r.lastAction) ? {} : { wait: undefined }),
     ...(ends ? { endedAt: was.endedAt ?? r.updatedAt, stage: '' } : {}),
   };
+};
+
+const sameHead = (was: Pick<TaskNode, 'lastAction'>, line: string): boolean => roomHead(line) === roomHead(was.lastAction);
+
+/** **The wait an alert opens on a row**, or none: one read back from the store that the row has moved on from since is over. */
+export const openWait = (was: TaskNode, e: Extract<Stamped, { type: 'task.alert' }>): TaskNode['wait'] => (e.at >= was.headAt || sameHead(was, e.detail) ? e.wait : undefined);
+
+/** What ends an open wait: the task's next step, or anything its worker does. A meter, a mark or a card leaves it open. */
+const ENDS_WAIT: ReadonlySet<string> = new Set([
+  'task.started', 'task.resumed', 'task.paused', 'task.done', 'task.failed', 'task.merged', 'task.verifying', 'task.verified',
+  'worker.text', 'worker.delta', 'worker.thinking', 'worker.calling', 'worker.progress', 'worker.tool', 'worker.result', 'worker.usage', 'worker.image',
+]);
+/** The tree with the wait `e` ends closed. */
+export const waitOver = (t: Tree, e: Stamped): Tree => {
+  const task = ENDS_WAIT.has(e.type) && 'taskId' in e && typeof e.taskId === 'string' ? t.tasks[e.taskId] : undefined;
+  return task?.wait === undefined ? t : { ...t, tasks: replaceTask(t.tasks, task.taskId, { ...task, wait: undefined }) };
 };
 
 /** A running row's wait said again with how long it has lasted (`StreamEvent` `again`), which no event says: the line the
  *  tree holds, moved past its first ` · `. */
 const sameWait = (was: TaskNode, r: BoardRow): boolean =>
-  was.state === 'running' && r.state === 'running' && !was.room && was.returned?.said !== was.lastAction && roomHead(r.lastAction) === roomHead(was.lastAction);
+  was.state === 'running' && r.state === 'running' && !was.room && was.returned?.said !== was.lastAction && sameHead(was, r.lastAction);
 
 /** **What a row is, where its events never said** (the first-time walk, 2026-11-28): a review, a plan or a goal's step
  *  is filed with no compiled line (`compiled: null`), so its events name no mode and no goal — and the board listed every

@@ -3,6 +3,7 @@
 import { asciiTwin } from '../paint/twins.js';
 import { describe, expect, it, vi, type MockInstance } from 'vitest';
 import { asStamped, type Stamped } from '../../core/events.js';
+import { waitFor, type Wait } from '../../core/wait.js';
 import { KILLED_BY_YOU } from '../../core/words.js';
 import { LEFT_BEHIND } from '../../memory/short-jobs.js';
 import { frameInput, stamper } from '../../evals/frame-fixture.js';
@@ -70,6 +71,58 @@ it('keeps the three execution lists on the task row’s last line across later v
     expect(drawn).toContain('setup.test.ts');
     expect(drawn).toContain('left.test.ts');
   }
+});
+
+describe('a running task whose worker has spoken, while a wait is open on it', () => {
+  const WORDS = 'I found the retry path.';
+  const LOADS = 'qwen3: loading the model first';
+  const said = ev({ type: 'worker.text', taskId: '84', workerId: 'w84', text: WORDS });
+  const waits = (detail: string, wait?: Wait): Stamped => ev({ type: 'task.alert', taskId: '84', kind: 'no-start', detail, ...(wait === undefined ? {} : { wait }) });
+  /** The task's row as the board draws it, and the line its card in the chat says. */
+  const drawn = (events: readonly Stamped[], from = emptyTree()): { readonly row: string; readonly card: string | undefined } => {
+    const f = frameInput(), tree = events.reduce(reduceTree, from);
+    const frame = { ...f, live: { ...f.live, tree }, watched: events.reduce(reduceWatched, f.watched) };
+    const board = boardOf(frame, { focused: true });
+    const row = inspector.inspectorLines(board.rows.find((r) => r.id === '84'), 160, { air: false, full: true }, board).map((cells) => textOf(paintModelRow('base', cells))).join('\n');
+    return { row, card: liveFacts.liveRowsOf({ tree, watched: frame.watched, now: AT })('84')?.verb };
+  };
+  const working = [...run('84', 'fix the cli'), said];
+  const says = (events: readonly Stamped[], line: string, not: string, from = emptyTree()): void => {
+    const { row, card } = drawn(events, from);
+    expect(row).toContain(line);
+    expect(row).not.toContain(not);
+    expect(card).toBe(`worker · ${line}`);
+  };
+
+  it.each([
+    ['a model that loads', `${LOADS} · 10 s so far`, waitFor.vendor('qwen3')],
+    ['a vendor that does not answer', 'vendor: waiting for m', waitFor.vendor('m')],
+    ['a slot', 'waits for a slot', waitFor.capacity()],
+    ['a check', 'waits for its check', waitFor.evidence('queue/84')],
+  ])('draws what it waits on, not the last words: %s', (_, line, wait) => {
+    says([...working, waits(line, wait)], line, WORDS);
+  });
+
+  it('draws the last words again once the worker goes on, and never lost them to an alert that opens no wait', () => {
+    const open = [...working, waits(LOADS, waitFor.vendor('qwen3'))];
+    says([...open, ev({ type: 'worker.thinking', taskId: '84', workerId: 'w84', subject: '', ended: false, tokens: 0 })], WORDS, LOADS);
+    says([...working, waits(LOADS)], WORDS, LOADS);
+  });
+
+  it('moves the time with the row, and ends the wait where the row says something else', () => {
+    const open = [...working, waits(`${LOADS} · 10 s so far`, waitFor.vendor('qwen3'))];
+    const row = (lastAction: string): Stamped => ev({ type: 'task.row', taskId: '84', row: { ...boardRow(83, 'running'), id: '84', lastAction } });
+    says([...open, row(`${LOADS} · 3 min so far`)], `${LOADS} · 3 min so far`, WORDS);
+    says([...open, row('Bash')], WORDS, LOADS);
+  });
+
+  // A client that opens reads the board first and then the alerts kept from before it.
+  it('opens no wait from an alert older than what the row says now, and keeps the one the row still says', () => {
+    const at = (lastAction: string) => restoreTree([{ ...boardRow(83, 'running'), id: '84', lastAction, updatedAt: AT + MINUTE }]);
+    const kept = [said, waits(`${LOADS} · 10 s so far`, waitFor.vendor('qwen3'))];
+    says(kept, WORDS, LOADS, at('Bash'));
+    says(kept, `${LOADS} · 10 s so far`, WORDS, at(`${LOADS} · 3 min so far`));
+  });
 });
 
 /** One repo's crew, every kind the board draws and every kind it leaves off. */
