@@ -108,6 +108,10 @@ describe('e54 — an always is an exact, scoped, expiring and revocable grant', 
       expect(g.store.revokeGrant(soleGrant(g).id, 1)).toEqual({ ok: true, value: true });
       expect(await g.ask(ref, push)).toBe('always');
     } },
+    { name: 'a coding CLI’s own push — an always covers that line alone', cards: 3, check: async (g) => {
+      const own = (command: string): PermissionRequest => ({ ...push, input: { command }, what: `run: ${command}` });
+      expect([await g.ask(ref, own('qwen autofix-pr push 5')), await g.ask(ref, own('qwen autofix-pr push 5')), await g.ask(ref, own('qwen autofix-pr push 6'))]).toEqual(['always', 'allow', 'always']);
+    } },
   ];
   it.each(cases)('$name', async ({ cards, check }) => {
     const clock = { now: 1 };

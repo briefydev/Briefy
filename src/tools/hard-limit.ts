@@ -27,6 +27,7 @@ import { chatReads, liesIn, ownHome, secretPlace, secretToRead } from '../worker
 import type { OwnCall } from '../providers/types.js';
 import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
+import { cliActs } from './cli-writes.js';
 import { ghWrites } from './gh-writes.js';
 import { takenSaid, takesYours } from './yours.js';
 
@@ -60,7 +61,19 @@ const own = (place: string): boolean => ownHome(place) && !chatReads(place);
 /** Every piece of a text between quotes, spaces, `=` and the shell's joins. */
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 
-export const PUBLISHING = 'it publishes';
+const PUBLISHING = 'it publishes';
+/** Said of a coding CLI's own push, whose commits Briefy has no way to read first. */
+const UNCHECKED_PUSH = 'Briefy could not check these commits for secrets. It publishes';
+/** Said of a coding CLI's own command that posts, which may run a model besides. */
+const POSTS = 'it posts what others can read';
+export const SPENDS = 'it can spend money';
+/** Between two reasons of one line. */
+const AND = ', and ';
+const reasonsIn = (why: string | null): readonly string[] => why?.split(AND) ?? [];
+/** Whether a yes to this reason is one to the line's pushes too. One to a post is not: a push of the model it runs asks by itself. */
+export const coversPushes = (why: string | null): boolean => { const said = reasonsIn(why); return !said.includes(POSTS) && (said.includes(PUBLISHING) || said.includes(UNCHECKED_PUSH)); };
+/** Whether the line may run a model that edits files. */
+export const mayRunModel = (why: string | null): boolean => reasonsIn(why).includes(POSTS);
 /** Said of a line the scan could not read whole: a quote, a group or a heredoc left open, so a push may be hidden in it. */
 export const UNREAD_LINE = 'it could not be read whole, and may publish';
 const READS_SECRET = 'it reads a secret';
@@ -83,7 +96,7 @@ export type Place = Pick<ToolContext, 'store' | 'repo' | 'cwd'>;
 type At = { readonly ctx: Place; /** `foldersOf` the whole line, and each line inside it. */ readonly from: readonly string[]; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** It runs in the person's own launch, where the CLI's own check decides the rest. */ readonly asYou: boolean; /** The one folder of the CLI's home the line may read: this session's own long outputs. */ readonly saved: string | undefined };
 type Limit = (command: string, at: At) => string | undefined;
 // No word of a line shows that it pays, so none is read for it: the site a line reaches is the sandbox door's to ask
-// (`egress-policy.ts`).
+// (`egress-policy.ts`). A CLI's own command its vendor's page says can be billed is told by its name (`cli-writes.ts`).
 const secretOf: Limit = (command, { ctx, from, there, door, saved }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
   const secret = secretReadIn(req, there);
@@ -157,7 +170,7 @@ const wholeLinesIn = (command: string): readonly string[] => [command, ...innerO
 const linesIn = (command: string): readonly string[] => wholeLinesIn(command).map(bodiless);
 /** Whether a program the line runs publishes, runs as the administrator or leaves this machine, whatever its files: an
  *  "always" for one such line covers that line alone (`permissions.ts targetOf`). */
-export const runsLimited = (command: string): boolean => scan(command).unsure || linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined);
+export const runsLimited = (command: string): boolean => scan(command).unsure || linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined || cliActs(run).length > 0);
 /** **Which of the places a line could name are on disk**, asked once, without blocking: every piece of its text between
  *  quotes, spaces, `=` and the shell's joins, as each of its folders places it. */
 const placesThere = async (from: readonly string[], command: string): Promise<(path: string) => boolean> => {
@@ -185,7 +198,7 @@ const takenIn = async (command: string, cwd: string, o: Parameters<typeof takesY
  *  runs in the chat's sandbox (`sandbox.ts`), where Briefy's own home takes no write and a code host or registry no
  *  write at all, so neither is read off its words. `asYou`: it runs in the person's own launch (`At`). `saved`: the
  *  session's own long outputs, which the line reads unasked. `signal` ends its wait on the names being asked about. */
-export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly asYou?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
+const limitIn = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly asYou?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
   const door = o.jailed === true, asYou = o.asYou === true;
   const from = foldersOf(ctx.cwd, linesIn(command));
   const at = { ctx, from, there: await placesThere(from, command), door, asYou, saved: o.saved };
@@ -199,6 +212,14 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
   if (hidesPublish(command, at)) return UNREAD_LINE;
   if (!door && opensOwnHome(from, command)) return OWN_HOME;
   return takenIn(command, ctx.cwd, o);
+};
+/** `limitIn`, and every reason a coding CLI's own commands in the line give, beside a publish alone. */
+export const lineLimit = async (command: string, ctx: Place, o: Parameters<typeof limitIn>[2]): Promise<string | null> => {
+  const why = await limitIn(command, ctx, o);
+  if (o.jailed === true || (why !== null && why !== PUBLISHING)) return why;
+  const acts = new Set(linesIn(command).flatMap(runsIn).flatMap(cliActs)), both = acts.has('posts and bills');
+  const reasons = [acts.has('commits') ? UNCHECKED_PUSH : why, both || acts.has('posts') ? POSTS : null, both || acts.has('bills') ? SPENDS : null].filter((one) => one !== null);
+  return reasons.length === 0 ? null : reasons.join(AND);
 };
 
 /** **Why a line of the chat's asks first**, or null (`lineLimit`). `run`: how its call runs it. The session's own long

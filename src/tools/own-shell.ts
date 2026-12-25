@@ -9,10 +9,10 @@ import { askedElsewhere, type OwnDecided } from './own.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
-import { PUBLISHING } from './hard-limit.js';
+import { coversPushes } from './hard-limit.js';
 import { forcedSaid, isPush, pushNamed, type Named } from './named-push.js';
 import type { Push } from './push-ask.js';
-import { askedOf, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
+import { askedOf, keptOnYes, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
 
 /** How a command is decided: the tool the dial reads, why it asks where it does, and the project kept before it where
  *  it may lose a file. */
@@ -22,7 +22,7 @@ const nativeCommand = async (call: Command, ctx: ToolContext): Promise<Native> =
   // In the person's own launch the project was kept as the call came (`first`), and what is asked is theirs to answer.
   const limit = call.asYou === true ? await limitOn(call, ctx) : null;
   const { why, snap } = call.asYou === true ? { why: limit ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx);
-  const push = call.asYou === true && why === PUBLISHING ? await pushNamed(call.command, ctx.cwd) : null, said = push === null ? why : `${PUBLISHING}${forcedSaid(push)}`;
+  const push = call.asYou === true && coversPushes(why) ? await pushNamed(call.command, ctx.cwd) : null, said = push === null ? why : `${why ?? ''}${forcedSaid(push)}`;
   return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, covers: limit === null ? call.command : null, snap, why, push };
 };
 
@@ -70,7 +70,8 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
     permit: async (call, ctx, { callId, asked }) => {
       const { tool, input, covers, snap, why, push } = await nativeCommand(call, ctx);
       const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input, covers }, ctx, asked);
-      if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
+      const copy = refused === null ? snap ?? await keptOnYes(why, ctx) : null;
+      if (copy !== null && callId !== undefined) snaps.set(callId, { snap: copy, command: call.command });
       if (refused === null && push !== null && callId !== undefined) named.set(callId, { ...push, turnId: ctx.turnId });
       return refused;
     },

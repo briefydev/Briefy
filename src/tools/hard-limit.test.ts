@@ -12,6 +12,7 @@ import { toolCtx } from './fixture.js';
 import { chatPictures, picturesOf } from '../workers/scratch.js';
 import { hardLimit, lineLimit, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
+import { MARKED_CLI } from '../workers/adapter.js';
 import { useKeptOut } from '../core/secrets.js';
 import { inQuestion, learnKeptOut } from '../workers/kept-out.js';
 import { namesBeingAsked, SETTING, TOKEN } from '../workers/kept-out-fixture.js';
@@ -58,6 +59,51 @@ describe('the one reading of which commands ask first', () => {
       expect((await said(writes)).map((why, i) => [writes[i], why])).toEqual(writes.map((line) => [line, 'it publishes']));
       expect((await said(looks)).map((why, i) => [looks[i], why])).toEqual(looks.map((line) => [line, null]));
     }
+  });
+
+  it('asks before a line publishes through a coding CLI’s own command, and says where its commits were not read for secrets or it can spend money', async () => {
+    const unchecked = 'Briefy could not check these commits for secrets. It publishes';
+    const pushes = [
+      'qwen autofix-pr push 5', '/opt/bin/qwen autofix-pr push 5', 'npx @qwen-code/qwen-code autofix-pr push 5', 'npx -y @qwen-code/qwen-code@0.31.1 autofix-pr push 5', "sh -c 'qwen autofix-pr push 5'", 'npm test && qwen autofix-pr push 5', 'git push && qwen autofix-pr push 5', 'qwen autofix-pr push 5 && git push', "git push && sh -c 'qwen autofix-pr push 5'",
+      'qwen --debug autofix-pr push 5', 'qwen -m some-model autofix-pr push 5', 'qwen autofix-pr round-finish 5 plan.json', 'qwen autofix-pr round-finish 5 plan.json --no-post', 'qwen autofix-pr round-finish 5 plan.json --skip-push=false', 'qwen autofix-pr round-finish 5 plan.json --skip-push false',
+    ];
+    const posts = [
+      'qwen autofix-pr round-finish 5 plan.json --skip-push', 'qwen autofix-pr reply 5 plan.json', 'qwen review submit --pr 5 --repo o/r --review a.json', 'qwen review publish-assets --pr 5 --out a.json',
+      'kilo github run', 'kilocode github run --event e.json', 'npx @kilocode/cli github run', 'opencode github run', 'npx opencode-ai@1.19.6 github run', 'kilo run --share hi', 'opencode run --share hi', 'kilo run --share --no-share hi', 'copilot -p hi --share-gist', 'npx @github/copilot -p hi --share-gist',
+    ];
+    const asksNothing = [
+      'qwen autofix-pr status 5', 'qwen autofix-pr no-such-word 5', 'qwen autofix-pr reply 5 plan.json --no-post', 'qwen autofix-pr round-finish 5 plan.json --skip-push --no-post', 'qwen review submit --pr 5 --dry-run', 'qwen -p push', 'qwen',
+      'kilo github install', 'kilo run hi', 'opencode run hi', 'copilot -p hi --share=a.md', 'grep -rn "qwen autofix-pr push" docs', 'git commit -m "qwen autofix-pr push asks first"',
+    ];
+    const bills = [`${MARKED_CLI.program} ultrareview 5`, `${MARKED_CLI.program} ultrareview 5 --post --no-post`], both = [`${MARKED_CLI.program} ultrareview 5 --post`, `npx ${MARKED_CLI.pkg} ultrareview 5 --json --post`];
+    const expected = [...bills.map((line) => [line, 'it can spend money']), ...both.map((line) => [line, 'it posts what others can read, and it can spend money']), ...pushes.map((line) => [line, unchecked]), ...posts.map((line) => [line, 'it posts what others can read']), ['git push', 'it publishes'], ...asksNothing.map((line) => [line, null])];
+    const place = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base'));
+    for (const asYou of [{}, { asYou: true }] as const) {
+      expect(await Promise.all([...bills, ...both, ...pushes, ...posts, 'git push', ...asksNothing].map(async (line) => [line, await hardLimit(line, place, null, asYou)]))).toEqual(expected);
+    }
+  });
+
+  it('says all that a line does through the CLIs’ own commands and git, in one sentence', async () => {
+    const place = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base')), bill = `${MARKED_CLI.program} ultrareview 5`, gist = 'copilot -p hi --share-gist', push = 'qwen autofix-pr push 5';
+    const unchecked = 'Briefy could not check these commits for secrets. It publishes', posts = 'it posts what others can read', spends = 'it can spend money';
+    const mixed = [
+      [['git push', bill], `it publishes, and ${spends}`], [[bill, gist], `${posts}, and ${spends}`], [['git push', gist], `it publishes, and ${posts}`],
+      [[push, bill], `${unchecked}, and ${spends}`], [['git push', push, gist, bill], `${unchecked}, and ${posts}, and ${spends}`],
+    ] as const;
+    for (const [lines, why] of mixed) for (const line of [lines.join(' && '), lines.toReversed().join(' && ')]) expect(await hardLimit(line, place, null), line).toBe(why);
+  });
+
+  it('asks nothing of a coding CLI’s own command in the chat’s sandbox', async () => {
+    const place = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base'));
+    for (const line of ['qwen autofix-pr push 5', 'copilot -p hi --share-gist', `${MARKED_CLI.program} ultrareview 5`]) expect(await hardLimit(line, place, null, { jailed: true }), line).toBeNull();
+  });
+
+  it('keeps every other reason of a line that publishes through a coding CLI’s own command', async () => {
+    const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base')), push = 'qwen autofix-pr push 5';
+    const others = [['cat .env', 'it reads a secret'], [`ls ${paths.home}`, 'it opens Briefy’s own settings and records'], ['diskutil eraseDisk JHFS+ X disk9', 'it reaches the machine’s settings or clipboard']] as const;
+    for (const [line, why] of others) expect([await hardLimit(`${line} && ${push}`, ctx, null), await hardLimit(`${push} && ${line}`, ctx, null)], line).toEqual([why, why]);
+    expect(await hardLimit(`rm -f /etc/hosts && ${push}`, ctx, null)).toMatch(/^it deletes or replaces a file of yours/u);
+    expect(await hardLimit(`sudo ${push}`, ctx, null)).toBe('it runs as the administrator');
   });
 
   it('reads a secret’s name from every folder a line works in', async () => {
