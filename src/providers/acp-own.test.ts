@@ -33,6 +33,13 @@ describe('a call Cursor makes', () => {
     expect([c.seen, c.asked, c.said]).toEqual([command, command, ['gone\n']]);
   });
 
+  it('that deletes or moves a file is asked of as that, by the kind of the call and never by its title', async () => {
+    const c = cursor(), at = (path: string): object => ({ locations: [{ path }] });
+    for (const [toolCallId, kind, title] of [['c1', 'delete', 'Edit a.ts'], ['c2', 'move', 'Edit a.ts'], ['c3', 'edit', 'Delete a.ts']]) expect(await c.ask({ toolCallId, kind, title, ...at('/work/a.ts') })).toEqual(YES);
+    const file = { kind: 'edit', path: '/work/a.ts' };
+    expect(c.asked).toEqual([{ ...file, does: 'delete' }, { ...file, does: { move: '/work/a.ts' } }, file]);
+  });
+
   it('is said to have failed where its command ended in another code than 0, though Cursor calls it completed', () => {
     const c = cursor();
     c.update({ sessionUpdate: 'tool_call', title: '`npm test`', kind: 'execute', status: 'completed', rawInput: { command: 'npm test' }, rawOutput: { exitCode: 1, stdout: '', stderr: '1 failed' } });

@@ -14,6 +14,7 @@ import * as folders from '../workers/named-folders.js';
 import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
 import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
+import type { FileDoing } from '../providers/types.js';
 import type { ToolContext } from './types.js';
 import { inFolder, ownTool } from './own.js';
 
@@ -57,6 +58,21 @@ describe('ownTool', () => {
     const outside = await ownTool({ kind: 'edit', path: '/etc/hosts', change }, '/repo');
     expect(outside.tool.shownOf?.(outside.input)).toEqual(change);
     expect(outside.tool.askedOf?.(outside.input)).toBe('change /etc/hosts, outside this folder?');
+  });
+
+  it.each<{ readonly does: FileDoing; readonly path: string; readonly says: string }>([
+    { does: 'delete', path: '/repo/src/a.ts', says: 'delete src/a.ts?' },
+    { does: 'delete', path: '/etc/hosts', says: 'delete /etc/hosts, outside this folder?' },
+    { does: { move: '/repo/a.ts', to: '/repo/src/b.ts' }, path: '/repo/a.ts', says: 'move a.ts to src/b.ts?' },
+    { does: { move: '/repo/a.ts', to: '/etc/b.ts' }, path: '/etc/b.ts', says: 'move a.ts to /etc/b.ts, outside this folder?' },
+    { does: { move: '/repo/a.ts', to: '/repo/b.ts', changed: true }, path: '/repo/a.ts', says: 'change a.ts and move it to b.ts?' },
+    { does: { move: '/repo/a.ts' }, path: '/repo/a.ts', says: 'move a.ts?' },
+  ])('says on its card what the call does to the file, asks as for a change of it, and offers no always: $says', async ({ does, path, says }) => {
+    const call = { kind: 'edit', path } as const, { tool, input, covers } = await ownTool({ ...call, does }, '/repo'), change = await ownTool(call, '/repo');
+    expect(await tool.askedOf?.(input)).toBe(says);
+    expect(tool).toBe(change.tool);
+    expect(await tool.permissionOf(input, { cwd: '/repo' })).toBe(await change.tool.permissionOf(change.input, { cwd: '/repo' }));
+    expect(covers).toBeNull();
   });
 
   it('reads silently, but a secret store is a card on every dial', async () => {

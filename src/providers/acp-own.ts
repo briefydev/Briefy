@@ -34,8 +34,13 @@ const callsOf = (call: NativeCall, cwd: string): readonly OwnCall[] => {
   const command = field(call, 'command');
   if (call.kind === 'execute' || command !== undefined) return [{ kind: 'shell', command: word(command) ?? nameOf(call) }];
   switch (kindOf(call)) {
-    case 'edit': case 'delete': case 'move':
+    case 'edit':
       return pathsOf(call, cwd).map((path) => ({ kind: 'edit', path }));
+    case 'delete':
+      return pathsOf(call, cwd).map((path) => ({ kind: 'edit', path, does: 'delete' }));
+    // The protocol has no field for where a file moves to.
+    case 'move':
+      return pathsOf(call, cwd).map((path) => ({ kind: 'edit', path, does: { move: path } }));
     case 'read': case 'search':
       return pathsOf(call, cwd).map((path) => ({ kind: 'read', path }));
     default:

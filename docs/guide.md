@@ -387,7 +387,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   A goal's merge says a note its tasks share once, with how many or which of them share it. No second review reads the
   fix.
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. At plan the
-  chat's edits are refused, and a command that may change something asks on a card that says plan mode is on. A folder
+  chat's edits are refused, and a command that may change something asks on a card that says plan mode is on. A card
+  for a file says whether the chat's CLI changes, deletes or moves it, and where to if the CLI says. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
   no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
