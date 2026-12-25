@@ -4,7 +4,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { inputBasis } from './task-completion.js';
 // A structured answer from the existing task runner, in its normal pool, slot and checkpoint loop.
 // The caller owns the JSON schema and its retries; the worker's report carries those bytes in notes.
-import { attempt, err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, mapOk, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { filedAs } from '../memory/work-origin.js';
@@ -113,12 +113,11 @@ export const answerStart = (original: ShortJobRequest): { readonly brief: string
 /** Filed answers use their canonical request; direct runner answers keep their durable full prompt. */
 export const preparedAnswer = (store: Store, p: Progress): Progress => {
   const saved = store.transaction(() => attempt(() => {
-    const row = store.task(p.taskId);
-    if (!row.ok) throw row.error;
-    if (row.value === null) throw new Error(`no task #${p.taskId}`);
-    if (row.value.unreadableRequest === true) throw new Error('the saved answer request cannot be read; refusing its board label as a prompt');
-    const filed = [row.value.shortRequest, row.value.originalRequest, row.value.operation, row.value.targetId, row.value.fixId, row.value.evidence, row.value.inputState].some((field) => field !== undefined);
-    const line = filed ? answerStart(requestIn(row.value)).brief : row.value.brief;
+    const row = orThrow(store.task(p.taskId));
+    if (row === null) throw new Error(`no task #${p.taskId}`);
+    if (row.unreadableRequest === true) throw new Error('the saved answer request cannot be read; refusing its board label as a prompt');
+    const filed = [row.shortRequest, row.originalRequest, row.operation, row.targetId, row.fixId, row.evidence, row.inputState].some((field) => field !== undefined);
+    const line = filed ? answerStart(requestIn(row)).brief : row.brief;
     return { ...p, line, prepared: inputBasis(store, p.taskId), preparedLease: p.lease };
   }));
   if (!saved.ok) throw saved.error;

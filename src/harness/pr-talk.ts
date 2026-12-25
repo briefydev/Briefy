@@ -4,7 +4,7 @@
 // full-auto at once, on every other dial after the owner's `y` (`keep-or-ask.ts`), so a teammate's one sentence never
 // steers every later review unread.
 import { z } from 'zod';
-import { attempt, err, ok, toError, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, toError, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import type { Curator } from '../memory/curator.js'; import { GITHUB } from '../memory/kinds.js';
 import type { Store } from '../memory/store.js';
@@ -100,9 +100,8 @@ export type Talk = { readonly look: (pr: { readonly number: number }) => Promise
  *  a store that cannot be read ends the look before any call. */
 export const reviewTalk = (d: TalkDeps): Talk => {
   const handled = (n: number): ((reply: number) => boolean) => {
-    const rows = d.store.aboutPr('pr.replied', n);
-    if (!rows.ok) throw rows.error;
-    const said = rows.value.flatMap((e) => (e.type === 'pr.replied' ? [e] : []));
+    const rows = orThrow(d.store.aboutPr('pr.replied', n));
+    const said = rows.flatMap((e) => (e.type === 'pr.replied' ? [e] : []));
     return (reply) => said.some((e) => e.reply === reply && e.failed !== true) || said.filter((e) => e.reply === reply).length > 1;
   };
   return {

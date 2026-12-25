@@ -10,7 +10,7 @@ import { cardId, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { NOT_DIALLED_HERE, type Profile } from '../core/profile.js';
 import { dialSettles, nobodyAskedFor } from './never.js';
 import { decided, tellAnswers, SAFEST, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
-import type { Result } from '../core/result.js';
+import { orThrow, type Result } from '../core/result.js';
 import { filedEvent } from '../memory/task-filing.js';
 import type { AskChat } from './front-follow.js';
 import { secretsHidden } from '../providers/keys.js';
@@ -272,13 +272,11 @@ const filedWord = (store: Pick<Store, 'events' | 'task'>, taskId: string): strin
 /** The stored words of this task's actual goal, whole: local history's caps must not erase a settled goal decision.
  *  Use the same secret guard as events, and never inherit a goal from another repo, even through an unscoped store. */
 const goalWord = (store: Pick<Store, 'task' | 'goal'>, taskId: string): string => {
-  const task = store.task(taskId);
-  if (!task.ok) throw task.error;
-  if (!task.value?.goalId) return '';
-  const goal = store.goal(task.value.goalId);
-  if (!goal.ok) throw goal.error;
-  if (goal.value?.repo !== task.value.repo || goal.value.owner.trim() === '') return '';
-  return `For goal ${goal.value.id}, you said:\n${secretsHidden(goal.value.owner)}`;
+  const task = orThrow(store.task(taskId));
+  if (!task?.goalId) return '';
+  const goal = orThrow(store.goal(task.goalId));
+  if (goal?.repo !== task.repo || goal.owner.trim() === '') return '';
+  return `For goal ${goal.id}, you said:\n${secretsHidden(goal.owner)}`;
 };
 
 /** **What the owner said to this task and its goal**: the goal's stored words, the line they typed where the task was
@@ -287,16 +285,15 @@ const goalWord = (store: Pick<Store, 'task' | 'goal'>, taskId: string): string =
  *  still waiting for the worker's next leg (`tasks.ts proceed`), left out, since they reach it there as `## from the user`. */
 export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskId: string, queued: readonly string[] = [], includeGoal = true): string => {
   const inherited = includeGoal ? goalWord(store, taskId) : '';
-  const rows = store.events(taskId, OWNERS_READ, ['task.answered', 'task.told']);
-  if (!rows.ok) throw rows.error;
+  const rows = orThrow(store.events(taskId, OWNERS_READ, ['task.answered', 'task.told']));
   const said = new Map<string, string>();
-  for (const e of rows.value) {
+  for (const e of rows) {
     const own = ownersOf(e);
     if (own === null || (e.type === 'task.told' && queued.includes(e.text))) continue;
     said.delete(own.key);
     said.set(own.key, own.line);
   }
-  return [inherited, filedWord(store, taskId), notCarried(rows.value), ...said.values()].filter((line) => line !== '').join('\n');
+  return [inherited, filedWord(store, taskId), notCarried(rows), ...said.values()].filter((line) => line !== '').join('\n');
 };
 /** Where the newest `OWNERS_READ` were not all a task held, a line saying what is not carried. */
 const notCarried = (rows: readonly Stamped[]): string => (rows.length < OWNERS_READ ? '' : `- (Anything you said to this task before ${localMinute(rows[0]?.at ?? 0)} is not carried here: only its newest ${String(OWNERS_READ)} answers and messages are read.)`);
@@ -324,9 +321,8 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const pending = ownerFirst.get(key);
     if (pending !== undefined) return pending;
     ownerFirst.set(key, ASKED);
-    const task = deps.store.task(asked.taskId);
-    if (!task.ok) throw task.error;
-    const title = task.value?.briefTitle ?? task.value?.brief.split('\n')[0] ?? 'Worker question';
+    const task = orThrow(deps.store.task(asked.taskId));
+    const title = task?.briefTitle ?? task?.brief.split('\n')[0] ?? 'Worker question';
     const ref: Ref = { ...asked, waited: false, text: `${title}\n${asked.question}`, options: [SAFEST, ...asked.options.filter((option) => option !== SAFEST)] };
     const replyTo = { taskId: asked.taskId, question: asked.question, open: asked.open };
     let defaultMade: Stamped | null = null;

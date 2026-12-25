@@ -1,5 +1,5 @@
 // Reuse the reserved repair commit after a crash, including when the remote already carries it.
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, orThrow, type Result } from '../core/result.js';
 import { taskIn, type PrRow } from '../memory/store.js';
 import { BY_CUT_PHONE } from '../memory/phone-cut.js';
 import type { PrFixDeps, PrRepair } from './pr-fix.js';
@@ -67,8 +67,7 @@ const planFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<Result<s
   const current = prSnapshot(d.store, pr.workId);
   if (current.pushed !== pr.pushed || current.branch !== pr.branch) throw new RepairRefused('PR changed before repair publication');
   const seen = current.seen.filter((mark) => !mark.startsWith(`publishing:${fix.id}:`));
-  const saved = sayPrState(d, current, { seen: [...seen, `publishing:${fix.id}:${base}:${sha}`] }, `PR #${String(pr.number)}: publishing repair #${fix.id} (${sha.slice(0, SHORT)}) · ${pr.url}`);
-  if (!saved.ok) throw saved.error;
+  orThrow(sayPrState(d, current, { seen: [...seen, `publishing:${fix.id}:${base}:${sha}`] }, `PR #${String(pr.number)}: publishing repair #${fix.id} (${sha.slice(0, SHORT)}) · ${pr.url}`));
   return ok(sha);
 };
 

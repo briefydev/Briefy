@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { parsed } from '../core/json.js'; import { placeOf } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { findingSchema, placeRead, reportIn, type Finding, type Report } from '../workers/report.js'; import { missedForSites } from '../workers/report-missed.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, type Result } from '../core/result.js';
 import { noAnswer, notRead, reviewRan, unreadIn } from './reviewed.js';
 
 /** Read balanced JSON objects, including several answers or braces inside a test's quoted source. */
@@ -33,9 +33,8 @@ const sessionText = (store: Store, row: TaskRow): string => {
   const pageSize = 200;
   let before = Number.MAX_SAFE_INTEGER;
   for (;;) {
-    const read = store.events(row.id, pageSize, ['worker.text'], before);
-    if (!read.ok) throw read.error;
-    const events = [...read.value].sort((a, b) => a.seq - b.seq);
+    const read = orThrow(store.events(row.id, pageSize, ['worker.text'], before));
+    const events = [...read].sort((a, b) => a.seq - b.seq);
     pages.unshift(events.map((e) => e.type === 'worker.text' ? e.text : '').join(''));
     const first = events[0];
     if (events.length < pageSize || first === undefined) return pages.join('');

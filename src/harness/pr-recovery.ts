@@ -1,7 +1,7 @@
 // The PR watch's existing completion path, shared by live endings and repairs finished during a restart.
 import { oneAtATime } from '../core/serialize.js';
 import { repoKey } from '../core/same-path.js';
-import { ok, type Result } from '../core/result.js';
+import { ok, orThrow, type Result } from '../core/result.js';
 import type { PrRow, Store } from '../memory/store.js';
 import type { Asker } from './ask.js';
 import { fixedIn } from './fix-line.js';
@@ -57,8 +57,7 @@ const claim = (d: Deps, pr: PrRow, id: string): PrRow => {
   if (pr.fixing !== '' && !ownsFix(pr, id)) return pr;
   const fixing = `landing:${id}`;
   if (pr.fixing === fixing) return pr;
-  const kept = sayPrState(d, pr, { fixing }, `PR #${String(pr.number)}: publishing repair #${id} · ${pr.url}`);
-  if (!kept.ok) throw kept.error;
+  orThrow(sayPrState(d, pr, { fixing }, `PR #${String(pr.number)}: publishing repair #${id} · ${pr.url}`));
   return { ...pr, fixing };
 };
 

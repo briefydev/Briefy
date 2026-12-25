@@ -37,5 +37,11 @@ export const mapErr = <T, E, F>(r: Result<T, E>, f: (e: E) => F): Result<T, F> =
 /** The rows a read gave, or none where it failed: for a reader with no error to report. */
 export const valuesOf = <T>(r: Result<readonly T[], unknown>): readonly T[] => (r.ok ? r.value : []);
 
+/** The value a read gave; its error is thrown where it failed, for a caller that answers in one place for all it does. */
+export const orThrow = <T>(r: Result<T, Error>): T => {
+  if (!r.ok) throw r.error;
+  return r.value;
+};
+
 /** A command's answer either way: the value, or the reason as the sentence the surface prints (R17). */
 export const orError = (r: Result<string, string>): string => (r.ok ? r.value : r.error);

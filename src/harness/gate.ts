@@ -7,7 +7,7 @@
 import { heldSlots } from '../core/held-slots.js';
 import { blockedOf, doorLine, firstLine, heldLine, heldOf, holdIn, queuedLine, type Limits } from '../core/limits.js';
 import { loginCap, type Start } from '../core/pressure.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, orThrow, type Result } from '../core/result.js';
 import { taskStopReason, taskStopRevision } from './task-stop.js';
 import { STARTING_ROW, stopWords } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
@@ -200,8 +200,7 @@ export const createGate = (o: GateOptions): Gate => {
     for (let holders: string | null = first; holders !== null; holders = await blockFor(at), look += 1) {
       // Said once, as a quota's wait is: the holders as the block filled, not a line rewritten every second.
       if (look === 0) {
-        const saved = board(o, taskId, { state: 'queued', fromStates: ['queued'], lastAction: doorLine(holders) });
-        if (!saved.ok) throw saved.error;
+        orThrow(board(o, taskId, { state: 'queued', fromStates: ['queued'], lastAction: doorLine(holders) }));
         o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: doorLine(holders), wait: waitFor.capacity('door') });
       }
       await new Promise<void>((resolve, reject) => {

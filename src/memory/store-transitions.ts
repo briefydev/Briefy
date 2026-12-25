@@ -2,7 +2,7 @@
 // for completion evidence checks; policy failure must precede any row, counter or notification change.
 import { LIVE_EVENTS, type PendingEvent, type Stamped } from '../core/events.js';
 import { guardLifecycle, LIFECYCLE } from '../core/lifecycle.js';
-import { attempt, type Result } from '../core/result.js';
+import { attempt, orThrow, type Result } from '../core/result.js';
 import { afterCommit, transact, type Db } from './db.js';
 import type { EventLog } from './store-events.js';
 import type { GoalPatch, GoalRow, GoalStore } from './store-goals.js';
@@ -38,25 +38,20 @@ export type RowEventStore = {
   learnTaskDone(event: Done, learn: () => Done['kept'], publish: (event: Done) => void): Result<void, Error>;
 };
 
-const valueOf = <T>(result: Result<T, Error>): T => {
-  if (result.ok) return result.value;
-  throw result.error;
-};
-
 type RowStores = TaskStore & GoalStore & PrStore & Pick<EventLog, 'nextSeq'>;
 const completionOf = (stores: RowStores, write: RowWrite, event: PendingEvent): Completion => {
   const common = { id: write.id, event };
   if (write.kind === 'task') {
-    const before = valueOf(stores.task(write.id));
+    const before = orThrow(stores.task(write.id));
     if (before === null) throw new Error(`no task #${write.id}`);
     return { ...common, kind: 'task', before, patch: write.patch };
   }
   if (write.kind === 'goal') {
-    const before = valueOf(stores.goal(write.id));
+    const before = orThrow(stores.goal(write.id));
     if (before === null) throw new Error(`no goal ${write.id}`);
     return { ...common, kind: 'goal', before, patch: write.patch };
   }
-  return { ...common, kind: 'pr', before: valueOf(stores.prOf(write.id)), patch: write.patch };
+  return { ...common, kind: 'pr', before: orThrow(stores.prOf(write.id)), patch: write.patch };
 };
 const guardStopRevision = (write: RowWrite, completion: Completion): void => {
   if (write.kind === 'task' && completion.kind === 'task' && write.expectedStopRevision !== undefined && (completion.before.stopRevision ?? 0) !== write.expectedStopRevision) throw new Error(`task ${write.id} stop authority changed before its update`);
@@ -66,7 +61,7 @@ const checkCompletion = (write: RowWrite, completion: Completion, policy?: Compl
   if (write.expectedState !== undefined && state !== write.expectedState) throw new Error(`${write.kind} ${write.id} changed before its update`);
   guardStopRevision(write, completion);
   guardLifecycle(write.kind, state, write.patch.state, write.patch.fromStates);
-  if (policy !== undefined && ['done', 'merged'].includes(write.patch.state ?? '')) valueOf(policy(completion));
+  if (policy !== undefined && ['done', 'merged'].includes(write.patch.state ?? '')) orThrow(policy(completion));
 };
 
 export const rowEventStore = (
@@ -78,9 +73,9 @@ export const rowEventStore = (
   writeRowEvent: (write, event, publish) => attempt(() => transact(db, () => {
     if (LIVE_EVENTS.has(event.type)) throw new Error('a row change requires a durable event');
     checkCompletion(write, completionOf(stores, write, event), completionPolicy);
-    if (write.kind === 'task') afterCommit(db, valueOf(stores.updateTaskDeferred(write.id, write.patch)));
-    else if (write.kind === 'goal') valueOf(stores.updateGoal(write.id, write.patch));
-    else valueOf(stores.keepPr(write.id, write.patch));
+    if (write.kind === 'task') afterCommit(db, orThrow(stores.updateTaskDeferred(write.id, write.patch)));
+    else if (write.kind === 'goal') orThrow(stores.updateGoal(write.id, write.patch));
+    else orThrow(stores.keepPr(write.id, write.patch));
     const seq = stores.nextSeq(event);
     if (seq === null || !Number.isInteger(seq)) throw new Error('a row change requires a durable event');
     const stamped: Stamped = { ...event, seq };
