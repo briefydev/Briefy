@@ -7,7 +7,7 @@ import { mustBoot, NO_AUTH, switchFullAutoOn } from '../evals/scripted.js';
 import { quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
 import { offlineCandidate } from '../providers/offline.js';
-import { fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
+import { commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
 import type { Result } from '../core/result.js';
 import { attachRepo, bootShared } from './boot.js';
 import { handlersFor } from './handlers.js';
@@ -19,6 +19,10 @@ import { turnText } from './fixture.js';
 import { workerFaces } from '../providers/index.js';
 import type { PoolOptions } from '../workers/pool.js';
 import { taskIn } from '../memory/store.js';
+import { openedAt } from '../memory/fixture.js';
+import { forOwner } from '../memory/curator.js';
+import { keptHere } from '../memory/store-repo.js';
+import { DECLARATION } from './checks.js';
 import * as configFile from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { holdSettings, settingIn } from '../core/setting.js';
@@ -121,6 +125,31 @@ vi.mock('../providers/index.js', async (importOriginal) => {
 });
 
 const booted = async (): ReturnType<typeof mustBoot> => mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: 'unsealed:m' });
+const TEAM_RULE = 'never push to main';
+const teamFile = (ask: readonly string[]): Record<string, string> => ({ [DECLARATION]: JSON.stringify({ checks: [], ask }) });
+/** The rules open work is told and every rule, each with its reason, at a boot on that store; `then` runs on it first. */
+const rulesAt = async (at: { readonly cwd: string; readonly db: string }, then: (b: Awaited<ReturnType<typeof mustBoot>>) => void = () => undefined): Promise<readonly unknown[]> => {
+  const b = await mustBoot({ ...at, auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: 'unsealed:m' });
+  try {
+    then(b);
+    return [keptHere(b.store, b.repo), b.store].map((from) => { const rows = from.byKind('rule', b.repo); return rows.ok ? rows.value.map((m) => [m.text, m.why]) : []; });
+  } finally { await b.stop(); }
+};
+it('tells open work a rule the team’s file holds, whoever kept it first, and once its line leaves the file leaves it to them', async () => {
+  const at = { cwd: await fixtureRepo(teamFile([TEAM_RULE]), 'the team’s rule'), db: join(await tempDir(), 'briefy.sqlite') }, store = openedAt(at.db);
+  expect(store.insertMemory({ text: TEAM_RULE, kind: 'rule', source: 'turn:t1', why: 'WORDS OF ANOTHER' }).ok).toBe(true);
+  store.close();
+  expect(await rulesAt(at)).toEqual([[[TEAM_RULE, '']], [[TEAM_RULE, 'WORDS OF ANOTHER']]]);
+  await commitFiles(at.cwd, teamFile([]), 'the rule goes');
+  expect(await rulesAt(at)).toEqual([[], [[TEAM_RULE, 'WORDS OF ANOTHER']]]);
+});
+it('leaves the person a rule the team’s file held first and they then said too, once its line leaves the file', async () => {
+  const at = { cwd: await fixtureRepo(teamFile([TEAM_RULE, 'never force']), 'the team’s rules'), db: join(await tempDir(), 'briefy.sqlite') };
+  await rulesAt(at, (b) => { forOwner(b.curator, b.store).propose({ text: TEAM_RULE, kind: 'rule', source: 'turn:t1', why: 'ours', theirs: true }); });
+  await commitFiles(at.cwd, teamFile([]), 'both go');
+  expect(await rulesAt(at)).toEqual([[[TEAM_RULE, 'ours']], [[TEAM_RULE, 'ours']]]);
+});
+
 /** A repo whose owner moved the dial off the default and back to full-auto: full-auto in shadow until the card, as a
  *  folder nobody dialled is not (`switchedOn`). Waits for the moved dial to be saved, since the state reads it. */
 const movedToFullAuto = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise<void> => {

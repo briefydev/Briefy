@@ -1,13 +1,10 @@
-// `/import`: what you already taught your own CLIs, kept as Briefy's memory — once, on your word. The readers
-// (`workers/taught.ts`) find what you taught; this splits it into lines, shows every one of them on a card before
-// anything is kept, and then hands each line to the curator, the one writer, through the same door the `remember` tool
-// takes (`memory/keep.ts`): a line already known is reconfirmed rather than doubled, and the kept ones carry the file
-// they came from. Not one file it reads is written. A line the repo taught — its own files, a CLI's notes for it — is
-// kept for this repo alone; one of yours in a CLI's home, for every repo (row 53).
+// `/import`: what the person taught their own CLIs (`workers/taught.ts`), every line shown on one card before any is kept
+// through the curator with the file it came from. No file it reads is written. A line the repo taught, or a CLI's notes for
+// it, holds for this repo alone; one of theirs in a CLI's home, for every repo.
 import { basename } from 'node:path';
 import { importedReach, type Reach } from '../memory/compile.js';
 import { normalise, type Curator } from '../memory/curator.js';
-import { forgetLeft, leftTheirFiles, proposeLine } from '../memory/keep.js';
+import { forgetLeft, keptBefore, leftTheirFiles, proposeLine } from '../memory/keep.js';
 import { IMPORTED, type MemoryKind } from '../memory/kinds.js';
 import { heldWhere, memoryRef } from '../memory/rules.js';
 import type { Memory, Store } from '../memory/store.js';
@@ -29,6 +26,7 @@ export type ImportDeps = {
 /** The two answers. `import` is the word on the row you press, so the row says what it is about to do. */
 const IMPORT = 'import';
 const NOT_NOW = 'not now';
+const MINE = 'mine';
 
 // ── the lines a file teaches ────────────────────────────────────────────────────────────────────────────────
 
@@ -93,9 +91,8 @@ export const taughtLines = (markdown: string): readonly string[] =>
 type Line = { readonly place: string; readonly file: string; readonly text: string; readonly kind: MemoryKind; readonly here: boolean };
 
 /** Every line of everything taught, kinded the way the composer kinds a typed line where its source named no kind.
- *  A line taught twice — your file and a CLI's home often say the same — is one line, kept where it was first found;
- *  **but where your own file says it too, it is yours and holds everywhere** (row 53). Kept for this repo as well, it
- *  would be said twice in this repo's brief once another repo's `/import` kept it from your file. */
+ *  A line taught twice is one line, kept where it was first found; **where the person's own file says it too, it holds
+ *  everywhere**, or this repo's brief would say it twice once another repo's `/import` kept it from that file. */
 const linesOf = (taught: readonly Taught[]): readonly Line[] => {
   const lines = new Map<string, Line>();
   for (const t of taught) {
@@ -116,7 +113,7 @@ const placeLine = (repo: string, at: Line): string => `${at.place} — kept ${he
 
 const cardText = (repo: string, lines: readonly Line[], { left, gone }: { readonly left: readonly string[]; readonly gone: readonly Memory[] }): string =>
   [
-    `keep what your CLIs were taught for ${basename(repo)} as memory? each line below becomes one:`,
+    lines.length === 0 ? `your CLIs were taught nothing to keep for ${basename(repo)}` : `keep what your CLIs were taught for ${basename(repo)} as memory? each line below becomes one:`,
     ...[...new Map(lines.map((l) => [l.place, l])).values()].flatMap((at) => ['', placeLine(repo, at), ...lines.filter((l) => l.place === at.place).map(shown)]),
     '',
     ...gone.map((m) => `forgotten, as its file no longer says it: ${memoryRef(m.id)} ${m.text}`),
@@ -133,8 +130,7 @@ const keptLine = (c: Came, kept: { readonly ack: string }): string =>
 /** What each segment carries, as a person calls it. */
 const CARRIED: Readonly<Record<string, string>> = { rules: 'rules', card: 'project facts', feedback: 'feedback lines', profile: 'lines about you' };
 
-/** **How much of it a brief carries** (row 53): of the imported lines of each capped kind, how many fit, and the cap
- *  where one is reached. An import of sixty notes was said kept whole while ten of them reached no brief. */
+/** **How much of it a brief carries**: how many of the imported lines of each capped kind fit, and a cap that is reached. */
 const reachLine = (reach: readonly Reach[]): readonly string[] => {
   const each = reach.map((r) => `${String(r.fit)} of ${String(r.imported)} ${CARRIED[r.segment] ?? r.segment}${r.fit < r.imported ? ` (${String(r.cap)}-token cap)` : ''}`);
   const short = reach.some((r) => r.fit < r.imported) ? ' — what you typed goes first' : '';
@@ -154,6 +150,25 @@ const NOT_YOURS = 'These lines count as yours only once you run /import and answ
 const unowned = (store: Store, came: readonly Came[]): readonly string[] =>
   came.some(({ result: r }) => { const row = r.ok ? store.memoryById(r.value.id) : null; return row?.ok === true && row.value !== null && row.value.owner !== true; }) ? [NOT_YOURS] : [];
 
+const refs = (rows: readonly Memory[]): string => rows.map((m) => memoryRef(m.id)).join(', ');
+/** The rows kept before, made the person's by an answer at their own terminal here; one from elsewhere leaves them as they are. */
+const madeTheirs = (d: ImportDeps, before: readonly Memory[], { here }: { readonly here: boolean }): readonly string[] => {
+  const left = before.filter((m) => !here || !d.curator.own(m.id).ok), taken = before.filter((m) => !left.includes(m));
+  return [
+    ...(taken.length === 0 ? [] : [`counted as yours from now on: ${refs(taken)}`]),
+    ...(left.length === 0 ? [] : [`not counted as yours yet: ${refs(left)} — run /import and answer it in Briefy’s own terminal window on this machine`]),
+  ];
+};
+
+/** The rows kept before, whole and with what recorded each, on a card of their own: a yes makes them the person's as they
+ *  stand, and says nothing of what the CLIs were taught. */
+const askedBefore = async (d: ImportDeps, before: readonly Memory[]): Promise<readonly string[]> => {
+  if (before.length === 0) return [];
+  const at = { here: false }, text = ['count these lines as yours? they were kept before Briefy recorded who keeps a line:', ...before.map((m) => `  ${memoryRef(m.id)} ${m.kind} · ${m.text}${m.why === '' ? '' : ` — why: ${m.why}`} · from ${m.source}`), '', '/forget <id> takes one off'].join('\n');
+  const answer = await d.asker.ask(text, [MINE, NOT_NOW], { kind: 'question', consequences: { [MINE]: `${plural(before.length, 'line')} counted as yours`, [NOT_NOW]: 'they stay as they are' }, answeredHere: () => { at.here = true; } });
+  return answer === MINE ? madeTheirs(d, before, at) : [`left as they are: ${refs(before)}`];
+};
+
 /** `/import`: read, shown on one card, and only on `import` kept — each line with `import:<file>` as its source. */
 export const importSaid = async (d: ImportDeps): Promise<string> => {
   if (d.repo === '') return 'this folder is not a git repo — /import reads what your CLIs were taught for a repo; start briefy inside one';
@@ -161,12 +176,19 @@ export const importSaid = async (d: ImportDeps): Promise<string> => {
   const lines = linesOf(found.taught);
   const leftOut = found.left.length === 0 ? '' : ` · left out: ${found.left.join(' · ')}`;
   const gone = leftTheirFiles(d.store, d.repo, { files: new Set(found.taught.map((t) => t.file)), said: new Set(lines.map((l) => normalise(l.text).toLowerCase())) });
-  if (lines.length + gone.length === 0) return `nothing to import: no instruction file of yours here or in your CLIs’ homes, and no note of theirs for this repo${leftOut}`;
+  const before = keptBefore(d.store, d.repo).filter((m) => !gone.some((g) => g.id === m.id));
+  if (lines.length + gone.length + before.length === 0) return `nothing to import: no instruction file of yours here or in your CLIs’ homes, and no note of theirs for this repo${leftOut}`;
+  // First, so a line of a file that says one of them again finds it theirs, with its reason.
+  const theirs = await askedBefore(d, before);
+  return [...(lines.length + gone.length === 0 ? [] : await askedImport(d, lines, { left: found.left, gone })), ...theirs].join('\n');
+};
+
+const askedImport = async (d: ImportDeps, lines: readonly Line[], { left, gone }: { readonly left: readonly string[]; readonly gone: readonly Memory[] }): Promise<readonly string[]> => {
   const consequences = { [IMPORT]: `${plural(lines.length, 'line')} kept as memory${gone.length === 0 ? '' : `, ${String(gone.length)} forgotten`}`, [NOT_NOW]: 'nothing is kept' };
   const at = { here: false };
-  const answer = await d.asker.ask(cardText(d.repo, lines, { left: found.left, gone }), [IMPORT, NOT_NOW], { kind: 'question', consequences, answeredHere: () => { at.here = true; } });
-  if (answer !== IMPORT) return 'nothing was kept — what you taught stays only where you wrote it';
+  const answer = await d.asker.ask(cardText(d.repo, lines, { left, gone }), [IMPORT, NOT_NOW], { kind: 'question', consequences, answeredHere: () => { at.here = true; } });
+  if (answer !== IMPORT) return ['nothing was kept — what you taught stays only where you wrote it'];
   // A yes from elsewhere imports the same, but only one at this machine's own terminal makes the lines the person's own.
   const came = lines.map((line) => ({ line, result: proposeLine(d.curator, { text: line.text, kind: line.kind, source: `${IMPORTED}${line.file}`, tags: ['import'], here: line.here, ...(at.here ? { theirs: true } : {}) }) }));
-  return [saidOf(came, importedReach(d.store, d.repo)), ...forgetLeft(d.curator, gone), ...unowned(d.store, came)].join('\n');
+  return [saidOf(came, importedReach(d.store, d.repo)), ...forgetLeft(d.curator, gone), ...unowned(d.store, came)];
 };

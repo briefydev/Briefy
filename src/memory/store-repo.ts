@@ -3,9 +3,10 @@
 // everywhere; v15 stamps them once — with the single repo the store served, or with none when it served several
 // and nothing could honestly say whose they were — so nothing is shown to an attachment it has nothing to do
 // with, and nothing is guessed either (§13).
-import { ok, type Result } from '../core/result.js';
+import { mapOk, ok, type Result } from '../core/result.js';
 import type { Stamped } from '../core/events.js';
-import type { Store } from './store.js';
+import type { Memory, Store } from './store.js';
+import { saidHere } from './store-memories.js';
 import type { GoalRow } from './store-goals.js';
 import type { TaskRow } from './store-tasks.js';
 import type { ShortJobRequest } from './short-jobs.js';
@@ -98,18 +99,26 @@ export const onlyWork = (store: Store, of: (id: string) => boolean): Store => {
   };
 };
 
-const views = new WeakMap<Store, Store>();
+const views = new WeakMap<Store, Map<string | undefined, Store>>();
 /** **The same store, showing only the memories the person kept** (`store-memories.ts Memory.owner`): all the chat reads of
- *  them while it runs as the person. One view a store, so what is compiled from it is kept (`compile.ts`). */
-export const keptHere = (store: Store): Store => {
-  const made = views.get(store);
-  if (made !== undefined) return made;
+ *  them while it runs as the person. One view a store, so what is compiled from it is kept (`compile.ts`).
+ *
+ *  `openIn`: only what open work in that repo is told instead, which is what they kept since that was asked, and what the
+ *  repo's own files say. The reason, source and tags on a row the files alone say may be another sender's, so they are left out,
+ *  all but the goal it is for: that tag only narrows who is told the row. */
+export const keptHere = (store: Store, openIn?: string): Store => {
+  const made = views.get(store) ?? new Map<string | undefined, Store>(), kept = made.get(openIn);
+  if (kept !== undefined) return kept;
+  const read = (m: Memory): readonly Memory[] => {
+    if (openIn === undefined || saidHere(m)) return m.owner === true ? [m] : [];
+    return m.declaredIn?.includes(openIn) === true ? [{ ...m, why: '', source: '', tags: m.tags.filter((tag) => tag.startsWith('goal:')) }] : [];
+  };
   const view: Store = {
     ...store,
-    byKind: (...asked) => { const read = store.byKind(...asked); return read.ok ? ok(read.value.filter((m) => m.owner === true)) : read; },
-    memoryById: (id) => { const read = store.memoryById(id); return read.ok && read.value?.owner !== true ? ok(null) : read; },
-    recall: (query, limit, repo, scope) => store.recall(query, limit, repo, { ...scope, owner: true }),
+    byKind: (...asked) => mapOk(store.byKind(...asked), (rows) => rows.flatMap(read)),
+    memoryById: (id) => mapOk(store.memoryById(id), (m) => (m === null ? null : read(m)[0] ?? null)),
+    recall: (query, limit, repo, scope) => mapOk(store.recall(query, limit, repo, { ...scope, ...(openIn === undefined ? { owner: true } : { openIn }) }), (rows) => rows.flatMap(read)),
   };
-  views.set(store, view);
+  views.set(store, made.set(openIn, view));
   return view;
 };

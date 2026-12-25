@@ -2,7 +2,7 @@
 // (`harness/import-said.ts`) hand the curator a line whose kind the caller named, and answer with the curator's own ack.
 import { normalise, type Curator } from './curator.js';
 import { memoryRef } from './rules.js';
-import { IMPORTED, MEMORY_KINDS, type MemoryKind, type Provenance } from './kinds.js';
+import { dismissed, GITHUB, IMPORTED, MEMORY_KINDS, type MemoryKind, type Provenance } from './kinds.js';
 import type { Memory, Store } from './store.js';
 
 /** The mark the docs give a rule typed in the chat; no other opening word is taken off a fact. */
@@ -29,11 +29,19 @@ export const keep = (curator: Curator, o: Line): string => {
   return r.value.kept ? r.value.ack : `already known (${memoryRef(r.value.id)})`;
 };
 
-/** **What `/import` kept from these files and they no longer say**: a line edited or taken out of its file, matched by the
- *  file its row names, never by likeness. `said`: every line taught now, as `normalise` spells it, lowercase. */
-export const leftTheirFiles = (store: Pick<Store, 'byKind'>, repo: string, o: { readonly files: ReadonlySet<string>; readonly said: ReadonlySet<string> }): readonly Memory[] =>
+const everyRow = (store: Pick<Store, 'byKind'>, repo: string): readonly Memory[] =>
   MEMORY_KINDS.flatMap((kind) => {
     const rows = store.byKind(kind, repo);
     if (!rows.ok) throw rows.error;
-    return rows.value.filter((m) => m.source.startsWith(IMPORTED) && o.files.has(m.source.slice(IMPORTED.length)) && !o.said.has(normalise(m.text).toLowerCase()));
+    return rows.value;
   });
+
+/** **What `/import` kept from these files and they no longer say**: a line edited or taken out of its file, matched by the
+ *  file its row names, never by likeness. `said`: every line taught now, as `normalise` spells it, lowercase. */
+export const leftTheirFiles = (store: Pick<Store, 'byKind'>, repo: string, o: { readonly files: ReadonlySet<string>; readonly said: ReadonlySet<string> }): readonly Memory[] =>
+  everyRow(store, repo).filter((m) => m.source.startsWith(IMPORTED) && o.files.has(m.source.slice(IMPORTED.length)) && !o.said.has(normalise(m.text).toLowerCase()));
+
+/** **What a person had before Briefy asked who keeps a line**, as far as its writer says it was theirs, no pull request
+ *  or review taught it, and no file of this repo says it: `/import` shows these rows, and one yes to it at this machine's own terminal makes them the person's. */
+export const keptBefore = (store: Pick<Store, 'byKind'>, repo: string): readonly Memory[] =>
+  everyRow(store, repo).filter((m) => m.before === true && m.declaredIn?.includes(repo) !== true && (m.provenance === 'user' || m.provenance === 'chat') && !dismissed(m) && !m.source.startsWith(GITHUB));

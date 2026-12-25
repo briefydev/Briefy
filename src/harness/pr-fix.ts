@@ -7,7 +7,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { REVIEW } from '../core/budgets.js'; import { fitted } from '../core/fit.js';
 import { briefLine } from '../core/intent.js';
-import type { Curator } from '../memory/curator.js';
+import type { Curator } from '../memory/curator.js'; import { GITHUB } from '../memory/kinds.js';
 import { taskIn, taskRows, type PrRow, type Store, type TaskRow } from '../memory/store.js';
 import { filedAs } from '../memory/work-origin.js';
 import type { StartTask } from '../tools/types.js';
@@ -238,7 +238,7 @@ const learn = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<readonly s
   const rule = pr.answering.length === 0 ? undefined : lessons.find((l) => !CHECK_LESSON.test(l));
   if (rule === undefined) return learnt;
   const said = await keepOrAsk(d, { question: `${n}: a reviewer on GitHub taught this. Keep it as a standing line?\n  ${rule}`, taskId: pr.workId }, () => {
-    const kept = d.curator.propose({ text: rule, kind: 'feedback', tags: [], source: `github:pr-${String(pr.number)}`, provenance: 'user', confidence: 1 });
+    const kept = d.curator.propose({ text: rule, kind: 'feedback', tags: [], source: `${GITHUB}pr-${String(pr.number)}`, provenance: 'user', confidence: 1 });
     return Promise.resolve(kept.ok ? ok(kept.value.ack) : err(kept.error));
   });
   return said === null ? learnt : [...learnt, said];
