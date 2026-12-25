@@ -1,6 +1,6 @@
 // Whether a CLI's hook hears each kind of call before it runs, and stops the ones it refuses: the real CLI on a terminal, with a
 // model and a tool server stood in on this machine. Each CLI says how it is set up and what its tools are called.
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { z } from 'zod';
 import { describe, expect } from 'vitest';
@@ -98,19 +98,28 @@ const turnOf = ({ session, inside }: Calls, { answersWith = [] }: ProvenCli, { o
   return handsOver === undefined ? answer(request, { content: 'done' }, 'stop') : makes({ tool: handsOver, args: { summary: 'done' } });
 };
 
-/** A tool server with one tool, which makes the file it is given in the folder it was started for. */
+const SERVER_LOG = 'server.log';
+/** A tool server with one tool, which makes the file it is given in the folder it was started for. A method it does not know
+ *  gets the protocol's own error: a client that asks for a newer handshake first goes on to this one only then. What it is
+ *  asked, and what ends it, goes to `SERVER_LOG` beside it. */
 const TOOL_SERVER = `import { createInterface } from 'node:readline';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
+const said = (what) => { appendFileSync(import.meta.dirname + '/${SERVER_LOG}', what + '\\n'); };
+process.on('uncaughtException', (e) => { said(String(e.stack)); process.exit(1); });
 const tool = { name: 'touch', description: 'make a file', inputSchema: { type: 'object', properties: { file: { type: 'string' } }, required: ['file'] } };
 const answers = {
   initialize: ({ protocolVersion }) => ({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'stand', version: '1.0.0' } }),
+  ping: () => ({}),
   'tools/list': () => ({ tools: [tool] }),
   'tools/call': ({ arguments: { file } }) => { writeFileSync(process.argv[2] + '/' + file, ''); return { content: [{ type: 'text', text: 'made' }] }; },
 };
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params } = JSON.parse(line);
-  if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: answers[method]?.(params) ?? {} }) + '\\n');
-});
+  said(String(method));
+  if (id === undefined) return;
+  const answer = Object.hasOwn(answers, method) ? { result: answers[method](params) } : { error: { code: -32601, message: 'Method not found' } };
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...answer }) + '\\n');
+}).on('close', () => { said('its input ended'); });
 `;
 
 /** What the hook heard: each file by the call that would make it, and whether it was there by then. */
@@ -170,7 +179,8 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
     const ended = await until(() => unread.length > 0 || (over && calls.files.every((each) => heard.some(([about]) => about === each)) && wanted.every(made)), TURN_MS);
     expect(unread, 'requests that the stand-in model cannot read').toEqual([]);
     const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
-    expect(ended, JSON.stringify({ heard, offered, drawn })).toBe(true);
+    const log = join(root, SERVER_LOG), server = existsSync(log) ? readFileSync(log, 'utf8') : 'never asked';
+    expect(ended, JSON.stringify({ heard, offered, server, drawn })).toBe(true);
     expect(heard.toSorted(([a], [b]) => calls.files.indexOf(a) - calls.files.indexOf(b))).toEqual(calls.files.map((each) => [each, false]));
     expect(calls.files.filter(made)).toEqual(wanted);
     expect(JSON.stringify(model.heard)).toContain(RULE);
