@@ -82,11 +82,16 @@ const cachesIn = (s: JailSpec, roots: readonly string[]): readonly string[] => {
   return [...new Set(caches.flatMap((d) => [real(d), realBeside(d)]))].filter((d) => roots.some((r) => d === r || inside(d, r)));
 };
 
+/** `dirs` never moved, removed or replaced on seatbelt. Only that is refused: a tool that asks whether it may write one is
+ *  told yes. */
+export const staysRule = (dirs: readonly string[]): readonly string[] =>
+  dirs.length === 0 ? [] : [`(deny file-write-unlink file-write-create ${dirs.map((d) => `(literal ${sbString(d)})`).join(' ')})`];
+
 /** **Each stays the folder it is** on seatbelt, as its mount does on bubblewrap, so the next jail opens the caches this one
- *  did, and no folder over it is moved. Only that is refused: a tool that asks whether it may write its cache is told yes. */
+ *  did, and no folder over it is moved. */
 export const cachesHeld = (s: JailSpec, roots: readonly string[]): readonly string[] => {
   const held = cachesIn(s, roots);
-  return held.length === 0 ? [] : [...heldRule(held, roots), `(deny file-write-unlink file-write-create ${held.map((d) => `(literal ${sbString(d)})`).join(' ')})`];
+  return [...heldRule(held, roots), ...staysRule(held)];
 };
 
 /** Moving an ancestor must not carry a protected checkout or git store out from under its path rule. */
