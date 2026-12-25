@@ -5,6 +5,7 @@ import type { Stamped } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { buildStamp } from './install.js';
 import type { Handler } from './taking.js';
+import { isObject } from '../core/schema.js';
 
 /** A connection's hello: absent until the client says one, as for every client older than the hello. `offers` is
  *  what this daemon can do now (`scale.subscriptions`); none given, nothing past wire 1. `opened`: a window said hello. */
@@ -23,6 +24,13 @@ export const helloOn = (conn: Greeted): Handler => (params) => {
 
 /** What this daemon can do now: everything past wire 1 with `scale.subscriptions` on, nothing with it off. */
 export const offersOf = (o: { readonly subscriptions: boolean }): readonly string[] => (o.subscriptions ? DAEMON_CAPABILITIES : []);
+
+/** An answer with the door it was given at: `here` where this connection is one of Briefy's own windows, by its hello. */
+export const answeredOn = (hello: Hello | undefined, params: unknown): unknown => {
+  if (!isObject(params)) return params;
+  if (hello?.client === TERMINAL_CLIENT || hello?.client === 'panel') return { ...params, door: 'here' };
+  return params['door'] === 'here' ? { ...params, door: undefined } : params;
+};
 
 /** **A terminal that draws no sender** (front-door E2): one whose hello names no `senders` (built before
  *  `turn.started.from` was drawn) — it drew a script's or an agent's line as the person's own. The wire stays additive:

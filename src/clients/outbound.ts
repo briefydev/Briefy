@@ -3,6 +3,7 @@
 // (`panel.ts`, T10), so a card reads the same wherever it can be answered (R29). No network, no daemon, no side
 // effect on load: `telegram.ts` runs its relay the moment it is imported, which is why this is not in it.
 import { CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
+import type { Door, Via } from '../core/relay.js';
 import { pausedLine } from '../core/words.js';
 import type { Stamped } from '../core/events.js';
 import { writtenLine } from '../memory/rules.js';
@@ -59,6 +60,8 @@ export const outbound = (e: Stamped): Outbound | null => {
 
 /** A button's answer: the card it is for, and the label pressed. */
 type Answer = { readonly questionId: string; readonly answer: string };
+/** …and the chat app it was pressed in, as a line from there says it (`core/rpc.ts turnParams`). */
+type Pressed = Answer & { readonly door?: Door; readonly via?: Via };
 
 /** Callback data is `<questionId>|<answer>`; anything else is ignored. */
 export const inboundAnswer = (data: string | undefined): Answer | null => {
@@ -71,7 +74,7 @@ export const inboundAnswer = (data: string | undefined): Answer | null => {
  *  closedLine`). A press on a card that had already come down went nowhere in silence once; then each door wrapped the
  *  daemon's terse `no such question` its own way. Telegram and Slack say it from here, the phone's page the same
  *  (`harness/relay-page.ts`). */
-export const sendAnswer = async (call: Client['call'], a: Answer): Promise<string | null> => {
+export const sendAnswer = async (call: Client['call'], a: Pressed): Promise<string | null> => {
   const r = await call('question.answer', a);
   return r.ok ? null : r.error;
 };

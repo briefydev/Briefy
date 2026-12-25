@@ -59,7 +59,7 @@ import { boardHandlers } from './board-list.js';
 import { resumeHandlers } from './resume.js';
 import { frontRequestValue } from './front-request.js';
 import { requestHandlers, withRequestGoal } from './request-look.js';
-import { lineFrom } from './front-actions.js'; import { lineSender } from '../memory/work-origin.js';
+import { answerSentBy, lineFrom } from './front-actions.js'; import { lineSender } from '../memory/work-origin.js';
 import type { Caller } from './front-lane.js';
 import { filesOff, forgetRepo, stateOff } from '../workers/diff-hub.js';
 import { paneHandler } from './diff-pane.js';
@@ -343,7 +343,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     return waiting === undefined ? err('no plan is waiting for you') : ok(planPath(waiting.id, waiting.line));
   }));
   handlers.set('rules.export', () => inRepo(async (root) => mapErr(await exportManagedSection(compileMemory(store, b.repo), root, basename(root)), (e) => e.message)));
-  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', (p) => (asker.answer(p.questionId, p.answer, 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId))))));
+  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', (p) => (asker.answer(p.questionId, p.answer, 'owner', answerSentBy(p)) ? ok(true) : err(closedLine(asker.closed(p.questionId))))));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
   // at a card: the sentence a late answer is refused with (`ask.ts closedLine`), and never a guess at it.
   handlers.set('question.why', taking(cardParams, 'question.why needs {questionId}', (p) => (asker.pending().some((q) => q.questionId === p.questionId) ? err('that card is still open') : ok(closedLine(asker.closed(p.questionId))))));

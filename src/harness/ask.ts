@@ -3,6 +3,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { MASKED, type EventBus } from '../core/events.js';
 import { onAbort } from '../core/abort.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
+import type { SentBy } from './front-actions.js';
 
 /** What a card is about, so a client can draw and answer it properly: a permission wants a decision, a bare
  *  question wants words, a plan wants an approval. */
@@ -24,7 +25,7 @@ type Consequences = Readonly<Record<string, string>>;
  *  `dialTakes`, the card is one full-auto would not have raised, so the dial reaching full-auto takes it down (`unask`)
  *  and whoever raised it answers as full-auto would have. A card without it — a path past the worktree, a plan, a
  *  floor — is a card on every dial, and stays yours. */
-type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string } & AskedAgain & Placed;
+type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string; /** Told whose answer it is, just before the card closes with it. */ readonly answeredBy?: (by: SentBy | undefined) => void } & AskedAgain & Placed;
 /** Asked again after a restart by what raised it — a boot's scan, a goal's revive, the next attempt — so an update need
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
 type AskedAgain = { readonly kept?: true };
@@ -43,7 +44,7 @@ export type Asker = {
   readonly ask: (text: string, options: readonly string[], extra?: AskExtra) => Promise<string>;
   /** `by`: `owner` from the door a person answers through (`handlers.ts question.answer`); Briefy closing a card
    *  itself leaves it out, so its words are never taken as yours (`delivery.ts`). */
-  readonly answer: (questionId: string, answer: string, by?: 'owner') => boolean;
+  readonly answer: (questionId: string, answer: string, by?: 'owner', sent?: SentBy) => boolean;
   readonly pending: () => readonly PendingQuestion[];
   /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. */
   readonly denyAll: () => number;
@@ -180,7 +181,7 @@ const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detai
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
  *  no run waits on), and whether the dial reaching full-auto does. */
-type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: boolean; readonly turn: string };
+type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: boolean; readonly turn: string; readonly extra: AskExtra | undefined };
 
 /** **A card's name, given once**: its name answers it, so no two cards may ever share one, across gates and daemons — a
  *  stale card on a phone would answer the new one. Every name counts on in this process and carries when it started. */
@@ -214,7 +215,10 @@ export const createAsker = (bus: EventBus): Asker => {
   /** **The same answer again** (a reconnect): a client whose socket went before the daemon's ok reached it sends what it
    *  was holding once more (`card-close.ts sendsHeldAnswers`). The card it already closed takes it as said, and nothing
    *  is decided twice; any other answer to a closed card is still refused, told why. */
-  const answer = (questionId: string, text: string, by?: 'owner'): boolean => close(questionId, text, whyOf(text), by) || closed.get(questionId)?.given === seal(text);
+  const answer = (questionId: string, text: string, by?: 'owner', sent?: SentBy): boolean => {
+    waiting.get(questionId)?.extra?.answeredBy?.(sent);
+    return close(questionId, text, whyOf(text), by) || closed.get(questionId)?.given === seal(text);
+  };
   /** Every open card `pick` takes, closed with `text`: how many there were. */
   const closeAll = (pick: (w: Waiting) => boolean, text: string, why = whyOf(text)): number => {
     const ids = [...waiting].flatMap(([id, w]) => (pick(w) ? [id] : []));
@@ -230,7 +234,7 @@ export const createAsker = (bus: EventBus): Asker => {
         const questionId = extra?.id ?? cardId('q');
         const shown = carried(extra);
         const question = { questionId, text, options, ...held(extra) };
-        waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, question, stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes === true, turn: extra?.stopsWithTurn ?? '' });
+        waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, question, stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes === true, turn: extra?.stopsWithTurn ?? '', extra });
         // A folder that is no repo asks on the machine's asker, whose bus stamps nothing: the card names its folder itself.
         stampedBy(bus, question.repo).emit({ type: 'question.asked', questionId, text, options: [...options], ...shown });
         detach = onAbort(signal, () => { close(questionId, WITHDRAWN, NOTHING_WAITS); });
@@ -259,7 +263,7 @@ export const alsoAnswers = (own: Asker, shared: Asker, elsewhere: () => Iterable
   const every = (): readonly Answers[] => [...new Set([own, shared, ...elsewhere()])];
   return {
     ask: own.ask,
-    answer: (questionId, answer, by) => every().some((a) => a.answer(questionId, answer, by)),
+    answer: (questionId, answer, by, sent) => every().some((a) => a.answer(questionId, answer, by, sent)),
     pending: () => every().flatMap((a) => a.pending()),
     denyAll: () => own.denyAll(),
     withdraw: (taskId, cause) => own.withdraw(taskId, cause),

@@ -11,6 +11,7 @@ import { sameKey } from '../core/same-path.js';
 import { TAKEN } from '../core/words.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
+import { lineSender, type OriginKind } from '../memory/work-origin.js';
 import type { LaterOutcome } from '../memory/store-later.js';
 import { log } from '../core/log.js';
 import { endedOr, GONE, ownInto, type Caller, type Filed, type Filing, type Own } from './front-lane.js';
@@ -40,6 +41,14 @@ export const isAction = (kind: TurnKind, input: string, here: string | null): bo
 export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }): { readonly from?: string } => {
   const from = p.door === 'remote' ? PHONE_FROM : p.via === undefined ? undefined : VIA_FROM[p.via];
   return from === undefined ? {} : { from };
+};
+
+/** Whose words a line is made of, as the front runs it. */
+export type SentBy = { readonly from?: string; readonly sender: OriginKind; readonly door?: Door };
+/** Words typed on a card count as those of whoever sent them, as a line of theirs does; an unnamed sender is a program. */
+export const answerSentBy = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }): SentBy => {
+  const said = p.door === undefined && p.via === undefined ? { via: 'mcp' as const } : p;
+  return { ...lineFrom(said), sender: lineSender(said), ...(p.door === undefined ? {} : { door: p.door }) };
 };
 
 /** Whether a line's sender is a script or an agent rather than a person — at their composer or on their phone. */

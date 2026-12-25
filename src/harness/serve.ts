@@ -16,7 +16,7 @@ import { log } from '../core/log.js';
 import { frameOff } from './jobs.js';
 import type { Booted } from './boot.js';
 import { handlersFor, type Handler } from './handlers.js';
-import { blindToSenders, hears, helloOn, toBlind, type Greeted } from './hello.js';
+import { answeredOn, blindToSenders, hears, helloOn, toBlind, type Greeted } from './hello.js';
 import { underId, type Once } from './once.js';
 import { leaveForUpdate, safeUpdate, type SafeUpdate, type Starts, type UpdateRules } from './safe-update.js';
 import type { Repos } from './repos.js';
@@ -310,7 +310,7 @@ export const serve = (socket: Duplex, route: Route, wire: Wire, bounds: Bounds =
     // The hello is the connection's own, not a repo's (step 6a): it is kept on the wire later parts read.
     if (method === 'hello') return helloOn(wire);
     const handler = route(method, params);
-    return handler === null ? null : (p) => handler(p, gone.signal);
+    return handler === null ? null : (p) => handler(method === 'question.answer' ? answeredOn(wire.hello, p) : p, gone.signal);
   };
   const conn: Conn = { socket, route: theirs, wire, bounds };
   const next = (): void => {

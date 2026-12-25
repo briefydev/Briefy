@@ -27,7 +27,7 @@ type Sent = { readonly took: 'answered' | 'refused'; readonly said: string };
 
 /** An answer sent: taken, or refused in the daemon's own sentence — or its socket gone under it. */
 const answerOpen = async (c: Client, q: Question, answer: string): Promise<Sent> => {
-  const sent = await c.call('question.answer', answerParams(q, answer));
+  const sent = await c.call('question.answer', { ...answerParams(q, answer), via: 'say' });
   if (sent.ok) return { took: 'answered', said: saidFor(q, answer) };
   return { took: 'refused', said: sent.error.startsWith(DISCONNECTED) ? `${askerOf(q)}'s card: the daemon went before the answer could go` : sent.error };
 };

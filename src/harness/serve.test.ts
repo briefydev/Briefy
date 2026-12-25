@@ -454,6 +454,17 @@ const onStub = (route: Route, wire: Wire): { readonly send: (method: string, par
   };
 };
 
+it('says of an answer that it was given here only on a connection whose hello is a window of Briefy’s', async () => {
+  const doors: unknown[] = [];
+  const route: Route = () => (params) => { doors.push(typeof params === 'object' && params !== null && 'door' in params ? params.door : undefined); return Promise.resolve(ok(true)); };
+  for (const client of [undefined, 'say', 'terminal', 'panel']) {
+    const c = onStub(route, { repo: '' });
+    if (client !== undefined) await c.send('hello', { wire: 1, client });
+    for (const door of [undefined, 'here', 'remote']) await c.send('question.answer', { questionId: 'q1', answer: 'go on', door });
+  }
+  expect(doors).toEqual([undefined, undefined, 'remote', undefined, undefined, 'remote', 'here', 'here', 'here', 'here', 'here', 'here']);
+});
+
 // The owner, 2026-10-20: "the one which isn't working shouldn't consume memory or space". A folder a client moves off
 // may go idle, so the daemon is told which it left (`daemon.ts` touch); and an attachment released for want of use is
 // no longer asked about its chat turn — the router kept every one it had served, its handlers and scope with it, for
