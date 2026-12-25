@@ -211,6 +211,7 @@ const loginOf = (o: SpawnOptions, r: RoomSpawn, home: string): Login => {
 
 export const codexRoom = (capability: Capability): RoomDoor => ({
     resident: true,
+    noTaskPort: true,
   // Their trust rides the command line; the hooks themselves, a file in the home, are held (task row 119).
   held: heldFile(hooksFileIn),
   release: { file: () => onPath(CLI), update: `${CLI} update`, pkg: '@openai/codex' },

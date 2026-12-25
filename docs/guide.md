@@ -933,7 +933,10 @@ sandbox too:
   macOS and bubblewrap on Linux, unless the work is your own and runs without one, as the next points say. The kernel
   refuses its writes outside the worktree, temp folders, package caches and the agent's own home and git files. Some
   agents' own process runs outside it ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which). A
-  command reads and writes the terminal it runs on, and none of your others.
+  command reads and writes the terminal it runs on and those it opened, and none of your others. On macOS it can use named
+  semaphores, and a worker's command can debug the programs its own sandbox runs, and no other. Two kinds of sandbox give no
+  debugger: a tab's whose CLI runs inside it, and a worker's on a native Codex session, which runs your Codex profile's
+  tool servers with their credentials. That worker's checks have one.
 - **What asks from a native Codex worker with no sandbox.** Every command, edit and call of a tool server comes to Briefy
   before it runs, and the dial decides it. Briefy asks at a push or a publish, a read of a secret, its own home, an
   erased disk, a deletion outside the project, an administrator's command, another machine, this machine's settings, a
