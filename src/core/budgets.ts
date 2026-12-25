@@ -146,6 +146,15 @@ export const PTY = {
   hookPlainS: 30, // a hook that answers nothing (a stop, a notification) is written and done
   roomPollS: '0.01', // a room's hook looks for its answer this often: the daemon answers at once, so each event pays about one look, not a card's 50 ms
   roomHookS: 5, // a room's hook ends itself before this, answered or not: with no answer a tool call is refused, and any other event goes on
+  // How long a CLI may take from its start to its first event through Briefy's hook, before a session with no sandbox starts again in the sandbox.
+  // Chosen from what each CLI's source does before that event, not measured.
+  trustedFirstHookMs: 30_000, // one program start, and the user's settings, plugins, skills and own start hooks; from the vendor's documentation, as its source is not public
+  geminiFirstHookMs: 30_000, // two program starts, its own and the one it starts itself in, and the user's instructions, skills and agents read; no wait for a tool server
+  qwenFirstHookMs: 30_000, // two program starts too, and the user's extensions, skills and instructions read before the event
+  opencodeFirstHookMs: 45_000, // one program start, which waits for OpenCode's plugin package to be installed in each config folder that lacks it
+  /** How long the `+` form goes by what a CLI said of its version. */
+  ownLoginMs: 60_000,
+  openMs: 120_000, // the holder's answer to an open: Briefy's extension linked, that wait for each program it starts, then a start in the sandbox
   askedHookS: 40, // the hook of a call that Briefy asks about in the CLI's own prompt: longer than the holder waits for the daemon (`keeper-peer.ts`), so its reason is heard
   draftQuietMs: 250, // a room's screen still this long before a draft is typed: a CLI redraws its prompt after its turn's last hook (Linux typed into that redraw, 2026-09-30)
   draftWaitMs: 3000, // …and a screen that never goes still takes the draft after this long all the same

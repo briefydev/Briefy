@@ -35,6 +35,7 @@ import { createAsker, type Asker } from './ask.js';
 import { CUT_OFF } from '../core/cut-off.js';
 import * as results from './results.js';
 import { KILLED_BY_YOU } from '../core/words.js';
+import { excludeOwnFiles } from '../workers/own-files.js';
 import * as rulesFiles from '../workers/rules-files.js';
 import { err } from '../core/result.js';
 import * as scratchFiles from '../workers/scratch.js';
@@ -1246,6 +1247,15 @@ describe('what git ignores that a task made outlives its checkout', () => {
     const { detail, folder } = await mergedNote(r);
     expect({ kept: readFileSync(join(folder, '.env'), 'utf8'), yours: readFileSync(join(r.repo, '.env'), 'utf8'), said: detail.includes(': .env, .env.local, latest, out, venv · not kept') })
       .toEqual({ kept: 'SECRET=yours\nDATABASE_URL=added by the task\n', yours: 'SECRET=yours\n', said: true });
+  });
+
+  it('keeps the histories that Aider wrote in the checkout, left out of the change as its session leaves them', async () => {
+    const r = await madeIgnored(), histories = { '.aider.chat.history.md': '# the conversation\n', '.aider.input.history': '+what was typed\n' };
+    expect(await excludeOwnFiles(r.path, Object.keys(histories))).toBe(true);
+    for (const [name, text] of Object.entries(histories)) writeFileSync(join(r.path, name), text);
+    const { detail, folder } = await mergedNote(r);
+    expect({ gone: !existsSync(r.path), kept: Object.keys(histories).map((name) => readFileSync(join(folder, name), 'utf8')), said: detail.includes(': .aider.chat.history.md, .aider.input.history, .env.local, latest, out, venv · not kept') })
+      .toEqual({ gone: true, kept: Object.values(histories), said: true });
   });
 
   // A build's output git ignores whole, thousands of files a build makes again, is not kept with each checkout.

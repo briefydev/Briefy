@@ -13,6 +13,7 @@ import type { RoomDoor, TakenChat } from '../workers/adapter.js';
 import * as roomFixture from '../workers/room-fixture.js';
 import { chosenFile, meterFile, standInDoor } from '../workers/room-fixture.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
+import { CLOSED_ROW } from '../core/words.js';
 import { BACK, fileRoomTask, roomDone, roomReady, TAKE } from './room-done.js';
 import { bootHarness, filedTask } from './fixture.js';
 import { answerEvents, answerLease } from './model-fixture.js';
@@ -106,12 +107,24 @@ const completionKept = (h: Held, id: string): void => {
   expect(h.store.findReceipt(event.completion.receipt)).toMatchObject({ ok: true, value: { name: 'task-completion' } });
 };
 
+/** Rooms with a second CLI beside the first, its door the stand-in's with what `also` puts in its place. */
+const withDoor = async (also: (door: RoomDoor) => Partial<RoomDoor>): Promise<Held> => {
+  const capability = capabilityNamed('raw-ollama', 'plan'), door = standInDoor(await tempDir(), capability);
+  return roomsOn('', { also: [{ capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: { ...door, ...also(door) } }] });
+};
+
+describe('a room of a CLI whose version decides whether it takes a key', () => {
+  it('opens at the first try, before anything else read the version, where that version takes none', async () => {
+    let takes = true;
+    const h = await withDoor((door) => ({ login: { env: 'KEY', asks: 'a key', shape: /^k/u }, readsKey: () => takes, ready: () => { takes = false; return door.ready(); } }));
+    expect((await h.rooms.open('raw-ollama')).ok).toBe(true);
+    await h.close();
+  });
+});
+
 describe('a room opened on a conversation of yours', () => {
-  const taking = async (copy: TakenChat['copy']): Promise<Held> => {
-    const capability = capabilityNamed('raw-ollama', 'plan'), door = standInDoor(await tempDir(), capability);
-    const take: NonNullable<RoomDoor['take']> = ({ id }) => Promise.resolve(id === 'c-1' ? ok({ note: 'a copy of your conversation', copy }) : err('no conversation of yours by that id in this repo'));
-    return roomsOn('', { also: [{ capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: { ...door, take } }] });
-  };
+  const taking = (copy: TakenChat['copy']): Promise<Held> =>
+    withDoor(() => ({ take: ({ id }) => Promise.resolve(id === 'c-1' ? ok({ note: 'a copy of your conversation', copy }) : err('no conversation of yours by that id in this repo')) }));
 
   it('has the copy in its own home, under its own session, before its CLI starts, and says it is one', async () => {
     const copied: string[][] = [];
@@ -161,6 +174,26 @@ describe('a room', () => {
       expect(h.seen.flatMap((e) => (e.type === 'task.created' ? [e.commits] : [])).at(-1)).toBe('separate');
       expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toEqual([expect.stringContaining('could not be read (disk I/O error)')]);
     } finally { h.store.close(); }
+  });
+
+  it('is closed at once, and not started again by itself, where it waits for a login', async () => {
+    const real = roomFixture.standInDoor, said = 'it needs a login · send it again: fix the page', starts: string[] = [], alerts: string[] = [];
+    const door = vi.spyOn(roomFixture, 'standInDoor').mockImplementation((dir, capability) => {
+      const made = real(dir, capability);
+      return { ...made, open: (o, r) => { starts.push(r.session); void r.told({ kind: 'exit', code: null, said, waits: true }); return made.open(o, r); } };
+    });
+    const h = await roomsOn(BACK);
+    h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.startsWith(`${CLOSED_ROW} · ${said}`)) alerts.push(e.detail); });
+    try {
+      expect((await h.rooms.open(CLI)).ok).toBe(true);
+      expect([alerts.length, starts.length]).toEqual([1, 1]);
+      // Enter on its tab starts it again.
+      expect(h.rooms.attach('1').ok).toBe(true);
+      await expect.poll(() => starts.length).toBe(2);
+    } finally {
+      await h.close();
+      door.mockRestore();
+    }
   });
 
   // The holder lays out your skills before the CLI starts (`keeper-host.ts`), and says what it left out as the room's news.

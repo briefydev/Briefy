@@ -19,3 +19,16 @@ export const ownStart = z.object({
   said: texts,
 }).readonly();
 export type OwnStart = z.infer<typeof ownStart>;
+
+/** What a CLI goes by for the folder a session runs in. `asks`: it has no answer of the user's, and asks for one as it starts. */
+export type TrustSaid = 'asks' | 'trusted' | 'untrusted';
+
+/** Thrown by a door that finds, as it readies a home, that its session needs the sandbox. The holder starts it in one. */
+export class NeedsSandbox extends Error {}
+
+/** Why a CLI that does not run Briefy's hook has its sessions in the sandbox. */
+export const UNASKED = 'so Briefy could not ask before a command publishes, reads a secret or deletes your files';
+
+/** What a program in a session finds in the two variables that take its CLI to the key given to Briefy. */
+export const keySaid = (key: string, address: string, at = 'Briefy’s address'): string =>
+  `commands in this tab find Briefy’s stand-in in ${key} and ${at} in ${address}, in place of your own, and a program here can use the key given to Briefy at that address`;

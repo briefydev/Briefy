@@ -131,10 +131,10 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly room: (cli: string, pick?: RoomPick, asPerson?: AsPerson, call?: { readonly off: Off; readonly byPhone?: ByPhone | undefined }) => Promise<Result<string, string>>;
   /** The CLIs a room opens on here, and what each can be started on — the `+` form's choices (2026-10-01). Absent where
    *  a runner has no rooms. */
-  readonly roomClis?: () => Promise<readonly RoomCliOffer[]>;
+  readonly roomClis?: (asPerson?: AsPerson) => Promise<readonly RoomCliOffer[]>;
   /** A room's opening, gated (sign in on the fly, 2026-10-05): a key typed in the form kept, then null where the room
    *  opens, or the way it waits on — its own login to run first, or a key to take (`room-login.ts roomGate`). */
-  readonly roomGate?: (cli: string, key: string | undefined) => Promise<Result<RoomWay | null, string>>;
+  readonly roomGate?: (cli: string, key: string | undefined, asPerson?: AsPerson) => Promise<Result<RoomWay | null, string>>;
   /** You signed in for a room whose CLI showed its login screen: it opens again on its session, on that login. */
   readonly roomSignedIn?: (taskId: string) => Promise<Result<string, string>>;
   /** A room closed for good, its CLI ended and its row failed, awaited — `remove from the crew` on an agent you are done
@@ -153,7 +153,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** `/room login <cli>`: a long-lived login for that CLI's rooms, asked on a card that echoes dots and kept sealed. */
   readonly roomLogin: (cli: string) => Promise<Result<string, string>>;
   /** What a room of this CLI says as it opens where it will ask you to sign in; empty where a login is there. */
-  readonly roomSignIn: (cli: string) => Promise<string>;
+  readonly roomSignIn: (cli: string, asPerson?: AsPerson) => Promise<string>;
   /** `/room race <cli> <cli> <prompt>` (rooms P4): two rooms on one prompt; the evidence picks the winner, whose card
    *  alone is shown. */
   readonly roomRace: (clis: readonly string[], prompt: string, asPerson?: AsPerson) => Promise<Result<string, string>>;

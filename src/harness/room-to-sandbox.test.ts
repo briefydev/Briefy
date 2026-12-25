@@ -21,7 +21,7 @@ import { waiting } from './row-news.js';
 import { opened, roomsOn, WAIT_MS, type Held } from './rooms-fixture.js';
 import { screenControls } from './screen.js';
 
-type Started = { readonly workerId: string; readonly open: boolean; readonly first: string | null; readonly keys: string[]; readonly drafts: unknown[]; ended: boolean };
+type Started = { readonly workerId: string; readonly open: boolean; readonly first: string | null; readonly keys: string[]; readonly drafts: unknown[]; /** Asked to end, which it may take its time over. */ closing: boolean; ended: boolean };
 /** `held`: the holder answers no start until the test says so. `ends`: nor any close. `asked`: hears each start before it is answered. */
 type Holder = { readonly started: Started[]; held: PromiseWithResolvers<undefined> | null; ends: PromiseWithResolvers<undefined> | null; asked: () => void };
 const holder = vi.hoisted((): Holder => ({ started: [], held: null, ends: null, asked: () => undefined }));
@@ -35,11 +35,15 @@ vi.mock(import('../workers/sandbox-for.js'), async (importOriginal) => { const r
 vi.mock('../workers/keeper-link.js', async () => {
   const { z } = await import('zod');
   const opens = z.object({ workerId: z.string(), open: z.unknown().optional(), room: z.object({ first: z.string().nullable() }) }), sent = z.object({ workerId: z.string(), value: z.unknown() });
-  const closes = async (program: Started | undefined): Promise<void> => { if (program !== undefined) program.ended = true; await holder.ends?.promise; };
+  const closes = async (program: Started | undefined): Promise<void> => {
+    if (program !== undefined) program.closing = true;
+    await holder.ends?.promise;
+    if (program !== undefined) program.ended = true;
+  };
   const call = async (method: string, value: unknown): Promise<unknown> => {
     if (method === 'open') {
       const { workerId, open, room } = opens.parse(value);
-      holder.started.push({ workerId, open: open !== undefined, first: room.first, keys: [], drafts: [], ended: false });
+      holder.started.push({ workerId, open: open !== undefined, first: room.first, keys: [], drafts: [], closing: false, ended: false });
       holder.asked();
       await holder.held?.promise;
       return ok({ size: { cols: 78, rows: 40 }, live: true, open: open !== undefined, news: [{ kind: 'reading', state: 'idle', line: '' }] });
@@ -111,6 +115,26 @@ onHost('gives a tell from another sender to the sandboxed program alone, and say
   expect(s.starts()).toEqual([['open', null], ['sandboxed', 'also keep the old name']]);
   expect(holder.started.map((p) => [p.keys, p.ended])).toEqual([[['mine'], true], [[], false]]);
   expect(s.rows).toContain('words came from your phone, so it goes on in the sandbox');
+}));
+
+onHost('gives what other senders send to no program until the open one has ended and the sandboxed one is up', () => withSession(async (s) => {
+  const ends = Promise.withResolvers<undefined>(), answers = Promise.withResolvers<undefined>();
+  Object.assign(holder, { ends, held: answers });
+  const programs = (): unknown => holder.started.map((p) => [p.open, p.first, p.keys, p.drafts, p.ended]);
+  expect([s.from('phone').tell('use pnpm').ok, s.from('phone').keys('ls\r'), s.from('slack').tell('and keep the lockfile').ok]).toEqual([true, AGAIN(s.id), true]);
+  expect(await until(() => holder.started.some((p) => p.closing), WAIT_MS)).toBe(true);
+  await looked();
+  expect(programs()).toEqual([[true, null, [], [], false]]);
+  ends.resolve(undefined);
+  expect(await until(() => holder.started.length === 2, WAIT_MS)).toBe(true);
+  const words = 'use pnpm\n\nand keep the lockfile', gone = [true, null, [], [], true];
+  s.from('phone').keys('ls\r');
+  await looked();
+  expect(programs()).toEqual([gone, [false, words, [], [], false]]);
+  answers.resolve(undefined);
+  expect(await settled(s, 2)).toBe(true);
+  await looked();
+  expect([programs(), s.starts()]).toEqual([[gone, [false, words, expect.any(Array), [], false]], [['open', null], ['sandboxed', words]]]);
 }));
 
 onHost('is recorded as asked for open until what it left running is stopped, and is in the sandbox where that cannot be recorded', async () => {
@@ -208,7 +232,7 @@ onHost.each([
 onHost.each([['paused', (s: Session): Promise<unknown> => s.h.rooms.rest(s.id), PAUSED], ['closed', (s: Session): Promise<unknown> => s.h.rooms.close(s.id, 'by a test'), 'killed by you: by a test']] as const)('is not held once it is %s while the program before it still ends', (_how, end, line) => beside(async (s, table) => {
   const ends = Promise.withResolvers<undefined>(); holder.ends = ends;
   s.from('phone').tell('use pnpm');
-  expect(await until(() => holder.started[1]?.ended === true, WAIT_MS)).toBe(true);
+  expect(await until(() => holder.started[1]?.closing === true, WAIT_MS)).toBe(true);
   const ended = end(s);
   ends.resolve(undefined);
   await ended;
@@ -243,7 +267,7 @@ onHost('makes no switch that waited for a start before it, once both are given u
   const ends = Promise.withResolvers<undefined>(); holder.ends = ends;
   expect(s.from('phone').tell('use pnpm').ok).toBe(true);
   const changed = s.from('phone').change('m-2');
-  expect(await until(() => holder.started[0]?.ended === true, WAIT_MS)).toBe(true);
+  expect(await until(() => holder.started[0]?.closing === true, WAIT_MS)).toBe(true);
   await looked();
   const rested = s.h.rooms.rest(s.id);
   ends.resolve(undefined);

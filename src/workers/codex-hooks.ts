@@ -64,13 +64,24 @@ export const hookHash = (event: string, handler: Readonly<Record<string, unknown
 
 /** Trust as Codex records it, keyed by the hook's place: its file, its event, its group and its handler. */
 export type HookTrust = Readonly<Record<string, { readonly trusted_hash?: string; readonly enabled?: boolean }>>;
+/** A table as one line of TOML, for `-c`: every key quoted, a boolean as it is and every other leaf a string. */
+export const inline = (table: Readonly<Record<string, unknown>>): string =>
+  `{${Object.entries(table)
+    .map(([key, value]) => `${JSON.stringify(key)} = ${isObject(value) ? inline(value) : typeof value === 'boolean' ? String(value) : JSON.stringify(String(value))}`)
+    .join(', ')}}`;
+
+/** The trust as one `--config` line: its keys are paths, which a dotted override cannot spell. */
+const trustSetting = (trust: HookTrust): string => `hooks=${inline({ state: trust })}`;
+/** The trust for one session, on its command line. */
+export const trustFlags = (trust: HookTrust): readonly string[] => ['-c', trustSetting(trust)];
 /** The user's own hooks file, which Briefy's are written after, so each of theirs keeps its place, and their trust. */
 export type TheirHooks = { readonly file: Readonly<Record<string, unknown>>; readonly trust: HookTrust };
 const NONE: TheirHooks = { file: {}, trust: {} };
 type Written = { readonly events: readonly CodexEvent[]; readonly theirs?: TheirHooks | undefined; readonly asks?: RoomAsks };
 
 /** A hooks file of `events`, written into `home`, and their trust. The file is named by its real path: Codex resolves
- *  its home before it keys anything in it. */
+ *  its home before it keys anything in it. Each is named on: Codex reads a hook's state field by field, the command line last,
+ *  so a field left out here would be the config's. */
 const writeHooks = (home: string, facts: string, { events, theirs = NONE, asks = {} }: Written): HookTrust => {
   const file = hooksFileIn(home);
   const set = isObject(theirs.file['hooks']) ? theirs.file['hooks'] : {};
@@ -78,7 +89,7 @@ const writeHooks = (home: string, facts: string, { events, theirs = NONE, asks =
   writeMade(file, JSON.stringify({ ...theirs.file, hooks: { ...set, ...Object.fromEntries(handlers.map((h) => [h.event, [...h.before, { hooks: [h.handler] }]])) } }));
   const real = attempt(() => realpathSync(file));
   const at = real.ok ? real.value : file;
-  return { ...theirs.trust, ...Object.fromEntries(handlers.map((h) => [`${at}:${snakeOf(h.event)}:${String(h.before.length)}:0`, { trusted_hash: hookHash(h.event, h.handler) }])) };
+  return { ...theirs.trust, ...Object.fromEntries(handlers.map((h) => [`${at}:${snakeOf(h.event)}:${String(h.before.length)}:0`, { trusted_hash: hookHash(h.event, h.handler), enabled: true }])) };
 };
 
 /** The room's hooks, written into `home`, and their trust. */
@@ -102,9 +113,6 @@ export type HeldCalls = { readonly flags: readonly string[]; readonly settings: 
 
 /** Why a worker refuses its turns when its calls cannot be held. */
 export const UNHELD = 'Briefy cannot hold this Codex worker’s calls to your never-rules';
-
-/** The trust as one `--config` line: its keys are paths, which a dotted override cannot spell. */
-const trustLine = (trust: HookTrust): string => `hooks={state = {${Object.entries(trust).map(([key, t]) => `${JSON.stringify(key)} = {trusted_hash = ${JSON.stringify(t.trusted_hash)}}`).join(', ')}}}`;
 
 /** One call as Briefy's guards read it: a tool's name as `forbid` knows it, and its input. */
 export type HeldCall = readonly [string, unknown];
@@ -177,5 +185,5 @@ export const holdCodexCalls = (o: Holder & Pick<SpawnOptions, 'vendorHome'>): Re
   if (!trust.ok) return err(`${UNHELD}: its hook could not be written (${trust.error.message}).`);
   const watch = attempt(() => watchHooks(facts, (hook) => Promise.resolve(hook.hook_event_name === 'PreToolUse' ? codexVerdict(o, hook) : null), 'deny'));
   if (!watch.ok) return err(`${UNHELD}: its hook could not be watched (${watch.error.message}).`);
-  return ok({ flags: ['--enable', 'hooks', '--disable', 'unified_exec_tty'], settings: [trustLine(trust.value)], close: watch.value.close });
+  return ok({ flags: ['--enable', 'hooks', '--disable', 'unified_exec_tty'], settings: [trustSetting(trust.value)], close: watch.value.close });
 };

@@ -67,7 +67,8 @@ describe('the hooks channel', () => {
     linkSync(secret, join(dir, 'PreToolUse.bbbbbb.req'));
     await sleep(400);
     expect(seen).toEqual([]);
-    expect(await readdir(answersOf(dir))).toEqual(['held']);
+    // Its standing refusals alone.
+    expect((await readdir(answersOf(dir))).sort()).toEqual(['held', 'silent', 'unread']);
     watch.close();
   });
 

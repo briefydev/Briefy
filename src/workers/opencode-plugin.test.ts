@@ -1,6 +1,6 @@
 // Briefy's plugin in an OpenCode or a Kilo tab, as each real CLI loads it on a terminal, with a model stood in on loopback.
 import { join } from 'node:path';
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { describe, expect, vi, type TestContext } from 'vitest';
 import { onPath } from '../providers/cli-bins.js';
@@ -13,6 +13,7 @@ import { jailFor, unjailed } from './jail.js';
 import { kiloHome } from './kilo-room.js';
 import { tlsDoor } from './login-mask-tls.js';
 import { opencodeArgs, opencodeHome, roomArgs } from './opencode-room.js';
+import { OWN } from './own-fixture.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
 import { spawnPty } from './pty.js';
 import { roomAuthority } from './room-authority.js';
@@ -30,6 +31,12 @@ const CLIS = [
   { cli: 'opencode', version: '1.18.33', pkg: 'opencode', tool: 'bash', server: false, home: opencodeHome, args: opencodeArgs },
   { cli: 'opencode', version: '2.6.7', pkg: '@opencode/cli', tool: 'shell', server: true, home: opencodeHome, args: opencodeArgs },
   { cli: 'kilo', version: '7.8.3', pkg: '@kilocode/cli', tool: 'bash', server: false, home: kiloHome, args: roomArgs },
+] as const;
+/** Each in the sandbox's own setup, and one with the user's: `starts` is how many starts its plugin tells, the first of them as
+ *  it is in place. */
+const TABS = [
+  ...CLIS.map((each) => ({ ...each, setup: 'its own setup', own: undefined, starts: 1 })),
+  ...[CLIS[0], CLIS[2]].map((each) => ({ ...each, setup: 'the user’s setup', own: OWN, starts: 2 })),
 ] as const;
 const RUN_MS = 150_000;
 const TURN_MS = 90_000;
@@ -53,13 +60,19 @@ const turnOf = (tool: string) => ({ body }: Heard): Said => {
   return { status: 200, type: 'text/event-stream', body: `${chunk({ delta: { role: 'assistant', ...delta }, finish_reason: null })}${chunk({ delta: {}, finish_reason: command === undefined ? 'stop' : 'tool_calls' })}data: [DONE]\n\n` };
 };
 
-/** What the test adds to the tab's environment: the stand-in as the one provider, and every address but loopback closed. */
-const standInOnly = (cli: string, url: string): Readonly<Record<string, string>> => {
+/** The stand-in as the one provider: in the tab's environment, or for a tab on the user's setup in their config file. */
+const standInOnly = (cli: string, url: string, config: string | null): Readonly<Record<string, string>> => {
   const model = { name: 'model', tool_call: true, limit: { context: 100_000, output: 1000 }, modalities: { input: ['text'], output: ['text'] } };
   const provider = { stand: { name: 'stand', npm: '@ai-sdk/openai-compatible', options: { baseURL: `${url}/v1`, apiKey: 'unused' }, models: { model } } };
+  const only = JSON.stringify({ model: 'stand/model', enabled_providers: ['stand'], permission: { bash: 'allow' }, provider });
+  if (config !== null) {
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, `${cli}.json`), only);
+  }
   return {
-    [`${cli.toUpperCase()}_CONFIG_CONTENT`]: JSON.stringify({ model: 'stand/model', enabled_providers: ['stand'], permission: { bash: 'allow' }, provider }),
+    ...(config === null ? { [`${cli.toUpperCase()}_CONFIG_CONTENT`]: only } : {}),
     [`${cli.toUpperCase()}_DISABLE_MODELS_FETCH`]: 'true',
+    // Every address but loopback is closed.
     HTTPS_PROXY: 'http://127.0.0.1:9',
     NO_PROXY: '127.0.0.1,localhost',
   };
@@ -82,11 +95,12 @@ const opened = (o: Pick<Parameters<typeof spawnPty>[0], 'file' | 'args' | 'cwd' 
 };
 
 describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
-  for (const { cli, version, pkg, tool, server, home: homeFor, args } of CLIS) onHost(`tells one session start, a refused call does not run, and what runs the plugin ends with the tab (${cli} ${version})`, { timeout: RUN_MS }, async (ctx) => {
+  for (const { cli, version, pkg, tool, server, home: homeFor, args, setup, own, starts } of TABS) onHost(`tells its start, a refused call does not run, and what runs the plugin ends with the tab (${cli} ${version} on ${setup})`, { timeout: RUN_MS }, async (ctx) => {
     const file = onPath(`${cli}-${version}`);
     needs(ctx, { [`${cli} ${version} on the PATH as ${cli}-${version}, from ${pkg}-<system>-<processor>`]: file !== null });
     if (file === null) return;
-    const { cwd, home, facts } = await placed();
+    const { root, cwd, home, facts } = await placed();
+    for (const name of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']) vi.stubEnv(name, undefined);
     const told: Hook[] = [], commands: string[] = [];
     let runner = 0;
     const model = await standIn(turnOf(tool));
@@ -102,14 +116,14 @@ describe('Briefy’s plugin in an OpenCode or a Kilo tab', () => {
       file,
       args: args({ session: '', resume: false, first: 'go', cli: { file, version, note: '' } }),
       cwd,
-      env: { ...workerEnv(), ...ROOM_TERMINAL, ...homeFor({ home, facts, cwd }), ...standInOnly(cli, model.url) },
+      env: { ...workerEnv(), ...ROOM_TERMINAL, ...homeFor({ home, facts, cwd, own }), ...standInOnly(cli, model.url, own === undefined ? null : join(root, '.config', cli)) },
       jail: unjailed(),
     });
     try {
       if (!tab.ok) throw new Error(tab.error);
       const over = await until(() => told.some((h) => h.hook_event_name === 'Stop' || h.hook_event_name === 'StopFailure'), TURN_MS);
       expect(over, `told ${JSON.stringify(told)}; drawn ${JSON.stringify(drawn())}`).toBe(true);
-      expect(told.filter((h) => h.hook_event_name === 'SessionStart')).toHaveLength(1);
+      expect(told.filter((h) => h.hook_event_name === 'SessionStart')).toHaveLength(starts);
       expect(commands).toEqual([REFUSED, ALLOWED]);
       expect({ refused: existsSync(join(cwd, 'refused')), allowed: existsSync(join(cwd, 'allowed')) }).toEqual({ refused: false, allowed: true });
       expect(JSON.stringify(model.heard)).toContain(RULE);

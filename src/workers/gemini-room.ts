@@ -9,6 +9,8 @@
 // - **Hooks that watch**, in an extension of the room's own: Gemini runs a settings hook only in a trusted folder, and
 //   an extension's hooks in every folder. From 0.74.1 it loads only an extension it has a record of, so its own
 //   `extensions link` registers it in the room's home before each start. A never-rule is put to you as Gemini's own question (`decision: "ask"`).
+// - **With no sandbox, as in your terminal** (`gemini-own.ts`): your settings and the project's, your trust and your own
+//   sandbox choice; the hook then asks on Briefy's card.
 // - **Your permission mode**: no approval flag is passed; its own sandbox is off (macOS cannot nest one in the jail).
 // - **A session the room owns**: its id chosen up front (`--session-id`), taken up again with `--resume`.
 // - **Nothing leaves the room**: no update check, and its login read from a file (`GEMINI_FORCE_FILE_STORAGE`) — the
@@ -18,20 +20,25 @@
 //   `GOOGLE_GEMINI_BASE_URL`. Gemini sends its key in `x-goog-api-key`, the header the forwarder swaps it in (0.62.0,
 //   proven 2026-10-01: its model calls went to the base URL, the key in that header and nowhere else).
 import { randomBytes } from 'node:crypto';
-import { rm } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tryCatch } from '../core/result.js';
+import { PTY } from '../core/budgets.js';
 import { isObject } from '../core/schema.js';
 import { cliVersion } from '../providers/cli-bins.js';
-import type { RoomDoor } from './adapter.js';
+import type { RoomCli, RoomDoor } from './adapter.js';
+import { CONTEXT, extensionsLeft, GEMINI_READS, geminiBeside, geminiBoxes, geminiFolder, geminiOwnStart, geminiTrust, ownSettings, machineVariables, silencedBy, theirSettings } from './gemini-own.js';
 import { LONGEST_S, type HookDialect } from './hooks.js';
+import { unjailed } from './jail.js';
+import { isThere } from './own-links.js';
+import { NeedsSandbox, UNASKED } from './own-start.js';
 import { createLoginMask } from './egress-link.js';
 import type { RoomVersions } from './room-cli.js';
 import { firstArg, roomDoor, sessionArgs, type Opening, type Readied } from './room-door.js';
 import type { Titles } from './room-signals.js';
 import type { Refusal } from './room-refusal.js';
-import { asRoom, type EventMap, hooksFor, objectIn, reasonOf, roomHome, textField, writeInstructionsTo, writeMade } from './room-home.js';
+import { asRoom, type EventMap, hooksFor, reasonOf, roomHome, roomWord, textField, writeInstructionsTo, writeMade } from './room-home.js';
 import { execOff } from './spawn-off.js';
 
 const CLI = 'gemini';
@@ -56,7 +63,6 @@ const EVENTS: EventMap = { SessionStart: 'SessionStart', BeforeAgent: 'UserPromp
 /** Its hook timeout is in milliseconds. */
 const MS_PER_S = 1000;
 const EXTENSION = 'briefy-room';
-const CONTEXT = 'GEMINI.md';
 /** The repo's instruction files Gemini would read at the root, its own first. */
 const INSTRUCTIONS: readonly string[] = ['GEMINI.md', 'AGENTS.md'];
 
@@ -79,20 +85,25 @@ export const GEMINI_DIALECT: HookDialect = {
   answer: (a) => JSON.stringify({ decision: a.permissionDecision, reason: reasonOf(a), ...(a.permissionDecision === 'ask' ? { systemMessage: reasonOf(a) } : {}) }),
 };
 
+type Settings = Readonly<Record<string, unknown>>;
 /** A section of your settings, with the room's own keys over it. */
-const over = (own: Readonly<Record<string, unknown>>, key: string, room: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
+const over = (own: Settings, key: string, room: Settings): Settings => {
   const mine = own[key];
   return { ...(isObject(mine) ? mine : {}), ...room };
 };
 
-/** Your settings as the room runs them: hooks on, titles that speak, no update, no sandbox of its own — and, on a key
- *  you gave its rooms, the key as its login. */
-export const roomSettings = (own: Readonly<Record<string, unknown>>, login: 'key' | 'yours'): Readonly<Record<string, unknown>> => ({
+/** What every room sets over your settings, in the sandbox or not. */
+const shownSettings = (own: Settings, login: 'key' | 'yours'): Settings => ({
   ...own,
   ...(login === 'key' ? { security: over(own, 'security', { auth: { selectedType: 'gemini-api-key' } }) } : {}),
-  hooksConfig: over(own, 'hooksConfig', { enabled: true }),
   ui: over(own, 'ui', { dynamicWindowTitle: true, hideWindowTitle: false }),
   general: over(own, 'general', { enableAutoUpdate: false, enableAutoUpdateNotification: false }),
+});
+/** Your settings as the room runs them in the sandbox: hooks on, titles that speak, no update, no sandbox of its own — and, on a key
+ *  you gave its rooms, the key as its login. */
+export const roomSettings = (own: Settings, login: 'key' | 'yours'): Settings => ({
+  ...shownSettings(own, login),
+  hooksConfig: over(own, 'hooksConfig', { enabled: true }),
   tools: over(own, 'tools', { sandbox: false }),
   // No usage statistics: behind the jail's proxy they would be a card for a logs host, every session.
   privacy: over(own, 'privacy', { usageStatisticsEnabled: false }),
@@ -105,15 +116,30 @@ const extensionIn = (home: string): string => join(home, '.gemini', EXTENSION);
 const hooksIn = (dir: string): string => join(dir, 'hooks', 'hooks.json');
 const manifestIn = (dir: string): string => join(dir, 'gemini-extension.json');
 
-const writeExtension = (dir: string, facts: string, o: Pick<Readied, 'cwd' | 'home'>): void => {
-  const hooks = hooksFor(facts, EVENTS, (command, _event, timeoutS) => [{ hooks: [{ type: 'command', command, timeout: timeoutS * MS_PER_S }] }], { longestS: LONGEST_S });
+type Opened = Pick<Readied, 'cwd' | 'home' | 'own'> & { /** The variables it starts in. */ readonly env: NodeJS.ProcessEnv };
+/** The variables a Gemini starts in: its terminal's, else Briefy's own. */
+export const variablesOf = (environment: Readied['environment']): NodeJS.ProcessEnv => environment?.variables() ?? process.env;
+/** Gemini turns a hook off by its name, so all of Briefy's have one: with it off none runs, and the start is not heard. */
+const writeExtension = (dir: string, facts: string, o: Opened): void => {
+  const hooks = hooksFor(facts, EVENTS, (command, _event, timeoutS) => [{ hooks: [{ name: EXTENSION, type: 'command', command, timeout: timeoutS * MS_PER_S }] }], { longestS: LONGEST_S, ...(o.own === undefined ? {} : { reads: GEMINI_READS }) });
   writeMade(hooksIn(dir), JSON.stringify({ hooks }));
-  writeInstructionsTo(join(dir, CONTEXT), join(homedir(), '.gemini', CONTEXT), { cwd: o.cwd, names: INSTRUCTIONS, home: o.home });
+  // With no sandbox Gemini reads the user's instructions and the repository's itself.
+  if (o.own === undefined) writeInstructionsTo(join(dir, CONTEXT), join(geminiFolder(process.env), CONTEXT), { cwd: o.cwd, names: INSTRUCTIONS, home: o.home });
+  else writeMade(join(dir, CONTEXT), roomWord(o.home));
   writeMade(manifestIn(dir), JSON.stringify({ name: EXTENSION, version: '1.0.0', contextFileName: CONTEXT }));
 };
-const writeSettings = (home: string, login: 'key' | 'yours'): void => { writeMade(join(home, '.gemini', 'settings.json'), JSON.stringify(roomSettings(objectIn(join(homedir(), '.gemini', 'settings.json')), login))); };
-/** What a Gemini run in the room's home is told: that home is its own, and its keys are kept in files there. */
-const inHome = (home: string): Readonly<Record<string, string>> => ({ GEMINI_CLI_HOME: home, GEMINI_CLI_TRUST_WORKSPACE: 'false', GEMINI_FORCE_FILE_STORAGE: 'true', NO_BROWSER: 'true' });
+const writeSettings = ({ home, cwd, own, env }: Opened, login: 'key' | 'yours'): void => {
+  const theirs = theirSettings(env);
+  writeMade(join(home, '.gemini', 'settings.json'), JSON.stringify(own === undefined ? roomSettings(theirs, login) : shownSettings(ownSettings(theirs, own, cwd), login)));
+};
+/** What a Gemini run in the room's home is told: that home is its own, and its keys are kept in files there. With no sandbox
+ *  the checkout is trusted where the user trusts the repository, and Gemini asks where they have not said. One whose settings
+ *  keep Briefy's hooks from running is not trusted, which leaves those settings out. */
+const trustOf = ({ cwd, own, env }: Opened): Readonly<Record<string, string>> => {
+  if (own === undefined || silencedBy(cwd, env) !== null) return { GEMINI_CLI_TRUST_WORKSPACE: 'false' };
+  return own.trusts === null ? {} : { GEMINI_CLI_TRUST_WORKSPACE: 'true' };
+};
+const inHome = (o: Opened): Readonly<Record<string, string>> => ({ GEMINI_CLI_HOME: o.home, ...trustOf(o), GEMINI_FORCE_FILE_STORAGE: 'true', NO_BROWSER: 'true' });
 
 /** How long a link may take; it takes about a second. */
 const LINK_S = 20;
@@ -124,28 +150,60 @@ const unlinkedBy = (error: Error, limitS: number): string => {
   const said = 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : '';
   return said === '' ? 'it gave no reason' : said.split('\n').at(-1) ?? said;
 };
+type Linking = Parameters<NonNullable<RoomDoor['prepare']>>[0];
 /** **Briefy's extension registered by Gemini itself**, in the room's home and its sandbox, afresh at each start: what an agent
- *  left of an earlier record there goes first. Gemini answers with a failure where it did not load it. */
-export const linked = async ({ home, cwd, file, jail }: Parameters<NonNullable<RoomDoor['prepare']>>[0], limitS = LINK_S): Promise<readonly string[]> => {
+ *  left of an earlier record there goes first. Answers why Gemini did not load it, or null. */
+const unloaded = async ({ home, cwd, file, jail, environment, own: start }: Linking, limitS: number): Promise<string | null> => {
   const own = join(home, '.gemini'), dir = extensionIn(home), { facts } = roomHome({ vendorHome: home, workerId: '' });
-  writeSettings(home, 'yours');
-  writeExtension(dir, facts, { cwd, home });
+  const env = variablesOf(environment), at = { home, cwd, env, own: start };
+  writeSettings(at, 'yours');
+  writeExtension(dir, facts, at);
   for (const name of ['extensions', 'extension_integrity.json']) await rm(join(own, name), { recursive: true, force: true });
   const run = jail.wrap(file, ['extensions', 'link', dir, '--consent']), { PATH = '/usr/bin:/bin', HOME = home } = process.env;
   // `--consent` also records the folder Gemini runs in as trusted, so it runs in the home and never in the checkout.
-  const said = await tryCatch(() => execOff(run.file, run.args, { cwd: home, env: { PATH, HOME, ...inHome(home) }, timeout: limitS * MS_PER_S }));
-  if (said.ok) return [];
-  const version = await cliVersion(file);
-  return [`${WITHOUT} (version ${version.ok ? version.value : 'unknown'}: ${unlinkedBy(said.error, limitS)})`];
+  const said = await tryCatch(() => execOff(run.file, run.args, { cwd: home, env: { PATH, HOME, ...(start === undefined ? {} : machineVariables(env)), ...inHome({ home, cwd, env }) }, timeout: limitS * MS_PER_S }));
+  return said.ok ? null : unlinkedBy(said.error, limitS);
+};
+/** The same, with what is missing where Gemini did not load it. */
+export const linked = async (room: Linking, limitS = LINK_S): Promise<readonly string[]> => {
+  const why = await unloaded(room, limitS);
+  if (why === null) return [];
+  const version = await cliVersion(room.file);
+  return [`${WITHOUT} (version ${version.ok ? version.value : 'unknown'}: ${why})`];
 };
 
 /** The room's home readied — your settings as it runs them, its extension — and what Gemini is told to find it by: on
  *  a key you gave its rooms, a placeholder for it and the forwarder, never the key. */
 export const geminiHome = (o: Readied): Readonly<Record<string, string>> => {
-  writeSettings(o.home, o.masked === null ? 'yours' : 'key');
-  writeExtension(extensionIn(o.home), o.facts, o);
+  const at = { ...o, env: variablesOf(o.environment) };
+  writeSettings(at, o.masked === null ? 'yours' : 'key');
+  writeExtension(extensionIn(o.home), o.facts, at);
   const login = o.masked === null ? {} : { GEMINI_API_KEY: o.masked.placeholder, GOOGLE_GEMINI_BASE_URL: o.masked.url };
-  return { ...inHome(o.home), ...login };
+  return { ...inHome(at), ...login };
+};
+
+const UNHEARD = 'Gemini works in this tab and Briefy hears nothing from its hooks, so here Briefy does not ask before Gemini’s calls and does not show its turns';
+/** Where Gemini did not register the extension, the row has said so since the start. */
+const unheardIn = async (home: string): Promise<string | null> => (await isThere(join(home, '.gemini', 'extensions', EXTENSION)) ? UNHEARD : null);
+
+const notLoaded = (version: string, why: string): string => `Gemini${version} did not load Briefy’s extension (${why}), ${UNASKED}`;
+/** A room's home made ready: what the user keeps in theirs where it has no sandbox, and Briefy's extension. */
+const prepared: NonNullable<RoomDoor['prepare']> = async (room) => {
+  const said = await geminiBeside(room.home, room.own, variablesOf(room.environment));
+  if (room.own === undefined) return [...said, ...(await extensionsLeft(variablesOf(room.environment))), ...(await linked(room))];
+  const why = await unloaded(room, LINK_S);
+  if (why !== null) throw new NeedsSandbox(notLoaded('', why));
+  return said;
+};
+
+/** Whether this Gemini loads Briefy's extension on the user's settings, tried in a home of its own: only its hook hears of the
+ *  calls of a session with no sandbox. */
+const unheld = async ({ file, version }: Pick<RoomCli, 'file' | 'version'>): Promise<string | null> => {
+  const home = await mkdtemp(join(tmpdir(), 'briefy-gemini-'));
+  try {
+    const why = await unloaded({ home, cwd: home, file, jail: unjailed(), reads: () => true }, LINK_S);
+    return why === null ? null : notLoaded(` ${version}`, why);
+  } finally { await tryCatch(() => rm(home, { recursive: true, force: true })); }
 };
 
 /** The command line: a new session on the room's id, or that session taken up again; a first prompt for `/again`, or
@@ -156,13 +214,21 @@ export const geminiRoom = roomDoor({
   // Its hooks and manifest held, and their folder Briefy's (task row 119). Gemini's record of it is made afresh at each start
   // (`linked`).
   held: (home) => [hooksIn(extensionIn(home)), manifestIn(extensionIn(home))].map((file) => ({ file, owns: extensionIn(home) })),
-  prepare: (room) => linked(room),
+  prepare: prepared,
+  unheld,
+  own: geminiOwnStart,
+  reads: GEMINI_READS,
+  boxes: geminiBoxes,
+  // Gemini tells its start as it draws its screen, before it takes a prompt and whether or not it asks about trust (0.74.1).
+  firstHookMs: PTY.geminiFirstHookMs,
+  trust: geminiTrust,
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: 'npm i -g @google/gemini-cli',
   home: geminiHome,
   args: (r) => roomArgs(r),
   titles: ROOM_TITLES,
+  unheard: unheardIn,
   floor: 'ask',
   refusal: QUOTA_DIALOG,
   dialect: GEMINI_DIALECT,

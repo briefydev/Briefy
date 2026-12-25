@@ -2,7 +2,7 @@
 // (`git help config`, hook.<name>.command, or a hooks folder where git has none: `push-hooks.ts`), run beside the
 // repository's own hooks, so a push from a script, an alias or another program asks as a typed `git push` does. Asked over
 // the workers' hook channel (`workers/hooks.ts`).
-import { access, constants, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { access, constants, lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
@@ -66,7 +66,7 @@ const pushHook = (command: string): readonly (readonly [string, string])[] =>
 type Pairs = ReturnType<typeof pushHook>;
 const after = (env: NodeJS.ProcessEnv, pairs: Pairs): Readonly<Record<string, string>> => configEnv(pairs, Number(env['GIT_CONFIG_COUNT'] ?? '0'));
 
-export type Run = { /** What the run's environment is laid over. */ readonly env?: NodeJS.ProcessEnv; /** Whom its pushes ask, where that is not this process as it is. */ readonly asked?: Asked } & ({ /** The folder it starts in. */ readonly folder: string; /** How its git asks, where the caller knows. */ readonly way?: Way } | { readonly folder?: undefined; readonly way: 'config' });
+export type Run = { /** What the run's environment is laid over. */ readonly env?: NodeJS.ProcessEnv; /** Whom its pushes ask, where that is not this process as it is. */ readonly asked?: Asked; /** `SessionReads.asksUnder`. */ readonly under?: string | undefined } & ({ /** The folder it starts in. */ readonly folder: string; /** How its git asks, where the caller knows. */ readonly way?: Way } | { readonly folder?: undefined; readonly way: 'config' });
 /** The pairs that have a run's git come to `command` at a push: by the hooks folder too where the git was seen to ask in
  *  neither way, or not in time, since every git runs the hooks of its folder. */
 const pointed = async (command: string, { env = workerEnv(), folder, way }: Run): Promise<{ readonly pairs: Pairs; readonly close?: () => Promise<void> }> => {
@@ -77,6 +77,7 @@ const pointed = async (command: string, { env = workerEnv(), folder, way }: Run)
   return { pairs: folderPairs(dir, command), close };
 };
 
+const PUSHES = 'briefy-push-';
 /** How long a hook has to read its last answer, and how often that is looked at. */
 const LAST_MS = 1000, LOOK_MS = 50;
 /** Each request left in `dir` is a hook that still waits: it takes its own away once it has its answer. */
@@ -85,13 +86,31 @@ const answeredIn = async (dir: string): Promise<void> => {
   while (Date.now() < until && (await readdir(dir)).length > 0) await sleep(LOOK_MS);
 };
 
+/** Write access for anyone but the owner. */
+const OTHERS_WRITE = 0o022;
+/** The folder `under` names in the temp folder of the session's own variables, made where it is missing. Null where it is not
+ *  a folder of the user's that they alone write. */
+const underTemp = async (env: NodeJS.ProcessEnv, under: string): Promise<string | null> => {
+  const temp = [env['TMPDIR'], env['TMP'], env['TEMP'], '/tmp'].find((named) => named !== undefined && named !== '') ?? '';
+  if (!isAbsolute(temp)) return null;
+  const at = join(temp, under);
+  await tryCatch(() => mkdir(at, { mode: 0o700 }));
+  const is = await lstat(at);
+  return is.isDirectory() && is.uid === process.getuid?.() && (is.mode & OTHERS_WRITE) === 0 ? at : null;
+};
+/** A new folder for one run's requests: in `under`, where the run's own sandbox writes that, else in Briefy's temp folder. */
+const requestsIn = async (env: NodeJS.ProcessEnv, under: string | undefined): Promise<string> => {
+  const made = under === undefined ? null : await tryCatch(async () => { const at = await underTemp(env, under); return at === null ? null : mkdtemp(join(at, PUSHES)); });
+  return made?.ok === true && made.value !== null ? made.value : mkdtemp(join(tmpdir(), PUSHES));
+};
+
 /** Null to let a push go, else why not. `signal`: git stopped waiting for the answer. */
 export type Decide = (push: Push, signal?: AbortSignal) => Promise<string | null>;
 /** **Every push of one run that sends something, decided as git starts it**: `decide` answers null to let it go, else why
  *  not. `env` for the run, its pairs numbered after those of the environment it is laid over; `close` once it has ended.
  *  A push that waits then is refused with the reason, and one after that at once: its request folder, `dir`, is gone. */
 export const pushAsks = async (decide: Decide, run: Run): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: Pairs; readonly dir: string; readonly close: () => Promise<void> }> => {
-  const dir = join(await mkdtemp(join(tmpdir(), 'briefy-push-')), 'asks');
+  const env = run.env ?? workerEnv(), dir = join(await requestsIn(env, run.under), 'asks');
   const { pairs, close } = await pointed(hookCommand(dir, run.asked ?? HERE), run);
   const ended = new AbortController(), isOver = (): boolean => ended.signal.aborted;
   /** A card that cannot be raised, its turn over, is a no: never a push that goes on unasked. */
@@ -110,7 +129,7 @@ export const pushAsks = async (decide: Decide, run: Run): Promise<{ readonly env
     return why === null ? { permissionDecision: 'allow' } : { permissionDecision: 'deny', permissionDecisionReason: why };
   }, 'pass', DIALECT);
   return {
-    env: after(run.env ?? workerEnv(), pairs),
+    env: after(env, pairs),
     pairs,
     dir,
     close: async () => {

@@ -60,12 +60,12 @@ export const switchDoor = (workers: Moving, noPool: string): Pick<TaskControls, 
    *  key typed in the form kept first (`rooms.gate`); any other task's, offered only once it can run (`booted.ts`). */
   const gate = (taskId: string, cli: string, key?: string): Promise<Result<RoomWay | null, string>> => {
     const adapter = asAdapterId(cli);
-    return workers === null || adapter === null || !workers.rooms.has(taskId) ? Promise.resolve(ok(null)) : workers.rooms.gate(adapter, key);
+    return workers === null || adapter === null || !workers.rooms.has(taskId) ? Promise.resolve(ok(null)) : workers.rooms.gate(adapter, key, taskId);
   };
   return {
     switchOffers: offers,
     // An agent's CLIs as `+` offers them, each with where it stands on a login, so the form asks before the switch.
-    switchWays: (taskId) => (workers?.rooms.has(taskId) === true ? workers.rooms.ways() : Promise.resolve(offers(taskId))),
+    switchWays: (taskId) => (workers?.rooms.has(taskId) === true ? workers.rooms.ways(taskId) : Promise.resolve(offers(taskId))),
     switchGate: gate,
     switch: async (taskId, to, off): Promise<Result<string, string>> => {
       if (workers === null) return err(noPool);

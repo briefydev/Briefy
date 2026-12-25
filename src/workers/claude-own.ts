@@ -1,7 +1,8 @@
 // A session with no sandbox starts as the user's own CLI would in their terminal: their settings, the project's once they have
 // trusted it, and their permission mode and rules. Its memory is a copy: what it learns stays with the session.
 import { join } from 'node:path';
-import { INSTRUCTIONS_ONLY } from './claude-home.js';
+import type { RoomDoor } from './adapter.js';
+import { answeredIn, INSTRUCTIONS_ONLY } from './claude-home.js';
 import { openRules } from './claude-local.js';
 import { ownMemoryOf, projectOf } from './claude-memory.js';
 import { joinedRules, NO_RULES, rulesIn, type Rules } from './claude-settings.js';
@@ -23,6 +24,12 @@ const NO_HOOKS = 'your settings turn all hooks off, so the project’s settings 
 export const ownStartOf = async (checkout: string): Promise<OwnStart> => {
   const main = projectOf(checkout), [{ rules, said }, trusted, hooks, hooksClosed] = await Promise.all([openRules(checkout), userTrustsRepo(checkout), hooksRun(main), ownSandbox([...new Set([main ?? checkout, checkout])])]);
   return { trusts: trusted ? main : null, hooks, rules: rules ?? NO_RULES, memory: ownMemoryOf(checkout), hooksClosed: hooksClosed ?? null, said: [...said, ...(trusted ? [] : [UNTRUSTED]), ...(hooks ? [] : [NO_HOOKS])] };
+};
+
+/** Whether the CLI has the user's trust of the checkout: their own CLI's record of it, or their answer in this tab. */
+export const claudeTrust: NonNullable<RoomDoor['trust']> = ({ home, cwd, own }) => {
+  const main = projectOf(cwd);
+  return own.trusts !== null || answeredIn(home, [cwd, real(cwd), ...(main === null ? [] : [main])]) ? 'trusted' : 'asks';
 };
 
 /** The user's settings as this session's own: a rule for a path beside them still means that path. */

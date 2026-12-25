@@ -1,7 +1,7 @@
 // Your own Amp in a room (rooms P3, task row 19; the reference's tier C): the CLI you run every day, on its real
-// terminal, in a worktree of its own inside the jail. Amp has no hooks a room can install (read from
-// 0.0.1790692375, 2026-09-30), so the room reads it through the signal table alone — its bell and its stillness —
-// and a never-rule cannot reach it: the jail is its only floor.
+// terminal, in a worktree of its own inside the jail, or with no sandbox where the work is the user's own. Amp has no
+// hooks a room can install (read from 0.0.1790692375, 2026-09-30), so the room reads it through the signal table alone —
+// its bell and its stillness — and a never-rule cannot reach it: the sandbox is its only floor where it runs in one.
 //
 // - **Its config and data are the room's** (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`), never your
 //   folders, which the jail hides — and never your `secrets.json` (task row 49): your key stays out of the room.
@@ -14,11 +14,15 @@
 //   in. The trace saw the key ride `authorization` to `/api/internal` alone — a CLI stopped at its first 401 shows
 //   only its first call — so the door refuses the paths Amp's own binary names for signing in and for credentials
 //   rather than allowing only what was seen. Not yet proven with a turn: no Amp key on this machine.
+// - **With no sandbox** it starts as the user starts it: none of the above is in its environment, and its config, data
+//   and login are the user's own (`as-started.ts`).
 import { join } from 'node:path';
-import type { RepoSay } from './adapter.js';
+import type { RepoSay, RoomDoor } from './adapter.js';
+import { AS_STARTED, startedSaid } from './as-started.js';
 import type { RoomVersions } from './room-cli.js';
 import { doorLogin, roomDoor, type Readied } from './room-door.js';
 import { writeAboveWorktree } from './room-home.js';
+import { startsAnew } from './opencode-own.js';
 import { createLoginMask } from './egress-link.js';
 import { oneHostDoor } from './login-mask.js';
 
@@ -41,7 +45,8 @@ const ROOM_VERSIONS: RoomVersions = { oldest: '0.0.1790692375', proven: '0.0.179
  *  rooms with the certificate of the room's own authority to trust; Briefy's
  *  browser told above the worktree, where Amp's docs say it reads `AGENTS.md` from every folder up to your home —
  *  not proven here: no Amp login on this machine (2026-10-01). */
-export const ampHome = (o: Pick<Readied, 'home' | 'masked' | 'cwd'>): Readonly<Record<string, string>> => {
+export const ampHome = (o: Pick<Readied, 'home' | 'masked' | 'cwd' | 'own'>): Readonly<Record<string, string>> => {
+  if (o.own !== undefined) return {};
   writeAboveWorktree(o.cwd);
   return { XDG_CONFIG_HOME: join(o.home, 'config'), XDG_DATA_HOME: join(o.home, 'data'), XDG_CACHE_HOME: join(o.home, 'cache'), ...doorLogin(o, KEY) };
 };
@@ -51,7 +56,15 @@ export const ampHome = (o: Pick<Readied, 'home' | 'masked' | 'cwd'>): Readonly<R
  *  so read-only in the room; on Linux one not there is set back before the next start (`set-aside.ts`, task row 124). */
 const REPO_SAY: RepoSay = { files: [join('.amp', 'settings.json'), join('.amp', 'settings.jsonc')] };
 
+const prepare: NonNullable<RoomDoor['prepare']> = ({ home, own, opening }) => {
+  const anew = opening !== undefined && startsAnew(home, { ...opening, session: null, own });
+  if (own !== undefined) return Promise.resolve([startedSaid('Amp')]);
+  return Promise.resolve(anew ? ['this is a new conversation: the one before is in your own Amp threads, which `amp threads list` shows in your terminal'] : []);
+};
+
 export const ampRoom = roomDoor({
+  ...AS_STARTED,
+  prepare,
   guarded: REPO_SAY,
   // No first words on its command line: a switch's hand-over goes into its prompt instead (task row 113).
   takesFirst: false,

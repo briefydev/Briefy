@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { err } from '../core/result.js';
 import type { RoomDoor } from './adapter.js';
 import { projectKey, sharedMemoryOf } from './claude-memory.js';
-import { pinFromRepo } from './daemon-git.js';
-import { gitIn, tempDir, tempRepo } from './fixture.js';
+import { tempDir } from './fixture.js';
+import { cutCheckout } from './own-fixture.js';
 import { memoryOf } from './pool-room.js';
 
 describe('the folder name your own CLI gives a path', () => {
@@ -28,14 +28,8 @@ describe('the folder name your own CLI gives a path', () => {
   });
 });
 
-/** A repo, a linked checkout of it the way Briefy cuts one (pinned), and a home of your own. */
-const cut = async (): Promise<{ readonly repo: string; readonly checkout: string; readonly home: string }> => {
-  const repo = await tempRepo();
-  const checkout = join(await tempDir(), 'room-1');
-  gitIn(repo, ['worktree', 'add', '-q', '--detach', checkout]);
-  expect((await pinFromRepo(checkout, repo)).ok).toBe(true);
-  return { repo, checkout, home: await tempDir() };
-};
+/** A repo, a checkout of it, and a home of your own. */
+const cut = async (): Promise<{ readonly repo: string; readonly checkout: string; readonly home: string }> => ({ ...(await cutCheckout()), home: await tempDir() });
 
 describe('the memory a room shares with your own CLI', () => {
   it("is your CLI's folder for the repo's main checkout, never the room's own — read only, so none until you keep one", async () => {

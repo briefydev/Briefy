@@ -6,8 +6,10 @@
 // Codex's hooks, measured 2026-11-16 on CLI 0.166.0 (`codex exec`, a stand-in model, a home of a worker's shape): a shell
 // call reaches PreToolUse as `Bash` with `{ command }`, in code mode and out of it; a patch as `apply_patch` with the
 // patch text as its `command`. A patch is read here as the files it adds, updates, deletes or moves to.
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { isObject } from '../core/schema.js';
+import { filesOf } from '../providers/claude-calls.js';
+import type { OwnCall } from '../providers/types.js';
 import type { Forbid } from './adapter.js';
 
 /** The shell tools, by each route's name: their command line is their `command` field. */
@@ -23,6 +25,13 @@ export const PATCH_TOOL = 'apply_patch';
 export const fieldOf = (input: unknown, name: string): string | null => {
   const value = isObject(input) ? input[name] : undefined;
   return typeof value === 'string' && value !== '' ? value : null;
+};
+
+/** A search of files' text as the read it amounts to: of where it looks (`path`) and of the files it is held to (`files`), each
+ *  the name of a field. One that names neither looks in the folder the session works in, which is no read to weigh. */
+export const searchCalls = (input: unknown, { path, files }: { readonly path: string; readonly files: string }): readonly OwnCall[] => {
+  const at = fieldOf(input, path), held = filesOf(fieldOf(input, files) ?? '').map((file) => join(at ?? '.', file));
+  return at === null && held.length === 0 ? [] : [{ kind: 'read', path: at ?? '.', ...(held.length === 0 ? {} : { files: held }) }];
 };
 
 /** A `forbid` that asks `first` and, only for a call `first` let through, `then`: what `first` refuses stays refused in

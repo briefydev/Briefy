@@ -4,7 +4,8 @@ import type { Socket } from 'node:net';
 import { z } from 'zod';
 import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import { onAbort } from '../core/abort.js';
-import { ON_CARD } from './session-calls.js';
+import { PTY } from '../core/budgets.js';
+import { LATE, ON_CARD } from './session-calls.js';
 
 const ANSWER_MS = 30_000;
 /** Asks that wait on you, not on the other end's work: a room's permission card (`room-permit.ts`), its push or a call that waits for a card (`session-calls.ts`) is up until you
@@ -13,6 +14,8 @@ const ANSWER_MS = 30_000;
 const YOURS: ReadonlySet<string> = new Set(['permission', 'push', ON_CARD]);
 // Existing news envelopes are accepted by frozen holders; an older peer ignores this unknown method.
 const CANCEL = '$cancel';
+/** An open is answered once its program has started, and for some CLIs once its hook was heard. */
+const OPEN = 'open';
 const CANCELLED = 'the room holder call was cancelled';
 const cancellation = z.object({ id: z.number().int().nonnegative() });
 // A full coloured screen plus 400 scrollback rows can exceed 4 MiB at ordinary pane sizes.
@@ -111,7 +114,7 @@ const peerOver = (channel: Channel, handle: Handler, gone: () => void, o: PeerOp
       if (signal?.aborted === true) return Promise.resolve(err(CANCELLED));
       return new Promise((resolve) => {
         const id = next++;
-        wait(id, resolve, { answerMs: YOURS.has(method) ? null : o.answerMs, late: o.late, signal });
+        wait(id, resolve, { answerMs: YOURS.has(method) || o.answerMs === null ? null : method === OPEN ? PTY.openMs : o.answerMs, late: o.late, signal });
         if (pending.has(id)) send({ kind: 'ask', id, method, value });
       });
     },
@@ -123,7 +126,7 @@ const peerOver = (channel: Channel, handle: Handler, gone: () => void, o: PeerOp
   return { peer, receive: (value) => { void receive(value); }, lost };
 };
 
-const HOLDER: PeerOptions = { answerMs: ANSWER_MS, lost: 'the daemon or room holder disconnected', closed: 'the room holder is disconnected', late: 'the room holder call timed out' };
+const HOLDER: PeerOptions = { answerMs: ANSWER_MS, lost: 'the daemon or room holder disconnected', closed: 'the room holder is disconnected', late: LATE };
 
 export const keeperPeer = (socket: Socket, handle: Handler, gone: () => void): KeeperPeer => {
   let buffer = '';

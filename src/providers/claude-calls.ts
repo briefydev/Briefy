@@ -20,7 +20,7 @@ type Input = Readonly<Record<string, unknown>>;
 const readOf = (input: Input): OwnCall => ({ kind: 'read', path: text(input['file_path']) || text(input['path']) || '.' });
 /** The files a search is held to, split as the CLI splits its `glob`: at blanks, and at commas outside a brace group. One it
  *  leaves out (`!`) is not read. */
-const filesOf = (glob: string): readonly string[] =>
+export const filesOf = (glob: string): readonly string[] =>
   glob.split(/\s+/u).flatMap((part) => (part.includes('{') && part.includes('}') ? bracesOf(part) : part.split(','))).filter((file) => file !== '' && !file.startsWith('!'));
 /** A search of files' text. One that lists names alone (`Glob`) shows nothing in them, so its pattern is no read. */
 const searchOf = (input: Input): OwnCall => {

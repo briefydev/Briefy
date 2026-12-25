@@ -32,6 +32,7 @@
 // A session of the user's own work may run with no sandbox (`RoomSpawn.own`). It then starts as that CLI does in their
 // terminal, and what is said above of the sandbox, the repo's settings and the memory is `claude-own.ts`'s to say.
 import { dirname, join } from 'node:path';
+import { PTY } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
@@ -44,7 +45,7 @@ import { settingsChosen, type ChosenSources } from './room-chosen.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { INSTRUCTIONS_ONLY, QUIET_CLI, seededHome } from './claude-home.js';
 import { memoryIn, memorySeeded } from './own-memory.js';
-import { asksSettings, openPermissions, openReads, openSettings, openSources, ownStartOf } from './claude-own.js';
+import { asksSettings, claudeTrust, openPermissions, openReads, openSettings, openSources, ownStartOf } from './claude-own.js';
 import type { OwnStart } from './own-start.js';
 import { spawnEnv } from './env.js';
 import { roomHookSettings } from './hooks.js';
@@ -55,7 +56,7 @@ import { sharedLogin } from '../providers/login-homes.js';
 import { cliLogin } from '../providers/claude-status.js';
 import { outside, type Jail } from './jail.js';
 import type { ShutChats } from './jail-shut.js';
-import { savedOutputs, sessionLog, shutChats, takeChat } from './own-chats.js';
+import { broughtIn, savedOutputs, sessionLog, shutChats, takeChat } from './own-chats.js';
 import { jailedCommands } from './jail-prefix.js';
 import { seedOwnConfig } from './own-config.js';
 import { laySkills } from './skill-links.js';
@@ -179,6 +180,9 @@ const launchOf = (o: Pick<SpawnOptions, 'cwd' | 'workerId' | 'asksIn'>, { own, m
   return { args: { shell, wall: wall.hooks, memory }, env: { ...INSTRUCTIONS_ONLY, ...shell }, close: wall.close };
 };
 
+/** Whether it goes on with a conversation its home holds: its own, or a copy of one of the user's. */
+const takesUp = ({ resume, proof }: Pick<RoomSpawn, 'resume' | 'proof'>, shut: ShutChats | undefined): boolean => resume || (shut !== undefined && proof !== true);
+
 export const claudeRoom = (capability: Capability): RoomDoor => ({
     resident: true,
   ready,
@@ -196,6 +200,10 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   take: takeChat,
   memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
   own: ownStartOf,
+  trust: claudeTrust,
+  hooksAwaitTrust: true,
+  firstHookMs: PTY.trustedFirstHookMs,
+  brought: broughtIn,
   prepare: async ({ home, reads, own }) => {
     await mcpFolder();
     const left = [...await laySkills(ownSkills(), join(home, 'skills'), { reads }), ...await syncedSaid(dirname(ownSkills()), 'plugins')];
@@ -213,7 +221,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
     // up as its own.
     const log = sessionLog(home, o.workerId, r.session);
     if (r.chat !== undefined && !r.resume) claudeChat({ file: log, session: r.session, cwd: o.cwd, version: r.cli.version, chat: r.chat, at: Date.now() });
-    const kept = r.resume || brought.shut !== undefined;
+    const kept = takesUp(r, brought.shut);
     const resume = kept || r.chat !== undefined;
     const room = roomTerminal({
       ...o,

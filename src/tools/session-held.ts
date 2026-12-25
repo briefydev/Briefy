@@ -29,10 +29,10 @@ export const sessionsHeld: SessionsHeld = {
     const found = new Set(ways.flatMap((way) => (way.ok ? [way.value] : []))).size > 1 ? await asked(['folder']) : ways;
     return found.find((way) => !way.ok) ?? found[0] ?? ok('config');
   },
-  pushes: (ask, variables, { cwd, way }) => startedAsking(async ({ to, ...push }, signal) => {
+  pushes: (ask, variables, { under, cwd, way }) => startedAsking(async ({ to, ...push }, signal) => {
     const held = await pushedSecret({ ...push, to });
     return held === null ? ask({ ...push, whole: push.url === to, exact: digestOf(to) }, signal) : `not pushed: ${held}`;
-  }, { env: variables, folder: cwd, way }),
+  }, { env: variables, folder: cwd, way, under }),
   weigh: (cwd) => {
     const weigh = weighSession(cwd);
     return async (call) => {

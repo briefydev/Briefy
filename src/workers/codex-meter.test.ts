@@ -76,12 +76,14 @@ it('timestamps allowance independently of a newer request without allowance tele
   expect(meter?.contextAt).toBe(Date.parse('2026-10-09T08:00:00.000Z'));
 });
 
-it('keeps per-room API billing separate from the default connection', async () => {
+it('keeps per-room API billing, and a provider of the user’s, separate from the default connection', async () => {
   const home = await populatedHome();
   expect(codexMeter(home).read().meter?.allowanceScope).toBe('default');
   const own = codexMeter(home, { billing: 'api' }).read().meter;
   expect(own?.billing).toBe('api');
   expect(own?.allowanceScope).toBeUndefined();
+  const apart = codexMeter(home, { apart: true }).read().meter;
+  expect([apart?.source, apart?.billing, apart?.allowanceScope]).toEqual(['rollout', undefined, undefined]);
 });
 
 it('retains weekly allowance when a newer record updates only the short window', async () => {

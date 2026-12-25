@@ -84,7 +84,7 @@ const plainVia = (port: number, who: string): Promise<string> => new Promise((re
 
 /** A session of the user's own, started in this environment. */
 const openFor = (workerId: string, environment: TerminalEnvironment | undefined): ReturnType<typeof startOf> =>
-  startOf({ workerId, cwd: '/', open: { environment, own: null, joins: false } }, { environment, joins: false, held: SESSIONS_HELD, push: () => Promise.resolve(null), left: { keep: () => undefined }, reads: undefined, last: lastAsked() });
+  startOf({ workerId, cwd: '/', open: { environment, own: null, joins: false } }, { environment, held: SESSIONS_HELD, push: () => Promise.resolve(null), left: { keep: () => undefined }, reads: undefined, last: lastAsked() });
 
 describe('the proxy an environment names', () => {
   it('is read as the user’s tools read it: lowercase first, a bare address as HTTP, one for each kind of call', () => {

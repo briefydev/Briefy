@@ -19,7 +19,7 @@ import { CONFIG_HOOKS_FROM, pastSandbox, type Way } from './worker-git.js';
 export const STAYS_SANDBOXED = 'runs in the sandbox until it is opened again';
 export const NO_ENVIRONMENT = 'your terminal’s environment was not available, so it started with the one Briefy gives a session';
 /** Said where a session that ran open ended before it was taken up. */
-const BOXED = 'runs in the sandbox: it was started again, and a new session of this task is sandboxed';
+export const BOXED = 'runs in the sandbox: it was started again, and a new session of this task is sandboxed';
 /** Said where the daemon could not take in what a checkout's own store holds, so its git goes on writing there. */
 export const NOT_TAKEN_IN = 'some of this checkout’s commits could not be copied to your repository, so commits made here are read there only while Briefy runs; the next start tries again';
 /** Its proxy asks nothing, as for any program of the user's. */
@@ -57,8 +57,8 @@ export type SessionsHeld = {
   /** How the git a command of the session's would start asks at a push, or why it asks at none. `shell`: the one its CLI
    *  hands commands to, or any it may where that is not known. */
   readonly way: (variables: Readonly<Record<string, string>>, o: { readonly cwd: string; readonly shell: CommandShell | undefined }) => Promise<Result<Way, string>>;
-  /** Has git ask at each push of a program started in these variables, in the way it was found to. */
-  readonly pushes: (ask: RoomPush, variables: Readonly<Record<string, string>>, o: { readonly cwd: string; readonly way: Way }) => ReturnType<AsYou['start']>;
+  /** Has git ask at each push of a program started in these variables, in the way it was found to. `under`: `SessionReads.asksUnder`. */
+  readonly pushes: (ask: RoomPush, variables: Readonly<Record<string, string>>, o: { readonly under: string | undefined; readonly cwd: string; readonly way: Way }) => ReturnType<AsYou['start']>;
   /** Why Briefy asks about a call in `cwd`, read without the daemon. `held`: nothing but its answer lets the call go. */
   readonly weigh: (cwd: string) => (call: OwnCall) => Promise<{ readonly why: string; readonly held: boolean } | null>;
 };
@@ -87,7 +87,7 @@ const unproxied = (workerId: string, { through }: Through): readonly string[] =>
 /** The proxy an open session is told, with the options the user's environment gives every JVM. */
 const besideJava = (told: Readonly<Record<string, string>>, user: Readonly<Record<string, string>>): Readonly<Record<string, string>> => ({ ...told, ...javaTold(user, told['JAVA_TOOL_OPTIONS'] ?? '') });
 type Asked = Pick<KeeperOpen, 'open' | 'workerId' | 'cwd'>;
-type Given = { readonly environment: TerminalEnvironment | undefined; readonly joins: boolean; readonly held: SessionsHeld; readonly push: RoomPush; readonly left: Pick<LeftAsking, 'keep'>; readonly reads: RoomDoor['reads']; readonly last: ReturnType<typeof lastAsked> };
+type Given = { readonly environment: TerminalEnvironment | undefined; /** Why one asked for without a sandbox has it. */ readonly boxed?: string | undefined; readonly held: SessionsHeld; readonly push: RoomPush; readonly left: Pick<LeftAsking, 'keep'>; readonly reads: RoomDoor['reads']; readonly last: ReturnType<typeof lastAsked> };
 const sandboxed = (s: Asked, said: readonly string[] = []): Start => ({ open: false, rules: EGRESS_RULES, policy: (asked) => asked, told: (egress) => egress.env(s.workerId), pushes: undefined, stands: [], notes: () => said, end: () => undefined });
 /** How its git asks at a push, or why it runs in the sandbox. */
 const wayFor = async (s: Asked, { held, reads }: Pick<Given, 'held' | 'reads'>, variables: Readonly<Record<string, string>>): Promise<Result<Way, string>> =>
@@ -95,7 +95,7 @@ const wayFor = async (s: Asked, { held, reads }: Pick<Given, 'held' | 'reads'>, 
 const openStart = async (s: Asked, { environment, held, push, left, reads, last }: Given): Promise<Start> => {
   const variables = (): Readonly<Record<string, string>> => environment?.variables() ?? workerEnv(), asks = await wayFor(s, { held, reads }, variables());
   if (!asks.ok) return sandboxed(s, [`runs in the sandbox: ${asks.error}`]);
-  const authorities = await authoritiesOf(variables(), s.cwd), asking = await held.pushes(push, variables(), { cwd: s.cwd, way: asks.value }), over = new AbortController(), way = onwardOf(variables(), authorities, over.signal), stop = sendOnward(s.workerId, way);
+  const authorities = await authoritiesOf(variables(), s.cwd), asking = await held.pushes(push, variables(), { under: reads?.asksUnder, cwd: s.cwd, way: asks.value }), over = new AbortController(), way = onwardOf(variables(), authorities, over.signal), stop = sendOnward(s.workerId, way);
   const heard = await reads?.record?.answers(variables()), answers = heard === undefined || 'unheard' in heard ? undefined : heard;
   if (answers !== undefined) last.hears(answers);
   return {
@@ -107,4 +107,4 @@ const openStart = async (s: Asked, { environment, held, push, left, reads, last 
   };
 };
 /** One asked for open whose git would not ask at a push stays in the sandbox, and its row says why. */
-export const startOf = async (s: Asked, given: Given): Promise<Start> => (s.open === null ? sandboxed(s, given.joins ? [BOXED] : []) : openStart(s, given));
+export const startOf = async (s: Asked, given: Given): Promise<Start> => (s.open === null ? sandboxed(s, given.boxed === undefined ? [] : [given.boxed]) : openStart(s, given));

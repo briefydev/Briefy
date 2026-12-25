@@ -68,10 +68,10 @@ export const fromItsFolder = (p: Item, cwd: string, line: string): string => {
   return at === cwd ? line : `cd ${quoted(at)} && ${line}`;
 };
 
-/** A call made in the folder `from`: a command runs there, and a path it names is read from there. */
+/** A call made in the folder `from`: a command runs there, or in the folder it names from there, and a path is read from there. */
 export const placedIn = (call: OwnCall, from: string | undefined): OwnCall => {
   if (from === undefined || call.kind === 'other') return call;
-  if (call.kind === 'shell') return { ...call, from };
+  if (call.kind === 'shell') return { ...call, from: resolve(from, call.from ?? '') };
   const at = (path: string): string => resolve(from, path), placed = { path: at(call.path), from };
   if (call.kind === 'read') return { ...call, ...placed, ...(call.files === undefined ? {} : { files: call.files.map(at) }) };
   return { ...call, ...placed };

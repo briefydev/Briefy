@@ -9,7 +9,7 @@ import { bareModel } from '../providers/models.js';
 import type { StreamEvent, Usage } from '../providers/types.js';
 import type { Jail, WorkerNetwork } from './jail.js'; import type { CommandShell, LaunchAsYou } from './open-launch.js';
 import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js'; import type { CallSaid, HeldPush, RoomPush, SessionCall, SessionCalls, SessionReads } from './session-calls.js';
-import type { ToolBridge } from '../providers/mcp-rpc.js'; import type { OwnStart } from './own-start.js'; import type { TerminalEnvironment } from './terminal-env.js';
+import type { ToolBridge } from '../providers/mcp-rpc.js'; import type { OwnStart, TrustSaid } from './own-start.js'; import type { TerminalEnvironment } from './terminal-env.js';
 
 export type AdapterId = 'claude-code' | 'claude-code-key' | 'codex' | 'codex-native' | 'raw-openai' | 'raw-anthropic' | 'raw-ollama' | RoomOnlyId | 'dry-run';
 
@@ -339,7 +339,7 @@ export type SpawnOptions = {
   /** A resident room asks its daemon for the current never-rule, failing closed while it is absent. */
   readonly judge?: (tool: string, input: unknown) => Promise<Result<string | null, string>>;
   /** What Briefy says of a call of a session with no sandbox before its CLI's own check. */
-  readonly calls?: SessionCalls;
+  readonly calls?: SessionCalls; /** Called at each event of this start's own that its hook tells. */ readonly hooked?: () => void;
   readonly answerBrowser?: (ask: import('./browser-asks.js').BrowserAsk, signal?: AbortSignal) => Promise<string>;
   readonly allowHost?: import('./egress.js').EgressPolicy;
   /** The work a call started has ended where that call's own result cannot say so (P15): a sub-agent sent to the
@@ -548,7 +548,7 @@ export type Worker = {
   /** A room's own (rooms task row 6): a draft put into its program's prompt and never sent — the ask typed as one line
    *  of yours, the evidence under it as one bracketed paste (a paste alone, a CLI reads as data, not as your words:
    *  measured on 2.1.283). False where the program asked for no bracketed paste, so a newline would be a submit. */
-  readonly draft?: (d: { readonly ask: string; readonly evidence: string }) => boolean | Promise<boolean>;
+  readonly draft?: (d: { readonly ask: string; readonly evidence: string; /** Told once whether it was typed. */ readonly typed?: (was: boolean) => void }) => boolean | Promise<boolean>;
   /** Open the vendor's real terminal on this worker's session (P1), or say why there is none yet; a second
    *  attach answers with the one already open. Present only where the capability says the session can be
    *  resumed — the pane draws Briefy's rendering until this is called, and again after `detach`. */
@@ -590,7 +590,7 @@ export type RoomNews =
   | { readonly kind: 'model'; readonly model: string; readonly effort?: string }
   /** What its CLI says it has left — its context and its plan's windows (task row 115, `room-meter.ts`). */
   | { readonly kind: 'meter'; readonly meter: Meter }
-  | { readonly kind: 'exit'; readonly code: number | null; readonly said: string }
+  | { readonly kind: 'exit'; readonly code: number | null; readonly said: string; /** It waits for what signs it in, so it is not started again by itself. */ readonly waits?: true }
   /** What its home was made ready without (`RoomDoor.prepare`): kept on its row while its CLI runs. */
   | { readonly kind: 'setup'; readonly said: string }
   /** The daemon's own, never a holder's (scale step 3, `keeper-move.ts`): the room is idle on a holder of an older
@@ -614,7 +614,7 @@ export type RoomCli = { readonly file: string; readonly version: string; readonl
  *  113), passed on a session taken up again too, over the ones it last ran on. `chat`: a switch's to a CLI that takes one
  *  (`RoomDoor` `chat`, task row 122) — the session `session` names begins on it, written in the CLI's own shape and
  *  taken up with its own resume. */
-export type RoomSpawn = { readonly session: string; readonly resume: boolean; readonly cli: RoomCli; readonly told: (news: RoomNews) => Promise<string | undefined> | undefined; /** Keeps the branch cut for it with its task, before its CLI starts: whether that was saved. */ readonly cut?: (branch: string) => boolean; /** Its CLI's own permission dialog, put as a card too (`hooks.ts PermissionAnswer`): your allow or deny, or null — not answered, or taken down — which leaves the dialog to the Mac alone. */ readonly permit?: RoomPermit; /** Asks about a push of a session with no sandbox: null lets it go, else why it did not. */ readonly push?: RoomPush<HeldPush>; /** Why Briefy asks about a call of such a session before its CLI's own permission mode decides it, or null. */ readonly asks?: (call: SessionCall) => Promise<CallSaid>; /** Puts such a call on Briefy's card, where its CLI keeps no record of its prompt: null lets it go. */ readonly card?: (call: SessionCall, signal?: AbortSignal) => Promise<CallSaid>; /** Asked for with no sandbox, in the environment of the terminal it was opened from where that is held. How it runs is `Worker.open`. */ readonly open?: OpenSession; /** Aborted once its task goes on in a program started after it: from then on nothing reaches the session or is done for it. */ readonly leaves?: AbortSignal; readonly token: string | null; readonly first?: string; readonly effort?: string; readonly memory?: string; readonly retune?: true; readonly chat?: RoomChat; /** What it starts with where it runs with no sandbox. */ readonly own?: OwnStart };
+export type RoomSpawn = { readonly session: string; readonly resume: boolean; /** Started only to hear Briefy's hook from it, and closed: it takes up nothing. */ readonly proof?: true | undefined; readonly cli: RoomCli; readonly told: (news: RoomNews) => Promise<string | undefined> | undefined; /** Keeps the branch cut for it with its task, before its CLI starts: whether that was saved. */ readonly cut?: (branch: string) => boolean; /** Its CLI's own permission dialog, put as a card too (`hooks.ts PermissionAnswer`): your allow or deny, or null — not answered, or taken down — which leaves the dialog to the Mac alone. */ readonly permit?: RoomPermit; /** Asks about a push of a session with no sandbox: null lets it go, else why it did not. */ readonly push?: RoomPush<HeldPush>; /** Why Briefy asks about a call of such a session before its CLI's own permission mode decides it, or null. */ readonly asks?: (call: SessionCall) => Promise<CallSaid>; /** Puts such a call on Briefy's card, where its CLI keeps no record of its prompt: null lets it go. */ readonly card?: (call: SessionCall, signal?: AbortSignal) => Promise<CallSaid>; /** Asked for with no sandbox, in the environment of the terminal it was opened from where that is held. How it runs is `Worker.open`. */ readonly open?: OpenSession; /** Aborted once its task goes on in a program started after it: from then on nothing reaches the session or is done for it. */ readonly leaves?: AbortSignal; readonly token: string | null; readonly first?: string; readonly effort?: string; readonly memory?: string; readonly retune?: true; readonly chat?: RoomChat; /** What it starts with where it runs with no sandbox. */ readonly own?: OwnStart };
 
 /** `here`: only the terminal at this machine answers it, as the session runs there as the user. */
 export type RoomPermit = (req: PermissionRequest, signal: AbortSignal, o?: { readonly here?: true }) => Promise<'allow' | 'deny' | null>;
@@ -655,16 +655,20 @@ export type RoomDoor = {
   readonly resident?: true;
   /** Made ready before it opens, in the room's `home`, as its jail reads (`reads`): your skills, where they live. Returns
    *  what it left out, and why (`RoomNews` `setup`). */
-  readonly prepare?: (room: { readonly home: string; readonly cwd: string; /** The CLI. */ readonly file: string; /** What a program run in that home is held by. */ readonly jail: Pick<Jail, 'wrap'>; readonly reads: (path: string) => boolean; /** As `RoomSpawn.own`. */ readonly own?: OwnStart | undefined }) => Promise<readonly string[]>; /** Reads what a session in `checkout` starts with where it has no sandbox. Absent: this CLI's sessions always have one. */ readonly own?: (checkout: string) => Promise<OwnStart>;
-  readonly ready: () => Promise<Result<RoomCli, string>>;
+  readonly prepare?: (room: { readonly home: string; readonly cwd: string; /** The CLI. */ readonly file: string; readonly version?: string; /** What a program run in that home is held by. */ readonly jail: Pick<Jail, 'wrap' | 'backend'>; readonly reads: (path: string) => boolean; /** The variables of the terminal it was opened from, where it starts in them. */ readonly environment?: TerminalEnvironment | undefined; /** As `RoomSpawn.own`. */ readonly own?: OwnStart | undefined; /** The conversation it starts on. */ readonly opening?: Pick<RoomSpawn, 'session' | 'resume' | 'token'> }) => Promise<readonly string[]>; /** Reads what a session in `checkout` starts with where it has no sandbox. Absent: this CLI's sessions always have one. */ readonly own?: (checkout: string, env: NodeJS.ProcessEnv) => Promise<OwnStart>;
+  /** Why the settings of a CLI that starts in `env` on `repo` would keep Briefy from asking about its calls, so that its
+   *  sessions have the sandbox, or null. */
+  readonly boxes?: (at: { readonly repo: string; readonly env: NodeJS.ProcessEnv }) => Promise<string | null>; /** The CLI checked. */ readonly ready: () => Promise<Result<RoomCli, string>>;
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;
   readonly open: (o: SpawnOptions, r: RoomSpawn) => Worker;
   /** How the calls of a session with no sandbox are read. */
-  readonly reads?: SessionReads;
+  readonly reads?: SessionReads; /** How long its CLI may take to tell its first event through Briefy's hook, where it tells one before the user can give it a prompt. */ readonly firstHookMs?: number; /** Its CLI may ask the user a question before it runs a hook: whether they trust the folder, or one Briefy cannot read. Where one may be open, it is heard in an empty folder. */ readonly hooksAwaitTrust?: true; /** Whether its home holds a conversation brought into it, which goes on under its id alone. */ readonly brought?: (home: string) => boolean; /** What the CLI of a session with no sandbox goes by for its folder now. Absent: it is not known to ask as it starts. */ readonly trust?: (at: { readonly home: string; readonly cwd: string; readonly own: OwnStart; readonly env: NodeJS.ProcessEnv }) => TrustSaid;
   /** The key it runs on is swapped for a placeholder and put back by the proxy or forwarder its traffic goes through. */
   readonly masks?: true;
-  readonly login?: RoomLogin;
+  readonly login?: RoomLogin; /** Whether the version of the CLI that `ready` last read runs on a key. Absent: each does. */ readonly readsKey?: () => boolean; /** Whether its sessions with no sandbox run on the user's own sign-ins now. */ readonly ownLogin?: () => boolean;
+  /** Its sessions with no sandbox start as the user starts the CLI: a key given to Briefy is not used there. */
+  readonly asStarted?: true;
   /** How you sign this CLI in its vendor's own way (`RoomSignIn`). Absent: it runs on a key you gave its agents. */
   readonly signIn?: RoomSignIn;
   /** **Signed in its vendor's own way, right now** (task row 106): Claude Code's own word on its login, Briefy's ChatGPT

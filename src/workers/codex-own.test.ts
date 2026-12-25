@@ -1,28 +1,19 @@
 // What a Codex session with no sandbox starts with from the user's own Codex setup.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { codexBeside } from './codex-beside.js';
 import { asksFlags, CODEX_READS, codexOwnStart, pushFlags, theirHooks, writeOwnInstructions } from './codex-own.js';
-import { NO_RULES } from './claude-settings.js';
 import { hooksListed } from './codex-hooks-list.js';
 import { codexRoom } from './codex-room.js';
 import { codexAdapterFor } from './codex.js';
 import { rawSpawn, tempDir, tempRepo } from './fixture.js';
 import { pinCheckout } from './daemon-git.js';
 import { onHost } from './jail-fixture.js';
-import type { OwnStart } from './own-start.js';
+import { OWN, written } from './own-fixture.js';
 import { roomWord } from './room-home.js';
 import * as terminal from './room-terminal.js';
 
-const written = (root: string, files: Readonly<Record<string, string>>): void => {
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, name)), { recursive: true });
-    writeFileSync(join(root, name), text);
-  }
-};
-/** Nothing of theirs but their hooks. */
-const OWN: OwnStart = { trusts: null, hooks: true, rules: NO_RULES, memory: null, hooksClosed: null, said: [] };
 /** The user's own Codex home, holding `files`. */
 const theirs = async (files: Readonly<Record<string, string>>): Promise<string> => {
   const own = realpathSync(await tempDir());

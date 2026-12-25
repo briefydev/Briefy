@@ -16,6 +16,8 @@
 //   against a stand-in API (2026-10-03): SessionStart on the room's session, the prompt, the permission request and
 //   its notification, `PreToolUse` after the allow — asked again with its reason, refused when denied — the turn's
 //   Stop with its answer, both titles; the repo's own hook never ran.
+// - **With no sandbox, as in your terminal** (`qwen-own.ts`): Qwen on your own folder, with Briefy's hooks, title and login in
+//   the system settings. The session's own records stay in the room's home, where a move to the sandbox takes them up.
 // - **A session the room owns**: `--session-id` up front, `--resume` to take it up again, `-i` for a first prompt. That
 //   words `/tell` gave reach the session taken up again is proven on Gemini, not on Qwen.
 // - **Nothing leaves the room**: no update check (`general.enableAutoUpdate`), no usage statistics to Alibaba's RUM
@@ -30,15 +32,20 @@
 import { rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { PTY } from '../core/budgets.js';
 import { REFUSES } from './hooks.js';
 import { isObject } from '../core/schema.js';
+import { newer } from '../core/update-check.js';
+import type { RoomCli, RoomDoor } from './adapter.js';
 import { createLoginMask } from './egress-link.js';
 import { doorOnly } from './login-mask.js';
+import { NeedsSandbox } from './own-start.js';
+import { HOOKLESS, QWEN_READS, qwenBoxes, qwenOwnStart, qwenTrust, settingsBox, theirSettings } from './qwen-own.js';
 import type { RoomVersions } from './room-cli.js';
 import { asGiven, doorLogin, roomDoor, type Readied } from './room-door.js';
 import type { Titles } from './room-signals.js';
-import { roomArgs } from './gemini-room.js';
-import { type EventMap, heldFile, hooksFor, objectIn, sameNames, writeInstructionsTo, writeMade } from './room-home.js';
+import { roomArgs, variablesOf } from './gemini-room.js';
+import { type EventMap, heldFile, hooksFor, objectIn, roomWord, sameNames, writeInstructionsTo, writeMade } from './room-home.js';
 
 const CLI = 'qwen';
 const KEY = 'OPENAI_API_KEY';
@@ -71,6 +78,9 @@ const yourChoices = (own: Readonly<Record<string, unknown>>): Readonly<Record<st
   return { ...(base === undefined ? {} : { baseUrl: base }), ...(typeof model === 'string' ? { model } : {}) };
 };
 
+/** Titles that speak, and no update. */
+const SHOWN = { general: { enableAutoUpdate: false }, ui: { hideWindowTitle: false, showStatusInTitle: true } };
+
 /** The room's settings: your base URL and model, its OpenAI-compatible login, folder trust on, titles that speak, no
  *  update, no usage statistics, no sandbox of its own. */
 export const roomSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
@@ -78,9 +88,8 @@ export const roomSettings = (own: Readonly<Record<string, unknown>>): Readonly<R
   return {
     security: { auth: { selectedType: 'openai', ...(baseUrl === undefined ? {} : { baseUrl }) }, folderTrust: { enabled: true } },
     ...(model === undefined ? {} : { model: { name: model } }),
-    general: { enableAutoUpdate: false },
+    ...SHOWN,
     privacy: { usageStatisticsEnabled: false },
-    ui: { hideWindowTitle: false, showStatusInTitle: true },
     tools: { sandbox: false },
   };
 };
@@ -102,13 +111,34 @@ const roomSystem = (facts: string): Readonly<Record<string, unknown>> => ({
 /** Where the room's hooks are held: outside Qwen's home, read-only to its jail (task row 121). */
 const systemIn = (home: string): string => join(home, 'qwen-held', 'settings.json');
 
+/** Qwen turns a hook off by its name, so all of Briefy's have one: with it off none runs, and the start is not heard. */
+const HOOK = 'briefy-room';
+/** Where a Model Studio key is good when the user's settings name no address of Model Studio's: the one Qwen itself uses. */
+const BASE = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+/** What a session with no sandbox has over the user's own settings, and on a key they gave Briefy, where that key goes. */
+const ownSystem = (facts: string, base: string | null): Readonly<Record<string, unknown>> => ({
+  $version: SETTINGS_VERSION,
+  hooks: hooksFor(facts, EVENTS, (command, event, timeout) => [{ hooks: [{ name: HOOK, type: 'command', command, timeout, ...(event === 'PreToolUse' ? { onFailure: REFUSES } : {}) }] }], { reads: QWEN_READS, longestS: LONGEST_CALL_S }),
+  disableAllHooks: false,
+  ...SHOWN,
+  ...(base === null ? {} : { security: { auth: { selectedType: 'openai', baseUrl: base } } }),
+});
+/** The variable Qwen reads the same address from. */
+const BASE_URL = 'OPENAI_BASE_URL';
+const inOwnHome = (o: Pick<Readied, 'home' | 'facts' | 'masked' | 'environment'>): Readonly<Record<string, string>> => {
+  const chosen = yourChoices(theirSettings(variablesOf(o.environment)))['baseUrl'], base = o.masked === null ? null : typeof chosen === 'string' ? chosen : BASE;
+  writeMade(systemIn(o.home), JSON.stringify(ownSystem(o.facts, base)));
+  return { ...Object.fromEntries(HOOKLESS.map((name) => [name, '0'])), QWEN_RUNTIME_DIR: join(o.home, 'qwen'), QWEN_CODE_SYSTEM_SETTINGS_PATH: systemIn(o.home), ...(base === null ? {} : { [BASE_URL]: base }), ...doorLogin(o, KEY) };
+};
+
 /** What an agent can add in Qwen's home that loads at the next start: an extension, with its hooks. */
 const ADDED: readonly string[] = ['extensions', 'extension-store'];
 
 /** The room's home readied — its settings, the worktree untrusted, your instructions then the repo's then Briefy's
  *  browser — and what Qwen is told to find it by: on a key you gave its rooms, a placeholder for it and its
  *  authority's certificate. */
-export const qwenHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>): Readonly<Record<string, string>> => {
+export const qwenHome = (o: Omit<Readied, 'token'>): Readonly<Record<string, string>> => {
+  if (o.own !== undefined) return inOwnHome(o);
   const own = join(o.home, 'qwen');
   writeMade(join(own, 'settings.json'), JSON.stringify(roomSettings(objectIn(join(homedir(), '.qwen', 'settings.json')))));
   writeMade(systemIn(o.home), JSON.stringify(roomSystem(o.facts)));
@@ -118,13 +148,32 @@ export const qwenHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>):
   return { QWEN_HOME: own, QWEN_CODE_SYSTEM_SETTINGS_PATH: systemIn(o.home), ...doorLogin(o, KEY) };
 };
 
+/** The oldest Qwen a session with no sandbox was checked on. 0.24.7 has no `onFailure`. */
+const OPEN_FROM = '0.31.1';
+const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> =>
+  Promise.resolve(newer(OPEN_FROM, version) ? `Qwen ${version} is older than ${OPEN_FROM}, the oldest on which Briefy was checked to ask before a command publishes, reads a secret or deletes your files` : null);
+/** A checkout may have settings that the repository does not. */
+const prepared: NonNullable<RoomDoor['prepare']> = ({ cwd, own, environment }) => {
+  const why = own === undefined ? null : settingsBox(cwd, variablesOf(environment));
+  return why === null ? Promise.resolve([]) : Promise.reject(new NeedsSandbox(why));
+};
+
 export const qwenRoom = roomDoor({
+  prepare: prepared,
+  unheld,
+  own: qwenOwnStart,
+  reads: QWEN_READS,
+  boxes: qwenBoxes,
+  // Qwen tells its start before it takes a prompt, whether or not it asks about trust (0.31.1).
+  firstHookMs: PTY.qwenFirstHookMs,
+  trust: qwenTrust,
   held: heldFile(systemIn, { owned: true }),
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: 'npm i -g @qwen-code/qwen-code',
   home: qwenHome,
-  args: (r) => roomArgs(r),
+  // Qwen reads the user's instructions and the repository's itself.
+  args: (r, home) => [...roomArgs(r), ...(r.own === undefined ? [] : ['--append-system-prompt', roomWord(home)])],
   titles: ROOM_TITLES,
   floor: 'ask',
   login: { env: KEY, asks: 'a Model Studio (DashScope) pay-as-you-go API key — not a Coding Plan key (sk-sp-…), which Alibaba keeps to interactive tools', make: 'Alibaba Cloud Model Studio → API keys', shape: /^sk-(?!sp-)[\w-]{20,}$/u },

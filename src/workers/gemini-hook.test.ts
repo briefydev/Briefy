@@ -4,12 +4,11 @@ import { join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { z } from 'zod';
 import { tryCatch } from '../core/result.js';
-import { onPath } from '../providers/cli-bins.js';
 import { keptHooks, tempDir } from './fixture.js';
-import { modelRunning } from './gemini-fixture.js';
+import { installedGemini, modelRunning } from './gemini-fixture.js';
 import { GEMINI_DIALECT, geminiHome } from './gemini-room.js';
 import { answersOf, HELD } from './hooks.js';
-import { needs, onHost } from './jail-fixture.js';
+import { onHost } from './jail-fixture.js';
 import { roomHome } from './room-home.js';
 import { execOff } from './spawn-off.js';
 
@@ -20,9 +19,7 @@ const written = z.object({ hooks: z.record(z.string(), z.unknown()) });
 
 describe('a call in a Gemini tab', () => {
   for (const version of ['0.61.0', '0.74.1']) for (const [how, spoil] of [['Briefy does not answer', () => undefined], ['no refusal is written for its hook', (facts: string) => { rmSync(join(answersOf(facts), HELD)); }]] as const) onHost(`is not run where ${how} (${version})`, { timeout: RUN_MS }, async (ctx) => {
-    const file = onPath(`gemini-${version}`);
-    needs(ctx, { [`Gemini CLI ${version} on the PATH as gemini-${version}`]: file !== null });
-    const root = realpathSync(await tempDir()), home = join(root, 'home'), plain = join(root, 'plain'), cwd = join(root, 'checkout');
+    const file = installedGemini(ctx, version), root = realpathSync(await tempDir()), home = join(root, 'home'), plain = join(root, 'plain'), cwd = join(root, 'checkout');
     for (const dir of [home, join(plain, '.gemini'), cwd]) mkdirSync(dir, { recursive: true });
     const model = await modelRunning('touch ran'), { facts } = roomHome({ vendorHome: home, workerId: '' });
     try {
@@ -35,7 +32,7 @@ describe('a call in a Gemini tab', () => {
       const { hooks } = written.parse(JSON.parse(readFileSync(join(home, at), 'utf8')));
       writeFileSync(join(plain, '.gemini', 'settings.json'), JSON.stringify({ hooks, security: { auth: { selectedType: 'gemini-api-key' } }, privacy: { usageStatisticsEnabled: false }, general: { enableAutoUpdate: false } }));
       // With no terminal Gemini runs only in a trusted folder.
-      const ended = await tryCatch(() => execOff(file ?? '', ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env: { PATH: process.env['PATH'], HOME: plain, ...env, GEMINI_CLI_HOME: plain, GEMINI_CLI_TRUST_WORKSPACE: 'true' }, timeout: GEMINI_MS }));
+      const ended = await tryCatch(() => execOff(file, ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env: { PATH: process.env['PATH'], HOME: plain, ...env, GEMINI_CLI_HOME: plain, GEMINI_CLI_TRUST_WORKSPACE: 'true' }, timeout: GEMINI_MS }));
       const why = `${String(model.sent.length)} requests reached the model; ${ended.ok ? `it said ${ended.value.stdout}${ended.value.stderr}` : `${ended.error.message} ${JSON.stringify(ended.error)}`}`;
       expect(existsSync(join(cwd, 'ran')), why).toBe(false);
       expect(model.sent.some((body) => body.includes('briefy held this call back')), why).toBe(true);

@@ -239,3 +239,9 @@ export const mouseBytes = (said: Pick<Said, 'mouse' | 'sgr'>, p: Pointer): Uint8
   const button = p.kind === 'up' ? RELEASE_X10 : code;
   return Uint8Array.from([...Buffer.from(`${CSI}M`), button + X10_OFFSET, p.col + 1 + X10_OFFSET, p.row + 1 + X10_OFFSET]);
 };
+
+/** Whether what a pane was sent is a report of its mouse or its focus, each sent on its own, and nothing the user typed. */
+export const isReport = (bytes: Uint8Array): boolean => {
+  const text = Buffer.from(bytes).toString('latin1');
+  return text === `${CSI}I` || text === `${CSI}O` || text.startsWith(`${CSI}<`) || text.startsWith(`${CSI}M`);
+};

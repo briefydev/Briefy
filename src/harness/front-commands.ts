@@ -99,7 +99,7 @@ const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<Answer
 const openedLine = async (o: FrontOptions, cli: string): Promise<string> => {
   const opened = await o.tasks.room(cli, undefined, o.asPerson);
   if (!opened.ok) return opened.error;
-  const signIn = await o.tasks.roomSignIn(cli);
+  const signIn = await o.tasks.roomSignIn(cli, o.asPerson);
   return `#${opened.value} is open for you to drive — ^A a on its row takes you in, ^Q back to Briefy leaves it running${signIn === '' ? '' : ` · ${signIn}`}`;
 };
 

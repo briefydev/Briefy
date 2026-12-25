@@ -1,7 +1,6 @@
-// The agents' calls (rooms P1b onward), split from `handlers.ts` at its cap (task row 113): an agent opened on a CLI, the
-// CLIs one opens on, a sign-in it waited on, what a switch offers and the switch itself — gated as an opening is, so no
-// agent is ever moved onto a CLI with no login to run on — and your name for a task and the branch it lands on, each from
-// its own box.
+// The agents' calls: an agent opened on a CLI, the CLIs one opens on, a sign-in it waited on, what a switch offers and the
+// switch itself, which is gated as an opening is, so that no agent is moved onto a CLI with no login to run on; and the user's
+// name for a task and the branch it lands on.
 import { cliFace } from '../providers/index.js';
 import { roomAdapterOf } from '../workers/adapter.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -22,12 +21,12 @@ const waitsOf = (way: RoomWay, cli: string): RoomWay & { readonly id: string; re
 const personAt = async (who: Asked | undefined, terminal: Parameters<Handler>[3]): Promise<ReturnType<typeof asPersonFor>> => (who === undefined ? undefined : asPersonFor(await who(), await terminal?.()));
 /** A room opened as asked, or the login it waits on. */
 const opens = (b: Pick<Booted, 'tasks'>) => async (p: RoomPick & { readonly cli: string }, who?: Asked, terminal?: Parameters<Handler>[3], signal?: AbortSignal): Promise<Result<unknown, string>> => {
-  const gated = p.hands === true ? ((await b.tasks.roomGate?.(p.cli, p.key)) ?? ok(null)) : ok(null);
+  const asPerson = await personAt(who, terminal), gated = p.hands === true ? ((await b.tasks.roomGate?.(p.cli, p.key, asPerson)) ?? ok(null)) : ok(null);
   if (!gated.ok) return gated;
   if (gated.value !== null) return ok(waitsOf(gated.value, p.cli));
   // A call with nobody to ask who it is came by the relay.
-  const opened = await b.tasks.room(p.cli, p, await personAt(who, terminal), { off: callCut(who, signal), byPhone: who === undefined ? byPhone : undefined });
-  return opened.ok ? ok({ taskId: opened.value, signIn: await b.tasks.roomSignIn(p.cli), mark: cliFace(roomAdapterOf(p.cli) ?? p.cli).mark }) : opened;
+  const opened = await b.tasks.room(p.cli, p, asPerson, { off: callCut(who, signal), byPhone: who === undefined ? byPhone : undefined });
+  return opened.ok ? ok({ taskId: opened.value, signIn: await b.tasks.roomSignIn(p.cli, asPerson), mark: cliFace(roomAdapterOf(p.cli) ?? p.cli).mark }) : opened;
 };
 
 export const roomHandlers = (b: Pick<Booted, 'tasks' | 'store' | 'bus'> & Partial<Pick<Booted, 'repo'>>, /** Whose words a name, a branch or a switch is (`handlers.ts`). */ heardFrom: (who: Asked | undefined) => Promise<Heard>): readonly (readonly [string, Handler])[] => [
@@ -35,8 +34,8 @@ export const roomHandlers = (b: Pick<Booted, 'tasks' | 'store' | 'bus'> & Partia
   // and what it says where its CLI will ask you to sign in (`roomOpened`) — or, nothing opened, the login it waits on.
   ['task.room', taking(roomParams, 'task.room needs {cli}', opens(b))],
   ['room.bring', taking(bringParams, 'room.bring needs {cli, chat}', opens(b))],
-  // What the `+` form offers a room on here (2026-10-01), off the rooms' own checks — no CLI is run for it.
-  ['room.clis', async () => ok((await b.tasks.roomClis?.()) ?? [])],
+  // What the `+` form offers a room on here (2026-10-01), off the rooms' own checks: a CLI may be asked for its version.
+  ['room.clis', async (_params, _signal, who, terminal) => ok((await b.tasks.roomClis?.(await personAt(who, terminal))) ?? [])],
   // You signed in for a room whose CLI showed its login screen (the bar's `ctrl+q l`): it opens again on that login.
   ['room.signed', taking(taskParams, 'room.signed needs {taskId}', (p) => b.tasks.roomSignedIn?.(p.taskId) ?? Promise.resolve(err('no agents here')))],
   // What `s` offers a task (row 50): a worker's adapters, or an agent's CLIs each with where it stands on a login (row 113).

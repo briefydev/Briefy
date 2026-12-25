@@ -64,6 +64,8 @@ export type KeeperSent = Omit<KeeperOpen, 'open'> & { readonly open?: { readonly
 export const BOUNDARY_CHANGED = 'the room’s containment or login changed';
 /** …and an `open` that ended before any program was started for it. */
 export const NOT_STARTED = 'no program was started';
+/** …for want of what signs it in there. The user gives it before the tab opens again. */
+export const NEEDS_LOGIN = `${NOT_STARTED}: the tab has the sandbox, and its CLI signs in there on what is given to Briefy`;
 
 /** A push the holder asks the daemon about, as git's own hook gives it. */
 export const keeperPush = z.object({ at: z.string(), remote: z.string().nullable(), url: z.string().nullable(), refs: z.array(z.string()), whole: z.boolean(), exact: z.string(), allowed: z.string().nullable() }) satisfies z.ZodType<HeldPush>;

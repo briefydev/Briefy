@@ -105,12 +105,12 @@ export const rolloutMeter = (file: string): Meter | null => {
 };
 
 /** The room's source: the newest rollout, read when a hook speaks. Its model is the choice watch's, off `turn_context`. */
-export const codexMeter = (home: string, o: { readonly billing?: Meter['billing'] | (() => Meter['billing']) } = {}): MeterSource => ({
+export const codexMeter = (home: string, o: { /** It runs on a provider of the user's, whose use is not the plan's. */ readonly apart?: true; readonly billing?: Meter['billing'] | (() => Meter['billing']) } = {}): MeterSource => ({
   read: (): MeterReading => {
     const file = newestRollout(home);
     const meter = file === undefined ? null : rolloutMeter(file);
     if (meter === null) return { meter: null, chosen: {} };
     const billing = typeof o.billing === 'function' ? o.billing() : o.billing;
-    return { meter: { ...meter, ...(billing === undefined ? {} : { billing }), ...(billing === 'api' ? {} : { allowanceScope: 'default' }) }, chosen: {} };
+    return { meter: { ...meter, ...(billing === undefined ? {} : { billing }), ...(billing === 'api' || o.apart === true ? {} : { allowanceScope: 'default' }) }, chosen: {} };
   },
 });

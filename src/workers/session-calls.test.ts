@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import { scan } from '../core/shell-scan.js';
-import { MOVED_CALL } from '../core/words.js';
+import { MOVED_CALL, NOT_ANSWERING } from '../core/words.js';
 import type { OwnCall } from '../providers/types.js';
 import { sessionsHeld } from '../tools/session-held.js';
 import { MARKED_CLI } from './adapter.js';
 import { claudeCodeAdapter } from './claude-code.js';
 import { tempDir, until } from './fixture.js';
-import { callsAt, lastAsked, sessionCalls, type SessionReads } from './session-calls.js';
+import { callsAt, lastAsked, LATE, sessionCalls, type SessionReads } from './session-calls.js';
 
 const reads = claudeCodeAdapter.room?.reads;
 if (reads === undefined) throw new Error('the CLI’s calls are not read');
@@ -81,6 +81,28 @@ describe('a call of a session with no sandbox', () => {
     expect([await pushes, new Set(told)]).toEqual([{ asks: 'it publishes' }, new Set(['git push origin main'])]);
   });
 
+  it('has its hook wait where it takes long to read, and then goes by what was read in it', async () => {
+    const answers: unknown[] = [];
+    for (const found of [null, { why: 'it reads a secret', held: true }]) {
+      const reading = Promise.withResolvers<typeof found>(), waits = Promise.withResolvers<undefined>();
+      const calls = sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(GONE), reads: { callsIn: reads.callsIn }, weigh: () => reading.promise, asks: () => undefined });
+      const said = calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '', cwd: '' }, { signal: new AbortController().signal, asked: () => { waits.resolve(undefined); } });
+      await waits.promise;
+      reading.resolve(found);
+      answers.push(await said);
+    }
+    expect(answers).toEqual([null, { refused: 'it reads a secret, and Briefy could not be asked. Open Briefy, then try again.' }]);
+  });
+
+  it('is refused where the daemon is there and does not answer, asked once, with its hook told that it is taken', async () => {
+    const taken = Promise.withResolvers<undefined>();
+    let asked = 0;
+    const ask = async (): Promise<Result<unknown, string>> => { asked += 1; await taken.promise; return err(LATE); };
+    const calls = sessionCalls({ workerId: 'room-1', ask, reads: { callsIn: reads.callsIn }, weigh: () => Promise.resolve(null), asks: () => undefined });
+    expect(await calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '', cwd: '' }, { signal: new AbortController().signal, asked: () => { taken.resolve(undefined); } })).toEqual({ refused: NOT_ANSWERING });
+    expect(asked).toBe(1);
+  });
+
   it.each([['on its card', { callsIn: reads.callsIn }, ['judge', 'judgeOnCard'], null], ['in its CLI’s prompt', reads, ['judge'], { asks: 'it reads a secret' }]] as const)(
     'that the daemon alone finds something in has its hook told before it is asked about, %s', async (_where, by, methods, told) => {
       const seen: string[] = [], ask = (method: string): Promise<Result<unknown, string>> => { seen.push(method); return Promise.resolve(ok(method === 'judge' ? 'it reads a secret' : null)); };
@@ -102,10 +124,18 @@ describe('a call of a session with no sandbox', () => {
 });
 
 describe('what a call does', () => {
+  it('of a search is a read of where it looks and of each file it is held to, and is asked about where one is a secret', async () => {
+    const at = (input: object): unknown => callsAt(reads, { tool: 'Grep', input, id: '', log: '', cwd: '/w' });
+    expect(at({ pattern: 'a', path: 'src', glob: '{.env,a.ts} *.md' })).toEqual([{ kind: 'read', path: '/w/src', files: ['/w/src/.env', '/w/src/a.ts', '/w/src/*.md'], from: '/w' }]);
+    const refused = { refused: 'it reads a secret, and Briefy could not be asked. Open Briefy, then try again.' };
+    const searched = await Promise.all(['.env*', '{.env,a.ts}', '*.ts .env', '*.ts'].map(async (glob) => (await said('Grep', { pattern: 'a', glob }, GONE)).said));
+    expect(searched).toEqual([refused, refused, refused, null]);
+  });
+
   it('is read in the folder the call runs in, where its hook names one', () => {
-    const calls: readonly OwnCall[] = [{ kind: 'shell', command: 'rm -rf notes' }, { kind: 'read', path: '.env' }, { kind: 'other', name: 'x', input: null }];
+    const calls: readonly OwnCall[] = [{ kind: 'shell', command: 'rm -rf notes' }, { kind: 'read', path: '.env' }, { kind: 'other', name: 'x', input: null }, { kind: 'read', path: 'src', files: ['src/.env'] }];
     const at = (cwd: string): unknown => callsAt({ callsIn: () => calls }, { tool: 'Bash', input: null, id: '', log: '', cwd });
-    expect([at(''), at('/elsewhere')]).toEqual([calls, [{ kind: 'shell', command: 'rm -rf notes', from: '/elsewhere' }, { kind: 'read', path: '/elsewhere/.env', from: '/elsewhere' }, calls[2]]]);
+    expect([at(''), at('/elsewhere')]).toEqual([calls, [{ kind: 'shell', command: 'rm -rf notes', from: '/elsewhere' }, { kind: 'read', path: '/elsewhere/.env', from: '/elsewhere' }, calls[2], { kind: 'read', path: '/elsewhere/src', files: ['/elsewhere/src/.env'], from: '/elsewhere' }]]);
   });
 });
 

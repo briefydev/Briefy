@@ -231,15 +231,15 @@ export type Rooms = {
   /** `/room login <cli>`: a long-lived login for that CLI's rooms, kept sealed. */
   readonly login: (cli: AdapterId) => Promise<Result<string, string>>;
   /** The `+` form's offers, each with where its rooms stand on a login (sign in on the fly, `room-login.ts roomWay`). */
-  readonly ways: () => Promise<readonly RoomCliOffer[]>;
+  readonly ways: (/** As at `gate`. */ by?: AsPerson | string) => Promise<readonly RoomCliOffer[]>;
   /** A room's opening, gated: a key the form typed kept, then null where it opens, or the way it waits on. */
-  readonly gate: (cli: AdapterId, key: string | undefined) => Promise<Result<RoomWay | null, string>>;
+  readonly gate: (cli: AdapterId, key: string | undefined, /** The person who opens it, or the tab it is to take. */ by?: AsPerson | string) => Promise<Result<RoomWay | null, string>>;
   /** An opening from a client with no terminal to hand a login to: its CLI signs in from a card where it can, the room
    *  opening on its own once it has (`then`) — always a refusal now, saying how (`room-login.ts`). */
   readonly device: (cli: AdapterId, way: RoomWay, then: Opens) => Promise<Result<string, string>>;
   /** You signed in for a room whose CLI showed its login screen: its program again on its session, on the login. */
   readonly signedIn: (taskId: string) => Promise<Result<string, string>>;
   /** What a room of this CLI says as it opens where it will ask you to sign in, or nothing (`room-login.ts`). */
-  readonly signIn: (cli: AdapterId) => Promise<string>;
+  readonly signIn: (cli: AdapterId, /** As at `gate`. */ by?: AsPerson | string) => Promise<string>;
 };
 

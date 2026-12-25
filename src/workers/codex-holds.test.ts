@@ -1,20 +1,25 @@
 // Which Codex a session with no sandbox runs on: one that runs Briefy's hook and says in it where a command runs.
-import { writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { codexAdapterFor } from './codex.js';
 import { unheld } from './codex-holds.js';
 import { tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
+import { unjailed } from './jail.js';
+import { OWN } from './own-fixture.js';
+import { NeedsSandbox } from './own-start.js';
+import { TerminalEnvironment } from './terminal-env.js';
 
-/** A Codex that lists each hook its config names, with this said of it. `fails`: it ends without an answer that many times first. */
+/** A Codex that lists each hook its command line trusts, with this said of it. `fails`: it ends without an answer that many times first. */
 const listing = async (said: string, fails = 0): Promise<string> => {
   const file = join(await tempDir(), 'codex');
   writeFileSync(file, `#!/bin/sh
-echo x >> "$0.asked"; [ "$(wc -l < "$0.asked")" -gt ${String(fails)} ] || exit 1
-hooks=$(sed -n 's/^\\("[^"]*"\\) = .*/{"key":\\1,"currentHash":"sha256:c",${said}},/p' "$CODEX_HOME/config.toml" | tr -d '\\n')
+echo "$DEPLOY_TOKEN" >> "$0.asked"; [ "$(wc -l < "$0.asked")" -gt ${String(fails)} ] || exit 1
+hooks=$(printf '%s' "$*" | grep -o '"[^"]*hooks\\.json:[^"]*"' | sed 's/.*/{"key":&,"currentHash":"sha256:c",${said}},/' | tr -d '\\n')
 while read -r line; do case "$line" in
 *'"initialize"'*) echo '{"id":1,"result":{}}';;
-*'"hooks/list"'*) echo "{\\"id\\":2,\\"result\\":{\\"data\\":[{\\"hooks\\":[\${hooks%,}]}]}}";;
+*'"hooks/list"'*) printf '%s\\n' "$line" >> "$0.lines"; echo "{\\"id\\":2,\\"result\\":{\\"data\\":[{\\"hooks\\":[\${hooks%,}]}]}}";;
 esac; done
 `, { mode: 0o755 });
   return file;
@@ -35,5 +40,38 @@ describe('a session of the user’s own', () => {
     const trusted = '"enabled":true,"trustStatus":"trusted"';
     expect(await unheld({ file: await listing(trusted, 1), version: '0.166.0' })).toBeNull();
     expect(await unheld({ file: await listing(trusted, 2), version: '0.166.0' })).toMatch(/^Codex 0\.166\.0 did not answer which hooks it runs/u);
+  });
+});
+
+describe('each start of such a session', () => {
+  const start = async (file: string, own: typeof OWN | null = OWN, environment?: TerminalEnvironment) => {
+    const home = await tempDir(), cwd = await tempDir();
+    vi.stubEnv('CODEX_HOME', await tempDir());
+    return { cwd, ready: (): Promise<unknown> => Promise.resolve(codexAdapterFor(null).room?.prepare?.({ home, cwd, file, jail: unjailed(), reads: () => true, own: own ?? undefined, environment })) };
+  };
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  onHost('asks Codex for the hooks it runs in the session’s own checkout, and goes on where Briefy’s are among them', async () => {
+    const file = await listing('"enabled":true,"trustStatus":"trusted"'), { cwd, ready } = await start(file);
+    expect(await ready()).toEqual([]);
+    expect(readFileSync(`${file}.lines`, 'utf8').trim().split('\n').map((line) => line.includes(JSON.stringify([cwd])))).toEqual([true]);
+  });
+
+  onHost('asks in the variables of the terminal the session was opened from', async () => {
+    const file = await listing('"enabled":true,"trustStatus":"trusted"'), { ready } = await start(file, OWN, TerminalEnvironment.from({ PATH: process.env['PATH'] ?? '', DEPLOY_TOKEN: 'theirs' }));
+    await ready();
+    expect(readFileSync(`${file}.asked`, 'utf8')).toBe('theirs\n');
+  });
+
+  onHost.each([['are not listed as on', '"enabled":false,"trustStatus":"trusted"', 0, /^Codex does not list Briefy’s hook as one it runs in this tab/u], ['are not answered for', '"enabled":true,"trustStatus":"trusted"', 2, /^Codex did not answer which hooks it runs in this tab/u]] as const)('asks for the sandbox where Briefy’s %s', async (_what, said, fails, why) => {
+    const { ready } = await start(await listing(said, fails)), failed = await ready().catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(NeedsSandbox);
+    expect(failed).toHaveProperty('message', expect.stringMatching(why));
+  });
+
+  onHost('asks nothing of a Codex that has the sandbox', async () => {
+    const file = await listing('"enabled":true,"trustStatus":"trusted"'), { ready } = await start(file, null);
+    await ready();
+    expect(existsSync(`${file}.asked`)).toBe(false);
   });
 });
