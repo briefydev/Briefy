@@ -314,6 +314,24 @@ describe('observed SDK fetch coverage', () => {
   });
 });
 
+describe('the limits on a wait for headers', () => {
+  const LOCAL = 'http://127.0.0.1:9/v1', REMOTE = 'https://models.example.com/v1';
+  it.each([
+    { where: 'a model server at a loopback address', url: LOCAL, server: serverAt(null, null), off: true },
+    { where: 'the Ollama Briefy found, wherever it is', url: REMOTE, server: { ...serverAt(null, null), local: { named: (model: string) => model } }, off: true },
+    { where: 'a model server elsewhere', url: REMOTE, server: serverAt(null, null), off: false },
+    { where: 'the vendor', url: REMOTE, server: undefined, off: false },
+  ])('are off for $where: $off', async ({ url, server, off }) => {
+    const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(DONE.body, { headers: { 'content-type': DONE.type } })));
+    try {
+      const provider = openaiProvider('test-key', url, server);
+      const events = await observedEvents(provider);
+      const limits = sent.mock.calls.map(([, init]) => init !== undefined && 'timeout' in init ? init.timeout : 'the runtime’s');
+      expect([events.at(-1)?.type, provider.slowToStart === true, limits]).toEqual(['done', off, [off ? false : 'the runtime’s']]);
+    } finally { sent.mockRestore(); }
+  });
+});
+
 describe('a PDF on the Responses API', () => {
   const messages: ChatRequest['messages'] = [{ role: 'user', content: '[PDF: a.pdf]', pdf: { name: 'a.pdf', data: 'aGk=', pages: 900 } }];
 

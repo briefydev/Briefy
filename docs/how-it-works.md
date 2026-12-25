@@ -1395,20 +1395,22 @@ When you open a CLI yourself, more of it is yours:
   does not read its way back to them. The turns that ask for the checkpoint count once toward the leg's and the
   task's tokens, as the leg's own do.
 - **A silent start has a deadline.** Any activity from the worker at the start of a turn,
-  including thinking, ends the startup wait; a card waiting on you holds its clock. With no activity for five
+  including thinking, ends the startup wait; a card waiting on you holds its clock, and so does a wait for the first word
+  of a local model, which says nothing while it loads. With no activity for five
   minutes, Briefy interrupts the turn and reports the last observed startup stage, where available, without claiming a cause.
   Before the task has done work, its available routes get an initial silent attempt and at most one durable startup correction. After two, the failure
   says `startup recovery stopped after two silent attempts`; if the routes run out, it stops sooner. The task is then
   paused, and `/resume` starts it again with new attempts.
-  A task that has already done work keeps its checkout for recovery,
+  A task that has already done work keeps its checkout for recovery, its row saying why the session was ended,
   including when the turn asking for a checkpoint never starts.
 - **A stalled turn keeps its work.** After a turn's first activity, its clock counts silence, not its age:
-  a tool call still running or a card waiting on you holds it, and so does a wait for its turn on a local model;
+  a tool call still running or a card waiting on you holds it, and so does a wait for its turn on a local model or for
+  that model's first word;
   the silence after any of them is counted from its end, not from before it. A turn whose first 5 minutes bring only the
   vendor's retries, or a later silence of 15 minutes, says so on its row —
   `vendor: waiting for <model> — <why>; goes on from its checkout if it stays silent`.
   After 15 minutes of silence the session is not asked for a checkpoint it cannot write:
-  it is ended, and the next worker takes up its conversation, told what happened, on the same CLI. Where that CLI cannot
+  it is ended, its row says so, and the next worker takes up its conversation, told what happened, on the same CLI. Where that CLI cannot
   take it up, refuses it, or is silent again before it did anything, a fresh session takes the task up from its worktree's
   diff and commits. That hand-over is not counted as a leg.
 - **Front input is saved before dispatch.** Named requests, unnamed inputs and direct `front.run` calls use

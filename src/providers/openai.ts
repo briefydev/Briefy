@@ -7,6 +7,7 @@ import { NO_SEARCH } from './search.js';
 import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Pdf, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { isLoopbackUrl } from '../core/hosts.js';
 import { approxTokens } from '../core/tokens.js';
 import { windowOr, type ModelServer, type ServedWindow } from './local-window.js';
 import { withCause, type Fault } from '../core/fault.js';
@@ -281,12 +282,19 @@ async function* sendable(req: ChatRequest, server: ModelServer | undefined, send
   else yield { type: 'error', message: `${fault.what}: ${fault.why} ${fault.next}.`, fault };
 }
 
+/** The SDK's own limit on a request without headers, as long as a timer can hold: it has no word for none. */
+const NO_LIMIT_MS = 2_147_483_647;
+/** Bun's fetch ends a request whose headers are not in after five minutes, unless its own `timeout` option is off. */
+const NO_HEADER_LIMIT = { timeout: false } as const;
+const unhurried = (transport: FetchTransport): FetchTransport => (input, init) => transport(input, { ...init, ...NO_HEADER_LIMIT });
+
 /** `baseURL` points the same client at any OpenAI-compatible server: Ollama's `/v1`, an endpoint of the
  *  developer's own, or the vendor's root — always given, never left to the environment. `server`: where that is a model
  *  server (`server-window.ts`), whose last said window bounds an answer's room; the vendor's API is none. */
 export const openaiProvider = (apiKey: string, baseURL: string, server?: ModelServer): Provider => {
   const cap = roomIn(server);
-  const client = once(() => import('openai').then((m) => { const transport = globalThis.fetch; return { client: new m.default({ apiKey, baseURL, fetch: transport, maxRetries: SDK_RETRIES }), fetch: transport }; }));
+  const slow = server !== undefined && (server.local !== undefined || isLoopbackUrl(baseURL));
+  const client = once(() => import('openai').then((m) => { const transport = slow ? unhurried(globalThis.fetch) : globalThis.fetch; return { client: new m.default({ apiKey, baseURL, fetch: transport, maxRetries: SDK_RETRIES, ...(slow ? { timeout: NO_LIMIT_MS } : {}) }), fetch: transport }; }));
   return {
     id: 'openai',
     toolMode: 'dispatch',
@@ -294,6 +302,7 @@ export const openaiProvider = (apiKey: string, baseURL: string, server?: ModelSe
     outputCap: cap,
     ...(server === undefined ? {} : { windowSaid: (model: string) => server.said(model).window }),
     ...(server?.local === undefined ? {} : { local: { ...server.local, server: baseURL } }),
+    ...(slow ? { slowToStart: true as const } : {}),
     stream: (asked, signal) => {
       // A model server is not known to take a PDF: it is told so in the file's place.
       const req = server === undefined ? asked : { ...asked, messages: pdfsWithin(asked.messages, 0) };

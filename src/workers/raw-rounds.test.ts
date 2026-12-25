@@ -2,9 +2,9 @@
 // rounds and told it "This is your last round here". Each request is still held to its task's money room before it is
 // sent. A round that calls nothing and hands nothing back is told once to carry on; a second in a row ends the leg, its
 // words in prose taken as the report, so its work is kept and checked.
-import { expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RAW } from '../core/budgets.js';
-import { HAS_THE_MODEL, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { HAS_THE_MODEL, LOADS_FIRST, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { CAPPED } from '../providers/models.js';
 import { standInProvider } from '../harness/request-fixture.js';
 import type { ChatRequest, Provider, StreamEvent, ToolCall } from '../providers/types.js';
@@ -226,4 +226,52 @@ it('gives the model back when a leg waiting for it is closed, so the next leg st
   expect((await next).at(-1)).toMatchObject({ type: 'output' });
   await first;
   expect(order).toEqual(['a', 'c']);
+});
+
+describe('a model server that says nothing while it loads', () => {
+  beforeEach(() => { vi.useFakeTimers(); return () => { vi.useRealTimers(); }; });
+
+  /** A leg on a server whose model says its first word once `answer` is called, and every event it said so far. */
+  const loading = async () => {
+    const word = Promise.withResolvers<undefined>();
+    let requests = 0;
+    const worker = await workerOn({ ...standInProvider(async function* (_request, signal): AsyncGenerator<StreamEvent> {
+      requests += 1;
+      const cut = new Promise<true>((resolve) => { signal?.addEventListener('abort', () => { resolve(true); }, { once: true }); });
+      if (await Promise.race([word.promise, cut]) === true) { yield { type: 'error', message: 'Request was aborted.', dropped: true, cause: { kind: 'offline' } }; return; }
+      yield { type: 'tool_call', call: REPORTS };
+      yield { type: 'done', usage: USAGE, finish: 'tool', providerTtftMs: null };
+    }), slowToStart: true, local: { server: LOCAL, named: (model) => model, loaded: () => Promise.resolve(false) } });
+    const events: WorkerEvent[] = [];
+    const over = (async (): Promise<void> => { for await (const e of worker.send('do a thing')) events.push(e); })();
+    await vi.advanceTimersByTimeAsync(0);
+    return { worker, events, over, requests: () => requests, answer: () => { word.resolve(undefined); }, said: () => events.flatMap((e) => (e.type === 'retry' ? [e.reason] : [])) };
+  };
+
+  it('holds the leg on its one request however long it takes, saying what it waits on and for how long', async () => {
+    const l = await loading();
+    expect([l.worker.waitsTurn?.(), l.said()]).toEqual([true, []]);
+    await vi.advanceTimersByTimeAsync(RAW.wordWaitFirstMs);
+    expect(l.said()).toEqual([`${LOADS_FIRST} · 10 s so far`]);
+    await vi.advanceTimersByTimeAsync(RAW.wordWaitEveryMs * 20);
+    expect([l.said().length, l.said().at(-1)]).toEqual([21, `${LOADS_FIRST} · 20 min so far`]);
+    expect([l.worker.waitsTurn?.(), l.requests()]).toEqual([true, 1]);
+    l.answer();
+    await l.over;
+    expect([l.said().at(-1), l.events.at(-1)?.type, l.worker.waitsTurn?.(), l.requests()]).toEqual(['its first word came after 20 min', 'output', false, 1]);
+  });
+
+  it('says nothing of a first word that comes at once', async () => {
+    const l = await loading();
+    l.answer();
+    await l.over;
+    expect([l.said(), l.events.at(-1)?.type]).toEqual([[], 'output']);
+  });
+
+  it('ends at once on an interrupt, in its own words and not as a network that dropped', async () => {
+    const l = await loading();
+    await l.worker.interrupt();
+    await l.over;
+    expect([l.events, l.worker.waitsTurn?.()]).toEqual([[{ type: 'error', message: 'stopped while it waited for the model’s first word' }], false]);
+  });
 });

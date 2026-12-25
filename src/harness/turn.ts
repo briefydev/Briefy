@@ -82,12 +82,13 @@ type Round = { readonly text: string; readonly calls: readonly ToolCall[]; reado
 const clockMs = (t: TurnOptions): number => (t.provider.toolMode === 'managed' ? LATENCY.managedRoundTimeoutMs : LATENCY.turnTimeoutMs);
 type Clock = { readonly signal: AbortSignal; readonly heard: () => void; readonly stop: () => void };
 /** **A round's clock is a silence**: each event starts it again, so a managed round (the vendor's whole tool loop) or a
- *  long answer still coming is never cut, while a card nobody answers or a loop that says nothing still ends at the limit. */
+ *  long answer still coming is never cut, while a card nobody answers or a loop that says nothing still ends at the limit.
+ *  On a server that may load the model first it starts at the first word (`Provider.slowToStart`). */
 const roundClock = (t: TurnOptions): Clock => {
   const own = new AbortController();
   // Unref'd as `AbortSignal.timeout`'s is: a pending clock never keeps a process alive.
   const arm = (): ReturnType<typeof setTimeout> => setTimeout(() => { own.abort(new DOMException('The operation timed out.', 'TimeoutError')); }, clockMs(t)).unref();
-  let timer = arm();
+  let timer = t.provider.slowToStart === true ? undefined : arm();
   const stop = (): void => { clearTimeout(timer); };
   const heard = (): void => { stop(); timer = arm(); };
   return { signal: t.signal ? AbortSignal.any([own.signal, t.signal]) : own.signal, heard, stop };

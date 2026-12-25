@@ -3,8 +3,9 @@
 // other's prompt out, so every request read its whole prompt again. Conversations on the same server and model take
 // turns instead, a whole turn each — the chat's turn with its restart account, a worker's leg, the picker's question —
 // in the order they asked, and the one waiting says so. Keyed by the server and model a path says it sends to (`Provider.local`), never by a model's name.
+import { RAW } from '../core/budgets.js';
 import { turnOf } from '../core/serialize.js';
-import type { Provider } from './types.js';
+import type { Provider, StreamEvent } from './types.js';
 
 /** What a conversation waiting its turn says, after the model's name. */
 export const WAITS_FOR_MODEL = 'waiting for the model: another conversation on it goes first';
@@ -13,19 +14,40 @@ export const HAS_THE_MODEL = 'its turn on the model came';
 
 /** What a chat turn says once the model is its own, until its first word or call: a server on this machine sends nothing
  *  while it loads the model and reads what it was sent, which can take minutes. */
-export const NO_WORD_YET = 'no word yet — it loads if needed, reads the chat and may think first';
+export const NO_WORD_YET = 'no word yet — it loads if needed, reads the conversation and may think first';
 /** …where the server said it does not hold the model: true to the first word, since no server says when a load ends. */
-export const LOADS_FIRST = 'loading the model first, then it reads the chat';
+export const LOADS_FIRST = 'loading the model first, then it reads the conversation';
 /** …and where it said it does. */
-export const READS_CHAT = 'reading the chat — the model is loaded, and may think first';
+export const READS_CHAT = 'reading the conversation — the model is loaded, and may think first';
 
-/** What a chat turn on `path` says until its first word: which of the two it waits on, asked once before the request is
+/** What a turn on `path` says until its first word: which of the two it waits on, asked once before the request is
  *  sent — the request itself loads the model — or null where it is no server on this machine. */
-export const untilFirstWord = async (path: Pick<Provider, 'local'>, model: string): Promise<string | null> => {
-  if (path.local === undefined) return null;
-  const loaded = (await path.local.loaded?.(model)) ?? null;
+export const untilFirstWord = async (path: Pick<Provider, 'local' | 'slowToStart'>, model: string): Promise<string | null> => {
+  if (path.local === undefined && path.slowToStart !== true) return null;
+  const loaded = (await path.local?.loaded?.(model)) ?? null;
   return loaded === null ? NO_WORD_YET : loaded ? READS_CHAT : LOADS_FIRST;
 };
+
+const S_MS = 1000;
+const timeSaid = (ms: number): string => (ms < RAW.wordWaitEveryMs ? `${String(ms / S_MS)} s` : `${String(ms / RAW.wordWaitEveryMs)} min`);
+const news = (reason: string): StreamEvent => ({ type: 'retry', attempt: null, of: null, inMs: null, reason });
+
+/** **`events`, and until the first of them what it waits on**, `words`, with the time waited so far: after ten seconds,
+ *  then each minute, so a server that hangs is seen for what it is. A word that comes after that is said to have come. */
+export async function* saidUntilFirst(events: AsyncIterable<StreamEvent>, words: Promise<string | null>): AsyncGenerator<StreamEvent> {
+  const from = events[Symbol.asyncIterator](), first = from.next(), since = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined, waited = 0;
+  const heardBy = (at: number): Promise<boolean> => Promise.race([first.then(() => true), new Promise<false>((resolve) => { timer = setTimeout(() => { resolve(false); }, since + at - Date.now()); })]);
+  try {
+    for (let at: number = RAW.wordWaitFirstMs; !(await heardBy(at)); at = at < RAW.wordWaitEveryMs ? RAW.wordWaitEveryMs : at + RAW.wordWaitEveryMs) {
+      waited = at;
+      yield news(`${(await words) ?? NO_WORD_YET} · ${timeSaid(at)} so far`);
+    }
+    let got = await first;
+    if (waited > 0 && got.done !== true && got.value.type !== 'error') yield news(`its first word came after ${timeSaid(waited)}`);
+    for (; got.done !== true; got = await from.next()) yield got.value;
+  } finally { clearTimeout(timer); }
+}
 
 /** A conversation's turn on a model: `busy` where another conversation held or awaited it when asked, and `taken`, the
  *  function that gives the turn back once it is this one's. */
