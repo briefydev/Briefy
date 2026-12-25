@@ -23,25 +23,22 @@ The workflow cannot turn these on. They are a ruleset on `main`, in **Settings â
 |---|---|
 | Require a pull request before merging | on |
 | Require status checks to pass | on, with one required check: `landable` |
-| Require merge queue | on, merge method squash, "only merge non-failing pull requests" off, build concurrency 8, maximum pull requests to merge 8, status check timeout 300 minutes |
+| Require merge queue | on, merge method squash, "only merge non-failing pull requests" off, build concurrency 16, maximum pull requests to merge 16, status check timeout 300 minutes |
 | Bypass list | empty, so an administrator's push is held to it too |
 
-Each queue build takes 6 jobs at once. Builds that find no free machine wait for one, which is what the long timeout is
-for.
+Each queue build takes 19 jobs at once, so a full queue takes 304 of the 500 that GitHub Enterprise runs side by side.
+Builds that find no free machine wait for one, which is what the long timeout is for.
 
-The queue is tested in batches. A queue build holds every pull request ahead of it, so one green build proves them all.
-CI runs one queue build at a time and, of those waiting, keeps only the newest; when it is green, the queue lands
-every pull request it holds, which is why "only merge non-failing pull requests" is off. Keep the maximum to merge at
-least as large as the build concurrency, so that a green build lands everything it holds. The commit `main` ends on is
-always one the whole suite passed on. A pull request in the middle of a batch is proven with the ones after it, not
-alone.
+Every entry of the queue is tested at once. A queue build holds every pull request ahead of it, so one green build proves
+them all, and the queue lands every pull request it holds, which is why "only merge non-failing pull requests" is off.
+Keep the maximum to merge at least as large as the build concurrency, so that a green build lands everything it holds.
+The commit `main` ends on is always one the whole suite passed on. The queue drops a pull request whose own build is red
+and builds those behind it again.
 
-`.github/workflows/queue-retry.yml` starts a build that was left out again where no later build speaks for it. After a
-red build it starts every one, each by itself: the pull requests ahead of the red one land on their own green builds,
-and the queue drops the one whose own build is red and builds the rest again. After any other build, and after a red one
-whose entry has left the queue, it starts the newest one left out, when no queue build is waiting or running. A start that
-is refused is asked again, and the job ends red when it stays refused: start that build again by hand. It runs from the
-copy of that file on `main`.
+Where a queue build was cancelled and no later build speaks for it, `.github/workflows/queue-retry.yml` starts it again:
+after a red build every cancelled one, each by itself, and after any other build, or a red one whose entry has left the
+queue, the newest, when no queue build is waiting or running. A start that is refused is asked again, and the job ends
+red when it stays refused: start that build again by hand. It runs from the copy of that file on `main`.
 
 A build whose queue branch is gone decides nothing: its entry landed, left the queue or was built again. The same workflow
 force-cancels those still going, and one that gets a machine only later stops at its first step, so a red run saying "the

@@ -53,7 +53,7 @@ const inputOf = (env: NodeJS.ProcessEnv): Result<Input, string> => {
 };
 
 /** The jobs `ci.yml` cuts the suite into. */
-const SHARDS: Readonly<Record<Platform, number>> = { 'ubuntu-24.04': 8, 'macos-latest': 4 };
+const SHARDS: Readonly<Record<Platform, number>> = { 'ubuntu-24.04': 16, 'macos-latest': 12 };
 
 /** A successful workflow can contain skipped jobs. Only the full set of successful checks is reusable. */
 const checked = (jobs: readonly Job[], input: Input): boolean => {

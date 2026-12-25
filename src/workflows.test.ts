@@ -178,9 +178,9 @@ describe('the workflows', () => {
     expect(jobs.get('suspects')).toContain('git log --first-parent --format=\'- %h %s\' "$green..$GITHUB_SHA"');
     expect(jobs.get('suspects')).not.toContain('event=push');
     expect(jobs.get('suspects')).not.toContain('$GITHUB_SHA^1');
-    const tests = jobs.get('tests') ?? '', cut = "${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 4 || 8 }}";
-    expect(tests).toContain('shard: [1, 2, 3, 4, 5, 6, 7, 8]');
-    expect([...tests.matchAll(/\{ os: macos-latest, shard: (\d) \}/gu)].map((left) => left[1])).toEqual(['5', '6', '7', '8']);
+    const tests = jobs.get('tests') ?? '', cut = "${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 12 || 16 }}";
+    expect(tests).toContain('shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]');
+    expect([...tests.matchAll(/\{ os: macos-latest, shard: (\d+) \}/gu)].map((left) => left[1])).toEqual(['13', '14', '15', '16']);
     expect(tests).toContain(`name: "tests ${cut} (\${{ matrix.os }})"`);
     expect(tests).toContain(`npm test -- --shard=${cut}`);
   });
@@ -510,17 +510,16 @@ jobs:
     for (const name of ['gates', 'tests', 'cli-hooks', 'evals']) expect(jobs.get(name)).toContain('ref: "${{ inputs.ref }}"');
   });
 
-  it('test the queue in batches: one build at a time and the newest waiting kept, asking for no more than the release grants', () => {
+  it('test every entry of the queue at once, asking for no more than the release grants', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
     const group = (/^ {2}group: "ci-\$\{\{ (.+) \}\}"$/mu.exec(top)?.[1] ?? '');
     const groupOf = (github: Readonly<Record<string, unknown>>): unknown => runInNewContext(group, { github: { event: { pull_request: {} }, ...github } });
-    // Every first build of the queue shares one group; a build started again, and anything else, has its own.
-    expect(groupOf({ event_name: 'merge_group', run_attempt: 1, run_id: 7 })).toBe('merge-queue');
-    expect(groupOf({ event_name: 'merge_group', run_attempt: 2, run_id: 7 })).toBe(7);
+    // Each build of the queue has a group of its own, so none waits for another or takes its place.
+    expect([7, 8].map((run_id) => groupOf({ event_name: 'merge_group', run_attempt: 1, run_id, ref: 'refs/heads/main' }))).toEqual([7, 8]);
     expect(groupOf({ event_name: 'pull_request', run_attempt: 1, run_id: 7, event: { pull_request: { number: 12 } } })).toBe(12);
     expect(groupOf({ event_name: 'push', run_attempt: 1, run_id: 7, ref: 'refs/heads/main' })).toBe('refs/heads/main');
     expect(groupOf({ event_name: 'workflow_dispatch', run_attempt: 1, run_id: 7 })).toBe(7);
-    // A waiting queue build gives way only to a newer one: a running one is never cut short.
+    // Only a pull request's newer push cuts a run short.
     expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     // The release calls this workflow and a called one cannot ask for more than it is given: no job here asks for more.
     const given = /^ {4}permissions: (\{.+\})$/mu.exec(jobsOf(text('release.yml')).jobs.get('ci') ?? '')?.[1] ?? '';
@@ -562,7 +561,7 @@ jobs:
     const weekly = [...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1] ?? '').find((cron) => /^\d+ \d+ \* \* [0-6]$/u.test(cron)) ?? '';
     expect(weekly).not.toBe('');
     expect(top).toMatch(/^ {6}macos: \{ type: boolean, default: false/mu);
-    expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.run_attempt == 1 && 'merge-queue') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
+    expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
     expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     // A fork's pull request goes to GitHub's own machine whatever CI_RUNNER names: never a stranger's code on the owner's machine.
     const runner = "github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04'";
@@ -867,8 +866,9 @@ describe('the daily SDK job\'s push, run on a local origin', () => {
 const MAIN = `328749b${'0'.repeat(33)}`;
 const NIGHTLY = { GITHUB_REPOSITORY: 'example/briefy', GITHUB_SHA: MAIN, CI_NIGHTLY_OS: 'ubuntu-24.04' };
 const previousRun = (id = 1) => ({ id, head_sha: MAIN, head_branch: 'main', event: 'schedule', status: 'completed', conclusion: 'success' });
+const partsOf = (all: number): readonly string[] => Array.from({ length: all }, (_, i) => `${String(i + 1)}/${String(all)}`);
 const completeJobs = (platform = 'ubuntu-24.04', sha = MAIN) => [
-  `gates (${platform})`, `cli-hooks (${platform})`, `evals (${platform})`, ...(platform === 'macos-latest' ? [1, 2, 3, 4] : [1, 2, 3, 4, 5, 6, 7, 8]).map((shard, _, all) => `tests ${String(shard)}/${String(all.length)} (${platform})`),
+  `gates (${platform})`, `cli-hooks (${platform})`, `evals (${platform})`, ...partsOf(platform === 'macos-latest' ? 12 : 16).map((part) => `tests ${part} (${platform})`),
 ].map((name) => ({ name, head_sha: sha, status: 'completed', conclusion: 'success' }));
 
 /** GitHub's API shape at the existing runner boundary; never an account or a subprocess. */
