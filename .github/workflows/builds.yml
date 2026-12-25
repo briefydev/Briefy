@@ -1,0 +1,152 @@
+# Real projects built in Briefy's own sandbox and proxy, on GitHub's machines (`src/evals/builds`): an Android and an iOS
+# app, an Electron app, a language written in Rust, Java and native Node. A pull request that changes the sandbox runs the
+# Linux cases; a release, and a start by hand, the macOS cases too. The label `compare-builds` on the pull request, or
+# `compare` by hand, adds the macOS cases and runs each case on the code of `against` too, and with each entry of Briefy's
+# lists left out; the report puts them side by side. `terminals` by hand runs that job and no build.
+name: builds
+on:
+  workflow_dispatch:
+    inputs:
+      compare: { type: boolean, default: false, description: "Run each case on `against` too, and with each entry left out" }
+      against: { type: string, default: main, description: "The branch or commit to compare with" }
+      terminals: { type: boolean, default: false, description: "Run the job `terminals` alone, on one Mac" }
+  workflow_call:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    branches: [main]
+    paths:
+      - .github/workflows/builds.yml
+      - src/evals/builds/**
+      - src/harness/egress-policy.ts
+      - src/workers/cache-logins.ts
+      - src/workers/check-door.ts
+      - src/workers/code-host-door.ts
+      - src/workers/deps.ts
+      - src/workers/egress*.ts
+      - src/workers/env.ts
+      - src/workers/forward.ts
+      - src/workers/installed-*.ts
+      - src/workers/jail*.ts
+      - src/workers/java-trust.ts
+      - src/workers/pty.ts
+      - src/workers/scratch.ts
+      - "!src/workers/*.test.ts"
+      - src/workers/jail-tty.test.ts
+permissions: {}
+# Another label starts no build. Its run still enters a group, so it gets one of its own and cancels nothing.
+concurrency:
+  group: builds-${{ github.event.action == 'labeled' && github.event.label.name != 'compare-builds' && github.run_id || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  # Decides every run there is. An empty `macos` leaves the Macs out.
+  plan:
+    if: github.event.action != 'labeled' || github.event.label.name == 'compare-builds'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read }
+    outputs: { linux: "${{ steps.plan.outputs.linux }}", macos: "${{ steps.plan.outputs.macos }}" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - run: npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2 && echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - id: plan
+        run: bun src/evals/builds/plan.ts plan "$COMPARE" "$MACS"
+        env:
+          COMPARE: ${{ inputs.compare || contains(github.event.pull_request.labels.*.name, 'compare-builds') }}
+          MACS: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'compare-builds') }}
+  # The sandbox's own terminals and debugger, on a Mac: its tests, with the kernel that has the last word on them.
+  terminals:
+    needs: plan
+    if: needs.plan.outputs.macos != '[]'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - run: npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2 && echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner --reporter verbose src/workers/jail-tty.test.ts
+  # Six at a time: the organisation's machines are shared with the merge queue.
+  linux:
+    needs: plan
+    if: ${{ !inputs.terminals }}
+    strategy: { fail-fast: false, max-parallel: 6, matrix: { include: "${{ fromJSON(needs.plan.outputs.linux) }}" } }
+    name: "${{ matrix.case }} on Linux, ${{ matrix.side }}${{ matrix.left && ', no ' }}${{ matrix.left }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - if: matrix.side == 'without'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ inputs.against || 'main' }}", path: against, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      # Rust, Go and .NET as a user installs them: in a folder of their own in the home, named by each tool's variable.
+      - if: runner.environment == 'github-hosted' && matrix.case == 'own-tools'
+        run: |
+          own="$HOME/own-tools"; mkdir -p "$own/dotnet/sdk"
+          mv "$(rustup show home)" "$own/rustup"
+          cp -R "$(go env GOROOT)" "$own/go"
+          from=$(dirname "$(readlink -f "$(command -v dotnet)")"); sdk=$(cd / && dotnet --version)
+          cp "$from/dotnet" "$own/dotnet/"
+          for part in host shared packs "sdk/$sdk"; do [ ! -d "$from/$part" ] || cp -R "$from/$part" "$own/dotnet/$(dirname "$part")/"; done
+          printf '%s\n' "RUSTUP_HOME=$own/rustup" "GOROOT=$own/go" "DOTNET_ROOT=$own/dotnet" >> "$GITHUB_ENV"
+          printf '%s\n' "$own/go/bin" "$own/dotnet" >> "$GITHUB_PATH"
+      - if: runner.environment == 'github-hosted'
+        run: sh src/evals/builds/run.sh "$CASE" "$SIDE" "$LEFT"
+        env: { CASE: "${{ matrix.case }}", SIDE: "${{ matrix.side }}", LEFT: "${{ matrix.left }}" }
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: "builds-linux-${{ matrix.case }}-${{ matrix.side }}-${{ matrix.left }}", path: "${{ runner.temp }}/builds", if-no-files-found: ignore }
+  # Two machines at a time, and none beside `terminals`.
+  macos:
+    needs: [plan, terminals]
+    if: ${{ !cancelled() && !inputs.terminals && needs.plan.result == 'success' && needs.plan.outputs.macos != '[]' }}
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { include: "${{ fromJSON(needs.plan.outputs.macos) }}" } }
+    name: "${{ matrix.case }} on macOS, ${{ matrix.side }}${{ matrix.left && ', no ' }}${{ matrix.left }}"
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - if: matrix.side == 'without'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ inputs.against || 'main' }}", path: against, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - if: runner.environment == 'github-hosted'
+        run: sh src/evals/builds/run.sh "$CASE" "$SIDE" "$LEFT"
+        env: { CASE: "${{ matrix.case }}", SIDE: "${{ matrix.side }}", LEFT: "${{ matrix.left }}" }
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: "builds-macos-${{ matrix.case }}-${{ matrix.side }}-${{ matrix.left }}", path: "${{ runner.temp }}/builds", if-no-files-found: ignore }
+  report:
+    needs: [plan, linux, macos]
+    if: ${{ !cancelled() && !inputs.terminals && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - run: npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2 && echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { pattern: builds-*, path: outcomes, merge-multiple: true }
+      - run: mkdir -p outcomes && bun src/evals/builds/plan.ts report outcomes >> "$GITHUB_STEP_SUMMARY"

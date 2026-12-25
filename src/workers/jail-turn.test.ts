@@ -1,6 +1,6 @@
 // A turn's folder is open to the lines of that turn: every other sandbox is kept from reading and writing it, one drawn
 // before the folder was made included, and so are the file tools of a CLI outside the sandbox.
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -193,6 +193,16 @@ describe('the folder of a turn', () => {
     await expectClosed(cwd, [drawn(cwd)]);
     const folder = await anothers();
     expect(shellIn(drawn(cwd, [folder]), { cwd, home: homedir() })(`sh ${folder}/step.sh`).stdout).toBe('first\n');
+  });
+
+  // Most Linux machines' temp folder, over which bubblewrap lays one of the sandbox's own.
+  onHost('is there for its own turn’s lines, and kept from line to line, where the temp folder is /tmp itself', async () => {
+    const cwd = await tempDir();
+    vi.stubEnv('TMPDIR', '/tmp');
+    const folder = await anothers(), line = shellIn(drawn(cwd, [folder]), { cwd, home: homedir() });
+    expect(dirname(dirname(folder))).toBe(realpathSync('/tmp'));
+    expect(line(`export TMPDIR=${folder}; made=$(mktemp -d "$TMPDIR/build.XXXXXX") && echo two > "$made/two" && cat "$made/two"`).stdout).toBe('two\n');
+    expect(line(`cat ${folder}/build.*/two`).stdout).toBe('two\n');
   });
 
   onHost('is read, written and run from the sandbox of its own turn’s line', async () => {
