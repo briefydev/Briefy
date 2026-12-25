@@ -9,7 +9,7 @@ describe('a tool call, whichever route made it', () => {
   });
 
   it('writes the file each route’s file tool names', () => {
-    expect(['Write', 'Edit', 'MultiEdit', 'Read'].map((tool) => writtenBy(tool, { file_path: '/w/a.ts' }))).toEqual(['/w/a.ts', '/w/a.ts', '/w/a.ts', null]);
+    expect(['Write', 'Edit', 'MultiEdit', 'Read', 'constructor'].map((tool) => writtenBy(tool, { file_path: '/w/a.ts' }))).toEqual(['/w/a.ts', '/w/a.ts', '/w/a.ts', null, null]);
     expect(writtenBy('NotebookEdit', { notebook_path: 'n.ipynb' })).toBe('n.ipynb');
     expect(['write_file', 'edit_file', 'read_file'].map((tool) => writtenBy(tool, { path: 'src/a.ts' }))).toEqual(['src/a.ts', 'src/a.ts', null]);
   });
