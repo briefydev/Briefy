@@ -178,7 +178,11 @@ describe('the workflows', () => {
     expect(jobs.get('suspects')).toContain('git log --first-parent --format=\'- %h %s\' "$green..$GITHUB_SHA"');
     expect(jobs.get('suspects')).not.toContain('event=push');
     expect(jobs.get('suspects')).not.toContain('$GITHUB_SHA^1');
-    expect(jobs.get('tests')).toContain('shard: [1, 2, 3, 4]');
+    const tests = jobs.get('tests') ?? '', cut = "${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 4 || 8 }}";
+    expect(tests).toContain('shard: [1, 2, 3, 4, 5, 6, 7, 8]');
+    expect([...tests.matchAll(/\{ os: macos-latest, shard: (\d) \}/gu)].map((left) => left[1])).toEqual(['5', '6', '7', '8']);
+    expect(tests).toContain(`name: "tests ${cut} (\${{ matrix.os }})"`);
+    expect(tests).toContain(`npm test -- --shard=${cut}`);
   });
 
   it('skip CLA sign for owner and bot PR authors while retaining contributor signing and comment rechecks', () => {
@@ -864,7 +868,7 @@ const MAIN = `328749b${'0'.repeat(33)}`;
 const NIGHTLY = { GITHUB_REPOSITORY: 'example/briefy', GITHUB_SHA: MAIN, CI_NIGHTLY_OS: 'ubuntu-24.04' };
 const previousRun = (id = 1) => ({ id, head_sha: MAIN, head_branch: 'main', event: 'schedule', status: 'completed', conclusion: 'success' });
 const completeJobs = (platform = 'ubuntu-24.04', sha = MAIN) => [
-  `gates (${platform})`, `cli-hooks (${platform})`, `evals (${platform})`, ...[1, 2, 3, 4].map((shard) => `tests ${String(shard)}/4 (${platform})`),
+  `gates (${platform})`, `cli-hooks (${platform})`, `evals (${platform})`, ...(platform === 'macos-latest' ? [1, 2, 3, 4] : [1, 2, 3, 4, 5, 6, 7, 8]).map((shard, _, all) => `tests ${String(shard)}/${String(all.length)} (${platform})`),
 ].map((name) => ({ name, head_sha: sha, status: 'completed', conclusion: 'success' }));
 
 /** GitHub's API shape at the existing runner boundary; never an account or a subprocess. */
