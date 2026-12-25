@@ -1291,7 +1291,7 @@ describe("the home's line", () => {
   /** The logins a tool may keep among them, and beside each a file of a package that only sounds like one. */
   const AMONG = ['.bun/install/cache/a1.git/config', '.bun/install/cache/a1.git/modules/sub/config', '.bun/install/global/.npmrc', '.bun/install/global/bunfig.toml', '.cargo/git/db/a-1/config', '.cargo/git/checkouts/a-1/b2/.git/config', '.cargo/git/checkouts/a-1/b2/.git/config.worktree', '.cargo/registry/src/index/a/.netrc', '.cargo/registry/credentials.toml', 'go/pkg/mod/cache/vcs/a1/config', 'go/pkg/mod/cache/vcs/a1.info', `${CACHES}/pip/.pypirc`, `${CACHES}/pypoetry/auth.toml`, `${CACHES}/pypoetry/virtualenvs/a/src/b/.git/config`, `${CACHES}/pypoetry/virtualenvs/a/lib/b.dist-info/direct_url.json`, '.cache/uv/git-v2/db/a1/.git/config', '.cache/uv/credentials', '.yarn/berry/cache/.yarnrc.yml', `${CACHES}/pnpm/credentials.json`];
   const SOURCE = ['.bun/install/cache/@aws-sdk/types/credentials.js', '.cargo/registry/src/index/a/src/credentials/mod.rs', '.cargo/registry/src/index/a/config', '.cargo/git/db/a-1/HEAD', '.bun/install/cache/a1.git/packed-refs'];
-  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', 'Library/Python/3.15/lib/x', 'Library/pnpm/store/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'miniconda3/bin/python', 'miniconda3/lib/python3.12/os.py', 'sdk/go1.22.0/src/x', 'Library/Java/JavaVirtualMachines/x.jdk/x', 'Library/Android/sdk/x', ...INSTALLED, ...DOWNLOADED];
+  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', 'Library/Python/3.15/lib/x', 'Library/pnpm/store/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'miniconda3/bin/python', 'miniconda3/lib/python3.12/os.py', 'sdk/go1.22.0/src/x', 'Library/Java/JavaVirtualMachines/x.jdk/x', 'Library/Android/sdk/x', '.dotnet/dotnet', '.dotnet/sdk/11.0.100/x', '.dotnet/tools/.store/a/x', ...INSTALLED, ...DOWNLOADED];
   const homeWith = async (): Promise<string> => {
     const home = realpathSync(await tempDir());
     for (const file of [...LOGINS, ...TOOLS, '.other/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
@@ -1317,7 +1317,7 @@ describe("the home's line", () => {
       for (const file of LOGINS.filter((f) => f.startsWith('.') || f.startsWith('Library/Keychains'))) expect(keptSecret(join(home, file), home), file).toBe(true);
       for (const file of ['Documents/notes.txt', 'Downloads/a.pdf', 'code/readme']) expect([keptSecret(join(home, file), home), keptFromWorkers(join(home, file), home)], file).toEqual([false, true]);
       for (const file of TOOLS) expect([secretPlace(join(home, file), home), keptFromWorkers(join(home, file), home)], file).toEqual([false, false]);
-      expect(rules.reads(join(home, '.other/x'))).toBe(false);
+      expect([...['.other/x', '.dotnet/other/x'].map((file) => rules.reads(join(home, file))), rules.writes(join(home, '.dotnet/sdk/11.0.100/x'))]).toEqual([false, false, false]);
       for (const file of TOOLS) expect(rules.reads(join(home, file)), file).toBe(true);
       // The home and a folder passed through to what is opened are never listed.
       for (const dir of ['', '.cache', '.cache/huggingface', 'Library']) expect(rules.reads(join(home, dir)), dir).toBe(false);
@@ -1335,7 +1335,7 @@ describe("the home's line", () => {
       expect(list.findLastIndex(into)).toBeGreaterThan(0);
       expect(sealed).toBeGreaterThan(list.findLastIndex(into));
       for (const open of ['.gitconfig', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm', BROWSERS, '.cache/huggingface/hub', '.cache/torch', '.cargo/registry', '.cargo/git', 'go/pkg/mod', '.cache/uv']) expect(args, open).toContain(`--ro-bind-try ${join(home, open)} ${join(home, open)}`);
-      for (const closed of ['code', 'Documents', 'Downloads', 'token.txt', '.pgpass', '.other', '.cache/x', '.cache/huggingface/token', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings', '.cargo/config.toml', 'go/other']) expect(args, closed).not.toContain(join(home, closed));
+      for (const closed of ['code', 'Documents', 'Downloads', 'token.txt', '.pgpass', '.other', '.dotnet/other', '.cache/x', '.cache/huggingface/token', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings', '.cargo/config.toml', 'go/other']) expect(args, closed).not.toContain(join(home, closed));
       // A folder on your PATH in a secret folder is hidden with it, and no folder that tmpfs took away is sealed: a chmod
       // of one not there stopped every spawn.
       const codex = join(home, '.codex');

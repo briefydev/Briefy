@@ -24,6 +24,9 @@ import { installedCaches } from './installed-caches.js';
 import { installedPrograms, lookForInstalled } from './installed-programs.js';
 import { jailTemps, NPM_CONTENT, trustBundles } from './scratch.js';
 
+/** What .NET runs from in `~/.dotnet`, where its install script puts it, by the names in its docs (`distribution-packaging.md`),
+ *  with the tools installed for the user. A link in a system folder may be all that leads there. */
+const DOTNET: readonly string[] = ['dotnet', 'dnx', 'host', 'sdk', 'shared', 'packs', 'templates', 'template-packs', 'sdk-manifests', 'library-packs', 'metadata', 'tools'];
 /** Open under the home, each as a path from it. One with a folder in it opens that much of its first folder alone:
  *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins; `.npm/_cacache` is npm's,
  *  and the logs of your own commands lie beside it. Not `.cache`: tools keep
@@ -39,6 +42,7 @@ const OPEN: readonly string[] = [
   '.local/lib', '.local/share/pnpm', '.local/share/mise', '.local/share/uv/python', '.local/share/uv/tools', 'Library/Python', 'Library/pnpm',
   'Library/Java/JavaVirtualMachines', 'Library/Android/sdk', 'Android/Sdk', 'sdk',
   '.nvm/versions', '.pyenv', '.rbenv', '.nodenv', '.goenv', '.asdf', '.volta', '.sdkman/candidates', '.config/composer/vendor', '.composer/vendor',
+  ...DOTNET.map((name) => join('.dotnet', name)),
 ];
 
 /** `a/b/c` → `a`, `a/b`. */
