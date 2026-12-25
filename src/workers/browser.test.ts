@@ -2,7 +2,7 @@
 // was granted and no other. The session tests run the real headless shell where `briefy setup browser` put one.
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { briefLine, compileIntent, type Mode } from '../core/intent.js';
@@ -388,6 +388,9 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     }
   });
 
+  /** The ports a browser opens for no page (the Fetch standard's bad ports), from the first a test's doors can have. */
+  const NEVER_OPENED: ReadonlySet<number> = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+
   // The routes see a redirect's first request alone, so what refuses the last hop here is the proxy (`browser-proxy.ts`).
   onHost('follows a redirect chain hop by hop, and stops it before a host not granted or a door of Briefy’s', async () => {
     const reached: string[] = [];
@@ -397,10 +400,14 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       if (to === null) { reached.push(`${req.headers.host ?? ''}${pathname}`); res.end('the end of the chain'); }
       else res.writeHead(302, { location: to }).end();
     });
-    const door = createServer((_req, res) => { reached.push('door'); res.end('a door'); });
-    onTestFinished(async () => { await Promise.all([site, door].map((s) => new Promise<void>((done) => { s.close(() => { done(); }); s.closeAllConnections(); }))); });
+    const doors: Server[] = [];
+    const drawn = (): Promise<number> => { const door = createServer((_req, res) => { reached.push('door'); res.end('a door'); }); doors.push(door); return listenDoor(door); };
+    onTestFinished(async () => { await Promise.all([site, ...doors].map((s) => new Promise<void>((done) => { s.close(() => { done(); }); s.closeAllConnections(); }))); });
     const here = `http://127.0.0.1:${String(await listenLocal(site))}`;
-    const doorUrl = `http://127.0.0.1:${String(await listenDoor(door))}/`;
+    // Chrome itself refuses some ports, and Briefy's refusal is then never reached: a door on one is held, and another drawn.
+    let door = await drawn();
+    while (NEVER_OPENED.has(door)) door = await drawn();
+    const doorUrl = `http://127.0.0.1:${String(door)}/`;
     // This machine by an address that is not one of loopback's names: a host to be granted, answered by the same site.
     const named = '[::ffff:7f00:1]';
     const elsewhere = `${here.replace('127.0.0.1', named)}/elsewhere`;
