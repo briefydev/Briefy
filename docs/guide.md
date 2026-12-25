@@ -963,6 +963,7 @@ sandbox too:
   `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
   the chat runs and each of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page)
   a new, empty one in `/tmp`, removed when it ends or is stopped, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
+  A command that runs with no sandbox is given none of these folders, nor Briefy's tool home: its tools use your own folders.
   What you installed under a cache is named to a sandboxed command by its tool's own variable and opened read-only:
   Playwright's browsers (`PLAYWRIGHT_BROWSERS_PATH`), Cypress's binary (`CYPRESS_CACHE_FOLDER`), Deno's modules
   (`DENO_DIR`), Puppeteer's browsers (`PUPPETEER_CACHE_DIR`), Corepack's package managers (`COREPACK_HOME`), Hugging
