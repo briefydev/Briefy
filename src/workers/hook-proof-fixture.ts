@@ -41,6 +41,8 @@ export type ProvenCli = {
   readonly server?: (file: string) => Call;
   /** Starts a subagent on this text. Left out for a CLI that has none. */
   readonly subagent?: (prompt: string) => Call;
+  /** The tool its subagent must hand its answer over with, by each name a version has for it. */
+  readonly answersWith?: readonly string[];
   /** The user's own setup under `root`, their home, with the hook as Briefy gives it, and how the CLI is started on it. */
   readonly setUp: (at: ProofPlace) => { readonly files: Readonly<Record<string, string>>; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
 };
@@ -75,7 +77,7 @@ const answer = ({ stream }: { readonly stream: boolean }, message: object, why: 
 };
 /** The model's turn: the next call, by how many have come back, then `over`. A request with no tools, as for a title, is
  *  answered at once, and one it cannot read is told to `unread` and refused. */
-const turnOf = ({ session, inside }: Calls, { over, unread }: { readonly over: () => void; readonly unread: (what: string) => void }) => ({ url, body }: Heard): Said => {
+const turnOf = ({ session, inside }: Calls, { answersWith = [] }: ProvenCli, { over, unread }: { readonly over: () => void; readonly unread: (what: string) => void }) => ({ url, body }: Heard): Said => {
   const read = asked.safeParse(body);
   if (!read.success) {
     unread(`${url}: ${z.prettifyError(read.error)}`);
@@ -86,12 +88,14 @@ const turnOf = ({ session, inside }: Calls, { over, unread }: { readonly over: (
   // The session may be told of its subagent's text again, and is known by the first call it made.
   const told = messages.some(({ role, content }) => role === 'user' && JSON.stringify(content).includes(SUBAGENT)), calls = told && !messages.some((message) => message.tool_call_id === FIRST) ? inside : session;
   const ran = messages.filter(({ role }) => role === 'tool').length, call = calls[ran];
-  if (call === undefined) {
-    if (calls === session) over();
-    return answer(request, { content: 'done' }, 'stop');
-  }
-  const takes = tools.find((tool) => tool.function.name === call.tool)?.function.parameters?.properties, id = `${calls === session ? CALL : 'inside-'}${String(ran)}`;
-  return answer(request, { content: null, tool_calls: [{ index: 0, id, type: 'function', function: { name: call.tool, arguments: JSON.stringify(taken(call, takes)) } }] }, 'tool_calls');
+  const makes = (made: Call): Said => {
+    const takes = tools.find((tool) => tool.function.name === made.tool)?.function.parameters?.properties, id = `${calls === session ? CALL : 'inside-'}${String(ran)}`;
+    return answer(request, { content: null, tool_calls: [{ index: 0, id, type: 'function', function: { name: made.tool, arguments: JSON.stringify(taken(made, takes)) } }] }, 'tool_calls');
+  };
+  if (call !== undefined) return makes(call);
+  if (calls === session) over();
+  const handsOver = tools.find((tool) => answersWith.includes(tool.function.name))?.function.name;
+  return handsOver === undefined ? answer(request, { content: 'done' }, 'stop') : makes({ tool: handsOver, args: { summary: 'done' } });
 };
 
 /** A tool server with one tool, which makes the file it is given in the folder it was started for. */
@@ -147,7 +151,7 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
   const { facts } = roomHome({ vendorHome: join(root, 'home'), workerId: '' });
   const unread: string[] = [];
   let over = false, drawn = '', wrote = Date.now();
-  const model = await standIn(turnOf(calls, { over: () => { over = true; }, unread: (what) => { unread.push(what); } })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });
+  const model = await standIn(turnOf(calls, cli, { over: () => { over = true; }, unread: (what) => { unread.push(what); } })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });
   const hooks = hooksFor(facts, sameNames(['PreToolUse']), (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
   const { files, args, env } = cli.setUp({ root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } });
   for (const [name, text] of Object.entries({ 'server.mjs': TOOL_SERVER, ...files })) writeMade(join(root, name), text);

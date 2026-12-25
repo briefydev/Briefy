@@ -1,0 +1,32 @@
+{
+  "archives": {
+    "linux-x64": {
+      "url": "https://github.com/aaif-goose/goose/releases/download/v1.55.0/goose-x86_64-unknown-linux-gnu.tar.gz",
+      "checksum": {
+        "digest": "fd3932908328fac850ca7ad2a8289c744e0c2ddaf4c5a2338709fb17a00b3a4c"
+      },
+      "wrappedIn": "."
+    },
+    "linux-arm64": {
+      "url": "https://github.com/aaif-goose/goose/releases/download/v1.55.0/goose-aarch64-unknown-linux-gnu.tar.gz",
+      "checksum": {
+        "digest": "ea83f59bb165a3d999dd00edf69a58028747f31e404b96f0153452c6b1651188"
+      },
+      "wrappedIn": "."
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/aaif-goose/goose/releases/download/v1.55.0/goose-aarch64-apple-darwin.tar.gz",
+      "checksum": {
+        "digest": "153425d6dc3a49afce85e70009eff87f6020e3ed029bb56fae1b523f7f2d8107"
+      },
+      "wrappedIn": "."
+    },
+    "darwin-x64": {
+      "url": "https://github.com/aaif-goose/goose/releases/download/v1.55.0/goose-x86_64-apple-darwin.tar.gz",
+      "checksum": {
+        "digest": "2b1001ba0a5d0064b7a28b84d6bb53c91ab5f63916e86c8b4bc688240dcf392e"
+      },
+      "wrappedIn": "."
+    }
+  }
+}

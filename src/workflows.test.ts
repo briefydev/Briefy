@@ -709,29 +709,39 @@ describe('the first step of a job the merge queue runs', () => {
 
 describe('the job that runs the real CLIs', () => {
   const body = jobsOf(text('ci.yml')).jobs.get('cli-hooks') ?? '';
-  const said = (id: string, bin: string): ReturnType<typeof spawnSync> => spawnSync('bash', ['-e', '-c', stepRun(body, id)], {
-    cwd: join(import.meta.dirname, '..'), encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, RUNNER_TEMP: bin, GITHUB_PATH: join(bin, 'path') },
+  const said = (id: string, bin: string, cwd = join(import.meta.dirname, '..')): ReturnType<typeof spawnSync> => spawnSync('bash', ['-e', '-c', stepRun(body, id)], {
+    cwd, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, RUNNER_TEMP: bin, GITHUB_PATH: join(bin, 'path') },
   });
 
   /** An npm that installs a package with a program of its CLI's name and this `package.json`. */
   const installs = (pkg: object): string => `#!/bin/sh\nname=\${4##*/}\nat="$4/lib/node_modules/\${6%@*}"\nmkdir -p "$4/bin" "$at"\nprintf '#!/bin/sh\\n' > "$4/bin/\${name%%-*}"\nchmod +x "$4/bin/\${name%%-*}"\ncat > "$at/package.json" << 'END'\n${JSON.stringify(pkg)}\nEND\n`;
 
+  /** A curl that fetches this archive, whatever it is asked for. */
+  const fetches = (archive: string): string => `#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\ncp "${archive}" "$2"\n`;
+
+  const WRONG = '0'.repeat(64);
   onHost.each([
-    ['takes a program that its package names as an archive', (sum: string) => sum, true],
-    ['installs no program whose checksum is another', () => '0'.repeat(64), false],
-  ] as const)('%s', (_, named, taken) => {
+    ['takes the archives that a package and this repository name', {}, ['packaged-1.0.0', 'released-1.0.0']],
+    ['installs no program whose checksum is not its package’s', { packaged: WRONG }, ['released-1.0.0']],
+    ['installs no program whose checksum is not this repository’s', { released: WRONG }, ['packaged-1.0.0']],
+  ] as const)('%s', (_, wrong: { readonly packaged?: string; readonly released?: string }, installed) => {
     standIns((bin) => {
-      // One archive serves each CLI: a folder with a program of each name.
-      const folder = join(bin, 'made', 'inside'), archive = join(bin, 'made.tar.gz');
-      mkdirSync(folder, { recursive: true });
-      for (const cli of ['copilot', 'crush', 'kimi', 'pi']) writeFileSync(join(folder, cli), '#!/bin/sh\n', { mode: 0o755 });
+      const folder = join(bin, 'made', 'inside'), archive = join(bin, 'made.tar.gz'), checkout = join(bin, 'checkout');
+      for (const dir of [folder, join(checkout, 'src', 'workers'), join(checkout, '.github', 'clis')]) mkdirSync(dir, { recursive: true });
+      for (const cli of ['packaged', 'released']) {
+        writeFileSync(join(folder, cli), '#!/bin/sh\n', { mode: 0o755 });
+        writeFileSync(join(checkout, 'src', 'workers', `${cli}-hook-proof.test.ts`), `const RELEASES = { cli: '${cli}', pkg: 'made/${cli}', versions: ['1.0.0'] } as const;\n`);
+      }
       expect(spawnSync('tar', ['-czf', archive, '-C', join(bin, 'made'), 'inside']).status).toBe(0);
-      const digest = named(createHash('sha256').update(readFileSync(archive)).digest('hex'));
+      const sum = createHash('sha256').update(readFileSync(archive)).digest('hex');
       const node = spawnSync('node', ['-p', 'process.platform + "-" + process.arch'], { encoding: 'utf8' }).stdout.trim();
-      writeFileSync(join(bin, 'npm'), installs({ archives: { [node]: { url: 'https://example.com/a.tar.gz', checksum: { digest }, wrappedIn: 'inside' } } }), { mode: 0o755 });
-      writeFileSync(join(bin, 'curl'), `#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\ncp "${archive}" "$2"\n`, { mode: 0o755 });
-      const ran = said('clis', bin), linked = readdirSync(join(bin, 'clis')).map((name) => readlinkSync(join(bin, 'clis', name)));
-      expect([ran.status === 0, linked.length > 0, linked.every((at) => at.includes('/inside/'))]).toEqual([taken, taken, true]);
+      const names = (digest: string): object => ({ archives: { [node]: { url: 'https://example.com/a.tar.gz', checksum: { digest }, wrappedIn: 'inside' } } });
+      writeFileSync(join(checkout, '.github', 'clis', 'released-1.0.0.json'), JSON.stringify(names(wrong.released ?? sum)));
+      writeFileSync(join(bin, 'npm'), installs(names(wrong.packaged ?? sum)), { mode: 0o755 });
+      writeFileSync(join(bin, 'curl'), fetches(archive), { mode: 0o755 });
+      const ran = said('clis', bin, checkout), linked = readdirSync(join(bin, 'clis')).toSorted();
+      expect([ran.status === 0, linked]).toEqual([installed.length === 2, installed]);
+      expect(linked.every((name) => readlinkSync(join(bin, 'clis', name)).includes('/inside/'))).toBe(true);
     });
   });
 
@@ -743,6 +753,11 @@ describe('the job that runs the real CLIs', () => {
     });
     standIns((bin) => {
       writeFileSync(join(bin, 'npm'), installs({}), { mode: 0o755 });
+      // Goose is fetched as an archive with its program at the top, and its checksum is for the real one.
+      writeFileSync(join(bin, 'goose'), '#!/bin/sh\n', { mode: 0o755 });
+      expect(spawnSync('tar', ['-czf', join(bin, 'goose.tar.gz'), '-C', bin, 'goose']).status).toBe(0);
+      writeFileSync(join(bin, 'curl'), fetches(join(bin, 'goose.tar.gz')), { mode: 0o755 });
+      writeFileSync(join(bin, 'shasum'), '#!/bin/sh\ncat > /dev/null\n', { mode: 0o755 });
       const ran = said('clis', bin);
       expect([ran.status, ran.stderr]).toEqual([0, '']);
       expect(readdirSync(join(bin, 'clis')).toSorted()).toEqual(named.toSorted());
