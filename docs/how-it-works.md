@@ -829,8 +829,10 @@ back to Codex's own sandbox, and the native Codex session does not start.
   forwarder, and a host not on the list is asked on a card. A host on the list, or one an "always for this repo" or
   an "any site for this task" covers, goes through without a card but not unrecorded: each worker's first reach of each site and port is a task
   alert, one your answer covers shown in the conversation and the list's kept in the trace. A process that calls the proxy without
-  its worker's password reaches the list alone, nothing a card or a grant gives; it is not refused there, and its first
-  reach of each site and port is kept in the trace the same way, as a caller without its worker's password, on no task.
+  its worker's password reaches the list alone, nothing a card or a grant gives. For any other site it is asked for the
+  password (407), so a client that sends one only when asked, as git and Java do, sends it then and the site's card comes
+  up. On the list it is let through, and its first reach of each site and port is kept in the trace the same way, as a
+  caller without its worker's password, on no task.
   While the store cannot be written, a reach is said in the daemon's log and written at a later reach once it can be;
   a restart before then leaves the log line alone. A room kept by the holder process answers the list itself and
   records none of it yet. On macOS the jail also leaves this machine's own local ports open: all but Briefy's reserved

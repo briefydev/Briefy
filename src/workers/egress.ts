@@ -130,13 +130,14 @@ const UNREADABLE = 'Request refused: no readable host and port.\n';
 const BAD_TARGET = `HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${String(Buffer.byteLength(UNREADABLE))}\r\n\r\n${UNREADABLE}`;
 const OPENED = 'HTTP/1.1 200 Connection Established\r\n\r\n';
 const TOO_MANY = 'HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n';
-/** **A strict proxy asks a caller it does not know for its password** (RFC 9110, 407): a client that sends its proxy
- *  login only once challenged — git, whose default `http.proxyAuthMethod` is `anyauth` — sends it then. */
+/** **A caller the proxy does not know is asked for its password** (RFC 9110, 407): a client that sends its proxy login
+ *  only once challenged — git, whose default `http.proxyAuthMethod` is `anyauth`, and Java — sends it then. */
 const PROXY_AUTH = 407;
 const CHALLENGE = 'Basic realm="briefy"';
 const ASK_LOGIN = `HTTP/1.1 ${String(PROXY_AUTH)} Proxy Authentication Required\r\nProxy-Authenticate: ${CHALLENGE}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
-/** Whether the proxy asks this caller for its password rather than deciding: strict, and it gave none it knows. */
-const asksLogin = (ways: Ways, who: Who): boolean => ways.strict && !who.known;
+/** Whether the proxy asks this caller for its password rather than deciding: it gave none it knows, and the proxy is
+ *  strict or the site is off the list, which is asked for in a worker's name alone. */
+const asksLogin = (ways: Ways, who: Who, to: Omit<EgressAsk, 'workerId'>): boolean => !who.known && (ways.strict || !onList(to.host, to.port, to.tunnel));
 const LOOPBACK = '127.0.0.1';
 /** A worker's password: 144 random bits, in the characters a URL's userinfo takes as they are. */
 const PASSWORD_BYTES = 18;
@@ -210,11 +211,14 @@ const leftBy = (caller: Socket | ServerResponse): AbortSignal => {
   return gone.signal;
 };
 
+/** A tunnel's port as the list and the policy are told it: none for 443. */
+const tunnelled = (port: number): Pick<EgressAsk, 'port' | 'tunnel'> => (port === HTTPS ? {} : { port, tunnel: true });
+
 /** Whether a caller may open a tunnel. A door answers on 443 alone, so its host is reached on no other port, but for an
  *  open session, whose own proxy carries every port. */
 const mayTunnel = async (ways: Ways, to: Address, who: Who, client: Socket): Promise<boolean | null> => {
   if (to.port !== HTTPS && ways.open === undefined && ways.doorOf(to.host, who.workerId) !== null) return false;
-  return allowed(ways, to.host, who, { ...(to.port === HTTPS ? {} : { port: to.port, tunnel: true as const }), left: ways.follows ? leftBy(client) : undefined });
+  return allowed(ways, to.host, who, { ...tunnelled(to.port), left: ways.follows ? leftBy(client) : undefined });
 };
 
 /** An https tunnel, opened only where the policy lets the host through. */
@@ -226,9 +230,8 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
     return;
   }
   const host = hostOf(url);
-  const port = Number(url.port || HTTPS);
-  const who = ways.who(req);
-  if (asksLogin(ways, who)) {
+  const port = Number(url.port || HTTPS), who = ways.who(req);
+  if (asksLogin(ways, who, { host, ...tunnelled(port) })) {
     client.end(ASK_LOGIN);
     return;
   }
@@ -270,7 +273,7 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
   const host = hostOf(url);
   const port = Number(url.port || HTTP);
   const who = ways.who(req);
-  if (asksLogin(ways, who)) {
+  if (asksLogin(ways, who, { host, port })) {
     res.writeHead(PROXY_AUTH, { 'proxy-authenticate': CHALLENGE }).end();
     return;
   }

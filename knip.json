@@ -30,6 +30,7 @@
   "ignoreBinaries": [
     "bwrap",
     "ffmpeg",
+    "java",
     "plutil",
     "xdg-settings",
     "mkfifo",
