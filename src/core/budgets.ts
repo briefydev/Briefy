@@ -331,6 +331,8 @@ export const RAW = {
   // Tool outputs a round is still shown whole once its window is filling; older ones are masked in steps of this
   // (`workers/mask.ts`). The Complexity Trap's tuned M on SWE-bench Verified (2025): a dated option (R23), never a law.
   keepOutputs: 10,
+  wordWaitFirstMs: 10_000, // a model server on this machine silent this long after a request: the row says what it waits on
+  wordWaitEveryMs: 60_000, // …and again each minute, with how long it has waited
 } as const;
 
 /** Making a folder a repo: what the offer counts, and what it refuses outright. A first commit is irreversible,

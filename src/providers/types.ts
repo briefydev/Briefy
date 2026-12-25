@@ -220,7 +220,7 @@ export type StreamEvent = (
   /** The vendor's request failed and it is trying again by itself (`retry.ts`) — news, never the turn's end.
    *  `attempt`/`of`: its own count, null where it waits for the network with no count; `inMs`: its wait, where said;
    *  `why`: the vendor's own words, where `reason` sums them up in one. */
-  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string; readonly cause?: Cause }
+  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string; readonly cause?: Cause; /** The wait said last, said again with how long it has lasted: the row's line moves, and nothing new is told. */ readonly again?: true }
   /** What the model says it is doing, which is not its answer (task row 81): a preamble its vendor marks as one ("I'll
    *  check the board first"). The status row's words, never the reply's. */
   | { readonly type: 'doing'; readonly text: string }
@@ -273,6 +273,9 @@ export type Provider = {
   /** **A model server on this machine** (`LocalServer`): where it sends, so conversations on one of its models take
    *  turns (`model-turns.ts`). Absent on a vendor's API and an endpoint of the developer's own. */
   readonly local?: LocalServer & { readonly server: string };
+  /** **No clock ends the wait for this path's first word**: a model server on this machine, `local` or at a loopback
+   *  address, says nothing while it loads the model and reads the prompt, however long that takes. */
+  readonly slowToStart?: true;
   /** The window its model server last said it runs a model at, read without asking, null until it has said one: the most
    *  one answer there may write (`models.ts roundRoom`). Absent on a vendor's API. */
   readonly windowSaid?: (model: string) => number | null;

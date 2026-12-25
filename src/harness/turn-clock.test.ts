@@ -90,7 +90,7 @@ const dropsOnce = (sent: string[]): WorkerAdapter =>
 
 /** A worker on a local model another conversation holds until `giveBack`: Briefy's own API worker, its server a stand-in
  *  whose model says its first word `slowMs` after it is asked, then reports. */
-const onLocalModel = (slowMs = 0) => {
+const onLocalModel = (slowMs = 0, more: Pick<Provider, 'slowToStart'> = {}) => {
   let legs = 0, asked = 0;
   const inputs: string[] = [], heard: (readonly string[])[] = [];
   const provider: Provider = { ...standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
@@ -99,7 +99,7 @@ const onLocalModel = (slowMs = 0) => {
     await new Promise((resolve) => setTimeout(resolve, slowMs));
     yield { type: 'tool_call', call: { id: 'r1', name: 'report', input: emptyReport({ summary: 'after its turn' }) } };
     yield { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'tool', providerTtftMs: null };
-  }), local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, named: (model) => model } };
+  }), local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, named: (model) => model }, ...more };
   const other = modelTurn(provider, 'qwen3:8b');
   const raw = rawAdapter({ id: 'raw-ollama', model: 'qwen3:8b', window: 100_000, quota: 'plan', open: () => provider });
   const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
@@ -455,6 +455,16 @@ describe('a turn past its clock', () => {
     expect(outcome.ok && outcome.value.summary).toBe('after its turn');
     expect(s.alerts.filter((line) => vendorWaiting(line) !== null)).toEqual([]);
     expect(s.b.asker.pending().filter((q) => q.questionId === 'model-fallback')).toEqual([]);
+  }, 60_000);
+
+  // A server says nothing while it loads the model: the session was ended at the first-event limit and its work begun again.
+  it('leaves a leg waiting for the first word of a model that loads past the first-event limit, on its one session', async () => {
+    const local = onLocalModel(FIRST_EVENT_MS * 5, { slowToStart: true });
+    local.giveBack();
+    const s = await started(local.adapter, { turnMs: WAIT_MS }, 'investigate');
+    onTestFinished(async () => { s.b.tasks.kill('7'); await s.b.stop(); });
+    const outcome = await s.running;
+    expect([outcome.ok && outcome.value.summary, local.legs(), local.asked(), s.failed]).toEqual(['after its turn', 1, 1, []]);
   }, 60_000);
 
   // Nothing stopped a leg waiting its turn: a raw worker's interrupt did nothing, and the wait held the clocks.

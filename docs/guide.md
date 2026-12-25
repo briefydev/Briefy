@@ -452,7 +452,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   since the answer is the whole of its work; a review given this way never counts as a clean one. An implement task
   with no work left stops without a report.
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
-  interrupted after five minutes; a card waiting on you, or a wait for its turn on a local model, holds the clock. Before work has begun, Briefy allows at most
+  interrupted after five minutes; a card waiting on you, or a wait for its turn on a local model or for that
+  model's first word, holds the clock. Before work has begun, Briefy allows at most
   two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting
   to the upload route** (#3), `/resume 3` starts it again with new attempts. Work already done stays in its checkout
   or on its branch.
@@ -591,9 +592,11 @@ are not asked again until the picker, `briefy doctor` or a failed request asks t
 is. A model you pick is asked one short question first; a local model that is still loading when 20 seconds have passed
 is said to have not answered yet, and the question runs on so the load finishes for your first line rather than starting
 again; its answer, when it comes, is said too. Until a local model's first word, the working line says what it waits
-on, asked of Ollama once as the turn starts: that the model is loading first, or that it is loaded and reads the chat.
-Where the server does not say, the line says there is no word yet and why that can take a while. Then it says that it is
-thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
+on, asked of Ollama once as the turn starts: that the model is loading first, or that it is loaded and reads the
+conversation. Where the server does not say, the line says there is no word yet and why that can take a while. No time
+limit ends that wait for Ollama or for a server you added at an address of this machine (`localhost`, `127.0.0.1`): it
+lasts until the model answers or you stop it. A worker's row says the same after ten seconds and then each minute, with
+how long it has waited. Then the line says that it is thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
 turns, a whole turn each, so each keeps its prompt in the model's cache; the one waiting says it waits for the model,
 and says so again when its turn comes. The chat's turn includes the summary it writes of itself when its conversation
 restarts, and the picker's question, the judge's, and the one on your environment's variable names wait their turn
