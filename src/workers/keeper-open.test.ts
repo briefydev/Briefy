@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, vi } from 'vitest';
 import { z } from 'zod';
 import { createBus } from '../core/events.js';
+import { digestsOf } from '../core/known-digests.js';
 import { paths } from '../core/paths.js';
 import { workerEnv } from './env.js';
 import { rawSpawn, tempDir, until } from './fixture.js';
@@ -13,6 +14,7 @@ import { detectJailBackend, jailFor, type JailSpec } from './jail.js';
 import { ended, onHost, signalPid } from './jail-fixture.js';
 import { contactKeeper } from './keeper-contact.js';
 import { claimed, endRooms, runAs } from './keeper-fixture.js';
+import { KNOWN } from './keeper-known.js';
 import { keeperPacket } from './keeper-packet.js';
 import type { KeeperPeer } from './keeper-peer.js';
 import { placeOf, PROTOCOL } from './keeper-place.js';
@@ -167,6 +169,21 @@ describe('a session and the daemon that started again', () => {
     expect(await h.begun(2)).toMatchObject({ outside: true, mark: VALUE });
     await startsWithNone(h);
     expect(await h.ask({ environment: undefined })).toEqual({ open: true, live: true, row: [NO_SANDBOX] });
+  }));
+});
+
+describe('the known secrets of a holder', () => {
+  onHost('are taken from its daemon alone and for a session with no sandbox alone, and written nowhere', () => run(async (h) => {
+    const list = digestsOf([{ said: 'the value of THEIR_WORD', value: 'a-value-of-the-persons' }], ['THEIR_WORD'], 'the-digest-key-of-this-case');
+    await h.ask();
+    expect((await h.call(KNOWN, list)).ok).toBe(false);
+    await h.call('close', { workerId: 'room-1' });
+    await h.ask({ environment: terminal() });
+    const stray = await claimed(h.home, () => null, { protocol: PROTOCOL, token: 'not-the-token', generation: 0 });
+    try {
+      expect([(await h.call(KNOWN, list)).ok, stray.ok, (await stray.peer.call(KNOWN, list)).ok]).toEqual([true, false, false]);
+    } finally { stray.peer.close(); }
+    for (const part of [list.key, 'THEIR_WORD', ...list.values.map(({ digest }) => digest)]) expect(h.everythingSaid()).not.toContain(part);
   }));
 });
 

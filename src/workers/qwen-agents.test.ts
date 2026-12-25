@@ -23,7 +23,7 @@ const handed = async (input: unknown, { user = {}, project = {}, elsewhere = {} 
     if (method === ON_CARD) asked.push(cardAsked.parse(value).call.handOver);
     return Promise.resolve(ok(method === ON_CARD ? { refused: NO } : null));
   };
-  const calls = sessionCalls({ workerId: 'room-1', ask, reads: QWEN_READS, at: { cwd, env: { QWEN_HOME: home } }, weigh: () => Promise.resolve(null), asks: () => undefined });
+  const calls = sessionCalls({ workerId: 'room-1', ask, reads: QWEN_READS, at: { cwd, env: { QWEN_HOME: home } }, weigh: () => Promise.resolve(null), whole: () => false, slow: () => undefined, asks: () => undefined });
   return { said: await calls({ tool: 'agent', input, id: 'c-1', log: '', cwd: folder }), asked };
 };
 const GOES = { said: null, asked: [] };

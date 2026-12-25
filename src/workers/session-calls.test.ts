@@ -2,7 +2,8 @@
 // secret and a publish are refused.
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { digestsOf, dropDigests, holdDigests, MOST_STRETCHES } from '../core/known-digests.js';
 import { err, ok, type Result } from '../core/result.js';
 import { scan } from '../core/shell-scan.js';
 import { MOVED_CALL, NOT_ANSWERING } from '../core/words.js';
@@ -11,15 +12,18 @@ import { sessionsHeld } from '../tools/session-held.js';
 import { MARKED_CLI } from './adapter.js';
 import { claudeCodeAdapter } from './claude-code.js';
 import { tempDir, until } from './fixture.js';
+import { roomDoors } from './index.js';
 import { callsAt, lastAsked, LATE, sessionCalls, type SessionReads } from './session-calls.js';
 
 const reads = claudeCodeAdapter.room?.reads;
 if (reads === undefined) throw new Error('the CLI’s calls are not read');
+/** A holder that has no list of the secrets Briefy knows. */
+const UNKNOWN = { whole: () => false, slow: () => undefined } as const;
 const GONE = err('the daemon is reconnecting');
 const said = async (tool: string, input: object, answer: Result<unknown, string>, by: SessionReads = reads): Promise<{ readonly said: unknown; readonly asked: readonly unknown[]; readonly waits: readonly string[] }> => {
   const cwd = await tempDir(), asked: unknown[] = [], waits: string[] = [];
   await writeFile(join(cwd, '.env'), 'SERVICE_KEY=held\n');
-  const calls = sessionCalls({ workerId: 'room-1', ask: (...call) => { asked.push(call); return Promise.resolve(answer); }, reads: by, weigh: sessionsHeld.weigh(cwd), asks: (id) => { waits.push(id); } });
+  const calls = sessionCalls({ workerId: 'room-1', ask: (...call) => { asked.push(call); return Promise.resolve(answer); }, reads: by, weigh: sessionsHeld.weigh(cwd), ...UNKNOWN, asks: (id) => { waits.push(id); } });
   return { said: await calls({ tool, input, id: 'c-1', log: '', cwd: '' }), asked, waits };
 };
 
@@ -57,7 +61,7 @@ describe('a call of a session with no sandbox', () => {
 
   it('that cannot be read is the CLI’s own by the daemon’s word, and with no daemon is not run and may be made again', async () => {
     const answered = async (answer: Result<unknown, string>): Promise<unknown> =>
-      sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(answer), reads, weigh: () => Promise.reject(new Error('unreadable')), asks: () => undefined })({ tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '', cwd: '' });
+      sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(answer), reads, weigh: () => Promise.reject(new Error('unreadable')), ...UNKNOWN, asks: () => undefined })({ tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '', cwd: '' });
     expect([await answered(ok(null)), await answered(GONE)]).toEqual([null, { refused: 'not run yet: Briefy could not read this call, which is no rule against it, and Briefy could not be asked. Open Briefy, then try again.' }]);
   });
 
@@ -71,7 +75,7 @@ describe('a call of a session with no sandbox', () => {
   it('has its hook told that it is asked about before the daemon answers, and no other call', async () => {
     const cwd = await tempDir(), told: string[] = [];
     const run = (command: string, answer: Promise<Result<unknown, string>>): ReturnType<ReturnType<typeof sessionCalls>> => {
-      const calls = sessionCalls({ workerId: 'room-1', ask: () => answer, reads, weigh: sessionsHeld.weigh(cwd), asks: () => undefined });
+      const calls = sessionCalls({ workerId: 'room-1', ask: () => answer, reads, weigh: sessionsHeld.weigh(cwd), ...UNKNOWN, asks: () => undefined });
       return calls({ tool: 'Bash', input: { command }, id: 'c-1', log: '', cwd: '' }, { signal: new AbortController().signal, asked: () => { told.push(command); } });
     };
     expect([await run('npm test', Promise.resolve(ok(null))), told]).toEqual([null, []]);
@@ -85,7 +89,7 @@ describe('a call of a session with no sandbox', () => {
     const answers: unknown[] = [];
     for (const found of [null, { why: 'it reads a secret', held: true }]) {
       const reading = Promise.withResolvers<typeof found>(), waits = Promise.withResolvers<undefined>();
-      const calls = sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(GONE), reads: { callsIn: reads.callsIn }, weigh: () => reading.promise, asks: () => undefined });
+      const calls = sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(GONE), reads: { callsIn: reads.callsIn }, weigh: () => reading.promise, ...UNKNOWN, asks: () => undefined });
       const said = calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '', cwd: '' }, { signal: new AbortController().signal, asked: () => { waits.resolve(undefined); } });
       await waits.promise;
       reading.resolve(found);
@@ -98,22 +102,85 @@ describe('a call of a session with no sandbox', () => {
     const taken = Promise.withResolvers<undefined>();
     let asked = 0;
     const ask = async (): Promise<Result<unknown, string>> => { asked += 1; await taken.promise; return err(LATE); };
-    const calls = sessionCalls({ workerId: 'room-1', ask, reads: { callsIn: reads.callsIn }, weigh: () => Promise.resolve(null), asks: () => undefined });
+    const calls = sessionCalls({ workerId: 'room-1', ask, reads: { callsIn: reads.callsIn }, weigh: () => Promise.resolve(null), ...UNKNOWN, asks: () => undefined });
     expect(await calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '', cwd: '' }, { signal: new AbortController().signal, asked: () => { taken.resolve(undefined); } })).toEqual({ refused: NOT_ANSWERING });
     expect(asked).toBe(1);
+  });
+
+  describe('and the daemon does not answer in time', () => {
+    const VALUE = 'a-value-that-is-kept';
+    /** The CLIs whose calls are asked about, by the tool each hands a command to. */
+    const SHELLS = new Map([['claude-code', 'Bash'], ['codex', 'Bash'], ['gemini', 'run_shell_command'], ['qwen', 'run_shell_command'], ['opencode', 'bash'], ['kilo', 'bash']]);
+    const readers = roomDoors().flatMap(({ capability: { id }, room }) => (room?.reads === undefined ? [] : [{ id, by: room.reads, tool: SHELLS.get(id) ?? '' }]));
+    /** What is said of each command, and how often the row is told that Briefy is slow. */
+    const late = async ({ by, tool }: { readonly by: SessionReads; readonly tool: string }, commands: readonly string[], card: Result<unknown, string> = err(LATE)): Promise<{ readonly said: readonly unknown[]; readonly slow: number }> => {
+      const cwd = await tempDir(), slow = vi.fn(), said: unknown[] = [];
+      await writeFile(join(cwd, '.env'), 'SERVICE_KEY=held\n');
+      const ask = (method: string): Promise<Result<unknown, string>> => Promise.resolve(method === 'judge' ? err(LATE) : card);
+      const calls = sessionCalls({ workerId: 'room-1', ask, reads: by, weigh: sessionsHeld.weigh(cwd), whole: sessionsHeld.whole, slow, asks: () => undefined });
+      for (const command of commands) said.push(await calls({ tool, input: { command }, id: 'c-1', log: '', cwd: '' }));
+      return { said, slow: slow.mock.calls.length };
+    };
+    const refusedFor = (why: string): unknown => { const has: unknown = expect.stringContaining(why); return { refused: has }; };
+    const knows = (): void => { holdDigests(digestsOf([{ said: 'the value of KEPT', value: VALUE }], ['KEPT'], 'a key')); };
+    afterEach(dropDigests);
+
+    it('names a tool for each CLI whose calls are asked about', () => {
+      expect(readers.map(({ id }) => id).toSorted()).toEqual([...SHELLS.keys()].toSorted());
+    });
+
+    it.each(readers)('lets $id run what was read to its end with nothing found, says once that Briefy is slow, and runs no publish, secret or deletion', async (cli) => {
+      knows();
+      const { said, slow } = await late(cli, ['ls', 'git push origin main', 'cat .env', 'git stash clear', 'npm test']);
+      const no = refusedFor('Briefy could not be asked'), stashed: unknown = expect.stringContaining('stashed work'), asked = cli.by.record === undefined ? no : { asks: stashed };
+      expect(said).toEqual([null, no, no, asked, null]);
+      expect(slow).toBe(1);
+    });
+
+    it('runs none that holds a value Briefy knows, that could not be read whole or that was not read to its end', async () => {
+      knows();
+      const cli = { by: { callsIn: reads.callsIn }, tool: 'Bash' }, open = "echo 'it";
+      expect(scan(open).unsure).toBe(true);
+      const { said, slow } = await late(cli, [`echo ${VALUE}`, open, `echo ${'x'.repeat(MOST_STRETCHES + VALUE.length)}`]);
+      expect(said).toEqual([refusedFor('it reads a secret'), { refused: NOT_ANSWERING }, { refused: NOT_ANSWERING }]);
+      expect(slow).toBe(0);
+    });
+
+    it('runs none until the holder has the list, also one that comes while the call is read', async () => {
+      const cli = { by: { callsIn: reads.callsIn }, tool: 'Bash' };
+      expect((await late(cli, ['ls'])).said).toEqual([{ refused: NOT_ANSWERING }]);
+      const reading = Promise.withResolvers<null>(), slow = vi.fn();
+      const calls = sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(err(LATE)), reads: cli.by, weigh: () => reading.promise, whole: sessionsHeld.whole, slow, asks: () => undefined });
+      const said = calls({ tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '', cwd: '' });
+      knows();
+      reading.resolve(null);
+      expect([await said, slow.mock.calls]).toEqual([{ refused: NOT_ANSWERING }, []]);
+    });
+
+    it('waits for a card that is up, and goes by its answer', async () => {
+      knows();
+      const card = Promise.withResolvers<Result<unknown, string>>(), up = Promise.withResolvers<undefined>(), over = vi.fn(), slow = vi.fn();
+      const ask = (method: string): Promise<Result<unknown, string>> => { if (method === 'judge') return Promise.resolve(ok('it reads a secret')); up.resolve(undefined); return card.promise; };
+      const said = sessionCalls({ workerId: 'room-1', ask, reads: { callsIn: reads.callsIn }, weigh: () => Promise.resolve(null), whole: sessionsHeld.whole, slow, asks: () => undefined })({ tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '', cwd: '' });
+      void said.then(over);
+      await up.promise;
+      expect(over).not.toHaveBeenCalled();
+      card.resolve(ok({ refused: 'denied by user' }));
+      expect([await said, slow.mock.calls]).toEqual([{ refused: 'denied by user' }, []]);
+    });
   });
 
   it.each([['on its card', { callsIn: reads.callsIn }, ['judge', 'judgeOnCard'], null], ['in its CLI’s prompt', reads, ['judge'], { asks: 'it reads a secret' }]] as const)(
     'that the daemon alone finds something in has its hook told before it is asked about, %s', async (_where, by, methods, told) => {
       const seen: string[] = [], ask = (method: string): Promise<Result<unknown, string>> => { seen.push(method); return Promise.resolve(ok(method === 'judge' ? 'it reads a secret' : null)); };
-      const calls = sessionCalls({ workerId: 'room-1', ask, reads: by, weigh: () => Promise.resolve(null), asks: () => undefined });
+      const calls = sessionCalls({ workerId: 'room-1', ask, reads: by, weigh: () => Promise.resolve(null), ...UNKNOWN, asks: () => undefined });
       expect(await calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '', cwd: '' }, { signal: new AbortController().signal, asked: () => { seen.push('told'); } })).toEqual(told);
       expect(seen).toEqual(['judge', 'told', ...methods.slice(1)]);
     });
 
   it('is refused where the daemon found something in it and is gone before its card is answered', async () => {
     const ask = (method: string): Promise<Result<unknown, string>> => Promise.resolve(method === 'judge' ? ok('it reads a secret') : GONE);
-    const calls = sessionCalls({ workerId: 'room-1', ask, reads: { callsIn: reads.callsIn }, weigh: () => Promise.resolve(null), asks: () => undefined });
+    const calls = sessionCalls({ workerId: 'room-1', ask, reads: { callsIn: reads.callsIn }, weigh: () => Promise.resolve(null), ...UNKNOWN, asks: () => undefined });
     expect(await calls({ tool: 'Bash', input: { command: 'cat notes.txt' }, id: 'c-1', log: '', cwd: '' })).toEqual({ refused: 'it reads a secret, and Briefy could not be asked. Open Briefy, then try again.' });
   });
 

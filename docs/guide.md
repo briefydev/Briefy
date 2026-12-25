@@ -1135,8 +1135,9 @@ sandbox too:
   and rules, also a command that runs as the administrator or reaches another machine.
   With Briefy closed, a publish, a read of a secret and a call that could not be read are refused, and say so. Where a CLI does not say who answered its
   prompt, the question is one card at this machine that lists each such thing the call does, and the call waits for it;
-  a no, no answer in ten minutes, and Briefy closed refuse it. A call that Briefy does not answer at all is refused too,
-  and says that it can be tried again.
+  a no, no answer in ten minutes, and Briefy closed refuse it. Where Briefy is open and does not answer in
+  half a minute, a call that was read to its end and does none of the three goes on, and the row says once that Briefy is
+  slow to answer. Any other call that gets no answer is refused, and says that it can be tried again.
 - **A push from such a tab,** an Amp tab aside, asks where git runs its pre-push hook, whatever the command that started it looks like, and
   is read for secrets first. A push the command names asks once, in that CLI's own prompt; any other, and
   each one from Aider, asks on a card at this machine, also one by a program that a closed tab left running. A card that nobody answers in ten minutes refuses

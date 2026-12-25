@@ -43,16 +43,18 @@ vi.mock('../workers/keeper-link.js', async () => {
     await holder.ends?.promise;
     if (program !== undefined) program.ended = true;
   };
+  const starts = async (value: unknown): Promise<unknown> => {
+    const { workerId, open, room } = opens.parse(value);
+    holder.started.push({ workerId, open: open !== undefined, first: room.first, keys: [], drafts: [], closing: false, ended: false });
+    const why = holder.refuses.shift();
+    holder.asked();
+    await holder.held?.promise;
+    if (why !== undefined) return err(why);
+    return ok({ size: { cols: 78, rows: 40 }, open: open !== undefined, ...runs(holder.dies.shift()) });
+  };
   const call = async (method: string, value: unknown): Promise<unknown> => {
-    if (method === 'open') {
-      const { workerId, open, room } = opens.parse(value);
-      holder.started.push({ workerId, open: open !== undefined, first: room.first, keys: [], drafts: [], closing: false, ended: false });
-      const why = holder.refuses.shift();
-      holder.asked();
-      await holder.held?.promise;
-      if (why !== undefined) return err(why);
-      return ok({ size: { cols: 78, rows: 40 }, open: open !== undefined, ...runs(holder.dies.shift()) });
-    }
+    if (method === 'open') return starts(value);
+    if (method === 'known') return ok(null);
     const { workerId, value: input } = sent.partial({ value: true }).parse(value), program = holder.started.findLast((p) => p.workerId === workerId && !p.ended);
     if (method === 'keys') program?.keys.push(Buffer.from(z.string().parse(input), 'base64').toString());
     if (method === 'draft') program?.drafts.push(input);

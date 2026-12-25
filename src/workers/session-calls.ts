@@ -1,5 +1,6 @@
 // What Briefy says of a call of a session with no sandbox before the CLI's own permission mode decides it. The daemon is
-// asked about each; without one, a read of a secret and a command that publishes are refused, and the rest is the CLI's.
+// asked about each; without one, a read of a secret and a command that publishes are refused, and the rest is the CLI's. So it
+// goes with one that does not answer in time, where the holder read the call to its end.
 import { z } from 'zod';
 import { tryCatch, type Result } from '../core/result.js';
 import { MOVED_CALL, NOT_ANSWERING } from '../core/words.js';
@@ -88,6 +89,9 @@ type Given = {
   readonly reads: SessionReads;
   readonly at?: SessionAt;
   readonly weigh: ReturnType<SessionsHeld['weigh']>;
+  readonly whole: SessionsHeld['whole'];
+  /** Told once, when a call first went on with no answer of a daemon that is there. */
+  readonly slow: () => void;
   /** Told each call the CLI is to ask about. */
   readonly asks: (id: string) => void;
 };
@@ -104,15 +108,18 @@ export const eachSaid = async <T>(calls: readonly OwnCall[], weigh: (call: OwnCa
 export const whyAll = (said: readonly { readonly why: string }[]): string => [...new Set(said.map(({ why }) => why))].join('; ');
 
 type Weighed = readonly { readonly why: string; readonly held: boolean }[];
+/** `toEnd`: the holder read all of the call, so nothing found is nothing there that the daemon would find. */
+type Reading = { readonly found: Weighed; readonly toEnd: boolean };
 /** Well inside the time a hook waits for a sign that its call is taken (`hooks.ts`). */
 const TAKEN_MS = 1000;
 /** What the holder itself finds in a call that Briefy asks about. Its hook hears of it before the daemon answers, so a
  *  daemon that does not answer holds no other call back. */
-const weighed = async ({ reads, weigh }: Pick<Given, 'reads' | 'weigh'>, call: SessionCall, waiting: Waiting | undefined): Promise<Weighed> => {
-  const read = await tryCatch(() => eachSaid(callsAt(reads, call), weigh)), handed = call.handOver === undefined ? [] : [{ why: call.handOver.why, held: true }];
-  const found = [...handed, ...(read.ok ? read.value : [UNREAD])];
+const weighed = async ({ reads, weigh, whole }: Pick<Given, 'reads' | 'weigh' | 'whole'>, call: SessionCall, waiting: Waiting | undefined): Promise<Reading> => {
+  const read = await tryCatch(async () => { const calls = callsAt(reads, call), toEnd = whole(calls); return { found: await eachSaid(calls, weigh), toEnd }; });
+  const handed = call.handOver === undefined ? [] : [{ why: call.handOver.why, held: true }];
+  const found = [...handed, ...(read.ok ? read.value.found : [UNREAD])];
   if (found.length > 0) waiting?.asked();
-  return found;
+  return { found, toEnd: read.ok && read.value.toEnd };
 };
 /** With no daemon to ask. */
 const alone = (reads: SessionReads, found: Weighed): Awaited<ReturnType<SessionCalls>> => {
@@ -124,11 +131,15 @@ const callAnswer = ({ workerId, ask, asks, ...by }: Given): SessionCalls => asyn
   const { tool, input, id, log, cwd, parent, handOver } = call, reading = weighed(by, call, waiting);
   const put = async (method: string): Promise<CallSaid | undefined> => {
     const said = await ask(method, { workerId, tool, input, call: { id, log, cwd, parent, handOver } }, waiting?.signal), answer = callSaid.safeParse(said.ok ? said.value : undefined);
-    // A daemon that is there and does not answer may know of a secret that the holder does not.
-    if (isLate(said) && (await reading).length === 0) return { refused: NOT_ANSWERING };
+    if (isLate(said)) {
+      const { found, toEnd } = await reading;
+      // Of a call that the holder did not read to its end the daemon may know what the holder does not.
+      if (found.length === 0 && (method !== 'judge' || !toEnd)) return { refused: NOT_ANSWERING };
+      if (found.length === 0) by.slow();
+    }
     return !said.ok && said.error === MOVED_CALL ? { refused: MOVED_CALL } : answer.data;
   };
-  const [found, said] = await Promise.all([reading, put('judge')]);
+  const [{ found }, said] = await Promise.all([reading, put('judge')]);
   if (said === undefined) return alone(by.reads, found);
   const why = said ?? handOver?.why ?? null;
   if (typeof why !== 'string') return why;
@@ -144,7 +155,8 @@ const callAnswer = ({ workerId, ask, asks, ...by }: Given): SessionCalls => asyn
 /** Its hook is told, where there is no answer yet, that the call is taken: the call then goes by its answer alone, and never
  *  by the time that took. */
 export const sessionCalls = (o: Given): SessionCalls => {
-  const answer = callAnswer(o);
+  let told = false;
+  const answer = callAnswer({ ...o, slow: () => { if (!told) { told = true; o.slow(); } } });
   return async (call, waiting) => {
     const slow = setTimeout(() => { waiting?.asked(); }, TAKEN_MS);
     try {

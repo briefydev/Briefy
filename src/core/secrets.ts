@@ -74,7 +74,7 @@ const SECRET_HIDDEN = '[secret hidden]';
  *  unreserved set, or as `encodeURIComponent` leaves `!'()*`; hex in either case), and escaped inside a JSON string
  *  (with or without `\/`). Base64 and other encodings are not followed. */
 const HEX = 16;
-const formsOf = (value: string): readonly string[] => {
+export const formsOf = (value: string): readonly string[] => {
   // A lone surrogate has no percent-encoded form; the value is still followed as it is.
   const encoded = attempt(() => encodeURIComponent(value)), uri = encoded.ok ? encoded.value : value, strict = uri.replace(/[!'()*]/gu, (c) => `%${c.charCodeAt(0).toString(HEX).toUpperCase()}`);
   const lower = (text: string): string => text.replace(/%[0-9A-F]{2}/gu, (hex) => hex.toLowerCase());
@@ -108,18 +108,21 @@ export type Known = { readonly said: string; readonly value: string; readonly va
  *  so following either would take ordinary files, output and code for secrets, and a variable holding one is most often
  *  a setting (`NODE_ENV`, `EDITOR`). Such a value is still never given to a worker; until its variable is said to hold a
  *  secret, it is neither followed nor its variable's read held, and one too short (`tooShort`) is never followed. */
-const FOLLOWED_CHARS = 16;
+export const FOLLOWED_CHARS = 16;
 export const tooShort = (value: string): boolean => value.length < FOLLOWED_CHARS;
 export const followable = (value: string): boolean => !tooShort(value) && !/\s/u.test(value);
 
 let keptOut: readonly Known[] = [];
 /** The person's environment values no worker is given (`workers/kept-out.ts`): learnt as the daemon starts and from
  *  each shell `briefy` is opened in. */
-export const useKeptOut = (values: readonly Known[]): void => { keptOut = values; };
+export const useKeptOut = (values: readonly Known[]): void => { keptOut = values; for (const heard of keptOutHeard) heard(); };
+const keptOutHeard = new Set<() => void>();
+/** Told after each change of them. */
+export const onKeptOut = (heard: () => void): void => { keptOutHeard.add(heard); };
 export const keptOutNow = (): readonly Known[] => keptOut;
 
 const plain = (value: unknown): value is object => typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;
-const stringsIn = (value: unknown): readonly string[] =>
+export const stringsIn = (value: unknown): readonly string[] =>
   typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(stringsIn) : plain(value) ? Object.values(value).flatMap(stringsIn) : [];
 
 /** The first of `known` whose value, in any of its forms, a string of `value` holds, at any depth of a JSON-shaped value. */

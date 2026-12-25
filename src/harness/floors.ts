@@ -11,6 +11,7 @@ import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js'
 import { asRun, saysOnly } from '../core/shell-as-run.js';
 import { ENV_ASSIGN, gitVerbAt, masked, pathWordsOf, stagesOf } from './shell-line.js';
 import { keyVariables, secretsKnown } from '../providers/keys.js';
+import { digestedIn } from '../core/known-digests.js';
 import { knownIn, riskOf } from '../core/secrets.js';
 import { isObject } from '../core/schema.js';
 import { settingIn } from '../core/setting.js';
@@ -94,7 +95,7 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
   const named = keyVariables([...VALUE_READS.flatMap((re) => [...filledIn(req).matchAll(re)].flatMap((m) => m[1] ?? [])), ...printed]).at(0);
   const whole = commands.filter(({ stage, c }) => PRINTS_ENV.test(c) || (c === stage && ENVIRON.test(stage) && !SEARCH.test(stage)));
   const all = whole.length > 0 || readsEnviron(text) ? keyVariables().at(0) : undefined;
-  return named ?? all ?? pathWordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? knownIn([req.input, req.what], secretsKnown())?.said ?? null;
+  return named ?? all ?? pathWordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? knownIn([req.input, req.what], secretsKnown())?.said ?? digestedIn([req.input, req.what]) ?? null;
 };
 
 /** `/proc/…/environ` where a line reads it, never as a search's pattern: told by where the word stands, not its quotes. */
