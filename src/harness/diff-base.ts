@@ -46,12 +46,11 @@ export const unstamped = (row: { readonly branch?: string | null; readonly taskH
 /** The base a starting task's row keeps (`tasks.ts begin`): the one it recorded when its branch was made, where the
  *  checkout's HEAD descends from it, else the lease's. A row id another repo's task held first named that repo's base
  *  (S85), a commit this checkout does not have. Where git fails the row's stays, which `diffBase` refuses in its words.
- *  A run asked to start `from` somewhere, on a row that has cut no branch yet, recorded only that (`keepStart`) — stamped
- *  or not, as `identify` stamps it before its branch is cut: the lease, cut from there now, is where it forked — a goal
- *  branch that moved while it queued is not this task's work. */
-export const keptBase = async (lease: { readonly worktree: { readonly path: string; readonly base: string } }, row: { readonly base?: string | null; readonly branch?: string | null } | undefined, from?: string): Promise<string> => {
+ *  A row that has cut no branch yet recorded only where it was filed or asked to start: the lease, cut for it now, is
+ *  where it forked — what landed while it queued is not this task's work. */
+export const keptBase = async (lease: { readonly worktree: { readonly path: string; readonly base: string } }, row: { readonly base?: string | null; readonly branch?: string | null } | undefined): Promise<string> => {
   const recorded = row?.base ?? '';
-  if (recorded === '' || (from !== undefined && (row?.branch ?? '') === '')) return lease.worktree.base;
+  if (recorded === '' || (row?.branch ?? '') === '') return lease.worktree.base;
   const holds = await rowHolds(lease.worktree.path, 'HEAD', recorded);
   return !holds.ok || holds.value ? recorded : lease.worktree.base;
 };
