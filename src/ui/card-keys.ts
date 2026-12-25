@@ -7,6 +7,7 @@ import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
 import { OPTION_DIGITS } from './keys.js';
 import { MASKED } from '../core/events.js';
+import { forWord } from '../core/schema.js';
 import type { Login, Question } from './state.js';
 
 const p = (patch: Partial<Ui>): Command => ({ type: 'patch', patch });
@@ -25,7 +26,7 @@ export const answerParams = (q: Question, answer: string): Record<string, string
 
 /** The words for an answer taken, in the corner and in the shell alike: what it makes true, else what it is. A
  *  secret card's words are said as dots (T43). */
-export const saidFor = (q: Question, answer: string): string => `${q.taskId === undefined ? 'briefy' : `#${q.taskId}`} · ${q.secret === true ? MASKED : (q.outcomes?.[answer] ?? SAID[answer] ?? answer)}`;
+export const saidFor = (q: Question, answer: string): string => `${q.taskId === undefined ? 'briefy' : `#${q.taskId}`} · ${q.secret === true ? MASKED : forWord(q.outcomes ?? {}, answer, forWord(SAID, answer, answer))}`;
 
 export const answerWith = (q: Question, answer: string): Command[] => [rpc('question.answer', answerParams(q, answer), saidFor(q, answer)), p({ choice: 0, answering: null, cardHidden: null, modalScroll: 0 })];
 
