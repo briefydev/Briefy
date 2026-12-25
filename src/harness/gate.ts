@@ -216,15 +216,16 @@ export const createGate = (o: GateOptions): Gate => {
     o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
   };
   const rankSaid = (id: string): Rank | null => (ours.gave(id) === undefined ? o.slots.rankOf(id) : null);
+  /** What every row of one look says of the queue, read once a look: the places ask where each waiting task would go. */
+  const lookNow = (): { readonly all: ReturnType<typeof placesNow>; readonly here: ReturnType<Semaphore['here']>; readonly holds: number } => ({ all: placesNow(o.slots), here: o.slots.here(o.repo), holds: o.holds() });
   /** What holds a waiting task now, as its row says it; '' for one with no place. */
-  const lineOf = (id: string): string => {
+  const lineOf = (id: string, { all, here, holds }: ReturnType<typeof lookNow>): string => {
     const place = o.slots.positionOf(id), held = o.slots.heldBy(id), lane = o.slots.laneOf(id);
-    if (held !== '') return heldLine(held);
-    return place === 0 ? '' : shutOr(id, queuedLine({ here: o.slots.here(o.repo), all: lane === 'review' ? o.slots.reviews() : o.slots.state(), lane, place, holds: o.holds(), slowed: slowedFor(id), blocked: o.slots.blockedBy(id), rank: rankSaid(id) }));
+    return held !== '' ? heldLine(held) : place === 0 ? '' : shutOr(id, queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed: slowedFor(id), blocked: o.slots.blockedBy(id), rank: rankSaid(id) }));
   };
-  const restamp = (): void => {
+  const restamp = (now = lookNow()): void => {
     for (const id of waiting) {
-      const line = lineOf(id);
+      const line = lineOf(id, now);
       if (line !== '') wanted.set(id, line);
       // Started work waiting to go on keeps its state: only what holds it is said.
       if (line === '' || !board(o, id, ours.gave(id) !== undefined ? { lastAction: line } : { state: 'queued', fromStates: ['queued'], lastAction: line }).ok || said.get(id) === line) continue;
@@ -235,9 +236,16 @@ export const createGate = (o: GateOptions): Gate => {
     }
     o.bus.emit({ type: 'wip.changed', ...placesNow(o.slots) });
   };
+  /** A limit can come or go with no slot moving: asked on a clock, so nothing is written unless another hold is in the way. */
+  const onLimits = (now = lookNow()): void => {
+    if ([...waiting].some((id) => { const line = lineOf(id, now); return line !== '' && holdIn(line) !== holdIn(wanted.get(id) ?? ''); })) restamp(now);
+  };
+  /** Stops hearing the clock. Each take asks to hear it with the one `onLimits`, which `onAdmit` keeps once however many ask. */
+  let unheard = (): void => undefined;
   /** Out of the queue, with a slot or without. */
   const left = (taskId: string): void => {
     for (const kept of [waiting, starts, said, wanted, pausing]) kept.delete(taskId);
+    if (waiting.size === 0) unheard();
     restamp();
   };
   // A parked worker's process is gone: its task holds nothing while it waits on a person.
@@ -352,9 +360,8 @@ export const createGate = (o: GateOptions): Gate => {
       starts.set(taskId, start);
       const slot = enterFor(place, lane)(taskId, o.repo, rankOf(o.store, taskId, rank), start);
       // Every take until it settles: `restamp` says nothing of a task with no place.
+      unheard = o.slots.onAdmit(onLimits);
       waiting.add(taskId);
-      // A limit can come or go with no slot moving: asked on a clock, so nothing is written unless another hold is in the way.
-      const unheard = o.slots.onAdmit(() => { const line = lineOf(taskId); if (line !== '' && holdIn(line) !== holdIn(wanted.get(taskId) ?? '')) restamp(); });
       restamp();
       try {
         await slot;
@@ -370,7 +377,6 @@ export const createGate = (o: GateOptions): Gate => {
         // Out of the queue before a slot: the outcome the runner announces — the queue full by your own limit, else paused by a `/pause`, else killed.
         slotFailed(e, taskId, revision);
       } finally {
-        unheard();
         left(taskId);
       }
     },
