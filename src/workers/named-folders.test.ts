@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as config from '../core/config.js';
@@ -8,7 +8,8 @@ import { paths } from '../core/paths.js';
 import { hostBackend, onHost, plainSpec, shellIn } from './jail-fixture.js';
 import { bwrapArgs, jailFor, jailRules, jailSpecOf, type JailSpec } from './jail.js';
 import { namedFolders, nameFolders, refusedFolders, seeNamed } from './named-folders.js';
-import { tempDir } from './fixture.js';
+import { NO_RULES, tempDir, tempRepo } from './fixture.js';
+import { createWorktree } from './worktree.js';
 
 const put = (path: string): string => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, 'x'); return path; };
 /** The spec a jail is really built on, with what you named in it. */
@@ -44,6 +45,22 @@ describe('the folders you name for workers and the chat to read', () => {
     const rules = jailRules(built(plainSpec(home, own)));
     expect(['.aws/credentials', '.aws/kit/x', 'other/x', 'sdks/kit/lib.a'].map((f) => rules.reads(join(home, f)))).toEqual([false, false, false, true]);
     expect(refusedFolders(wrong, home)).toEqual(said);
+  });
+
+  it('are told to the worker by name where refused, and no longer once the setting is right', async () => {
+    const home = await homeWith(), repo = await tempRepo();
+    const rules = async (branch: string): Promise<string> => {
+      const w = await createWorktree(repo, branch, NO_RULES, { detach: true });
+      if (!w.ok) throw w.error;
+      return readFileSync(join(w.value.path, 'AGENTS.md'), 'utf8');
+    };
+    symlinkSync(join(home, '.aws'), join(home, 'linked'));
+    nameFolders(['~/.aws', '~/linked', '~/sdks'], home);
+    const told = await rules('feat/refused'), CLOSED = 'it stays closed to workers and the chat’s commands: it is, holds or lies in';
+    // By the name written alone: where the link leads is not said to a model.
+    expect([`- workerReads names ~/.aws — ${CLOSED}`, `- workerReads names ~/linked — ${CLOSED}`, join(home, '.aws'), '~/sdks'].map((part) => told.includes(part))).toEqual([true, true, false, false]);
+    nameFolders(['~/sdks'], home);
+    expect(await rules('feat/right')).not.toContain('workerReads');
   });
 
   it.each(WHOSE)('open nothing elsewhere to %s where one is replaced by a link afterwards', async (_whose, own) => {

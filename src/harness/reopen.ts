@@ -29,7 +29,7 @@ import type { KeptSession, WorkerEvent } from '../workers/adapter.js';
 import { handedOn } from '../workers/handoff.js';
 import type { Leased } from '../workers/pool.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
-import { unfaithfulNotice } from '../workers/unfaithful.js'; import { lackedNotice } from '../workers/lacked-below.js'; import { lateLooks } from '../workers/unreached.js';
+import { unfaithfulNotice } from '../workers/unfaithful.js'; import { lackedNotice } from '../workers/lacked-below.js'; import { unopenedSaid } from '../workers/unreached.js';
 import type { Checkpoint } from '../workers/report.js';
 import { announce, parseCheckpoint, pausedBy, pausedOutcome, requeue, waiting, type TaskRunnerOptions } from './legs.js';
 import { unstartedFiled } from './fix-line.js';
@@ -304,9 +304,9 @@ const sessionSaid = (r: Reopen, lease: Leased): string => {
  *  setting, read as the delivery hold reads it (`own-delivery.ts mayBriefy`); or the user's own work, run open. */
 export const UNCONFINED = 'no jail (BRIEFY_JAIL=off): this worker runs unconfined';
 const unconfined = (): boolean => { const jail = detectJailBackend(); return jail.ok && jail.value === 'off'; };
-/** So do files git could not write as the commit has them (`unfaithful.ts`), folders on other packages (`lacked-below.ts`), and a folder of yours that did not answer (`unreached.ts`). */
+/** So do files git could not write as the commit has them (`unfaithful.ts`), folders on other packages (`lacked-below.ts`), and a folder of yours not opened (`unreached.ts`). */
 export const startSaid = (r: Reopen, lease: Leased): string => {
-  const held = [unfaithfulNotice(lease.worktree.path), lackedNotice(lease.worktree.path), ...lateLooks()].filter((said) => said !== '').map((said) => ` · ${said}`);
+  const held = [unfaithfulNotice(lease.worktree.path), lackedNotice(lease.worktree.path), ...unopenedSaid()].filter((said) => said !== '').map((said) => ` · ${said}`);
   return `${sessionSaid(r, lease)}${unconfined() ? ` · ${UNCONFINED}` : lease.open === true ? ' · no sandbox: its work was typed at this machine' : ''}${held.join('')}`;
 };
 /** **A start held before its first turn** (`tasks.ts begin`): on a CLI its route was not tested on with nobody to ask

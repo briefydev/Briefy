@@ -41,6 +41,8 @@ import { paths, socketTooLong } from '../core/paths.js';
 import { spawnEnv } from './env.js';
 import * as environment from './env.js';
 import * as homes from './agent-homes.js';
+import * as config from '../core/config.js';
+import { seeNamed } from './named-folders.js';
 import * as unreached from './unreached.js';
 import { err, ok, tryCatch } from '../core/result.js';
 import { standInDoor } from './room-fixture.js';
@@ -1510,6 +1512,37 @@ describe('supervised native pool ownership admission', () => {
       expect(claim).not.toHaveBeenCalled();
       expect(stand.spawned).toHaveLength(0);
     } finally { await stand.finish(); }
+  });
+});
+
+// What you name for workers to read is in force for the next task, though its worker was booted before.
+describe('the folders you name for workers', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  it.each([['no spare ready', 0], ['a spare ready', 1]] as const)('open and close for the very next task, with %s', async (_name, size) => {
+    const kit = real(await tempDir()), saved = vi.spyOn(config, 'heldConfig'), { pool, spawned } = await poolOn({ spareModel: () => null, size: () => size });
+    const name = (...workerReads: readonly string[]): void => { saved.mockResolvedValue({ ...config.DEFAULT_CONFIG, workerReads: [...workerReads] }); };
+    /** The next task's worker, whether a spare was there for it, and whether its sandbox opens the folder. */
+    const next = async (taskId: string): Promise<{ readonly kept: boolean; readonly opens: boolean; readonly rules: string }> => {
+      const ready = spawned.at(-1)?.id, got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', branch: `feat/${taskId}` });
+      if (!got.ok) throw new Error(got.error);
+      return { kept: got.value.worker.id === ready, opens: jailSpecOf(got.value.jail)?.named?.includes(kit) === true, rules: readFileSync(join(got.value.worktree.path, 'AGENTS.md'), 'utf8') };
+    };
+    name();
+    try {
+      await pool.warm();
+      name(kit);
+      expect(await next('opened')).toMatchObject({ kept: false, opens: true });
+      await pool.warm();
+      expect(await next('same')).toMatchObject({ kept: size > 0, opens: true });
+      await pool.warm();
+      name();
+      expect(await next('closed')).toMatchObject({ kept: false, opens: false });
+      await pool.warm();
+      // A refused folder opens nothing, so the spare is kept, and its rules say so.
+      name('/');
+      const refused = await next('refused');
+      expect([refused.kept, refused.opens, refused.rules.includes('- workerReads names / — it stays closed')]).toEqual([size > 0, false, true]);
+    } finally { await pool.close(); name(); await seeNamed(); }
   });
 });
 
