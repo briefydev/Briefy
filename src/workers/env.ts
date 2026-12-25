@@ -83,10 +83,12 @@ const inWorkerShells = (env: Readonly<Record<string, string>>, dir?: string): Re
 /** Existing callers keep the string error; acquisition can distinguish an absent executable from a broken Git. */
 export type WorkerGitResult = Result<{ readonly file: string; readonly version: string }, string> & { readonly missing?: 'git' };
 
+/** How long a git asked about itself may take to answer. */
+export const GIT_PROBE_MS = 5000;
+
 /** Only an unprepared shell's spawn failure retries: installed Git failures and prepared launchers stay errors. */
 const probeGitShell = async (shell: string, file: string, o: { readonly cwd: string; readonly env: Record<string, string>; readonly prepared: boolean }): ReturnType<typeof execOff> => {
-  const run = process.platform === 'win32' ? { file, args: ['--version'] } : { file: shell, args: ['-lc', 'git --version && command -v git'] };
-  const options = { cwd: o.cwd, env: o.env, timeout: 5000 };
+  const run = process.platform === 'win32' ? { file, args: ['--version'] } : { file: shell, args: ['-lc', 'git --version && command -v git'] }, options = { cwd: o.cwd, env: o.env, timeout: GIT_PROBE_MS };
   const result = await tryCatch(() => execOff(run.file, run.args, options));
   if (result.ok) return result.value;
   if (o.prepared || process.platform === 'win32' || shell === '/bin/sh' || !('code' in result.error) || result.error.code !== 'ENOENT') throw result.error;

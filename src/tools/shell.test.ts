@@ -578,6 +578,13 @@ describe('a push in a line run as the person, decided as git starts it', () => {
     } finally { vi.restoreAllMocks(); await endTurn(work, 't1'); }
   });
 
+  it('asks nothing at a push with nothing to send', async () => {
+    const { work, asked, ctx } = await shipping(['y']);
+    try {
+      expect([(await shell.invoke({ command: './ship.sh' }, ctx)).ok, (await shell.invoke({ command: './ship.sh' }, ctx)).ok, asked.length]).toEqual([true, true, 1]);
+    } finally { vi.restoreAllMocks(); await endTurn(work, 't1'); }
+  });
+
   it('reads what a push would publish for secrets before it goes, a push its card named and one outside the sandbox too, and says why it did not', async () => {
     const { work, remote, asked, ctx } = await shipping(['y', 'y']), value = 'kept-out-fixture-value-0123456789';
     writeFileSync(join(work, 'config.yml'), `password: ${value}\n`);

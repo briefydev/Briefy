@@ -8,11 +8,13 @@ import type { OwnCall } from '../providers/types.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { lastUndo } from '../core/undo.js';
+import type { Stamped } from '../core/events.js';
 import { NOT_DIALLED_HERE, type Profile } from '../core/profile.js';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { delimiter, join } from 'node:path';
+import { tempDir } from '../workers/fixture.js';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const line = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true });
 /** The reason as a prompt says it, whether or not it opens a sentence. */
@@ -36,16 +38,72 @@ const onRemote = async () => {
 /** One more commit in `work`, or, with `--amend`, another in place of its last. */
 const commit = (work: string, ...more: readonly string[]): Promise<boolean> => went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two', ...more], {});
 
+/** The environment a session starts with. */
+const startedWith = async (ctx = watchedCtx('own-launch').ctx): Promise<Readonly<Record<string, string>>> => { const { env, done } = await doorOn(ctx).asYou.start(); done(); return env; };
+
 describe('the person’s own launch', () => {
-  it('is marked as a process the daemon started, so nothing it runs is taken for the person', async () => {
-    const { env, done } = await doorOn(watchedCtx('own-launch').ctx).asYou.start();
-    done();
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([[[]], [['.', 'node_modules/.bin']]])('is marked as a process the daemon started, so nothing it runs is taken for the person, with %j of the project, which hold no git, on the PATH', async (entries) => {
+    vi.stubEnv('PATH', [...entries, process.env['PATH'] ?? ''].join(delimiter));
+    const env = await startedWith();
     expect(env[BORN]).toBe('1');
   });
 
   it('is not given where git asks at no push', async () => {
-    const launch = ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(false) });
-    await expect(launch.start()).rejects.toThrow('this git runs no hook set in config');
+    const launch = ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, unasked: () => Promise.resolve('this git asks at no push') });
+    await expect(launch.start()).rejects.toThrow('this git asks at no push');
+  });
+
+  it('is not given where the daemon’s environment, which its CLI has whole, keeps git from asking', async () => {
+    vi.stubEnv('GIT_CONFIG_PARAMETERS', "'hook.briefy-push.enabled'='false'");
+    await expect(doorOn(watchedCtx('own-launch').ctx).asYou.start()).rejects.toThrow('did not run a hook set in config');
+  });
+
+  it('is not given where the git its commands find first is on an empty entry of the PATH, which is not started', async () => {
+    const { ctx } = watchedCtx('own-launch'), ran = join(ctx.cwd, 'ran');
+    writeFileSync(join(ctx.cwd, 'git'), `#!/bin/sh\ntouch ${JSON.stringify(ran)}\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', `${delimiter}${process.env['PATH'] ?? ''}`);
+    await expect(doorOn(ctx).asYou.start()).rejects.toThrow(`${join(ctx.cwd, 'git')} was not checked`);
+    expect(existsSync(ran)).toBe(false);
+  });
+
+  it('is given on a git of the project that an absolute entry of the PATH names', async () => {
+    const { ctx } = watchedCtx('own-launch'), bin = join(ctx.cwd, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), '#!/bin/sh\n/bin/sh -c "$GIT_CONFIG_VALUE_1"\n', { mode: 0o755 });
+    vi.stubEnv('PATH', bin);
+    expect((await startedWith(ctx))[BORN]).toBe('1');
+  });
+
+  /** The rows that name another git. */
+  const rows = (events: readonly Stamped[]): readonly string[] => events.flatMap((e) => (e.type === 'turn.unmodeled' && e.kind === 'another git' ? [e.text] : []));
+
+  it('says on the row of the first turn that makes a call which other git on the PATH asks at no push', async () => {
+    const other = await tempDir(), { ctx, events } = watchedCtx('own-launch'), { asYou } = doorOn(ctx);
+    writeFileSync(join(other, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${process.env['PATH'] ?? ''}${delimiter}${other}`);
+    (await asYou.start()).done();
+    expect(await asYou.first('u1', line('ls'), false)).toBe(false);
+    await vi.waitFor(() => { expect(rows(events)).toContainEqual(expect.stringContaining(`${join(other, 'git')} did not run a hook set in config`)); }, { timeout: 15_000 });
+  }, 20_000);
+
+  it('says it once, whichever of the chat’s sessions looks again', async () => {
+    const { ctx, events } = watchedCtx('own-launch');
+    // Each look ends with words of its own, so what it said before them has been counted.
+    for (const last of ['the first look', 'the second look']) {
+      const launch = ownLaunch({ context: () => ctx, commands: NO_COMMANDS, unasked: () => Promise.resolve(null), others: () => Promise.resolve(['one git asks at no push', last]) });
+      (await launch.start()).done();
+      await launch.first('u1', { kind: 'read', path: join(ctx.cwd, 'notes.md') }, false);
+      await vi.waitFor(() => { expect(rows(events)).toContain(last); });
+    }
+    expect(rows(events)).toEqual(['one git asks at no push', 'the first look', 'the second look']);
+  });
+
+  it('adds its push hook after the git settings the daemon’s environment holds', async () => {
+    for (const [name, value] of Object.entries({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.nickname', GIT_CONFIG_VALUE_0: 'ann' })) vi.stubEnv(name, value);
+    const env = await startedWith();
+    expect([env['GIT_CONFIG_KEY_0'], env['GIT_CONFIG_KEY_1']]).toEqual([undefined, 'hook.briefy-push.event']);
   });
 
   it.each(['full-auto', 'auto-edits', 'manual', 'plan'] as const)('has the CLI check as %s says', (dial) => {
@@ -173,6 +231,15 @@ describe('the person’s own launch', () => {
       expect(await went(work, ['push', 'origin', 'HEAD:another'], env)).toBe(true);
       expect(cards).toHaveLength(3);
       expect(branchesIn(remote).split('\n').sort()).toEqual(['another', 'by-a-script', 'named']);
+    } finally { done(); }
+  });
+
+  it('lets a push with nothing to send go with no card', async () => {
+    const { work, cards, env, done } = await onRemote();
+    try {
+      const push = ['push', 'origin', 'HEAD:main'];
+      expect([await went(work, push, env), await went(work, push, env)]).toEqual([true, true]);
+      expect(cards).toHaveLength(1);
     } finally { done(); }
   });
 

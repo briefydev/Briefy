@@ -1114,10 +1114,12 @@ sandbox too:
   that holds the secret it stands for; it changes the lines around it instead. These secrets and credentials pasted into what you tell Briefy are
   hidden before your words reach a brief or a review. This is a reading of the command's text: a script can do what its line does not say, and a program written on the
   line runs as a script does. A git push from a line of Briefy's own shell that runs as you (outside the sandbox, or on
-  a machine with none) is the exception: git asks at the push itself, so one from a script, an alias or another program
-  is read for a secret in what it would publish, and takes the card unless its line's card already named the push,
-  naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's git 2.50
-  does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone.
+  a machine with none) is the exception, where git runs its pre-push hook from that line's environment: git asks at the
+  push itself, so one from a script, an alias or another program is read for a secret in what it would publish, and
+  takes the card unless its line's card already named the push, naming what it sends and where. A push with nothing to
+  send asks nothing. It needs a git that runs hooks set in its config (git 2.55 does, Apple's git 2.50 does not;
+  `briefy doctor` says so on its git line, and names any other git on your PATH that does not, or that it did not check). It covers
+  a push made by the git this line starts, where git runs its hooks. Never from a phone.
 - **What you type to the chat on your plan's own CLI runs as you.** On the installed CLI marked ✳ (not the Codex
   chat), a line you type in a terminal at this machine runs its commands outside the sandbox, with your logins, as that
   CLI does by itself. So does a turn the chat takes to go on with work, where all of that work leads back to such a
@@ -1173,13 +1175,15 @@ sandbox too:
     itself is told only of work that began with you. The first time after this change your session has no conversation
     of its own yet, and starts from a short recap of the chat as it was.
   - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI does not take the dial's mode (the
-    row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
+    row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so), or the git your `PATH` finds first
+    is on a relative or empty entry, which Briefy does not start to check it. After
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
-  - **What still asks first**: every git push, asked by git itself and read for secrets (your yes is for that one push,
+  - **What still asks first**: a git push, where git runs its pre-push hook from that session, asked by git itself and
+    read for secrets (your yes is for that one push,
     to that place, and no other, with the commits the branch holds when git starts it, and never in a later turn; a push
     that replaces commits on the remote asks again and says so, unless the command you
     said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
-    again), and a publish, a secret, Briefy's own home, an erased disk or a delete past the project that Briefy reads in the
+    again; a push with nothing to send asks nothing), and a publish, a secret, Briefy's own home, an erased disk or a delete past the project that Briefy reads in the
     command.
     Everything else is that CLI's own permission mode to ask about, as in a plain terminal: `sudo`, another machine, the
     machine's settings, the clipboard, a remote added or changed, a stash dropped. `^Z` puts
@@ -1189,7 +1193,8 @@ sandbox too:
     answer itself says, in this folder and this session of the chat alone, for a week; `/memory` lists it and takes it
     back.
   - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins
-    are kept; a program that publishes some other way than git is checked only by the CLI's own check; a shell
+    are kept; git asks at a push made by the git this session starts, where git runs its hooks, and what else publishes is
+    checked by the CLI's own check and by what Briefy reads in the command; once per start of Briefy, a row names any other git on your PATH that does not ask or was not checked; a shell
     command can write git's hooks and settings, and Briefy's own home, so Briefy cannot always tell what such a command
     does from what you do. Use another dial, or give the work to a worker, where that matters.
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without

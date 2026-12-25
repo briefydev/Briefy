@@ -10,7 +10,7 @@ import { browserInstalled } from '../workers/browser.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { PUBLISHING_SAID, publishingDoor, readConfig, rolesIn, type Config } from '../core/config.js';
-import { NO_PUSH_SIGNAL, runsConfigHooks } from '../tools/push-ask.js';
+import { othersUnasked, pushUnasked } from '../tools/push-ask.js';
 import { SQLITE_NAME } from '../memory/db.js';
 import { homeUnusable, paths, socketAnswers, socketTooLong } from '../core/paths.js';
 import { err, tryCatch, type Result } from '../core/result.js';
@@ -242,7 +242,7 @@ const publishCheck = async (cwd: string): Promise<Check> => { const root = await
 /** A git failure is said once; repository checks only run after the worker's executable has worked. */
 export const repositoryChecks = async (cwd: string): Promise<readonly Check[]> => {
   const git = await workerGit(cwd);
-  const unasked = git.ok && !(await runsConfigHooks(git.value.file)) ? { more: [NO_PUSH_SIGNAL] } : {};
+  const more = git.ok ? [await pushUnasked(git.value.file, process.env), ...await othersUnasked({ env: process.env, folder: cwd })].filter((why) => why !== null) : [], unasked = more.length === 0 ? {} : { more };
   return git.ok ? [{ name: 'git', ok: true, detail: `${git.value.file} · ${git.value.version}`, ...unasked }, await repoCheck(cwd, git.value.file), ...await checksCheck(cwd), await publishCheck(cwd)] : [{ name: 'git', ok: false, detail: git.error }];
 };
 

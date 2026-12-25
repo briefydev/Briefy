@@ -10,7 +10,7 @@ import { hearKeeperOn, registerKeeper, type Callback } from './keeper-callbacks.
 import { PROTOCOL } from './keeper-place.js';
 
 const ID = 'room-7';
-const PUSH = { at: '/repo', remote: 'origin', url: 'https://host.test/a.git', refs: ['refs/heads/a 1 refs/heads/a 0'] };
+const PUSH = { at: '/repo', remote: 'origin', url: 'https://host.test/a.git', to: 'https://host.test/a.git', refs: ['refs/heads/a 1 refs/heads/a 0'] };
 const READ = { tool: 'Read', input: { file_path: 'a.txt' }, what: 'Read a.txt', blastRadius: 'the worktree', reversible: true };
 type Row = { readonly value: object; /** What it is answered while the session runs open. */ readonly before: unknown; readonly after: unknown };
 const refused = { ok: false, error: MOVED_CALL };
