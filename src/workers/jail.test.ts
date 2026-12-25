@@ -914,12 +914,12 @@ const jailedCheckout = (before: (repo: string) => void): { readonly root: string
 };
 
 /** `jailedCheckout`'s checkout pinned as the pool pins it, laid out, and the jail it gets. */
-const pinnedJail = async (before: (repo: string) => void) => {
+const pinnedJail = async (before: (repo: string) => void, backend: JailBackend = 'seatbelt') => {
   const { root, repo, wt } = jailedCheckout(before);
   const laid = await pinFromRepo(wt, repo);
   if (!laid.ok) throw laid.error;
   const git = gitWritableOf(wt);
-  const jail = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.linked === undefined ? {} : { linked: git.linked }), guarded: git.guarded, home: homedir() }));
+  const jail = jailFor(spec({ backend, worktree: wt, writable: git.writable, ...(git.linked === undefined ? {} : { linked: git.linked }), guarded: git.guarded, home: homedir() }));
   // HOME is the throwaway root, so the developer's own git config cannot decide whether this passes.
   const inJail = (command: string, boundary = jail): { readonly status: number | null; readonly text: string } => {
     const w = boundary.wrap('/bin/sh', ['-c', command]);
@@ -971,6 +971,20 @@ const sharedMemoryHolds = (backend: JailBackend): void => {
   // …and a file written beside the folder never reaches your home: seatbelt refuses it, bubblewrap keeps it in that tmpfs.
   inJail(`echo x > ${cli}/projects/-repo/note.md`);
   expect([readdirSync(memory), readFileSync(join(memory, 'MEMORY.md'), 'utf8'), readdirSync(join(cli, 'projects', '-repo')).sort()]).toEqual([['MEMORY.md'], '- a note of yours', ['memory', 'session.jsonl']]);
+  rmSync(root, { recursive: true, force: true });
+};
+
+/** **A worker adds a submodule and commits it in its own checkout**: the store goes to the checkout's own git folder, and
+ *  the shared `.git`, its config among it, is as it was. */
+const workerAddsSubmodule = async (backend: JailBackend): Promise<void> => {
+  const { root, repo, wt, inJail } = await pinnedJail(() => undefined, backend);
+  const source = join(wt, 'lib.git'), config = readFileSync(join(repo, '.git', 'config'), 'utf8');
+  execFileSync('git', ['clone', '-q', '--bare', repo, source]);
+  const added = inJail(`git -c protocol.file.allow=always submodule add ${source} lib/x && git -c user.email=t@t -c user.name=t commit -qm sub`);
+  expect(added.status, added.text).toBe(0);
+  expect(inRepo(wt, ['ls-tree', 'HEAD', 'lib/x'])).toMatch(/^160000 commit /u);
+  expect([existsSync(join(wt, 'lib', 'x', 'a.txt')), existsSync(join(pinnedDirs(wt)?.gitdir ?? '', 'modules', 'lib', 'x', 'HEAD'))]).toEqual([true, true]);
+  expect([existsSync(join(repo, '.git', 'modules')), readFileSync(join(repo, '.git', 'config'), 'utf8')]).toEqual([false, config]);
   rmSync(root, { recursive: true, force: true });
 };
 
@@ -1120,6 +1134,8 @@ console.log('scratch:ok');`]);
     sharedMemoryHolds('seatbelt');
   });
 
+  onHost('lets a worker add a submodule and commit it, the shared git folder as it was', () => workerAddsSubmodule('seatbelt'));
+
   onHost('lets the checks serve a test server on 127.0.0.1 where the worker with no network cannot (task row 102)', () => {
     // A goal's 35 tests passed in 1 s and failed in its check: `listen` got EPERM and node:test waited to the 300 s limit.
     const root = outsideScratch();
@@ -1151,6 +1167,8 @@ describe.skipIf(!here.ok || here.value !== 'bwrap')('what bubblewrap refuses, on
   onHost("lets a room read your own CLI's memory for the repo — never write it — and nothing else of that CLI's home (task row 53)", () => {
     sharedMemoryHolds('bwrap');
   });
+
+  onHost('lets a worker add a submodule and commit it, the shared git folder as it was', () => workerAddsSubmodule('bwrap'));
 });
 
 // §1.51, one level down from the `.git` pointer: every root the jail grants is one the worker may delete and put a

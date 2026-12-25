@@ -9,6 +9,7 @@ import { RAW } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { askingPermits, createDispatcher, type Dispatcher } from '../harness/dispatch.js';
 import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
+import { submoduleAdded } from '../workers/submodule-fixture.js';
 import { branchesIn, remotePair, toolCtx, watchedCtx, went } from './fixture.js';
 import { createRegistry } from './registry.js';
 import { shell } from './shell.js';
@@ -30,6 +31,7 @@ import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
 import { NO_CLIENT } from '../harness/ask.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
+import { REPOS_CLOSED } from '../core/submodules.js';
 import * as downloads from '../workers/cache-logins.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { chatPictures } from '../workers/scratch.js';
@@ -333,6 +335,11 @@ describe('a publish from the chat’s own shell', () => {
       expect([...new Set(repos.values())].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false, false]);
       const asideOf = (command: string): boolean => ((folder) => folder !== '' && existsSync(join(folder, repos.get(command) ?? '')))(asideIn(answers.get(command) ?? ''));
       expect(['git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir -p "$TMPDIR/r" && git init -q "$TMPDIR/r/in" && mv "$TMPDIR/r/in" in'].map(asideOf)).toEqual([onBwrap, onBwrap, true]);
+      // No line adds a submodule, in a linked worktree's store or another's either; one moved aside names the git tool's way.
+      const add = `git -c protocol.file.allow=always submodule add ${dir} lib/x`;
+      for (const cwd of [dir, linked]) for (const line of [add, `mkdir -p ${join(store, 'modules', 'm')}`, `mkdir -p ${join(dir, '.git', 'modules', 'm')}`]) await said(line, cwd);
+      expect([join(dir, '.git', 'modules'), join(store, 'modules'), join(dir, 'lib', 'x', '.git'), join(linked, 'lib', 'x', '.git')].map((p) => existsSync(p))).toEqual([false, false, false, false]);
+      expect(['git init -q sub', 'mkdir -p "$TMPDIR/r" && git init -q "$TMPDIR/r/in" && mv "$TMPDIR/r/in" in', 'echo x >> .git/config'].map((line) => (answers.get(line) ?? '').includes(REPOS_CLOSED))).toEqual([onBwrap, true, false]);
       // There too a servers file not there yet is held (`sandbox.ts cliSay`).
       if (!onBwrap) await said(`echo {} > ${FOLDER_SERVERS.toUpperCase()}`);
       if (!onBwrap) expect(existsSync(join(dir, FOLDER_SERVERS))).toBe(false);
@@ -343,6 +350,21 @@ describe('a publish from the chat’s own shell', () => {
       const belowSettings = join(dir, 'below', CONFIG_DIR);
       expect([onBwrap ? readdirSync(belowSettings) : existsSync(belowSettings), existsSync(join(dir, 'old'))]).toEqual([onBwrap ? [] : false, false]);
     } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); await endTurn(join(dir, 'below'), 't1'); }
+  }, 60_000);
+
+  it.skipIf(insideJail() || !sandboxBuilt() || onBwrap)('leaves a submodule’s folder where it is on macOS, filled or empty, and writes in it and beside it', async () => {
+    const dir = await repo(), folders = ['lib/full', 'lib/empty'];
+    for (const folder of folders) await submoduleAdded(dir, folder);
+    gitIn(dir, ['submodule', 'deinit', '-f', 'lib/empty']);
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    const run = (command: string): Promise<unknown> => at.gate.call('c', 'shell', { command });
+    try {
+      await run('mkdir ready && echo x > ready/moved.txt');
+      for (const folder of folders) for (const line of [`mv ${folder} gone`, `rmdir ${folder}`, `perl -e 'rename "ready", "${folder}"'`]) await run(line);
+      await run('mv lib gone');
+      expect(['gone', 'ready/moved.txt', ...folders, 'lib/full/.git'].map((p) => existsSync(join(dir, p)))).toEqual([false, true, true, true, true]);
+      expect(await run('echo in > lib/empty/in.txt && echo beside > lib/beside.txt && cat lib/empty/in.txt lib/beside.txt')).toEqual({ ok: true, value: 'in\nbeside\n^Z takes it back: 2 files kept as they were\nmade lib/beside.txt · 1 word\nmade lib/empty/in.txt · 1 word' });
+    } finally { await endTurn(dir, 't1'); }
   }, 60_000);
 
     // Go's, Cargo's and the other tools' homes are Briefy's tool home, which the sandbox writes, as a worker's are: their
