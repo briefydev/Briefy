@@ -98,15 +98,16 @@ const gitPublishes = (run: readonly string[]): boolean => {
   const verb = gitVerbAt(run), then = run[verb + 1] ?? '';
   return run[verb] === 'push' || (run[verb] === 'remote' && (then === 'add' || then === 'set-url'));
 };
-const PUBLISHES: Readonly<Record<string, (run: readonly string[]) => boolean>> = {
+/** A map, since any word of a line is looked up in it: a plain object has entries of its own, such as `constructor`. */
+const PUBLISHES: ReadonlyMap<string, (run: readonly string[]) => boolean> = new Map(Object.entries<(run: readonly string[]) => boolean>({
   git: gitPublishes,
   gh: ([, what, verb]) => (what === 'release' ? !GH_LOOKS.has(verb ?? '') : verb === 'create' && GH_MAKES.has(what ?? '')),
   docker: ([, verb]) => verb === 'push',
-};
+}));
 /** Every word is tried as the program: a group, a loop or a wrapper can stand before the one that publishes. */
 const publishes = (run: readonly string[]): boolean => run.some((_w, i) => {
   const from = run.slice(i);
-  return sends(from) !== undefined || PUBLISHES[word(from[0] ?? '')]?.(from) === true;
+  return sends(from) !== undefined || PUBLISHES.get(word(from[0] ?? ''))?.(from) === true;
 });
 /** No copy of the project holds its git store: a stash dropped is gone. */
 const stashLost = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return run[at] === 'stash' && ['drop', 'clear'].includes(run[at + 1] ?? ''); };
