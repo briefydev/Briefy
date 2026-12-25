@@ -3,7 +3,7 @@
 // reader names its calls here too (`workers/claude-stream.ts`), and a worker module must load without the chat's
 // harness: that one opens Briefy's door (`harness/own-door.ts`), which loads the daemon's side and, through it,
 // `workers/index.ts` — while the worker module that asked is still half loaded.
-import { isObject } from '../core/schema.js';
+import { forWord, isObject } from '../core/schema.js';
 import { changeLines, ownNaming, type Naming } from './calling.js';
 import { shownPath, type OwnCall } from './types.js';
 
@@ -28,7 +28,7 @@ const CALLS: Readonly<Record<string, (input: Input) => OwnCall>> = {
 };
 
 /** A call as every path says it (`OwnCall`): a read, an edit, a command, or any other tool by name. */
-export const ownCallOf = (tool: string, input: Input): OwnCall => CALLS[tool]?.(input) ?? { kind: 'other', name: tool, input };
+export const ownCallOf = (tool: string, input: Input): OwnCall => forWord(CALLS, tool, () => ({ kind: 'other', name: tool, input }))(input);
 
 /** The calls drawn by what they were given, under Briefy's word for each. */
 const DRAWN: Readonly<Record<string, (input: Input) => { readonly name: string; readonly input: unknown }>> = {

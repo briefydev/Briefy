@@ -21,7 +21,7 @@ const headOf = (pattern: string): string => {
 
 /** Each file tool's own field for its path, and what it does there (`file_path` for Read, Edit, Write, `notebook_path` for
  *  NotebookEdit — code.claude.com/docs/en/permissions). */
-const FILE_FIELDS: Readonly<Record<string, { readonly field: string; readonly how: Touch['how'] }>> = {
+const FILE_FIELDS: ReadonlyMap<string, { readonly field: string; readonly how: Touch['how'] }> = new Map(Object.entries<{ readonly field: string; readonly how: Touch['how'] }>({
   Read: { field: 'file_path', how: 'read' },
   // Opened by the CLI itself, outside the jail, and handed to a language server.
   LSP: { field: 'filePath', how: 'read' },
@@ -29,18 +29,18 @@ const FILE_FIELDS: Readonly<Record<string, { readonly field: string; readonly ho
   Edit: { field: 'file_path', how: 'write' },
   MultiEdit: { field: 'file_path', how: 'write' },
   NotebookEdit: { field: 'notebook_path', how: 'write' },
-};
+}));
 /** The searches, from their `path`, and the field a pattern of their own may name a place in. */
-const SEARCH_PATTERNS: Readonly<Record<string, string>> = { Grep: 'glob', Glob: 'pattern' };
+const SEARCH_PATTERNS: ReadonlyMap<string, string> = new Map([['Grep', 'glob'], ['Glob', 'pattern']]);
 
 /** What a call of Claude Code's own tools reaches on disk, by the tools' own fields. */
 const touchesOf = (tool: string, input: unknown, cwd: string): readonly Touch[] => {
-  const one = FILE_FIELDS[tool];
+  const one = FILE_FIELDS.get(tool);
   if (one !== undefined) {
     const path = field(input, one.field);
     return path === null ? [] : [{ path: resolve(cwd, path), how: one.how }];
   }
-  const patternField = SEARCH_PATTERNS[tool];
+  const patternField = SEARCH_PATTERNS.get(tool);
   if (patternField === undefined) return [];
   const pattern = field(input, patternField);
   const named: readonly Touch[] = pattern !== null && isAbsolute(pattern) ? [{ path: headOf(pattern), how: 'search' }] : [];
