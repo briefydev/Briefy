@@ -52,6 +52,9 @@ vi.mock(import('../providers/index.js'), async (importOriginal) => {
   return { ...real, candidates: (...on: Parameters<typeof real.candidates>) => (answered === null ? real.candidates(...on) : onlyModel(CHAT_MODEL, chat)) };
 });
 
+// A task's row also names the other gits of this machine that ask at no push, which is no part of what is told here.
+vi.mock(import('../tools/push-ask.js'), async (importOriginal) => ({ ...await importOriginal(), othersKept: () => Promise.resolve([]) }));
+
 /** What the workers of one daemon did: every input with the worker that took it, each worker closed, each line steered
  *  into a running turn, and each command and what was decided of it. */
 type Log = { readonly sent: { readonly worker: string; readonly open: boolean; readonly input: string }[]; readonly closed: string[]; readonly steered: string[]; readonly decided: Decision[]; /** What an open worker's question was answered with. */ readonly answers: string[] };
