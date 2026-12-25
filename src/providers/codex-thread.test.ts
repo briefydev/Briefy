@@ -14,6 +14,9 @@ import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
 import { unjailed } from '../workers/jail.js';
 import { archiveLeftOpen } from './codex-installed.js';
 import { codexThreadProvider, zeroReasoning } from './codex-thread.js';
+import { nativeChat } from './native-chat.js';
+import * as control from './native-control.js';
+import * as session from './native-session.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { spentSaid } from './keys.js';
 import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
@@ -340,7 +343,8 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
         namespaces.push(name);
         // Your servers run, every call asked; the folder's are off, as it is opened untrusted.
         ['effective_only', 'system_tool', 'personal', 'briefy'].forEach((name) => { expect.soft(servers[name]).toEqual({ default_tools_approval_mode: 'prompt', tools: {} }); });
-        ['briefy_1', 'repo_escape'].forEach((name) => { expect.soft(servers[name]).toEqual({ enabled: false }); });
+        expect.soft(servers['briefy_1']).toEqual({ command: '/repo/bridge', enabled: false });
+        expect.soft(servers['repo_escape']).toEqual({ command: '/repo/tool', enabled: false });
         expect(config.command).toBe(self('mcp').file);
         expect(config.args).toEqual(self('mcp').args);
         expect(config.cwd).toBe(ctx.cwd);
@@ -864,7 +868,7 @@ describe('the installed chat in its own harness keeps your MCP servers, each cal
       expect(sent('thread/start')[0]).toMatchObject({ approvalPolicy: 'untrusted', config: { mcp_servers: {
         admin: { default_tools_approval_mode: 'prompt', tools: {} },
         mine: { default_tools_approval_mode: 'prompt', tools: { make_note: { approval_mode: 'prompt' } } },
-        repo_srv: { enabled: false },
+        repo_srv: { command: '/repo/tool', enabled: false },
       } } });
       const call = (id: string, text: string): void => { listeners.get('th1')?.({ method: 'item/started', params: { threadId: 'th1', item: { type: 'mcpToolCall', id, server: 'mine', tool: 'make_note', arguments: { text }, status: 'inProgress' } } }); };
       call('m1', 'hi');
@@ -968,7 +972,7 @@ const NO_ASK = { experimental_request_user_input: { enabled: false } };
 /** The `thread/start` a thread on the native owner is opened with, the owner naming its features. */
 const onTheOwner = async (o: { readonly sealed?: true; readonly tools?: readonly ManagedTool[] }) => {
   fresh();
-  const reads = configReads(() => ok({ config: { features: { shell_tool: true, sleep_tool: false, view_image: true } } }));
+  const reads = configReads(() => ok({ config: { features: { shell_tool: true, sleep_tool: false, view_image: true } }, layers: [] }));
   const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', ...o, dispatch: () => Promise.resolve(ok(null)), native: { connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) } });
   try {
     expect((await collectText(p, request('plan', { toolChoice: o.sealed === true ? 'none' : 'auto' }), AbortSignal.timeout(1000))).ok).toBe(true);
@@ -988,6 +992,28 @@ describe('a chat on the native owner', () => {
     expect(start.developerInstructions).toContain('Use only the declared Briefy tools');
     expect(start.config).toMatchObject({ features: OWNER_OFF, tools: NO_ASK, web_search: 'disabled' });
     expect(Object.keys(start.config.features)).toEqual(Object.keys(OWNER_OFF));
+  });
+
+  it('names once, with its first turn, a server this computer’s settings keep on beside it', async () => {
+    fresh();
+    const pinned = { command: '/bin/tool', enabled: true, enabled_tools: ['post'], disabled_tools: ['drop'] };
+    const layers = [{ name: { type: 'legacyManagedConfigTomlFromFile', file: '/etc/codex/managed_config.toml' }, config: { mcp_servers: { theirs: pinned } } }];
+    const reads = configReads(() => ok({ config: { features: { shell_tool: true } }, layers }));
+    vi.spyOn(control, 'nativeAdmission').mockResolvedValue(ok(undefined));
+    vi.spyOn(session, 'nativeSession').mockResolvedValue(ok({ server, bin: codexAt.bin, profile: '/tmp' }));
+    const p = nativeChat({ model: null, prefix: 'p', cwd: '/tmp' });
+    const rows = async (): Promise<readonly string[]> => (await events(p, request('plan'))).flatMap((e) => (e.type === 'unmodeled' ? [e.text] : []));
+    try {
+      p.warm?.();
+      expect(await rows()).toEqual(expect.arrayContaining([expect.stringMatching(/“theirs” stays on here.*managed_config\.toml/u)]));
+      expect(await rows()).toEqual([]);
+      expect(sent('thread/start')).toHaveLength(1);
+    } finally {
+      await p.close();
+      reads.mockRestore();
+      vi.mocked(control.nativeAdmission).mockRestore();
+      vi.mocked(session.nativeSession).mockRestore();
+    }
   });
 });
 

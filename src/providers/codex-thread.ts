@@ -24,7 +24,8 @@ import { hostingFor, jailingOf, servedOf, toolsOf, type Hosting } from './codex-
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { relayed, watchAgents } from './codex-agents.js';
 import { installedArchive, installedResume, installedTurns, type Held } from './codex-installed.js';
-import { codexHarness, HARNESS_SAID, KEPT_ON, personServers, type CodexHarness } from './codex-own.js';
+import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
+import { personServers, toolsAlone } from './codex-servers.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { codexDynamicAnswer, codexDynamicSettings } from './codex-dynamic.js';
 import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type Image, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
@@ -46,7 +47,7 @@ export type CodexOptions = CliTurnOptions & {
   readonly own?: OwnDoor;
   /** An own-login connection, with no sharing/key fallback. `mcp` uses briefy mcp with this turn's owner;
    *  omitted, the explicit native profile keeps its dynamic tools and admission checks. */
-  readonly native?: { readonly connect: () => Promise<Result<AppServer, string>>; readonly before: () => Promise<Result<void, string>>; readonly mcp?: true };
+  readonly native?: { readonly connect: () => Promise<Result<AppServer, string>>; readonly before: () => Promise<Result<void, string>>; readonly mcp?: true; /** Told what this computer's Codex settings change of the thread, as it opens. */ readonly said?: (rows: readonly string[]) => void };
 };
 
 /** **The least reasoning the thread's model takes** (task row 63). 'none' is the only zero the API takes for gpt-5.6 —
@@ -179,7 +180,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
 
 const installedMcp = (opts: CodexOptions): boolean => opts.native?.mcp === true;
 const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined && !installedMcp(opts);
-/** Tables merge recursively: the person's servers as the thread's harness runs them (`codex-own.ts`), and a random
+/** Tables merge recursively: the person's servers as the thread's harness runs them (`codex-servers.ts`), and a random
  *  name reserved for the thread's bridge. Inspect all layers on start/resume; refuse a collision rather than inherit
  *  launch fields or rename resumed tools.
  *  The bridge's launch — the verb, its owner file, its home — is every bridge's (`core/runtime.ts turnBridge`): left
@@ -208,10 +209,19 @@ const namedEffort = (opts: CodexOptions): string | undefined => (opts.model === 
 const mcpServersOf = (config: Settings): Settings => (isObject(config['mcp_servers']) ? config['mcp_servers'] : {});
 /** A thread in its own harness, whose asks its door answers. */
 const harnessed = (opts: CodexOptions): boolean => opts.own !== undefined && opts.sealed !== true;
+type Opened = { readonly req: ChatRequest; readonly launch: Launch; readonly server: AppServer };
+/** The native owner's thread, on Briefy's tools alone. */
+const nativeSettings = async (opts: CodexOptions, tools: readonly ManagedTool[], { req, launch, server }: Opened): Promise<Result<Settings, string>> => {
+  const alone = await toolsAlone(server, opts.cwd);
+  if (!alone.ok) return alone;
+  opts.native?.said?.(alone.value.said);
+  return ok(codexDynamicSettings({ cwd: opts.cwd, prefix: req.prefix, tools, effort: namedEffort(opts), config: { ...launch.config, ...alone.value.config } }));
+};
+
 /** What the thread is opened with: its instructions are the first request's prefix, as they were its first message, and
  *  what it is `said` of where its commands run. */
-const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, launch, server, said }: { readonly req: ChatRequest; readonly launch: Launch; readonly server: AppServer; readonly said: readonly string[] }): Promise<Result<Settings, string>> => {
-  if (dynamicNative(opts)) return ok(codexDynamicSettings({ cwd: opts.cwd, prefix: req.prefix, tools: hosting?.tools ?? [], effort: namedEffort(opts), config: launch.config }));
+const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, launch, server, said }: Opened & { readonly said: readonly string[] }): Promise<Result<Settings, string>> => {
+  if (dynamicNative(opts)) return nativeSettings(opts, hosting?.tools ?? [], { req, launch, server });
   const servers = await personServers(server, opts.cwd, { asked: harnessed(opts) }); if (!servers.ok) return servers;
   const mcp = await servedOf(hosting);
   // The token comes through the helper, never the config: the config is the CLI's command line (`mcp-http.ts`).

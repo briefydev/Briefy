@@ -13,7 +13,7 @@ import { nativeAsks } from './native-asks.js';
 import { nativeTurn } from './native-turn.js';
 import { nativeBrowser } from './native-browser.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
-import { scriptedNativeServer } from './native-fixture.js';
+import { scriptedNativeServer, underSettings } from './native-fixture.js';
 import * as slots from './native-slot.js';
 import { taskConstraints } from './task-constraints.js';
 
@@ -32,7 +32,7 @@ const channels = () => {
   };
   const call = vi.fn<AppServer['call']>(() => Promise.resolve(ok({})));
   const server = scriptedNativeServer({
-    call,
+    call: underSettings(call),
     listen: (_id, on) => { listeners.add(on); return () => { listeners.delete(on); }; },
     asks: (_id, on) => { held.answer = on; return () => { held.answer = null; }; },
   });
@@ -224,7 +224,7 @@ describe('a native lease', () => {
     const t = await leased();
     const { calls } = t.call.mock;
     expect(calls.map(([method]) => method)).toEqual(['thread/start']);
-    expect(calls[0]?.[1]).toMatchObject({ approvalPolicy: 'untrusted', config: { mcp_servers: { probe: { default_tools_approval_mode: 'prompt' } } } });
+    expect(calls[0]?.[1]).toMatchObject({ approvalPolicy: 'untrusted', approvalsReviewer: 'user', config: { mcp_servers: { probe: { default_tools_approval_mode: 'prompt' } } } });
     expect(await t.ask(COMMAND, command('call_1', 'git switch main'))).toEqual({ decision: 'decline' });
     expect(t.held.heard).not.toBeNull();
     expect(await retireNativeLease(t.lease)).toEqual(ok(undefined));

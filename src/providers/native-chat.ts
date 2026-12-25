@@ -153,9 +153,14 @@ const connect = async () => {
 };
 
 export const nativeChat = (options: CodexOptions): Provider => {
-  const provider = codexThreadProvider({ ...options, native: { connect, before: nativeAdmission } });
+  // Each once in a chat, however often its thread opens again, and with a turn: a thread can open before one.
+  const rows = new Set<string>(), told = new Set<string>();
+  const provider = codexThreadProvider({ ...options, native: { connect, before: nativeAdmission, said: (found) => { found.forEach((row) => rows.add(row)); } } });
   return { ...provider, async *stream(request, signal) {
     for await (const event of provider.stream(request, signal)) {
+      const fresh = [...rows].filter((row) => !told.has(row));
+      fresh.forEach((row) => told.add(row));
+      yield* fresh.map((text) => ({ type: 'unmodeled', kind: 'setup', text }) as const);
       if (event.type === 'error') nativeProblem(event.message);
       yield event;
     }
