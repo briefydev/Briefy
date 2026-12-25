@@ -98,18 +98,20 @@ describe('the person’s own launch', () => {
   it('offers "always" on what the CLI asks about, and asks each time at a publish, a secret and a deletion', async () => {
     const { ctx, dir } = watchedCtx('own-launch'), offered: (readonly string[])[] = [], dial: { profile: Profile } = { profile: 'full-auto' };
     writeFileSync(join(dir, '.env'), 'KEY=1\n');
-    const { door } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => dial.profile, dialledHere: () => true }, ask: (_text, options) => { offered.push(options); return Promise.resolve(options.includes('always') ? 'always' : 'y'); } });
+    const { door } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => dial.profile, dialledHere: () => true }, ask: (_text, options) => { offered.push(options); return Promise.resolve(options.find((option) => option.startsWith('always')) ?? 'y'); } });
     const yours = door.apart?.(() => true, 'yours'), boxed = door.apart?.(() => true, 'sandbox'), handed = { reason: 'it may write', person: true };
     if (yours === undefined || boxed === undefined) throw new Error('the door has no session of its own');
     /** What each prompt of these calls offered, those that raised none left out. */
     const prompts = async (on: typeof yours, calls: readonly OwnCall[], asked: Parameters<typeof on.permit>[3] = handed): Promise<readonly (readonly string[])[]> => { offered.length = 0; for (const call of calls) expect(await on.permit(call, undefined, 'u1', asked)).toBeNull(); return [...offered]; };
     const each: readonly OwnCall[] = [line('npm test'), { kind: 'edit', path: 'a.ts' }, { kind: 'read', path: 'b.ts' }, { kind: 'other', name: 'mcp__docs__create', input: {} }, { kind: 'other', name: 'NewTool', input: { to: 'x' }, unknown: true }];
-    const always = ['allow', 'deny', 'always'], once = ['y', 'n'];
+    const always = ['allow', 'deny', 'always'], everyCall = ['allow', 'deny', 'always, for every call of this tool'], once = ['y', 'n'];
     // Asked while the turn plans, nothing is kept, and what is kept is not used.
     dial.profile = 'manual';
     expect(await prompts(yours, [line('npm test')], { ...handed, planning: 'still planning' })).toEqual([once]);
     dial.profile = 'full-auto';
-    expect(await prompts(yours, each)).toEqual(each.map(() => always));
+    expect(await prompts(yours, each)).toEqual([always, always, always, everyCall, always]);
+    // Its words said every call, so another input of a server's tool raises no prompt.
+    expect(await prompts(yours, [{ kind: 'other', name: 'mcp__docs__create', input: { title: 'b' } }])).toEqual([]);
     expect(await prompts(yours, each)).toEqual([]);
     dial.profile = 'plan';
     expect(await prompts(yours, [line('npm test')])).toEqual([once]);

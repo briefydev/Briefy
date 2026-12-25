@@ -75,10 +75,10 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   /** Each edit's measured line, kept for its row: the CLI's hook measures before the answer comes back. */
   const lines = new Map<string, string>();
   /** The dial's answer, or the person's on a card where the harness hands them the call. */
-  const dialled = async ({ tool, input, covers }: OwnDecided, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
+  const dialled = async ({ tool, input, ...kept }: OwnDecided, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
     const why = tool.name === 'other' || (await tool.permissionOf(input, ctx)) === 'write' ? askedElsewhere(ctx, tool.name === 'edit' ? 'edit' : 'other') : '';
     const reason = [asked.reason, why].filter((part) => part !== '').join('\n');
-    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }, alwaysYours({ covers }, ctx, asked)), input, ctx);
+    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }, alwaysYours(kept, ctx, asked)), input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
   /** What a read or an edit is told with nobody asked. */

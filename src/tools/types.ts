@@ -330,6 +330,8 @@ export type Tool = {
   readonly recoversOf?: (raw: unknown) => string | null;
   /** What an "always" on this call's card covers, or null where it offers none (`ToolDef.always`). */
   readonly alwaysOf?: (raw: unknown) => string | null;
+  /** That answer as the card offers it, where the bare word does not say what it covers. */
+  readonly alwaysSaid?: string;
   /** Whether the call sets files changing (`ToolDef.changes`). */
   readonly changesFiles?: (raw: unknown) => boolean;
   readonly invoke: (raw: unknown, ctx: ToolContext) => Promise<Result<unknown, string>>;
