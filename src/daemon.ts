@@ -40,7 +40,7 @@ import { phoneReads, phoneRoute, startPhones, type PhoneReads } from './harness/
 import { onConfigNote, readConfig } from './core/config.js';
 import { sayOwnWorkOnce } from './core/own-work.js';
 import { exitCodeAtStop } from './harness/safe-update.js';
-import { importedBy } from './harness/portable.js';
+import { importedBy } from './memory/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
 import { phoneModels } from './harness/phone-models.js';
 import { log } from './core/log.js';

@@ -3,7 +3,7 @@
 import { transact, type Db } from './db.js';
 import { originIn, originWriter, ownWork, selectWithOrigin, type Origin, type OriginStore } from './work-origin.js';
 import { isGoalId } from '../core/goal.js';
-import { attempt, type Result } from '../core/result.js';
+import { attempt, valuesOf, type Result } from '../core/result.js';
 import { taskIn, type TaskRow, type TaskStore } from './store-tasks.js';
 import type { RowHead, RowWork } from './rows.js';
 import { rowHead, rowWork, str } from './rows.js';
@@ -48,6 +48,9 @@ export const goalIn = (store: Pick<GoalStore, 'goal'>, goalId: string): GoalRow 
   const row = store.goal(goalId);
   return row.ok ? (row.value ?? undefined) : undefined;
 };
+
+/** Every goal, or none where they cannot be read. */
+export const goalRows = (store: Pick<GoalStore, 'goals'>): readonly GoalRow[] => valuesOf(store.goals());
 
 /** What an id names: the goal it is or is part of, then its own task row — the goal's state speaks for its tasks. */
 export const rowsNamed = (store: Pick<TaskStore, 'task'> & Pick<GoalStore, 'goal'>, id: string): readonly (GoalRow | TaskRow)[] => {

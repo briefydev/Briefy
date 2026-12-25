@@ -7,9 +7,8 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
-import { paths } from '../core/paths.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
 import { taken } from '../core/taken.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
@@ -25,9 +24,7 @@ import { harnessCards } from '../tools/site-cards.js';
 import type { ToolContext } from '../tools/types.js';
 import { carded, forCall, personTyped, PLANNED, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
-import { EDITS } from './snapshot.js';
-
-const editsDir = (): string => join(paths.home, EDITS);
+import { editsDir } from './snapshot.js';
 
 /** A file this large is not kept: `^Z` says it cannot put it back, rather than copying a build artefact on every edit. */
 const KEEP_BYTES = 5_000_000;

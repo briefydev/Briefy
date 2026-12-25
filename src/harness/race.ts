@@ -15,7 +15,7 @@ import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory
 import { fixesOf } from './review.js';
 import { REVIEW_FEEDBACK } from './kept-session.js';
 import type { EventBus, Stamped } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { briefLine, compileIntent } from '../core/intent.js';
 import type { TaskControls } from '../tools/types.js';
 import type { Profile } from './modes.js';
@@ -109,8 +109,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
   };
   /** The must-fix the reviews left on an attempt, read off its own events so a restart keeps it; null where none read it as it stands. */
   const leftOn = (row: TaskRow): number | null => {
-    const read = d.store.events(row.id, Number.MAX_SAFE_INTEGER, ['task.reviewed', 'task.unreviewed', 'task.done']);
-    return (read.ok ? read.value : []).reduce<number | null>((left, e) => (unread(row, e) ? null : mustFixLeft(e) ?? left), null);
+    return valuesOf(d.store.events(row.id, Number.MAX_SAFE_INTEGER, ['task.reviewed', 'task.unreviewed', 'task.done'])).reduce<number | null>((left, e) => (unread(row, e) ? null : mustFixLeft(e) ?? left), null);
   };
   /** Whether an earlier Briefy said this race's word (`say`) on the attempt; a history that cannot be read is no licence to decide again. */
   const toldOf = (race: string) => (row: TaskRow): boolean => {

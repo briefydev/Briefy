@@ -60,7 +60,6 @@ export const scopeOf = async (o: { readonly cwd: string; readonly base: string; 
   return changed === null ? null : changed.filter(existsIn(o.cwd));
 };
 
-/** Whether a path is on the disk of the checkout at `cwd`. */
 export const existsIn = (cwd: string) => (path: string): boolean => existsSync(join(cwd, path));
 
 /** **Every path the task touched** since its base, as `touchedIn` reads it — a deleted one and both names of a renamed

@@ -840,9 +840,11 @@ back to Codex's own sandbox, and the native Codex session does not start.
   a restart before then leaves the log line alone. A room kept by the holder process answers the list itself and
   records none of it yet. On macOS the jail also leaves this machine's own local ports open: all but Briefy's reserved
   ports, of which a worker reaches only its own proxy port and the login forwarders — or all of them too, where
-  `scale.pinLocal` is off. On Linux the jail has a local network of its own. `commands` means only the commands are
-  held: to the proxy, or for key and local model workers to nothing past loopback. The agent's own calls leave
-  directly.
+  `scale.pinLocal` is off. On Linux the jail has a local network of its own, and Briefy's own program carries the
+  proxy into it. The first task after a start checks that this works, beside its worker and never in its way: where it
+  does not, the task's row says that its sandbox has no network and which file it could not run, and the next task
+  checks again. `commands` means only the commands are held: to the proxy, or for key and local model workers to
+  nothing past loopback. The agent's own calls leave directly.
 - **What the daemon does with what a worker wrote**: Briefy's own git in a task's checkout, or in a throwaway copy a
   check ran in, goes by the git folder Briefy recorded when it cut that checkout, and runs no hook, filter or
   file-watcher program the checkout names. A checkout under Briefy's worktrees whose git folder was never recorded,

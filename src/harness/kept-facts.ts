@@ -27,7 +27,6 @@ type Read = (probe: Probe, file: string) => Promise<Result<KeptFacts, string>>;
 const MEASURES = ['seconds', 'width', 'height', 'sound', 'sheets', 'formulas', 'errors', 'slides', 'pages'] as const;
 type Measure = (typeof MEASURES)[number];
 
-/** The measures a declaration asks for. */
 const askedOf = (keep: DeclaredKeep): readonly Measure[] => MEASURES.filter((measure) => keep[measure] !== undefined);
 /** Whether a declaration says anything a measure must meet. */
 export const declaresMeasures = (keep: DeclaredKeep): boolean => askedOf(keep).length > 0;
@@ -66,7 +65,6 @@ const KINDS: readonly { readonly named: RegExp; readonly has: readonly Measure[]
   { named: /\.pdf$/iu, has: ['pages'], read: pagesOf },
 ];
 const kindOf = (path: string): (typeof KINDS)[number] | undefined => KINDS.find((kind) => kind.named.test(path));
-/** Whether Briefy has a measure for this kind of file. */
 export const measurable = (path: string): boolean => kindOf(path) !== undefined;
 /** Whether every measure a declaration asks is one its kind of file has: a deck has no length, a film no slides. */
 export const measuresFit = (keep: DeclaredKeep): boolean => askedOf(keep).every((measure) => kindOf(keep.file)?.has.includes(measure) === true);
@@ -96,7 +94,6 @@ const bookMisses = (book: Extract<KeptFacts, { readonly sheets: number }>, keep:
   ...(keep.errors !== undefined && book.unworked > 0 ? [`has ${plural(book.unworked, 'formula')} with no worked-out value, so its errors cannot be counted`] : countMiss(book.errors, keep.errors, 'error')),
 ];
 
-/** A film's measures against its declaration. */
 const filmMisses = (facts: Film, keep: DeclaredKeep): readonly string[] => {
   const each: readonly (readonly [boolean, string])[] = [
     [differs(facts.width, keep.width), `is ${String(facts.width)} wide, where it is declared ${String(keep.width)}`],

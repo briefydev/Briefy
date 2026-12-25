@@ -17,7 +17,7 @@ import { NATIVE_PROFILES } from '../providers/login-homes.js';
 import { agentHomes } from './agent-homes.js';
 import type { JailSpec } from './jail.js';
 import { CONTAINER_HOMES } from './jail-containers.js';
-import { sbString } from './jail-net.js';
+import { forwards, sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
 import { seeCacheLogins } from './cache-logins.js';
 import { installedCaches } from './installed-caches.js';
@@ -107,13 +107,16 @@ const movedConfig = (home: string): string | null => {
  *  home, your temp folder, Briefy's own program, the checkout a look reads — followed through every link. `written`: the
  *  roots a worker writes, and may replace with a link, resolved beside themselves (`realBeside`) as their write rules
  *  are, so the next jail opens the link and never what it names. `exact`: spelled as the disk has them already, below a
- *  root resolved once (`deps.ts linkedOf`) or resolved as the daemon starts (`named-folders.ts`), and never resolved
+ *  root resolved once (`deps.ts linkedOf`) or resolved as the daemon starts (`named-folders.ts`, `RUNTIME`), and never resolved
  *  again: a folder of the repo's tree may be a link a landed commit made. A folder a room shares is none of these: it is opened after the secrets. */
 export type Owned = { readonly vouched: readonly string[]; readonly written?: readonly string[]; readonly exact?: readonly string[] };
+/** **Briefy's own program**, which starts the forwarder in a jail (`jail.ts HOLD`): the file itself, however Briefy was
+ *  started; what is closed over it stays closed. Resolved once, as Briefy starts: a link put in its place since opens nothing. */
+export const RUNTIME = real(process.execPath);
 const ownedBy = (s: JailSpec): Owned => ({
   vouched: [paths.home, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.cache === undefined ? [] : [s.cache]), ...jailTemps(s, () => []).own.filter((t) => s.temps?.includes(t) !== true)],
   written: [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.temps ?? []), ...[s.scratch, s.goalFiles].filter((p) => p !== undefined), ...Object.values(trustBundles())],
-  exact: [...(s.linked ?? []), ...(s.named ?? [])],
+  exact: [...(s.linked ?? []), ...(s.named ?? []), ...(forwards(s) ? [RUNTIME] : [])],
 });
 
 /** **The line drawn through the home**: the `entries` of `homes`, and every entry of a moved `.config`, closed but `open`

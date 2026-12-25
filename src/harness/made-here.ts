@@ -168,7 +168,6 @@ const tableOf = async (file: string, signal: AbortSignal): Promise<Result<string
   return read ? ok(`${plural(rows, 'row')} · ${plural(columns, 'column')}`) : err('not measured');
 };
 
-/** A text's words. */
 const wordsOf = async (file: string, signal: AbortSignal): Promise<Result<string, string>> => {
   let words = 0, inWord = false;
   const read = await streamed(file, signal, (chunk) => {

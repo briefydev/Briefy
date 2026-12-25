@@ -5,7 +5,7 @@ import { checkTaskReversal, restoreTaskCompletion } from './task-completion.js';
 import { err, ok, type Result } from '../core/result.js'; import { BUFFER_BYTES, git, saidBy } from '../core/git-output.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import type { EventBus } from '../core/events.js';
-import { taskIn, type Origin, type Store } from '../memory/store.js';
+import { goalIn, taskIn, type Origin, type Store } from '../memory/store.js';
 import { originLine } from '../memory/work-origin.js';
 import { creditUndone, tookBack } from '../memory/undo-credit.js';
 import { existsSync } from 'node:fs';
@@ -65,8 +65,7 @@ export const inCheckout = async (cwd: string, args: readonly string[], input?: s
 };
 
 const goalOf = (store: Store, id: string): Result<Work, string> => {
-  const goals = store.goals();
-  const g = goals.ok ? goals.value.find((row) => row.id === id) : undefined;
+  const g = goalIn(store, id);
   return g ? ok({ ...g, kind: 'goal', brief: g.line }) : err(`no goal ${id}`);
 };
 
@@ -161,14 +160,16 @@ const giveBack = async (store: Store, repo: string | null, row: { readonly id: s
 };
 
 /** **One removal of a checkout at a time.** A merge gives its checkout back and the sweep that merge starts does too: the
- *  second read the folder half removed, took the missing files for uncommitted work, and asked to keep or delete it. */
+ *  second read the folder half removed, took the missing files for uncommitted work, and asked to keep or delete it. It
+ *  also takes its turn behind Briefy's own work there (`carry.ts carryTo`, `integrate.ts landBranch`, `merge-way.ts
+ *  replayed`); `still` is asked then. */
 const leaving = new Map<string, Promise<Reclaimed>>();
-export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus?: Pick<EventBus, 'emit'> | undefined } = {}): Promise<Reclaimed> => {
+export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus?: Pick<EventBus, 'emit'> | undefined; readonly still?: () => boolean } = {}): Promise<Reclaimed> => {
   const path = row.worktree ?? '';
   for (let going = leaving.get(path); going !== undefined; going = leaving.get(path)) {
     if ((await going.catch(() => 'refused')) === 'gone') return 'gone';
   }
-  const mine = giveBack(store, repo, row, { recycle: to.recycle, said: toTask(to.bus, row.id) }).finally(() => leaving.delete(path));
+  const mine = oneAtATime(path, async () => (to.still?.() === false ? 'refused' as const : giveBack(store, repo, row, { recycle: to.recycle, said: toTask(to.bus, row.id) }))).finally(() => leaving.delete(path));
   leaving.set(path, mine);
   return mine;
 };

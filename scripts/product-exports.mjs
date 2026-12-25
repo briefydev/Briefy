@@ -44,6 +44,7 @@ const TEST_ONLY = {
   'src/workers/unremovable-fixture.ts': 'makes a folder nothing can be removed from and counts what the log says of it, for the tests of what Briefy sets aside; the product meets such folders only in a project\'s own packages',
   'src/workers/browser-fixture.ts': 'writes a fixed PNG and stages an eye continuation for MCP and file-relay delivery tests; product workers capture live pages and use their real task goals',
   'src/workers/door-fixture.ts': 'leases isolated door blocks and releases their marker sockets through Vitest hooks for saturation tests; production listeners use the reserved daemon block, never test leases',
+  'src/workers/way-out-fixture.ts': 'stands in for an installed Briefy, run by a copy of the runtime laid out as the install script lays it out, for the test that a Linux sandbox finds that file; the product is that install',
   'src/workers/jail-written-fixture.ts': 'names a worker\'s folders, stands another folder in their place and reads what the daemon\'s log said of it, for the tests of a folder a jail writes; the product checks such folders, it never swaps one',
   'src/workers/jail-net-fixture.ts': 'asks which of the reserved doors a profile names and which this Mac shuts, for the jail\'s network tests; production jails are drawn, never asked',
   'src/workers/egress-fixture.ts': 'loses the egress thread as a dying thread would, for the test that the daemon runs its engine again on the same ports; the product never stops it',

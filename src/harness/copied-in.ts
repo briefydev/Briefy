@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, statfs, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
 import { fileSize } from '../core/words.js';
 import { living } from '../pid.js';
 import { codeOf } from './preview.js';
@@ -67,7 +67,7 @@ const streamed = async (source: string, to: string, step: (bytes: number) => voi
 };
 
 /** Where a disk has no hard links it says so (exFAT: ENOTSUP, or EPERM): the name is then taken by an empty file first. */
-const NO_LINKS: ReadonlySet<string> = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
+export const NO_LINKS: ReadonlySet<string> = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
 
 /** **The whole copy given its name** (the review of 2026-11-29: a stop mid-copy left part of a clip under its own name): a
  *  link, which never replaces a file (link(2): "EEXIST The link named by path2 already exists"); where the disk has no
@@ -110,10 +110,7 @@ export const copying = (placed: readonly Placed[]): readonly Placed[] => placed.
  *  `.briefy-<pid>-<id>.part` — never counted as a file of the project's, never shown. */
 const TEMP = /^\.briefy-(\d+)-[\da-f-]+\.part$/u;
 /** The names in a folder, or none where it cannot be listed. */
-export const namesIn = async (folder: string): Promise<readonly string[]> => {
-  const names = await tryCatch(() => readdir(folder));
-  return names.ok ? names.value : [];
-};
+export const namesIn = async (folder: string): Promise<readonly string[]> => valuesOf(await tryCatch(() => readdir(folder)));
 /** **What a copy cut short left** (the review of 2026-11-29): a temporary whose daemon is gone — a quit, a crash, a restart
  *  mid-copy — as a plain file. One of this daemon's, or of any living one, is a copy still going, and stays. */
 export const leftOver = async (at: string): Promise<boolean> => {

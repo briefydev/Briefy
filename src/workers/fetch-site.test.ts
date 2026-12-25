@@ -51,4 +51,14 @@ describe("the Claude Code worker's own web fetch, asked as the proxy asks", () =
     expect(await run(forbidHook({ forbid: () => null }), call('WebFetch', { url: 'https://evil.example.net/', prompt: 'read' }))).toEqual({});
     expect(allowHost).toHaveBeenCalledTimes(0);
   });
+
+  it('refuses a call whose rules cannot be read, says it may be tried again, and lets the next one go on', async () => {
+    let unread = true;
+    const hook = forbidHook({ forbid: () => { if (unread) throw new Error('unread'); return null; } });
+    const ls = call('Bash', { command: 'ls' });
+    expect(await run(hook, ls)).toEqual(denied('refused by Briefy: the rules could not be read for this call, so it did not run. Try it again.'));
+    unread = false;
+    expect(await run(hook, ls)).toEqual({});
+    expect(await run(forbidHook({ forbid: () => Promise.reject(new Error('unread')) }), ls)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+  });
 });

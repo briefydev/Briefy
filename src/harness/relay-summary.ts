@@ -5,7 +5,7 @@
 import { basename } from 'node:path';
 import { readConfig } from '../core/config.js';
 import type { Stamped } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { Store } from '../memory/store.js';
 import { seal, sealContext } from '../core/seal.js';
@@ -49,10 +49,8 @@ export const summaryOf = (events: readonly Stamped[]): Summary | null => {
 
 /** A day's events for a summary, every project's: the newest of them, a busy day's with room to spare. */
 const SUMMARY_READ = 5000;
-export const summaryEvents = (store: Pick<Store, 'recent'>) => (from: number): readonly Stamped[] => {
-  const read = store.recent(SUMMARY_EVENTS, SUMMARY_READ, undefined, { at: from });
-  return read.ok ? read.value : [];
-};
+export const summaryEvents = (store: Pick<Store, 'recent'>) => (from: number): readonly Stamped[] =>
+  valuesOf(store.recent(SUMMARY_EVENTS, SUMMARY_READ, undefined, { at: from }));
 
 /** `push.summary` from a phone: the time of day it wants the summary at, or '' for none. The clock starts now, so
  *  the first one comes at that time next, never at once for a time already past today. */

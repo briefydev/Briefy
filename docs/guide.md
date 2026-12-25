@@ -947,8 +947,10 @@ sandbox too:
   link in it runs. The rest of a dot-folder a `PATH` folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves
   `~/.fly`'s settings closed, and `~/Documents/bin` opens nothing else of `~/Documents`. A `PATH` folder named `bin` opens
   the `lib` folder beside it, which its programs load, so `~/miniconda3/bin` opens `~/miniconda3/lib` and nothing else of
-  `~/miniconda3`. A worker can also read and run programs your tools keep in your user data folder
-  (`~/Library/Application Support` on macOS, `~/.local/share` or your `XDG_DATA_HOME` on Linux), up to three folders
+  `~/miniconda3`. On Linux a sandbox also reads the one file of Briefy's own program, which carries the proxy into it,
+  however Briefy was started, unless that file lies in your temp folder, in Briefy's own home or in a folder that stays
+  closed. A worker can also read and run programs your tools keep in
+  your user data folder (`~/Library/Application Support` on macOS, `~/.local/share` or your `XDG_DATA_HOME` on Linux), up to three folders
   deep: only files marked executable for everyone, with the names of the files beside them. Files in the Linux trash
   stay closed, and a program installed after a worker starts stays closed to that worker. A folder that does not answer in
   1.5 seconds, such as one on a network disk that is away, does not hold a worker up: it starts with what was last found

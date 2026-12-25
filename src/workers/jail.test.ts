@@ -792,6 +792,19 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(closed.slice(closed.indexOf('--'))).toEqual(['--', ...FRESH, ...npmShut(), '/bin/sh', '-c', 'ls']);
   });
 
+  onHost('opens the one file of Briefy’s own program to a bubblewrap jail that starts it, off your PATH too, and never the folder it lies in', async () => {
+    const runtime = realpathSync(process.execPath), folder = dirname(runtime), wt = await tempDir();
+    // No folder this machine's own program could lie in.
+    vi.stubEnv('PATH', join(wt, 'none'));
+    try {
+      const drawn = (over: Partial<JailSpec>): string => bwrapArgs(spec({ backend: 'bwrap', worktree: wt, home: dirname(folder), ...over })).join(' ');
+      const opened = `--ro-bind-try ${runtime} ${runtime}`, starts: Partial<JailSpec>[] = [{ net: 'proxied', proxy: 47124 }, { net: 'loopback', port: 47123 }, { net: 'local', doors: [47125] }];
+      expect(starts.map((s) => [drawn(s).includes(opened), drawn(s).includes(` ${folder} ${folder}`)])).toEqual(starts.map(() => [true, false]));
+      // A jail that starts none is shown none, and in a checkout the file stays as the checkout is.
+      expect([drawn({ net: 'none' }), drawn({ net: 'proxied', proxy: 47124, worktree: folder })].map((args) => args.includes(opened))).toEqual([false, false]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   onHost("carries a `run` task's port into a bubblewrap namespace, and only there (T12): the bridge bound, the forwarder the worker's background job, a command wrapped bare", async () => {
     const wt = await tempDir();
     const bw = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'loopback', port: 47123 }));
@@ -803,7 +816,7 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     // The shell holds the forwarder in the background on the worker's own runtime, then becomes the worker.
     const tail = bw.wrapWorker('node', ['server.js']).args.slice(-14);
     // It waits — at most 2 s — for the forwarder to say it listens, so the program's first call finds the way open.
-    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), '/bin/sh', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), ...FRESH.slice(1), ...npmShut(), 'node', 'server.js']);
+    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^cd \/ && BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), '/bin/sh', realpathSync(process.execPath), expect.stringContaining(`n.connect(47123,'127.0.0.1')`), ...FRESH.slice(1), ...npmShut(), 'node', 'server.js']);
     // On its own pty the worker keeps that pty as its terminal (Ctrl+C, job control): the one flag that took it is
     // left out, and nothing else differs. Every other command keeps its own session.
     const worker = bw.wrapWorker('node', ['server.js']), tty = bw.wrapOnTty('node', ['server.js']);

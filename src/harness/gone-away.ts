@@ -13,7 +13,7 @@ import type { EventBus } from '../core/events.js';
 import { asideFolder, underHome } from '../core/repo.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { plural } from '../core/words.js';
-import { taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { goalRows, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { GoalRow } from '../memory/store-goals.js';
 import { TERMINAL } from './landing.js';
 import { writeOwnerOnly } from '../core/paths.js';
@@ -24,10 +24,7 @@ export type Away = { readonly repo: string; readonly goals: readonly string[]; r
 
 /** A goal still in play: anything a boot would resume or hold the machine awake for. */
 const OPEN_GOAL: ReadonlySet<string> = new Set(['planning', 'awaiting', 'running']);
-export const openGoals = (store: Pick<Store, 'goals'>): readonly GoalRow[] => {
-  const goals = store.goals();
-  return goals.ok ? goals.value.filter((g) => OPEN_GOAL.has(g.state)) : [];
-};
+export const openGoals = (store: Pick<Store, 'goals'>): readonly GoalRow[] => goalRows(store).filter((g) => OPEN_GOAL.has(g.state));
 export const openTasks = (store: Pick<Store, 'tasks'>): readonly TaskRow[] => taskRows(store).filter((t) => !TERMINAL.has(t.state) && t.state !== 'dropped');
 
 /** Whether rows under this key were set aside by Briefy. A mark that cannot be read is not a folder known to be gone. */

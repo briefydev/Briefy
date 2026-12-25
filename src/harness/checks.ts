@@ -107,7 +107,6 @@ export const scopedRun = (c: DeclaredCheck, changed: readonly string[] | null, e
   return files.length === 0 ? null : scopedWith(c.scoped, files);
 };
 
-/** A command and the files it was given. */
 export type Form = { readonly run: string; readonly files: readonly string[] };
 
 /** A check's scoped form with exactly these files in it, shell-quoted — the one place its words are written (R7). */
@@ -230,7 +229,6 @@ export const taskChecks = async (lease: { readonly worktree: { readonly path: st
   return ref.ok ? ok({ ref: ref.value, checks: (await declaredChecks(lease.worktree.path, ref.value)).checks }) : err(ref.error.message);
 };
 
-/** Whether `ref` declares a check named `name`. */
 const declares = async (cwd: string, ref: string, name: string): Promise<boolean> => (await declaredChecks(cwd, ref)).checks.some((c) => c.name === name);
 
 /** **A check newer than the task's branch**: the commit after `fork` and up to `at`, the landing tip its checks are read

@@ -287,8 +287,7 @@ const choicesFor = (o: FrontOptions, arg: string): readonly string[] => {
     return ids.length === 0 ? ['no models are ready in this repo yet'] : [`models: ${ids.join(' · ')}`];
   }
   if (!/task|goal/u.test(arg)) return [];
-  const rows = o.store.tasks();
-  const open = rows.ok ? rows.value.slice(-USAGE_ROWS).map((r) => `  #${r.id} ${stateWord(r)} · ${r.adapter ?? '-'} · ${r.brief.split('\n')[0] ?? ''}`) : [];
+  const open = taskRows(o.store).slice(-USAGE_ROWS).map((r) => `  #${r.id} ${stateWord(r)} · ${r.adapter ?? '-'} · ${r.brief.split('\n')[0] ?? ''}`);
   return open.length === 0 ? ['no tasks yet'] : ['tasks:', ...open];
 };
 

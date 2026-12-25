@@ -7,6 +7,7 @@
 // The pool's other promise is to a task that outlives the daemon running it: its checkout is on disk after the
 // restart, and both halves of getting it back — not deleting it, and handing it to the worker that resumes —
 // are gated below (bugs ledger: "interrupted by a daemon restart may still not resume", 2026-09-05).
+import * as wayOut from './way-out.js';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -1448,6 +1449,19 @@ describe('the pool releases its network listeners', () => {
       await expectFreed(ports);
     } finally { proxy.close?.(); }
   };
+
+  it('puts what a look at its sandbox’s way out found on the task’s row, waits for none, and ends it as the pool closes', async () => {
+    const looks = vi.spyOn(wayOut, 'seeWayOut').mockImplementation(({ say }) => { say('its sandbox has no network'); return new Promise(() => undefined); });
+    try {
+      const stand = await poolOn({ spareModel: () => null });
+      expect((await stand.pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', model: MODEL, branch: 'feat/no-network' })).ok).toBe(true);
+      expect(stand.events).toContainEqual(expect.objectContaining({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'its sandbox has no network' }));
+      const signal = looks.mock.calls[0]?.[0].signal;
+      expect(signal?.aborted).toBe(false);
+      await stand.pool.close();
+      expect(signal?.aborted).toBe(true);
+    } finally { looks.mockRestore(); }
+  });
 
   onHost('releases replaced and discarded spares once, and every proxy listener at shutdown', () => closingProxy(async (proxy) => {
     const released = vi.spyOn(proxy, 'release');
