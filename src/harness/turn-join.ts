@@ -4,7 +4,7 @@
 // has one (`memory/store-requests.ts`), so a retry after a restart hears the first answer rather than filing again.
 import { z } from 'zod';
 import { CLIENT } from '../core/budgets.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, valueOr, type Result } from '../core/result.js';
 import { LINE_UNKNOWN } from '../core/rpc.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { RequestStore } from '../memory/store-requests.js';
@@ -44,10 +44,7 @@ type Durable = { readonly store: RequestStore; readonly repo: string };
  *  answering keeps of each task it set going (`cutFiled`), which its answer writes over. */
 const keptAnswer = z.discriminatedUnion('ok', [z.object({ ok: z.literal(true), value: z.unknown(), cut: z.literal(true).optional() }), z.object({ ok: z.literal(false), error: z.string() })]);
 
-const parsedAnswer = (json: string | null) => {
-  const parsed = attempt((): unknown => JSON.parse(json ?? ''));
-  return keptAnswer.safeParse(parsed.ok ? parsed.value : null);
-};
+const parsedAnswer = (json: string | null) => keptAnswer.safeParse(valueOr(attempt((): unknown => JSON.parse(json ?? '')), null));
 
 /** Whether a kept answer is the line's own, not only that word: the line had answered when it was written. */
 export const answeredYet = (json: string): boolean => {

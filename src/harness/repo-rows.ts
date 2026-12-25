@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { asideFolder, asideLabel, headOf, underHome } from '../core/repo.js';
 import { pathId, repoKey, sameKey } from '../core/same-path.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, mapOk, ok, type Result } from '../core/result.js';
 import { columnOf, type BoardColumn } from '../core/board.js';
 import type { Store } from '../memory/store.js';
 import type { Config } from '../core/config.js';
@@ -213,10 +213,8 @@ export const reposSummary = (store: Store, o: Known, home: string = homedir()): 
 
 /** The other half: the repos whose folder is no longer on disk, with what they still hold. `/repo` lists them
  *  under their own heading, so the history stays reachable while the sidebar stays a list of places (§P4). */
-export const goneSummary = (store: Store, o: Known, home: string = homedir()): Result<readonly GoneRepo[], string> => {
-  const rows = rowsFor(store, o, 'gone', (c): GoneRepo => named(store, c, home));
-  return rows.ok ? ok([...rows.value].sort(byName)) : rows;
-};
+export const goneSummary = (store: Store, o: Known, home: string = homedir()): Result<readonly GoneRepo[], string> =>
+  mapOk(rowsFor(store, o, 'gone', (c): GoneRepo => named(store, c, home)), (rows) => [...rows].sort(byName));
 
 /** Both halves at once, with the two facts leaving a project turns on: whether the folder is still there, and
  *  whether a worker is still in it. `/repo archive` and `/repo remove` read this, because a project you want out

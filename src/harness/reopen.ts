@@ -17,7 +17,7 @@ import { taskStopRevision } from './task-stop.js';
 // **And a finished task keeps its session for its review** (decision 22, 2026-11-16): a review's findings go back into
 // the session that wrote the work, warm and with its context, where it can still be reopened (`fix-line.ts
 // fixInSession`); a new fix task only where it cannot.
-import { err, ok, type Result } from '../core/result.js';
+import { err, mapOk, ok, type Result } from '../core/result.js';
 import { asMode } from '../core/intent.js';
 import { queuedReview } from '../core/limits.js';
 import type { Rank } from '../core/semaphore.js';
@@ -171,10 +171,7 @@ export const resumeControls = (o: TaskRunnerOptions, state: ResumeState): Pick<T
     return resumeStart(o, row, { from: from.value, rotating: at.rotating });
   };
   return {
-    resumable: (taskId) => {
-      const start = startOf(taskId, { rotating: false });
-      return start.ok ? ok(start.value.row) : start;
-    },
+    resumable: (taskId) => mapOk(startOf(taskId, { rotating: false }), (start) => start.row),
     resume: resumeTask({ ...state, bus: o.bus, startOf, requeue: (taskId, permittedStopRevision, expectedRevision) => { const row = state.rowOf(taskId), taken = ownsWork(o.store, 'task', taskId) ? ok(undefined) : takeBackClaim(o, row); return taken.ok ? requeue(o, taskId, permittedStopRevision, expectedRevision) : err(new Error(taken.error)); } }),
     reopens: (taskId) => { const row = state.rowOf(taskId); return row === undefined ? `no task #${taskId}` : reopensNow(o, row); },
   };

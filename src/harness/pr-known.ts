@@ -1,5 +1,6 @@
 // What the watch knows of a PR besides one read of it: whether its repo has a CI, how long GitHub has been quiet on its head,
 // and the read made once more right before a merge is sent (`pr-watch.ts`).
+import { valueOr } from '../core/result.js';
 import type { PrRow } from '../memory/store.js';
 import { sleep } from '../core/time.js';
 import { runsOnPr } from './pr-ci.js';
@@ -45,10 +46,7 @@ const hasCi = async (d: PrKnownDeps, pr: PrRow): Promise<boolean> => {
   return read.some((r) => !r.ok || runsOnPr(r.value, pr.base));
 };
 /** The row as the store has it now, or null where it cannot be read or is gone. */
-export const rowNow = (d: Pick<PrKnownDeps, 'store'>, pr: Pick<PrRow, 'workId'>): PrRow | null => {
-  const now = d.store.prOf(pr.workId);
-  return now.ok ? now.value : null;
-};
+export const rowNow = (d: Pick<PrKnownDeps, 'store'>, pr: Pick<PrRow, 'workId'>): PrRow | null => valueOr(d.store.prOf(pr.workId), null);
 /** The row as the store has it with that mark: a save stamps the row, and a merge is bound to the row as it is. */
 export const rememberCi = (d: PrKnownDeps, pr: PrRow, view: PrView): PrRow => {
   if (ranOn(view) === 0 || pr.seen.includes(CI_RAN) || !d.store.keepPr(pr.workId, { seen: [...pr.seen, CI_RAN] }).ok) return pr;

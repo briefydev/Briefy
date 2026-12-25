@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Store } from '../memory/store.js';
 import type { CommandSeen } from '../memory/store-commands.js';
 import { CUT_ALREADY, RAN_ALREADY, RUNNING_ALREADY, UNKNOWN_ALREADY } from '../core/relay.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, valueOr, type Result } from '../core/result.js';
 
 export type Once = {
   readonly begin: (cid: string) => CommandSeen | { readonly state: 'unknown' };
@@ -23,10 +23,7 @@ export const onceIn = (store: Pick<Store, 'commandBegin' | 'commandEnd' | 'comma
   const life = o.life ?? LIFE;
   const now = o.now ?? Date.now;
   return {
-    begin: (cid) => {
-      const seen = store.commandBegin(cid, life, now());
-      return seen.ok ? seen.value : { state: 'unknown' };
-    },
+    begin: (cid) => valueOr(store.commandBegin(cid, life, now()), { state: 'unknown' }),
     end: (cid, answer) => { void store.commandEnd(cid, JSON.stringify(answer ?? null)); },
     forget: (cid) => { void store.commandForget(cid); },
   };
@@ -35,10 +32,7 @@ export const onceIn = (store: Pick<Store, 'commandBegin' | 'commandEnd' | 'comma
 /** A command sent again: what it said the first time where that is kept, else the words the phone reads too. */
 const againOf = (seen: Exclude<ReturnType<Once['begin']>, { readonly state: 'new' }>): Result<unknown, string> => {
   if (seen.state === 'unknown') return err(UNKNOWN_ALREADY);
-  if (seen.state === 'ran' && seen.answer !== null) {
-    const kept = attempt((): unknown => JSON.parse(seen.answer ?? 'null'));
-    return ok(kept.ok ? kept.value : null);
-  }
+  if (seen.state === 'ran' && seen.answer !== null) return ok(valueOr(attempt((): unknown => JSON.parse(seen.answer ?? 'null')), null));
   return err(seen.state === 'running' ? RUNNING_ALREADY : seen.state === 'cut' ? CUT_ALREADY : RAN_ALREADY);
 };
 

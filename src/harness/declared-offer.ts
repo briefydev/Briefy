@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { NO_CLIENT, type Asker } from './ask.js';
 import { commitDeclaration, DECLARATION } from './checks.js';
@@ -43,10 +43,8 @@ const take = (o: Offer, ref: string): Promise<Result<string, string>> =>
     return ok(`${DECLARATION} · took the worker's version`);
   });
 
-const leave = async (o: Offer, ref: string): Promise<Result<string, string>> => {
-  const dropped = await o.git(o.repo, ['update-ref', '-d', ref]);
-  return dropped.ok ? ok(`${DECLARATION} · kept yours; the worker's version was left`) : dropped;
-};
+const leave = async (o: Offer, ref: string): Promise<Result<string, string>> =>
+  mapOk(await o.git(o.repo, ['update-ref', '-d', ref]), () => `${DECLARATION} · kept yours; the worker's version was left`);
 
 /** The card for one kept version. Nothing left to ask — yours already says what the worker's does — drops it. With
  *  nobody there to answer (the last client left), it waits for the next one. */

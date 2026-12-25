@@ -6,7 +6,7 @@
 // git repo offers `git init here?`. Both are told by what this returns, so the client never has to guess.
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { attempt } from '../core/result.js';
+import { attempt, valuesOf } from '../core/result.js';
 
 export type Folder = {
   readonly path: string;
@@ -20,10 +20,8 @@ export type Folder = {
 /** How many the popup can usefully show; past this the path completer is the faster way in. */
 const LIMIT = 60;
 
-const dirsIn = (at: string): readonly string[] => {
-  const read = attempt(() => readdirSync(at, { withFileTypes: true }));
-  return read.ok ? read.value.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => join(at, e.name)) : [];
-};
+const dirsIn = (at: string): readonly string[] =>
+  valuesOf(attempt(() => readdirSync(at, { withFileTypes: true }))).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => join(at, e.name));
 
 /** Every folder beside a repo the daemon knows, the git ones first and the ones it already has marked. */
 export const foldersNear = (repos: readonly string[]): readonly Folder[] => {

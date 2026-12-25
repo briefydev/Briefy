@@ -1,6 +1,6 @@
 // A merge is sent once its PR is open at the head Briefy pushed, and is believed only as GitHub reads back: an accepted or
 // queued command is not a merged PR. The one mark kept is on the PR's own row, that a merge of this head was sent.
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
 import type { PrRow, Store } from '../memory/store.js';
 import type { Gh } from './gh.js';
 import { publicationObservation, publicationTarget } from './pr-publication-remote.js';
@@ -23,10 +23,8 @@ const MAYBE = /something went wrong|\btime[ds]?[ -]?out\b|\bHTTP 5\d\d\b/iu;
 /** Without `owner/repo#512`: a name and a number that are no part of the answer. */
 const unnamed = (said: string): string => said.split(/\s/u).filter((word) => !/#\d/u.test(word)).join(' ');
 const definite = (said: string): boolean => REFUSED.test(said.trim()) && !MAYBE.test(unnamed(said));
-const targetOf = (pr: PrRow) => {
-  const target = publicationTarget(pr.url, pr.number);
-  return target.ok ? ok({ target: target.value, head: pr.branch, base: pr.base, sha: pr.pushed }) : target;
-};
+const targetOf = (pr: PrRow) =>
+  mapOk(publicationTarget(pr.url, pr.number), (target) => ({ target, head: pr.branch, base: pr.base, sha: pr.pushed }));
 /** `<head>:merge-sent:<ms>` on the row: a restart, a lost answer or a merge queue leaves it, and it is only read back for
  *  this long. Then the PR is read as any other, and GitHub answers a second send by what stands. */
 const SENT = ':merge-sent:', SENT_MS = 600_000;

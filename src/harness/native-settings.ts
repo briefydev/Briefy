@@ -1,6 +1,6 @@
 // Explicit product preferences only. The user runs the vendor's one sign-in; no account settings or credentials change.
 import type { Config } from '../core/config.js';
-import { err, ok, orError, type Result } from '../core/result.js';
+import { err, mapOk, ok, orError, type Result } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { nativeSignIn } from '../providers/native-chat.js';
 
@@ -13,10 +13,7 @@ const routes = (c: Config, o: { readonly enabled: boolean }): Partial<Config> =>
   roles: Object.fromEntries(Object.entries(c.roles).map(([repo, roles]) => [repo, Object.fromEntries(Object.entries(roles).map(([role, id]) => [role, route(id, o)]))])),
 });
 
-const loginCommand = async (): Promise<Result<string, string>> => {
-  const signIn = await nativeSignIn();
-  return signIn.ok ? ok([signIn.value.command, ...signIn.value.args].map(quoted).join(' ')) : signIn;
-};
+const loginCommand = async (): Promise<Result<string, string>> => mapOk(await nativeSignIn(), ({ command, args }) => [command, ...args].map(quoted).join(' '));
 export const nativeLoginCommand = async (): Promise<string> => orError(await loginCommand());
 
 const status = async (current: Config['nativeCodex']): Promise<string> => `Own Codex login: ${current.enabled ? 'enabled' : 'off'} · optional weekly stop ${current.stopAt === null ? 'off' : `${String(current.stopAt)}%`}\nSign in once for Briefy; your own Codex login stays separate.\n${await nativeLoginCommand()}\n/codex-login native | sharing · /codex-login stop off|<percent> · /codex-login keep-going`;

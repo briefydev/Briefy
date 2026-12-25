@@ -4,7 +4,7 @@
 // full-auto at once, on every other dial after the owner's `y` (`keep-or-ask.ts`), so a teammate's one sentence never
 // steers every later review unread.
 import { z } from 'zod';
-import { attempt, err, ok, orThrow, toError, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, toError, valuesOf, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import type { Curator } from '../memory/curator.js'; import { GITHUB } from '../memory/kinds.js';
 import type { Store } from '../memory/store.js';
@@ -55,10 +55,8 @@ const ASK = [
 /** The notes this repo's team has left on past reviews: a `/dismiss`'s, feedback, and a GitHub reply's, a fact. The team's
  *  go last and fill what is left: a few places stay the newest dismissals', so a dismissed finding does not come back. */
 export const reviewNotes = (store: Pick<Store, 'byKind'>, repo: string): readonly string[] => {
-  const notes = (kind: 'feedback' | 'project'): readonly string[] => {
-    const rows = store.byKind(kind, repo);
-    return rows.ok ? rows.value.map((m) => m.text).filter((text) => text.startsWith(NOTE_HEAD)) : [];
-  };
+  const notes = (kind: 'feedback' | 'project'): readonly string[] =>
+    valuesOf(store.byKind(kind, repo)).map((m) => m.text).filter((text) => text.startsWith(NOTE_HEAD));
   const team = notes('project');
   const dismissals = notes('feedback').slice(-Math.max(DISMISSALS_READ, NOTES_READ - team.length));
   return [...dismissals, ...team.slice(Math.max(0, team.length - NOTES_READ + dismissals.length))];
