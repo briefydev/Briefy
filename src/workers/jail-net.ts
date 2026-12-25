@@ -78,3 +78,7 @@ export const carriedIn = (s: Pick<JailSpec, 'net' | 'doors' | 'proxy'>): readonl
   if (s.net === 'local') return s.doors ?? [];
   return s.net === 'proxied' && s.proxy !== undefined && s.proxy > 0 ? [s.proxy, ...(s.doors ?? [])] : [];
 };
+/** Whether a jail starts a forwarder inside it, on Briefy's own program (`jail.ts HOLD`): on bubblewrap alone, where a port
+ *  is carried in, or a `run` task's out. */
+export const forwards = (s: Pick<JailSpec, 'backend' | 'net' | 'doors' | 'proxy' | 'port'>): boolean =>
+  s.backend === 'bwrap' && ((s.net === 'loopback' && s.port !== undefined) || carriedIn(s).length > 0);
