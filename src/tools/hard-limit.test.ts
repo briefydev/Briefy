@@ -154,6 +154,18 @@ describe('the one reading of which commands ask first', () => {
     expect(await Promise.all(['cat .env', 'sudo ls', 'git push && cat .env'].map((line) => hardLimit(line, ctx, null, { jailed: true })))).toEqual(['it reads a secret', 'it runs as the administrator', 'it reads a secret']);
   });
 
+  // The person's own launch: the CLI's own permission mode asks there, as in a plain terminal.
+  it('reads only a publish, a secret and a deletion off a line that runs as the person', async () => {
+    const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base')), said = (lines: readonly string[]): Promise<readonly (string | null)[]> => Promise.all(lines.map((line) => hardLimit(line, ctx, null, { asYou: true })));
+    const theCli = ['sudo ls', 'ssh host ls', 'scp a.txt host:', 'rsync -a . me@host:site/', 'pbpaste', 'crontab -l', 'defaults write com.apple.dock autohide 1', 'defaults delete com.apple.dock', 'crontab -r', 'diskutil list', 'diskutil apfs list', 'git remote add mine git@example.com:x.git', 'git remote set-url origin git@example.com:x.git', 'git stash drop', 'echo "$(echo ")"'];
+    expect(await said(theCli)).toEqual(theCli.map(() => null));
+    expect(await Promise.all(theCli.map((line) => hardLimit(line, ctx, null)))).not.toContain(null);
+    // Behind a program that is the CLI's to ask about, each still asks for what it is.
+    expect(await said(['git push', 'sudo git push', 'npm publish', 'git remote add mine x && git push', 'cat .env', 'sudo cat .env', 'security find-generic-password -s x -w'])).toEqual(['it publishes', 'it publishes', 'it publishes', 'it publishes', 'it reads a secret', 'it reads a secret', 'it reads the keychain']);
+    expect(await said(['rm -f /etc/hosts', 'sudo rm -f /etc/hosts', `ls ${paths.home}`])).toEqual([expect.stringMatching(/^it deletes or replaces a file of yours/u), expect.stringMatching(/^it deletes or replaces a file of yours/u), 'it opens Briefy’s own settings and records']);
+    expect(new Set(await said(['diskutil eraseDisk JHFS+ X disk9', 'sudo diskutil quiet erasevolume APFS X disk9s1', 'diskutil apfs deleteVolume disk9s1']))).toEqual(new Set(['it erases a disk']));
+  });
+
   it('asks before a line deletes or replaces a file of yours past the project', async () => {
     expect(await unasked([
       'rm -f /etc/hosts', 'cp report.docx /etc/hosts', 'echo x > /etc/hosts', 'sed -i "" s/a/b/ /etc/hosts', 'cd /etc && rm -f hosts', 'D=/etc; rm -f "$D/hosts"', 'bash -c "rm -f /etc/hosts"', 'find /etc -name hosts -delete',
