@@ -1,6 +1,7 @@
 // A test inside one of Briefy's own jails (2026-10-13): a goal's check and a worker's own test run both run this suite
 // in one, and the jail marks what it runs (`jail-backend.ts JAILED`), as Codex marks its own (`CODEX_SANDBOX`).
 import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { it, type TestContext } from 'vitest';
 import type { z } from 'zod';
@@ -17,6 +18,16 @@ export const insideJail = (env: NodeJS.ProcessEnv = process.env): boolean => (en
  *  the merge gate's jailed checks too; it runs on the host in `scripts/gate.sh --full`, the full run `.githooks/pre-push`
  *  starts after a push to dev or main. */
 export const onHost = it.skipIf(insideJail());
+
+/** `dir` with a `bunfig.toml` whose preload writes the file this gives, and a `.env` that sets `PLANTED`: neither shows
+ *  after a program that starts from settings of its own. */
+export const withBunSettings = (dir: string): string => {
+  const marker = join(dir, 'marker'), mark = join(dir, 'mark.cjs');
+  writeFileSync(mark, `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '');`);
+  writeFileSync(join(dir, 'bunfig.toml'), `preload = [${JSON.stringify(mark)}]\n`);
+  writeFileSync(join(dir, '.env'), 'PLANTED=yes\n');
+  return marker;
+};
 
 /** The jail this host builds, for an `onHost` test that runs a process inside one. */
 export const hostBackend = (): JailBackend => {

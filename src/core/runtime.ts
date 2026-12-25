@@ -21,6 +21,9 @@ export const compiled = import.meta.url.startsWith(EMBEDDED);
 /** Set, a compiled binary is the `bun` CLI for that one process — how it runs a script it did not embed. */
 export const BE_BUN = 'BUN_BE_BUN';
 
+/** Where this runtime starts for a program of Briefy's: files in the folder Briefy is started in do not configure it. */
+const FROM_ROOT = '--cwd=/';
+
 export type Command = { readonly file: string; readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv };
 
 /** `script` on bun, as `bun script` would run it, with the flags this bun was started with; the binary is told to be
@@ -28,7 +31,7 @@ export type Command = { readonly file: string; readonly args: readonly string[];
  *  child that runs no tools of the user's — the jail scopes it to its own forwarder, and codex is reached as a
  *  binary, never as a script. */
 export const onRuntime = (script: string, args: readonly string[] = []): Command =>
-  compiled ? { file: process.execPath, args: [script, ...args], env: { ...process.env, [BE_BUN]: '1' } } : { file: process.execPath, args: [...process.execArgv, script, ...args], env: process.env };
+  compiled ? { file: process.execPath, args: [FROM_ROOT, script, ...args], env: { ...process.env, [BE_BUN]: '1' } } : { file: process.execPath, args: [...process.execArgv, FROM_ROOT, script, ...args], env: process.env };
 
 /** One of Briefy's own modules as a thread's entry (rooms task row 3), by its path under the sources —
  *  `workers/vt-thread` — with the extension the modules have here: `.ts` over the sources, `.js` in the binary, which
@@ -39,6 +42,13 @@ export const threadOf = (path: string): URL => {
   if (built.bundle !== null) return new URL(`./${basename(path)}.js`, import.meta.url);
   return new URL(`${compiled ? './' : '../'}${path}${compiled ? '.js' : extname(fileURLToPath(import.meta.url))}`, import.meta.url);
 };
+
+/** `code` on this runtime, as `bun -e` runs it, with `args` from `process.argv[1]` on. It runs in `/`: code that starts
+ *  a program in the caller's folder is given that folder (`WITH_FOLDER`). */
+export const codeOnRuntime = (code: string, args: readonly string[] = []): Command => ({ file: process.execPath, args: [FROM_ROOT, '-e', code, '--', ...args], env: { ...process.env, [BE_BUN]: '1' } });
+
+/** What a shell script hands such code after the arguments it knows: its own, then the folder it was started in. */
+export const WITH_FOLDER = '"$@" "$(pwd -P)"';
 
 /** The program's entry beside this file: `cli.ts` over the sources. Not `process.argv[1]` — an eval or a test that
  *  reaches here was started on its own script. */

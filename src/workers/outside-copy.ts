@@ -16,7 +16,7 @@ import { stderrOf } from '../core/git-output.js';
 import { within } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { BE_BUN } from '../core/runtime.js';
+import { codeOnRuntime } from '../core/runtime.js';
 import { coded } from './ignored-aside.js';
 import type { Jail } from './jail.js';
 import { MOST, namesOf } from './jail-paths.js';
@@ -37,8 +37,10 @@ const CLONE = `const { dlopen } = await import('bun:ffi');
 const lib = dlopen('/usr/lib/libSystem.B.dylib', { clonefile: { args: ['ptr', 'ptr', 'u32'], returns: 'i32' } });
 const [from, to] = process.argv.slice(1).map((p) => Buffer.from(p + '\\0'));
 process.exit(lib.symbols.clonefile(from, to, 0) === 0 ? 0 : 1);`;
-const cloned = async (from: string, to: string): Promise<boolean> =>
-  process.platform === 'darwin' && (await tryCatch(() => execOff(process.execPath, ['-e', CLONE, from, to], { env: { ...process.env, [BE_BUN]: '1' } }))).ok;
+const cloned = async (from: string, to: string): Promise<boolean> => {
+  const { file, args, env } = codeOnRuntime(CLONE, [from, to]);
+  return process.platform === 'darwin' && (await tryCatch(() => execOff(file, args, { env }))).ok;
+};
 
 /** Where no clone can be made (another volume, a file it cannot read), a copy that keeps links as links; it says why it
  *  failed. Elsewhere than macOS a filesystem that shares blocks shares them. */

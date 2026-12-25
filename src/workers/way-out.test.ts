@@ -74,11 +74,12 @@ describe('the look at the way out of a Linux sandbox', () => {
 });
 
 describe.runIf(process.platform === 'linux')('Briefy installed by its script and started by its path, under bubblewrap', () => {
-  onHost('reaches the proxy from a sandbox though its folder is closed and off the PATH, and says which file is gone', async () => {
+  onHost('reaches the proxy from a sandbox though its folder is closed and off the PATH and the project’s Bun settings are broken, and says which file is gone', async () => {
     const home = realpathSync(await tempDir()), briefy = join(home, '.local', 'share', 'briefy', 'versions', '1.2.3', 'briefy');
     for (const dir of [dirname(briefy), join(home, 'wt')]) mkdirSync(dir, { recursive: true });
     copyFileSync(process.execPath, briefy);
     writeFileSync(join(dirname(briefy), 'beside'), 'closed');
+    writeFileSync(join(home, 'wt', 'bunfig.toml'), 'preload = [');
     const { stdout } = await promisify(execFile)(briefy, [fileURLToPath(new URL('./way-out-fixture.ts', import.meta.url))], { env: { ...process.env, XDG_DATA_HOME: undefined, HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: RUN_MS });
     expect(JSON.parse(stdout)).toEqual({ reached: 'arrived', beside: '', before: [], after: [expect.stringContaining(`${briefy}, could not be opened in it`)] });
   });
