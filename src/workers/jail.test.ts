@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -353,6 +353,21 @@ describe('the jail', () => {
       const task = async (): Promise<Jail> => jailFor(spec({ worktree: await tempDir(), writable: [], goalFiles: files }));
       expect([run(await task(), write), run(await task(), read), run(jailFor(spec({ worktree: await tempDir(), writable: [] })), read)]).toEqual(['wrote', 'drawn', 'EPERM']);
     } finally { await dropGoalFiles(goal); }
+  });
+
+  onHost('tells a worker, its check and a merge’s check that they may write their temp folder, and keeps the folder where it is', async () => {
+    const root = await tempDir(), elsewhere = await tempDir(), scratch = createScratches().for(join(root, 'own'));
+    const given = spec({ backend: hostBackend(), worktree: root, writable: [scratch], scratch }), worker = jailFor({ ...given, pinned: [scratch] });
+    const run = (jail: Jail, line: string): string => {
+      const w = jail.wrap('/bin/sh', ['-c', line]);
+      return spawnSync(w.file, [...w.args], { cwd: root, env: spawnEnv({ port: 0, jail }), encoding: 'utf8', timeout: RUN_MS }).stdout;
+    };
+    const was = statSync(scratch).ino;
+    for (const jail of [worker, worker.forChecks(), jailFor(given)]) expect(run(jail, 'test -w "$TMPDIR" && echo kept > "$TMPDIR/note" && cat "$TMPDIR/note"')).toBe('kept\n');
+    for (const jail of [worker, worker.forChecks()]) {
+      run(jail, `mv "$TMPDIR" "${root}/moved"; rm -rf "$TMPDIR"; ln -s "${elsewhere}" "$TMPDIR"`);
+      expect([lstatSync(scratch).isDirectory(), statSync(scratch).ino, existsSync(join(root, 'moved'))]).toEqual([true, was, false]);
+    }
   });
 
   it.skipIf(insideJail() || process.platform !== 'darwin')('binds and connects only inside private Unix scratch, including link and rename attacks', async () => {
