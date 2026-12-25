@@ -911,7 +911,8 @@ sandbox too:
   sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
   whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
   A card for plain HTTP, or for any port but 443, names the host and port; approvals cover that port only, and the list covers HTTP 80 and
-  HTTPS 443. A git host or such a registry is reached on 443 alone. Java programs are told the proxy in `JAVA_TOOL_OPTIONS`, which
+  HTTPS 443. A connection to another port that is not plain HTTP gets its own card, marked `/tcp`, which neither “any site for this task”
+  nor an approval for plain HTTP covers. A sandboxed command opens none to a git host or such a registry. Java programs are told the proxy in `JAVA_TOOL_OPTIONS`, which
   Java repeats in one line on its error output.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { CHECK_BYTES, checkLanes } from '../core/limits.js';
 import { paths, writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
+import { passesHidden } from '../core/secrets.js';
 import { createSemaphore, type Rank, type Semaphore } from '../core/semaphore.js';
 import { endedGroupIn, endedState } from '../pid.js';
 import { atCheckDoor, lookedInto, refusalsOf, type RefusedHosts } from '../workers/check-door.js';
@@ -293,6 +294,8 @@ const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, { env, waited, st
  *  kept — a runner that said it is done and then sat silent is not waited on to its cap (`verify.ts command`). */
 export type CheckOptions = { readonly ms: number; readonly signal?: AbortSignal; readonly until?: (said: string) => boolean };
 
+/** A run's words without the password of its door, while that door still knows it. */
+const passHiddenIn = <R extends Ran>(ran: R): R => ({ ...ran, stdout: passesHidden(ran.stdout), stderr: passesHidden(ran.stderr) });
 /** **A heavy check**, the one way any is run — the verifier's and the row's progress watch alike: it waits for a lane of
  *  the machine's one queue, runs with `checkEnv`'s heap and threads, capped unless it is `alone`, for all under it, and
  *  gives its lane back only once its whole group is gone, so the next check never starts beside a runner still dying.
@@ -303,7 +306,7 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
   const o = signal === undefined ? asked : { ...asked, signal: asked.signal === undefined ? signal : AbortSignal.any([signal, asked.signal]) };
   return lookedInto(inLane(cwd, async () => {
     const start = minuteLoad();
-    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => grouped(cwd, at, o, { env: { ...checkEnv(alone(cwd)), ...door, PORT: String(await freePort()) }, waited, started }));
+    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => passHiddenIn(await grouped(cwd, at, o, { env: { ...checkEnv(alone(cwd)), ...door, PORT: String(await freePort()) }, waited, started })));
     if (ran.peakBytes > 0) weigher(ran.peakBytes);
     return { ...ran, load: { start, end: minuteLoad() } };
   }, o.signal), o.signal);

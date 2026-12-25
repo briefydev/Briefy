@@ -4,7 +4,7 @@ import { RAW, WORKER } from '../core/budgets.js';
 import type { TestRun } from '../core/events.js';
 import { isObject } from '../core/schema.js';
 import { testRunOf } from '../core/check-words.js';
-import { credentialsHidden, isCredential, knownIn } from '../core/secrets.js';
+import { credentialsHidden, isCredential, knownIn, passesHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu;
@@ -75,15 +75,15 @@ const cut = (rows: readonly string[], o: { readonly ok: boolean }): readonly str
 export type Answer = { readonly tail: string; readonly ok: boolean; readonly lines: readonly string[]; readonly tests?: TestRun; /** A secret by where it came from (`keys.ts secretsKnown`) or a credential by its format that the whole output held, named, never its value: it is hidden in the tail and lines. */ readonly secret?: string };
 const CREDENTIAL_SAID = 'a credential in its vendor’s format';
 export const answerOf = (content: unknown, o: { readonly ok: boolean }): Answer => {
-  const known = secretsKnown(), text = textOf(content), held = knownIn(text, known)?.said ?? (isCredential(text) ? CREDENTIAL_SAID : undefined);
-  const said = held === undefined ? content : credentialsHidden(text, known.map((k) => k.value));
+  const known = secretsKnown(), text = passesHidden(textOf(content)), held = knownIn(text, known)?.said ?? (isCredential(text) ? CREDENTIAL_SAID : undefined);
+  const said = held === undefined ? text : credentialsHidden(text, known.map((k) => k.value));
   const rows = rowsOf(said);
   const tests = testRunOf(rows.join('\n'));
   return { tail: oneLine(said), ok: o.ok, lines: cut(rows, o), ...(tests === null ? {} : { tests }), ...(held === undefined ? {} : { secret: held }) };
 };
 
 export const filterOutput = (raw: string, cap: number = RAW.toolOutputChars): string => {
-  const text = fold(raw.replace(ANSI, '').replace(/\r\n?/gu, '\n').split('\n')).join('\n').trimEnd();
+  const text = fold(passesHidden(raw.replace(ANSI, '')).replace(/\r\n?/gu, '\n').split('\n')).join('\n').trimEnd();
   if (text.length <= cap) return text;
   const head = Math.floor(cap * HEAD_SHARE);
   const tail = cap - head;

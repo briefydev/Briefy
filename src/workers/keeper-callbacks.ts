@@ -25,8 +25,8 @@ const handles = {
     return Promise.resolve(ok(at.options.forbid(call.tool, call.input)));
   },
   egress: async (value, at) => {
-    const call = z.object({ host: z.string(), workerId: z.string(), port: z.number().int().min(1).max(MAX_PORT).optional() }).parse(value);
-    return ok(await at.options.allowHost?.({ host: call.host, workerId: call.workerId, ...(call.port === undefined ? {} : { port: call.port }) }) ?? false);
+    const call = z.object({ host: z.string(), workerId: z.string(), port: z.number().int().min(1).max(MAX_PORT).optional(), tunnel: z.literal(true).optional() }).parse(value);
+    return ok(await at.options.allowHost?.({ host: call.host, workerId: call.workerId, ...(call.port === undefined ? {} : { port: call.port }), ...(call.tunnel === undefined ? {} : { tunnel: call.tunnel }) }) ?? false);
   },
   browser: async (value, at, signal) => {
     const call = z.object({ ask: askSchema }).parse(value);

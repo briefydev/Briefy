@@ -98,7 +98,7 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen) => Promise<Result<unk
     return ok(null);
   };
   const policyOf = (workerId: string): EgressPolicy => async (at) => {
-    if (onList(at.host, at.port)) return true;
+    if (onList(at.host, at.port, at.tunnel)) return true;
     const result = await ask('egress', { ...at, workerId });
     return result.ok && result.value === true;
   };

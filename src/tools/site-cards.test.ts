@@ -205,6 +205,20 @@ describe('the sites a chat’s commands want together', () => {
     expect([c.asker.pending(), await Promise.all([gone, one, two])]).toEqual([[], [false, false, false]]);
   });
 
+  it('name a raw connection to a port as one, which an “always” for that port’s web pages does not answer', async () => {
+    const asker = createAsker(createBus()), ctx = toolCtx(), at = { host: 'one.example', port: 8080 };
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    allowSite({ store: ctx.store, asker, repo: ctx.repo }, { ...at, source: 'egress:w-1' });
+    const cards = harnessCards(() => ({ ...ctx, ask: (text, options, extra) => asker.ask(text, options, { ...extra, stopsWithTurn: TURN }) }));
+    cards.started('a', { kind: 'shell', command: 'run a' });
+    expect(await cards.reach(at)).toBe(true);
+    void cards.reach({ ...at, tunnel: true });
+    await vi.advanceTimersByTimeAsync(SITE_CARD_GATHER_MS);
+    expect(asker.pending().map((q) => q.text)).toEqual([cardOf(['one.example:8080/tcp'], [{ id: 'a', command: 'run a' }])]);
+    asker.withdraw(TURN);
+  });
+
   it('say to the model of a site not asked about yet that it was not', async () => {
     const c = chat();
     c.runs('a');

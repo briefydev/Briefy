@@ -202,6 +202,12 @@ describe('a check in its jail', () => {
     return command(dir, 'unit', checksJail(dir).wrap('/bin/sh', ['-c', line]));
   };
 
+  onHost('keeps the password of its proxy out of what it said, whatever it prints', async () => {
+    const said = await checked('echo "$HTTPS_PROXY"; echo "$JAVA_TOOL_OPTIONS" >&2; exit 1');
+    expect(said.evidence).toContain(':[secret hidden]@127.0.0.1');
+    expect(said.evidence).toContain('-Dhttps.proxyPassword=[secret hidden]');
+  });
+
   onHost('is red with the host it tried to reach, where its tool was refused one', async () => {
     const red = await checked('curl -sS --max-time 10 https://github.com/');
     expect([red.ok, red.refused]).toEqual([false, ['github.com']]);

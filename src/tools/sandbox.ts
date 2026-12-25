@@ -21,7 +21,7 @@ import { realOf, within } from '../harness/git-programs.js';
 import { SHUT } from '../harness/git-shut.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { cachesLate, readyCacheLogins } from '../workers/cache-logins.js';
-import { unguardedCodeHost } from '../workers/code-host-door.js';
+import { isCodeHost, unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { chatReads, detectJailBackend, jailFor, type JailBackend } from '../workers/jail.js';
@@ -47,8 +47,8 @@ let callers = 0;
 const HTTPS = 443;
 /** The workers' terms (`harness/egress-policy.ts`): the list passes, but a code host no door meets; any other site is
  *  the line's card, and a caller no line holds reaches nothing. */
-const policy: EgressPolicy = ({ host, workerId, port }) =>
-  (onList(host, port) && !unguardedCodeHost(host) ? Promise.resolve(true) : lines.get(workerId)?.({ host, port: port ?? HTTPS }) ?? Promise.resolve(false));
+const policy: EgressPolicy = ({ host, workerId, port, tunnel }) =>
+  (onList(host, port, tunnel) && !unguardedCodeHost(host) ? Promise.resolve(true) : tunnel === true && isCodeHost(host) ? Promise.resolve(false) : lines.get(workerId)?.({ host, port: port ?? HTTPS, tunnel }) ?? Promise.resolve(false));
 let proxy: Egress | null = null;
 /** `strict`: no caller without a line's password gets through, so a worker that reaches this port gains nothing. */
 const chatProxy = (): Egress => {

@@ -6,13 +6,12 @@
 // lets nothing through. Nobody said no: a later command that wants the site asks again.
 import { SITE_CARD_GATHER_MS } from '../core/budgets.js';
 import { sleep } from '../core/time.js';
-import { siteGranted, siteTarget } from '../memory/grants.js';
+import { siteGranted, siteTarget, type SiteAt } from '../memory/grants.js';
 import type { OwnCall } from '../providers/types.js';
 import type { ToolContext } from './types.js';
 
-type Site = { readonly host: string; readonly port: number };
 /** A line's answer on a site off the list: its card. */
-export type Reach = (site: Site) => Promise<boolean>;
+export type Reach = (site: SiteAt) => Promise<boolean>;
 /** A command of the chat's that may be what reaches a site, by its call's id. */
 export type Running = { readonly id: string; readonly command: string };
 /** A card's wait: the commands it held, and what came of it, null while it is open. */
@@ -26,7 +25,7 @@ export type SiteCards = {
   readonly over: (id: string) => void;
 };
 /** A site wanted, and the commands waiting on it, by id. */
-type Wanted = { readonly at: Site; readonly waiting: Map<string, string> };
+type Wanted = { readonly at: SiteAt; readonly waiting: Map<string, string> };
 /** One card: the sites it asks for, by name, whether it is up yet, and what takes it down. */
 type Card = { readonly sites: Map<string, Wanted>; readonly close: AbortController; up: boolean };
 const cardFor = (sites: Card['sites']): Card => ({ sites, close: new AbortController(), up: false });
@@ -81,7 +80,7 @@ export const siteCards = (
       return await asking(ctx, waiting.map(({ id }) => id)).ask(cardOf(sites, waiting), sites.length === 1 ? ['y', 'n'] : ['y', 'n', EACH], { signal: card.close.signal, sites: { repo: ctx.repo, at: [...card.sites.values()].map(({ at }) => at) } });
     } finally { for (const site of sites) if (open.get(site) === card) open.delete(site); }
   };
-  const granted = (ctx: ToolContext, at: Site): boolean => siteGranted(ctx.store, { repo: ctx.repo, ...at });
+  const granted = (ctx: ToolContext, at: SiteAt): boolean => siteGranted(ctx.store, { repo: ctx.repo, ...at });
   /** Each site's answer: yes at once where a grant came to cover it before its card went up, else off that card, or off
    *  one of its own where the person asked for that. A site nothing waits on any more gets none. */
   const answersOn = (card: Card): Answers => {
@@ -105,9 +104,9 @@ export const siteCards = (
     last = asked.then((answers) => Promise.allSettled(answers.values()), () => undefined);
     return { card, asked };
   };
-  const raised = (ctx: ToolContext, at: Site): Promise<string> => {
+  const raised = (ctx: ToolContext, at: SiteAt): Promise<string> => {
     next ??= gathering();
-    const { card, asked } = next, site = siteTarget(at.host, at.port), wanted: Wanted = { at, waiting: new Map() };
+    const { card, asked } = next, site = siteTarget(at.host, at.port, at.tunnel), wanted: Wanted = { at, waiting: new Map() };
     const answer = asked.then((answers) => answers.get(wanted) ?? '');
     /** Only the person's yes or no is kept for the turn: a card that closed without one is asked again. A yes a grant
      *  gave is the grant's to keep: once you revoke it, the site asks again. */
@@ -126,11 +125,11 @@ export const siteCards = (
     hold(answer.then(ended, () => { ended(''); }));
   };
   return {
-    reach: async ({ host, port }) => {
-      const ctx = context(), site = siteTarget(host, port);
+    reach: async (at) => {
+      const ctx = context(), site = siteTarget(at.host, at.port, at.tunnel);
       if (ctx.turnId !== turn) { said.clear(); open.clear(); waits = []; next = null; turn = ctx.turnId; }
-      if (granted(ctx, { host, port })) return true;
-      const answer = said.get(site) ?? raised(ctx, { host, port });
+      if (granted(ctx, at)) return true;
+      const answer = said.get(site) ?? raised(ctx, at);
       waitsOn(site, answer);
       return await answer === 'y';
     },

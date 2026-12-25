@@ -137,7 +137,7 @@ describe('the egress proxy', () => {
       expect(ask.mock.calls.map(([text, options]) => ({ text, options }))).toEqual([
         { text: 'a worker wants to reach example.com:8080', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach example.net', options: ['allow once', 'always for this repo', 'no'] },
-        { text: 'a worker wants to reach example.com:22', options: ['allow once', 'always for this repo', 'no'] },
+        { text: 'a worker wants to reach example.com:22/tcp', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach example.com:80', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach github.com:8080', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach github.com:443', options: ['allow once', 'always for this repo', 'no'] },
@@ -152,7 +152,7 @@ describe('the egress proxy', () => {
       expect(policy.mock.calls.map(([asked]) => asked)).toEqual([
         { host: 'example.com', port: 8080, workerId: 'w-authority' },
         { host: 'example.net', workerId: 'w-authority' },
-        { host: 'example.com', port: 22, workerId: 'w-authority' },
+        { host: 'example.com', port: 22, tunnel: true, workerId: 'w-authority' },
         { host: 'example.com', port: 80, workerId: 'w-authority' },
         { host: 'github.com', port: 8080, workerId: 'w-authority' },
         { host: 'github.com', port: 443, workerId: 'w-authority' },
@@ -207,7 +207,7 @@ describe('the egress proxy', () => {
   it('asks for a port but 443 by its number, a listed host’s too, and never lets one past a door', async () => {
     const p = await proxyOn(({ port }) => port === undefined, holdingDoor);
     for (const at of ['example.com:8443', 'github.com:8443', 'door.test:8443']) expect(await connectVia(p.port, at, userOf(p.egress, 'w-7'))).toContain('403');
-    expect(p.asks).toEqual(['example.com', 'github.com'].map((host) => ({ host, port: 8443, workerId: 'w-7' })));
+    expect(p.asks).toEqual(['example.com', 'github.com'].map((host) => ({ host, port: 8443, tunnel: true, workerId: 'w-7' })));
   });
 
   it('tells a JVM the same proxy, by the properties Java reads', async () => {

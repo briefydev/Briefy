@@ -24,6 +24,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { connect, createServer as listener, type Server, type Socket } from 'node:net';
 import { log } from '../core/log.js';
 import { attempt, toError } from '../core/result.js';
+import { passEnded, passGiven } from '../core/secrets.js';
 import { doorAgain, doorRefused, listenDoor } from './env.js';
 import { egressOutside } from './forward.js';
 import { javaProxy } from './java-trust.js';
@@ -32,7 +33,7 @@ import type { Entry } from './login-mask-tls.js';
 import { sendOn, tunnelOnward, type Address, type Onward } from './onward.js';
 
 /** Who asks to reach which host. */
-export type EgressAsk = { readonly host: string; /** '' for no one: a caller without its worker's password, told for the record alone. */ readonly workerId: string; /** Plain HTTP always names its port, and a CONNECT any but 443. */ readonly port?: number };
+export type EgressAsk = { readonly host: string; /** '' for no one: a caller without its worker's password, told for the record alone. */ readonly workerId: string; /** Plain HTTP always names its port, and a CONNECT any but 443. */ readonly port?: number; /** A CONNECT to a port but 443: whatever protocol the program speaks there, so no yes to a site's web pages covers it. */ readonly tunnel?: true };
 /** Whether that worker may reach that host — the policy's to answer, and it may ask you first. Null lets nothing through
  *  either: nobody answered the card, which the caller is told apart from a no. */
 export type EgressPolicy = (ask: EgressAsk, /** Aborted when the caller hangs up first, for a proxy that follows its callers (`Follows`). */ left?: AbortSignal) => Promise<boolean | null>;
@@ -117,7 +118,7 @@ const LISTED: readonly string[] = [
 const HTTPS = 443;
 const HTTP = 80;
 /** The list covers CONNECT to 443 (no port) and plain HTTP to 80; other ports need their own permission. */
-export const onList = (host: string, port?: number): boolean => (port === undefined || port === HTTP) && LISTED.some((d) => host === d || host.endsWith(`.${d}`));
+export const onList = (host: string, port?: number, tunnel?: true): boolean => tunnel !== true && (port === undefined || port === HTTP) && LISTED.some((d) => host === d || host.endsWith(`.${d}`));
 
 const FORBIDDEN = 403;
 const REFUSED = 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n';
@@ -177,10 +178,10 @@ const whoIn =
 
 /** The policy for one request: the whole policy for a worker the proxy knows; for no one, the list — told to the policy
  *  too, as no one (''), to be recorded as a worker's first reach is, and never waited on: it decides nothing for no one. */
-const allowed = (ways: Ways, host: string, who: Who, { port, left }: { readonly port?: number; readonly left?: AbortSignal | undefined }): Promise<boolean | null> => {
-  const ask = { host, workerId: who.known ? who.workerId : '', ...(port === undefined ? {} : { port }) };
+const allowed = (ways: Ways, host: string, who: Who, { port, tunnel: raw, left }: { readonly port?: number; readonly tunnel?: true; readonly left?: AbortSignal | undefined }): Promise<boolean | null> => {
+  const ask = { host, workerId: who.known ? who.workerId : '', ...(port === undefined ? {} : { port }), ...(raw === undefined ? {} : { tunnel: raw }) };
   if (who.known) return ways.policy(ask, left);
-  const listed = onList(host, port);
+  const listed = onList(host, port, raw);
   if (listed) void ways.policy(ask).catch(() => false);
   return Promise.resolve(listed);
 };
@@ -213,7 +214,7 @@ const leftBy = (caller: Socket | ServerResponse): AbortSignal => {
  *  open session, whose own proxy carries every port. */
 const mayTunnel = async (ways: Ways, to: Address, who: Who, client: Socket): Promise<boolean | null> => {
   if (to.port !== HTTPS && ways.open === undefined && ways.doorOf(to.host, who.workerId) !== null) return false;
-  return allowed(ways, to.host, who, { ...(to.port === HTTPS ? {} : { port: to.port }), left: ways.follows ? leftBy(client) : undefined });
+  return allowed(ways, to.host, who, { ...(to.port === HTTPS ? {} : { port: to.port, tunnel: true as const }), left: ways.follows ? leftBy(client) : undefined });
 };
 
 /** An https tunnel, opened only where the policy lets the host through. */
@@ -367,23 +368,22 @@ export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rul
   server.unref();
   return {
     allows: policy,
-    close: () => { closed = true; stopped.abort(); closeBridge?.(); own.closeAll(); for (const socket of tunnels) socket.destroy(); server.closeAllConnections(); server.close(); },
+    close: () => { closed = true; stopped.abort(); closeBridge?.(); own.closeAll(); for (const password of passwords.values()) passEnded(password); for (const socket of tunnels) socket.destroy(); server.closeAllConnections(); server.close(); },
     port: () => port,
     listening: () => listening,
     bound: () => bound,
-    admit: (workerId, password) => {
-      passwords.set(workerId, password);
-    },
+    admit: (workerId, password) => { passwords.set(workerId, password); },
     own: own.open,
     bind: own.bind,
     release: (owner) => {
       own.release(owner);
+      passEnded(passwords.get(owner));
       passwords.delete(owner);
     },
     portFor: (workerId) => own.portOf(workerId) ?? port,
     env: (workerId) => {
       const password = rules.tokens ? (passwords.get(workerId) ?? newPassword()) : NO_PASSWORD;
-      if (rules.tokens) passwords.set(workerId, password);
+      if (rules.tokens) { passwords.set(workerId, password); passGiven(password); }
       return proxyEnv(workerId, password, own.portOf(workerId) ?? port);
     },
   };
