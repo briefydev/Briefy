@@ -19,6 +19,7 @@ import { insideJail, sandboxBuilt } from '../workers/jail-fixture.js';
 import { answeringOn, dialling } from '../workers/jail-net-fixture.js';
 import { paths } from '../core/paths.js';
 import { detectJailBackend } from '../workers/jail.js';
+import { CONFIG_DIR } from '../workers/own-config.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { wholeHarness } from './claude-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
@@ -528,7 +529,7 @@ describe('the chat’s own commands', () => {
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir);
     // The CLI starts with the daemon's whole environment, a key among it.
     vi.stubEnv('BRIEFY_PROBE_TOKEN', 'not-a-secret');
-    const shell = await harness.shell?.();
+    const shell = await harness.shell?.([]);
     vi.unstubAllEnvs();
     const prefix = shell?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
     // The line as the CLI hands its prefix one; never a blocking spawn, since the proxy answers on this process.
@@ -555,7 +556,7 @@ describe('the chat’s own commands', () => {
     const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base'), asked: string[] = [], calls: (string | undefined)[] = [];
     const ctx = { ...toolCtx(dir), ask: (text: string, _options: readonly string[], extra?: { readonly callId?: string }) => { asked.push(text); calls.push(extra?.callId); return new Promise<string>((done) => { setTimeout(done, 1500, 'n'); }); } };
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir), { hooks } = harness.options;
-    const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
+    const prefix = (await harness.shell?.([]))?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
     const bash = async (id: string, host: string): Promise<void> => {
       const command = `curl -s --max-time 1 https://${host}/`;
       await run(hooks?.PreToolUse?.[0]?.hooks[2], pre('Bash', { command }, id));
@@ -582,7 +583,7 @@ describe('the chat’s own commands', () => {
     symlinkSync(join(home, '.credentials.json'), join(guard, 'leads-out'));
     vi.stubEnv('CLAUDE_CONFIG_DIR', home);
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) }), '', dir);
-    const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
+    const prefix = (await harness.shell?.([]))?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
     vi.unstubAllEnvs();
     const run = lineRun(prefix, dir);
     try {
@@ -605,7 +606,7 @@ describe('the chat’s own commands', () => {
     const ctx = toolCtx(dir);
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => 'full-auto' } }) }), '', dir);
     onTestFinished(async () => { vi.unstubAllEnvs(); harness.done?.(); await endTurn(dir, 't1'); });
-    const line = lineRun((await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', dir);
+    const line = lineRun((await harness.shell?.([]))?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', dir);
     /** A call of the session named, whose log the CLI's hooks are told. */
     const called = (session: string): Promise<void> => hooked(harness, 'ls', join(project, `${session}.jsonl`));
     const bash = async (command: string): Promise<string> => {
@@ -662,7 +663,7 @@ describe('the chat’s own commands', () => {
 
   inSandbox('are kept from the daemon’s own socket, where it answers, by the launch the chat really gets', async () => {
     const ctx = toolCtx(await fixtureRepo({ 'a.txt': 'one\n' }, 'base')), harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', ctx.cwd);
-    const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', line = dialling(paths.socket).map((word) => `'${word}'`).join(' ');
+    const prefix = (await harness.shell?.([]))?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', line = dialling(paths.socket).map((word) => `'${word}'`).join(' ');
     try {
       await answeringOn(paths.socket, async () => {
         const said = await new Promise((resolve) => { execFile(prefix, [line], { cwd: ctx.cwd, encoding: 'utf8' }, (_error, stdout) => { resolve(stdout); }); });
@@ -677,7 +678,7 @@ describe('the chat’s own commands', () => {
     // Only its wrapping is asked of it here: no command is run.
     const jail = { wrap: (file: string, args: readonly string[]) => ({ file, args }) } as unknown as OwnSandbox['jail'];
     const { heard, options, shell } = wholeHarness({ ...door, seen: (id, call) => { marks.push([id, call.kind === 'shell' && call.jailed === true]); }, sandbox: () => Promise.resolve(ok({ jail, env: {}, shut: null, done: () => undefined })) }, '', '/repo');
-    await shell?.();
+    await shell?.([]);
     await run(options.hooks?.PreToolUse?.[0]?.hooks[2], pre('Bash', { command: 'npm test' }, 'u1'));
     heard({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'u2', name: 'Bash', input: { command: 'npm run' } }] } } as unknown as Parameters<typeof heard>[0]);
     heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u2', content: 'refused', is_error: true }] } });
@@ -687,7 +688,7 @@ describe('the chat’s own commands', () => {
   it('run as the person where this machine has no sandbox, with a publish read off the line and the chat told', async () => {
     const { h, door } = heardDoor();
     const harness = wholeHarness({ ...door, sandbox: () => Promise.resolve(err('no jail here')) }, '', '/repo');
-    expect(await harness.shell?.()).toEqual({ env: {}, said: 'Your Bash commands run as the user, outside any sandbox: no jail here.' });
+    expect(await harness.shell?.([])).toEqual({ env: {}, said: 'Your Bash commands run as the user, outside any sandbox: no jail here.' });
     await harness.options.canUseTool?.('Bash', { command: 'git push' }, ask);
     expect(h.permitted).toEqual([{ kind: 'shell', command: 'git push' }]);
   });
@@ -699,13 +700,29 @@ describe('the launch the person’s own line gets', () => {
   const harnessOf = (over: Partial<AsYou> = {}) => { const { h, door } = heardDoor(); return { h, harness: wholeHarness({ ...door, asYou: asYou(over) }, '', '/repo', 'yours') }; };
 
   it('is told where its commands run, never of a sandbox, and carries the CLI’s mode for the dial', async () => {
-    const shell = await harnessOf().harness.shell?.();
+    const shell = await harnessOf().harness.shell?.([]);
     expect([shell?.env, shell?.mode, shell?.said.includes('outside any sandbox'), shell?.said.includes('run in Briefy’s sandbox')]).toEqual([{ MARK: '1' }, 'auto', true, false]);
+  });
+
+  it('has its launch read whether the CLI’s own sandbox is on, in the user’s settings and in the projects’ it is told to read', async () => {
+    const dir = await tempDir(), project = await tempDir(), said: unknown[] = [], ON = '{"sandbox":{"enabled":true}}';
+    vi.stubEnv('CLAUDE_CONFIG_DIR', dir);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const { harness } = harnessOf({ start: async (ownSandbox) => { said.push(await ownSandbox()); return { env: {}, done: () => undefined }; } });
+    mkdirSync(join(project, CONFIG_DIR));
+    for (const [users, projects] of [[ON, '{}'], ['{}', ON]] as const) {
+      writeFileSync(join(dir, 'settings.json'), users);
+      writeFileSync(join(project, CONFIG_DIR, 'settings.json'), projects);
+      await harness.shell?.([]);
+      await harness.shell?.([project]);
+    }
+    const how = 'on by the setting sandbox.enabled';
+    expect(said).toEqual([how, how, undefined, how]);
   });
 
   it('is told what its launch says of the git it has, on a line of its own', async () => {
     const { harness } = harnessOf({ start: () => Promise.resolve({ env: {}, said: 'Of this git.', done: () => undefined }) });
-    expect((await harness.shell?.())?.said.split('\n').at(-1)).toBe('Of this git.');
+    expect((await harness.shell?.([]))?.said.split('\n').at(-1)).toBe('Of this git.');
   });
 
   it('hands each call on with the folder the CLI says it runs in, where that is not the chat’s', async () => {

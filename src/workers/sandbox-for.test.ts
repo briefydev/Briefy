@@ -11,6 +11,7 @@ import { forRepo } from '../memory/store-repo.js';
 import { filedWhere } from '../memory/work-origin.js';
 import { err, ok, tryCatch } from '../core/result.js';
 import type { WorkerAdapter } from './adapter.js';
+import { claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import type { Way, WorkerGitResult } from './worker-git.js';
 import { tempDir } from './fixture.js';
 import { launchWith, terminalWith } from './terminal-env-fixture.js';
@@ -42,7 +43,7 @@ const opened = async (pool: Pool, start: Start): Promise<boolean> => {
   return starts.opens(start);
 };
 
-afterEach(() => { holdSettings({}); });
+afterEach(() => { holdSettings({}); vi.unstubAllEnvs(); });
 
 describe('whether a worker starts open', () => {
   it('is so for the user’s own work, on an adapter that may open, where their setting opens it', async () => {
@@ -114,6 +115,33 @@ describe('whether a worker starts open', () => {
     const said: unknown = expect.stringContaining('a command or a check of this task that installs git hooks may fail');
     expect(notes.filter(([, text]) => text.includes('hooks'))).toEqual([['1', said], ['2', said]]);
     expect([launch.mock.lastCall?.[2], others.mock.lastCall?.[1]]).toEqual([{ open: true, hooksFolder: true }, 'folder']);
+  });
+
+  it('is not where git asks from a hooks folder and its CLI’s own sandbox is on, which the row says once, and is on a git that needs no such folder', async () => {
+    const ownSandbox = vi.fn(() => Promise.resolve('on by the setting x')), boxed: Start = { ...START, adapter: { ...ADAPTER, ownSandbox } }, off: Start = { ...boxed, adapter: { ...ADAPTER, ownSandbox: () => Promise.resolve(undefined) } };
+    const older = noted({ way: () => Promise.resolve(FOLDER) }), newer = noted();
+    await newer.starts.readGit(boxed, reads());
+    expect(ownSandbox).not.toHaveBeenCalled();
+    await older.starts.readGit(boxed, reads());
+    expect([older.starts.runsOf(boxed).run, older.starts.runsOf(boxed).run, newer.starts.runsOf(boxed).run]).toEqual([{}, {}, { open: true }]);
+    expect(older.notes).toEqual([['1', expect.stringMatching(/^This task runs in Briefy’s sandbox: .* the CLI’s own sandbox, on by the setting x, may keep git from reading\. Git 2\.54 or later needs no such folder$/u)]]);
+    await older.starts.readGit(off, reads());
+    expect(older.starts.runsOf(off).run).toEqual({ open: true, hooksFolder: true });
+  });
+
+  it('goes by the switch in the settings that CLI’s workers read, for each way it is paid for', async () => {
+    const dir = await tempDir();
+    vi.stubEnv('CLAUDE_CONFIG_DIR', dir);
+    for (const adapter of [claudeCodeAdapter, claudeCodeKeyAdapter]) {
+      const start: Start = { ...START, adapter }, opens: boolean[] = [];
+      for (const enabled of [true, false]) {
+        writeFileSync(join(dir, 'settings.json'), JSON.stringify({ sandbox: { enabled } }));
+        const { starts } = noted({ way: () => Promise.resolve(FOLDER) });
+        await starts.readGit(start, reads());
+        opens.push(starts.opens(start));
+      }
+      expect(opens).toEqual([false, true]);
+    }
   });
 
   it('is not where its adapter cannot open yet, which the row says once', () => {

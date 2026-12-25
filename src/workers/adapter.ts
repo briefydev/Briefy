@@ -724,6 +724,9 @@ export type WorkerAdapter = {
    *  skills where they live (`worker-setup.ts workerShares`), your Codex skills (`codex-skills.ts codexShares`). Absent
    *  for every other adapter. With no `home` named, each finds yours where your CLI does, moved or not. */
   readonly shares?: (home?: string) => Promise<readonly string[]>;
+  /** How its CLI's own sandbox may be on in a worker with none of Briefy's, as the row says it (`worker-git.ts pastSandbox`).
+   *  Absent where its CLI has none there. */
+  readonly ownSandbox?: () => Promise<string | undefined>;
   /** A stamp of the setup of yours its workers' homes are laid out from, for `cwd`: a warm spare whose stamp is not
    *  today's is respawned on its claim (`setup-stamp.ts`). Absent where a home is laid out from none. */
   readonly setup?: (cwd: string, home?: string) => Promise<string>;

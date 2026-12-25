@@ -27,6 +27,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const line = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true });
 /** The reason as a prompt says it, whether or not it opens a sentence. */
 const WHY = NOT_DIALLED_HERE.slice(1);
+/** A CLI with no sandbox of its own on. */
+const OFF = (): Promise<undefined> => Promise.resolve(undefined);
 const NO_COMMANDS = { first: () => Promise.resolve(false), pushNamed: () => Promise.resolve(false) };
 /** The door on `ctx`, a checked terminal's turn on full-auto, every card kept and answered `y`. */
 const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
@@ -40,14 +42,14 @@ const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
 /** The person's launch started on a folder with a remote. */
 const onRemote = async () => {
   const pair = await remotePair(), on = doorOn(toolCtx(pair.work));
-  return { ...pair, ...on, ...await on.asYou.start() };
+  return { ...pair, ...on, ...await on.asYou.start(OFF) };
 };
 
 /** One more commit in `work`, or, with `--amend`, another in place of its last. */
 const commit = (work: string, ...more: readonly string[]): Promise<boolean> => went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two', ...more], {});
 
 /** The environment a session starts with. */
-const startedWith = async (ctx = watchedCtx('own-launch').ctx): Promise<Readonly<Record<string, string>>> => { const { env, done } = await doorOn(ctx).asYou.start(); done(); return env; };
+const startedWith = async (ctx = watchedCtx('own-launch').ctx): Promise<Readonly<Record<string, string>>> => { const { env, done } = await doorOn(ctx).asYou.start(OFF); done(); return env; };
 
 describe('the person’s own launch', () => {
   afterEach(() => { vi.unstubAllEnvs(); });
@@ -60,19 +62,30 @@ describe('the person’s own launch', () => {
 
   it('is not given where git asks at no push', async () => {
     const launch = ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(err('this git asks at no push')) });
-    await expect(launch.start()).rejects.toThrow('this git asks at no push');
+    await expect(launch.start(OFF)).rejects.toThrow('this git asks at no push');
+  });
+
+  it('is not given where git asks from a hooks folder and the CLI’s own sandbox is on, and is on a git that needs no such folder', async () => {
+    const ownSandbox = vi.fn((how?: string) => Promise.resolve(how));
+    const start = (way: Way, how?: string): ReturnType<ReturnType<typeof ownLaunch>['start']> =>
+      ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)) }).start(() => ownSandbox(how));
+    await expect(start('folder', 'on by the setting x')).rejects.toThrow('that the CLI’s own sandbox, on by the setting x, may keep git from reading. Git 2.54 or later needs no such folder');
+    ownSandbox.mockClear();
+    (await start('config', 'on by the setting x')).done();
+    expect(ownSandbox).not.toHaveBeenCalled();
+    (await start('folder')).done();
   });
 
   it('is not given where the daemon’s environment, which its CLI has whole, keeps git from asking', async () => {
     vi.stubEnv('GIT_CONFIG_PARAMETERS', "'hook.briefy-push.enabled'='false' 'core.hooksPath'='/dev/null'");
-    await expect(doorOn(watchedCtx('own-launch').ctx).asYou.start()).rejects.toThrow('did not run a hook set in config');
+    await expect(doorOn(watchedCtx('own-launch').ctx).asYou.start(OFF)).rejects.toThrow('did not run a hook set in config');
   });
 
   it('is not given where the git its commands find first is on an empty entry of the PATH, which is not started', async () => {
     const { ctx } = watchedCtx('own-launch'), ran = join(ctx.cwd, 'ran');
     writeFileSync(join(ctx.cwd, 'git'), `#!/bin/sh\ntouch ${JSON.stringify(ran)}\n`, { mode: 0o755 });
     vi.stubEnv('PATH', `${delimiter}${process.env['PATH'] ?? ''}`);
-    await expect(doorOn(ctx).asYou.start()).rejects.toThrow(`${join(ctx.cwd, 'git')} was not checked`);
+    await expect(doorOn(ctx).asYou.start(OFF)).rejects.toThrow(`${join(ctx.cwd, 'git')} was not checked`);
     expect(existsSync(ran)).toBe(false);
   });
 
@@ -91,7 +104,7 @@ describe('the person’s own launch', () => {
     const other = await tempDir(), { ctx, events } = watchedCtx('own-launch'), { asYou } = doorOn(ctx);
     writeFileSync(join(other, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     vi.stubEnv('PATH', `${process.env['PATH'] ?? ''}${delimiter}${other}`);
-    (await asYou.start()).done();
+    (await asYou.start(OFF)).done();
     expect(await asYou.first('u1', line('ls'), false)).toBe(false);
     await vi.waitFor(() => { expect(rows(events)).toContainEqual(expect.stringContaining(`${join(other, 'git')} did not run a hook set in config`)); }, { timeout: 15_000 });
   }, 20_000);
@@ -100,7 +113,7 @@ describe('the person’s own launch', () => {
    *  what the look said before it has been counted. */
   const looked = async ({ ctx, events }: ReturnType<typeof watchedCtx>, way: Way, last: string): Promise<void> => {
     const launch = ownLaunch({ context: () => ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)), others: (_folder, asks) => Promise.resolve(['one git asks at no push', `${last}, by its ${asks}`]) });
-    (await launch.start()).done();
+    (await launch.start(OFF)).done();
     await launch.first('u1', { kind: 'read', path: join(ctx.cwd, 'notes.md') }, false);
     await vi.waitFor(() => { expect(rows(events)).toContain(`${last}, by its ${way}`); });
   };
@@ -119,7 +132,7 @@ describe('the person’s own launch', () => {
 
   it('tells the model, where pushes ask from a hooks folder, that commands which install hooks are the user’s to run', async () => {
     const said = async (way: Way): Promise<string | undefined> => {
-      const launched = await ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)) }).start();
+      const launched = await ownLaunch({ context: () => watchedCtx('own-launch').ctx, commands: NO_COMMANDS, asks: () => Promise.resolve(ok(way)) }).start(OFF);
       launched.done();
       return launched.said;
     };

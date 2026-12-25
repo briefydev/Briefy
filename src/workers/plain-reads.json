@@ -12,7 +12,9 @@
   "yours: your own CLI's home and settings, your repository, and what a setup copies out of them": {
     "src/workers/claude-local.ts": 3,
     "src/workers/claude-sessions.ts": 1,
+    "src/workers/claude-switches.ts": 2,
     "src/workers/cli-temp.ts": 1,
+    "src/workers/codex-switches.ts": 1,
     "src/workers/own-config.ts": 2,
     "src/workers/own-files.ts": 1,
     "src/workers/room-home.ts": 2,

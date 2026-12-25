@@ -23,7 +23,9 @@ import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
 import { collectText } from './stream.js';
 import type { AsYou, ChatRequest, ManagedTool, OwnCall, OwnDoor, OwnSandbox, SandboxAlso, StreamEvent, ToolSpec } from './types.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { standIn } from '../workers/fixture.js';
+import { standIn, tempDir } from '../workers/fixture.js';
+import type { Way } from '../workers/worker-git.js';
+import { ownLaunch } from '../tools/own-launch.js';
 import { candidates } from './index.js';
 import { NOTHING_SIGNED_IN } from './auth.js';
 import { GONE, releaseServer } from './codex-app.js';
@@ -942,6 +944,22 @@ describe('a codex chat on a computer whose settings change when Codex asks', () 
     const { p } = chat('installed', {}, git);
     expect(notes(await events(p, request('hi')))).toEqual([expect.stringContaining('Briefy’s tools alone')]);
     expect(resumed().sandbox).toBe('read-only');
+  });
+
+  it('gives a typed line Briefy’s tools alone where git asks from a hooks folder and a permission profile may keep it from reading there, and Codex’s own on a git that needs no such folder', async () => {
+    managed(NEVER);
+    const home = await tempDir(), file = join(home, 'config.toml'), context = (): ReturnType<typeof toolCtx> => toolCtx(home);
+    await writeFile(file, 'default_permissions = "mine"\n');
+    vi.stubEnv('CODEX_HOME', home);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const turnOn = async (way: Way): Promise<readonly string[]> => {
+      const { p } = chat('installed', {}, ownLaunch({ context, commands: { first: () => Promise.resolve(false), pushNamed: () => Promise.resolve(false) }, asks: () => Promise.resolve(ok(way)) }));
+      return notes(await events(p, request('hi')));
+    };
+    expect(await turnOn('folder')).toEqual([expect.stringContaining(`the CLI’s own sandbox, with a permission profile set in ${file}, may keep git from reading. Git 2.54 or later needs no such folder. This turn uses Briefy’s tools alone`)]);
+    expect(resumed().sandbox).toBe('read-only');
+    expect((await turnOn('config'))[0]).toContain('runs on Codex’s own tools');
+    expect(resumed().sandbox).toBe('danger-full-access');
   });
 
   it('keeps the person’s servers, each call asked, where Codex still asks about some calls', async () => {

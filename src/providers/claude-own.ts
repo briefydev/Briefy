@@ -25,6 +25,7 @@ import { taken } from '../core/taken.js';
 import { rejectedIn } from '../workers/claude-denied.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import { PERMISSION_MODE } from '../workers/claude-code.js';
+import { ownSandbox } from '../workers/claude-switches.js';
 import type { Names } from '../workers/env.js';
 import { jailFor, jailSpecOf, type Jail } from '../workers/jail.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
@@ -100,8 +101,8 @@ const opensTo = (jail: Jail, redrawn: (jail: Jail) => void): Sandboxed['opens'] 
 };
 /** What the chat is told where the person's own line gave it no sandbox. */
 const AS_THE_USER = 'Your Bash commands run as the user on their own machine, with their logins, outside any sandbox. Claude Code’s permission mode decides each call and asks the user where it must, and git asks them at a push on which it runs its pre-push hook.';
-const asTheUser = (asYou: AsYou, state: Sandboxed) => async (): Promise<Shell> => {
-  const { env, said, done } = await asYou.start();
+const asTheUser = (asYou: AsYou, state: Sandboxed) => async (projects: readonly string[]): Promise<Shell> => {
+  const { env, said, done } = await asYou.start(() => ownSandbox(projects));
   state.done = done;
   return { env, said: said === undefined ? AS_THE_USER : `${AS_THE_USER}\n${said}`, mode: PERMISSION_MODE[asYou.dial()] };
 };
@@ -283,8 +284,8 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
 /** What a session in the whole harness is opened with, what it hears in its stream, and which of Briefy's tools it
  *  is given. */
 /** `shell`: what the CLI is started with so its commands run in Briefy's sandbox, read before it starts; `done` ends that
- *  sandbox's say on the proxy, as the session closes. */
-export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly shell?: () => Promise<Shell>; readonly done?: () => void };
+ *  sandbox's say on the proxy, as the session closes. `projects`: the folders whose settings the CLI is told to read. */
+export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly shell?: (projects: readonly string[]) => Promise<Shell>; readonly done?: () => void };
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string, launch: Launch = 'sandbox'): Harness => {
   const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), folders: new Map(), denied: new Map(), cwd };
@@ -297,7 +298,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string, launch: 
       systemPrompt: { type: 'preset', preset: 'claude_code', append: `${HARNESS}\n\n${prefix}` },
       tools: OWN_TOOLS,
       disallowedTools: asYou === undefined ? [...HELD_OFF] : [],
-      // The developer's own settings, skills, plugins and servers — never the repo's project or local ones.
+      // The user's own settings, skills, plugins and servers. A chat adds the project's where the CLI trusts the folder (`claude-chat.ts`).
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own, calls, callOf, launch),

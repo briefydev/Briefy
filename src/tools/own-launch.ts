@@ -6,7 +6,7 @@ import { tryCatch, type Result } from '../core/result.js';
 import { BORN } from '../workers/owner-mark.js';
 import { inForce } from '../harness/shadow.js';
 import type { AsYou, OwnCall } from '../providers/types.js';
-import { CONFIG_HOOKS_FROM, type Way } from '../workers/worker-git.js';
+import { CONFIG_HOOKS_FROM, pastSandbox, type Way } from '../workers/worker-git.js';
 import { replacedBy } from './named-push.js';
 import { decidedAt, onOwnDial, ownTool, secretRead } from './own.js';
 import type { ownCommands } from './own-shell.js';
@@ -62,9 +62,10 @@ export const ownLaunch = (o: Launching): AsYou => {
   /** How this session's git asks, until its first call says so: a session can start before a turn has a row for it. */
   let unsaid: Way | null = null;
   return {
-    start: async () => {
+    start: async (ownSandbox) => {
       // The chat's CLI runs in the daemon's whole environment.
-      const from = { env: process.env, folder: o.context().cwd }, asks = await (o.asks ?? (() => firstWay(from)))();
+      const from = { env: process.env, folder: o.context().cwd }, way = await (o.asks ?? (() => firstWay(from)))();
+      const asks = pastSandbox(way, way.ok && way.value === 'folder' ? await ownSandbox() : undefined);
       if (!asks.ok) throw new Error(asks.error);
       const started = await startedAsking(pushed({
         named: o.commands.pushNamed,

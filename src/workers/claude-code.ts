@@ -21,6 +21,7 @@ import { isObject } from '../core/schema.js';
 import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, WorkerScreen } from './adapter.js';
 import { ASK_TOOL, forbidHook, refusalOf, sendOn, steerOn, type Session } from './claude-stream.js';
 import { spawnEnv } from './env.js'; import { openFirst, pathCarried } from './terminal-env.js'; import { claudeApart, CLAUDE_NAMES, flagLevel, typedLevel } from './claude-terminal.js';
+import { ownSandbox } from './claude-switches.js';
 import { hookSettings } from './hooks.js';
 import { plansFirst, PLAN_NAMED } from './claude-plan.js';
 import { killGroup, quoted } from '../core/shell.js';
@@ -313,6 +314,8 @@ const projectSessions = async (dir: string) => {
 const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
   // Your hooks run in its jail, so the jail reads their scripts, and your skills, read where they live.
   capability: pay.capability, shares: workerShares, setup: setupStamp,
+  // A worker reads no project's settings for it.
+  ownSandbox: () => ownSandbox(),
   // Your own CLI in a room of its own (rooms P1b, task row 4): `claude-room.ts` — on your plan's sign-in alone.
   ...(pay.room ? { room: claudeRoom(CAPABILITY) } : {}),
   sessions: async (dir) => pay.capability.quota === 'plan'

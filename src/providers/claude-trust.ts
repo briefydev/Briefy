@@ -34,17 +34,23 @@ export const trustedAt = (config: Readonly<Record<string, unknown>>, dir: string
   return isObject(kept) && kept['hasTrustDialogAccepted'] === true ? kept : null;
 };
 
+/** The folders the CLI keeps something in for `cwd`: that one, the checkout it lies in, and the main one of a linked worktree. */
+const placesOf = async (cwd: string): Promise<readonly string[]> => {
+  const real = await tryCatch(() => realpath(cwd));
+  const folders = [...new Set([cwd, ...(real.ok ? [real.value] : [])])];
+  return [...new Set([...folders, ...(await Promise.all(folders.map(checkoutsOf))).flat()])];
+};
+
 /** The folder the CLI trusts for `cwd`, with what it keeps for that folder, or null where it trusts none. */
 export const trustedIn = async (config: Readonly<Record<string, unknown>>, cwd: string): Promise<{ readonly dir: string; readonly kept: Readonly<Record<string, unknown>> } | null> => {
   if (!isObject(config['projects'])) return null;
-  const real = await tryCatch(() => realpath(cwd));
-  const folders = [...new Set([cwd, ...(real.ok ? [real.value] : [])])];
-  const all = [...folders, ...(await Promise.all(folders.map(checkoutsOf))).flat()];
-  for (const dir of all) { const kept = trustedAt(config, dir); if (kept !== null) return { dir, kept }; }
+  for (const dir of await placesOf(cwd)) { const kept = trustedAt(config, dir); if (kept !== null) return { dir, kept }; }
   return null;
 };
 
-export const trustedByCli = async (cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> => (await trustedIn(await cliConfig(env), cwd)) !== null;
+/** The folders whose settings a chat in `cwd` has the CLI read beside the user's own; none where the CLI does not trust it. */
+export const projectsRead = async (cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<readonly string[]> =>
+  ((await trustedIn(await cliConfig(env), cwd)) === null ? [] : placesOf(cwd));
 
 const SERVER = z.union([
   z.object({ type: z.literal('stdio').optional(), command: z.string(), args: z.array(z.string()).optional(), env: z.record(z.string(), z.string()).optional() }).loose(),

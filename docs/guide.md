@@ -924,7 +924,9 @@ sandbox too:
   push has an "always": each one asks. Where the workers' git does not run that hook, in the shell their commands run in, the task stays in the
   sandbox and its row says why. On a git before 2.54 the hook is run from a hooks folder of Briefy's, as in the chat
   ("Pushes on an older git" below): hooks already installed run as usual, and the task's row says once that a command
-  or a check of that task that installs git hooks may fail there; run that one yourself, in your own terminal. The
+  or a check of that task that installs git hooks may fail there; run that one yourself, in your own terminal. On such
+  a git, a task whose agent has its own sandbox switched on stays in Briefy's, and its row names the setting; the
+  setting is read when the worker starts. The
   asks cover a push that git makes with its hooks on; the sandbox is what holds a program.
   The task's row names any other git on your PATH that
   does not ask or was not checked; `briefy doctor` says it for the chat's commands and a task's apart.
@@ -1253,7 +1255,13 @@ sandbox too:
     does from what you do. Use another dial, or give the work to a worker, where that matters.
   - **Pushes on an older git.** Before git 2.54, git runs no hook set in its config, so what runs as you is
     pointed at a hooks folder of Briefy's, for that run alone: nothing in your repository or your git settings
-    changes. Your repository's own hooks run from it as before, wherever they are kept. A row in the chat says so once. There:
+    changes. Your repository's own hooks run from it as before, wherever they are kept. A row in the chat says so once.
+    Where the CLI's own sandbox is switched on, in your settings, an organization's, or the project's once that CLI
+    trusts the folder, your line runs in Briefy's sandbox instead, and a row says why. The setting is read when the
+    chat's session starts, so one changed later counts from the next session. A chat on Codex whose administrator decides
+    when Codex asks has Briefy's tools alone on such a git, with a row that says why, where your Codex config, the
+    project's or one in `/etc/codex` makes or names a permission profile that is not one of Codex's own. On such
+    a git:
     - A command that installs hooks may fail: `pre-commit install` and `lefthook install` stop with an error, and so
       does what runs them, such as an `npm install` whose `prepare` script does. Run it yourself, with `!` before it or in
       your own terminal. Husky's setup works.

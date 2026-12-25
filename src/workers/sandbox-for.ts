@@ -6,7 +6,7 @@ import { ownWorkOpens } from '../core/setting.js';
 import type { SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { CommandShell } from './open-launch.js';
 import type { Egress } from './egress.js';
-import { answered, CONFIG_HOOKS_FROM, terminalWay, type ReadWay, type Way, type WorkerGitResult } from './worker-git.js';
+import { answered, CONFIG_HOOKS_FROM, pastSandbox, terminalWay, type ReadWay, type Way, type WorkerGitResult } from './worker-git.js';
 import type { detectJailBackend, JailBackend } from './jail.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 import { secretsHidden } from '../providers/keys.js';
@@ -33,7 +33,7 @@ const mayOpen = ({ capability }: Pick<WorkerAdapter, 'capability'>): boolean => 
 export const couldOpen = ({ jail, repo, adapters }: { readonly jail: ReturnType<typeof detectJailBackend>; readonly repo: string; readonly adapters: () => readonly Pick<WorkerAdapter, 'capability'>[] }): boolean =>
   jail.ok && jail.value !== 'off' && isOpen(repo) && adapters().some(mayOpen);
 
-type Start = Asked & { /** Undefined for a name no adapter has. */ readonly adapter: Pick<WorkerAdapter, 'capability'> | undefined; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: object | undefined };
+type Start = Asked & { /** Undefined for a name no adapter has. */ readonly adapter: Pick<WorkerAdapter, 'capability' | 'ownSandbox'> | undefined; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: object | undefined };
 /** A pool's starts. `jail`: what this machine confines a worker with. One that confines nothing (`BRIEFY_JAIL=off`) opens
  *  no worker: it runs work from every sender alike. `traced`: whether a task leads back to a line the user typed at this
  *  machine, and was able to open as it was filed (`memory/work-origin.ts`). `terminalOf`: the environment of the terminal it was typed in, while that is held.
@@ -57,6 +57,9 @@ const kindOpens = (s: Start): boolean => s.room === undefined && !readsOnly(s);
 
 /** Said where a start meets no reading: the user opened their work, or the task became known as theirs, after it began. */
 const UNREAD = 'whether git asks at a push is read as a task starts, and this one had started';
+
+/** …and of its CLI's own sandbox, as the row says it. */
+const UNREAD_BOX = 'whose settings are read as a task starts, and this one had started';
 
 /** Said where nothing else keeps a start in the sandbox: what an earlier one left in the checkout is read as configuration. */
 const STAYS = 'work on this task, or work it builds on, ran in the sandbox, so it stays there; a new task starts with no sandbox';
@@ -105,6 +108,10 @@ export const opensOn = (pool: Pool): {
   /** By the shell commands run in: how a git asks at a push, or why no worker opens on it. The git of a terminal, or, under
    *  the pool, the workers' own. */
   const readings = new WeakMap<object, Map<CommandShell, Result<Way, string>>>();
+  /** By CLI: how its own sandbox may be on, as last read. */
+  const boxes = new Map<string, string | undefined>();
+  const boxOf = ({ capability: { id }, ownSandbox }: NonNullable<Start['adapter']>): string | undefined => (ownSandbox === undefined || boxes.has(id) ? boxes.get(id) : UNREAD_BOX);
+  const readBox = async (adapter: Start['adapter'], way: Result<Way, string>): Promise<void> => { if (way.ok && way.value === 'folder' && adapter?.ownSandbox !== undefined) boxes.set(adapter.capability.id, await adapter.ownSandbox()); };
   const terminalOf = ({ taskId }: Start): TerminalEnvironment | undefined => (taskId === null ? undefined : pool.terminalOf?.([taskId]));
   /** A reading kept, and what it says: git's own words can hold a variable of the terminal's. */
   const keep = (under: object, shell: CommandShell, said: Result<Way, string>): Result<Way, string> => {
@@ -137,14 +144,15 @@ export const opensOn = (pool: Pool): {
     for (const text of found.ok ? found.value : [`The other gits on the PATH could not be read: ${found.error.message}`]) once(taskId, secretsHidden(text));
   };
   /** How the git of an open start asks at a push, or why it is none. */
-  const wayFor = (s: Start, { id, mayOpen }: WorkerAdapter['capability']): Result<Way, string> => {
+  const wayFor = (s: Start, adapter: NonNullable<Start['adapter']>): Result<Way, string> => {
+    const { id, mayOpen } = adapter.capability;
     if (mayOpen === undefined) return err(`Briefy cannot run ${id} outside it yet`);
     const read = readings.get(terminalOf(s) ?? pool)?.get(mayOpen) ?? err(UNREAD);
-    return read.ok && s.taskId !== null && pool.ranSandboxed?.(s.taskId) === true ? err(STAYS) : read;
+    return read.ok && s.taskId !== null && pool.ranSandboxed?.(s.taskId) === true ? err(STAYS) : pastSandbox(read, boxOf(adapter));
   };
   const launchFor = (s: Start): { readonly open: OpenLaunch; readonly way: Way } | undefined => {
     if (pool.open === undefined || s.adapter === undefined || s.taskId === null || !kindOpens(s) || !theirs(s)) return undefined;
-    const way = wayFor(s, s.adapter.capability);
+    const way = wayFor(s, s.adapter);
     if (!way.ok) { tell(s.taskId, way.error); return undefined; }
     said.delete(s.taskId);
     return { open: pool.open, way: way.value };
@@ -175,6 +183,7 @@ export const opensOn = (pool: Pool): {
       // Its checks run in `CHECK_SHELL`, whichever shell its commands run in: git must ask in both, in one way.
       const asks = askedIn(open, [shell, CHECK_SHELL]);
       const [git, found] = await (terminal === undefined ? readAgain(() => read(asks)).then((own) => [own, readIn(own)] as const) : Promise.all([read(), terminalWay(pool.repo, terminal, asks)]));
+      await readBox(s.adapter, found);
       const way = keep(under, shell, found);
       if (way.ok && s.taskId !== null) void tellOthers(s.taskId, () => open.others(pool.repo, way.value, terminal));
       return git;

@@ -17,6 +17,11 @@ export const CONFIG_HOOKS_FROM = '2.54';
 /** Reads how `git` asks at a push in all of these shells, or why it would not in one of them. */
 export type ReadWay = (git: string, shells: WorkerShells) => Promise<Result<Way, string>>;
 
+/** The same way, or why there is none: git asks from Briefy's hooks folder, which the CLI's own sandbox may keep it from
+ *  reading. `boxed`: how that sandbox may be on, as a row says it, or undefined where it is off. */
+export const pastSandbox = (way: Result<Way, string>, boxed: string | undefined): Result<Way, string> =>
+  (way.ok && way.value === 'folder' && boxed !== undefined ? err(`on this git, a push is asked about from a folder of Briefy’s that the CLI’s own sandbox, ${boxed}, may keep git from reading. Git ${CONFIG_HOOKS_FROM} or later needs no such folder`) : way);
+
 /** Existing callers keep the string error; acquisition can distinguish an absent executable from a broken Git. */
 export type WorkerGitResult = Result<{ readonly file: string; readonly version: string; /** What `asks` answered, or why it could not. */ readonly way?: Result<Way, string> }, string> & { readonly missing?: 'git' };
 
