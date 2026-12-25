@@ -52,11 +52,14 @@ const inputOf = (env: NodeJS.ProcessEnv): Result<Input, string> => {
   return ok({ repo, sha, platform });
 };
 
+/** The jobs `ci.yml` cuts the suite into. */
+const SHARDS: Readonly<Record<Platform, number>> = { 'ubuntu-24.04': 16, 'macos-latest': 12 };
+
 /** A successful workflow can contain skipped jobs. Only the full set of successful checks is reusable. */
 const checked = (jobs: readonly Job[], input: Input): boolean => {
   const names = [
     `gates (${input.platform})`, `cli-hooks (${input.platform})`, `evals (${input.platform})`,
-    ...[1, 2, 3, 4].map((shard) => `tests ${shard}/4 (${input.platform})`),
+    ...Array.from({ length: SHARDS[input.platform] }, (_, i) => `tests ${i + 1}/${SHARDS[input.platform]} (${input.platform})`),
   ];
   return names.every((name) => {
     const matches = jobs.filter((job) => job.name === name);

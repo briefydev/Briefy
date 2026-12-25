@@ -1,7 +1,6 @@
 name: queue-retry
-# **The merge queue is tested in batches** (`ci.yml`, `concurrency`): queue builds run one at a time and only the newest
-# waiting one is kept, so the builds before it are cancelled and their pull requests wait on a later build's verdict.
-# This workflow starts a cancelled build again where no later build will speak for it:
+# **A build of the merge queue that was cut off decides nothing**, and its pull request waits for a verdict. This workflow
+# starts a cancelled build again where no later build will speak for it:
 # - after a red build, every one left out, each by itself: a red build holds every pull request ahead of it and cannot
 #   say which one broke it, and the queue drops a pull request only on its own build;
 # - after any other build, and after a red one whose entry the queue no longer holds, the newest one left out, when no
