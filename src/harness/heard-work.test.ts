@@ -196,14 +196,15 @@ it('moves every open worker of a goal another sender spoke to, and says so on ea
 }, CASE_MS);
 
 it.each([
-  { by: 'a task somebody else asked for joins', origin: { kind: 'issue', ref: '5' }, ownWork: 'open', why: 'is not yours alone' },
-  { by: 'the user’s own task joins while their work is set to the sandbox', origin: { kind: 'typed', ref: 't2', facts: OWN }, ownWork: 'sandbox', why: 'was filed while your own work ran in the sandbox' },
-] as const)('moves every open worker of a goal that $by, and says why on each row', async ({ origin, ownWork, why }) => {
+  { by: 'a task somebody else asked for joins', origin: { kind: 'issue', ref: '5' }, ownWork: 'open', said: (joined: string) => `${joined} and is not yours alone, so this goes on in the sandbox too` },
+  // The setting moves them, and its own row comes before the join's.
+  { by: 'the user’s own task joins while their work is set to the sandbox', origin: { kind: 'typed', ref: 't2', facts: OWN }, ownWork: 'sandbox', said: () => 'your tasks now run in the sandbox (/settings own-work), so this goes on there' },
+] as const)('moves every open worker of a goal that $by, and says why on each row', async ({ origin, ownWork, said }) => {
   const { s, goal, ids, runs } = await twoOpen();
   holdSettings({ [s.b.repo]: { ownWork } });
   expect(joinedBy(s, goal, origin)).toMatchObject({ ok: true });
   const rows = s.b.store.goalTasks(goal), added = rows.ok ? rows.value.find((row) => !ids.includes(row.id))?.id : undefined;
-  const line = `#${String(added)} joined ${goal} and ${why}, so this goes on in the sandbox too`;
+  const line = said(`#${String(added)} joined ${goal}`);
   expect(ids.map(s.rows)).toEqual([[line], [line]]);
   for (const run of runs) expect((await run).ok).toBe(true);
   expect(s.log.sent.filter((each) => each.open)).toHaveLength(ids.length);

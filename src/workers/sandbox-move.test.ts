@@ -5,11 +5,12 @@ import { createBus } from '../core/events.js';
 import { holdSettings } from '../core/setting.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { openPool } from '../harness/rooms-fixture.js';
+import type { Origin } from '../memory/work-origin.js';
 import type { Decision, SpawnOptions } from './adapter.js';
 import type { Leased } from './pool.js';
 import { NO_RULES, until } from './fixture.js';
 import { unjailed } from './jail.js';
-import { MOVED_CALL, hasLeft, moverOf, startOf, unlessLeft, type Mover } from './sandbox-move.js';
+import { MOVED_CALL, hasLeft, joinedBy, moverOf, startOf, unlessLeft, type Mover } from './sandbox-move.js';
 
 afterEach(() => { holdSettings({}); });
 
@@ -74,6 +75,12 @@ it('writes a spare’s checkout the rules of the task that claims it, and one ma
       expect([lease.open, written.includes('- told 7'), written.includes('a spare')]).toEqual([true, true, false]);
     } finally { await p.pool.close(); }
   }
+});
+
+it('says of a task that joined a goal whether it is somebody else’s, or the user’s own filed where their work ran in the sandbox', () => {
+  const said = (origin: Origin): string => joinedBy('g1', { id: '3', origin })();
+  expect(said({ kind: 'issue', ref: '5' })).toBe('#3 joined g1 and is not yours alone, so this goes on in the sandbox too');
+  expect(said({ kind: 'typed', ref: 't2', facts: { ranAsPerson: true } })).toBe('#3 joined g1 and was filed while your own work ran in the sandbox, so this goes on in the sandbox too');
 });
 
 it('closes every open worker of every pool though a row cannot be saved, and shows that row all the same', async () => {

@@ -12,7 +12,7 @@ import { AT_WINDOW, attachedTo, births, freshStore } from './fixture.js';
 import { repoRoot } from '../core/repo.js';
 import { refusal, withoutGit } from '../core/git-fixture.js';
 import { repoKey, sameKey } from '../core/same-path.js';
-import { holdSettings } from '../core/setting.js';
+import { EVERY, holdSettings } from '../core/setting.js';
 import { attachRepo, type Booted, type BootOptions } from './boot.js';
 import { handlersFor } from './handlers.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -563,7 +563,8 @@ describe('createRepos', () => {
     const b = await onBare('briefy-grows-open-', {}, { adapters: [openableWorker()] }), [open, shut] = [await rootOf(madeRepo()), await rootOf(madeRepo())];
     // With a commit to file from: a repo that has none asks to be set up first.
     for (const at of [open, shut]) committed(at);
-    holdSettings({ [b.bare]: { ownWork: 'open' }, [open]: { ownWork: 'open' }, [shut]: { ownWork: 'sandbox' } });
+    // Set for every project: a folder seen for the first time keeps no setting of its own that takes the sandbox off.
+    holdSettings({ [EVERY]: { ownWork: 'open' }, [shut]: { ownWork: 'sandbox' } });
     const facts = (at: string): readonly unknown[] => { const rows = forRepo(b.stood.shared.store, at).tasks(); return rows.ok ? rows.value.map((row) => row.origin?.facts) : [rows.error]; };
     // Typed straight to the board: a chat with one session runs no turn as the user, so what it files is not marked theirs.
     const ran = b.before.front.run(LINE, { as: 'task', here: true, sender: 'typed' });
