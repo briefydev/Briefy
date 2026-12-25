@@ -160,7 +160,7 @@ export const moverOf = (o: { readonly repo: string; readonly active: ReadonlySet
   shared: (taskId) => o.shared?.(taskId) === true, sessions: o.sessions,
   closed: async (taskId) => { await Promise.all([...o.active, ...o.ending].filter((l) => l.taskId === taskId && hasLeft(l)).map(o.closed)); await o.ends(taskId); },
   open: (input) => {
-    const opens = ownWorkOpens('worker', o.repo), stays = (taskId: string): boolean => opens && o.traced?.(taskId) === true;
+    const opens = ownWorkOpens(o.repo), stays = (taskId: string): boolean => opens && o.traced?.(taskId) === true;
     const waits = (taskId: string): boolean => input !== undefined && o.restsOn?.(taskId, input) === true && mayHaveLeft(o, taskId);
     const sandboxed = (l: Leased): boolean => l.stays?.() === true, goes = (l: Leased, taskId: string): boolean => !hasLeft(l) && (sandboxed(l) ? waits(taskId) : !stays(taskId)), own = (l: Leased): { readonly own?: string } => (opens || sandboxed(l) ? {} : { own: SET_OFF });
     return [...o.active, ...o.ending].flatMap((l) => {

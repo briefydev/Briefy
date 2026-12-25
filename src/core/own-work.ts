@@ -9,7 +9,7 @@ import { paths, writeWhole } from './paths.js';
 import { repoIdOf, underHome } from './repo.js';
 import { err, ok, tryCatch, type Result } from './result.js';
 import { wordOf } from './schema.js';
-import { EVERY, holdChange, ownWorkKept, ownWorkLoosens, patched, settingIn, type OwnWorkHeld, type OwnWorkSet } from './setting.js';
+import { EVERY, holdChange, ownWorkKept, ownWorkLoosens, ownWorkOpens, patched, settingIn, type OwnWorkHeld, type OwnWorkSet } from './setting.js';
 
 type Kept = OwnWorkSet['own'];
 /** What each value is called wherever the user types it: `default` keeps none. */
@@ -28,13 +28,13 @@ export const SET_TO_SANDBOX = 'your own work is set to run there (/settings own-
 export const notCovered = (chat = ''): string =>
   `not covered: a chat on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you${chat === '' ? '' : ` · this chat runs its commands as you in ${chat}; the switch does not change that`}`;
 
-const BY_DEFAULT = 'chat lines you type at this machine run as you, with no sandbox, where the chat’s CLI can; tasks run in the sandbox';
+const BY_DEFAULT = 'lines to the chat on your plan’s own CLI, the tasks they start, tasks you file yourself and agents’ tabs run as you, with no sandbox, where the agent can';
 /** Where it stands, in a sentence, and the line that changes it. A word a newer daemon sent is said as it came. */
 export const ownWorkSaid = (held: OwnWorkHeld, chat?: string): string => {
-  if (held === null) return `the default: ${BY_DEFAULT} · keep both in it: /settings own-work sandbox · ${notCovered(chat)}`;
+  if (held === null) return `the default: ${BY_DEFAULT} · keep it in the sandbox: /settings own-work sandbox · ${notCovered(chat)}`;
   const [where, back] = held.here ? ['for this project', 'as every project is: /settings own-work default here'] : ['for every project', 'back to the default: /settings own-work default'];
   const how = held.value === 'sandbox' ? 'run in the sandbox' : held.value === 'open' ? 'run as you, with no sandbox, on the agents that can' : `are set to ${wordOf(held.value)}, which this Briefy does not know`;
-  return `your chat lines and tasks ${how}, ${where} · ${back} · ${notCovered(chat)}`;
+  return `your chat lines, tasks and tabs ${how}, ${where} · ${back} · ${notCovered(chat)}`;
 };
 
 /** The words after `/settings own-work`: null to read it, or what to set. */
@@ -53,8 +53,7 @@ const exceptions = (): string => {
 
 const applies = (own: Kept): string => {
   if (own === 'sandbox') return 'work running with no sandbox goes on in it';
-  if (own === null) return `${BY_DEFAULT}, and one running without it goes on there`;
-  return 'applies to your next chat line, and to each task of yours when it next starts; work begun while this was off stays in the sandbox';
+  return `${own === null ? `${BY_DEFAULT}; that ` : ''}applies to your next chat line, and to each task of yours when it next starts; work begun while this was off stays in the sandbox`;
 };
 
 /** Where the file could not be rid of a setting that was another project's: the next open there drops the one it keeps. */
@@ -97,12 +96,14 @@ const keepFirst = async (scope: string, ownWork: Kept, path?: string): Promise<R
 };
 
 type Setter = { readonly repo: string; readonly moves?: ((on: string, why: (taskId: string) => string) => unknown) | undefined; /** As `notCovered` takes it. */ readonly chat?: string };
+/** Whether `scope` is at the sandbox from here on. What loosens is held only once it is saved, so it is not read yet. */
+const sandboxes = (scope: string, { loosens }: { readonly loosens: boolean }): boolean => !loosens && !ownWorkOpens(scope);
 /** Set, and followed at once by what runs (`moves`) where it puts work in the sandbox. */
 export const setOwnWork = async (o: Setter, { own, here }: OwnWorkSet, path: string = paths.config): Promise<Result<string, string>> => {
   if (here && o.repo === EVERY) return err('this folder is not a project yet, so it keeps no setting of its own: leave out `here` to set it for every project');
   const scope = here ? o.repo : EVERY, loosens = ownWorkLoosens(scope, own);
   const saving = (loosens ? keepFirst : keepNow)(scope, own, path);
-  if (!loosens) o.moves?.('', () => '');
+  if (sandboxes(scope, { loosens })) o.moves?.('', () => '');
   const kept = await saving;
   if (!kept.ok) return err(`your own work: ${kept.error}${loosens ? '' : ' · it applies all the same, until Briefy restarts'}`);
   return ok(`your own work: ${answerOf(o.repo, { own, here })} · ${notCovered(o.chat)}`);
@@ -145,12 +146,12 @@ export const leaveOwnWork = async (repo: string, path: string = paths.config): P
   return left.ok;
 };
 
-const TOLD = 'own-work-told';
+const TOLD = 'own-tasks-told';
 /** Once per home, at the daemon's start: what runs as the user, and the line that turns it off. Null where they were told, or set it off. */
 export const sayOwnWorkOnce = async (o: { readonly home: string }): Promise<string | null> => {
   const mark = join(o.home, TOLD);
   if (settingIn('ownWork', EVERY)?.value === 'sandbox' || (await tryCatch(() => access(mark))).ok) return null;
-  const line = `Lines you type to the chat in a terminal on this machine run as you, with your logins and no sandbox, where the chat is on your plan’s own CLI; tasks run in the sandbox. Those lines ask before they change anything until you set the dial once in each project with /mode, in Briefy’s own terminal here; your CLI’s own check may still ask. To keep those lines in the sandbox too: /settings own-work sandbox · ${notCovered()}.`;
+  const line = `Your own work at this machine now runs as you, with your logins and no sandbox, where the agent can. Your tasks in a project ask first until you set /mode there once, in Briefy’s own terminal here; /mode full-auto lets them run unattended, and a mode set in 0.5.0 or before does not count. This is so for lines to the chat on your plan’s own CLI, the tasks they start, tasks you file yourself and agents’ tabs you open; a tab asks as its own CLI does. Work from anywhere else stays in the sandbox, and a task filed before this start stays where it was. To keep all of it in the sandbox: /settings own-work sandbox · ${notCovered()}.`;
   const marked = await tryCatch(() => writeWhole(mark, `${new Date().toISOString()}\n`));
   return marked.ok ? line : `${line} This is said again at the next start: ${marked.error.message}`;
 };

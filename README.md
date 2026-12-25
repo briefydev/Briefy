@@ -20,9 +20,9 @@ time. Real models did the work. The agent CLI's name is shown as "your agent".</
 Briefy is a terminal cockpit for the coding agents you already use. You type one line, and Briefy says what happens to
 it: *"Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets
 checked and reviewed, then merged."* Bigger work, Briefy plans into tasks, runs each task on an agent in its own git
-worktree with its commands inside your OS's sandbox, runs your repository's own checks on the result, has another model
-review the diff, and merges the branch or hands it to you. A task's command runs outside the sandbox only when you
-allow it, on full-auto too.
+worktree, runs your repository's own checks on the result, has another model review the diff, and merges the branch or
+hands it to you. Your own work at your own machine runs as you, on the agents that can. All other work runs inside your
+OS's sandbox, where a command leaves it only when you allow it, on full-auto too.
 
 You can also open any of 16 agent CLIs in a tab, drive it yourself, and have Briefy check what it did.
 
@@ -60,8 +60,9 @@ cd your-project && briefy
    you**, **Working**, **Landing**, **Pull requests**, **Done today**.
 4. **Land it.** `/diff 3` reads task #3, `/merge 3` merges it, and `/pr 3` opens a pull request (needs `gh`).
 
-**A new folder starts on full-auto.** On full-auto a worker edits and runs commands in its worktree without asking,
-and Briefy merges finished work itself once its checks and review pass. Where `origin` is on GitHub and `gh` is signed
+**A new folder starts on full-auto.** On full-auto a worker edits and runs commands in its worktree without asking
+(on [your own work with no sandbox](docs/guide.md#what-runs-with-no-sandbox-and-why), once you typed `/mode full-auto`
+here), and Briefy merges finished work itself once its checks and review pass. Where `origin` is on GitHub and `gh` is signed
 in, Briefy asks once per repo, before its first push, how finished work goes out: open PRs that you merge, merge PRs
 on GitHub once GitHub's own CI is green on them (never with no CI), or keep merges on your machine. `/github` shows or
 changes the answer, and `briefy doctor` says it. Say `never push` to keep merges on your machine. `/mode` changes the dial:
@@ -93,8 +94,9 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
    a task: the chat's model judges which is which, so say "as a task" when you want the branch, the checks and the review.
 2. **Plan.** Larger work becomes several tasks on one shared branch. A task that needs another task's result starts
    when that task has landed there.
-3. **Build.** Each task gets a worker in its own git worktree, on its own branch. The worker's commands run inside the
-   OS sandbox: seatbelt on macOS, bubblewrap on Linux. Its commands reach the web only through Briefy's proxy, which
+3. **Build.** Each task gets a worker in its own git worktree, on its own branch. On your own
+   work at this machine it runs as you, on the agents that can. On all other work its commands run inside the OS sandbox,
+   seatbelt on macOS and bubblewrap on Linux. Sandboxed commands reach the web only through Briefy's proxy, which
    passes model APIs, package registries, git hosts, and hosts you allow. A tool that refuses to run in any sandbox
    (SwiftPM, Bazel) runs one command outside it with `briefy outside`, once you allow it, on
    full-auto too, in a copy of the task's folder made when you were asked.
@@ -162,14 +164,13 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 
 - **Briefy adds no tests by default.** It runs the checks your repository has.
 - **One machine.** One daemon and one SQLite file per machine. There is no shared team memory.
-- **One worker CLI's own process runs outside the sandbox.** It must read your login. Every command it starts is in
-  the sandbox, and a hook holds its file tools to the same lines.
-- **Lines you type to the chat on your plan's own CLI run as you.** In a terminal on this machine, its commands run
-  outside the sandbox, with your logins, and that CLI's own permission mode decides each one and asks you on a card, answered there.
-  A line from anywhere else, work anyone else spoke to, and every worker stay in the sandbox, and what others had Briefy remember is not read there. `/settings own-work sandbox` keeps your own lines there too. [The guide](docs/guide.md#your-own-work-and-the-sandbox) says how, and [what is weaker](docs/guide.md#safety) without it.
-- **An agent's tab can run your own work with no sandbox.** Only the installed CLI marked ✳, Codex, Gemini, Qwen, OpenCode 1, Kilo, Aider and Amp do so for now; it then has
-  your own reach, as in your terminal, and its row says so. Every other agent's tab stays in the sandbox. [The
-  guide](docs/guide.md#safety) says what Briefy still asks about.
+- **One worker CLI's own process runs outside the sandbox.** It must read your login. On sandboxed work every command it
+  starts is in the sandbox, and a hook holds its file tools to the same lines.
+- **Your own work runs as you.** What you start in a terminal on this machine runs with your logins and no sandbox: a line
+  to the chat on your plan's own CLI and the tasks it files, a task you file yourself, and a tab of the installed CLI
+  marked ✳, Codex, Gemini, Qwen, OpenCode 1, Kilo, Aider or Amp. Every other agent's tab stays in the sandbox, and so does
+  work from anywhere else and work anyone else spoke to. `/settings own-work sandbox` keeps your own work there too. The
+  guide says [what runs where](docs/guide.md#what-runs-with-no-sandbox-and-why), what still asks, and what is weaker.
 - **Some chats run their own commands outside the sandbox.** For every other line, the chat on your plan's own CLI, and the Codex chat on
   Briefy's ChatGPT plan or your OpenAI key, and Briefy's own chat shell (on an API key or a local model) run each
   command in the sandbox, and push with Briefy's git tool, on a card. The chats on your own Codex login, Cursor and

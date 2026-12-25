@@ -202,9 +202,9 @@ const JAIL_NAME: Readonly<Record<string, string>> = { seatbelt: 'macOS sandbox',
 const sandbox = fact({
   id: 'sandbox',
   name: 'Sandbox',
-  help: 'Confines each agent’s commands to its own copy of the project.',
+  help: 'Confines work that did not begin with you, and yours if you say so.',
   shown: (s) => (s.view === null ? WAITING : (JAIL_SAID[s.view.about.jail] ?? { text: `● on · ${JAIL_NAME[s.view.about.jail] ?? s.view.about.jail}`, tone: 'good' })),
-  more: (s) => (s.view !== null && JAIL_SAID[s.view.about.jail] !== undefined ? 'Workers’ commands can reach everything your account can' : 'A worker’s commands reach its own copy and nothing else of yours'),
+  more: (s) => (s.view !== null && JAIL_SAID[s.view.about.jail] !== undefined ? 'Workers’ commands can reach everything your account can' : 'Other work: its own copy, nothing else of yours · yours: see Work tab'),
 });
 
 /** The data folder, and what in it Briefy could not read: a value skipped in config.json is said here, never silently. */

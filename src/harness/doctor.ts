@@ -283,7 +283,7 @@ const browserCheck = async (): Promise<Check> => {
 
 const jailCheck = (): Check => {
   const backend = detectJailBackend();
-  return backend.ok ? { name: 'jail', ok: true, detail: backend.value === 'off' ? 'OFF — BRIEFY_JAIL=off: workers run unconfined' : `${backend.value} — every agent's commands run inside it (the CLI that reads your own login runs outside it, its file tools held to the same walls)` } : { name: 'jail', ok: false, detail: backend.error };
+  return backend.ok ? { name: 'jail', ok: true, detail: backend.value === 'off' ? 'OFF — BRIEFY_JAIL=off: workers run unconfined' : `${backend.value} — every agent's commands run inside it, but those of your own work where the next row says so (the CLI that reads your own login runs outside it, its file tools held to the same walls)` } : { name: 'jail', ok: false, detail: backend.error };
 };
 
 /** Where the user's own work runs: as the running daemon holds it, which may be what it could not save, else as the file has it. */

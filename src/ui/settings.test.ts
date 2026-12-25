@@ -208,8 +208,8 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(acts(press({ at, key: { leftArrow: true } }))).toEqual([sets({ own: 'sandbox', here: false })]);
     expect(acts(press({ at, key: { rightArrow: true }, s: mine }))).toEqual([sets({ own: null, here: true })]);
     expect(acts(press({ at, key: { return: true }, s: held({ held: { value: 'open', here: true } }) }))).toEqual([sets({ own: 'sandbox', here: true })]);
-    expect(dialogText(SETTINGS_DEMO, at)).toContain('default: chat lines run as you where its CLI can · tasks in the sandbox');
-    expect(dialogText(mine, at)).toContain('sandbox: your chat lines and tasks run in it · this project');
+    expect(dialogText(SETTINGS_DEMO, at)).toContain('default: no sandbox, where nothing else is set');
+    expect(dialogText(mine, at)).toContain('sandbox: your chat lines, tasks and tabs run in it · this project');
     expect(press({ at, key: { rightArrow: true }, s: elsewhere })).toEqual([]);
     expect(dialogText(elsewhere, at)).toContain('no sandbox: set in Briefy’s own terminal on this machine');
     const own = rowsOf(TABS[tabNamed('work')]).find((r) => r.id === 'own-work'), more = own?.kind === 'choice' && typeof own.details === 'function' ? own.details(held({ chat: 'Copilot' })) : '';
