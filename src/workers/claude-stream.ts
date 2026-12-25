@@ -22,6 +22,7 @@ import { writingStep, type Writing } from '../providers/calling.js';
 import { cliNaming } from '../providers/claude-calls.js';
 import { lifecycleLine } from '../providers/claude-steered.js';
 import { fetchRefusal } from './fetch-site.js';
+import { ruledWhereMade } from './final-call.js';
 import { denialOf, rateLimited, wordsOf, type AskSaid, type SpawnOptions, type SteeredLine, type WorkerEvent } from './adapter.js';
 import { walledCall } from './jail-calls.js';
 import { describePermission, inBackground } from './describe.js';
@@ -470,7 +471,7 @@ const UNREAD_RULES = guardRefusal('the rules could not be read for this call, so
  *  row 106, `jail-calls.ts`). A call it could not read is refused. */
 export const forbidHook = (o: Refusing): HookCallback => async (input) => {
   if (input.hook_event_name !== 'PreToolUse') return {};
-  const read = await tryCatch(() => refusalOf(o)(input.tool_name, input.tool_input, input.tool_use_id));
+  const read = await tryCatch(async () => ruledWhereMade(refusalOf, o, input));
   const reason = read.ok ? read.value : UNREAD_RULES;
   return reason === null ? {} : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
 };
