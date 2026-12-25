@@ -590,10 +590,13 @@ describe('the births memo', () => {
     const dir = await tempDir();
     const init = (): void => {
       execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main']);
+      // Git's upkeep after a commit runs on in the background, and a lock it drops ends Bun's delete of `.git` half way.
+      git(dir, ['config', 'maintenance.auto', 'false']);
     };
     init();
     const births = [await ensureBorn(dir), await ensureBorn(dir)];
     await rm(join(dir, '.git'), { recursive: true, force: true });
+    expect(existsSync(join(dir, '.git'))).toBe(false);
     init();
     births.push(await ensureBorn(dir));
     expect(births.map((b) => (b.ok ? b.value : b.error.message))).toEqual(['made', 'made', 'made']);
