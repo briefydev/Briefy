@@ -36,12 +36,15 @@ export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape };
 export type ToolAnswer = Result<unknown, string> & { readonly news?: () => string | undefined };
 export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<ToolAnswer>;
 
+/** A file deleted, or moved: from where, to where if its CLI says, and whether its text changes too. */
+export type FileDoing = 'delete' | { readonly move: string; readonly to?: string; readonly changed?: true };
+
 /** **One of the model's own tools, where its maker's harness runs it** (task row 99): the vendor's CLI reads, edits and
  *  runs commands itself, and Briefy only decides whether each call may run and shows it. Said the same way on every
  *  path: a read of a path, an edit of one, a command, or anything else by its name. */
 export type OwnCall =
   | { readonly kind: 'read'; readonly path: string; /** The folder the harness keeps this session's own long tool outputs in: the model was given them once already. */ readonly saved?: string }
-  | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown }
+  | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown; /** What the call does to the file where that is no change of its text. */ readonly does?: FileDoing }
   | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true; /** As a read's. */ readonly saved?: string; /** Run as the person, in the launch their own line gets, where the CLI's own permission mode decides it. */ readonly asYou?: true }
   | { readonly kind: 'other'; readonly name: string; readonly input: unknown; /** A tool of the harness's own that Briefy does not know as a look: the dial decides it where the harness asks leave for it, and it runs on a line the person typed alone. */ readonly unknown?: true };
 

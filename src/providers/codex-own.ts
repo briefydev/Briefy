@@ -26,7 +26,7 @@ import { tellRefused, tellWaited } from './codex-refused.js';
 import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
 import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
 import { pictureAt } from './picture.js';
-import { shownPath, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
+import { shownPath, type FileDoing, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
 import { CODEX_SPEAKER, plainly, typeIn } from '../workers/plainly.js';
 
 /** The features the chat's thread keeps on: its own tools, its wait (`clock.sleep`, which reaches nothing), and the host
@@ -62,6 +62,21 @@ const failedOf = (item: Item): boolean => item['status'] !== 'completed';
 /** …and a command, by its exit code too. */
 const commandFailed = (item: Item): boolean => failedOf(item) || (typeof item['exitCode'] === 'number' && item['exitCode'] !== 0);
 
+/** What a change does to its file where that is more than an update of its text: a delete, or a move and where to. */
+const doingOf = (change: Item): FileDoing | undefined => {
+  const kind = isObject(change['kind']) ? change['kind'] : {}, from = text(change['path']), to = text(kind['move_path']);
+  if (kind['type'] === 'delete') return 'delete';
+  if (from === '' || to === '') return undefined;
+  const { added, removed } = deltaOf(change);
+  return { move: from, to, ...(added + removed > 0 ? { changed: true } : {}) };
+};
+/** The edits a file change is put to the dial as: each file it names, then each place it moves one to. */
+const editsOf = (item: Item): readonly OwnCall[] => {
+  const each = list(item['changes']).map((c) => ({ from: text(c['path']), to: isObject(c['kind']) ? text(c['kind']['move_path']) : '', does: doingOf(c) }));
+  const edit = (path: string, does: FileDoing | undefined): readonly OwnCall[] => (path === '' ? [] : [{ kind: 'edit', path, ...(does === undefined ? {} : { does }) }]);
+  return [...each.flatMap((c) => edit(c.from, c.does)), ...each.flatMap((c) => edit(c.to, c.does))];
+};
+
 /** Server tool calls from their start to their end, and those drawn: only a call that asks is, since Briefy's own
  *  tools never ask and their dispatcher draws them. */
 type ServerCalls = { readonly started: Map<string, Item>; readonly drawn: Set<string> };
@@ -70,7 +85,7 @@ type ServerCalls = { readonly started: Map<string, Item>; readonly drawn: Set<st
 const outcomeOf = (item: Item): unknown => (isObject(item['error']) ? item['error']['message'] : isObject(item['result']) ? item['result']['content'] : undefined);
 
 /** What each kind of item the CLI runs puts in the chat pane, at its start and at its end. */
-const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly string[]>; readonly calls: ServerCalls; readonly cwd: string; readonly jailed: boolean }) => void>> = {
+const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly OwnCall[]>; readonly calls: ServerCalls; readonly cwd: string; readonly jailed: boolean }) => void>> = {
   commandExecution: (own, item, { done, refused, jailed }) => {
     const id = text(item['id']);
     if (!done) own.seen(id, { kind: 'shell', command: commandOf(item), ...(jailed ? { jailed: true } : {}) }, { name: 'shell', input: { command: commandOf(item) } });
@@ -81,7 +96,7 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
     const id = text(item['id']);
     const paths = pathsOf(item);
     if (done) changes.delete(id);
-    else changes.set(id, [...paths, ...list(item['changes']).flatMap((c) => isObject(c['kind']) && typeof c['kind']['move_path'] === 'string' ? [c['kind']['move_path']] : [])]);
+    else changes.set(id, editsOf(item));
     paths.forEach((path, i) => {
       if (done) own.said(`${id}:${String(i)}`, failedOf(item) ? item['status'] : deltaOf(list(item['changes'])[i]), failedOf(item));
       else own.seen(`${id}:${String(i)}`, { kind: 'edit', path }, { name: 'edit', input: { path: shownPath(cwd, path) } });
@@ -165,8 +180,8 @@ export const personServers = async (server: AppServer, cwd: string, o: { readonl
 
 /** `jailed`: whether the thread's process runs in Briefy's sandbox, read at each call. */
 export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = () => false): CodexHarness => {
-  /** Each file change's paths, by its item, from its start until its ask is answered. */
-  const changes = new Map<string, readonly string[]>();
+  /** Each file change's edits, by its item, from its start until its ask is answered. */
+  const changes = new Map<string, readonly OwnCall[]>();
   const calls: ServerCalls = { started: new Map(), drawn: new Set() };
   /** Why each refused item was refused, until its end is read: the CLI's own notice of it carries no words. */
   const refusals = new Map<string, string>();
@@ -176,9 +191,9 @@ export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = 
       if (p['kind'] !== undefined && p['kind'] !== 'command') return own.permit({ kind: 'other', name: 'stdin', input: { command: commandOf(p) } }, undefined, item);
       return refusalOf(own, callsOf(p, { jailed: jailed() }).map((call) => [call, item] as const));
     }
-    const paths = changes.get(item) ?? [];
-    if (paths.length === 0) return 'Briefy could not read which file this changes';
-    return refusalOf(own, paths.map((path, i) => [{ kind: 'edit', path }, `${item}:${String(i)}`] as const));
+    const edits = changes.get(item) ?? [];
+    if (edits.length === 0) return 'Briefy could not read which file this changes';
+    return refusalOf(own, edits.map((edit, i) => [edit, `${item}:${String(i)}`] as const));
   };
   /** A server's call, drawn and put to the dial by the name every other route gives it. */
   const serverAnswer = async (ask: ToolAsk, tell: (why: string) => Promise<void>): Promise<Readonly<Record<string, unknown>> | null> => {

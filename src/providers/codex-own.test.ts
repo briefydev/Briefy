@@ -79,6 +79,20 @@ describe('codexHarness', () => {
     expect(await answer('item/fileChange/requestApproval', { threadId: 't', itemId: 'f9' })).toEqual({ decision: 'decline' });
   });
 
+  it('says which file a change deletes and where it moves one, and whether the moved one changes too', async () => {
+    const { h, answer, observe } = harnessed();
+    const moves = (from: string, to: string, diff: string): Record<string, unknown> => ({ path: from, kind: { type: 'update', move_path: to }, diff });
+    observe(notice('item/started', { type: 'fileChange', id: 'f1', status: 'inProgress', changes: [
+      { path: '/r/gone.ts', kind: { type: 'delete' }, diff: 'one' }, moves('/r/a.ts', '/r/b.ts', '\n\nMoved to: /r/b.ts'), moves('/r/c.ts', '/r/d.ts', '@@ -1 +1 @@\n-one\n+two'),
+    ] }));
+    expect(await answer('item/fileChange/requestApproval', { threadId: 't', itemId: 'f1' })).toEqual({ decision: 'accept' });
+    const kept = { move: '/r/a.ts', to: '/r/b.ts' }, changed = { move: '/r/c.ts', to: '/r/d.ts', changed: true };
+    expect(h.permitted).toEqual([
+      { kind: 'edit', path: '/r/gone.ts', does: 'delete' }, { kind: 'edit', path: '/r/a.ts', does: kept }, { kind: 'edit', path: '/r/c.ts', does: changed },
+      { kind: 'edit', path: '/r/b.ts', does: kept }, { kind: 'edit', path: '/r/d.ts', does: changed },
+    ]);
+  });
+
   it('puts a server’s call to the dial by its tool’s name, and draws only a call that asks', async () => {
     const { h, door } = heardDoor();
     const { answer, observe } = codexHarness({ ...door, permit: (call, signal, id) => (call.kind === 'other' && call.name === 'mcp__mine__read_note' ? Promise.resolve('denied by user: read_note') : door.permit(call, signal, id)) }, '/r');

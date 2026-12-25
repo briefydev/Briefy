@@ -591,7 +591,9 @@ describe('installed ACP chat', () => {
     const prompt = await cli.prompts;
     const cases = [
       { kind: 'execute', rawInput: { command: 'pwd' }, expected: { kind: 'shell', command: 'pwd' } },
-      ...['edit', 'delete', 'move'].map((kind) => ({ kind, rawInput: { path: '/repo/a' }, expected: { kind: 'edit', path: '/repo/a' } })),
+      { kind: 'edit', rawInput: { path: '/repo/a' }, expected: { kind: 'edit', path: '/repo/a' } },
+      { kind: 'delete', rawInput: { path: '/repo/a' }, expected: { kind: 'edit', path: '/repo/a', does: 'delete' } },
+      { kind: 'move', rawInput: { path: '/repo/a' }, expected: { kind: 'edit', path: '/repo/a', does: { move: '/repo/a' } } },
       ...['read', 'search'].map((kind) => ({ kind, rawInput: { path: '/repo/a' }, expected: { kind: 'read', path: '/repo/a' } })),
       ...['think', 'fetch', 'switch_mode', 'other'].map((kind) => ({ kind, rawInput: {}, expected: { kind: 'other', name: 'native tool', input: {} } })),
       { kind: 'other', rawInput: { command: 'pwd', path: null }, expected: { kind: 'shell', command: 'pwd' } },
