@@ -834,6 +834,18 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(front.cancel()).toBe(false);
   });
 
+  it('tells the offer a line was typed at this machine only where its terminal was checked, for a + box line and a chat line’s filing', async () => {
+    const id = 'codex-native-thread:cli', heard: unknown[] = [];
+    callingOnce(id, 'delegate', { task: 'add a README', doneWhen: ['a README exists'], constraints: [], mode: 'implement', goal: false });
+    const offer: FrontOptions['offer'] = (_folder, by) => { heard.push(by?.atMachine); return Promise.resolve(err('not made')); };
+    const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '': { front: id } } }, () => Promise.resolve()), '', tools(), { more: { cwd: await tempDir(), offer } });
+    for (const by of [{ here: true }, { from: 'your phone' }, {}] as const) {
+      await front.run('add a README to this folder', { ...by, as: 'task' });
+      await front.run('add a README to this folder', by);
+    }
+    expect(heard).toEqual([true, true, undefined, undefined, undefined, undefined]);
+  });
+
   // The walk of piece 10 (2026-11-30): a chat line's `delegate` raised the ⚠ card outside any stop, so Esc stopped the turn
   // and the card stayed up. The filing runs under its turn's stop now: the card's offer hears it, and Esc reaches it.
   it('stops a chat line’s filing card with its turn', async () => {

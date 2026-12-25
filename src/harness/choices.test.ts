@@ -173,16 +173,20 @@ describe('the settings a project made for a line keeps', () => {
   it('are each choice the folder it was typed in keeps, and none of its ties outside', async () => {
     const shared = kept();
     await shared.save({ dialsHere: { '/home': 'full-auto' }, dials: { '/home': 'full-auto', '/other': 'plan' }, fullAuto: ['/home'], efforts: { '/home': 'high' }, workerModels: { '/home': 'opus' }, roles: { '/home': { front: 'codex:x-model' } }, pins: { '/home': 'codex' }, sizes: { '/home': { sidebar: 30 } }, linearTeams: { '/home': 'ENG' } });
-    await shared.save(carriedFrom('/home', '/made', { own: true }));
-    await shared.save(carriedFrom('/home', '/asked', { own: false }));
+    await shared.save(carriedFrom('/home', '/made', { own: true, atMachine: true }));
+    await shared.save(carriedFrom('/home', '/asked', { own: false, atMachine: true }));
     const c = shared.config();
     // That the dial was set at this machine goes only with the user's own line.
     expect(['/made', '/asked'].map((at) => [c.dials[at], dialledHere(c, at, 'full-auto')])).toEqual([['full-auto', true], ['full-auto', false]]);
     expect([c.dials['/made'], c.fullAuto, c.efforts['/made'], c.workerModels['/made'], c.roles['/made'], c.pins['/made'], c.sizes['/made']]).toEqual(['full-auto', ['/home', '/made', '/asked'], 'high', 'opus', { front: 'codex:x-model' }, 'codex', { sidebar: 30 }]);
     expect([c.linearTeams, c.dials['/other'], c.dials['/home']]).toEqual([{ '/home': 'ENG' }, 'plan', 'full-auto']);
     // A folder that kept nothing gives nothing: what a folder gone from that path once kept is not the new project's.
-    await shared.save(carriedFrom('/quiet', '/made', { own: true }));
+    await shared.save(carriedFrom('/quiet', '/made', { own: true, atMachine: true }));
     expect([shared.config().dials['/made'], shared.config().fullAuto, shared.config().roles['/made']]).toEqual([undefined, ['/home', '/asked'], undefined]);
+    // Nor does a folder whose line was not typed at this machine.
+    await shared.save({ dials: { '/made': 'full-auto' }, fullAuto: ['/home', '/made'], pins: { '/made': 'codex' } });
+    await shared.save(carriedFrom('/home', '/made', { own: false, atMachine: false }));
+    expect([shared.config().dials, shared.config().fullAuto, shared.config().pins]).toEqual([{}, ['/home'], {}]);
   });
 });
 

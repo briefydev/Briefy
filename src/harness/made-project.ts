@@ -1,7 +1,6 @@
-// The project Briefy makes for work asked for where no project lives (the owner, 2026-11-29: "if someone directly drop it
-// some files and give instructions it should edit it and save it locally"; 2026-11-30: no card for it, on every dial).
-// Briefy makes the folder, copies the files in, keeps the settings of the folder the line was typed in and sets up the
-// safety net; the filing that asked files the line there in the same call (`delegated.ts`). Only drops over 2 GB, or
+// The project Briefy makes for work asked for where no project lives, with no card, on every dial. Briefy makes the folder,
+// copies the files in, gives a line typed at this machine the settings of the folder it was typed in and sets up the safety
+// net; the filing that asked files the line there in the same call (`delegated.ts`). Only drops over 2 GB, or
 // ones that would leave the disk too little room, ask once. Out of `offer-init.ts`, which births what it makes (`born`).
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -24,10 +23,10 @@ const COPY = 'copy them';
 const NOT_NOW = 'not now';
 /** What the model and the `+` door hear when the size card was answered no, or stopped: nothing was made. */
 const NOT_COPIED_BIG = 'nothing was copied and no project was made — the line is in the person’s history (↑ brings it back). Say so; do not call delegate again this turn';
-/** **A made project whose first commit failed for good is taken back** (the review of 2026-11-29: the folder, the copies and
- *  a `.git` holding them stayed, under "nothing has been changed", and the next line made `Spring Sale 2`): what is said once
- *  it is (`givenBack`). */
+/** What is said once a made project whose first commit failed for good is taken back (`givenBack`). */
 const GIVEN_BACK = 'nothing was kept: Briefy took back the folder it made and all it put there, and your originals stay where they are';
+/** Said of a project made for a line the user did not type at this machine. */
+const ON_DEFAULTS = 'It starts on the default dial and models, as the line was not typed at this machine. ';
 /** How many of the latest births are read for the projects Briefy made (`madeFolders`). */
 const BIRTHS_READ = 200;
 
@@ -163,9 +162,9 @@ export const createMade = (d: MadeDeps): Made => {
   const givenBack = async (folder: string, full: Filled, where: string): Promise<string> =>
     (await emptied(folder, full.placed, { copied: true, ignore: full.what.ignore })) ? GIVEN_BACK : `${where} stays: Briefy took back what it made there, and what is left in it is not Briefy’s`;
 
-  /** **The project made, on every dial** (the owner, 2026-11-30): the folder made (never over one: `Spring Sale 2`), the files
-   *  copied in, the safety net set up by the same first commit as any folder's, with the settings of the folder the line was
-   *  typed in (`from`). The filing that asked is told where (`Asked.made`) and files the line there itself, in the same call
+  /** The project made: its folder (never over one: `Spring Sale 2`), the files copied in, the safety net set up by the same
+   *  first commit as any folder's, and, for a line the user typed at this machine, the settings of the folder it was typed in
+   *  (`from`). The filing that asked is told where (`Asked.made`) and files the line there itself, in the same call
    *  (`delegated.ts`) — with the way to take the folder back where that call was stopped before it filed. A first commit
    *  that fails for good takes the folder back (`givenBack`). */
   const madeFor = async (want: Wanted): Promise<Result<string, string>> => {
@@ -175,11 +174,11 @@ export const createMade = (d: MadeDeps): Made => {
     const full = await filled(folder, want);
     if (!full.ok) return full;
     const where = finderWords(folder, d.home);
-    const birth = await d.born(folder, full.value.what, { state: 'fresh', unasked: 'line', made: madeOf(want, { place: where, full: full.value }), drops: full.value.copies, from: want.cwd, own: want.by.own });
+    const birth = await d.born(folder, full.value.what, { state: 'fresh', unasked: 'line', made: madeOf(want, { place: where, full: full.value }), drops: full.value.copies, from: want.cwd, own: want.by.own, atMachine: want.by.atMachine });
     if (!birth.ok) return err(`${birth.error} — ${await givenBack(folder, full.value, where)}`);
     want.by.made?.({ folder, place: where, takeBack: () => givenBack(folder, full.value, where) });
     const copies = full.value.placed.length === 0 ? '' : ` and copied your ${whatOf(full.value.placed)} (${sizeOf(full.value.placed)}) into its ${FILES_FOLDER} folder. Your originals stay where they are`;
-    return ok(`Made the folder ${basename(folder)} in ${finderWords(want.root, d.home)}${copies}. ^Z there takes it all back.`);
+    return ok(`Made the folder ${basename(folder)} in ${finderWords(want.root, d.home)}${copies}. ${want.by.atMachine === true ? '' : ON_DEFAULTS}^Z there takes it all back.`);
   };
 
   /** **Over 2 GB, or leaving the disk too little room, asks once** (the owner, 2026-11-30; cards2-12): in the turn, so Esc

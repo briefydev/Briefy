@@ -213,9 +213,11 @@ call of that line, a later round too, is filed in that one project, and a line f
 own. The terminal it was typed in moves there once Briefy has answered, and nothing is sent again. Stopped before the line
 is filed, Briefy takes back the folder it made and files nothing. Drops over 2 GB, or ones that would leave the disk
 under 10 GB free, ask once, naming the size and what it takes of the disk; not now, or Esc, makes nothing, and ↑ brings
-the line back. The new project keeps the settings of the folder the line was typed in: the dial (and full-auto switched
-on), the effort, the worker model, each role's model (the chat's CLI among them), the pin and the
-window's edges, so the chat answers there on the CLI you chose, with no card asking which. If its first commit fails for
+the line back. A project made for a line you typed at this machine keeps the settings of the folder it was typed in: the
+dial (and full-auto switched on), the effort, the worker model, each role's model (the chat's CLI among them), the pin
+and the window's edges, so the chat answers there on the CLI you chose, with no card asking which. One made for any other
+line, from the phone or a script, keeps none of these: it starts on the default dial and models, and the answer says so.
+A folder you set to the sandbox for your own work gives that to every project made from it. If its first commit fails for
 good, Briefy takes back what it made there — the safety net, its ignore file and the copies — and says so. `^Z` in the
 project takes the line back in one confirm: its tasks stop, and the folder goes — only what Briefy made, while nothing
 else was made there and no copy is the only one left of a file whose original is gone, changed or in Briefy's drops;

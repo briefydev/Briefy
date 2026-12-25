@@ -563,7 +563,7 @@ describe('work asked for where no project lives', () => {
     writeFileSync(join(at, 'Downloads', 'a.mov'), 'clip a');
     return at;
   };
-  const asked = (offer: ReturnType<typeof withAnswer>['offer'], folder: string, words: readonly string[] = [LINE], name = 'Spring Sale'): Promise<Result<string, string>> => settled((f) => offer(f, { words, name }), folder);
+  const asked = (offer: ReturnType<typeof withAnswer>['offer'], folder: string, words: readonly string[] = [LINE], name = 'Spring Sale'): Promise<Result<string, string>> => settled((f) => offer(f, { words, name, atMachine: true }), folder);
   /** A home of its own (`place`), and an offer there whose cards are answered `answer`. */
   const homeAnswering = (answer: string | readonly string[] | null) => {
     const at = place();
@@ -615,7 +615,7 @@ describe('work asked for where no project lives', () => {
     const at = place();
     writeFileSync(join(at, 'Downloads', 'q3.xlsx'), 'sheet');
     const { offer, cards } = withAnswer('n', { home: at });
-    const made = await settled((f) => offer(f, { nobody: true, words: ['tidy my budget @~/Downloads/q3.xlsx'], name: 'Budget' }), join(at, 'Downloads'));
+    const made = await settled((f) => offer(f, { nobody: true, words: ['tidy my budget @~/Downloads/q3.xlsx'], name: 'Budget', atMachine: true }), join(at, 'Downloads'));
     expect([cards.length, orError(made)]).toEqual([0, 'Made the folder Budget in Briefy and copied your 1 file (1 KB) into its Files folder. Your originals stay where they are. ^Z there takes it all back.']);
     expect(readFileSync(join(at, 'Briefy', 'Budget', 'Files', 'q3.xlsx'), 'utf8')).toBe('sheet');
   });
@@ -625,7 +625,7 @@ describe('work asked for where no project lives', () => {
     const at = place();
     writeFileSync(join(at, 'Downloads', 'wedding.mp4'), 'clip a');
     const { offer } = withAnswer('n', { home: at });
-    const made = await settled((f) => offer(f, { anew: true, name: 'Wedding film', words: ['cut a wedding film from @~/Downloads/wedding.mp4'] }), at);
+    const made = await settled((f) => offer(f, { anew: true, name: 'Wedding film', words: ['cut a wedding film from @~/Downloads/wedding.mp4'], atMachine: true }), at);
     expect(orError(made)).toBe('Made the folder Wedding film in Briefy and copied your 1 file (1 KB) into its Files folder. Your originals stay where they are. ^Z there takes it all back.');
     expect([readFileSync(join(at, 'Briefy', 'Wedding film', 'Files', 'wedding.mp4'), 'utf8'), existsSync(join(at, 'Movies')), existsSync(join(at, 'Briefy', 'Wedding film', 'Footage'))]).toEqual(['clip a', false, false]);
   });
@@ -662,8 +662,21 @@ describe('work asked for where no project lives', () => {
     const to = repoKey(join(at, 'Briefy', 'Spring Sale'));
     expect([births, config.config().dials[to], config.config().fullAuto.includes(to), config.config().roles[to]]).toEqual([[0], 'full-auto', true, { front: 'codex:x-model' }]);
     expect(config.config().dialsHere[to]).toBe('');
-    expect((await settled((f) => offer(f, { words: ['make another'], name: 'Autumn Sale', own: true }), at)).ok).toBe(true);
+    expect((await settled((f) => offer(f, { words: ['make another'], name: 'Autumn Sale', own: true, atMachine: true }), at)).ok).toBe(true);
     expect(config.config().dialsHere[repoKey(join(at, 'Briefy', 'Autumn Sale'))]).toBe('full-auto');
+  });
+
+  it.each([{ from: 'your phone' }, {}])('starts a project on the default dial and models for a line not known to be typed at this machine (%j), and says so', async (sender) => {
+    const at = place(), from = repoKey(at), kept = { dials: { [from]: 'full-auto' as const }, fullAuto: [from], roles: { [from]: { front: 'codex:x-model' } }, pins: { [from]: 'codex' } };
+    const config = liveConfig({ ...DEFAULT_CONFIG, ...kept }, () => Promise.resolve());
+    const typedIn: string[] = [];
+    const { offer } = withAnswer(null, { home: at, carry: (typed, made, by) => { typedIn.push(typed); return config.save(carriedFrom(typed, made, by)); } });
+    const said = orError(await settled((f) => offer(f, { words: [LINE], name: 'Spring Sale', ...sender }), at));
+    expect(said).toBe(MADE.replace('^Z', 'It starts on the default dial and models, as the line was not typed at this machine. ^Z'));
+    expect(config.config()).toMatchObject(kept);
+    expect(Object.keys(config.config().dials)).toEqual([from]);
+    // The folder is still told: a sandbox it is set to goes with every project (`core/own-work.ts carrySandbox`).
+    expect(typedIn).toEqual([from]);
   });
 
   // The review of 2026-11-29: a made project whose first commit failed for good left its folder, the copies and a `.git`
