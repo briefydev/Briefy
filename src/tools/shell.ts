@@ -19,10 +19,10 @@ import { saidAsYou } from './as-you.js';
 import { commandClock, type CommandClock } from '../workers/command-clock.js';
 import { chatSandbox, type Sandbox } from './sandbox.js';
 import { siteCards } from './site-cards.js';
-import { PUBLISHING, UNREAD_LINE } from './hard-limit.js';
+import { coversPushes, UNREAD_LINE } from './hard-limit.js';
 import { pushAsks, pushSaid } from './push-ask.js';
 import { pushedSecret } from './push-secrets.js';
-import { askedOf, skipped, weighed, type Snap } from './weighed.js';
+import { askedOf, keptOnYes, skipped, weighed, type Snap } from './weighed.js';
 
 /** The command in backticks, alone on the line. */
 const TICKED = /^`+([^`]+)`+$/u;
@@ -58,11 +58,11 @@ export const shell = measuring(defineTool({
     const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}), ...(box === undefined ? {} : { jailed: true }) }, ctx);
     const no = await refusedAt(where, input.command, why, ctx);
     if (no !== null) { box?.done(); return err(no); }
-    const pushes = await pushesOf(where, input.command, why, ctx);
+    const copy = snap ?? await keptOnYes(why, ctx), pushes = await pushesOf(where, input.command, why, ctx);
     const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box), snap, input.command, ctx);
+    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box), copy, input.command, ctx);
   },
 }));
 
@@ -129,7 +129,7 @@ const pushesOf = (where: Where | null, command: string, why: string | null, ctx:
   (where === null || 'sandbox' in where ? Promise.resolve(undefined) : pushAsks(async (push) => {
     const held = await pushedSecret(push);
     if (held !== null) return `not pushed: ${held}`;
-    if (why === PUBLISHING || why === UNREAD_LINE) return null;
+    if (coversPushes(why) || why === UNREAD_LINE) return null;
     const said = await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']);
     return said === 'y' ? null : `not pushed: ${said === 'n' ? 'the user said no' : `nobody said yes, and its card closed with “${said}”`}`;
   }, { folder: ctx.cwd }));

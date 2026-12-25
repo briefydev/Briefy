@@ -1,6 +1,7 @@
 // The launch the person's own line gets: what the CLI starts with, what Briefy asks about before the CLI's own check,
 // and a push asked at git's own signal, whatever started it.
 import { BORN } from '../workers/owner-mark.js';
+import { MARKED_CLI } from '../workers/adapter.js';
 import { branchesIn, remotePair, toolCtx, watchedCtx, went } from './fixture.js';
 import { ownLaunch } from './own-launch.js';
 import type { ToolContext } from './types.js';
@@ -264,6 +265,22 @@ describe('the person’s own launch', () => {
       expect(await went(work, ['push', 'origin', 'HEAD:another'], env)).toBe(true);
       expect(cards).toHaveLength(3);
       expect(branchesIn(remote).split('\n').sort()).toEqual(['another', 'by-a-script', 'named']);
+    } finally { done(); }
+  });
+
+  it('asks once for a line with a push and a CLI’s own push or billed command, and a post’s own pushes by themselves', async () => {
+    const { work, door, asYou, cards, env, done } = await onRemote();
+    const yes = async (id: string, command: string): Promise<void> => { await asYou.first(id, line(command), false); expect(await door.permit(line(command), undefined, id, { reason: '', person: true })).toBeNull(); };
+    try {
+      for (const [i, beside] of ['qwen autofix-pr push 5', `${MARKED_CLI.program} ultrareview 5`].entries()) {
+        const branch = `HEAD:named-${String(i)}`;
+        await yes(branch, `git push origin ${branch} && ${beside}`);
+        expect(await went(work, ['push', 'origin', branch], env)).toBe(true);
+        expect(cards).toHaveLength(i + 1);
+      }
+      await yes('post', 'copilot -p hi --share-gist');
+      expect(await went(work, ['push', 'origin', 'HEAD:by-its-run'], env)).toBe(true);
+      expect(cards.slice(2)).toEqual([expect.stringContaining('It posts what others can read'), expect.stringContaining('git sends HEAD to refs/heads/by-its-run')]);
     } finally { done(); }
   });
 

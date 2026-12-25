@@ -15,7 +15,7 @@ import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS } from './floors.js';
 import { dialSettles, nobodyAskedFor } from './never.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
-import { AT_ONCE, lineLimit, runsLimited } from '../tools/hard-limit.js';
+import { AT_ONCE, lineLimit, runsLimited, SPENDS } from '../tools/hard-limit.js';
 import { createTaint, type Taint } from '../tools/taint.js';
 import { secretHeld } from '../workers/kept-out.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
@@ -189,7 +189,7 @@ const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Hel
     secretHeld(tainted);
     return { because: 'taint', why: `${tainted} was read earlier in this task, so what leaves now is not checkable from here`, lift: OFF_THE_DIAL };
   }
-  return { because: why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
+  return { because: why === SPENDS ? 'money' : why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
 };
 
 const unfenced = (deps: Deps, ref: WorkerRef, req: PermissionRequest): boolean => isUnjailed(req) || deps.unfenced?.(ref) === true;

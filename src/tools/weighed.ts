@@ -10,7 +10,7 @@ import { takeSnap, type Snap } from '../harness/snapshot.js';
 import { turnScratch } from '../harness/turn-scratch.js';
 import type { OwnCall } from '../providers/types.js';
 import { describePermission } from '../workers/describe.js';
-import { AT_ONCE, hardLimit } from './hard-limit.js';
+import { AT_ONCE, hardLimit, mayRunModel } from './hard-limit.js';
 import { secretRead } from './own.js';
 import type { ToolContext } from './types.js';
 
@@ -40,6 +40,15 @@ export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readon
   if (dial === null) return { why: '', snap: null };
   const snap = await takeSnap(ctx.cwd);
   return snap.ok ? { why: null, snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
+};
+
+/** The project kept for a line that may run a model, once it has its yes: `^Z` takes back what that model edits. */
+export const keptOnYes = async (why: string | null, ctx: ToolContext): Promise<Snap | null> => {
+  if (!mayRunModel(why)) return null;
+  const snap = await takeSnap(ctx.cwd);
+  if (snap.ok) return snap.value;
+  ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind: 'no copy', text: `^Z cannot put back what this command changes: ${snap.error}` });
+  return null;
 };
 
 /** **Whether a call is Briefy's to decide, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list

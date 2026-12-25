@@ -60,12 +60,33 @@ describe('a command in the model’s own harness', () => {
     expect(cards[0]).toBe('It publishes. Run “git push origin main”?');
   });
 
+  it('asks each time before a coding CLI’s own push, on every dial, and says its commits were not read for secrets', async () => {
+    const push = 'qwen autofix-pr push 5';
+    for (const dial of ['manual', 'auto-edits', 'full-auto'] as const) {
+      const { door, cards } = at(dial, {}, 'y');
+      for (const command of [push, push, 'git push origin main']) expect(await door.permit(line(command)), dial).toBeNull();
+      const card = `Briefy could not check these commits for secrets. It publishes. Run “${push}”?`;
+      expect(cards, dial).toEqual([card, card, 'It publishes. Run “git push origin main”?']);
+    }
+  });
+
+  it('keeps the project for a line that posts through a coding CLI, once it has its yes', async () => {
+    const command = 'copilot -p hi --share-gist', { door, dir, events } = at('full-auto', {}, 'y');
+    writeFileSync(join(dir, 'notes.md'), 'mine\n');
+    door.seen('u1', line(command), { name: 'shell', input: { command } });
+    expect(await door.permit(line(command), undefined, 'u1')).toBeNull();
+    writeFileSync(join(dir, 'notes.md'), 'edited\n');
+    door.said('u1', '', false);
+    await vi.waitFor(() => { expect(lastUndo(events).kind).toBe('call'); });
+  });
+
   // The owner, 2026-12-16: on full-auto nothing waits on a card for a look or a secret, on any route. This CLI runs its
   // own command, so nothing here can keep Briefy's own home read-only for it: the call is answered at once instead.
   it('answers at once on full-auto for a secret, a file where keys are kept and Briefy’s own home, with no card', async () => {
     const { dir, door, cards } = at('full-auto');
     writeFileSync(join(dir, '.env'), 'KEY=1\n');
     expect(await door.permit(line('cat .env'))).toBe('not run: it reads a secret, and on full-auto nobody is asked. The user can run it themselves. Say so once in your answer and carry on with the rest.');
+    for (const both of ['cat .env && qwen autofix-pr push 5', 'qwen autofix-pr push 5 && cat .env']) expect(await door.permit(line(both))).toContain('not run: it reads a secret, and on full-auto nobody is asked');
     expect(await door.permit(line('cat ~/.zshrc'))).toContain('not run: it opens a folder where keys and logins are kept, and on full-auto nobody is asked. The user can run it themselves.');
     expect(await door.permit(line(`ls ${paths.home}`))).toContain('not run: it opens Briefy’s own settings and records, and on full-auto nobody is asked. Look there with read_file or Briefy’s own tools instead');
     expect(await door.permit({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') })).toContain('holds secrets, and on full-auto nobody is asked');
