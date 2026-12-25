@@ -373,6 +373,13 @@ it('keeps progress readings and asks for the report contract', async () => {
   } finally { runner.stop(); h.store.close(); watching.mockRestore(); }
 });
 
+/** A clock that runs only while a turn is silent on purpose: held at any other time, a turn that finishes is not cut for
+ *  being slow. */
+const silences = (): { readonly waitsTurn: () => boolean; readonly until: (stop?: AbortSignal) => Promise<void> } => {
+  let silent = false;
+  return { waitsTurn: () => !silent, until: async (stop) => { silent = true; await waitForAbort(stop); silent = false; } };
+};
+
 describe('a turn past its clock', () => {
   it('keeps a vendor stall waiting past the turn limit and resumes its checkout in a fresh session', async () => {
     const sessions: string[] = [], inputs: string[] = [], paths: string[] = [];
@@ -384,6 +391,8 @@ describe('a turn past its clock', () => {
         id: o.workerId, capability: SCRIPTED,
         interrupt: () => Promise.resolve(), close: () => Promise.resolve(),
         vendorWait: () => ({ model: 'stalled-model', since: 0 }),
+        // The second turn finishes, so no clock runs for it.
+        waitsTurn: () => sessions.length > 1,
         async *send(input, signal) {
           sessions.push(o.workerId); inputs.push(input); paths.push(o.cwd);
           if (sessions.length === 1) {
@@ -509,18 +518,19 @@ describe('a turn past its clock', () => {
   // is handed it once, in `## from the user`, never in its brief's owner history as well.
   it('hands the fresh session what its silent predecessor was handed, once', async () => {
     const sessions: string[] = [], inputs: string[] = [];
+    const silence = silences();
     let working = false;
     // An interrupt stops the turn it lands in, and only that one.
     const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
       let turn = new AbortController();
-      return { id: o.workerId, capability: SCRIPTED, close: idle, interrupt: () => { turn.abort(); return idle(); }, async *send(input, signal) {
+      return { id: o.workerId, capability: SCRIPTED, close: idle, waitsTurn: silence.waitsTurn, interrupt: () => { turn.abort(); return idle(); }, async *send(input, signal) {
         turn = new AbortController();
         const stop = signal === undefined ? turn.signal : AbortSignal.any([signal, turn.signal]);
         sessions.push(o.workerId); inputs.push(input);
         if (input === CHECKPOINT_PROMPT) { yield CHECKPOINTED; return; }
-        // A running tool holds the clock open, so the first turn lasts until the tell's interrupt however slow the run.
-        if (inputs.length === 1) { yield READ; working = true; }
-        if (inputs.length <= 3) { await waitForAbort(stop); return; }
+        // The first turn lasts until the tell's interrupt, however slow the run.
+        if (inputs.length === 1) { yield READ; working = true; await waitForAbort(stop); return; }
+        if (inputs.length <= 3) { await silence.until(stop); return; }
         yield toolEvent('Read');
         yield { type: 'output', output: emptyReport({ summary: 'went on from the checkout' }) };
       } };
@@ -543,9 +553,9 @@ describe('a turn past its clock', () => {
     const spawned: { readonly id: string; readonly kept: string | undefined }[] = [], sent: { readonly id: string; readonly input: string }[] = [];
     const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (w) => {
       spawned.push({ id: w.workerId, kept: w.kept?.session });
-      const stop = new AbortController(), session = `session of ${w.workerId}`;
+      const stop = new AbortController(), session = `session of ${w.workerId}`, silence = silences();
       return {
-        id: w.workerId, capability: SCRIPTED, close: idle, interrupt: () => { stop.abort(); return idle(); },
+        id: w.workerId, capability: SCRIPTED, close: idle, waitsTurn: silence.waitsTurn, interrupt: () => { stop.abort(); return idle(); },
         kept: () => ({ home: w.cwd, cwd: w.cwd, session }), ...(w.kept === undefined || o.takes === false ? {} : { resumed: w.kept.session }),
         async *send(input, signal) {
           const does = turns[sent.push({ id: w.workerId, input }) - 1] ?? 'done';
@@ -554,7 +564,7 @@ describe('a turn past its clock', () => {
           if (does === 'done') { yield { type: 'output', output: emptyReport({ summary: 'went on' }) }; return; }
           // The tool's result is in: nothing holds the clock but the silence that follows.
           yield { type: 'text', text: 'looking' };
-          await waitForAbort(signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]));
+          await silence.until(signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]));
         },
       };
     } };
@@ -600,17 +610,14 @@ describe('a turn past its clock', () => {
   // The ask the CLI's turn cap leads to goes to the same session; where the vendor stalls that ask too, the task waited
   // on a checkpoint that could not come and failed with its work in the worktree (#2585, #2624, #2572).
   it('goes on from its checkout in a fresh session where the checkpoint ask itself stalls', async () => {
-    const sessions: string[] = [], inputs: string[] = [];
+    const sessions: string[] = [], inputs: string[] = [], silence = silences();
     const adapter = adapterOf(async function* send(input, signal, _cwd, id = '') {
       sessions.push(id); inputs.push(input);
       if (inputs.length === 1) { yield { type: 'error', message: 'error_max_turns' }; return; }
-      if (input === CHECKPOINT_PROMPT) {
-        await new Promise<void>((resolve) => { signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
-        return;
-      }
+      if (input === CHECKPOINT_PROMPT) { await silence.until(signal); return; }
       yield toolEvent('Read');
       yield { type: 'output', output: emptyReport({ summary: 'finished from the checkout' }) };
-    });
+    }, { waitsTurn: silence.waitsTurn });
     const s = await started(adapter, { turnMs: TURN_MS }, 'investigate');
     const outcome = await s.running;
     await s.b.stop();
