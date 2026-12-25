@@ -11,7 +11,7 @@ import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
 import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type Jailed, type JailSpec } from './jail.js';
 import { browserInstalled } from './browser.js';
-import { cachesLate, seeCacheLogins } from './cache-logins.js';
+import { cachesLate, seeCacheLogins, shutFile } from './cache-logins.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
@@ -1237,7 +1237,7 @@ describe("the home's line", () => {
   /** What your package managers downloaded, each where it keeps it. */
   const DOWNLOADED = ['.cargo/registry/cache/index/a.crate', '.cargo/registry/src/index/a/lib.rs', '.cargo/registry/index/a/x', '.cargo/git/checkouts/a/x', '.rustup/toolchains/stable/bin/rustc', 'go/pkg/mod/a@v1/x.go', '.bun/install/cache/a/x', '.bun/install/global/node_modules/a/x', `${CACHES}/pip/http/x`, '.cache/uv/wheels/x', `${CACHES}/pypoetry/cache/x`, '.yarn/berry/cache/a.zip', `${CACHES}/pnpm/x`];
   /** The logins a tool may keep among them, and beside each a file of a package that only sounds like one. */
-  const AMONG = ['.bun/install/cache/a1.git/config', '.bun/install/cache/a1.git/modules/sub/config', '.bun/install/global/.npmrc', '.bun/install/global/bunfig.toml', '.cargo/git/db/a-1/config', '.cargo/git/checkouts/a-1/b2/.git/config', '.cargo/registry/src/index/a/.netrc', '.cargo/registry/credentials.toml', 'go/pkg/mod/cache/vcs/a1/config', 'go/pkg/mod/cache/vcs/a1.info', `${CACHES}/pip/.pypirc`, `${CACHES}/pypoetry/auth.toml`, `${CACHES}/pypoetry/virtualenvs/a/src/b/.git/config`, `${CACHES}/pypoetry/virtualenvs/a/lib/b.dist-info/direct_url.json`, '.cache/uv/git-v2/db/a1/.git/config', '.cache/uv/credentials', '.yarn/berry/cache/.yarnrc.yml', `${CACHES}/pnpm/credentials.json`];
+  const AMONG = ['.bun/install/cache/a1.git/config', '.bun/install/cache/a1.git/modules/sub/config', '.bun/install/global/.npmrc', '.bun/install/global/bunfig.toml', '.cargo/git/db/a-1/config', '.cargo/git/checkouts/a-1/b2/.git/config', '.cargo/git/checkouts/a-1/b2/.git/config.worktree', '.cargo/registry/src/index/a/.netrc', '.cargo/registry/credentials.toml', 'go/pkg/mod/cache/vcs/a1/config', 'go/pkg/mod/cache/vcs/a1.info', `${CACHES}/pip/.pypirc`, `${CACHES}/pypoetry/auth.toml`, `${CACHES}/pypoetry/virtualenvs/a/src/b/.git/config`, `${CACHES}/pypoetry/virtualenvs/a/lib/b.dist-info/direct_url.json`, '.cache/uv/git-v2/db/a1/.git/config', '.cache/uv/credentials', '.yarn/berry/cache/.yarnrc.yml', `${CACHES}/pnpm/credentials.json`];
   const SOURCE = ['.bun/install/cache/@aws-sdk/types/credentials.js', '.cargo/registry/src/index/a/src/credentials/mod.rs', '.cargo/registry/src/index/a/config', '.cargo/git/db/a-1/HEAD', '.bun/install/cache/a1.git/packed-refs'];
   const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', 'Library/Python/3.15/lib/x', 'Library/pnpm/store/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'miniconda3/bin/python', 'miniconda3/lib/python3.12/os.py', 'sdk/go1.22.0/src/x', 'Library/Java/JavaVirtualMachines/x.jdk/x', 'Library/Android/sdk/x', ...INSTALLED, ...DOWNLOADED];
   const homeWith = async (): Promise<string> => {
@@ -1312,6 +1312,16 @@ describe("the home's line", () => {
     } finally { vi.unstubAllEnvs(); rmSync(log, { force: true }); }
   });
 
+  /** The sandbox over `home`, and one shell in it over every file, naming each the line worked on. */
+  const linesIn = (home: string): { readonly rules: ReturnType<typeof jailFor>['rules']; readonly run: (line: string, files: readonly string[]) => readonly string[] } => {
+    const { wrap, rules } = jailFor({ ...spec({ home, worktree: realpathSync(outsideScratch()), writable: [], guarded: [], vendor: [], net: 'none' }), backend: hostBackend() });
+    const run = (line: string, files: readonly string[]): readonly string[] => {
+      const j = wrap('/bin/sh', ['-c', `h=$1; shift; for f do (${line}) >/dev/null 2>&1 && echo "$f"; done; true`, 'sh', home, ...files]);
+      return spawnSync(j.file, [...j.args], { encoding: 'utf8', timeout: RUN_MS }).stdout.split('\n').filter((f) => f !== '');
+    };
+    return { rules, run };
+  };
+
   // In a home outside the temp folders, which every jail writes whole.
   onHost('reads the packages you downloaded in a real sandbox, writes none of them, and reads no login beside or among them', async () => {
     const home = realpathSync(outsideScratch());
@@ -1321,12 +1331,7 @@ describe("the home's line", () => {
       // A link by another name leads to the login all the same.
       symlinkSync(join(home, AMONG[0] ?? ''), join(home, '.cargo/registry/index/a/linked'));
       await seeCacheLogins(home);
-      const { wrap, rules } = jailFor({ ...spec({ home, worktree: realpathSync(outsideScratch()), writable: [], guarded: [], vendor: [], net: 'none' }), backend: hostBackend() });
-      // One shell over every file, naming each the line worked on.
-      const run = (line: string, files: readonly string[]): readonly string[] => {
-        const j = wrap('/bin/sh', ['-c', `h=$1; shift; for f do (${line}) >/dev/null 2>&1 && echo "$f"; done; true`, 'sh', home, ...files]);
-        return spawnSync(j.file, [...j.args], { encoding: 'utf8', timeout: RUN_MS }).stdout.split('\n').filter((f) => f !== '');
-      };
+      const { run, rules } = linesIn(home);
       expect(run('cat "$h/$f"', DOWNLOADED)).toEqual(DOWNLOADED);
       expect(run('cat "$h/$f"', SOURCE)).toEqual(SOURCE);
       expect(run('cat "$h/$f"', [...LOGINS, ...AMONG, '.cargo/registry/index/a/linked'])).toEqual([]);
@@ -1335,7 +1340,58 @@ describe("the home's line", () => {
       // A search there would read them with the rest.
       expect(['.cargo/registry', '.bun/install/cache/a1.git'].map((dir) => rules.searches(join(home, dir)))).toEqual([false, false]);
       expect(run('echo x >> "$h/$f"', DOWNLOADED)).toEqual([]);
+      // A clone's config is seen to be there and nothing more: not read, written, copied, linked or taken elsewhere.
+      const configs = AMONG.filter((file) => /\/config(\.worktree)?$/u.test(file));
+      expect(run('[ -e "$h/$f" ]', configs)).toEqual(configs);
+      // An ordinary file is copied there, so the copies below are refused for what they copy.
+      expect(run('cp "$h/$f" "${TMPDIR:-/tmp}/copied.$$"', DOWNLOADED)).toEqual(DOWNLOADED);
+      for (const line of ['head -c 1 "$h/$f"', 'echo x >> "$h/$f"', 'rm -f "$h/$f"', 'chmod 600 "$h/$f"', 'touch "$h/$f"', 'cp "$h/$f" "${TMPDIR:-/tmp}/copied.$$"', 'ln "$h/$f" "${TMPDIR:-/tmp}/linked.$$"', 'mv "$h/$f" "${TMPDIR:-/tmp}/moved.$$"', 'mv "$(dirname "$h/$f")" "${TMPDIR:-/tmp}/taken.$$"', 'git config -f "$h/$f" -l']) expect(run(line, configs), line).toEqual([]);
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  onHost('reads no extended attribute of a clone’s config, and those of an ordinary download', async (ctx) => {
+    needs(ctx, { 'the xattr command': spawnSync('xattr', ['-h']).error === undefined });
+    const home = realpathSync(outsideScratch()), config = '.cargo/git/db/a-1/config', plain = '.cargo/git/db/a-1/HEAD';
+    onPath(home);
+    try {
+      mkdirSync(dirname(join(home, config)), { recursive: true });
+      for (const file of [config, plain]) {
+        writeFileSync(join(home, file), 'held\n');
+        expect(spawnSync('xattr', ['-w', 'user.held', 'held', join(home, file)]).status).toBe(0);
+      }
+      await seeCacheLogins(home);
+      expect(linesIn(home).run('xattr -p user.held "$h/$f"', [config, plain])).toEqual([plain]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  onHost('builds offline with a git dependency Cargo already downloaded, whose clone’s config stays closed', async (ctx) => {
+    needs(ctx, { cargo: spawnSync('cargo', ['--version']).status === 0 });
+    const root = realpathSync(outsideScratch()), home = join(root, 'home'), dep = join(root, 'dep'), app = join(root, 'app'), cargoHome = join(home, '.cargo');
+    const env = { ...process.env, HOME: home, CARGO_HOME: cargoHome, RUSTUP_HOME: process.env['RUSTUP_HOME'] ?? join(homedir(), '.rustup') };
+    onPath(home);
+    try {
+      for (const dir of [dep, app]) mkdirSync(join(dir, 'src'), { recursive: true });
+      const named = (name: string): string => `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n`;
+      writeFileSync(join(dep, 'Cargo.toml'), named('dep'));
+      writeFileSync(join(dep, 'src', 'lib.rs'), 'pub fn seven() -> u8 { 7 }\n');
+      execFileSync('git', ['-C', dep, 'init', '-q', '-b', 'main']);
+      commitAll(dep, 'init');
+      writeFileSync(join(app, 'Cargo.toml'), `${named('app')}[dependencies]\ndep = { git = "file://${dep}" }\n`);
+      writeFileSync(join(app, 'src', 'main.rs'), 'fn main() { println!("{}", dep::seven()); }\n');
+      mkdirSync(cargoHome, { recursive: true });
+      execFileSync('cargo', ['fetch'], { cwd: app, env, stdio: 'ignore' });
+      await seeCacheLogins(home);
+      const { wrap } = jailFor({ ...spec({ home, worktree: app, writable: [], guarded: [], vendor: [], net: 'none' }), backend: hostBackend() });
+      const inJail = (file: string, args: readonly string[]): { readonly status: number | null; readonly stdout: string; readonly stderr: string } => {
+        const j = wrap(file, args);
+        return spawnSync(j.file, [...j.args], { cwd: app, env, encoding: 'utf8', timeout: RUN_MS });
+      };
+      const built = inJail('cargo', ['run', '--offline']);
+      expect([built.status, built.stdout], built.stderr).toEqual([0, '7\n']);
+      const configs = execFileSync('find', [join(cargoHome, 'git'), '-name', 'config', '-type', 'f'], { encoding: 'utf8' }).trim().split('\n');
+      expect(configs).toHaveLength(2);
+      expect(configs.map((file) => inJail('/bin/cat', [file]).stdout)).toEqual(['', '']);
+    } finally { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); }
   });
 
   const plantDownloads = (home: string): void => {
@@ -1350,7 +1406,7 @@ describe("the home's line", () => {
       expect(args()).toContain(`--tmpfs ${join(home, '.cargo/registry')} `);
       await seeCacheLogins(home);
       const seen = args();
-      expect(AMONG.filter((file) => !seen.includes(`--ro-bind /dev/null ${join(home, file)} `))).toEqual([]);
+      expect(AMONG.filter((file) => !seen.includes(`--ro-bind ${shutFile()} ${join(home, file)} `))).toEqual([]);
       expect([...SOURCE.filter((file) => seen.includes(join(home, file))), seen.includes(`--tmpfs ${join(home, '.cargo/registry')} `)]).toEqual([false]);
     } finally { vi.unstubAllEnvs(); }
   });

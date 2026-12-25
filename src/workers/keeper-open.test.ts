@@ -46,7 +46,7 @@ const beatsOf = (beat: string): number => (existsSync(beat) ? statSync(beat).siz
 /** Whether the process it detached still runs, wherever its process id is known. */
 const beats = ({ beat }: Started): Promise<boolean> => { const from = beatsOf(beat); return until(() => beatsOf(beat) > from, BEATS_MS); };
 const gone = (pid: number): boolean => { try { signalPid(pid, 0); return false; } catch { return true; } };
-const allText = (dir: string): string => readdirSync(dir).map((name) => join(dir, name)).map((path) => { const s = lstatSync(path); return s.isDirectory() ? allText(path) : s.isFile() ? readFileSync(path, 'utf8') : ''; }).join('\n');
+const allText = (dir: string): string => readdirSync(dir).map((name) => join(dir, name)).map((path) => { const s = lstatSync(path); return s.isDirectory() ? allText(path) : s.isFile() && s.size > 0 ? readFileSync(path, 'utf8') : ''; }).join('\n');
 
 /** A holder with one session's packet for it, asked as each daemon asks. */
 const holding = async () => {

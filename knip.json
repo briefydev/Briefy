@@ -37,6 +37,7 @@
     "openssl",
     "pgrep",
     "ssh-keygen",
-    "perl"
+    "perl",
+    "xattr"
   ]
 }
