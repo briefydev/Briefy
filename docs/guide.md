@@ -920,6 +920,7 @@ sandbox too:
   program that sends the proxy no password still reaches what its sandbox may, as the sandbox itself gives the password; a
   password the program does send is kept. On macOS such a program, Maven before 3.10 among them, reaches the listed hosts from a
   worker's commands and no site at all from the chat's or from a check, which need what it downloads to be there already; use Maven 3.10 or later.
+  Maven 3.9.0 does not take the proxy from those properties, on either system: use 3.9.1 or later, or pass `-Dmaven.resolver.transport=wagon`.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card

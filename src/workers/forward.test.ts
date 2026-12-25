@@ -1,13 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
-import { createServer as httpServer, request } from 'node:http';
-import { connect, createServer, type Server } from 'node:net';
+import { createServer as httpServer, IncomingMessage, request } from 'node:http';
+import { connect, createServer, Socket, type Server } from 'node:net';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { paths } from '../core/paths.js';
 import { freePort } from './env.js';
 import { tempDir } from './fixture.js';
-import { bridgeFor, egressBridgeFor, egressOutside, egressScript, forwardsOn, insideScript, type Bridge } from './forward.js';
+import { bridgeFor, egressBridgeFor, egressOutside, egressScript, forwardsOn, insideScript, loginsOf, type Bridge } from './forward.js';
 import { onHost } from './jail-fixture.js';
 
 const waitFor = async (ready: () => boolean, ms = 5000): Promise<boolean> => {
@@ -79,6 +79,22 @@ describe('the forward (T12)', () => {
     }
   });
 
+  it('keeps the first login of a connection out of a jail for that connection alone', () => {
+    const logins = loginsOf(), login = 'Basic first';
+    const of = (from: { readonly remoteAddress?: string; readonly remotePort?: number }, said?: string): string => {
+      const req = new IncomingMessage(new Socket());
+      for (const [name, value] of Object.entries({ remoteAddress: undefined, remotePort: undefined, ...from })) Object.defineProperty(req.socket, name, { value });
+      if (said !== undefined) req.headers['proxy-authorization'] = said;
+      return logins.of(req);
+    };
+    const own = { remoteAddress: '127.0.0.1', remotePort: 5000 };
+    logins.opened(5000);
+    expect([of(own), of(own, login), of(own), of(own, 'Basic other'), of(own)]).toEqual(['', login, login, 'Basic other', login]);
+    expect([of({ ...own, remoteAddress: '127.0.0.2' }), of({ remoteAddress: '127.0.0.1' }), of({ remotePort: 5000 }), of({ ...own, remotePort: 5001 })]).toEqual(['', '', '', '']);
+    logins.closed(5000);
+    expect(of(own)).toBe('');
+  });
+
   describe('the login a proxied jail\'s forwarder gives', () => {
     const PASSWORD = 'pa:s%s', LOGIN = `Proxy-Authorization: Basic ${Buffer.from(`w-1:${PASSWORD}`).toString('base64')}\r\n`;
     /** What an end that answers with what it was sent makes of `pieces`, sent apart: until `size` bytes are back, or no more come. */
@@ -92,13 +108,13 @@ describe('the forward (T12)', () => {
       })();
     });
     /** `work` with the forwarder of a proxy's way and of another, whose ends answer with what they are sent. */
-    const between = async (work: (proxy: number, other: number) => Promise<void>, password = encodeURIComponent(PASSWORD)): Promise<void> => {
-      const bridges = [await bridgeAt(await freePort()), await bridgeAt(await freePort())] as const, [proxy, other] = bridges;
-      const ends = await Promise.all(bridges.map(async (b) => { const end = createServer({ allowHalfOpen: true }, (c) => { c.pipe(c); }); await listening(end, b.socket); return end; }));
+    const between = async (work: (proxy: number, other: number, received: readonly string[]) => Promise<void>, password = encodeURIComponent(PASSWORD)): Promise<void> => {
+      const received: string[] = [], bridges = [await bridgeAt(await freePort()), await bridgeAt(await freePort())] as const, [proxy, other] = bridges;
+      const ends = await Promise.all(bridges.map(async (b) => { const end = createServer({ allowHalfOpen: true }, (c) => { let got = ''; c.on('data', (d: Buffer) => { got += d.toString('latin1'); }).on('end', () => { received.push(got); }).pipe(c); }); await listening(end, b.socket); return end; }));
       const inside = spawn(process.execPath, ['-e', egressScript(bridges)], { stdio: 'ignore', env: { PATH: process.env['PATH'] ?? '', HTTPS_PROXY: `http://w-1:${password}@127.0.0.1:${String(proxy.port)}` } });
       try {
         for (const b of bridges) await expect.poll(() => roundTrip(b.port, 'who'), { timeout: 5000 }).toBe('who');
-        await work(proxy.port, other.port);
+        await work(proxy.port, other.port, received);
       } finally { inside.kill(); for (const end of ends) end.close(); }
     };
 
@@ -114,10 +130,11 @@ describe('the forward (T12)', () => {
       for (const sent of [bare, bare]) expect(await back(proxy, [sent], sent.length)).toBe(sent);
     }, '%zz'));
 
-    onHost('leaves a login a program sends, a head it cannot read and what is no request as they came, and gives another way none', () => between(async (proxy, other) => {
+    onHost('leaves a login a program sends, a head it cannot read and what is no request as they came, and gives another way none', () => between(async (proxy, other, received) => {
       const own = `GET http://a.test/ HTTP/1.1\r\nproxy-authorization: Basic ${Buffer.from('w-1:wrong').toString('base64')}\r\n\r\n`;
       for (const sent of [own, '\u0005\u0001\u0000', 'EHLO me\r\n', 'GET / HTTP/2.0\r\n\r\n', `GET /${'a'.repeat(70_000)}`]) expect(await back(proxy, [sent], sent.length)).toBe(sent);
-      expect(await back(proxy, ['GET /cut'], Number.POSITIVE_INFINITY, true)).toBe('GET /cut');
+      await back(proxy, ['GET /cut'], Number.POSITIVE_INFINITY, true).catch(() => '');
+      await expect.poll(() => received, { timeout: 5000 }).toContain('GET /cut');
       const bare = 'CONNECT a.test:443 HTTP/1.1\r\n\r\n';
       expect(await back(other, [bare], bare.length)).toBe(bare);
     }));

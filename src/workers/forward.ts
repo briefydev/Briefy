@@ -75,7 +75,7 @@ const HEAD_BYTES = 65_536;
  *  follow on a kept connection are the proxy's to know (`loginsOf`). */
 const LOGGED_IN = [
   // An address that cannot be read names no login: the forwarder is every program's way out, so it does not end here.
-  `let login=null,at='';try{const my=new URL(process.env.HTTPS_PROXY);if(my.password!==''){at=my.port;`,
+  `let login=null,at='';try{const my=new URL(process.env.HTTPS_PROXY);if(my.hostname==='127.0.0.1'&&my.password!==''){at=my.port;`,
   `login=Buffer.from('Proxy-Authorization: Basic '+Buffer.from(decodeURIComponent(my.username)+':'+decodeURIComponent(my.password)).toString('base64')+'\\r\\n');}}catch{login=null;}`,
   // What goes on for the bytes so far; null while a head has begun and not ended.
   String.raw`const said=(h)=>{const s=h.toString('latin1'),line=/^[A-Z]+ \S+ HTTP\/1\.[01]\r?\n/.exec(s),head=/^[^]*?\n\r?\n/.exec(s);`,
@@ -97,8 +97,10 @@ export const loginsOf = (): Came & { readonly of: (req: IncomingMessage) => stri
   return {
     opened: (port) => { first.set(port, ''); }, closed: (port) => { first.delete(port); },
     of: (req) => {
-      const from = req.socket.remotePort ?? 0, said = req.headers['proxy-authorization'], kept = first.get(from);
-      if (kept === '' && said !== undefined) first.set(from, said);
+      const { remoteAddress, remotePort: from } = req.socket, said = req.headers['proxy-authorization'];
+      // A port says which connection it is only with its address, and `egressOutside` calls from loopback.
+      const kept = from === undefined || remoteAddress !== LOOPBACK ? undefined : first.get(from);
+      if (from !== undefined && kept === '' && said !== undefined) first.set(from, said);
       return said ?? kept ?? '';
     },
   };
@@ -115,9 +117,10 @@ export const egressOutside = (port: number, came?: Came): (() => void) => {
   const server = createServer((caller) => {
     const to = connect(port, LOOPBACK);
     to.once('connect', () => {
-      const from = to.localPort ?? 0;
-      came?.opened(from);
-      to.once('close', () => { came?.closed(from); });
+      const from = to.localPort;
+      if (from === undefined || came === undefined) return;
+      came.opened(from);
+      to.once('close', () => { came.closed(from); });
     });
     joined(caller, to);
   });
