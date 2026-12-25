@@ -16,7 +16,7 @@ import { deviceRun } from './device-run.js';
 import { leg, type Progress, type TaskRunnerOptions } from './legs.js';
 import { driveInSession, type DriveTurn } from '../drive/worker.js';
 import type { Check } from './verify.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, valueOr, type Result } from '../core/result.js';
 import type { BrowserAccess } from '../workers/browser-tool.js';
 import type { Alert } from './watch.js';
 
@@ -75,10 +75,7 @@ const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator' | 'ownContext' 
 export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'ownContext' | 'traced' | 'dialledHere'>, profile: () => Profile): Browsers =>
   createBrowsers({
     bus: d.bus,
-    taskOf: (taskId) => {
-      const task = d.store.task(taskId);
-      return task.ok ? task.value : null;
-    },
+    taskOf: (taskId) => valueOr(d.store.task(taskId), null),
     shotsFor: (taskId) => { const dir = taskShots(taskId); mkdirSync(dir, { recursive: true }); return dir; },
     seed: seedOn(d, profile),
   });

@@ -5,7 +5,7 @@
 // Code's cap, learnt). `{owner}` and `{repo}` are filled by `gh` from the checkout's own remote.
 import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, valueOr, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { Gh } from './gh.js';
 import { prFactsRead, type PrFacts } from '../core/rpc.js';
@@ -211,8 +211,7 @@ export const readFailures = async (gh: Gh, repo: string, checks: readonly PrChec
   const errors: string[] = [];
   const prefix = `${memory.pushed}:failure:`;
   const cached = memory.seen.filter((mark) => mark.startsWith(prefix)).flatMap((mark) => {
-    const json = attempt((): unknown => JSON.parse(mark.slice(prefix.length)));
-    const parsed = failureMark.safeParse(json.ok ? json.value : undefined);
+    const parsed = failureMark.safeParse(valueOr(attempt((): unknown => JSON.parse(mark.slice(prefix.length))), undefined));
     if (parsed.success) return [parsed.data];
     errors.push('invalid saved CI evidence; reading the job again');
     return [];

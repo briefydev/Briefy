@@ -9,7 +9,7 @@
 // of Briefy's is landing this moment, whose re-gate may still take it back.
 import type { EventBus } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
-import { attempt, err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, mapErr, ok, orThrow, tryCatch, valueOr, type Result } from '../core/result.js';
 import { settingIn } from '../core/setting.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { goalRows, taskIn, taskRows, type GoalRow, type Origin, type Store, type TaskRow } from '../memory/store.js';
@@ -75,10 +75,7 @@ export const reconcileMerged = async (deps: { readonly store: Store; readonly bu
   return tryCatch(async () => {
     const finish = (): Result<void, Error> => markMerged(deps, row, o);
     if (row.kind === 'goal') await goalTasksMerged(deps.store, git, repo, { ...row, finish });
-    else {
-      const saved = finish();
-      if (!saved.ok) throw saved.error;
-    }
+    else orThrow(finish());
   });
 };
 
@@ -118,9 +115,7 @@ export const tipOf = async (repo: string, ref: string, base?: string | null): Pr
 const ownHead = (store: Store, row: Pick<Landable, 'id' | 'kind'>): Result<string, Error> => attempt(() => {
   const done = row.kind === 'task' ? latestCompletion(store, row.id)?.head : undefined;
   if (done !== undefined) return done;
-  const pr = store.prOf(row.id);
-  if (!pr.ok) throw pr.error;
-  return pr.value?.pushed ?? '';
+  return orThrow(store.prOf(row.id))?.pushed ?? '';
 });
 
 /** **A branch's name is not the work** (2026-11-24): #4116 and #4129, their branches gone, were marked merged on 11 November
@@ -160,9 +155,7 @@ export const landedOutside = async (deps: { readonly store: Store; readonly bus:
 export const judgedInHome = async (deps: { readonly store: Store; readonly bus: EventBus; readonly repo: string }, goalId: string): Promise<boolean> => {
   const work = workOf(deps.store, goalId);
   if (work === null) return false;
-  const saved = await landedOutside(deps, deps.repo, { ...work, vouched: true }, work.landsOn ?? (await homeOf(deps.repo)));
-  if (!saved.ok) throw saved.error;
-  return saved.value;
+  return orThrow(await landedOutside(deps, deps.repo, { ...work, vouched: true }, work.landsOn ?? (await homeOf(deps.repo))));
 };
 
 /** What a merge of Briefy's is landing this moment: the sweep leaves it to that merge, whose re-gate may take it back. */
@@ -204,10 +197,7 @@ const workRead = (store: Store, id: string): Result<Work | null, Error> => {
 /** What `/merge` and `/drop` take for a task: its goal where it is part of one, which merges as one. */
 export const heldWorkId = (store: Store, taskId: string): string => taskIn(store, taskId)?.goalId ?? taskId;
 /** A task or a goal by its id, null where there is none or it cannot be read. */
-export const workOf = (store: Store, id: string): Work | null => {
-  const read = workRead(store, id);
-  return read.ok ? read.value : null;
-};
+export const workOf = (store: Store, id: string): Work | null => valueOr(workRead(store, id), null);
 
 /** Finished work that could land, no merge of Briefy's on it: tasks of no goal, and goals. Built from the rows read here,
  *  once — never a lookup per row, which read the whole table again for each of them. */

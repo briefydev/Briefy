@@ -37,7 +37,7 @@ import { removeTree } from '../core/files.js';
 import { lifecycleOwnership } from '../core/lifecycle.js';
 import { KEPT_DAYS, madeBy, madeOwed, madePrints, MADE_TYPES } from '../core/made.js';
 import { paths } from '../core/paths.js';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import { fileSize, plural } from '../core/words.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { keptLock } from './kept.js';
@@ -67,11 +67,7 @@ type Trimmed = { readonly folders: number; readonly bytes: number };
 const NONE: Trimmed = { folders: 0, bytes: 0 };
 
 /** The events a task's own record is read off, every one of them; it throws where they cannot be read. */
-const eventsOf = (book: Book, id: string): readonly Stamped[] => {
-  const read = book.events(id, Number.MAX_SAFE_INTEGER, MADE_TYPES);
-  if (!read.ok) throw read.error;
-  return read.value;
-};
+const eventsOf = (book: Book, id: string): readonly Stamped[] => orThrow(book.events(id, Number.MAX_SAFE_INTEGER, MADE_TYPES));
 
 /** **One task, read in one turn**: the fingerprints its record names, and — where it is done or taken — those it holds no
  *  copy of in the person's folder, off its own record as every surface reads it (`made-of.ts madeOf`: a fix carried onto
