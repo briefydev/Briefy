@@ -62,7 +62,7 @@ const callsOf = (cli: ProvenCli, cwd: string): Calls => {
 const asked = z.object({
   stream: z.boolean().default(false),
   tools: z.array(z.object({ function: z.object({ name: z.string(), parameters: z.object({ properties: z.record(z.string(), z.unknown()).default({}) }).optional() }) })).default([]),
-  messages: z.array(z.object({ role: z.string(), content: z.unknown(), tool_call_id: z.string().optional() })).default([]),
+  messages: z.array(z.object({ role: z.string(), /** Left out by some CLIs beside tool calls. */ content: z.unknown().default(''), tool_call_id: z.string().optional() })).default([]),
 });
 const taken = ({ args }: Call, takes: Readonly<Record<string, unknown>> | undefined): object => Object.fromEntries(Object.entries(args).filter(([name]) => takes === undefined || name in takes));
 /** One answer of the model, as a whole or as the stream that was asked for. */
@@ -73,9 +73,14 @@ const answer = ({ stream }: { readonly stream: boolean }, message: object, why: 
   return { status: 200, type: 'text/event-stream', body: `${chunk({ delta: { role: 'assistant', ...message }, finish_reason: null })}${chunk({ delta: {}, finish_reason: why })}data: [DONE]\n\n` };
 };
 /** The model's turn: the next call, by how many have come back, then `over`. A request with no tools, as for a title, is
- *  answered at once. */
-const turnOf = ({ session, inside }: Calls, over: () => void) => ({ body }: Heard): Said => {
-  const request = asked.parse(body), { tools, messages } = request;
+ *  answered at once, and one it cannot read is told to `unread` and refused. */
+const turnOf = ({ session, inside }: Calls, { over, unread }: { readonly over: () => void; readonly unread: (what: string) => void }) => ({ url, body }: Heard): Said => {
+  const read = asked.safeParse(body);
+  if (!read.success) {
+    unread(`${url}: ${z.prettifyError(read.error)}`);
+    return { status: 400, type: 'application/json', body: JSON.stringify({ error: { message: 'not read' } }) };
+  }
+  const request = read.data, { tools, messages } = request;
   if (tools.length === 0) return answer(request, { content: 'done' }, 'stop');
   // The session may be told of its subagent's text again, and is known by the first call it made.
   const told = messages.some(({ role, content }) => role === 'user' && JSON.stringify(content).includes(SUBAGENT)), calls = told && !messages.some((message) => message.tool_call_id === FIRST) ? inside : session;
@@ -133,8 +138,9 @@ export const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: s
   needs(ctx, { [`${cli.cli} ${version} on the PATH as ${name}`]: file !== null });
   const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), calls = callsOf(cli, cwd);
   const { facts } = roomHome({ vendorHome: join(root, 'home'), workerId: '' });
+  const unread: string[] = [];
   let over = false, drawn = '', wrote = Date.now();
-  const model = await standIn(turnOf(calls, () => { over = true; })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });
+  const model = await standIn(turnOf(calls, { over: () => { over = true; }, unread: (what) => { unread.push(what); } })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });
   const hooks = hooksFor(facts, sameNames(['PreToolUse']), (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
   const { files, args, env } = cli.setUp({ root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } });
   for (const [name, text] of Object.entries({ 'server.mjs': TOOL_SERVER, ...files })) writeMade(join(root, name), text);
@@ -147,10 +153,11 @@ export const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: s
   });
   try {
     if (!tab.ok) throw new Error(tab.error);
-    if (cli.typed === true) await typeFirst((bytes) => { tab.value.write(bytes); }, { still: () => Date.now() - wrote >= PTY.draftQuietMs, asked: () => model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0) });
+    if (cli.typed === true) await typeFirst((bytes) => { tab.value.write(bytes); }, { still: () => Date.now() - wrote >= PTY.draftQuietMs, asked: () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0) });
     // A subagent may still run when the session's own turn is over.
     const wanted = calls.files.filter((each) => !each.endsWith(REFUSED)), made = (each: string): boolean => existsSync(join(cwd, each));
-    const ended = await until(() => over && calls.files.every((each) => heard.some(([about]) => about === each)) && wanted.every(made), TURN_MS);
+    const ended = await until(() => unread.length > 0 || (over && calls.files.every((each) => heard.some(([about]) => about === each)) && wanted.every(made)), TURN_MS);
+    expect(unread, 'requests that the stand-in model cannot read').toEqual([]);
     const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
     expect(ended, JSON.stringify({ heard, offered, drawn })).toBe(true);
     expect(heard.toSorted(([a], [b]) => calls.files.indexOf(a) - calls.files.indexOf(b))).toEqual(calls.files.map((each) => [each, false]));
