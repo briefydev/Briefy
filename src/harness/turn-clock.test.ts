@@ -91,7 +91,7 @@ const dropsOnce = (sent: string[]): WorkerAdapter =>
 /** A worker on a local model another conversation holds until `giveBack`: Briefy's own API worker, its server a stand-in
  *  whose model says its first word `slowMs` after it is asked, then reports. */
 const onLocalModel = (slowMs = 0, more: Pick<Provider, 'slowToStart'> = {}) => {
-  let legs = 0, asked = 0;
+  let legs = 0, asked = 0, untimed = false;
   const inputs: string[] = [], heard: (readonly string[])[] = [];
   const provider: Provider = { ...standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
     asked += 1;
@@ -104,9 +104,12 @@ const onLocalModel = (slowMs = 0, more: Pick<Provider, 'slowToStart'> = {}) => {
   const raw = rawAdapter({ id: 'raw-ollama', model: 'qwen3:8b', window: 100_000, quota: 'plan', open: () => provider });
   const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
     const worker = raw.spawn(o);
-    return { ...worker, capability: SCRIPTED, send: (...sent) => { legs += 1; inputs.push(sent[0]); return worker.send(...sent); } };
+    return { ...worker, capability: SCRIPTED, waitsTurn: () => untimed || worker.waitsTurn?.() === true, send: (...sent) => { legs += 1; inputs.push(sent[0]); return worker.send(...sent); } };
   } };
-  return { adapter, legs: () => legs, asked: () => asked, inputs, heard, giveBack: () => { givenBack(other); } };
+  return { adapter, legs: () => legs, asked: () => asked, inputs, heard,
+    /** `untimed`: the turn limit judges the wait alone. After its answer the leg's work is saved with git, under the same
+     *  limit, which on a slow machine takes longer than the short one here (`silence.test.ts` holds what follows a wait). */
+    giveBack: (o: { readonly untimed?: true } = {}) => { untimed = o.untimed === true; givenBack(other); } };
 };
 
 /** A network down for `downFor` asks, then up. */
@@ -449,7 +452,7 @@ describe('a turn past its clock', () => {
     const { local, s } = await waitingOnLocalModel();
     await new Promise((resolve) => setTimeout(resolve, TURN_MS * 2));
     expect([local.legs(), local.asked(), s.failed]).toEqual([1, 0, []]);
-    local.giveBack();
+    local.giveBack({ untimed: true });
     const outcome = await s.running;
     expect([outcome.ok && outcome.value.summary, local.legs(), local.asked()]).toEqual(['after its turn', 1, 1]);
   }, 60_000);
@@ -497,7 +500,7 @@ describe('a turn past its clock', () => {
     const said = s.b.tasks.tell('7', 'also look at b');
     expect(said.ok).toBe(true);
     expect(await until(() => local.legs() === 2, WAIT_MS)).toBe(true);
-    local.giveBack();
+    local.giveBack({ untimed: true });
     await s.running;
     const [brief, ...rest] = local.inputs;
     expect([local.heard[0]?.[0], local.heard[0]?.length, rest.every((input) => local.heard[0]?.includes(input))]).toEqual([brief, local.inputs.length, true]);
