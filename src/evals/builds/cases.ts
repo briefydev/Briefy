@@ -49,7 +49,7 @@ export const CASES: readonly Case[] = [
     { id: 'download', line: 'npx --no-install install-electron && ls node_modules/electron/dist', says: 'version' },
     { id: 'package', line: 'npx --no-install electron-builder --dir && find dist -name app.asar', says: 'app.asar' },
   ] },
-  { id: 'ios', on: ['macos'], steps: [
+  { id: 'ios', on: [], steps: [
     { id: 'pods', line: 'export LANG=en_US.UTF-8; ruby project.rb && pod install', says: 'Pod installation complete' },
     { id: 'simulator build', line: 'xcodebuild -workspace App.xcworkspace -scheme App -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build && ls build/Build/Products/Debug-iphonesimulator/App.app', says: 'Info.plist' },
   ] },
