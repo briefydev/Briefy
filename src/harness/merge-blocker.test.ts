@@ -10,6 +10,7 @@ import { createAsker } from './ask.js';
 import { createBus } from '../core/events.js';
 import { fixLineOf } from './fix-line.js';
 import { dialStill, stillClear, type MergeBy } from './merge-wait.js';
+import { keptLine, markCutOff } from './fixture.js';
 import { shortHash } from './identity.js';
 import type { Result } from '../core/result.js';
 import { clearCarried, mergeTask, revertMerge } from './results.js';
@@ -289,5 +290,55 @@ describe('the decision is read again before the branch moves (S117)', () => {
     const done = await mergeTask({ store: r.store, bus, asker }, r.repo, r.id);
     expect(done.ok ? done.value : done.error).toContain(`fix #${fix} still running`);
     expect([existsSync(join(r.repo, 'WORK.md')), board(r.store, r.id)?.state]).toEqual([true, 'merged']);
+  });
+});
+
+describe('work of a phone that was cut off', () => {
+  const words = (id: string): string => `a phone that was cut off started it: /merge ${id} lands it, /pr ${id} opens a pull request`;
+  /** What an automatic merge of `id` answers. */
+  const unasked = async (r: Ready, id: string): Promise<string> => {
+    const said = await mergeTask({ store: r.store, bus: createBus() }, r.repo, id, { auto: true });
+    return said.ok ? 'landed' : said.error;
+  };
+
+  it('is not landed unasked, though it finishes after the cut, and lands on /merge', async () => {
+    const r = await readyTask();
+    markCutOff(r.store, r.id);
+    expect(fakeDone(r.store, r.id).ok).toBe(true);
+    expect(await unasked(r, r.id)).toBe(`task #${r.id} did not merge: ${words(r.id)}`);
+    expect(existsSync(join(r.repo, 'WORK.md'))).toBe(false);
+    expect((await merging(r, r.id)).landed).toBe(true);
+  });
+
+  it('holds what carries it', async () => {
+    const { r, first } = await fixedOnce();
+    markCutOff(r.store, r.id);
+    expect(await unasked(r, first)).toBe(`task #${first} did not merge: ${words(first)}`);
+    expect((await merging(r, first)).landed).toBe(true);
+  });
+
+  it.each(['/resume', '/tell'])('is the user’s once they name it in a typed %s, and not by a phone’s line or one about other work', async (verb) => {
+    const r = await readyTask();
+    markCutOff(r.store, r.id);
+    keptLine(r.store, `${verb} ${r.id} go on`, 'phone');
+    keptLine(r.store, `${verb} ${r.id}1 go on`, 'typed');
+    expect(await unasked(r, r.id)).toContain(words(r.id));
+    keptLine(r.store, `${verb} #${r.id} go on`, 'typed');
+    expect(await unasked(r, r.id)).toBe('landed');
+  });
+
+  it('is marked again by a later cut', async () => {
+    const r = await readyTask();
+    markCutOff(r.store, r.id);
+    keptLine(r.store, `/resume ${r.id}`, 'typed');
+    markCutOff(r.store, r.id);
+    expect(await unasked(r, r.id)).toContain(words(r.id));
+  });
+
+  it('stops an automatic merge that was under way at the cut before the branch moves, and not the user’s', async () => {
+    const r = await readyTask(), row = { id: r.id, label: `task #${r.id}` }, now = () => clearCarried({ store: r.store }, r.repo, { id: r.id, kind: 'task', branch: branchOf(r) });
+    const before = await now(), late = (): Promise<typeof before> => { markCutOff(r.store, r.id); return now(); };
+    const [auto, own] = [stillClear(r.store, row, { auto: true, before, now: late }), stillClear(r.store, row, { before, now })];
+    expect([await auto(), await own()]).toEqual([words(r.id), null]);
   });
 });

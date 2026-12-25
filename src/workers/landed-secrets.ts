@@ -248,8 +248,8 @@ export const secretPushing = async (git: Git, cwd: string, remote: string, tips:
 };
 
 /** Pushes `sha` to `branch` on `remote`, over what is there where `force`, once what it would publish holds no secret
- *  (`secretPushing`); else why not. */
-export const pushChecked = async (git: Git, cwd: string, o: { readonly remote: string; readonly sha: string; readonly branch: string; readonly force?: boolean }): Promise<Result<string, string>> => {
-  const secret = await secretPushing(git, cwd, o.remote, [o.sha]);
-  return secret === null ? git(cwd, ['push', ...(o.force === true ? ['--force'] : []), o.remote, `${o.sha}:refs/heads/${o.branch}`]) : err(secret);
+ *  (`secretPushing`); else why not. That reading can take long: `still` is asked after it, for what holds the push back by then. */
+export const pushChecked = async (git: Git, cwd: string, o: { readonly remote: string; readonly sha: string; readonly branch: string; readonly force?: boolean; readonly still: () => string | null | Promise<string | null> }): Promise<Result<string, string>> => {
+  const why = (await secretPushing(git, cwd, o.remote, [o.sha])) ?? (await o.still());
+  return why === null ? git(cwd, ['push', ...(o.force === true ? ['--force'] : []), o.remote, `${o.sha}:refs/heads/${o.branch}`]) : err(why);
 };

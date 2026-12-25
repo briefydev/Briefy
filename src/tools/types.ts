@@ -3,7 +3,7 @@
 import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
 import type { Off } from '../core/cut-off.js';
-import type { AsPerson, PlanFrom } from '../memory/work-origin.js';
+import type { AsPerson, ByPhone, PlanFrom } from '../memory/work-origin.js';
 import type { Mode } from '../core/intent.js';
 import type { Plan } from '../core/goal.js';
 import type { Meter } from '../core/meter.js';
@@ -127,8 +127,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
    *  False for a task that is not waiting for one. */
   readonly hold: (taskId: string, why: string) => boolean;
   /** **A room** (rooms P1b, task row 4): your own agent CLI, named as you type it at your shell, on its real terminal in a
-   *  worktree of its own — the task id it opened on, or why none did. `asPerson`: given where the person opens it. */
-  readonly room: (cli: string, pick?: RoomPick, asPerson?: AsPerson, off?: Off) => Promise<Result<string, string>>;
+   *  worktree of its own — the task id it opened on, or why none did. `asPerson`: given where the person opens it, `byPhone` where a phone does. */
+  readonly room: (cli: string, pick?: RoomPick, asPerson?: AsPerson, call?: { readonly off: Off; readonly byPhone?: ByPhone | undefined }) => Promise<Result<string, string>>;
   /** The CLIs a room opens on here, and what each can be started on — the `+` form's choices (2026-10-01). Absent where
    *  a runner has no rooms. */
   readonly roomClis?: () => Promise<readonly RoomCliOffer[]>;

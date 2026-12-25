@@ -10,7 +10,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
 import { taskIn, taskRows, type PrRow } from '../memory/store.js';
-import { takenBack } from './merge-wait.js';
+import { cutHolds, takenBack } from './merge-wait.js';
 import { mayBriefy, type OwnDeps } from './own-delivery.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { git, withBranch } from './results.js';
@@ -30,6 +30,8 @@ import { findOpen, publicationRemote, publicationTarget, pushedOnly, type Publis
 import type { PrPatch } from '../memory/store-prs.js'; import { isOff, unlessCut, type Off } from '../core/cut-off.js';
 
 export type PrDeps = OwnDeps & { readonly bus: EventBus; readonly gh?: Gh; /** Asked while a PR waits for GitHub (`pr-offline.ts`); a test's own. */ readonly net?: Net; /** Why it is not published, asked as its turn comes and again before the push. */ readonly off?: Off | undefined };
+/** One `/pr`, over all its tries. `said`: the branch it pushed and what is still to come, '' where there is neither. */
+type Call = PrDeps & { readonly sent: { said: string } };
 const SHORT = 8;
 
 /** The base a row names: the branch it lands on — or, for an older row, its own `branch.<name>.base`, else your setting's. */
@@ -106,12 +108,12 @@ const create = async (d: PrDeps, repo: string, p: Publication): Promise<Result<P
   return made.ok ? err(`GitHub did not name the pull request it made — /pr ${p.workId} looks for it again`) : remoteErr(`the pull request was not opened: ${made.error}`);
 };
 /** An open PR of the branch is taken up, never a second one made; its body becomes this work's. */
-const createOrAdopt = async (d: PrDeps, repo: string, p: Publication): Promise<Result<PublishedPr, string>> => {
+const createOrAdopt = async (d: Call, repo: string, p: Publication): Promise<Result<PublishedPr, string>> => {
   const found = await findOpen(ghOf(d), repo, p);
   if (!found.ok) return found;
   // The push may have taken long: asked again before a pull request is made or its text is changed.
   const why = d.off?.() ?? null;
-  if (found.value === null) return why === null ? create(d, repo, p) : err(`${p.head} is pushed, without a pull request: ${why}`);
+  if (found.value === null) return why === null ? create(d, repo, p) : err(why);
   if (why !== null) return ok({ ...found.value, unedited: `${why} · ${p.head} is pushed` });
   const edited = await ghOf(d)(repo, ['pr', 'edit', String(found.value.number), '--repo', p.target, '--body', bodyOf(d, p)]);
   return ok(edited.ok ? found.value : { ...found.value, unedited: edited.error });
@@ -120,9 +122,10 @@ const createOrAdopt = async (d: PrDeps, repo: string, p: Publication): Promise<R
 const publicationSaid = (d: PrDeps, id: string, made: PublishedPr): string => `${made.adopted ? 'adopted' : 'opened'} PR #${String(made.number)} → ${made.base} for ${titleOf(id, d.store) || 'this work'} · ${made.url}${made.unedited === undefined ? '' : ` — its text was not updated: ${made.unedited}`}`;
 
 /** The first `/pr`: the right base, an open PR adopted rather than refused as "already exists", and the row kept. */
-const open = async (d: PrDeps, repo: string, row: Branched, p: Publication): Promise<Result<string, string>> => {
+const open = async (d: Call, repo: string, row: Branched, p: Publication): Promise<Result<string, string>> => {
   const made = await createOrAdopt(d, repo, p);
   if (!made.ok) return made;
+  d.sent.said = '';
   const { number, url, base } = made.value;
   const saved = d.store.keepPr(row.id, { repo: row.repo ?? repo, number, url, base, branch: p.head, pushed: p.sha, state: 'open', fromStates: ['open', 'closed', 'stopped'], seen: [], tries: {}, fixing: '', answering: [] });
   if (!saved.ok) return err(`PR #${String(number)} exists at ${url}, but could not be saved: ${saved.error.message}`);
@@ -168,38 +171,31 @@ const sayingSo = async (d: PrDeps, row: Branched, opening: () => Promise<Result<
   if (!made.ok) d.store.updateTask(row.id, { lastAction: was.lastAction });
   return made;
 };
-/** Where the call ended with whoever asked for it, after its branch was pushed, the row is told: the answer may reach nobody. */
-const sayLeft = (d: PrDeps, id: string, why: string): void => {
-  if (isOff(d.off)) sayPr(d, id, why);
-};
-const initial = async (d: PrDeps, repo: string, row: Branched): Promise<Result<string, string>> => {
+const initial = async (d: Call, repo: string, row: Branched): Promise<Result<string, string>> => {
   const plain = await notOnGithub(ghOf(d), repo);
   if (plain !== null) return pushOnly(d, repo, row, plain);
   const base = await baseFor(d.store, repo, row);
   if (!base.ok) return base;
   const p = await ready(d, repo, row, base.value);
   if (!p.ok) return p;
-  const at = { pushed: false };
-  const made = await sayingSo(d, row, async () => {
+  return sayingSo(d, row, async () => {
     const pushed = await unlessCut(d.off, () => pushPublication(repo, p.value));
-    at.pushed = pushed.ok;
-    return pushed.ok ? open(d, repo, row, p.value) : pushed;
+    if (!pushed.ok) return pushed;
+    d.sent.said = `${p.value.head} is pushed; no pull request is recorded`;
+    return open(d, repo, row, p.value);
   });
-  if (at.pushed && !made.ok) sayLeft(d, row.id, made.error);
-  return made;
 };
 
-const rewritten = async (d: PrDeps, repo: string, p: Publication, at: { readonly number: number; readonly body: string }): Promise<Result<string, string>> => {
+const rewritten = async (d: Call, repo: string, p: Publication, at: { readonly number: number; readonly body: string }): Promise<Result<string, string>> => {
   const body = bodyOf(d, p, videoIn(at.body));
   if (body === at.body) return ok('');
-  const unedited = (said: string): string => `pushed ${p.sha.slice(0, SHORT)} to PR #${String(at.number)}, but its text was not updated: ${said}`;
   const why = d.off?.() ?? null;
-  if (why !== null) return err(unedited(why));
+  if (why !== null) return err(why);
   const edited = await ghOf(d)(repo, ['pr', 'edit', String(at.number), '--repo', p.target, '--body', body]);
-  return edited.ok ? edited : remoteErr(unedited(edited.error));
+  return edited.ok ? edited : remoteErr(`${d.sent.said}: ${edited.error}`);
 };
 /** A second `/pr`: its branch pushed as it is now and the PR's text made this work's, its videos kept. */
-const again = async (d: PrDeps, repo: string, row: Branched, pr: PrRow): Promise<Result<string, string>> => {
+const again = async (d: Call, repo: string, row: Branched, pr: PrRow): Promise<Result<string, string>> => {
   const target = publicationTarget(pr.url, pr.number);
   if (!target.ok) return target;
   const remote = await publicationRemote(ghOf(d), repo, { target: target.value, head: pr.branch, base: pr.base }, pr.number);
@@ -208,13 +204,12 @@ const again = async (d: PrDeps, repo: string, row: Branched, pr: PrRow): Promise
   if (!p.ok) return p;
   const pushed = await unlessCut(d.off, () => pushPublication(repo, p.value));
   if (!pushed.ok) return pushed;
+  d.sent.said = `pushed ${p.value.sha.slice(0, SHORT)} to PR #${String(pr.number)}, but its text was not updated`;
   const kept = pr.pushed === p.value.sha ? ok(undefined) : d.store.keepPr(row.id, { pushed: p.value.sha });
   if (!kept.ok) return err(`pushed to PR #${String(pr.number)}, but could not be saved: ${kept.error.message}`);
   const edited = await rewritten(d, repo, p.value, { number: pr.number, body: remote.value.body });
-  if (!edited.ok) {
-    sayLeft(d, row.id, edited.error);
-    return edited;
-  }
+  if (!edited.ok) return edited;
+  d.sent.said = '';
   return handedBack(d, pr, `updated PR #${String(pr.number)} for ${titleOf(pr.workId, d.store) || 'this work'} — pushed ${p.value.sha.slice(0, SHORT)} · ${pr.url}`);
 };
 /** The PR updated, and a stopped one is watched again; what it was stopped at is kept, so nothing is tried anew. */
@@ -232,7 +227,7 @@ const mayPublish = (d: PrDeps, id: string): ReturnType<typeof mayBriefy> => {
 };
 
 /** Push and open (or update) once per work. Recovery and live calls share the same lock and reread the kept PR. */
-const prOnce = (d: PrDeps, repo: string, id: string): Promise<Result<string, string>> =>
+const prOnce = (d: Call, repo: string, id: string): Promise<Result<string, string>> =>
   oneAtATime(`pr:${repoKey(repo)}:${id}`, () => unlessCut(d.off, () => withBranch(d.store, id, async (row) => {
     if (row.kind === 'task' && row.goalId !== null && row.goalId !== undefined) return err(`${titleOf(row.id, d.store) || 'This task'} belongs to ${titleOf(row.goalId, d.store) || 'planned work'} — /pr ${row.goalId} publishes its branch`);
     const live = liveOf(d, row);
@@ -243,18 +238,30 @@ const prOnce = (d: PrDeps, repo: string, id: string): Promise<Result<string, str
     return live.value === null ? initial(d, repo, row) : again(d, repo, row, live.value);
   }))).then((r) => r.ok ? r : faulted(r.error.replace(/^(?:no )?(?:goal g\d+|task #\d+)/u, (ref) => titledText(ref, (workId) => titleOf(workId, d.store)).text), { cause: causeIn(r) }));
 
+/** Whether it ends with whoever asked for it, its branch pushed by this try or an earlier one. */
+const left = (d: Call): boolean => d.sent.said !== '' && isOff(d.off);
+/** The same, and where it ends so, that the branch is pushed: on the row too, as the answer may reach nobody. */
+const tried = async (d: Call, repo: string, id: string): Promise<Result<string, string>> => {
+  const made = await prOnce(d, repo, id);
+  if (made.ok || !left(d)) return made;
+  const said = made.error.startsWith(d.sent.said) ? made.error : `${d.sent.said}: ${made.error}`;
+  sayPr(d, id, said);
+  return err(said);
+};
+
 /** Push the work and open (or update) its PR — and where GitHub could not be reached, wait for it and make the same PR
  *  when it answers (`pr-offline.ts`). */
-export const prTask = async (d: PrDeps, repo: string, id: string): Promise<Result<string, string>> => {
-  let r = await prOnce(d, repo, id);
+export const prTask = async (asked: PrDeps, repo: string, id: string): Promise<Result<string, string>> => {
+  const d: Call = { ...asked, sent: { said: '' }, ...(asked.unattended === true ? { off: () => asked.off?.() ?? cutHolds(asked.store, id) } : {}) };
+  let r = await tried(d, repo, id);
   if (causeIn(r)?.kind !== 'remote') return r;
   const origin = await git(repo, ['remote', 'get-url', '--push', 'origin']), host = hostUrl(origin.ok ? origin.value.trim() : '');
   let next = await afterRemote(r, host, d.net);
   // Dropped by a host that answers: once more, and what it says then stands.
-  if (next === 'again') { r = await prOnce(d, repo, id); next = await afterRemote(r, host, d.net); }
+  if (next === 'again') { r = await tried(d, repo, id); next = await afterRemote(r, host, d.net); }
   if (next !== 'wait') return r;
   sayPr(d, id, PR_WAITS);
-  whenGithubAnswers(() => prOnce(d, repo, id), (line) => { sayPr(d, id, line); }, { host, net: d.net, off: d.off });
+  whenGithubAnswers(() => tried(d, repo, id), (line) => { if (!left(d)) sayPr(d, id, line); }, { host, net: d.net, off: d.off });
   return ok(PR_WAITS);
 };
 

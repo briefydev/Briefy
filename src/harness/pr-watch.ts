@@ -15,6 +15,7 @@ import { AGAIN_MS } from '../workers/kept-install.js';
 import type { PrPatch } from '../memory/store-prs.js';
 import type { PrRow } from '../memory/store.js';
 import { mayBriefy, type OwnDeps } from './own-delivery.js';
+import { cutHolds } from './merge-wait.js';
 
 /** A yes to a merge that is read again just before it is sent. */
 type OwnPermission = { readonly current: () => Result<void, string> };
@@ -23,7 +24,7 @@ import { knowing, rememberCi, rowNow, stillReady, type Knowing, type PrKnownDeps
 import { fileFix } from './pr-fix.js';
 import { sayPr, sayPrState as savePrState } from './pr-open.js';
 import { readFailures, readPr, type PrView } from './pr-read.js';
-import { err, mapErr, toError, valuesOf, type Result } from '../core/result.js'; import { CUT_OFF, type Asked } from '../core/cut-off.js';
+import { err, mapErr, toError, valuesOf, type Result } from '../core/result.js'; import { CUT_OFF, unlessWhy, type Asked } from '../core/cut-off.js';
 import { publicationEvidence } from './pr-publication-evidence.js';
 import { dispatchMerge, reconcileMerge, type Merged, type MergeRefusal, type MergeStop } from './pr-merge.js';
 import { recordMergedPr } from './pr-merge-landed.js';
@@ -199,12 +200,13 @@ const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => 
   }
   if (!(await mergeApproved(d, pr, { automatic, view, by: who }))) return true;
   const by: Pick<OwnDeps, 'unattended'> = automatic ? { unattended: true } : {};
-  const allowed = mayBriefy(by, 'merge');
+  const mayMerge = (): Result<void, string> => unlessWhy(automatic ? cutHolds(d.store, pr.workId) : null, () => mayBriefy(by, 'merge'));
+  const allowed = mayMerge();
   if (!allowed.ok) {
     sayPr(d, pr.workId, `${n(pr)} ${standing(view)} — not merged: ${allowed.error} · ${pr.url}`);
     return true;
   }
-  const permission: OwnPermission = { current: () => (who.off?.() === CUT_OFF ? err(CUT_OFF) : d.auto() === automatic ? mayBriefy(by, 'merge') : err('delivery authorization changed: the automation dial moved')) };
+  const permission: OwnPermission = { current: () => (who.off?.() === CUT_OFF ? err(CUT_OFF) : d.auto() === automatic ? mayMerge() : err('delivery authorization changed: the automation dial moved')) };
   if (!(await greenTogether(d, pr, view))) return false;
   return sendMerge(d, pr, permission);
 };

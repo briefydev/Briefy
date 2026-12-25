@@ -1,7 +1,7 @@
 // Where work came from is kept by the door that files it and read off the row, never off the words of its brief.
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { TerminalEnvironment } from '../workers/terminal-env.js';
@@ -9,7 +9,7 @@ import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
 import { ownWorkIn } from './store-goals.js';
 import { forRepo } from './store-repo.js';
-import { asPersonFor, byPhone, clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
+import { asPersonFor, byPhone, clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type AsPerson, type ByPhone, type Origin } from './work-origin.js';
 
 // A fix's opening words, as anybody can type them.
 const LAND_WORDS = 'Bring your branch into this work (task #1): `git merge main`';
@@ -193,6 +193,11 @@ describe('whose work it is', () => {
   it('leads back to a phone from its own line, from what its turn filed and from work on either, and from nothing else', () => {
     const own = ownIn({ 1: { kind: 'phone', ref: 'l1' }, 2: byPhone({ kind: 'delegated', ref: 'l2' }), 3: { kind: 'merge-fix', ref: '1' }, 4: { kind: 'delegated', ref: 'l3' }, 5: { kind: 'typed', ref: 'l4' } });
     expect(['1', '2', '3', '4', '5', '6'].filter(own.fromPhone)).toEqual(['1', '2', '3']);
+  });
+
+  it('takes a phone’s mark nowhere the user’s is asked for, nor the user’s where a phone’s is', () => {
+    expectTypeOf<ByPhone>().not.toExtend<AsPerson>();
+    expectTypeOf<AsPerson>().not.toExtend<ByPhone>();
   });
 
   it('is the person’s for a race they started, and nobody else’s race', () => {

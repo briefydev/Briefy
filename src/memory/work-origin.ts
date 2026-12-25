@@ -93,7 +93,9 @@ export const filedWhere = (origin: Origin, mayOpen: (() => boolean) | undefined)
 export const filedForSandbox = (origin: Origin | undefined): boolean => origin !== undefined && begun(origin) && origin.facts?.mayOpen !== true;
 
 /** An origin as a turn that runs as the person files a row with it, which says so (`OriginFacts.ranAsPerson`). */
-export type AsPerson = (origin: Origin) => Origin;
+export type AsPerson = ((origin: Origin) => Origin) & { readonly phone?: never };
+/** The same of a phone's turn or call. Neither stands for the other: who is given an `AsPerson` takes the person to be here. */
+export type ByPhone = ((origin: Origin) => Origin) & { readonly phone: true };
 const ranAsPerson: AsPerson = (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } });
 const asPersonIn = (terminal: TerminalEnvironment | undefined): AsPerson => (terminal === undefined ? ranAsPerson : (origin) => ({ ...ranAsPerson(origin), terminal }));
 /** The same for a call that is no turn, by who the daemon found on its connection and the environment of the terminal there:
@@ -101,7 +103,7 @@ const asPersonIn = (terminal: TerminalEnvironment | undefined): AsPerson => (ter
 export const asPersonFor = (who: Who | undefined, terminal?: TerminalEnvironment): AsPerson | undefined => (who === 'here' ? asPersonIn(terminal) : undefined);
 
 /** An origin as a phone's turn or call files a row with it. */
-export const byPhone: AsPerson = (origin) => ({ ...origin, facts: { ...origin.facts, phone: true } });
+export const byPhone: ByPhone = Object.assign((origin: Origin): Origin => ({ ...origin, facts: { ...origin.facts, phone: true } }), { phone: true } as const);
 
 export type OwnWork = {
   /** Whether a task or a goal leads back to a line or a call of a phone's. */

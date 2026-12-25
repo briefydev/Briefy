@@ -1,7 +1,7 @@
 // What the chat handed out is read off the rows its turn filed, so it is followed whatever the turn's own answer listed.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fakeDone } from './completion-fixture.js';
-import { freshStore } from './fixture.js';
+import { freshStore, keptLine, markCutOff } from './fixture.js';
 import { handedOut } from './front-follow.js';
 import { createBus, type Event, type EventBus } from '../core/events.js';
 import { FRONT_ONLY } from '../core/words.js';
@@ -190,6 +190,41 @@ describe('the work a turn handed out', () => {
     const next = handedOut({ store, bus });
     expect([next.any(), next.rested({ news: true })]).toEqual([true, null]);
     expect([store.updateTask(task, { state: 'merged' }).ok, next.rested({ news: true })?.includes(`#${task}: merged`), next.rested({ news: false }), next.any()]).toEqual([true, true, null, false]);
+  });
+
+  it.each([true, false])('is told without the piece a cut-off phone started, which is followed again once a resume takes it up (cut off: %s)', (cut) => {
+    const { store, bus, handed } = followed();
+    const [theirs = '', own = ''] = ['add split', 'add join'].map((brief) => {
+      const filed = store.addTaskFrom({ kind: 'delegated', ref: 't1' }, brief, 'implement');
+      if (!filed.ok || !store.updateTask(filed.value, { state: 'running' }).ok) throw new Error('not filed');
+      return filed.value;
+    });
+    handed.by('t1');
+    if (cut) markCutOff(store, theirs);
+    expect(store.updateTask(theirs, { state: 'failed' }).ok).toBe(true);
+    expect([handed.any(), handed.rested({ news: true })]).toEqual([true, null]);
+    expect(store.updateTask(own, { state: 'failed' }).ok).toBe(true);
+    const line = handed.rested({ news: true }) ?? '';
+    expect([line.includes(`#${own}`), line.includes(`#${theirs}`), handed.told().map((w) => w.id)]).toEqual([true, !cut, cut ? [own] : [theirs, own]]);
+    expect([handed.rested({ news: false }), handed.any()]).toEqual([null, false]);
+    keptLine(store, `/resume ${theirs}`, 'typed');
+    resumes({ store, bus }, theirs);
+    expect([handed.any(), handed.all()]).toEqual([true, [theirs]]);
+  });
+
+  it('reads the whole task list once a pass, however much it follows', () => {
+    const passes = [5, 20].map((count) => {
+      const { store, bus } = followed(), tasks = vi.spyOn(store, 'tasks'), next = handedOut({ store, bus });
+      for (let i = 0; i < count; i += 1) {
+        const filed = store.addTaskFrom({ kind: 'delegated', ref: 't1' }, `piece ${String(i)}`, 'implement');
+        expect(filed.ok && store.updateTask(filed.value, { state: 'running' }).ok).toBe(true);
+      }
+      next.by('t1');
+      const read = <T>(ask: () => T): readonly [number, T] => { tasks.mockClear(); const got = ask(); return [tasks.mock.calls.length, got]; };
+      const ids = next.all();
+      return [ids.length, read(next.any), read(() => next.all().length), read(() => next.rested({ news: true, ids }))];
+    });
+    expect(passes).toEqual([5, 20].map((count) => [count, [1, true], [1, count], [0, null]]));
   });
 
   it('says what of a goal is done and what waits, each state once', () => {

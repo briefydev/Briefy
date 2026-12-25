@@ -9,13 +9,17 @@ import { REVIEW } from '../core/budgets.js'; import { fitted } from '../core/fit
 import { briefLine } from '../core/intent.js';
 import type { Curator } from '../memory/curator.js'; import { GITHUB } from '../memory/kinds.js';
 import { taskIn, taskRows, type PrRow, type Store, type TaskRow } from '../memory/store.js';
-import { filedAs } from '../memory/work-origin.js';
+import { byPhone, filedAs, type Origin } from '../memory/work-origin.js';
+import { lastAnswer } from '../memory/phone-cut.js';
+import { ownWorkIn } from '../memory/store-goals.js';
+import { isOff, type Asked } from '../core/cut-off.js';
 import type { StartTask } from '../tools/types.js';
 import { parseWorkerOutput } from '../workers/report.js';
-import type { Asker } from './ask.js';
+import { cardId, type Asker } from './ask.js';
 import { addDeclaredCheck } from './checks.js';
 import type { Gh } from './gh.js';
 import { prSnapshot, sayPr, sayPrState } from './pr-open.js';
+import { cutHolds } from './merge-wait.js';
 import { failureOf, type PrAct } from './pr-decide.js';
 import { logTail, OWN_MARK, restOf, type PrSaid } from './pr-read.js';
 import { git } from './results.js';
@@ -92,15 +96,19 @@ const whyLine = (fix: Fix): string =>
 const tried = (pr: PrRow, keys: readonly string[]): Readonly<Record<string, number>> =>
   keys.reduce<Record<string, number>>((t, k) => ({ ...t, [failureOf(k)]: (t[failureOf(k)] ?? 0) + 1 }), { ...pr.tries });
 
+/** Whose word a fix rests on. `phone`: a phone's, or nobody's where the work itself is a phone's. */
+type Word = Asked & { readonly phone: boolean };
 /** On any dial but full-auto, the owner says whether to fix; a "leave it" marks the notice seen, so it is never
- *  asked again for this commit. True when the fix should be filed. */
-const wanted = async (d: PrFixDeps, pr: PrRow, fix: Fix, why: string): Promise<boolean> => {
-  if (d.auto()) return true;
-  const answer = await d.asker.ask(`PR #${String(pr.number)}: ${why} — fix it?`, ['fix', 'leave it'], { taskId: pr.workId, kind: 'question' });
-  if (answer === 'fix') return true;
+ *  asked again for this commit. On full-auto that is so for work of a cut-off phone, without a question. Null where no
+ *  fix should be filed. */
+const wanted = async (d: PrFixDeps, pr: PrRow, fix: Fix, why: string): Promise<Word | null> => {
+  const auto = d.auto(), card = cardId('pr-fix', pr.workId), by: Asked = {};
+  if (auto && cutHolds(d.store, pr.workId) === null) return { phone: ownWorkIn(() => d.store, () => undefined).fromPhone(pr.workId) };
+  const answer = auto ? 'leave it' : await d.asker.ask(`PR #${String(pr.number)}: ${why} — fix it?`, ['fix', 'leave it'], { id: card, taskId: pr.workId, kind: 'question', answeredOff: (off) => { by.off = off; } });
+  if (answer === 'fix') return { ...by, phone: lastAnswer(d.store, card, () => true)?.phone === true };
   d.store.keepPr(pr.workId, { seen: [...pr.seen, ...fix.keys] });
   sayPr(d, pr.workId, `PR #${String(pr.number)}: ${why} — left for you · ${pr.url}`);
-  return false;
+  return null;
 };
 
 /** Each red check's log tail, read before the brief is written. */
@@ -133,9 +141,10 @@ const previousFixes = async (d: PrFixDeps, pr: PrRow): Promise<string> => {
 };
 
 /** The repair's task, on the PR's own branch. */
-const startFix = (d: PrFixDeps, pr: PrRow, { brief, commented }: { readonly brief: string; /** It quotes what somebody said on the PR: others' work, whatever it hangs under. */ readonly commented: boolean }, patch: Partial<PrRow>): Result<string, Error> => {
+const startFix = (d: PrFixDeps, pr: PrRow, { brief, commented, phone }: { readonly brief: string; readonly phone: boolean; /** It quotes what somebody said on the PR: others' work, whatever it hangs under. */ readonly commented: boolean }, patch: Partial<PrRow>): Result<string, Error> => {
   // The repair spends the request of the work that opened the PR (`accounting-parent.ts fileChild`).
-  const filed = fileChild(d.store, { id: pr.workId, repo: pr.repo }, () => d.store.addTaskFrom({ kind: 'pr-fix', ref: pr.workId, ...(commented ? { facts: { others: true } } : {}) }, brief, 'implement'));
+  const origin: Origin = { kind: 'pr-fix', ref: pr.workId, ...(commented ? { facts: { others: true } } : {}) };
+  const filed = fileChild(d.store, { id: pr.workId, repo: pr.repo }, () => d.store.addTaskFrom(phone ? byPhone(origin) : origin, brief, 'implement'));
   if (!filed.ok) return filed;
   d.store.updateTask(filed.value, { reviewOf: pr.workId, repo: pr.repo, base: pr.pushed });
   d.store.keepPr(pr.workId, { ...patch, fixing: filed.value });
@@ -163,7 +172,11 @@ const stillRed = async (d: PrFixDeps, pr: PrRow, checks: Fix['checks']): Promise
 };
 
 /** The card and the logs take their time: a PR stopped, closed, moved or under repair meanwhile is asked nothing more. */
-const stillAsked = (d: PrFixDeps, pr: PrRow): boolean => {
+const stillAsked = (d: PrFixDeps, pr: PrRow, { off }: Asked): boolean => {
+  if (isOff(off)) {
+    sayPr(d, pr.workId, `PR #${String(pr.number)}: no repair was filed — the phone that said yes was cut off · ${pr.url}`);
+    return false;
+  }
   const now = prSnapshot(d.store, pr.workId);
   if (WATCHED.has(now.state) && now.pushed === pr.pushed && now.fixing === '') return true;
   sayPr(d, pr.workId, `PR #${String(pr.number)} changed before its repair — no repair was filed · ${pr.url}`);
@@ -173,7 +186,8 @@ const stillAsked = (d: PrFixDeps, pr: PrRow): boolean => {
 /** **File the fix** — on full-auto at once, on every other dial when the owner says so. */
 export const fileFix = async (d: PrFixDeps, pr: PrRow, fix: Fix): Promise<void> => {
   const why = whyLine(fix);
-  if (!(await wanted(d, pr, fix, why))) return;
+  const word = await wanted(d, pr, fix, why);
+  if (word === null) return;
   if (fix.conflict) await git(d.cwd, ['fetch', 'origin', pr.base]);
   const tails = await tailsOf(d, fix.checks);
   const spent = fix.checks.filter((c) => (pr.tries[`ci:${c.name}`] ?? 0) >= REVIEW.fixRounds);
@@ -183,7 +197,7 @@ export const fileFix = async (d: PrFixDeps, pr: PrRow, fix: Fix): Promise<void> 
       if (spent.length === 0) requireLogs(fix, tails);
       previous = await previousFixes(d, pr);
     }
-    if (!stillAsked(d, pr)) return;
+    if (!stillAsked(d, pr, word)) return;
     if (spent.length > 0) {
       await stillRed(d, pr, spent);
       return;
@@ -193,7 +207,7 @@ export const fileFix = async (d: PrFixDeps, pr: PrRow, fix: Fix): Promise<void> 
     return;
   }
   const brief = fixBrief(pr, fix, tails, previous);
-  const filed = startFix(d, pr, { brief, commented: fix.said.length > 0 }, { seen: [...pr.seen, ...fix.keys], tries: tried(pr, fix.keys), answering: fix.said.map((s) => ({ key: s.key, thread: s.thread })) });
+  const filed = startFix(d, pr, { brief, commented: fix.said.length > 0, phone: word.phone }, { seen: [...pr.seen, ...fix.keys], tries: tried(pr, fix.keys), answering: fix.said.map((s) => ({ key: s.key, thread: s.thread })) });
   if (!filed.ok) {
     sayPr(d, pr.workId, `PR #${String(pr.number)}: ${why} — the fix could not be filed: ${filed.error.message}`);
     return;

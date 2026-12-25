@@ -11,7 +11,7 @@ import type { Leased } from '../workers/pool.js';
 import { briefOf } from './room-away.js';
 import { carriedBack, carriedOn, carriedTo, closedMeanwhile, retuneOf, saying, sayUnread, setAside, tunedTo, withWords, type Reopening, type Swapping, type Target } from './room-carry.js';
 import { roomPermit } from './room-permit.js';
-import { restRoom, sessionWritten, type Carried } from './rooms-api.js';
+import { restRoom, sessionWritten, STILL_OPENING, type Carried, type RoomOpen } from './rooms-api.js';
 import type { Held, RoomsOptions } from './rooms.js';
 
 export const RETURN = '^A a';
@@ -38,6 +38,8 @@ type RoomStarts = {
   readonly rest: (taskId: string) => Promise<Result<string, string>>;
 };
 
+/** The words a first opening was to start on, where a pause came before it ended: its program may have had them. */
+export const wordsLeft = (h: Held, how: Pick<RoomOpen, 'first'> | undefined): void => { if (h.rests > 0 && how?.first !== undefined) h.lost = 'unread'; };
 const lostPart = (h: Held): string => (h.lost === undefined ? '' : `${textRow(h.lost)} — `);
 const restedRow = (h: Held): string => `its CLI was closed by you — ${lostPart(h)}${RETURN} opens it again on its session`;
 
@@ -182,8 +184,16 @@ export const roomStarts = ({ o, held, rowOf, tokenOf, say, closed, heard, leased
   };
 
   const rest = async (taskId: string): Promise<Result<string, string>> => {
-    const result = await restRoom(held.get(taskId), taskId, (h) => { closed(taskId, h, restedRow(h)); }, (h) => {
+    const h = held.get(taskId), opening = h?.opening;
+    // A first opening ends before it is closed, so that its session is there; the pause counts from here on.
+    if (h !== undefined && opening !== undefined) {
       h.rests += 1;
+      say(taskId, STILL_OPENING);
+      await opening;
+      if (held.get(taskId) !== h) return closedMeanwhile(taskId);
+    }
+    const result = await restRoom(held.get(taskId), taskId, (h) => { closed(taskId, h, restedRow(h)); }, (h) => {
+      if (opening === undefined) h.rests += 1;
       // A program that comes up for the start this gives up does not speak for the session.
       if (h.under === true) h.spawns += 1;
       o.pool.left.letBe(taskId, 'the session stays closed until you open it');

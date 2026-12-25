@@ -280,7 +280,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who, _terminal, signal) => {
     const by = await who?.(), heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open();
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : 'owner', callCut(who, signal)) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
+    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : who === undefined ? 'phone' : 'owner', callCut(who, signal)) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
     // Any answer that is input is heard for the work first, which takes down the prompt of an agent that moves: the text then goes to the one after it.
     return about === undefined || by === 'child' || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? close() : heard(about, () => (card?.kind === 'permission' && open() === undefined ? mapOk(b.tasks.tell(about, p.answer), () => `#${about} is starting again in the sandbox with your text`) : close()));
   }));

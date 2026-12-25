@@ -18,13 +18,15 @@ import { callCut } from '../core/cut-off.js'; import { taking, type Asked, type 
 /** A CLI's login waited on, as a client that can run it is answered: the way, the CLI's id and its name. */
 const waitsOf = (way: RoomWay, cli: string): RoomWay & { readonly id: string; readonly name: string } => ({ ...way, id: roomAdapterOf(cli) ?? cli, name: cliFace(roomAdapterOf(cli) ?? cli).name });
 
+/** The mark of the user who is there; a phone's call has its own. */
+const personAt = async (who: Asked | undefined, terminal: Parameters<Handler>[3]): Promise<ReturnType<typeof asPersonFor>> => (who === undefined ? undefined : asPersonFor(await who(), await terminal?.()));
 /** A room opened as asked, or the login it waits on. */
 const opens = (b: Pick<Booted, 'tasks'>) => async (p: RoomPick & { readonly cli: string }, who?: Asked, terminal?: Parameters<Handler>[3], signal?: AbortSignal): Promise<Result<unknown, string>> => {
   const gated = p.hands === true ? ((await b.tasks.roomGate?.(p.cli, p.key)) ?? ok(null)) : ok(null);
   if (!gated.ok) return gated;
   if (gated.value !== null) return ok(waitsOf(gated.value, p.cli));
   // A call with nobody to ask who it is came by the relay.
-  const opened = await b.tasks.room(p.cli, p, who === undefined ? byPhone : asPersonFor(await who(), await terminal?.()), callCut(who, signal));
+  const opened = await b.tasks.room(p.cli, p, await personAt(who, terminal), { off: callCut(who, signal), byPhone: who === undefined ? byPhone : undefined });
   return opened.ok ? ok({ taskId: opened.value, signIn: await b.tasks.roomSignIn(p.cli), mark: cliFace(roomAdapterOf(p.cli) ?? p.cli).mark }) : opened;
 };
 

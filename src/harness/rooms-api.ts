@@ -14,7 +14,7 @@ import type { RoomState } from '../workers/room-signals.js';
 import { turnLedger, type Room, type TurnLedger } from './room-ledger.js';
 import type { RoomWay } from './room-login.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
-import type { AsPerson } from '../memory/work-origin.js';
+import type { AsPerson, ByPhone } from '../memory/work-origin.js';
 import type { EventBus } from '../core/events.js';
 import type { Meter } from '../core/meter.js';
 import type { HeldHere } from './held-work.js';
@@ -23,7 +23,7 @@ import { board } from './task-row.js'; import type { Off } from '../core/cut-off
 /** How a room opens: `/again`'s — the commit its branch starts at, where that turn began, and the prompt its CLI starts
  *  on — or the `+` form's pick (2026-10-01): the prompt, and the model and effort it runs at, each absent for the CLI's
  *  own default. */
-export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string; /** The person opens it: its row says so (`room-done.ts fileRoomTask`). */ readonly asPerson?: AsPerson | undefined; /** Why it does not open, asked once its sign-in and its checks are over. */ readonly off?: Off | undefined };
+export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string; /** The person opens it: its row says so (`room-done.ts fileRoomTask`). */ readonly asPerson?: AsPerson | undefined; /** …or a phone does. */ readonly byPhone?: ByPhone | undefined; /** Why it does not open, asked once its sign-in and its checks are over. */ readonly off?: Off | undefined };
 
 /** A switch, in place (task row 113): the CLI the room goes on in — absent, its own — the model and effort it starts on,
  *  each absent for the CLI's own, the words it starts with — your line — what another CLI is handed (task row 122), and
@@ -141,7 +141,7 @@ export const sessionWritten = async (held: TurnLedger | null, row: TaskRow, repo
 };
 
 /** What `restRoom` moves of a room `rooms.ts` holds: where it is between its program and the pane, and its program. */
-type Resting = { phase: 'open' | 'resuming' | 'ended' | 'closing'; readonly lease: { readonly worker: { readonly close: () => Promise<void> } } | null; /** Its first opening, which a pause does not give up. */ readonly opening?: Promise<unknown> | undefined; /** Its pauses, and the count its last start was asked on. */ readonly rests?: number; readonly due?: number };
+type Resting = { phase: 'open' | 'resuming' | 'ended' | 'closing'; readonly lease: { readonly worker: { readonly close: () => Promise<void> } } | null; /** Its pauses, and the count its last start was asked on. */ readonly rests?: number; readonly due?: number };
 
 /** `/pause` on a room, the row menu's `close its CLI · resume later` (2026-10-05): its CLI ends and the room is closed,
  *  said by `said` — its session kept, so opening it again takes it up where it was. The end is heard while `closing`,
@@ -149,7 +149,7 @@ type Resting = { phase: 'open' | 'resuming' | 'ended' | 'closing'; readonly leas
  *  since then has the room: its row and its phase are that start's. */
 export const restRoom = async <H extends Resting>(h: H | undefined, taskId: string, said: (h: H) => void, close?: (h: H) => Promise<void>): Promise<Result<string, string>> => {
   if (h === undefined) return err(`#${taskId} is not an agent here`);
-  if (h.phase === 'ended' || (h.phase === 'resuming' && h.opening !== undefined)) return err(`#${taskId}'s CLI is not open`);
+  if (h.phase === 'ended') return err(`#${taskId}'s CLI is not open`);
   h.phase = 'closing';
   const ended = await tryCatch(() => close === undefined ? h.lease?.worker.close() ?? Promise.resolve() : close(h));
   if (!ended.ok) return err(cleanupHold(ended.error));
@@ -158,6 +158,9 @@ export const restRoom = async <H extends Resting>(h: H | undefined, taskId: stri
   said(h);
   return ok(`#${taskId}'s CLI is closed — opening the room again takes it up where it was`);
 };
+
+/** Said of a room paused in its first opening. */
+export const STILL_OPENING = 'still opening — its CLI is closed as soon as it is open';
 
 /** What `ledgerOf` reads of a room `rooms.ts` holds. */
 type Holding = { readonly ledger: TurnLedger | null; readonly lease: { readonly worktree: Room } | null; readonly state: RoomState; readonly adapter: AdapterId; readonly rests: number };
@@ -187,6 +190,8 @@ export type Rooms = {
   /** A room's turn ledger, with what the commands on it need; '' is the one room open. */
   readonly ledger: (taskId: string) => Result<Ledgered, string>;
   readonly has: (taskId: string) => boolean;
+  /** Whether a room is in its first opening, which a pause waits for. */
+  readonly opening: (taskId: string) => boolean;
   /** What a room's CLI last said it has left (task row 115), for the board; undefined where it has said nothing. */
   readonly meter: (taskId: string) => Meter | undefined;
   /** Whether a room is mid-turn (`atWork`): what an update waits on. */

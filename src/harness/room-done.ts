@@ -11,7 +11,8 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js'; import { claimAt } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { commitsSeparate } from '../memory/task-filing.js';
-import type { AsPerson, Origin } from '../memory/work-origin.js'; import type { Asked, Off } from '../core/cut-off.js';
+import type { Origin } from '../memory/work-origin.js'; import type { Asked } from '../core/cut-off.js';
+import type { RoomOpen } from './rooms-api.js';
 import { reachingAs } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { advanceBranch } from '../workers/head.js';
@@ -69,11 +70,11 @@ const git = async (cwd: string, args: readonly string[]): Promise<Result<string,
 };
 
 /** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. `of`: the work it
- *  carries on, whose separate commits stay asked for. `asPerson`: the person opened it. */
-export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction' | 'events' | 'task' | 'goalTasks'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string, of?: Pick<TaskRow, 'id'>, opened?: { readonly asPerson?: AsPerson | undefined; readonly off?: Off | undefined }): Result<string, string> => {
+ *  carries on, whose separate commits stay asked for. `opened`: by whom, the person or a phone. */
+export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'updateTask' | 'transaction' | 'events' | 'task' | 'goalTasks'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string, of?: Pick<TaskRow, 'id'>, opened?: Pick<RoomOpen, 'asPerson' | 'byPhone' | 'off'>): Result<string, string> => {
   const off = opened?.off?.() ?? null, origin: Origin = { kind: 'room', ref: '' }; if (off !== null) return err(off);
   const filed = d.store.transaction(() => {
-    const added = d.store.addTaskFrom(opened?.asPerson?.(origin) ?? origin, brief, 'implement');
+    const added = d.store.addTaskFrom((opened?.byPhone ?? opened?.asPerson)?.(origin) ?? origin, brief, 'implement');
     if (!added.ok) return added;
     const stamped = d.store.updateTask(added.value, { repo: d.repo });
     return stamped.ok ? added : stamped;

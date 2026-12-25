@@ -25,6 +25,14 @@ const knowing = async (variable: string, files: Readonly<Record<string, string>>
   return { repo, base: headSha(repo) };
 };
 
+/** An empty bare repo, as `repo`'s origin. */
+const originOf = async (repo: string): Promise<string> => {
+  const remote = join(await tempDir(), 'remote.git');
+  gitIn(repo, ['init', '-q', '--bare', remote]);
+  gitIn(repo, ['remote', 'add', 'origin', remote]);
+  return remote;
+};
+
 // A worker's own `git commit` reaches its task's branch with no card: the commits are read where they would land.
 describe('what a landing would add', () => {
   onHost('names each commit that adds a known secret to a file of any name, or a credential to its message', async () => {
@@ -184,15 +192,20 @@ describe('what a landing would add', () => {
 describe('what a push would publish', () => {
   onHost('reads every commit past the remote’s own branches, whatever refs/remotes says, and pushes only what holds none', async () => {
     const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
-    const remote = join(await tempDir(), 'remote.git');
-    gitIn(repo, ['init', '-q', '--bare', remote]);
-    gitIn(repo, ['remote', 'add', 'origin', remote]);
+    const remote = await originOf(repo);
     gitIn(repo, ['push', '-q', 'origin', `${base}:refs/heads/main`]);
     await commitFiles(repo, { 'config.yml': 'password: from-the-environment\n' }, 'Read it from the environment');
-    expect((await pushChecked(git, repo, { remote: 'origin', sha: headSha(repo), branch: 'feat' })).ok).toBe(true);
+    expect((await pushChecked(git, repo, { remote: 'origin', sha: headSha(repo), branch: 'feat', still: () => null })).ok).toBe(true);
     await commitFiles(repo, { 'config.yml': `password: ${VALUE}\n` }, 'Wire the config');
     gitIn(repo, ['update-ref', 'refs/remotes/origin/decoy', 'HEAD']);
-    const pushed = await pushChecked(git, repo, { remote: 'origin', sha: headSha(repo), branch: 'feat' });
+    const pushed = await pushChecked(git, repo, { remote: 'origin', sha: headSha(repo), branch: 'feat', still: () => null });
     expect([pushed, gitIn(remote, ['rev-parse', 'feat'])]).toEqual([{ ok: false, error: `config.yml in ${short(repo)} holds ${HELD}` }, gitIn(repo, ['rev-parse', 'HEAD~1'])]);
+  });
+
+  onHost('pushes nothing that is held back once its commits were read, and says why', async () => {
+    const { repo } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' }), remote = await originOf(repo), ran: string[] = [];
+    const watched = (cwd: string, args: readonly string[]): ReturnType<typeof git> => { ran.push(args[0] ?? ''); return git(cwd, args); };
+    const pushed = await pushChecked(watched, repo, { remote: 'origin', sha: headSha(repo), branch: 'feat', still: () => { ran.push('asked'); return 'held back'; } });
+    expect([pushed, ran.at(-1), ran.length > 1, gitIn(remote, ['branch'])]).toEqual([{ ok: false, error: 'held back' }, 'asked', true, '']);
   });
 });

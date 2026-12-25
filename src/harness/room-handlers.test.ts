@@ -92,10 +92,19 @@ describe('the environment an agent is opened in', () => {
 });
 
 describe('an agent a phone opens or moves to another CLI', () => {
+  it('is opened with the phone’s mark, never with the user’s, and one of the user’s own the other way round', async () => {
+    const given: (readonly [boolean, boolean])[] = [];
+    const room: TaskControls['room'] = (_cli, _pick, asPerson, call) => { given.push([asPerson !== undefined, call?.byPhone !== undefined]); return Promise.resolve(ok('9')); };
+    const open = new Map(roomHandlers({ tasks: { ...noTasks, room }, store: freshStore(), bus: createBus() }, heardFrom)).get('task.room');
+    await open?.({ cli: 'codex' });
+    await open?.({ cli: 'codex' }, undefined, () => Promise.resolve('here'));
+    expect(given).toEqual([[false, true], [true, false]]);
+  });
+
   it.each([['task.room', { cli: 'codex' }], ['task.switch', { taskId: '3', adapter: 'codex' }]] as const)('is left as it was once the phone is cut off, and one of the user’s own is not: %s', async (method, params) => {
     const why: (string | null | undefined)[] = [], phone = new AbortController();
     const heard = (off: Off | undefined): Promise<Result<string, string>> => { phone.abort(); why.push(off?.()); return Promise.resolve(ok('9')); };
-    const tasks: TaskControls = { ...noTasks, room: (_cli, _pick, _asPerson, off) => heard(off), switch: (_id, _to, off) => heard(off) };
+    const tasks: TaskControls = { ...noTasks, room: (_cli, _pick, _asPerson, call) => heard(call?.off), switch: (_id, _to, off) => heard(off) };
     const call = new Map(roomHandlers({ tasks, store: freshStore(), bus: createBus() }, heardFrom)).get(method);
     await call?.(params, phone.signal);
     await call?.(params, phone.signal, () => Promise.resolve('window'));

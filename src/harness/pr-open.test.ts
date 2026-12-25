@@ -9,7 +9,7 @@ import { answering, bareOrigin, branchOf, commitMore, git, readyTask, type Ready
 import { PR_DROPPED, prTask, rearmWaitingPrs, sayPr } from './pr-open.js';
 import { PR_WAITS } from './pr-offline.js';
 import { tempDir, until } from '../workers/fixture.js';
-import { freshStore } from './fixture.js';
+import { freshStore, markCutOff } from './fixture.js';
 import { openDb } from '../memory/db.js';
 import { taskIn } from '../memory/store.js';
 import type { Gh } from './gh.js';
@@ -407,9 +407,29 @@ describe('/pr', () => {
   });
 
   it('opens no pull request for a phone cut off after its branch was pushed, and says that it was, on the row too', async () => {
-    const { said, calls, branch, pushed, row } = await cutAsAsked((args) => args[1] === 'list'), words = `${branch} is pushed, without a pull request: ${CUT_OFF}`;
+    const { said, calls, branch, pushed, row } = await cutAsAsked((args) => args[1] === 'list'), words = `${branch} is pushed; no pull request is recorded: ${CUT_OFF}`;
     expect([said, row]).toEqual([err(words), words]);
     expect([calls.filter((c) => c[1] === 'create'), pushed === '']).toEqual([[], false]);
+  });
+
+  it.each([
+    ['as GitHub fails that call', { listing: true, probe: false }, 'cannot read the open pull requests of'],
+    ['before the second try', { listing: false, probe: true }, CUT_OFF],
+    ['in the wait for the network', { listing: false, probe: false }, CUT_OFF],
+  ] as const)('names the pushed branch in every end of a call whose phone is cut off %s', async (_when, cuts, why) => {
+    const r = await withOrigin(), phone = new AbortController(), { gh: answers, calls } = fakeGh(), start = `${branchOf(r)} is pushed; no pull request is recorded: ${why}`;
+    const gh: Gh = (cwd, args) => {
+      if (args[1] !== 'list') return answers(cwd, args);
+      if (cuts.listing) phone.abort();
+      return Promise.resolve(err('error connecting to api.github.com'));
+    };
+    const net = { probe: (): Promise<boolean> => { if (cuts.probe) phone.abort(); return Promise.resolve(cuts.probe); }, everyMs: 5 };
+    const said = await prTask({ store: r.store, bus: createBus(), gh, net, off: whyCut(phone.signal) }, r.repo, r.id);
+    if (cuts.listing || cuts.probe) expect(said.ok ? said.value : said.error).toContain(start);
+    else expect(said).toEqual(ok(PR_WAITS));
+    phone.abort();
+    expect(await until(() => taskIn(r.store, r.id)?.lastAction.startsWith(start) === true, WAIT_MS)).toBe(true);
+    expect([pushedTo(r) === '', calls.filter((c) => c[1] === 'create')]).toEqual([false, []]);
   });
 
   it.each([
@@ -452,6 +472,16 @@ describe('/pr', () => {
     expect(rearmWaitingPrs(d, r.repo, { dial: 'full-auto' })).toEqual([r.id]);
     expect(await keptSeven(r)).toBe(true);
     expect(calls.filter((c) => c[1] === 'create')).toHaveLength(adopt ? 0 : 1);
+  });
+
+  it('leaves a network wait of a cut-off phone’s at boot, says so, and opens it on the user’s /pr', async () => {
+    const { r, d, calls } = await waitedAtBoot('[]'), said = (): string => { const row = r.store.task(r.id); return row.ok ? row.value?.lastAction ?? '' : ''; };
+    markCutOff(r.store, r.id);
+    expect(rearmWaitingPrs(d, r.repo, { dial: 'full-auto' })).toEqual([r.id]);
+    expect(await until(() => said().includes('a phone that was cut off started it'), WAIT_MS)).toBe(true);
+    expect([calls.filter((c) => c[1] === 'create'), pushedTo(r)]).toEqual([[], '']);
+    expect((await prTask(d, r.repo, r.id)).ok).toBe(true);
+    await openedOnce(r, calls);
   });
 
   // With the jail off the workers ran unconfined: the PR a restart would open unasked is held, and its row says why.

@@ -1,8 +1,11 @@
 // Reuse the reserved repair commit after a crash, including when the remote already carries it.
 import { err, ok, type Result } from '../core/result.js';
-import type { PrRow } from '../memory/store.js';
+import { taskIn, type PrRow } from '../memory/store.js';
+import { BY_CUT_PHONE } from '../memory/phone-cut.js';
 import type { PrFixDeps, PrRepair } from './pr-fix.js';
 import { mayBriefy, unattendedIf } from './own-delivery.js';
+import { cutHolds } from './merge-wait.js';
+import { unlessWhy, whyNot } from '../core/cut-off.js';
 import { prSnapshot, sayPrState } from './pr-open.js';
 import { WATCHED } from './pr-outside.js';
 import { git } from './results.js';
@@ -84,18 +87,35 @@ const resumeFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair, sha: string): P
   return planned.ok ? ok({ sha: planned.value, published: false }) : planned;
 };
 
-const mayPush = (d: PrFixDeps, pr: PrRow): Result<void, string> => {
+/** Why a cut-off phone holds this push: on full-auto the pull request's work decides, and on every dial a repair that
+ *  phone set going (`pr-fix.ts wanted`). One the user said yes to is held on full-auto alone, as part of a phone's work. */
+const cutOf = (d: PrFixDeps, pr: PrRow, fix: PrRepair): string | null => {
+  const held = d.auto() ? cutHolds(d.store, pr.workId) : null;
+  if (held !== null || taskIn(d.store, fix.id)?.origin?.facts?.phone !== true) return held;
+  return cutHolds(d.store, fix.id) === null ? null : BY_CUT_PHONE;
+};
+const mayPush = (d: PrFixDeps, pr: PrRow, fix: PrRepair): Result<void, string> => {
   // On full-auto the fix was filed and pushed unasked (`pr-fix.ts`); on any other dial you said yes to it first.
-  const allowed = mayBriefy(unattendedIf({}, { auto: d.auto() }), 'push');
+  const allowed = unlessWhy(cutOf(d, pr, fix), () => mayBriefy(unattendedIf({}, { auto: d.auto() }), 'push'));
   // …and a yes that comes after its PR was stopped or closed is a yes to nothing.
   const { state } = prSnapshot(d.store, pr.workId);
   if (allowed.ok && state !== pr.state && !WATCHED.has(state)) throw new RepairRefused(`the PR was ${state} before its repair was pushed`);
   return allowed;
 };
 
+/** The repair pushed, asked once more whether it may be when its commits are read. */
+const sent = async (d: PrFixDeps, pr: PrRow, fix: PrRepair, sha: string): Promise<Result<string, string>> => {
+  const still = (): string | null => whyNot(mayPush(d, pr, fix));
+  const pushed = await pushChecked(git, d.cwd, { remote: 'origin', sha, branch: pr.branch, still });
+  if (pushed.ok) return ok(sha);
+  // What holds it back here is no failure of the host's, which would be tried again.
+  const held = still();
+  return held === null ? remoteErr(`push failed: ${pushed.error}`) : err(held);
+};
+
 /** The fix merged with the PR's head, pushed without force — judged like every push of Briefy's. */
 export const pushFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<Result<string, string>> => {
-  const allowed = mayPush(d, pr);
+  const allowed = mayPush(d, pr, fix);
   if (!allowed.ok) return allowed;
   const pending = pr.seen.find((key) => key.startsWith(`publishing:${fix.id}:`));
   const planned = pending === undefined ? await planFix(d, pr, fix) : ok(pending.split(':')[3] ?? '');
@@ -108,6 +128,5 @@ export const pushFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<R
     if (resumed.value.published) return ok(resumed.value.sha);
     sha = resumed.value.sha;
   }
-  const pushed = await pushChecked(git, d.cwd, { remote: 'origin', sha, branch: pr.branch });
-  return pushed.ok ? ok(sha) : remoteErr(`push failed: ${pushed.error}`);
+  return sent(d, pr, fix, sha);
 };

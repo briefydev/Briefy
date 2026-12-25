@@ -16,6 +16,9 @@ export const unlessCut = async <T>(off: Off | undefined, work: () => Promise<Res
   const why = off?.() ?? null;
   return why === null ? work() : err(why);
 };
+/** The same where nothing is waited for: `next`, or why not. */
+export const unlessWhy = <T>(why: string | null, next: () => Result<T, string>): Result<T, string> => (why === null ? next() : err(why));
+export const whyNot = (r: Result<unknown, string>): string | null => (r.ok ? null : r.error);
 /** Where a card's answer leaves the `off` of who gave it (`ask.ts answeredOff`). */
 export type Asked = { off?: Off | undefined };
 

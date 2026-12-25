@@ -44,9 +44,9 @@ export type Asker = {
    *  the id the client sees has to be the id that answers it (R27 session: every approval was refused). */
   readonly ask: (text: string, options: readonly string[], extra?: AskExtra) => Promise<string>;
   /** `off`: why what the answer sets going is not begun once its own wait is over (`answeredOff`).
-   *  `by`: `owner` from the door a person answers through (`handlers.ts question.answer`), `here` at their own terminal; Briefy closing a card
+   *  `by`: `owner` from the door a person answers through (`handlers.ts question.answer`), `here` at their own terminal, `phone` by the relay; Briefy closing a card
    *  itself leaves it out, so its words are never taken as yours (`delivery.ts`). */
-  readonly answer: (questionId: string, answer: string, by?: 'owner' | 'here', off?: Off) => boolean;
+  readonly answer: (questionId: string, answer: string, by?: 'owner' | 'here' | 'phone', off?: Off) => boolean;
   readonly pending: () => readonly PendingQuestion[];
   /** The open cards this folder's chat is told of, as its windows open them (`opensHere`); `pending` has every repo's. */
   readonly here: () => readonly PendingQuestion[];
@@ -205,7 +205,7 @@ export const createAsker = (bus: EventBus): Asker => {
   const waiting = new Map<string, Waiting>();
   const closed = new Map<string, Kept>();
   /** The card closed: whoever raised it is answered `text`, and `why` is kept for an answer that comes after. */
-  const close = (questionId: string, text: string, why: string, by?: 'owner' | 'here'): boolean => {
+  const close = (questionId: string, text: string, why: string, by?: 'owner' | 'here' | 'phone'): boolean => {
     const entry = waiting.get(questionId);
     if (!entry) return false;
     waiting.delete(questionId);
@@ -213,7 +213,7 @@ export const createAsker = (bus: EventBus): Asker => {
     remember(closed, questionId, { ...(entry.question.taskId === undefined ? {} : { taskId: entry.question.taskId }), why: keptWhy(why, text, entry.question), ...given });
     // A secret card's words reach the one who asked and nobody else: the bus, the transcript and every replay
     // hear the mask (T43).
-    bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...(by === undefined ? {} : { by: 'owner' }) });
+    bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...(by === undefined ? {} : { by: 'owner' }), ...(by === 'phone' ? { phone: true } : {}) });
     if (by === 'here') entry.answeredHere?.();
     entry.resolve(text);
     return true;
@@ -221,7 +221,7 @@ export const createAsker = (bus: EventBus): Asker => {
   /** **The same answer again** (a reconnect): a client whose socket went before the daemon's ok reached it sends what it
    *  was holding once more (`card-close.ts sendsHeldAnswers`). The card it already closed takes it as said, and nothing
    *  is decided twice; any other answer to a closed card is still refused, told why. */
-  const answer = (questionId: string, text: string, by?: 'owner' | 'here', off?: Off): boolean => { waiting.get(questionId)?.answeredOff?.(off); return close(questionId, text, whyOf(text), by) || closed.get(questionId)?.given === seal(text); };
+  const answer = (questionId: string, text: string, by?: 'owner' | 'here' | 'phone', off?: Off): boolean => { waiting.get(questionId)?.answeredOff?.(off); return close(questionId, text, whyOf(text), by) || closed.get(questionId)?.given === seal(text); };
   /** Every open card `pick` takes, closed with `text`: how many there were. */
   const closeAll = (pick: (w: Waiting) => boolean, text: string, why = whyOf(text)): number => {
     const ids = [...waiting].flatMap(([id, w]) => (pick(w) ? [id] : []));
