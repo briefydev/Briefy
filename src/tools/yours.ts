@@ -7,10 +7,13 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { within } from '../core/files.js';
 import { tryCatch } from '../core/result.js';
+import { bodiless } from '../core/shell-line.js';
 import { commandsOf, programsIn } from '../core/shell-pieces.js';
+import { scan } from '../core/shell-scan.js';
 import { segmentLoses } from '../harness/shell.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
+import { patchChanges } from '../workers/tool-calls.js';
 
 type Words = readonly string[];
 const named = (rest: Words): Words => rest.filter((w) => !w.startsWith('-'));
@@ -40,6 +43,8 @@ const TAKES: Readonly<Record<string, (rest: Words) => Words>> = {
 const FOUND_LOST = /(?:^|[\s/;&|])(?:rm|rmdir|unlink|shred|mv|trash)(?:\s|$)/u;
 /** Programs that only copy: where their place cannot be read, the files the line names are what they read. */
 const COPIES: ReadonlySet<string> = new Set(['cp', 'ln', 'ffmpeg']);
+/** The words that apply a patch: what it takes away is named in the patch alone, their heredoc or an argument. */
+const PATCHES: ReadonlySet<string> = new Set(['apply_patch', 'applypatch']);
 /** A folder `mktemp` makes, wherever the line puts it. */
 const MADE_TEMP = /\$\(\s*mktemp\b[^()]*\)|`\s*mktemp\b[^`]*`/gu;
 
@@ -79,6 +84,7 @@ const namedOn = (command: string): Words => {
 const takenBy = async (cwd: string, line: string, o: { readonly temp: string | null; readonly emptied: (place: string) => boolean }): Promise<{ readonly places: readonly Place[]; readonly unsure: boolean }> => {
   const command = line.replace(MADE_TEMP, join(tmpdir(), 'made'));
   const shell = followed(cwd, o.temp);
+  const code = bodiless(command), { heredocs } = scan(command);
   /** Programs that lose a place only the shell can know. */
   const unread: string[] = [];
   const places = (words: Words, o: { readonly file: boolean }): readonly Place[] => words.flatMap((w) => { const at = shell.placed(w); return at === null ? [] : [{ at, tail: tailOf(shell.filled(w)), file: o.file }]; });
@@ -98,17 +104,24 @@ const takenBy = async (cwd: string, line: string, o: { readonly temp: string | n
     const to = program === 'mv' ? shell.placed(named(rest).at(-1) ?? '') : null;
     return to !== null && o.emptied(to) ? places(named(rest).slice(0, -1), { file: false }) : [];
   };
+  /** The files a patch takes away, each by its name as it is, in the folder the line is in by then. */
+  const patched = ({ words, from, to }: ReturnType<typeof commandsOf>[number]): readonly Place[] => {
+    const { removed } = patchChanges([...words.map((w) => w.said), ...heredocs.filter((h) => h.at >= from && h.at < to).map((h) => command.slice(h.body + 1, h.close))].join('\n'));
+    if (removed.length > 0 && shell.placed('.') === null) unread.push('a patch');
+    return removed.map((name) => ({ at: resolve(shell.here(), name), tail: '', file: false }));
+  };
   const taken: Place[] = [];
-  for (const c of commandsOf(command)) {
+  for (const c of commandsOf(code)) {
     const words = c.words.map((w) => w.said);
-    const program = basename(programsIn(command.slice(c.from, c.to)).at(-1)?.said ?? '');
+    const program = basename(programsIn(code.slice(c.from, c.to)).at(-1)?.said ?? '');
     const rest = words.slice(words.findIndex((w) => basename(w) === program) + 1);
     if (program === '') shell.set(words);
     taken.push(...places(c.targets.filter(([, how]) => ['>', '>|', '&>', '>&'].includes(how)).map(([to]) => to.said), { file: true }));
+    if (PATCHES.has(program)) taken.push(...patched(c));
     if (program === 'cd') shell.cd(rest[0] ?? '~');
     else taken.push(...(await takenIn(program, words, rest)));
   }
-  return unread.length > 0 ? { places: [...taken, ...places(namedOn(command), { file: false })], unsure: true } : { places: taken, unsure: false };
+  return unread.length > 0 ? { places: [...taken, ...places(namedOn(code), { file: false })], unsure: true } : { places: taken, unsure: false };
 };
 
 /** Where nothing is kept, so nothing is lost. */
