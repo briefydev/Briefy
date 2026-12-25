@@ -1236,9 +1236,10 @@ sandbox too:
   (`DENO_DIR`), Puppeteer's browsers (`PUPPETEER_CACHE_DIR`), Corepack's package managers (`COREPACK_HOME`), Hugging
   Face's downloaded models (`HF_HUB_CACHE`, never the rest of `HF_HOME`, which holds your token) and torch's
   (`TORCH_HOME`), each where you set the variable or at the tool's own default; on macOS, node-gyp's headers in
-  `~/Library/Caches/node-gyp` too, and Electron's in `~/.electron-gyp`. Gradle, .NET, CocoaPods, Electron, electron-builder and
+  `~/Library/Caches/node-gyp` too, Electron's in `~/.electron-gyp`, and the Electrons you downloaded in `~/Library/Caches/electron`. Gradle, .NET, CocoaPods, Electron, electron-builder and
   Android's tools write their homes and caches to Briefy's own tool home, so the first build downloads what it needs again, the
-  Maven that a project's `mvnw` names too. Maven 3.9 and later reads your `~/.m2/repository` first, keeps its downloads for every task, and shows what
+  Maven that a project's `mvnw` names too. On macOS, electron-builder 26.10 and later downloads Electron at each packaging, unless yours has that version;
+  Electron Forge and `@electron/packager` need it there, or a `cacheRoot` in the project (`packagerConfig.download` in Forge). Maven 3.9 and later reads your `~/.m2/repository` first, keeps its downloads for every task, and shows what
   `mvn install` puts there to the same task alone, or to every task of the same goal, with their checks and their merge, until that work is merged or dropped. A Maven before 3.9, and one
   that an older `mvnw` starts by its own jar, uses your own `~/.m2/repository`, which the sandbox only reads: it builds with what is there, and stops where it has to download or install
   something. NuGet reads the packages in your `~/.nuget/packages` first. A sandboxed .NET build

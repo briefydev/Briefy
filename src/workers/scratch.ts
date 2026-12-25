@@ -70,13 +70,16 @@ const dotnetEnv = (home: string): Record<string, string> => ({
  *  places (go-http, 2026-12-05: `go test` failed at setup), and a program put in `~/.bun/bin` would run outside the jail
  *  later. The real home stays read-only, so settings kept there for these tools (a company Go proxy) are not read.
  *  Maven reads your own downloads first (its `tail`, from 3.9), and its wrapper keeps the Mavens it installs in a home of its own. node-gyp takes its headers' folder by this name with no
- *  warning from npm; the headers you have are read instead, and on Linux it follows the jail's XDG cache. */
+ *  warning from npm; the headers you have are read instead, and on Linux it follows the jail's XDG cache.
+ *  On macOS electron-builder keeps its Electron in your cache folder whatever Electron's own variable says: up to 26.9 one
+ *  of its own moves it, and from 26.10 it is told to write no cache (`ElectronDownloadCacheMode.ReadOnly`). */
 const toolHomeEnv = (work: string, scratch?: string, home: string = toolHome()): Record<string, string> => ({
   GOPATH: join(home, 'go'), GOMODCACHE: join(home, 'go', 'pkg', 'mod'), GOCACHE: join(home, 'go-build'), CARGO_HOME: join(home, 'cargo'),
   PIP_CACHE_DIR: join(home, 'pip'), UV_CACHE_DIR: join(home, 'uv'), BUN_INSTALL_CACHE_DIR: join(home, 'bun'), YARN_GLOBAL_FOLDER: join(home, 'yarn'),
   ...gradleEnv(home, scratch), MAVEN_USER_HOME: join(home, 'maven-wrapper'), MAVEN_ARGS: mavenArgs(home, work),
   CP_HOME_DIR: join(home, 'cocoapods'), CP_CACHE_DIR: join(home, 'cocoapods-cache'), ANDROID_USER_HOME: join(home, 'android'),
   electron_config_cache: join(home, 'electron'), ELECTRON_BUILDER_CACHE: join(home, 'electron-builder'), ...dotnetEnv(home),
+  ...(process.platform === 'darwin' ? { ELECTRON_CACHE: join(home, 'electron'), ELECTRON_DOWNLOAD_CACHE_MODE: '1' } : {}),
   ...(process.platform === 'darwin' && existing([join(homedir(), 'Library', 'Caches', 'node-gyp')]).length === 0 ? { npm_package_config_node_gyp_devdir: join(home, 'node-gyp') } : {}),
 });
 /** Maven's repository: a download is every sandbox's, and what `mvn install` puts there is seen by the same work alone. The

@@ -130,6 +130,7 @@ const toolArgs = (scratch: string | undefined, work: string): readonly string[] 
     `CP_HOME_DIR=${join(home, 'cocoapods')}`, `CP_CACHE_DIR=${join(home, 'cocoapods-cache')}`, `ANDROID_USER_HOME=${join(home, 'android')}`,
     `electron_config_cache=${join(home, 'electron')}`, `ELECTRON_BUILDER_CACHE=${join(home, 'electron-builder')}`, `DOTNET_CLI_HOME=${join(home, 'dotnet')}`, 'DOTNET_GENERATE_ASPNET_CERTIFICATE=false', `DOTNET_CLI_TELEMETRY_OPTOUT=${process.env['DOTNET_CLI_TELEMETRY_OPTOUT'] ?? '1'}`, `DOTNET_SDK_VULNERABILITY_CHECK_DISABLE=${process.env['DOTNET_SDK_VULNERABILITY_CHECK_DISABLE'] ?? 'true'}`, `NUGET_HTTP_CACHE_PATH=${join(home, 'nuget-http')}`,
     ...(existsSync(join(homedir(), '.nuget', 'packages')) ? [`NUGET_FALLBACK_PACKAGES=${join(homedir(), '.nuget', 'packages')}`] : []),
+    ...(process.platform === 'darwin' ? [`ELECTRON_CACHE=${join(home, 'electron')}`, 'ELECTRON_DOWNLOAD_CACHE_MODE=1'] : []),
     ...(process.platform === 'darwin' && !existsSync(join(homedir(), 'Library', 'Caches', 'node-gyp')) ? [`npm_package_config_node_gyp_devdir=${join(home, 'node-gyp')}`] : [])];
 };
 

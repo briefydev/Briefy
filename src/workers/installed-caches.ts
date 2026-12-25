@@ -62,7 +62,8 @@ const SDKS: readonly Row[] = [{ name: 'ANDROID_HOME', at: androidSdk }, ...LOCAT
  *  Deno's modules (`deno info`), Puppeteer's configuration, Corepack's package managers (`COREPACK_HOME`, read in its
  *  source), huggingface_hub's hub — never `HF_HOME` whole, which holds the token — and torch.hub's home. node-gyp's
  *  headers on macOS (env-paths) are opened alone: npm warns on every command that names its `devdir`, and on Linux they
- *  follow the jail's own XDG cache. */
+ *  follow the jail's own XDG cache. So are the Electrons you downloaded (`@electron/get`, each by a hash of its address):
+ *  its reader fails on one it sees and cannot open. */
 const INSTALLED: readonly Row[] = [
   { name: 'PLAYWRIGHT_BROWSERS_PATH', at: (env, home) => namedOr(env, 'PLAYWRIGHT_BROWSERS_PATH', () => join(userCache(env, home), 'ms-playwright')) },
   { name: 'CYPRESS_CACHE_FOLDER', at: (env, home) => namedOr(env, 'CYPRESS_CACHE_FOLDER', () => join(userCache(env, home), 'Cypress')) },
@@ -74,7 +75,7 @@ const INSTALLED: readonly Row[] = [
     return hfHome === null ? null : join(hfHome, 'hub');
   })) },
   { name: 'TORCH_HOME', at: (env, home) => namedOr(env, 'TORCH_HOME', () => join(xdgCache(env, home), 'torch')) },
-  { at: (_, home) => (process.platform === 'darwin' ? join(home, 'Library', 'Caches', 'node-gyp') : null) },
+  ...['node-gyp', 'electron'].map((name) => ({ at: (_: NodeJS.ProcessEnv, home: string) => (process.platform === 'darwin' ? join(home, 'Library', 'Caches', name) : null) })),
   ...DOWNLOADED.map((d) => (typeof d === 'function' ? { at: d } : d)),
 ];
 

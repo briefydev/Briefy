@@ -1357,6 +1357,16 @@ describe("the home's line", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  onHost('reads an Electron you downloaded on macOS, and changes none', (ctx) => {
+    needs(ctx, { 'the macOS sandbox': hostBackend() === 'seatbelt' });
+    const root = realpathSync(outsideScratch()), home = join(root, 'home'), worktree = join(root, 'wt'), cached = join(home, 'Library', 'Caches', 'electron', 'a1');
+    for (const dir of [worktree, cached]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(cached, 'electron.zip'), 'kept');
+    const { file, args } = jailFor(spec({ backend: hostBackend(), home, worktree, writable: [] })).wrap('/bin/sh', ['-c', 'cat "$1/electron.zip"; echo other > "$1/electron.zip"; echo new > "$1/new.zip"; rm -f "$1/electron.zip"; echo " ran"', 'sh', cached]);
+    const ran = spawnSync(file, [...args], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS });
+    expect([ran.stdout, readdirSync(cached), readFileSync(join(cached, 'electron.zip'), 'utf8')], ran.stderr).toEqual(['kept ran\n', ['electron.zip'], 'kept']);
+  });
+
   onHost('starts a command where a log and a folder opened to it are gone since the jail was drawn', () => {
     const root = realpathSync(outsideScratch()), home = join(root, 'home'), worktree = join(root, 'wt'), log = join(paths.home, `gone-${String(process.pid)}.log`);
     for (const dir of [worktree, join(home, '.mytool', 'bin'), paths.home]) mkdirSync(dir, { recursive: true });
