@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { saidFor } from './card-keys.js';
 import { addressedCard, answerable, barAt, choicesFor, typedHint, walkable } from './card-model.js';
 import { PLAN_ANSWERS } from '../core/goal.js';
 import type { Question } from './state.js';
@@ -47,6 +48,10 @@ describe('the one card model (S5, S6)', () => {
     const verify: Question = { questionId: 'verify-12-0', text: 'the verifier refused the report — `test` failed\ntest:\nFAIL sum', options: ['retry', 'accept', 'kill'], kind: 'question', consequences: { retry: 'sends it back with what failed', accept: 'takes the work as done', kill: 'stops it and keeps the branch' } };
     expect(choicesFor(verify).map((c) => `${c.key} ${c.label} → ${c.answer}`)).toEqual(['r retry → retry', 'a accept → accept', 'k kill → kill', 's Tell it what to do instead → ']);
     expect(choicesFor(verify).map((c) => c.cost)).toEqual(['sends it back with what failed', 'takes the work as done', 'stops it and keeps the branch', undefined]);
+    // An option the model named takes its words from the card alone, whatever the word is.
+    const named = { ...yn, options: ['constructor', 'toString'], consequences: { toString: 'prints it' } };
+    expect(choicesFor(named).slice(0, 2)).toEqual([{ key: '1', answer: 'constructor', short: 'constructor', label: 'constructor' }, { key: '2', answer: 'toString', short: 'toString', label: 'toString', cost: 'prints it' }]);
+    expect(saidFor(named, 'constructor')).toMatch(/ · constructor$/u);
     const free: Question = { questionId: 'q2', text: 'which auth scheme?', options: [], kind: 'question' };
     // Words alone: its one row opens the field and sends nothing by itself (#62 — with no row, ↵ took nothing).
     expect(choicesFor(free).map((c) => ({ label: c.label, answer: c.answer, words: c.words }))).toEqual([{ label: 'Type your answer', answer: '', words: true }]);
