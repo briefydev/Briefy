@@ -636,7 +636,7 @@ export type RoomDoor = {
   readonly resident?: true;
   /** Made ready before it opens, in the room's `home`, as its jail reads (`reads`): your skills, where they live. Returns
    *  what it left out, and why (`RoomNews` `setup`). */
-  readonly prepare?: (room: { readonly home: string; readonly reads: (path: string) => boolean }) => Promise<readonly string[]>;
+  readonly prepare?: (room: { readonly home: string; readonly cwd: string; /** The CLI. */ readonly file: string; /** What a program run in that home is held by. */ readonly jail: Pick<Jail, 'wrap'>; readonly reads: (path: string) => boolean }) => Promise<readonly string[]>;
   readonly ready: () => Promise<Result<RoomCli, string>>;
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;

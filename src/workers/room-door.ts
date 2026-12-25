@@ -97,6 +97,8 @@ export type DoorSpec = {
   readonly pkg?: string;
   /** The home readied, and what the CLI is told to find it by. */
   readonly home: (r: Readied) => Readonly<Record<string, string>>;
+  /** What comes before the CLI starts (`RoomDoor.prepare`), after its login's forwarder is up. */
+  readonly prepare?: RoomDoor['prepare'];
   readonly args: (r: RoomSpawn, home: string, masked: Masked | null) => readonly string[];
   readonly titles: Titles | null;
   readonly floor: 'ask' | 'deny';
@@ -127,7 +129,8 @@ export const roomDoor =
   (s: DoorSpec) =>
   (capability: Capability): RoomDoor => ({
     resident: true,
-    ...(s.masked === undefined ? {} : { masks: true as const, prepare: async () => { await s.masked?.masks.ready(); return []; } }),
+    ...(s.masked === undefined ? {} : { masks: true as const }),
+    prepare: async (room) => { await s.masked?.masks.ready(); return (await s.prepare?.(room)) ?? []; },
     ready: async () => {
       await s.masked?.masks.ready();
       return readyCli({ cli: s.cli, file: fileOf(s), versions: s.versions, update: s.update });

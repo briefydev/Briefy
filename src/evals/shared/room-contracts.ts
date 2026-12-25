@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import type { RoomCli, RoomDoor } from '../../workers/adapter.js';
 import { roomArgs as copilotArgs } from '../../workers/copilot-room.js';
 import { roomArgs as cursorArgs } from '../../workers/cursor-room.js';
-import { geminiHome, roomArgs as geminiArgs } from '../../workers/gemini-room.js';
+import { geminiHome, linked, roomArgs as geminiArgs } from '../../workers/gemini-room.js';
 import { opencodeHome, roomArgs as opencodeArgs } from '../../workers/opencode-room.js';
 import { roomArgs as aiderArgs } from '../../workers/aider-room.js';
 import { kiloHome } from '../../workers/kilo-room.js';
@@ -28,6 +28,7 @@ import { roomOnlyAdapters } from '../../workers/index.js';
 import { privateHome, tempDir, tempRepo } from '../../workers/fixture.js';
 import { attempt, tryCatch } from '../../core/result.js';
 import { held, type Checks } from '../kit.js';
+import { unjailed } from '../../workers/jail.js';
 
 const ASK_MS = 60_000;
 const SESSION = '00000000-0000-4000-8000-000000000160';
@@ -125,6 +126,7 @@ const pluginLoads =
 /** What each CLI can say with no session: the room's hooks load, the repo's do not. */
 const LOADS: Readonly<Record<string, (a: Asked) => Promise<Found>>> = {
   gemini: async (a) => {
+    await linked({ home: a.home, cwd: a.repo, file: a.cli.file, reads: () => true, jail: unjailed() });
     const listed = await said(a.cli.file, ['extensions', 'list'], { cwd: a.repo, env: geminiHome({ home: a.home, facts: a.facts, cwd: a.repo, token: null, masked: null }) });
     return extensionChecks(listed);
   },
