@@ -8,15 +8,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "change 5000", ms: 5000, dial: "" }
-          - { name: "change 300", ms: 300, dial: "" }
+          - { name: "main 5000", ms: 5000, dial: "" }
     name: "${{ matrix.name }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
-      - run: git checkout -q 007cd138f0b2e564964745f0e2a128df33058f1e && git log -1 --format='at %H %s'
+      - run: git checkout -q 72f14158d144c0c2c9f54ad243a6c9ad03a3c0de && git log -1 --format='at %H %s'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version-file: .nvmrc, cache: npm }
       - run: |
@@ -48,7 +47,8 @@ jobs:
             const over = await Promise.race([untilQuiet(b.bus, SETTLED_MS, () => stopped(b, id)).then(() => 'quiet'), new Promise<string>((go) => setTimeout(() => { go('stood'); }, 20_000))]);
             const r = rowOf(b, id);
             console.log(`TRACE ${over} state=${r?.state ?? '-'} last=${JSON.stringify(r?.lastAction ?? '')} after=${String(Date.now() - t0)}ms`);
-            if (over === 'stood' || (globalThis as any).__shown === undefined) {
+            { const { execFileSync: sh } = await import('node:child_process'); console.log(`ENDED ${over} state=${r?.state ?? '-'} legs=${String((globalThis as any).__legs ?? 0)} onmain=${sh('git', ['-C', repo, 'ls-tree', '--name-only', 'main'], { encoding: 'utf8' }).includes('proof.txt')}`); (globalThis as any).__legs = 0; }
+              if (over === 'stood' || (globalThis as any).__shown === undefined) {
               (globalThis as any).__shown = true;
               console.log(trace.join('\\n'));
               console.log('HOLDS ' + JSON.stringify(b.tasks.holding?.() ?? []) + ' GIT ' + JSON.stringify([...((globalThis as any).__git ?? new Map()).values()]) + ' ACTIVE ' + JSON.stringify((process as any).getActiveResourcesInfo?.() ?? []));
@@ -63,6 +63,8 @@ jobs:
           s = open('src/harness/parking.test.ts').read()
           a = "  it('raises no card, and its next leg runs at once', async () => {"
           assert s.count(a) == 1
+          assert s.count('      sent.push(input);\n') == 1
+          s = s.replace('      sent.push(input);\n', '      sent.push(input); (globalThis as any).__legs = ((globalThis as any).__legs ?? 0) + 1;\n')
           open('src/harness/parking-many.test.ts', 'w').write(s.replace(a, "  it.for(Array.from({ length: 20 }, (_, i) => i))('raises no card, and its next leg runs at once %i', async () => {"))
           P
       - name: twenty
@@ -72,4 +74,5 @@ jobs:
           echo "COUNT quiet $(grep -a -c 'TRACE quiet' many.log) stood $(grep -a -c 'TRACE stood' many.log)"
           grep -ahE '^TRACE' many.log | sed -E 's/after=[0-9]+ms//' | sort | uniq -c
           grep -ahE '✓|×|AssertionError|merged state' many.log | cut -c1-200 | sort | uniq -c | head -30
+          grep -aoE 'ENDED [a-z]+ state=[a-z]+ legs=[0-9]+ onmain=[a-z]+' many.log | sort | uniq -c
           echo "=== trace"; grep -ahE '^ *[0-9]+ [a-z]+\.[A-Za-z]+ row=|^before|^TRACE|^HOLDS' many.log | cut -c1-300 | head -75
