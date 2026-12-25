@@ -16,7 +16,7 @@ import * as terminal from './room-terminal.js';
 import { keepLocal, keepTrust, localProject } from './saved-rules-fixture.js';
 
 const TRUSTED = { hasTrustDialogAccepted: true }, SETTINGS = '.claude/settings.json';
-const OWN: OwnStart = { trusts: null, hooks: true, rules: { deny: [], ask: [], allow: [] }, memory: null, said: [] };
+const OWN: OwnStart = { trusts: null, hooks: true, rules: { deny: [], ask: [], allow: [] }, memory: null, hooksClosed: null, said: [] };
 /** The config folder of the user's own CLI, once `keepTrust` has made one. */
 const theirs = (): string => process.env['CLAUDE_CONFIG_DIR'] ?? '';
 const jsonAt = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
@@ -50,6 +50,15 @@ describe('what the user’s own CLI keeps for a repository', () => {
     await keepLocal(at[where] ?? file, off);
     const { hooks, said } = await ownStartOf(checkout);
     expect([hooks, said.join(' ')]).toEqual([false, expect.stringContaining('turn all hooks off')]);
+  });
+
+  it.each(['the user’s settings', 'the project’s', 'the project’s own of theirs', 'the checkout’s'])('may keep git from Briefy’s hooks folder where %s turn the CLI’s own sandbox on, whatever they close to reading where it is off', async (where) => {
+    const { repo, checkout, file } = await localProject(), denied = { permissions: { deny: ['Read(./.env)', 'Read(~/**)'] } };
+    const at: Readonly<Record<string, string>> = { 'the user’s settings': join(theirs(), 'settings.json'), 'the project’s': join(repo, SETTINGS), 'the checkout’s': join(checkout, SETTINGS) }, path = at[where] ?? file;
+    await keepLocal(path, { ...denied, sandbox: { enabled: false } });
+    expect((await ownStartOf(checkout)).hooksClosed).toBeNull();
+    await keepLocal(path, { sandbox: { enabled: true } });
+    expect((await ownStartOf(checkout)).hooksClosed).toBe('on by the setting sandbox.enabled');
   });
 });
 

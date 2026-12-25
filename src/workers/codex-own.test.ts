@@ -21,7 +21,7 @@ const written = (root: string, files: Readonly<Record<string, string>>): void =>
   }
 };
 /** Nothing of theirs but their hooks. */
-const OWN: OwnStart = { trusts: null, hooks: true, rules: NO_RULES, memory: null, said: [] };
+const OWN: OwnStart = { trusts: null, hooks: true, rules: NO_RULES, memory: null, hooksClosed: null, said: [] };
 /** The user's own Codex home, holding `files`. */
 const theirs = async (files: Readonly<Record<string, string>>): Promise<string> => {
   const own = realpathSync(await tempDir());
@@ -39,6 +39,14 @@ describe('what it takes from the user’s setup', () => {
     expect(await codexOwnStart(repo)).toEqual({ ...OWN, trusts: repo });
     written(repo, { '.codex/config.toml': '[features]\nhooks = false\n' });
     expect((await codexOwnStart(repo)).hooks).toBe(false);
+  });
+
+  it('may be kept from the hooks folder by a permission profile in the project’s config, which the user has yet to trust', async () => {
+    const repo = realpathSync(await tempRepo());
+    await theirs({});
+    expect(await codexOwnStart(repo)).toMatchObject({ trusts: null, hooksClosed: null });
+    written(repo, { '.codex/config.toml': 'default_permissions = "mine"\n' });
+    expect(await codexOwnStart(repo)).toMatchObject({ trusts: null, hooksClosed: `with a permission profile set in ${join(repo, '.codex/config.toml')}` });
   });
 
   it('says where the trust is still to be asked, and reads no setting of a project they have not trusted', async () => {

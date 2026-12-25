@@ -953,7 +953,11 @@ sandbox too:
   from, with your settings and the project's, your permission mode and your rules. Its row says there is no sandbox,
   and that the sites it reaches are not asked about. Its project's declared checks run with no sandbox while it does. A
   tab that still runs when Briefy starts again goes on as it was started. A tab of any other CLI stays in the sandbox
-  and its row says so.
+  and its row says so. On a git before 2.54 its pushes are asked about from a hooks folder of Briefy's, as in the chat
+  ("Pushes on an older git" below), and its row says that a command that installs git hooks may fail there. On such a
+  git, a tab whose CLI has its own sandbox switched on stays in Briefy's, and so does a Codex tab where your config, the
+  project's or an administrator's makes or names a permission profile that is not one of Codex's own; its row says which.
+  These settings are read when the tab starts. Git 2.54 or later has neither limit.
   The CLI marked ✳ asks you whether you trust the repository, unless it has recorded that you do. A yes in the tab is kept for
   that tab; another tab asks until you trust the repository in your own terminal. It reads the hooks, tool servers,
   skills, commands and agents in the task's own checkout, as it would in your terminal, and applies a hook that

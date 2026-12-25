@@ -19,23 +19,24 @@ import { keeperOperations, type HeldRoom } from './keeper-operations.js';
 import { NOT_STARTED } from './keeper-wire.js';
 import { keeperPacket } from './keeper-packet.js';
 import { PROTOCOL } from './keeper-place.js';
-import { environmentsHeld, NO_ENVIRONMENT, NO_SANDBOX, NOT_TAKEN_IN, PASSES_PROXY, type SessionsHeld } from './keeper-start.js';
+import { environmentsHeld, FROM_FOLDER, NO_ENVIRONMENT, NO_SANDBOX, NOT_TAKEN_IN, PASSES_PROXY, type SessionsHeld } from './keeper-start.js';
 import type { Masked } from './login-mask.js';
 import { callThrough, vendorStandIn } from './mask-fixture.js';
 import { onwardFor } from './onward.js';
 import type { OwnStart } from './own-start.js';
 import { asGiven, roomDoor } from './room-door.js';
 import { TerminalEnvironment } from './terminal-env.js';
+import type { Way } from './worker-git.js';
 
 const ID = 'room-1';
 const answer = z.object({ open: z.boolean(), news: z.array(z.object({ kind: z.string(), said: z.string().optional() })) });
-const OWN: OwnStart = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', said: [] };
+const OWN: OwnStart = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', hooksClosed: null, said: [] };
 const READS = { callsIn: () => [], shell: '$SHELL' } as const;
 const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonly environment: TerminalEnvironment | undefined; readonly joins?: boolean } => ({ environment: TerminalEnvironment.from(variables) });
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
  *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
-const holderOf = async ({ starting = () => undefined, held, opens: own, store = null, ...door }: Pick<RoomDoor, 'masks' | 'reads'> & { readonly store?: StoreAt | null; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; readonly opens?: RoomDoor['open'] } = {}) => {
+const holderOf = async ({ starting = () => undefined, held, opens: own, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads'> & { readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; readonly opens?: RoomDoor['open'] } = {}) => {
   const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
   mkdirSync(vendorHome);
   const jail: JailSpec = { backend: 'off', worktree: home, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
@@ -59,7 +60,7 @@ const holderOf = async ({ starting = () => undefined, held, opens: own, store = 
     ask: (method, value, signal) => { if (method === 'push') asks.push(signal); if (method === 'news') did.push(`told ${z.object({ news: z.object({ said: z.string() }) }).parse(value).news.said}`); return Promise.resolve(ok(null)); },
   });
   const operate = keeperOperations(rooms, opens, { closed: environments.drop, moved: () => undefined });
-  const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null) => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, own: OWN, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL, store });
+  const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null) => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, own: setup, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL, store });
   const ask = async (open?: ReturnType<typeof inTerminal>, token?: string) => {
     const said = await operate('open', packet(open, token));
     if (!said.ok) throw new Error(said.error);
@@ -119,7 +120,7 @@ describe('a session taken up only as it runs now', () => {
 
 describe('what the user’s own CLI gives a session', () => {
   onHost('reaches its home and its program where it runs with no sandbox, and neither where it was kept in one', async () => {
-    const open = await holderOf(), kept = await holderOf({ held: { unasked: () => Promise.resolve('git is too old') } });
+    const open = await holderOf(), kept = await holderOf({ held: { way: () => Promise.resolve(err('git is too old')) } });
     try {
       await open.ask(inTerminal());
       await kept.ask(inTerminal());
@@ -176,12 +177,24 @@ describe('git’s ask at a push of an open session', () => {
   });
 
   onHost('is asked for before it starts: where git would not ask, the session runs in the sandbox and its row says why', async () => {
-    const h = await holderOf({ held: { unasked: ({ PATH = '' }) => Promise.resolve(`${PATH}/git is too old`), pushes: () => Promise.reject(new Error('nothing is started')) } });
+    const h = await holderOf({ held: { way: ({ PATH = '' }) => Promise.resolve(err(`${PATH}/git is too old`)), pushes: () => Promise.reject(new Error('nothing is started')) } });
     try {
       expect(await h.ask(inTerminal({ PATH: '/old' }))).toEqual({ open: false, row: ['runs in the sandbox: /old/git is too old'] });
       expect(h.given[0]).not.toHaveProperty('environment');
       expect(h.given[0]?.calls).toBeUndefined();
     } finally { await h.end(); }
+  });
+
+  onHost('is asked from Briefy’s hooks folder on an older git, which its row says, and not where the CLI’s own sandbox may keep git from it', async () => {
+    const asked: unknown[] = [], pushes: SessionsHeld['pushes'] = (_ask, _variables, o) => { asked.push(o.way); return Promise.resolve({ env: {}, done: () => undefined }); };
+    const opened = async (way: Way, hooksClosed: string | null = null): Promise<unknown> => {
+      const h = await holderOf({ held: { way: () => Promise.resolve(ok(way)), pushes }, own: { ...OWN, hooksClosed } });
+      try { return await h.ask(inTerminal()); } finally { await h.end(); }
+    };
+    expect(await opened('folder')).toEqual({ open: true, row: [`${NO_SANDBOX} · ${FROM_FOLDER}`] });
+    expect(await opened('config', 'on by the setting x')).toEqual({ open: true, row: [NO_SANDBOX] });
+    expect(await opened('folder', 'on by the setting x')).toEqual({ open: false, row: [expect.stringMatching(/^runs in the sandbox: .* the CLI’s own sandbox, on by the setting x, may keep git from reading\. Git 2\.54 or later needs no such folder$/u)] });
+    expect(asked).toEqual(['folder', 'config']);
   });
 });
 

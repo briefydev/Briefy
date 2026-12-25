@@ -12,6 +12,9 @@ export const ownStart = z.object({
   rules: z.object({ deny: texts, ask: texts, allow: texts }).readonly(),
   /** The folder their own CLI keeps its memory of this repository in, which may not be there yet. */
   memory: z.string().nullable(),
+  /** How the CLI's own sandbox may keep git from reading Briefy's hooks folder, as the row says it (`worker-git.ts pastSandbox`);
+   *  null where it does not. */
+  hooksClosed: z.string().nullable(),
   /** What is left out, and why. */
   said: texts,
 }).readonly();

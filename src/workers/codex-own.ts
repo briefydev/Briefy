@@ -2,7 +2,7 @@
 // and Codex's own sandbox as they set it, and the project's config once they have trusted it. Its home is private
 // (`codex-beside.ts`).
 import { readdir, readFile } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { signInsHidden } from '../core/git-address.js';
 import { attempt, tryCatch } from '../core/result.js';
@@ -14,6 +14,7 @@ import { projectOf } from './claude-memory.js';
 import { NO_RULES } from './claude-settings.js';
 import type { HookTrust, TheirHooks } from './codex-hooks.js';
 import { hooksOff } from './codex-hooks-list.js';
+import { codexSandbox } from './codex-switches.js';
 import { real } from './jail-paths.js';
 import { wholeWritten, writtenText } from './jail-written.js';
 import type { OwnStart } from './own-start.js';
@@ -52,10 +53,14 @@ const NO_VARIABLES = `the variables in your Codex folder’s ${VARIABLES} are le
 
 export const codexOwnStart = async (checkout: string): Promise<OwnStart> => {
   const main = projectOf(checkout), home = codexHome();
-  const [theirs, project, beside] = await Promise.all([configAt(join(home, CONFIG)), projectAt(checkout), tryCatch(() => readdir(home))]);
+  const [theirs, project, beside, closed] = await Promise.all([
+    configAt(join(home, CONFIG)), projectAt(checkout), tryCatch(() => readdir(home)),
+    // The project's counts before the user trusts it, which they may do in the session.
+    codexSandbox([dirname(projectConfig(checkout))]),
+  ]);
   const trusted = main !== null && trusts(theirs, main), hooks = hooksOn(theirs) && (!trusted || hooksOn(project));
   const said = [...(trusted ? [] : [UNTRUSTED]), ...(hooks ? [] : [NO_HOOKS]), ...(beside.ok && beside.value.includes(VARIABLES) ? [NO_VARIABLES] : [])];
-  return { trusts: trusted ? main : null, hooks, rules: NO_RULES, memory: null, said };
+  return { trusts: trusted ? main : null, hooks, rules: NO_RULES, memory: null, hooksClosed: closed ?? null, said };
 };
 
 /** The user's own instructions, by the first of these names that has any, then Briefy's word. Codex reads the repository's itself. */

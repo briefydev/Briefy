@@ -5,6 +5,7 @@ import { INSTRUCTIONS_ONLY } from './claude-home.js';
 import { openRules } from './claude-local.js';
 import { ownMemoryOf, projectOf } from './claude-memory.js';
 import { joinedRules, NO_RULES, rulesIn, type Rules } from './claude-settings.js';
+import { ownSandbox } from './claude-switches.js';
 import { real } from './jail-paths.js';
 import { FOLDER_SETTINGS, objectIn, ownFolder, SETTINGS, terminalSettings } from './own-config.js';
 import type { OwnStart } from './own-start.js';
@@ -20,8 +21,8 @@ const UNTRUSTED = 'your own CLI has no record that you trust this repository, so
 const NO_HOOKS = 'your settings turn all hooks off, so the project’s settings are not read: its hooks, tool servers, skills, agents and commands are left out, and its permission rules are kept';
 
 export const ownStartOf = async (checkout: string): Promise<OwnStart> => {
-  const main = projectOf(checkout), [{ rules, said }, trusted, hooks] = await Promise.all([openRules(checkout), userTrustsRepo(checkout), hooksRun(main)]);
-  return { trusts: trusted ? main : null, hooks, rules: rules ?? NO_RULES, memory: ownMemoryOf(checkout), said: [...said, ...(trusted ? [] : [UNTRUSTED]), ...(hooks ? [] : [NO_HOOKS])] };
+  const main = projectOf(checkout), [{ rules, said }, trusted, hooks, hooksClosed] = await Promise.all([openRules(checkout), userTrustsRepo(checkout), hooksRun(main), ownSandbox([...new Set([main ?? checkout, checkout])])]);
+  return { trusts: trusted ? main : null, hooks, rules: rules ?? NO_RULES, memory: ownMemoryOf(checkout), hooksClosed: hooksClosed ?? null, said: [...said, ...(trusted ? [] : [UNTRUSTED]), ...(hooks ? [] : [NO_HOOKS])] };
 };
 
 /** The user's settings as this session's own: a rule for a path beside them still means that path. */

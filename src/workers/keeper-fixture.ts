@@ -14,7 +14,7 @@ import { signalPid } from './jail-fixture.js';
 const STOP_MS = 2_000;
 
 /** What a holder does itself for its open sessions, where a test is about none of it. */
-export const SESSIONS_HELD: SessionsHeld = { unasked: () => Promise.resolve(null), pushes: () => Promise.resolve({ env: {}, done: () => undefined }), weigh: () => () => Promise.resolve(null) };
+export const SESSIONS_HELD: SessionsHeld = { way: () => Promise.resolve(ok('config')), pushes: () => Promise.resolve({ env: {}, done: () => undefined }), weigh: () => () => Promise.resolve(null) };
 
 export const keeperOwner = (home: string, packets: readonly KeeperSent[]): ChildProcess => {
   const code = `

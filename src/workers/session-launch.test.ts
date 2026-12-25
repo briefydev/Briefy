@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { err } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { rawSpawn, tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
 import { portOf } from './mask-fixture.js';
@@ -15,6 +15,7 @@ import type { PermissionRequest, RoomDoor, RoomPermit, RoomSpawn } from './adapt
 import { claudeCodeAdapter } from './claude-code.js';
 import { describePermission, isUnjailed } from './describe.js';
 import { workerEnv } from './env.js';
+import type { Way } from './worker-git.js';
 import { branchesIn, remotePair, went } from '../tools/fixture.js';
 import { sessionsHeld } from '../tools/session-held.js';
 import { openLaunch } from '../tools/session-launch.js';
@@ -30,14 +31,14 @@ const readsFor = ({ recorded, callsIn }: Kept): SessionReads => {
   return recorded ? own : { callsIn: callsIn ?? own.callsIn };
 };
 /** A session in a repo with a remote: what its cards said, each answered as `answers` has it, and its log. */
-const session = async (answers: readonly Said[] = [], kept: Kept = { recorded: true }) => {
+const session = async (answers: readonly Said[] = [], { way = 'config', ...kept }: Kept & { readonly way?: Way } = { recorded: true }) => {
   const { work, remote } = await remotePair(), log = join(work, '..', 'session.jsonl'), cards: { readonly req: PermissionRequest; readonly here: boolean }[] = [], heard: string[] = [];
   await writeFile(log, '');
   const calls = openLaunch.session({ cwd: work, reads: readsFor(kept), told: ({ kind }) => { heard.push(kind); return undefined; }, permit: (req, _signal, how) => { cards.push({ req, here: how?.here === true }); return Promise.resolve(answers[cards.length - 1] ?? null); } });
   const { asks, card, push, permit, told } = calls;
   if (asks === undefined || card === undefined || push === undefined || permit === undefined) throw new Error('the session was given no calls');
   let allowedCall: string | null = null;
-  const { env, done } = await sessionsHeld.pushes((told, signal) => push({ ...told, allowed: allowedCall }, signal), workerEnv());
+  const { env, done } = await sessionsHeld.pushes((told, signal) => push({ ...told, allowed: allowedCall }, signal), workerEnv(), { cwd: work, way });
   const record = (line: object): Promise<void> => appendFile(log, `${JSON.stringify(line)}\n`);
   const session = {
     work, remote, cards, done, told, heard,
@@ -65,6 +66,10 @@ describe('a push of a session with no sandbox', () => {
     expect(s.cards.map(({ here }) => here)).toEqual([true, true, true]);
     expect(s.cards[0]?.req.what).toContain(`git sends HEAD to refs/heads/main to origin (${s.remote})`);
   }));
+
+  it('is asked about from the hooks folder too, where its git runs no hook set in config', () => run(['deny', 'allow'], async (s) => {
+    expect([await s.pushes(), branchesIn(s.remote), await s.pushes(), branchesIn(s.remote), s.cards.length]).toEqual([false, '', true, 'main', 2]);
+  }, { recorded: true, way: 'folder' }));
 
   it.each([['on its card', 'card', 'allow'], ['in the terminal', 'terminal', null]] as const)('is asked about once where the command that names it is allowed %s, with its address', (_what, where, said) => run([said], async (s) => {
     expect(await s.asks('c-1')).toBe(`it publishes, to ${s.remote}`);
@@ -159,9 +164,16 @@ describe('the git a session’s commands start', () => {
     const dir = await tempDir(), startup = join(dir, 'startup'), git = join(dir, 'git');
     await writeFile(git, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(startup, `PATH=${dir}:$PATH\n`);
-    const asked = (more: object): Promise<string | null> => sessionsHeld.unasked({ ...workerEnv(), SHELL: '/bin/bash', ...more }, { cwd: dir, shell: '$SHELL' });
+    const asked = async (more: object): Promise<string> => { const way = await sessionsHeld.way({ ...workerEnv(), SHELL: '/bin/bash', ...more }, { cwd: dir, shell: '$SHELL' }); return way.ok ? way.value : way.error; };
     expect(await asked({ BASH_ENV: startup })).toContain(`${git} did not run a hook set in config`);
-    expect(await asked({}) ?? '').not.toContain(git);
+    expect(await asked({})).not.toContain(git);
+  });
+
+  onHost('is asked in one way in all of them, the hooks folder where one finds a git that runs no hook set in config', async () => {
+    const dir = await tempDir(), startup = join(dir, 'startup');
+    await writeFile(join(dir, 'git'), `#!/bin/sh\n[ "$3" != hook ] || { echo "error: cannot find a hook named pre-push" >&2; exit 1; }\nPATH=${JSON.stringify(process.env['PATH'] ?? '')}\nexec git "$@"\n`, { mode: 0o755 });
+    await writeFile(startup, `PATH=${dir}:$PATH\n`);
+    expect(await sessionsHeld.way({ ...workerEnv(), SHELL: '/bin/bash', BASH_ENV: startup }, { cwd: dir, shell: undefined })).toEqual(ok('folder'));
   });
 });
 

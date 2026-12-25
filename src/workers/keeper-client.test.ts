@@ -96,7 +96,7 @@ describe('a session asked for with no sandbox', () => {
   });
 
   it('is sent what the user’s own CLI gives it, read as it is asked for, and is not started where that cannot be read', async () => {
-    const own = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', said: [] };
+    const own = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', hooksClosed: null, said: [] };
     opened('room-own', undefined, undefined, { open, own: (checkout) => Promise.resolve({ ...own, trusts: checkout }) });
     expect((await answered(DEFAULT)).open?.own).toEqual({ ...own, trusts: SPEC.worktree });
     const news: RoomNews[] = [];
