@@ -118,15 +118,10 @@ export const uncommittedIn = async (worktree: string | null): Promise<readonly s
 
 /** The range a task's change is read over, with its branch advanced to the worker's last commit first. */
 export const rangeOf = async (repo: string, row: Work & { readonly branch: string }): Promise<string> => {
-  // The branch first, then the read. A running task's worker commits on a detached HEAD (1.40), so the branch
-  // is only as current as the last time somebody moved it — and this reads *through the branch*, deliberately,
-  // so that a finished task still answers once its checkout is gone (A14). Advancing here is what makes that
-  // choice safe while the task is still running, and it is not only about what is shown: `rejectHunk` takes a
-  // hunk from this diff and reverse-applies it to the **worktree**, so a branch behind the worktree takes back
-  // the wrong hunk, or fails with "that hunk no longer applies" and reads as the developer's mistake.
+  // A running task's worker commits on a detached HEAD, so its branch is only as current as its last move. A hunk taken back
+  // is taken from this diff and applied to the checkout (`rejectHunk`), which must hold the same commits.
   if (row.worktree !== null && row.worktree !== '') await advanceBranch({ path: row.worktree, branch: row.branch, repo });
-  // Read through the repo at the branch, not through the checkout: the diff of finished work must still answer
-  // after the checkout has been reclaimed, which is every merged task (A14, R20 review).
+  // Through the repo at the branch: the diff of finished work still answers once its checkout is given back.
   return `${await baseOf(repo, row)}..${row.branch}`;
 };
 

@@ -4,6 +4,7 @@ import { createBus } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import type { RoomDoor, SpawnOptions, Worker } from './adapter.js';
+import { forSandbox, storeTo } from './checkout-common.js';
 import { createEgress, onList, type Egress, type EgressPolicy } from './egress.js';
 import { forwarderPorts } from './egress-link.js';
 import { jailFor } from './jail.js';
@@ -11,7 +12,7 @@ import type { LeftAsking } from './keeper-left.js';
 import { endOf, endRoom, type HeldRoom } from './keeper-operations.js';
 import { keeperRoom } from './keeper-packet.js';
 import { pushOver } from './keeper-push.js';
-import { startOf, STAYS_SANDBOXED, type Environments, type SessionsHeld, type Start } from './keeper-start.js';
+import { NOT_TAKEN_IN, startOf, STAYS_SANDBOXED, type Environments, type SessionsHeld, type Start } from './keeper-start.js';
 import { BOUNDARY_CHANGED, NOT_STARTED, type KeeperOpen } from './keeper-wire.js';
 import { sessionMark } from './owned.js';
 import type { OwnStart } from './own-start.js';
@@ -152,8 +153,9 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen) => Promise<Result<unk
     if (!(await proxyListening(egress))) throw new Error('the resident room proxy did not listen');
     // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
     const { home } = roomHome({ workerId: s.workerId, vendorHome: s.vendorHome }), jail = jailFor(heldJail(s, start, egress.port()));
-    const news: HeldRoom['news'] = new Map(), early = [...start.stands, ...start.notes({ through })];
+    const news: HeldRoom['news'] = new Map(), early = [...start.stands, ...start.notes({ through }), ...(start.open && s.store?.takenIn === false ? [NOT_TAKEN_IN] : [])];
     await prepared(door, { home, cwd: s.cwd, file: s.room.cli.file, jail, reads: jail.rules.reads, own }, { news, stands: start.stands });
+    if (s.store !== null) await (start.open ? storeTo(s.store, s.store.takenIn ? 'yours' : 'own') : forSandbox(s.store));
     // Said before the program starts: its first call may go out before its open is answered.
     if (early.length > 0) await ask('news', { workerId: s.workerId, news: { kind: 'setup', said: early.join(' · ') } });
     if (o.stopping()) throw new Error(STOPPING);

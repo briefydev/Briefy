@@ -1,13 +1,14 @@
 // How the holder starts a session, with the CLI's own side a stand-in: what a failed start leaves, a start that meets a
 // close, and what the row says before the program runs.
-import { mkdirSync } from 'node:fs';
+import { z } from 'zod';
+import { mkdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect } from 'vitest';
-import { z } from 'zod';
 import { channel } from '../core/channel.js';
 import { err, ok } from '../core/result.js';
 import { capabilityNamed } from '../evals/kit.js';
 import type { RoomDoor, SpawnOptions, Worker } from './adapter.js';
+import type { StoreAt } from './daemon-git.js';
 import { createLoginMask } from './egress-link.js';
 import { blankScreen, rawSpawn, tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
@@ -18,7 +19,7 @@ import { keeperOperations, type HeldRoom } from './keeper-operations.js';
 import { NOT_STARTED } from './keeper-wire.js';
 import { keeperPacket } from './keeper-packet.js';
 import { PROTOCOL } from './keeper-place.js';
-import { environmentsHeld, NO_ENVIRONMENT, NO_SANDBOX, PASSES_PROXY, type SessionsHeld } from './keeper-start.js';
+import { environmentsHeld, NO_ENVIRONMENT, NO_SANDBOX, NOT_TAKEN_IN, PASSES_PROXY, type SessionsHeld } from './keeper-start.js';
 import type { Masked } from './login-mask.js';
 import { callThrough, vendorStandIn } from './mask-fixture.js';
 import { onwardFor } from './onward.js';
@@ -34,7 +35,7 @@ const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonl
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
  *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
-const holderOf = async ({ starting = () => undefined, held, opens: own, ...door }: Pick<RoomDoor, 'masks' | 'reads'> & { readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; readonly opens?: RoomDoor['open'] } = {}) => {
+const holderOf = async ({ starting = () => undefined, held, opens: own, store = null, ...door }: Pick<RoomDoor, 'masks' | 'reads'> & { readonly store?: StoreAt | null; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; readonly opens?: RoomDoor['open'] } = {}) => {
   const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
   mkdirSync(vendorHome);
   const jail: JailSpec = { backend: 'off', worktree: home, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
@@ -58,7 +59,7 @@ const holderOf = async ({ starting = () => undefined, held, opens: own, ...door 
     ask: (method, value, signal) => { if (method === 'push') asks.push(signal); if (method === 'news') did.push(`told ${z.object({ news: z.object({ said: z.string() }) }).parse(value).news.said}`); return Promise.resolve(ok(null)); },
   });
   const operate = keeperOperations(rooms, opens, { closed: environments.drop, moved: () => undefined });
-  const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null) => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, own: OWN, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL });
+  const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null) => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, own: OWN, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL, store });
   const ask = async (open?: ReturnType<typeof inTerminal>, token?: string) => {
     const said = await operate('open', packet(open, token));
     if (!said.ok) throw new Error(said.error);
@@ -126,6 +127,25 @@ describe('what the user’s own CLI gives a session', () => {
       await kept.ask();
       expect([open.owns, kept.owns]).toEqual([[OWN, OWN], [undefined, undefined, undefined, undefined]]);
     } finally { await open.end(); await kept.end(); }
+  });
+});
+
+describe('the store a session’s git writes to', () => {
+  onHost('is the repository’s from its start with no sandbox, once its own is taken in, and its own in one', async () => {
+    const dir = await tempDir(), gitdir = join(dir, 'gitdir'), common = join(dir, 'common'), link = join(gitdir, 'own-common', 'objects'), OWN_ONE = join('..', 'objects');
+    mkdirSync(join(gitdir, 'own-common'), { recursive: true });
+    symlinkSync(OWN_ONE, link);
+    writeFileSync(join(gitdir, 'HEAD'), `${'1'.repeat(40)}\n`);
+    const leads: string[] = [], starting = (step: string): void => { if (step === 'open') leads.push(readlinkSync(link)); };
+    const holder = await holderOf({ starting, store: { gitdir, common, takenIn: true } }), untaken = await holderOf({ starting, store: { gitdir, common, takenIn: false } });
+    try {
+      await holder.ask(inTerminal());
+      await holder.operate('close', { workerId: ID });
+      await holder.ask();
+      await untaken.ask(inTerminal());
+      expect(leads).toEqual([join(common, 'objects'), OWN_ONE, OWN_ONE]);
+      expect([holder, untaken].map(({ did }) => did.some((line) => line.includes(NOT_TAKEN_IN)))).toEqual([false, true]);
+    } finally { await holder.end(); await untaken.end(); }
   });
 });
 

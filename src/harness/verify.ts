@@ -1,10 +1,6 @@
-// The verifier gate (pain 9, E9): "done" is what the repo's own checks say, not what the worker claims. Runs in
-// the worktree after a report, before the task reaches the developer; the evidence travels with the verdict.
-//
-// **The gate is the repo's, never the spec's** (the owner's #74, 2026-09-16). What refuses a report: something
-// committed and nothing left uncommitted, the checks contract and every check it names green. What the
-// report says about itself — every changed path named, every assumption restated — is a **warning**: said on the
-// verdict and to the next leg, never a failed round. Paperwork is not the work.
+// The verifier gate: "done" is what the repo's own checks say, not what the worker claims. It runs in the worktree after a
+// report, before the task reaches the developer. A report is refused where nothing is committed, something is left
+// uncommitted, or a check the contract names is red. What the report says of itself is a warning, never a failed round.
 import type { Stood } from '../workers/check-packages.js';
 import { KILL } from '../core/budgets.js';
 import { noneRed } from '../core/completion.js';
@@ -21,7 +17,7 @@ import { NotLaunched, refusedSaid, type RefusedHosts } from '../workers/check-do
 import { confidenceOf, type Report } from '../workers/report.js';
 import { keptByBriefy } from '../workers/rules-files.js';
 import { leftOut } from './verify-sparse.js';
-import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
+import { awayOf } from '../workers/head.js'; import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
 import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
@@ -248,7 +244,7 @@ const whatChanged = async (o: { readonly cwd: string; readonly base: string; rea
   return [summarised(changed, o.report), warned(TEST_FILES, tests === '' ? null : `${tests} — read why before you merge`, 'no test file of the base changed'), ...(changed.some(isCode) ? unprovenBy[o.by] : [])];
 };
 
-export type VerifyInput = { readonly cwd: string; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** What a goal's check stands on (`receipts.ts`). */ readonly packages?: Stood; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Every file a goal changed, for the declared test check to reach on its combined branch; empty where it changed none. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** The declared checks the task was filed to turn green: run whole, whatever the change touched. */ readonly mustPass?: readonly string[] | undefined; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
+export type VerifyInput = { readonly cwd: string; /** The task's branch, which lands: absent where the checkout itself does. */ readonly branch?: string | undefined; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** What a goal's check stands on (`receipts.ts`). */ readonly packages?: Stood; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Every file a goal changed, for the declared test check to reach on its combined branch; empty where it changed none. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** The declared checks the task was filed to turn green: run whole, whatever the change touched. */ readonly mustPass?: readonly string[] | undefined; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
 
 /** Is this report an answer to the brief that was sent? The signature is HMAC'd with a key that never leaves the
  *  install, so a worker cannot mint one for a brief it was not given — it can only copy the string it was handed,
@@ -262,9 +258,9 @@ const answersIts = (id: string, report: Report): readonly Check[] => {
   return [warned('brief', answersBrief(claimed, id) ? null : `the report answers ${clip(claimed)}, not this brief`, namesABrief(claimed) ? 'the report answers this brief' : 'the report names no brief')];
 };
 
-/** What the mode asks of the log, and for a commit how many changes the report claimed: the refusal names the files that are not there. */
 /** One answer and what it rests on. */
 type Said = { readonly ok: boolean; readonly evidence: string; /** Nothing beyond the base was committed. */ readonly empty?: true };
+/** What the mode asks of the log, and for a commit how many changes the report claimed: the refusal names the files that are not there. */
 type Wants = { readonly wants: 'no commit' } | { readonly wants: 'a commit'; readonly claimed: number };
 
 /** The files a report claims: its commits' list and what it named besides them (`unheld`), so a report on an empty
@@ -314,7 +310,9 @@ const changedSince = async (o: { readonly cwd: string; readonly base: string; re
  *  implement task must add something. The polarity belongs to the caller: one `ok` shared by both contracts asks neither.
  *  No base recorded refuses nothing in either direction: without a fork point the question cannot be asked, and the
  *  base is the harness's to record, never the worker's to choose — the same answer the summary check gives. */
-const committedSince = async (o: { readonly cwd: string; readonly base: string } & Wants): Promise<Said> => {
+const committedSince = async (o: Pick<VerifyInput, 'cwd' | 'base' | 'branch'> & Wants): Promise<Said> => {
+  const away = await awayOf({ path: o.cwd, branch: o.branch ?? '' });
+  if (away !== null) return { ok: false, evidence: `what is checked is not what lands: the checkout is ${away}. \`git merge ${o.branch ?? ''}\` there brings the two together` };
   if (o.base === '') return { ok: true, evidence: 'no base recorded' };
   const r = await daemonGit(o.cwd, ['rev-list', '--count', `${o.base}..HEAD`]);
   if (!r.ok) return { ok: false, evidence: r.error.message };
@@ -405,11 +403,11 @@ const bareRefusal = async (o: Pick<VerifyInput, 'cwd' | 'report'> & { readonly r
 /** Implement mode is verified by the repo: something committed and nothing left uncommitted, every declared check
  *  green, every change reported. The checks come from the base commit, and a declaration that cannot be read fails the
  *  gate. One that runs nothing holds and says so: `ungated` on the contract and on the verdict, never a plain pass. */
-export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = '', repo, browse, full, goalTests, checksRef, mustPass, ownInstall, sentBack, packages }: VerifyInput): Promise<Verification> => {
+export const verifyWorktree = async ({ cwd, branch, base, mode, report, jail, briefId = '', repo, browse, full, goalTests, checksRef, mustPass, ownInstall, sentBack, packages }: VerifyInput): Promise<Verification> => {
   const answers = answersIts(briefId, report);
   if (mode === 'review') return reviewed({ cwd, base, report, repo, sentBack });
   if (mode !== 'implement') return reported(mode, browse);
-  const log = await committedSince({ cwd, base, wants: 'a commit', claimed: claimedBy(report) });
+  const log = await committedSince({ cwd, branch, base, wants: 'a commit', claimed: claimedBy(report) });
   const bare = await bareRefusal({ cwd, repo, report }, log);
   if (bare !== null) return { passed: false, checks: [...answers, bare] };
   // A worker that added a package changed the lockfile under the packages the checkout was cut with: the right ones

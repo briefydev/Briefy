@@ -48,10 +48,10 @@ import { spelledInside } from '../core/same-path.js';
 import { real, realBeside } from './jail.js';
 import { besideItself, foundOnDisk } from './jail-paths.js';
 import { execOff } from './spawn-off.js';
-import { pins, reached, type Pin } from './git-pins.js';
+import { pinOf, pins, reached, type Pin } from './git-pins.js';
 import { noteReached } from './deps.js';
 import { ImportFailed, storeTakenIn } from './store-import.js';
-import { commonNamed, layingOut, layOut, markLaying, ownStoreOf } from './checkout-common.js';
+import { commonNamed, layingOut, forSandbox, layOut, markLaying, ownStoreOf } from './checkout-common.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
 /** The most of a listing of a checkout's files git writes, read on the process thread where only the records a caller
@@ -117,7 +117,7 @@ export const pinFromRepo = (path: string, repo: string, how: Pick<Pin, 'shared'>
   const pin = vouch === null ? null : { ...vouch, ...how };
   pins.set(at, pin);
   if (pin === null) return Promise.resolve(ok(undefined));
-  const laid = layOut(pin).then((r) => {
+  const laid = layOut(pin, { keeps: 'store' }).then((r) => {
     if (!r.ok) pins.set(at, null);
     return r;
   });
@@ -320,6 +320,22 @@ export const daemonGit = async (path: string, args: readonly string[], io: Io = 
   const taken = await storeTakenIn(root, pin, WORKER_CLOSED);
   if (!taken.ok) return taken;
   return runIn([...WORKER_CLOSED, ...args], { cwd: at, env: { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_WORK_TREE: root } }, io);
+};
+
+/** **Where a session's git writes its objects**, for the holder that starts it (`keeper-opening.ts`): the git dirs of its
+ *  checkout, and whether what its own store holds is all in yours, so that git may leave that store. Null for a checkout
+ *  with no store of its own. */
+export type StoreAt = { readonly gitdir: string; readonly common: string; readonly takenIn: boolean };
+export const storeAt = async (path: string): Promise<StoreAt | null> => {
+  const pin = pinOf(path);
+  if (pin === undefined || !ownStoreOf(pin)) return null;
+  // Any read by the daemon takes the store in first.
+  return { gitdir: pin.gitdir, common: pin.common, takenIn: (await daemonGit(path, ['rev-parse', '--git-dir'])).ok };
+};
+/** A checkout a session with no sandbox was in, as a worker has it (`checkout-common.ts forSandbox`). */
+export const asWorkers = async (path: string): Promise<void> => {
+  const pin = pinOf(path);
+  if (pin !== undefined && ownStoreOf(pin)) await forSandbox(pin);
 };
 
 /** Git over a worker's tree with a store of Briefy's: stdout as git wrote it. */

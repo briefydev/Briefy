@@ -8,11 +8,13 @@
 // `commondir` even where `GIT_COMMON_DIR` is set, so the daemon's pin (`daemon-git.ts`) holds only while that file and
 // the links it leads to are Briefy's.
 import { constants, type Stats } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { log } from '../core/log.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { pinOf, type Pin } from './git-pins.js';
 import { linkedOf } from './deps.js';
+import { wholeWritten } from './jail-written.js';
 import type { JailSpec } from './jail.js';
 import { execOff } from './spawn-off.js';
 
@@ -85,9 +87,11 @@ const ownWorktreeConfig = async (gitdir: string): Promise<void> => {
   if (at?.isFile() !== true) await freshFile(path, '');
 };
 
+const gitOff = (args: readonly string[], at: Parameters<typeof execOff>[2]): ReturnType<typeof execOff> => execOff('git', args, at);
+
 /** `git config` on one file alone, run from your common dir: no checkout's own config is read along with it. */
 const configIn = async (common: string, file: string, args: readonly string[]): Promise<string> =>
-  (await execOff('git', ['config', '--file', file, ...args], { cwd: common })).stdout.trim();
+  (await gitOff(['config', '--file', file, ...args], { cwd: common })).stdout.trim();
 
 const isTrue = async (common: string, file: string, key: string): Promise<boolean> =>
   (await configIn(common, file, ['--type=bool', '--default=false', '--get', key])) === 'true';
@@ -117,6 +121,34 @@ const ownStore = async (gitdir: string, common: string): Promise<void> => {
   await freshFile(join(objects, 'info', 'alternates'), `${join(common, 'objects')}\n`);
 };
 
+/** Where the common folder's `objects` leads: to the checkout's own store, as a worker's does, or to yours. */
+const OWN_STORE = join('..', 'objects');
+type Dirs = Pick<Pin, 'gitdir' | 'common'>;
+const storeLink = (gitdir: string): string => join(ownCommonOf(gitdir), 'objects');
+/** **Whether a checkout's git writes to your store**: that of a session with no sandbox does. Its branches are yours, so a
+ *  commit it makes on one is read from your checkout at once, also while no daemon runs to take objects in. */
+const writesYours = async ({ gitdir, common }: Dirs): Promise<boolean> => (await readlink(storeLink(gitdir)).catch(() => null)) === join(common, 'objects');
+/** Has a checkout's git write to its own store or to yours, from one command to the next. */
+export const storeTo = async ({ gitdir, common }: Dirs, to: 'own' | 'yours'): Promise<void> => {
+  const link = storeLink(gitdir), leads = to === 'own' ? OWN_STORE : join(common, 'objects');
+  if ((await readlink(link)) === leads) return;
+  const next = `${link}.next`;
+  await rm(next, { force: true });
+  await symlink(leads, next);
+  await rename(next, link);
+};
+
+/** **A checkout as git in the sandbox needs it**: its objects go to its own store, and HEAD is on no branch. A branch checked
+ *  out is yours, which the sandbox does not write, so a commit on it would fail. HEAD stays at its commit. */
+export const forSandbox = async (dirs: Dirs): Promise<void> => {
+  await storeTo(dirs, 'own');
+  const { gitdir } = dirs;
+  if (!(await wholeWritten(join(gitdir, 'HEAD'))).toString().startsWith('ref: ')) return;
+  const detached = await tryCatch(() => gitOff(['-c', 'core.hooksPath=/dev/null', 'update-ref', '--no-deref', 'HEAD', 'HEAD'], { cwd: gitdir, env: { ...process.env, GIT_DIR: gitdir } }));
+  // A branch with no commit yet names nothing to stay at.
+  if (!detached.ok) log(`${gitdir}: HEAD stays on its branch, where git in the sandbox cannot commit: ${detached.error.message}`);
+};
+
 /** The common folder, built new: its `objects` the checkout's own store, every other name a link into your `.git`. */
 const commonFolder = async (gitdir: string, common: string): Promise<void> => {
   const own = ownCommonOf(gitdir);
@@ -125,7 +157,7 @@ const commonFolder = async (gitdir: string, common: string): Promise<void> => {
   const names = new Set([...(await readdir(common)), ...GIT_COMMON]);
   names.delete('objects');
   await Promise.all([...names].map((name) => symlink(join(common, name), join(own, name))));
-  await symlink(join('..', 'objects'), join(own, 'objects'));
+  await symlink(OWN_STORE, join(own, 'objects'));
 };
 
 /** A git dir given its own store and common folder over `common`: a checkout's, or a copy's for one run outside the
@@ -137,8 +169,9 @@ export const ownLayout = async (gitdir: string, common: string): Promise<void> =
 };
 
 /** **A pinned checkout laid out as a worker gets it**: at its cut, and for one cut in the old layout when it is pinned
- *  again after a restart. Run only where no worker is running in the checkout. */
-export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
+ *  again after a restart. Run only where no worker is running in the checkout. `keeps`: git that writes to your store goes
+ *  on so, for a session with no sandbox outlives the daemon. */
+export const layOut = async (pin: Pin, { keeps }: { readonly keeps?: 'store' } = {}): Promise<Result<void, Error>> => {
   const laid = await tryCatch(async () => {
     if (standalone(pin)) {
       await ownWorktreeConfig(pin.gitdir);
@@ -147,7 +180,9 @@ export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
     }
     await worktreeConfig(pin);
     if (yoursAlone(pin)) return;
+    const yours = keeps === 'store' && (await writesYours(pin));
     await ownLayout(pin.gitdir, pin.common);
+    if (yours) await storeTo(pin, 'yours');
   });
   return laid.ok ? ok(undefined) : err(new Error(`the checkout's git folder could not be laid out: ${laid.error.message}`));
 };

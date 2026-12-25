@@ -15,7 +15,7 @@ import type { Compiled } from '../memory/compile.js';
 import { clearRulesFiles, keepRulesOut, rulesEditedIn, writeRulesFiles, type CommitRules } from './rules-files.js';
 import { freshenInstalled, installedIn, installInto, linkedIn, type Ignored, type Installed } from './deps.js';
 import { freshenedFor, providedFor } from './kept-install.js';
-import { advanceBranch } from './head.js';
+import { lastMove } from './head.js';
 import { excludeOwnFiles, OWN_FILES } from './own-files.js';
 import { daemonGit, pinCheckout, takenInBeforeRemoval, worktreesPruned } from './daemon-git.js';
 import { layOut } from './checkout-common.js';
@@ -409,7 +409,7 @@ export const removeWorktree = async (w: Worktree, o: Uncommitted = { uncommitted
   // product reads. This is the ordering that makes that impossible, and it is here rather than in each caller
   // because every path that spends a checkout — a merge, a `/drop`, the boot sweep, the pool's own release —
   // comes through this one function.
-  await advanceBranch(w);
+  await lastMove(w, o.said);
   if (o.uncommitted === 'keep' && !(await clearedToGo(w.path))) return err(new Error(HOLDS_WORK));
   await takenInBeforeRemoval(w.path, w.repo);
   // The worktree knows its own repo; a caller without it (the results loop) passes the path alone.

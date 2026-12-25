@@ -961,9 +961,10 @@ sandbox too:
   skills, agents and commands are left out, and its permission rules are kept. The rules you saved for the project in
   its main checkout apply; an “always” you give in the tab is saved in the task's checkout and ends with the task. For
   one that lasts, give it in your own CLI in the main checkout. You and the agent may change the branch there as in your
-  terminal. The task's branch follows the checkout: switch to another branch and the task's branch points at that
-  branch's commits, so first give the commits you want to keep a branch of their own. The tab has a private home, so that CLI started from
-  inside it, or a tool server added with it there, uses that home and not yours.
+  terminal. The task's branch goes along to a branch that holds its commits. Where the checkout goes to other work, the
+  task's branch stays at its last commit and the row says where the checkout is; the diff is then the task's branch, and
+  `/done` checks nothing until you go back with `git switch --detach <the task's branch>`. The tab has a private home, so
+  that CLI started from inside it, or a tool server added with it there, uses that home and not yours.
 - **What Briefy asks about in such a tab.** Three things: a publish, a read of a secret and a deletion of your files:
   files outside the project, anything in a `.git` folder and stashed work. A deletion in the task's own checkout is not
   asked about. The question is that CLI's own prompt, with Briefy's reason. Everything else is decided by that CLI's

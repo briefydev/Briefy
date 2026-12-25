@@ -17,6 +17,8 @@ export const STAYS_SANDBOXED = 'runs in the sandbox until it is opened again';
 export const NO_ENVIRONMENT = 'your terminal’s environment was not available, so it started with the one Briefy gives a session';
 /** Said where a session that ran open ended before it was taken up. */
 const BOXED = 'runs in the sandbox: it was started again, and a new session of this task is sandboxed';
+/** Said where the daemon could not take in what a checkout's own store holds, so its git goes on writing there. */
+export const NOT_TAKEN_IN = 'some of this checkout’s commits could not be copied to your repository, so commits made here are read there only while Briefy runs; the next start tries again';
 /** Its proxy asks nothing, as for any program of the user's. */
 export const NO_SANDBOX = 'no sandbox: its work was typed at this machine, and the sites it reaches are not asked about';
 const PROXY = 'the proxy your environment names is not used, since Briefy can use only HTTP and SOCKS5 proxies';

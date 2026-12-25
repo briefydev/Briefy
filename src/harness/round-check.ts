@@ -5,6 +5,7 @@ import type { EventBus } from '../core/events.js';
 import type { Finding, FindingCheck } from '../core/hunks.js';
 import { err, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import { toTask } from '../workers/ignored-aside.js';
 import { carryTo } from './carry.js';
 import { carriedDraft } from './kept-saved.js';
 import { lastWords } from './merge-after.js';
@@ -78,7 +79,7 @@ export const takeFix = async (d: { readonly store: Pick<Store, 'events'>; readon
   if (!now.ok) return err(`fix: ${now.error}`);
   if (of.branch === null) return err('the task has no branch');
   if (!(await git(d.repo, ['merge-base', '--is-ancestor', was.value, now.value])).ok) return err('the fix does not carry the work it fixes');
-  const taken = await carryTo(d.repo, { worktree: of.worktree, branch: of.branch }, now.value);
+  const taken = await carryTo(d.repo, { worktree: of.worktree, branch: of.branch, said: toTask(d.bus, of.id) }, now.value);
   if (taken.ok) carriedDraft(d, { taskId: of.id, fixId: fix.id, head: now.value });
   return taken;
 };

@@ -74,10 +74,10 @@ export const offerOf = (a: WorkerAdapter): RoomCliOffer => ({ id: a.capability.i
  *  now, and its checkout. */
 export type Ledgered = { readonly id: string; readonly ledger: TurnLedger; readonly state: RoomState; readonly room: Room; /** Its CLI (row 50: a hand-over goes to another). */ readonly adapter: AdapterId; /** Its pauses so far. */ readonly rests?: number };
 
-/** A room's row line: its reading, the word its quiet checks last said (`room-checks.ts`) and what its home was made
- *  ready without — or that it is not signed in, until it is opened again or asked anything. From `rooms.ts`, at its cap. */
-export const rowLineOf = (h: { readonly out?: boolean; readonly line: string; readonly quiet: { readonly word: () => string } | null; readonly setup?: string | undefined }): string =>
-  (h.out === true ? SIGNED_OUT_ROW : [h.line, h.quiet?.word() ?? '', h.setup ?? ''].filter((w) => w !== '').join(' · '));
+/** A room's row line: its reading, where its checkout is while its branch stays (`room-branch.ts followed`), the word its
+ *  quiet checks last said (`room-checks.ts`) and what its home was made ready without — or that it is not signed in. */
+export const rowLineOf = (h: { readonly out?: boolean; readonly line: string; readonly away?: string | null; readonly quiet: { readonly word: () => string } | null; readonly setup?: string | undefined }): string =>
+  (h.out === true ? SIGNED_OUT_ROW : [h.line, h.away ?? '', h.quiet?.word() ?? '', h.setup ?? ''].filter((w) => w !== '').join(' · '));
 
 /** A room's row is a room at work — said to the bus the way any task's start is: at its opening, at work again after
  *  its `/done`, and carried on in another CLI (task row 113), whose tab and row then wear that CLI. */

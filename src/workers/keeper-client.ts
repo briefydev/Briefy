@@ -5,6 +5,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { frameResult, screenResult } from '../core/rpc.js';
 import { PTY } from '../core/budgets.js';
 import type { RoomDoor, RoomNews, RoomSpawn, SpawnOptions, Worker, WorkerAdapter } from './adapter.js';
+import { storeAt } from './daemon-git.js';
 import type { JailSpec } from './jail.js';
 import { keeperPacket } from './keeper-packet.js';
 import { BOUNDARY_CHANGED, NOT_STARTED, keeperSize, keeperNews } from './keeper-wire.js';
@@ -62,8 +63,9 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     const ask = async (): Promise<Result<unknown, string>> => {
       const own = await tryCatch(async () => (at.room.open === undefined ? undefined : at.own?.(o.cwd)));
       if (!own.ok) return err(`your own CLI’s setup could not be read: ${own.error.message}`);
+      const store = await storeAt(o.cwd);
       sent = true;
-      return connected.value.call('open', keeperPacket(o, { ...at.room, ...(own.value === undefined ? {} : { own: own.value }) }, { adapter: a.capability.id, jail: at.jail, protocol: h.protocol }));
+      return connected.value.call('open', keeperPacket(o, { ...at.room, ...(own.value === undefined ? {} : { own: own.value }) }, { adapter: a.capability.id, jail: at.jail, protocol: h.protocol, store }));
     };
     const first = await ask();
     if (first.ok || !first.error.startsWith(BOUNDARY_CHANGED)) return first;

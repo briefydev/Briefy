@@ -7,7 +7,7 @@ import { cleanupHold } from '../workers/cleanup.js'; import { randomUUID } from 
 import { taskIn, type TaskRow } from '../memory/store.js';
 import { asAdapterId, type AdapterId, type RoomDoor, type RoomNews, type WorkerAdapter } from '../workers/adapter.js'; import { roomPermit } from './room-permit.js'; import { onceCopied, opensOn } from '../workers/own-chats.js'; import { homeOf } from '../workers/room-homes.js';
 import type { Leased, Pool } from '../workers/pool.js';
-import { followHead } from '../workers/head.js'; import { roomScreen } from '../workers/room-screen.js';
+import { roomScreen } from '../workers/room-screen.js';
 import { readingLine, type RoomState } from '../workers/room-signals.js';
 import { CLOSED_ROW, roomHead, type TextFate } from '../core/words.js';
 import { fileRoomTask, type Checked, type DoneDeps } from './room-done.js';
@@ -21,7 +21,7 @@ import { createRoomMarks } from './room-study.js';
 import { roomRefusals, type RefusalDeps } from './room-quota.js';
 import { leasedCredit } from './credit.js';
 import { identify } from './identity.js';
-import { dropEmpty, named, namesRoom, roomCut, titleOf } from './room-branch.js';
+import { followed, dropEmpty, named, namesRoom, roomCut, titleOf } from './room-branch.js';
 import { carriedLanding, sayLanding, toldOf } from './lands-on.js';
 import { askReady, atWork, chosen, metered, ownNews, reviveAll, firstClaim, firstSpawn, ledgerOf, offerOf, roomStarted, roomOpened, rowLineOf, unavailableRoom, type OwnNews, type RoomCliOffer, type RoomOpen, type Rooms } from './rooms-api.js';
 import { closedMeanwhile, firstOf, targetFor, type Reopening } from './room-carry.js';
@@ -38,7 +38,7 @@ type Phase = 'open' | 'resuming' | 'ended' | 'closing';
  *  commits, as a worker's is (`head.ts`); `ledger`: its checkout kept at every prompt and every turn's end; `seenAt`:
  *  when you last came to it or left it, 0 before either; `line`: its reading as its row says it; `quiet`: its checks
  *  after each turn (`room-checks.ts`). */
-export type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; quiet: Quiet | null; /** The pauses of it so far, and the count the last start was asked on: one asked for before the last pause is given up (`room-start.ts`). */ rests: number; due: number; /** A program of a start may be up that the room does not hold yet. */ under?: boolean; /** What became of text that went with a start given up. */ lost?: TextFate | undefined; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined; /** What its home was made ready without (`RoomNews` `setup`): kept on its row while its program runs. */ setup?: string | undefined; /** Its first opening, until that is over. */ opening?: Promise<unknown> | undefined; /** Its program is to start again once it is open. */ moves?: boolean; again?: (asked: Reopening) => ReturnType<Rooms['carry']> };
+export type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; away?: string | null; quiet: Quiet | null; /** The pauses of it so far, and the count the last start was asked on: one asked for before the last pause is given up (`room-start.ts`). */ rests: number; due: number; /** A program of a start may be up that the room does not hold yet. */ under?: boolean; /** What became of text that went with a start given up. */ lost?: TextFate | undefined; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined; /** What its home was made ready without (`RoomNews` `setup`): kept on its row while its program runs. */ setup?: string | undefined; /** Its first opening, until that is over. */ opening?: Promise<unknown> | undefined; /** Its program is to start again once it is open. */ moves?: boolean; again?: (asked: Reopening) => ReturnType<Rooms['carry']> };
 
 export const createRooms = (o: RoomsOptions): Rooms => {
   const held = new Map<string, Held>();
@@ -153,7 +153,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     const first = prompt.split('\n')[0]?.trim() ?? '';
     // Its branch with it, named after the work (task row 92, `room-branch.ts`).
     // Waited on by the prompt's hook (task row 123), so a rename that fails is said on the row and never holds the turn.
-    return row !== undefined && namesRoom(row.brief, first) ? named({ ...o, still: () => held.get(taskId) === h }, taskId, h, first).catch((e: unknown) => { say(taskId, `its branch was not renamed: ${e instanceof Error ? e.message : String(e)}`); }) : undefined;
+    return row !== undefined && namesRoom(row.brief, first) ? named({ ...o, told: () => { if (h !== undefined) say(taskId, rowLineOf(h)); }, still: () => held.get(taskId) === h }, taskId, h, first).catch((e: unknown) => { say(taskId, `its branch was not renamed: ${e instanceof Error ? e.message : String(e)}`); }) : undefined;
   };
 
   /** The room at work again after its `/done`. */
@@ -202,7 +202,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       await o.pool.park(l);
       return false;
     }
-    h.follow = followHead(l.worktree);
+    h.follow = followed(h, l.worktree, () => { say(taskId, rowLineOf(h)); });
     h.ledger ??= turnLedger(l.worktree);
     h.quiet ??= roomQuiet({
       taskId,

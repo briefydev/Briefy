@@ -43,6 +43,8 @@ export const keeperOpen = z.object({
   /** `jail` is the sandbox the session has whenever it is not open. */
   open: openShape.nullable().default(null),
   workerId: z.string(), adapter: z.string(), cwd: z.string(), mode: z.enum(MODES), jail,
+  /** Its checkout's git dirs, where that has a store of its own (`daemon-git.ts storeAt`). */
+  store: z.object({ gitdir: z.string(), common: z.string(), takenIn: z.boolean() }).nullable().default(null),
   vendorHome: z.string().nullable(), port: z.number(), profile: z.enum(['manual', 'auto-edits', 'full-auto', 'plan']),
   model: z.string().nullable(), fast: z.boolean(), ground: z.object({ fg: z.string(), bg: z.string() }).nullable(),
   context: z.array(z.object({ name: z.string(), command: paths, url: z.string() })),
