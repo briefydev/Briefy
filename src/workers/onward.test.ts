@@ -196,7 +196,7 @@ describe('an open session’s own proxy', () => {
   onHost('reaches a caller without its password on the list alone, as every session’s does', async () => {
     const { egress, asks } = await openProxy({});
     try {
-      expect(await connectVia(egress.port(), 'git.test:22', 'w-open:wrong')).toBe('HTTP/1.1 407 Proxy Authentication Required');
+      expect(await connectVia(egress.port(), 'git.test:22', 'w-open:wrong')).toContain('HTTP/1.1 407 Proxy Authentication Required');
       expect(asks).toEqual([]);
     } finally { egress.close?.(); }
   });

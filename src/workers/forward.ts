@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { log } from '../core/log.js';
 import { paths, socketTooLong } from '../core/paths.js';
 import { attempt } from '../core/result.js';
+import { mavenSettings } from './java-trust.js';
 
 /** One port carried into a jail: the directory bound into it and the socket the forwarder makes there. */
 export type Bridge = { readonly port: number; readonly dir: string; readonly socket: string };
@@ -63,8 +64,13 @@ export const egressBridgeFor = (port: number): Bridge => {
   return { port, dir, socket: join(dir, SOCKET) };
 };
 
-/** The forwarder inside a proxied jail: each port on the jail's own loopback, each caller joined to its socket. */
-export const egressScript = (bridges: readonly Bridge[]): string => forwarder(bridges.map((b) => ({ on: `${String(b.port)},'127.0.0.1'`, to: JSON.stringify(b.socket) })));
+/** Maven's settings inside a proxied jail, in the jail's own /tmp. `~/.m2/settings.xml` there is a link to them
+ *  (`jail-home.ts homeOnBwrap`): yours is closed, since it may hold logins. */
+export const MAVEN_SETTINGS = '/tmp/.briefy-maven.xml';
+/** The forwarder inside a proxied jail: each port on the jail's own loopback, each caller joined to its socket. The first
+ *  is the proxy's, or a check's own door (`jail-net.ts carriedIn`). `maven`: where it writes Maven's settings, if it does. */
+export const egressScript = (bridges: readonly Bridge[], maven?: string): string =>
+  forwarder(bridges.map((b) => ({ on: `${String(b.port)},'127.0.0.1'`, to: JSON.stringify(b.socket) })), maven === undefined ? '' : bridges.slice(0, 1).map((b) => mavenSettings(b.port, maven)).join(''));
 
 /** The daemon's end of the way out: the socket, each caller joined to `port` on the host's loopback — the proxy's, or a
  *  login forwarder's. Made once that listens; it goes when the daemon does. */

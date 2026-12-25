@@ -264,8 +264,8 @@ describe('the egress proxy', () => {
     const p = await proxyOn(() => true, holdingDoor, { tokens: true, tunnels: 0, strict: true });
     const user = userOf(p.egress, 'chat');
     try {
-      expect(await connectVia(p.port, 'door.test:443', '')).toBe('HTTP/1.1 407 Proxy Authentication Required');
-      expect(await connectVia(p.port, 'door.test:443', 'chat:wrong')).toBe('HTTP/1.1 407 Proxy Authentication Required');
+      expect(await connectVia(p.port, 'door.test:443', '')).toBe('HTTP/1.1 407 Proxy Authentication Required (this program sent no password this proxy of Briefy knows)');
+      expect(await connectVia(p.port, 'door.test:443', 'chat:wrong')).toContain('HTTP/1.1 407 Proxy Authentication Required');
       expect(await connectVia(p.port, 'door.test:443', user)).toContain('200');
       expect(p.asks).toEqual([{ host: 'door.test', workerId: 'chat' }]);
     } finally { p.egress.close?.(); }

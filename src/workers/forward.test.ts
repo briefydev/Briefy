@@ -79,6 +79,16 @@ describe('the forward (T12)', () => {
     }
   });
 
+  onHost('listens where Maven’s settings cannot be written, and leaves no part of them', async () => {
+    const b = await bridgeAt(await freePort()), end = createServer((c) => { c.on('data', () => c.write('end')); }), gone = join(await tempDir(), 'gone', 'settings.xml');
+    await listening(end, b.socket);
+    const inside: ChildProcess = spawn(process.execPath, ['-e', egressScript([b], gone)], { stdio: 'ignore' });
+    try {
+      await expect.poll(() => roundTrip(b.port, 'who'), { timeout: 5000 }).toBe('end');
+      expect(existsSync(gone)).toBe(false);
+    } finally { inside.kill(); end.close(); }
+  });
+
   onHost('the host\'s end: one listener per port however many workers hold it, the callers ended and the directory gone with the last', async () => {
     const port = await freePort();
     const b = await bridgeAt(port);

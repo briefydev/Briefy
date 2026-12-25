@@ -132,9 +132,9 @@ const OPENED = 'HTTP/1.1 200 Connection Established\r\n\r\n';
 const TOO_MANY = 'HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n';
 /** **A caller the proxy does not know is asked for its password** (RFC 9110, 407): a client that sends its proxy login
  *  only once challenged — git, whose default `http.proxyAuthMethod` is `anyauth`, and Java — sends it then. */
-const PROXY_AUTH = 407;
+const PROXY_AUTH = 407, NO_LOGIN = 'Proxy Authentication Required (this program sent no password this proxy of Briefy knows)';
 const CHALLENGE = 'Basic realm="briefy"';
-const ASK_LOGIN = `HTTP/1.1 ${String(PROXY_AUTH)} Proxy Authentication Required\r\nProxy-Authenticate: ${CHALLENGE}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
+const ASK_LOGIN = `HTTP/1.1 ${String(PROXY_AUTH)} ${NO_LOGIN}\r\nProxy-Authenticate: ${CHALLENGE}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
 /** Whether the proxy asks this caller for its password rather than deciding: it gave none it knows, and the proxy is
  *  strict or the site is off the list, which is asked for in a worker's name alone. */
 const asksLogin = (ways: Ways, who: Who, to: Omit<EgressAsk, 'workerId'>): boolean => !who.known && (ways.strict || !onList(to.host, to.port, to.tunnel));
@@ -274,7 +274,7 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
   const port = Number(url.port || HTTP);
   const who = ways.who(req);
   if (asksLogin(ways, who, { host, port })) {
-    res.writeHead(PROXY_AUTH, { 'proxy-authenticate': CHALLENGE }).end();
+    res.writeHead(PROXY_AUTH, NO_LOGIN, { 'proxy-authenticate': CHALLENGE }).end();
     return;
   }
   // A host any door answers as is reached over https alone, whoever asks.

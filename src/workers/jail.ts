@@ -18,7 +18,7 @@ import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, gu
 export { real, realBeside, detectJailBackend, ledFolders, refusedFolders };
 import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
-import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
+import { bridgeFor, egressBridgeFor, egressScript, insideScript, MAVEN_SETTINGS, READY, type Bridge } from './forward.js';
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { ledFolders, namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
@@ -590,7 +590,7 @@ const bubblewrapped = (s: JailSpec): Confined => {
   const wrap = (file: string, args: readonly string[]): Jailed => ({ file: 'bwrap', args: [...prefix, file, ...args] });
   // One forwarder at most: a jail is `loopback` or `proxied`, never both. The way out is every process's — each
   // spawn is a namespace of its own, a check's and an install's as much as the worker's.
-  const script = bridge !== null ? insideScript(bridge) : egress.length > 0 ? egressScript(egress) : null;
+  const script = bridge !== null ? insideScript(bridge) : egress.length > 0 ? egressScript(egress, prefix.find((word) => word === MAVEN_SETTINGS)) : null;
   const held = (w: typeof wrap) => (file: string, args: readonly string[]): Jailed => (script === null ? w(file, args) : w('/bin/sh', ['-c', HOLD, file, process.execPath, script, ...args]));
   // A program on its own pseudo-terminal keeps it as its terminal: `--new-session` left it none, so Ctrl+C
   // reached nothing and a shell ran without job control. What that flag guards against is TIOCSTI — typing

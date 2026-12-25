@@ -17,7 +17,8 @@ import { NATIVE_PROFILES } from '../providers/login-homes.js';
 import { agentHomes } from './agent-homes.js';
 import type { JailSpec } from './jail.js';
 import { CONTAINER_HOMES } from './jail-containers.js';
-import { sbString } from './jail-net.js';
+import { MAVEN_SETTINGS } from './forward.js';
+import { carriedIn, sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
 import { seeCacheLogins } from './cache-logins.js';
 import { installedCaches } from './installed-caches.js';
@@ -283,13 +284,21 @@ const onHome = (s: JailSpec): boolean => {
  *  package's real path by listing the folders above it, as bubblewrap's tmpfs lists what it opens. */
 export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, ownedBy(s), onHome(s) ? 'dots' : 'every', (s.linked ?? []).map((p) => dirname(p)));
 
+/** Where Maven's settings go in a jail with a way out (`forward.ts MAVEN_SETTINGS`): nowhere if it shares the machine's /tmp,
+ *  which they would be written to, nor where the line opens your own. */
+const mavenIn = (s: JailSpec, own: readonly string[]): readonly string[] =>
+  carriedIn(s).length === 0 || own.some((o) => within(real(dirname(MAVEN_SETTINGS)), o)) ? [] : [join(real(s.home), '.m2', 'settings.xml')];
+
 /** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts `before` the jail's writable
  *  roots, or `after` them where one of those holds the home (a test's home in the runner's TMPDIR), with what of them lies
  *  in the home bound again; its seal, told the folders hidden before those roots are bound and after; and whether a path
  *  is there to be hidden at all. */
 export const homeOnBwrap = (s: JailSpec, own: readonly string[]): { readonly line: HomeLine; readonly before: readonly string[]; readonly after: readonly string[]; readonly sealed: (hidden: { readonly before: readonly string[]; readonly after: readonly string[] }) => readonly string[]; readonly there: (path: string) => boolean } => {
-  const line = lineOf(s), { roots, mounts, sealed } = s.closed === undefined ? homeLayout(line, own) : { roots: [], mounts: [], sealed: UNSEALED }, shut = closedBy(line);
+  const line = lineOf(s), shut = closedBy(line), maven = mavenIn(s, own).filter(shut);
+  const { roots, mounts, sealed } = s.closed === undefined ? homeLayout(line, [...own, ...maven]) : { roots: [], mounts: [], sealed: UNSEALED };
   const held = roots.some((r) => own.some((o) => within(r, o)));
   const rebound = own.filter((o) => roots.some((r) => o !== r && within(o, r))).flatMap((o) => ['--bind', o, o]);
-  return { line, before: held ? [] : mounts, after: held ? [...mounts, ...rebound] : [], sealed: (hidden) => sealed(held ? hidden.after : [...hidden.before, ...hidden.after]), there: (path) => mounts.length === 0 || !shut(path) };
+  // Only into a home that is a tmpfs: bubblewrap stops the spawn on a link it cannot make.
+  const linked = mounts.length === 0 ? [] : maven.flatMap((at) => ['--symlink', MAVEN_SETTINGS, at]);
+  return { line, before: held ? [] : [...mounts, ...linked], after: held ? [...mounts, ...linked, ...rebound] : [], sealed: (hidden) => sealed(held ? hidden.after : [...hidden.before, ...hidden.after]), there: (path) => mounts.length === 0 || !shut(path) };
 };
