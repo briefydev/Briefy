@@ -478,8 +478,24 @@ const lastScript = (): string => {
   return readFileSync(isObject(made0) && typeof made0['codexPathOverride'] === 'string' ? made0['codexPathOverride'] : '', 'utf8');
 };
 
+/** The arguments the SDK itself starts the last worker's CLI with, for a new thread and for one taken up again. */
+const lastArguments = async (): Promise<readonly (readonly string[])[]> => {
+  const { Codex } = await vi.importActual<typeof import('@openai/codex-sdk')>('@openai/codex-sdk');
+  const dir = await tempDir(), told = join(dir, 'told'), cli = join(dir, 'codex'), given = made.at(-1);
+  // It reads its prompt to the end: the SDK does not catch the error of writing to a process that has gone.
+  writeFileSync(cli, `#!/bin/sh\ncat > /dev/null\nprintf '%s\\0' "$@" > '${told}'\n`, { mode: 0o755 });
+  const client = new Codex({ ...(isObject(given) ? given : {}), codexPathOverride: cli }), seen: (readonly string[])[] = [];
+  for (const thread of [client.startThread(threads.at(-1)), client.resumeThread('saved', threads.at(-1))]) {
+    await thread.run('go');
+    seen.push(readFileSync(told, 'utf8').split('\0').slice(0, -1));
+  }
+  return seen;
+};
+/** Where each value of `key` stands among the settings of a command line. */
+const settingsAt = (args: readonly string[], key: string): readonly number[] => args.flatMap((arg, at) => (args[at - 1] === '--config' && arg.startsWith(`${key}=`) ? [at] : []));
+
 describe('a codex worker asks Briefy before every call', () => {
-  it('writes its call hook into its own home, trusted by hash on the line every codex process of it runs', async () => {
+  it('writes its call hook into its own home, trusted by hash in the settings every codex process of it is given', async () => {
     const { home, worker } = await heldWorker();
     try {
       const { events, handler } = callHook(home);
@@ -487,9 +503,9 @@ describe('a codex worker asks Briefy before every call', () => {
       expect(String(handler['command'])).toContain(join(home, CALLS_DIR));
       const script = lastScript();
       expect(script).toContain("'--enable' 'hooks' '--disable' 'unified_exec_tty'");
-      expect(script).toContain(`${realpathSync(join(home, 'hooks.json'))}:pre_tool_use:0:0`);
-      expect(script).toContain(hookHash('PreToolUse', handler));
       expect(script).not.toContain('bypass-hook-trust');
+      const trust = `hooks={state = {${JSON.stringify(`${realpathSync(join(home, 'hooks.json'))}:pre_tool_use:0:0`)} = {trusted_hash = ${JSON.stringify(hookHash('PreToolUse', handler))}}}}`;
+      expect((await lastArguments()).map((args) => args.filter((arg) => arg.startsWith('hooks=')))).toEqual([[trust], [trust]]);
       expect(codexAdapterFor(null).held?.(home)).toEqual([{ file: join(home, 'hooks.json') }]);
     } finally { await worker.close(); }
   });
@@ -499,13 +515,24 @@ describe('a codex worker asks Briefy before every call', () => {
   it('names its checkout untrusted, and carries the checkout’s instructions into its home before every turn', async () => {
     const { home, cwd, worker } = await heldWorker();
     try {
-      const script = lastScript();
-      expect(script).toContain(`projects={${JSON.stringify(cwd)} = {trust_level = "untrusted"}`);
-      expect(script).toContain(`${JSON.stringify(realpathSync(cwd))} = {trust_level = "untrusted"}`);
+      const untrusted = [...new Set([cwd, realpathSync(cwd)])].map((dir) => `${JSON.stringify(dir)} = {trust_level = "untrusted"}`).join(', ');
+      expect((await lastArguments()).map((args) => args.filter((arg) => arg.startsWith('projects=')))).toEqual(Array.from({ length: 2 }, () => [`projects={${untrusted}}`]));
       for (const words of ['Use tabs.', 'Use spaces.']) {
         writeFileSync(join(cwd, 'AGENTS.md'), `${words}\n`);
         await unmeteredReport(worker, 'go');
         expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toContain(words);
+      }
+    } finally { await worker.close(); }
+  });
+
+  it('is given the hook’s trust and the checkout’s distrust after the subcommand, where Codex 0.157.1 to 0.177.1 all read them', async () => {
+    const { worker } = await heldWorker();
+    try {
+      expect(lastScript()).not.toMatch(/hooks=|projects=/u);
+      for (const args of await lastArguments()) {
+        const held = [...settingsAt(args, 'hooks'), ...settingsAt(args, 'projects')], resumes = args.indexOf('resume');
+        expect([args[0], held.length]).toEqual(['exec', 2]);
+        expect(resumes === -1 || Math.max(...held) < resumes).toBe(true);
       }
     } finally { await worker.close(); }
   });
