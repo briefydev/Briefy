@@ -8,16 +8,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "forced 5000", ms: 5000, dial: "" }
-          - { name: "repaired 5000", ms: 5000, dial: "manual" }
-          - { name: "repaired 300", ms: 300, dial: "manual" }
+          - { name: "change 5000", ms: 5000, dial: "" }
+          - { name: "change 300", ms: 300, dial: "" }
     name: "${{ matrix.name }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { fetch-depth: 20 }
-      - run: git checkout -q e7768d0512d4da2e030b08955f763c2b3e5956bb && git log -1 --format='at %H %s'
+        with: { fetch-depth: 0 }
+      - run: git checkout -q 007cd138f0b2e564964745f0e2a128df33058f1e && git log -1 --format='at %H %s'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version-file: .nvmrc, cache: npm }
       - run: |
