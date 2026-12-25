@@ -10,7 +10,7 @@ import { dialOf, type Profile } from '../core/profile.js';
 import type { Compiled } from '../memory/compile.js';
 import type { Mode } from '../core/intent.js';
 import { listOf, type AskSaid, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
-import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, keptOf, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, rulesKey, shellsOf, spareServes, spawnedAs, netOf, roomWorkerId, workerIdOf, type RoomClaim } from './pool-room.js'; import { endOpen } from './keeper-move.js';
+import { assignmentHome, lastWaits, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, keptOf, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, rulesKey, shellsOf, spareServes, spawnedAs, netOf, roomWorkerId, workerIdOf, type RoomClaim } from './pool-room.js'; import { endOpen } from './keeper-move.js';
 import type { Egress } from './egress.js';
 import { createHolds, type Parked } from './holds.js';
 import { createSubagents } from './subagents.js';
@@ -370,7 +370,7 @@ export const createPool = (o: PoolOptions): Pool => {
     // Kept as it is only where it was spawned as this claim wants it (`pool-room.ts spawnedAs`).
     const setup = await setupNow(adapter, moved.value.path);
     if (await clearIf({ taskId, fits: spare.answer === asked.answer && spare.textOnly === asked.textOnly && spawnedAs(spare, { adapter, mode, model, context: JSON.stringify(o.context?.(taskId) ?? []), rules: rulesKey(rules), setup, open: opens({ adapter, taskId, mode, answer: asked.answer }), nobodyAsked: o.nobodyAsked }) })) return ok(lease({ ...spare, worktree: moved.value }, taskId, mode));
-    const prepared = await preparedIn(moved.value, adapter, { scratch: scratch.for(moved.value.path), rules, commit }), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior); await portOnceClear(taskId, moved.value, spare.port);
+    const prepared = await preparedIn(moved.value, adapter, { scratch: scratch.for(moved.value.path), rules, commit }), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior); await portFor(taskId, moved.value, { port: spare.port });
     return ok(lease(spawn({ adapter, worktree: moved.value, prepared, taskId, mode, ...answerSession(asked), port: spare.port, ...(model === undefined ? {} : { model }) }), taskId, mode));
   };
 
@@ -407,8 +407,7 @@ export const createPool = (o: PoolOptions): Pool => {
     return [...mine.map((l) => l.worktree), ...(left === undefined ? [] : [left])].find((w) => existsSync(w.path));
   };
 
-  /** The port of a worker, once nothing its task left running with no sandbox is seen: the last wait before each start. Where something is, the checkout stays the task's. */
-  const portOnceClear = async (taskId: string, worktree: Worktree, port?: number): Promise<number> => { const free = port ?? await freePort(), stopped = await left.before(taskId); if (!stopped.ok) { inherited.set(taskId, worktree); throw new Error(stopped.error); } return free; }, clearIf = async ({ taskId, fits }: { readonly taskId: string; readonly fits: boolean }): Promise<boolean> => fits && (await left.before(taskId)).ok && !left.may(taskId);
+  const { portFor, clearIf } = lastWaits(left, inherited);
 
   /** No spare to claim: the checkout is cut now, on the task's own branch, and the worker boots in it. */
   const cold = async ({ adapter, taskId, mode, branch, brief, commit, model, from, fresh, room, dir, ...asked }: Claim & { room?: RoomClaim; dir?: string | undefined }): Promise<Result<Leased, string>> => {
@@ -416,7 +415,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const wt = await createWorktree(o.repo, branch, o.rules(taskId), { ...(from === undefined ? {} : { from }), commit, fresh, detach: true, dir });
     if (!wt.ok) return err(`worktree: ${wt.error.message}`);
     // A checkout whose brief could not be written is never left behind: it was cut for this claim alone.
-    return briefedThen(wt.value.path, brief, async () => ok(lease(spawn({ adapter, worktree: wt.value, prepared: await preparedIn(wt.value, adapter, { scratch: scratch.for(wt.value.path), rules: o.rules(taskId), commit }), taskId, mode, ...answerSession(asked), port: await portOnceClear(taskId, wt.value), ...namedOf(model, room) }), taskId, mode)), () => removeWorktree(wt.value));
+    return briefedThen(wt.value.path, brief, async () => ok(lease(spawn({ adapter, worktree: wt.value, prepared: await preparedIn(wt.value, adapter, { scratch: scratch.for(wt.value.path), rules: o.rules(taskId), commit }), taskId, mode, ...answerSession(asked), port: await portFor(taskId, wt.value, { room }), ...namedOf(model, room) }), taskId, mode)), () => removeWorktree(wt.value));
   };
 
   const claim = async ({ adapter: id, taskId, mode, kept: left, from, model, branch, brief, commit, fresh, room, dir, ...asked }: Acquire): Promise<Result<Leased, string>> => {
@@ -426,7 +425,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const rules = commitRules({ taskId, branch, model: model ?? adapter.capability.id, commit, ...(room === undefined ? {} : { driven: true }) });
     const kept = checkoutFor(taskId);
     // A worker of its own there — on the session the task left, where that ran in this very checkout (5a).
-    if (kept) return briefedThen(kept.path, brief, async () => ok(lease(spawn({ adapter, worktree: kept, prepared: await preparedFor(scratch.for(kept.path), adapter), taskId, mode, port: await portOnceClear(taskId, kept), ...named, ...(left?.cwd === kept.path ? { kept: left } : {}) }), taskId, mode)));
+    if (kept) return briefedThen(kept.path, brief, async () => ok(lease(spawn({ adapter, worktree: kept, prepared: await preparedFor(scratch.for(kept.path), adapter), taskId, mode, port: await portFor(taskId, kept, { room }), ...named, ...(left?.cwd === kept.path ? { kept: left } : {}) }), taskId, mode)));
     // A session taken up again is never a spare's: it reopens in the checkout it ran in or not at all — nor is a room.
     const spare = spareServes({ resume: left?.session, room }) ? spares.get(id)?.shift() : undefined;
     // A task that already has a branch is taking its own up again; anything else must get a name nobody has.

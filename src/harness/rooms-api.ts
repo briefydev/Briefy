@@ -1,6 +1,5 @@
-// The rooms' own API (rooms P1b onward): what `rooms.ts` answers to the task controls, `/turns`, `/undo` and `/again`,
-// and how a room's first launch is read from how it was asked to open. Split from `rooms.ts`, which is held to three
-// hundred lines (2026-10-01); `rooms.ts` re-exports the types.
+// The rooms' own API: what `rooms.ts` answers to the task controls, `/turns`, `/undo` and `/again`, and how a room's first
+// launch is read from how it was asked to open.
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { cleanupHold } from '../workers/cleanup.js';
 import { factsOf } from '../providers/catalog.js';
@@ -28,7 +27,7 @@ export type RoomOpen = { /** A conversation of yours it opens on a copy of (`wor
 /** A switch, in place (task row 113): the CLI the room goes on in — absent, its own — the model and effort it starts on,
  *  each absent for the CLI's own, the words it starts with — your line — what another CLI is handed (task row 122), and
  *  what its row says while it opens. */
-export type Carry = { readonly adapter?: AdapterId; readonly model?: string; readonly effort?: string; readonly first?: string; readonly handed?: Handed; readonly line?: string };
+export type Carry = { readonly adapter?: AdapterId; readonly model?: string; readonly effort?: string; readonly first?: string; readonly handed?: Handed; readonly line?: string; /** The pauses the room had as the switch was asked for (`Ledgered`): one since then gives it up. */ readonly rests?: number | undefined };
 
 /** What a switch to another CLI hands it (task row 122), each way a CLI takes it: the chat itself, with where the work
  *  stands (`word`) in the room's word (`RoomDoor` `chat`); the whole hand-over unseen in the room's word (`unseen`); or
@@ -42,8 +41,7 @@ export type Carried = 'said' | 'drafted' | 'unsaid' | 'chat';
 
 /** A room's first launch, as `/again` or the `+` form asked: the commit its branch starts at, and the model it runs on
  *  (the pool's own path, as a worker's role names one). The model rides the first launch only: a CLI that resumes its
- *  session keeps its own, and one you chose inside with its `/model` must not be put back (the review, 2026-10-01).
- *  Here from `rooms.ts`, at its three hundred lines (task row 52). */
+ *  session keeps its own, and one you chose inside with its `/model` must not be put back. */
 export const firstClaim = (how: RoomOpen | undefined): { readonly from?: string; readonly model?: string } => ({ ...(how?.from === undefined ? {} : { from: how.from }), ...(how?.model === undefined ? {} : { model: how.model }) });
 
 /** What the first launch is told beyond its session: the words it starts on, and the effort the form chose. */
@@ -72,7 +70,7 @@ export const offerOf = (a: WorkerAdapter): RoomCliOffer => ({ id: a.capability.i
 
 /** What `/turns`, `/undo` and `/again` need of a room (`room-turns.ts`): its task, its turn ledger, what it is doing
  *  now, and its checkout. */
-export type Ledgered = { readonly id: string; readonly ledger: TurnLedger; readonly state: RoomState; readonly room: Room; /** Its CLI (row 50: a hand-over goes to another). */ readonly adapter: AdapterId };
+export type Ledgered = { readonly id: string; readonly ledger: TurnLedger; readonly state: RoomState; readonly room: Room; /** Its CLI (row 50: a hand-over goes to another). */ readonly adapter: AdapterId; /** Its pauses so far. */ readonly rests?: number };
 
 /** A room's row line: its reading, the word its quiet checks last said (`room-checks.ts`) and what its home was made
  *  ready without — or that it is not signed in, until it is opened again or asked anything. From `rooms.ts`, at its cap. */
@@ -119,8 +117,7 @@ export const metered = (o: { readonly store: Pick<Store, 'updateTask'>; readonly
 };
 
 /** The boot: every room this repo's board names — open, or past `/done` and still standing — that is not held yet,
- *  brought back by `revived`, one after another; and every one ended with its checkout still there, to `ended`. Here
- *  from `rooms.ts`, at its three hundred lines. */
+ *  brought back by `revived`, one after another; and every one ended with its checkout still there, to `ended`. */
 export const reviveAll = async (store: Pick<Store, 'tasks'>, held: ReadonlyMap<string, unknown>, revived: (row: TaskRow) => Promise<void>, ended: (row: TaskRow) => Promise<unknown>): Promise<void> => {
   const rows = store.tasks();
   for (const row of rows.ok ? rows.value : []) {
@@ -134,42 +131,43 @@ const reopens = (row: TaskRow): boolean => row.room !== '' && (row.state === 'ru
 const endedRoom = (row: TaskRow): boolean => row.room !== '' && row.state === 'failed' && (row.worktree ?? '') !== '';
 
 /** Whether the room's session was ever written: a CLI writes it at the first prompt, and `--resume` of one never
- *  written ends at once ("No conversation found", proven 2026-10-01) — a room told words from the phone before its
- *  first turn, or dead before one, failed to resume. Never prompted, it begins the same session instead. A room
- *  revived after a restart has no ledger yet: its checkout's own is read. Here from `rooms.ts`, at its cap. */
+ *  written ends at once. Never prompted, it begins the same session instead. A room revived after a restart has no
+ *  ledger yet: its checkout's own is read. */
 export const sessionWritten = async (held: TurnLedger | null, row: TaskRow, repo: string): Promise<boolean> => {
   const ledger = held ?? (row.worktree === null ? null : turnLedger({ path: row.worktree, branch: row.branch ?? '', repo }));
   return ledger === null || (await ledger.turns()).length > 0;
 };
 
 /** What `restRoom` moves of a room `rooms.ts` holds: where it is between its program and the pane, and its program. */
-type Resting = { phase: 'open' | 'resuming' | 'ended' | 'closing'; readonly lease: { readonly worker: { readonly close: () => Promise<void> } } | null };
+type Resting = { phase: 'open' | 'resuming' | 'ended' | 'closing'; readonly lease: { readonly worker: { readonly close: () => Promise<void> } } | null; /** Its first opening, which a pause does not give up. */ readonly opening?: Promise<unknown> | undefined; /** Its pauses, and the count its last start was asked on. */ readonly rests?: number; readonly due?: number };
 
 /** `/pause` on a room, the row menu's `close its CLI · resume later` (2026-10-05): its CLI ends and the room is closed,
  *  said by `said` — its session kept, so opening it again takes it up where it was. The end is heard while `closing`,
- *  or once the room is closed: either way it is yours, never a death to come back from (`rooms.ts ended`). */
+ *  or once the room is closed: either way it is yours, never a death to come back from (`rooms.ts ended`). A start asked for
+ *  since then has the room: its row and its phase are that start's. */
 export const restRoom = async <H extends Resting>(h: H | undefined, taskId: string, said: (h: H) => void, close?: (h: H) => Promise<void>): Promise<Result<string, string>> => {
   if (h === undefined) return err(`#${taskId} is not an agent here`);
-  if ((h.phase !== 'open' && h.phase !== 'closing') || h.lease === null) return err(`#${taskId}'s CLI is not open`);
+  if (h.phase === 'ended' || (h.phase === 'resuming' && h.opening !== undefined)) return err(`#${taskId}'s CLI is not open`);
   h.phase = 'closing';
   const ended = await tryCatch(() => close === undefined ? h.lease?.worker.close() ?? Promise.resolve() : close(h));
   if (!ended.ok) return err(cleanupHold(ended.error));
+  if (h.rests !== undefined && h.due === h.rests) return ok(`#${taskId}'s CLI was closed, and is starting again as you asked since`);
   h.phase = 'ended';
   said(h);
   return ok(`#${taskId}'s CLI is closed — opening the room again takes it up where it was`);
 };
 
 /** What `ledgerOf` reads of a room `rooms.ts` holds. */
-type Holding = { readonly ledger: TurnLedger | null; readonly lease: { readonly worktree: Room } | null; readonly state: RoomState; readonly adapter: AdapterId };
+type Holding = { readonly ledger: TurnLedger | null; readonly lease: { readonly worktree: Room } | null; readonly state: RoomState; readonly adapter: AdapterId; readonly rests: number };
 
 /** A room's turn ledger, with what the commands on it need — the room named, or, named by '', the one room open — or why
- *  there is none. Here from `rooms.ts`, at its three hundred lines (sign in on the fly, 2026-10-05). */
+ *  there is none. */
 export const ledgerOf = (held: ReadonlyMap<string, Holding>, taskId: string, reopens: string): Result<Ledgered, string> => {
   const id = taskId !== '' || held.size !== 1 ? taskId : ([...held.keys()][0] ?? '');
   const h = held.get(id);
   if (h === undefined) return err(id === '' ? `which agent? — ${String(held.size)} are open` : `#${id} is not an agent here`);
   if (h.ledger === null || h.lease === null) return err(`agent #${id} is not open — ${reopens} opens it again`);
-  return ok({ id, ledger: h.ledger, state: h.state, room: h.lease.worktree, adapter: h.adapter });
+  return ok({ id, ledger: h.ledger, state: h.state, room: h.lease.worktree, adapter: h.adapter, rests: h.rests });
 };
 
 /** The states a room is mid-turn in — starting its program, working, or waiting on you inside its turn: an update waits

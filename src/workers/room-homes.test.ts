@@ -6,7 +6,7 @@ import { WORKER } from '../core/budgets.js';
 import type { Store } from '../memory/store.js';
 import { freshStore } from '../harness/fixture.js';
 import { tempDir } from './fixture.js';
-import { homeAside, sweepRoomHomes } from './room-homes.js';
+import { homeAside, homeBack, sweepRoomHomes } from './room-homes.js';
 
 const WEEK_ON = Date.now() + (WORKER.reclaimAfterDays + 1) * 86_400_000;
 
@@ -61,6 +61,14 @@ describe('sweepRoomHomes', () => {
     const removed = await sweepRoomHomes(store, vendor, WEEK_ON);
     expect(removed).toContain(`room-${killed}~codex`);
     expect([existsSync(join(vendor, `room-${killed}~codex`)), existsSync(join(vendor, `room-${id['open'] ?? ''}~gemini`))]).toEqual([false, true]);
+  });
+
+  it('gives a room its home back where a switch is not made, the other CLI’s set aside', async () => {
+    const { vendor, id } = await setUp(), open = id['open'] ?? '', at = (home: string): boolean => existsSync(join(vendor, home, 'sessions', 'one.jsonl'));
+    await homeAside(open, 'codex', vendor);
+    mkdirSync(join(vendor, `room-${open}`), { recursive: true });
+    await homeBack(open, { cli: 'codex', other: 'gemini' }, vendor);
+    expect([at(`room-${open}`), existsSync(join(vendor, `room-${open}~codex`)), existsSync(join(vendor, `room-${open}~gemini`))]).toEqual([true, false, true]);
   });
 
   it('says nothing where there is no vendor directory', async () => {

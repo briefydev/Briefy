@@ -177,6 +177,11 @@ export const NATIVE_REFUSED = {
 export const MOVED_CALL = 'this session was ended: the task goes on in the sandbox, in a new session — stop here and do nothing else';
 /** The row of a session that moved as it started on text the user sent; the text follows. */
 export const MAYBE_UNREAD = 'this may not have been read before the session moved to the sandbox, so send it again if you need to';
+/** What became of text sent to a session whose start was given up: no program had it, or one that was closed as it started. */
+export type TextFate = 'lost' | 'unread';
+const FATES: Readonly<Record<TextFate, string>> = { lost: 'was not delivered', unread: 'may not have been read' };
+/** That, on the row of the session, and on the row of its next start. */
+export const textRow = (fate: TextFate): string => `the text sent to it ${FATES[fate]}`, textBeforeRow = (fate: TextFate): string => `the text sent before ${FATES[fate]}`;
 /** An opted-in stop that has no weekly reading, with the vendor's reason when its read failed. Kept a refusal by its start. */
 export const nativeUnread = (reason: string | null): string => reason === null ? NATIVE_REFUSED.unread : `${NATIVE_REFUSED.unread} Codex said: ${reason}`;
 /** **How a failure opens when the fault is Briefy's own**: a brief its own code could not build, no worker's fault and
