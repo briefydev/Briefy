@@ -30,6 +30,7 @@ import { resumeHandlers } from './resume.js';
 import { holding, rowFacts, rowNews } from './row-news.js';
 import { watchProgress } from './progress.js';
 import { reviewFact } from './severity.js';
+import { moveOf } from './slot-waits.js';
 import * as work from './work-now.js';
 import { requeue } from './legs.js';
 import { fakeDone } from './completion-fixture.js';
@@ -98,6 +99,20 @@ describe('plan counts from the worker relay', () => {
     h.store.updateTask('7', { repo: REPO, state: 'running' });
     return h;
   };
+
+  // A model that loads for an hour says so sixty times: once as an alert, which is kept, and then on the row alone.
+  it('says a wait said again on the row without another alert, and counts it as no wait for a slot', async () => {
+    const h = keeping(), alerts: Stamped[] = [];
+    h.bus.subscribe((e) => { if (e.type === 'task.alert') alerts.push(e); });
+    const waits = (minutes: number): WorkerEvent => ({ type: 'retry', attempt: null, of: null, inMs: null, reason: `loading · ${String(minutes)} min so far`, ...(minutes === 0 ? {} : { again: true }) });
+    const written = vi.spyOn(h.store, 'updateTask');
+    try {
+      await relayPlan(h, Array.from({ length: 61 }, (_, i) => waits(i)));
+      const lines = written.mock.calls.flatMap(([, patch]) => (patch.lastAction?.includes('loading') === true ? [patch.lastAction] : []));
+      expect([lines.length, lines.at(-1)]).toEqual([61, 'selected model: loading · 60 min so far']);
+      expect(alerts.map(moveOf)).toEqual([{ id: '7', why: null }]);
+    } finally { h.store.close(); }
+  });
 
   it.each(['TodoWrite', 'update_plan'])('keeps %s counts on the stored row and task.row, writing only changed counts', async (name) => {
     const h = keeping();

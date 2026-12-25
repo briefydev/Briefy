@@ -258,7 +258,7 @@ describe('a model server that says nothing while it loads', () => {
     expect([l.worker.waitsTurn?.(), l.requests()]).toEqual([true, 1]);
     l.answer();
     await l.over;
-    expect([l.said().at(-1), l.events.at(-1)?.type, l.worker.waitsTurn?.(), l.requests()]).toEqual(['its first word came after 20 min', 'output', false, 1]);
+    expect([l.said().at(-1), l.events.filter((e) => e.type === 'retry' && e.again !== true).length, l.events.at(-1)?.type, l.worker.waitsTurn?.(), l.requests()]).toEqual([`${LOADS_FIRST} · its first word came after 20 min`, 1, 'output', false, 1]);
   });
 
   it('says nothing of a first word that comes at once', async () => {

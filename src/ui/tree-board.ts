@@ -177,9 +177,15 @@ export const livePatch = (was: TaskNode, r: BoardRow): Partial<TaskNode> => {
     change: r.change, review: r.review, plan: r.plan, mergedAt: r.mergedAt, goalLandedAt: r.goalLandedAt, unchanged: r.unchanged, tokensSpent: r.tokensSpent,
     branch: r.branch ?? was.branch, landsOn: r.landsOn ?? was.landsOn,
     ...kindOfRow(was, r),
+    ...(sameWait(was, r) ? { lastAction: r.lastAction } : {}),
     ...(ends ? { endedAt: was.endedAt ?? r.updatedAt, stage: '' } : {}),
   };
 };
+
+/** A running row's wait said again with how long it has lasted (`StreamEvent` `again`), which no event says: the line the
+ *  tree holds, moved past its first ` · `. */
+const sameWait = (was: TaskNode, r: BoardRow): boolean =>
+  was.state === 'running' && r.state === 'running' && !was.room && was.returned?.said !== was.lastAction && roomHead(r.lastAction) === roomHead(was.lastAction);
 
 /** **What a row is, where its events never said** (the first-time walk, 2026-11-28): a review, a plan or a goal's step
  *  is filed with no compiled line (`compiled: null`), so its events name no mode and no goal — and the board listed every

@@ -30,22 +30,23 @@ export const untilFirstWord = async (path: Pick<Provider, 'local' | 'slowToStart
 
 const S_MS = 1000;
 const timeSaid = (ms: number): string => (ms < RAW.wordWaitEveryMs ? `${String(ms / S_MS)} s` : `${String(ms / RAW.wordWaitEveryMs)} min`);
-const news = (reason: string): StreamEvent => ({ type: 'retry', attempt: null, of: null, inMs: null, reason });
+const news = (reason: string, more: { readonly again?: true } = {}): StreamEvent => ({ type: 'retry', attempt: null, of: null, inMs: null, reason, ...more });
 
 /** **`events`, and until the first of them what it waits on**, `words`, with the time waited so far: after ten seconds,
- *  then each minute, so a server that hangs is seen for what it is. A word that comes after that is said to have come. */
+ *  then each minute, so a server that hangs is seen for what it is, and once more when the word comes. After
+ *  the first it is the same wait said `again`, its words the same up to the ` · `. */
 export async function* saidUntilFirst(events: AsyncIterable<StreamEvent>, words: Promise<string | null>): AsyncGenerator<StreamEvent> {
-  const from = events[Symbol.asyncIterator](), first = from.next(), since = Date.now();
+  const from = events[Symbol.asyncIterator](), first = from.next(), since = Date.now(), says = words.then((said) => said ?? NO_WORD_YET);
   let timer: ReturnType<typeof setTimeout> | undefined, waited = 0, begun = false;
   const heardBy = (at: number): Promise<boolean> => Promise.race([first.then(() => true), new Promise<false>((resolve) => { timer = setTimeout(() => { resolve(false); }, since + at - Date.now()); })]);
   try {
     for (let at: number = RAW.wordWaitFirstMs; !(await heardBy(at)); at = at < RAW.wordWaitEveryMs ? RAW.wordWaitEveryMs : at + RAW.wordWaitEveryMs) {
+      yield news(`${await says} · ${timeSaid(at)} so far`, waited > 0 ? { again: true } : {});
       waited = at;
-      yield news(`${(await words) ?? NO_WORD_YET} · ${timeSaid(at)} so far`);
     }
     let got = await first;
     begun = true;
-    if (waited > 0 && got.done !== true && got.value.type !== 'error') yield news(`its first word came after ${timeSaid(waited)}`);
+    if (waited > 0 && got.done !== true && got.value.type !== 'error') yield news(`${await says} · its first word came after ${timeSaid(waited)}`, { again: true });
     for (; got.done !== true; got = await from.next()) yield got.value;
   } finally {
     clearTimeout(timer);

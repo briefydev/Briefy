@@ -11,6 +11,7 @@
 //   - **A fresh session reads the whole checkpoint**, from its checkout's handoff file (`handedOn`). `handoff(cp, prev)` leaves out what did not change since the last
 //     checkpoint, which only the session that read that one has seen — the next has no transcript to find it in.
 import { err, ok, type Result } from '../core/result.js';
+import { waitFor } from '../core/wait.js';
 import type { Leased } from '../workers/pool.js';
 import { handedTo } from './reopen.js';
 import { emptyCheckpoint, type Checkpoint } from '../workers/report.js';
@@ -72,7 +73,7 @@ export const createRotation = ({ o, active }: Deps): Rotation => {
       o.bus.emit({ type: 'worker.rotated', taskId: p.taskId, from: p.lease.worker.id, to: next.value.worker.id, contextTokens: contextTokens ?? 0, adapter: next.value.adapter, ...(next.value.model === null ? {} : { model: next.value.model }) });
       // The row names the model it moved to (row 50): a switch to another adapter kept the one before's on it.
       board(o, p.taskId, { workerId: next.value.worker.id, adapter: next.value.adapter, ...modelOnRow(next.value, p.lease.adapter) });
-      if (paused.why !== undefined) waiting(o, p.taskId, `${paused.why}; the next worker goes on from its checkout`);
+      if (paused.why !== undefined) waiting(o, p.taskId, `${paused.why}; the next worker goes on from its checkout`, { wait: waitFor.vendor(next.value.adapter) });
       // The watch travels with the task, it is not re-made for the session (27.1 row 1.29): its legs and
       // tokens are the task's, whichever session spent them.
       p.watch.rotated();
