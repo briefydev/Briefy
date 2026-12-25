@@ -460,8 +460,8 @@ const listenIn = async (walk: Cursor, server: Server, host: string, again: numbe
  *  in its checkout, and the jail's egress proxy, where its web traffic must go through one (`egress.ts`). A leg's mark,
  *  where the pool gave one, in place of its owner's: what the leg starts is ended with it (`owned.ts endLeg`). An open
  *  session starts from the environment of the terminal it was opened in. */
-export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined }): Record<string, string> => {
+export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'> & Partial<Pick<Jail, 'backend'>>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined }): Record<string, string> => {
   // The prepared shells set the daemon's PATH, which is not the terminal's.
   const base = o.environment?.variables() ?? workerEnv(), shells = o.environment === undefined ? inWorkerShells(base, o.jail?.shells) : { [BORN]: '1' };
-  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail?.scratch, o.jail?.goalFiles), ...shells, ...(o.leg === undefined ? {} : { [OWNER]: o.leg }), ...(o.session === undefined ? {} : { [OPENED]: o.session }) };
+  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail ?? {}), ...shells, ...(o.leg === undefined ? {} : { [OWNER]: o.leg }), ...(o.session === undefined ? {} : { [OPENED]: o.session }) };
 };

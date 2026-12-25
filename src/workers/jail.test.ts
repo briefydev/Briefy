@@ -17,7 +17,7 @@ import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
 import { hostBackend, insideJail, needs, onHost, signalGroup } from './jail-fixture.js';
 import { answeringOn, BLOCK, dialling, osShuts, shutIn } from './jail-net-fixture.js';
-import { chatPictures, createScratches, picturesOf, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
+import { chatPictures, createScratches, picturesOf, dropGoalFiles, goalFilesOf, inScratch, makeGoalFiles } from './scratch.js';
 import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
 import { proxyEnv } from './egress.js';
 import { createServer } from 'node:net';
@@ -839,7 +839,7 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     const bw = jailFor(spec({ backend: 'bwrap' })).wrap('/bin/sh', ['-c', 'ls']);
     expect(bw.args.slice(0, 3)).toEqual([...step, 'bwrap']);
     expect(bw.args.slice(-41)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', ...xdg, '/bin/sh', '-c', 'ls']);
-    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, ...FRESH, '/bin/sh', '-c', 'ls'] });
+    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, '/bin/sh', '-c', 'ls'] });
     // The developer's own shell is theirs, at their own priority.
     expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });
   });
@@ -1502,7 +1502,7 @@ describe("the home's line", () => {
 
   onHost('gives a room’s CLI on a terminal its jail’s cache where the CLI’s own environment names none', async () => {
     const worktree = await tempDir(), scratch = await tempDir();
-    const tty = jailFor(spec({ backend: 'off', worktree, writable: [scratch], scratch })).wrapOnTty('/bin/sh', ['-c', 'printf %s "$XDG_CACHE_HOME"']);
+    const tty = inScratch((file, args) => ({ file, args }), { home: worktree, scratch }, { kept: true })('/bin/sh', ['-c', 'printf %s "$XDG_CACHE_HOME"']);
     const said = (env: NodeJS.ProcessEnv): string => spawnSync(tty.file, [...tty.args], { cwd: worktree, encoding: 'utf8', env, timeout: RUN_MS }).stdout;
     const none = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'XDG_CACHE_HOME'));
     expect([said(none), said({ ...none, XDG_CACHE_HOME: '/room/cache' })]).toEqual([join(scratch, 'cache'), '/room/cache']);

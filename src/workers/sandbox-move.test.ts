@@ -5,6 +5,7 @@ import { createBus } from '../core/events.js';
 import { KILL } from '../core/budgets.js';
 import { err, ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
+import { toolHome } from '../core/paths.js';
 import { MOVED_CALL } from '../core/words.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { openPool } from '../harness/rooms-fixture.js';
@@ -12,7 +13,7 @@ import type { Origin } from '../memory/work-origin.js';
 import type { Decision, SpawnOptions } from './adapter.js';
 import type { Leased, PoolOptions } from './pool.js';
 import { NO_RULES, until } from './fixture.js';
-import { unjailed } from './jail.js';
+import { jailFor, unjailed } from './jail.js';
 import * as owned from './owned.js';
 import { hasLeft, joinedBy, moveAll, moverOf, sessionsOn, startOf, unlessLeft, type Mover } from './sandbox-move.js';
 
@@ -32,6 +33,14 @@ it('leaves up the card of a worker that gave its process back to wait for the an
   expect([signals[0]?.aborted, closed, start.forbid(() => null)('Bash', {})]).toEqual([false, [], MOVED_CALL]);
   answer.resolve('allow');
   expect(await waiting).toBe('allow');
+});
+
+it('names the tool home to a check by the check’s own sandbox, not by its worker’s', () => {
+  const start = startOf({ open: true, backend: 'seatbelt' }), checks = start.jail((backend) => jailFor({ backend, worktree: '/w', writable: [], net: 'none', home: '/w', denied: [], guarded: [], vendor: [], scratch: '/scratch' })).forChecks();
+  const named = (): readonly string[] => checks.wrap('/bin/true', []).args.filter((arg) => /^(?:GOPATH|XDG_CACHE_HOME)=/u.test(arg));
+  expect(named()).toEqual([]);
+  start.leaves.leaves?.abort();
+  expect(named()).toEqual([`GOPATH=${join(toolHome(), 'go')}`, 'XDG_CACHE_HOME=/scratch/cache']);
 });
 
 it('changes nothing of a sandboxed start', () => {
