@@ -7,6 +7,7 @@ import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { isObject } from '../core/schema.js';
 import { attempt } from '../core/result.js';
 import { paths } from '../core/paths.js';
+import { PTY } from '../core/budgets.js';
 import { roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { FACTS_DIR, ROOM_BROWSER_NOTE } from './browser-asks.js';
 import type { HeldHook, SpawnOptions } from './adapter.js';
@@ -135,9 +136,10 @@ export type EventMap = Readonly<Record<string, Hook['hook_event_name']>>;
 /** The events of a CLI that names them as the first CLI does, each its own name. */
 export const sameNames = (names: readonly Hook['hook_event_name'][]): EventMap => Object.fromEntries(names.map((name) => [name, name]));
 
-/** One command per event, in a CLI's own nesting: `nest` wraps the command the room's hook runs for that event. */
-export const hooksFor = <T>(facts: string, events: EventMap, nest: (command: string, vendor: string) => T): Readonly<Record<string, T>> =>
-  Object.fromEntries(Object.entries(events).map(([vendor, room]) => [vendor, nest(roomHookCommand(facts, room), vendor)]));
+/** One command per event, in a CLI's own nesting: `nest` wraps the command the room's hook runs for that event, with the
+ *  seconds the CLI is to give it. `longestS`: the most it takes, for the hook of a call (`hooks.ts LONGEST_S`). */
+export const hooksFor = <T>(facts: string, events: EventMap, nest: (command: string, vendor: string, timeoutS: number) => T, o: { readonly longestS?: number } = {}): Readonly<Record<string, T>> =>
+  Object.fromEntries(Object.entries(events).map(([vendor, room]) => [vendor, nest(roomHookCommand(facts, room), vendor, room === 'PreToolUse' ? o.longestS ?? PTY.roomHookS : PTY.roomHookS)]));
 
 /** A payload with the room's event named in it, over whatever the CLI said. */
 export const asRoom = (event: string, raw: unknown, fields: Readonly<Record<string, unknown>> = {}): unknown => (isObject(raw) ? { ...raw, ...fields, hook_event_name: event } : raw);

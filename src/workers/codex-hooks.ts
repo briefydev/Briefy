@@ -18,7 +18,7 @@ import { PTY } from '../core/budgets.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { SpawnOptions } from './adapter.js';
-import { roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
+import { LONGEST_S, roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
 import { walledCall } from './jail-calls.js';
 import { writeMade } from './room-home.js';
 import { guardRefusal, PATCH_TOOL, patchedFiles } from './tool-calls.js';
@@ -38,11 +38,14 @@ export const hooksFileIn = (home: string): string => join(home, HOOKS_FILE);
 
 type Handler = { readonly type: 'command'; readonly command: string; readonly timeout: number; readonly async: boolean };
 
+/** The hook of a call is ended by its own clock (`hooks.ts LONGEST_S`). */
+const limitOf = (event: CodexEvent): number => (event === 'PreToolUse' ? LONGEST_S : SHORT.has(event) ? SHORT_S : PTY.roomHookS);
+
 /** One event's handler, waited on: a hook left in the background could land after the stop it came before. */
 const handlerOf = (facts: string, event: CodexEvent): Handler => ({
   type: 'command',
   command: roomHookCommand(facts, event),
-  timeout: SHORT.has(event) ? SHORT_S : PTY.roomHookS,
+  timeout: limitOf(event),
   async: false,
 });
 
