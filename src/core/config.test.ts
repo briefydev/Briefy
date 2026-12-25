@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { githubSaid, publishingDoor, PUBLISHING_SAID } from './config.js';
 import { DEFAULT_CONFIG, featureOff, featureOn, featureSaid, featuresSaid, heldConfig, rolesIn, onConfigNote, PHONE_OFF, readConfig, relayOf, unreadFields, writeConfig } from './config.js';
 import { featureWord, FEATURES } from './features.js';
+import { dialledHere } from './profile.js';
 import { KEYS } from '../providers/keys.js';
 import { isPlanChat } from '../providers/logins.js';
 
@@ -31,10 +32,22 @@ describe('config', () => {
     expect((await writeConfig(path, { policy: 'plan-only' })).ok).toBe(true);
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false, front: 'x:y', policy: 'plan-only' });
     // Where a dial was set is read apart from the dial: what cannot be read says nowhere, and costs nothing else.
-    for (const [kept, read] of [[{ '/a': 7, '/b': 'manual' }, { '/a': '', '/b': 'manual' }], ['x', {}]] as const) {
+    for (const [kept, read] of [[{ '/a': 7, '/b': 'manual' }, { '/a': '', '/b': 'manual' }], ['x', { '': '' }]] as const) {
       const odd = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-')), 'config.json');
       await writeFile(odd, JSON.stringify({ version: VERSION, dials: { '/a': 'manual' }, dialsHere: kept }));
       expect(await readConfig(odd)).toMatchObject({ dials: { '/a': 'manual' }, dialsHere: read });
+    }
+    // Whether the position that stands counts for the user's own work: one nobody moved does, and one that could not be read does not.
+    for (const [text, now, counts] of [
+      ['{}', 'full-auto', true], ['{"dials":{"/a":"manual"}}', 'manual', true], ['{"dials":{"/a":"full-auto"},"dialsHere":{"/a":""}}', 'full-auto', false],
+      ['{"dialsHere":"x"}', 'full-auto', false], ['{"dials":"x"}', 'full-auto', false], ['{"dials":{"/a":"x"}}', 'full-auto', false], ['not settings', 'full-auto', false],
+    ] as const) {
+      const odd = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-')), 'config.json');
+      await writeFile(odd, text);
+      const before = await readConfig(odd);
+      // The file written in the place of one that could not be read says so too.
+      await writeConfig(odd, { theme: 'clay' });
+      expect([text, ...[before, await readConfig(odd)].map((c) => dialledHere(c, '/a', now))]).toEqual([text, counts, counts]);
     }
     // The cockpit's dragged edges, by folder (T20): a field left out reads as absent, and a bad one costs only itself.
     expect((await writeConfig(path, { sizes: { '/a': { sidebar: 30, dock: 12 } } })).ok).toBe(true);

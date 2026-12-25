@@ -113,7 +113,7 @@ const waiting = (o: Filing, intent: Intent, task: Filed): string => {
   return `→ ${intent.mode} #${task.id} · ${WAITS_FOR_START} on its card`;
 };
 
-/** Whether a task that may run with no sandbox asks where the dial would not: the user has not set it here (`core/profile.ts ownDial`). */
+/** Whether a task that may run with no sandbox asks where the dial would not: another client moved it (`core/profile.ts ownDial`). */
 const asksFirst = (o: Filing, id: string): boolean => {
   const dial = o.tasks.profile();
   return ownDial(dial, { here: o.tasks.dialledHere() }) !== dial && taskIn(o.store, id)?.origin?.facts?.mayOpen === true;

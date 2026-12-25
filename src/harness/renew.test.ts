@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { DEFAULT_CONFIG, readConfig, writeConfig, type Config } from '../core/config.js';
+import { dialledHere } from '../core/profile.js';
 import type { Stamped } from '../core/events.js';
 import { previousKey, repoIdOf } from '../core/repo.js';
 import { paths } from '../core/paths.js';
@@ -141,7 +142,7 @@ describe('which repo a folder holds now', () => {
     expect(compileMemory(d.shared, aside).card).toContain('todo app');
     const kept = d.shared.markOf(aside);
     expect(kept.ok && kept.value?.id).toBe(old);
-    expect([d.held().fullAuto, d.held().dialsHere]).toEqual([[], { '/other': 'manual' }]);
+    expect([d.held().fullAuto, d.held().dialsHere]).toEqual([[], { '/other': 'manual', [repo]: '' }]);
     expect(existsSync(worktreeRoot(repo))).toBe(false);
     const said = renewed(d);
     expect(said).toHaveLength(1);
@@ -289,9 +290,12 @@ describe('which repo a folder holds now', () => {
   it('carries a repo\'s rows along when its folder moved, and brings them back when it is put back', async () => {
     const { repo, d, old: id } = await known();
     const moved = join(await tempDir(), 'todo');
+    await d.save({ dials: { [repo]: 'manual' }, dialsHere: { [repo]: 'manual' } });
     renameSync(repo, moved);
     const there = await renew(d, moved);
     expect(there.mark).toBe(id);
+    // The user's own work asked where the folder was, so it asks where it is now.
+    expect(dialledHere(d.held(), moved, 'full-auto')).toBe(false);
     expect(briefs(d.shared, moved)).toEqual(['build a todo app']);
     expect(briefs(d.shared, repo)).toEqual([]);
     expect(renewed(d).map((x) => x.how)).toEqual(['moved']);

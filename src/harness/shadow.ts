@@ -133,7 +133,7 @@ export const shadowDigestLine = (store: Pick<Store, 'recent'>, repo: string, sta
 
 /** What the client is told about this repo's run. The dial dialog draws it and the key that takes the switch reads it
  *  (`keymap-dialogs.ts`). */
-export type ShadowStatus = { readonly state: ShadowState; readonly line: string; readonly mayConfirm: boolean; /** The position was not last set at this machine: work with no sandbox reads it as `ownDial` does. */ readonly elsewhere?: true | undefined };
+export type ShadowStatus = { readonly state: ShadowState; readonly line: string; readonly mayConfirm: boolean; /** The position was last moved from another client: work with no sandbox reads it as `ownDial` does. */ readonly elsewhere?: true | undefined };
 
 /** **The dial said in words**, with where this repo's full-auto stands, for `front-self.ts modeText` and `/mode
  *  <position>`: the word alone is the dial as asked for, and would read as full-auto in force in shadow. The dialog's
