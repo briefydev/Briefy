@@ -24,6 +24,14 @@ export const scriptedNativeServer = (over: Partial<AppServer> = {}): AppServer =
   ...over,
 });
 
+/** What Codex says of the settings it runs under, by method, on a computer that sets none. */
+const NO_SETTINGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { 'config/read': { config: {}, layers: [] }, 'configRequirements/read': { requirements: null }, 'hooks/list': { data: [] } };
+/** A server's calls, those that read its settings answered as on such a computer, or as `imposed` says. */
+export const underSettings = (call: AppServer['call'], imposed: typeof NO_SETTINGS = {}): AppServer['call'] => (method, params) => {
+  const said = { ...NO_SETTINGS, ...imposed }[method];
+  return said === undefined ? call(method, params) : Promise.resolve(ok(said));
+};
+
 /** An executor slot's lifetime fence, with an observable release. */
 export const nativeFence = (): Mock<() => void> => {
   const close = vi.fn<() => void>();

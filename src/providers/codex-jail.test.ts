@@ -64,7 +64,7 @@ describe('the chat’s Codex in Briefy’s sandbox', () => {
     await writeOwnerOnly(other, '{}');
     const owner = {};
     vi.stubEnv('GH_TOKEN', 'not-a-secret');
-    const jail = await codexJail(own, bridge, bin);
+    const jail = await codexJail(own, [bridge], bin);
     vi.unstubAllEnvs();
     try {
       if (!jail.ok) throw new Error(jail.error);
@@ -94,7 +94,7 @@ describe('the chat’s Codex in Briefy’s sandbox', () => {
     const own = createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) });
     const bridge = await serveTools([], () => Promise.reject(new Error('no tool here')));
     try {
-      const jail = await codexJail(own, bridge, process.execPath);
+      const jail = await codexJail(own, [bridge], process.execPath);
       return jail.ok ? [jail.value.confined, ...jail.value.said] : jail.error;
     } finally { await bridge.close(); }
   };

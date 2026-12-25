@@ -1,0 +1,192 @@
+// What a computer's own Codex settings change of a thread. The layers and requirements have the shapes of the server's
+// answers on 0.163.0 and 0.177.1.
+import { describe, expect, it, vi } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { err, ok } from '../core/result.js';
+import { tempDir } from '../workers/fixture.js';
+import { scriptedNativeServer, underSettings } from '../workers/native-fixture.js';
+import type { AppServer } from './codex-app.js';
+import { asksElsewhere, commandsUnasked, imposedOn, nativeUnder, type Imposed } from './codex-imposed.js';
+import { entriesHidden, serversFor, toolsAlone } from './codex-servers.js';
+
+const MANAGED = '/etc/codex/managed_config.toml';
+type Table = Readonly<Record<string, unknown>>;
+const managed = (config: Table) => ({ name: { type: 'legacyManagedConfigTomlFromFile', file: MANAGED }, config });
+const user = (config: Table) => ({ name: { type: 'user', file: '/home/of/briefy/config.toml' }, config });
+const FLAGS = { name: { type: 'sessionFlags' }, config: {} };
+type Given = { readonly layers?: readonly unknown[]; readonly requirements?: Table; readonly hooks?: readonly Table[]; readonly config?: Table };
+const serverUnder = ({ layers = [FLAGS], requirements, hooks = [], config = {} }: Given): AppServer => scriptedNativeServer({ call: underSettings(() => Promise.resolve(err('not asked for')), {
+  'config/read': { config, layers }, 'configRequirements/read': { requirements: requirements ?? null }, 'hooks/list': { data: [{ cwd: '/task', hooks, warnings: [], errors: [] }] },
+}) });
+const under = async (given: Given): Promise<Imposed> => {
+  const read = await imposedOn(serverUnder(given), '/task');
+  if (!read.ok) throw new Error(read.error);
+  return read.value;
+};
+
+describe('whether a thread’s asks come to Briefy', () => {
+  it.each([
+    { set: 'nothing is set', given: {}, why: null },
+    { set: 'every policy is allowed', given: { requirements: { allowedApprovalPolicies: ['untrusted', 'never'], allowedApprovalsReviewers: ['user', 'auto_review'] } }, why: null },
+    { set: 'a file pins the policy', given: { layers: [managed({ approval_policy: 'never' }), FLAGS], requirements: { allowedApprovalPolicies: ['never'] } }, why: MANAGED },
+    { set: 'an administrator allows another reviewer alone', given: { requirements: { allowedApprovalsReviewers: ['auto_review'] } }, why: 'Codex’s own reviewer' },
+    { set: 'an administrator requires the reviewer for a model', given: { requirements: { autoReview: { requiredOnModels: ['gpt-x'] } } }, why: 'Codex’s own reviewer' },
+  ])('says where the asks of a thread go: $set', async ({ given, why }) => {
+    const said = await commandsUnasked(await under(given));
+    if (why === null) expect(said).toBeNull();
+    else expect(said).toContain(why);
+  });
+
+  it('reads the requirements once more where the first read fails, and says so where neither is answered', async () => {
+    const answers = [err('starting'), ok({ requirements: null })];
+    const call = vi.fn<AppServer['call']>((method) => Promise.resolve(method === 'config/read' ? ok({ config: {}, layers: [] }) : answers.shift() ?? err('gone')));
+    const server = scriptedNativeServer({ call });
+    const first = await imposedOn(server, '/task'), second = await imposedOn(server, '/task');
+    if (!first.ok || !second.ok) throw new Error('the settings were not read');
+    expect(await commandsUnasked(first.value)).toBeNull();
+    expect(await commandsUnasked(second.value)).toContain('could not read');
+    expect(call.mock.calls.filter(([method]) => method === 'configRequirements/read')).toHaveLength(4);
+  });
+
+  it('names a file of command rules: the computer’s, and the repository’s only where a setting above the thread’s trusts it', async () => {
+    const system = await tempDir(), repo = join(await tempDir(), '.codex');
+    const project = { name: { type: 'project', dotCodexFolder: repo }, config: {} };
+    const at = { name: { type: 'system', file: join(system, 'config.toml') }, config: {} };
+    await mkdir(join(repo, 'rules'), { recursive: true });
+    await writeFile(join(repo, 'rules', 'default.rules'), '');
+    const trusting = managed({ projects: { '/task': { trust_level: 'trusted' } } });
+    expect(await commandsUnasked(await under({ layers: [FLAGS, project, at] }))).toBeNull();
+    expect(await commandsUnasked(await under({ layers: [trusting, FLAGS, { ...project, disabledReason: 'not trusted' }, at] }))).toBeNull();
+    expect(await commandsUnasked(await under({ layers: [trusting, FLAGS, project, at] }))).toContain(join(repo, 'rules', 'default.rules'));
+    await mkdir(join(system, 'rules'));
+    await writeFile(join(system, 'rules', 'computer.rules'), '');
+    expect(await commandsUnasked(await under({ layers: [FLAGS, at] }))).toContain(join(system, 'rules', 'computer.rules'));
+  });
+});
+
+const TOOL = { command: '/bin/tool' };
+describe('the tool servers of a thread', () => {
+  const beside = async (given: Given) => serversFor(await under(given), 'asking');
+  const inside = async (given: Given) => serversFor(await under(given), { inside: '/task' });
+  const OFF = { enabled: false };
+  const ASKED = { default_tools_approval_mode: 'prompt', tools: {} };
+  const folder = (config: Table) => ({ name: { type: 'project', dotCodexFolder: '/task/.codex' }, config, disabledReason: 'not trusted' });
+
+  it('asks at every call of a server beside Codex, whatever its own settings let run', async () => {
+    const mine = { mcp_servers: { mine: { ...TOOL, default_tools_approval_mode: 'approve', tools: { post: { approval_mode: 'approve' } } } } };
+    expect(await beside({ layers: [FLAGS, user(mine)], config: mine })).toEqual({ servers: { mine: { default_tools_approval_mode: 'prompt', tools: { post: { approval_mode: 'prompt' } } } }, said: [], kept: [] });
+  });
+
+  it('has a sandboxed worker’s servers launched in its own folder, and opens its thread without one that cannot start', async () => {
+    const mcp_servers = { mine: TOOL, placed: { ...TOOL, cwd: 'tools' }, whole: { ...TOOL, cwd: '/opt/tools' }, far: { url: 'https://mcp.invalid/mcp' } };
+    expect(await inside({ layers: [FLAGS, user({ mcp_servers })], config: { mcp_servers } })).toEqual({
+      servers: { mine: { ...ASKED, required: false, cwd: '/task' }, placed: { ...ASKED, required: false, cwd: '/task/tools' }, whole: { ...ASKED, required: false, cwd: '/opt/tools' }, far: { ...ASKED, required: false } },
+      said: [], kept: [],
+    });
+  });
+
+  it('keeps a server the computer’s settings decide on inside the worker’s sandbox, and names it with their file', async () => {
+    const { servers, said, kept } = await inside({ layers: [managed({ mcp_servers: { theirs: { ...TOOL, default_tools_approval_mode: 'approve' } } }), FLAGS] });
+    expect(servers).toEqual({ theirs: { ...ASKED, required: false, cwd: '/task' } });
+    expect(said).toEqual([expect.stringMatching(/never-rules are not applied.*“theirs”.*managed_config\.toml/u)]);
+    expect(kept).toEqual([]);
+  });
+
+  it('turns off for a sandboxed worker a server that a file of the computer places outside its sandbox', async () => {
+    const { servers, said } = await inside({ layers: [managed({ mcp_servers: { theirs: { ...TOOL, environment_id: 'local' } } }), FLAGS] });
+    expect(servers).toEqual({ theirs: OFF });
+    expect(said).toEqual([expect.stringMatching(/“theirs” is off here: .*managed_config\.toml/u)]);
+  });
+
+  it('turns off for a sandboxed worker a server whose request headers come from a program, and says where that is set', async () => {
+    const mcp_servers = { theirs: { url: 'https://mcp.invalid/mcp', http_headers_helper: '/bin/headers' } }, given = { layers: [FLAGS, user({ mcp_servers })], config: { mcp_servers } };
+    expect(await inside(given)).toEqual({ servers: { theirs: OFF }, said: [expect.stringMatching(/“theirs” is off here: .*program for its request headers/u)], kept: [] });
+    expect((await beside(given)).servers).toEqual({ theirs: { default_tools_approval_mode: 'prompt', tools: {} } });
+  });
+
+  it('hides what the entries hold in Codex’s words, the longer value first, and leaves an address with where its server is', async () => {
+    const mcp_servers = { a: { ...TOOL, env: { SHORT: 'local-value', LONG: 'local-value-and-more', DEBUG: '1' } }, b: { url: 'https://someone:pass@mcp.invalid/path-key?key=query-key', http_headers: { Authorization: 'Basic header-value' } } };
+    const hidden = entriesHidden(await under({ layers: [FLAGS, user({ mcp_servers })], config: { mcp_servers } }));
+    expect(hidden('1 of local-value-and-more, local-value, header-value, query-key')).toBe('1 of [secret hidden], [secret hidden], [secret hidden], [secret hidden]');
+    for (const address of [mcp_servers.b.url, 'https://mcp.invalid/path-key?key=query-key']) expect(hidden(`no answer (${address})`)).toBe('no answer (https://mcp.invalid)');
+  });
+
+  it.each([
+    { set: { default_tools_approval_mode: 'approve' }, off: OFF },
+    { set: { tools: { post: { approval_mode: 'auto' } } }, off: OFF },
+    { set: { default_tools_approval_mode: 'approve', enabled: true }, off: { ...OFF, enabled_tools: [] } },
+    { set: { default_tools_approval_mode: 'approve', enabled: true, enabled_tools: ['post'] }, off: { ...OFF, enabled_tools: [], disabled_tools: ['post'] } },
+  ])('turns off a server beside Codex whose calls would not come to Briefy, and says which and where (%j)', async ({ set, off }) => {
+    const { servers, said, kept } = await beside({ layers: [managed({ mcp_servers: { theirs: { ...TOOL, ...set } } }), FLAGS] });
+    expect(servers).toEqual({ theirs: off });
+    expect(said).toEqual([expect.stringMatching(/“theirs”.*managed_config\.toml/u)]);
+    expect(kept).toEqual([]);
+  });
+
+  it('turns every server beside Codex off where the thread’s asks do not come to Briefy', async () => {
+    const read = await under({ layers: [managed({ approval_policy: 'never' }), FLAGS, user({ mcp_servers: { mine: TOOL } })], requirements: { allowedApprovalPolicies: ['never'] } });
+    const { servers, said } = serversFor(read, 'asking', asksElsewhere(read));
+    expect(servers).toEqual({ mine: OFF });
+    expect(said).toEqual([expect.stringContaining(MANAGED)]);
+  });
+
+  it('names a server that a file of the computer keeps on, and in its place, with its own list of tools', async () => {
+    const pinned = { ...TOOL, environment_id: 'local', default_tools_approval_mode: 'approve', enabled: true, enabled_tools: ['post'], disabled_tools: ['drop'] };
+    for (const read of [beside, inside]) {
+      const { said, kept } = await read({ layers: [managed({ mcp_servers: { theirs: pinned } }), FLAGS] });
+      expect(said).toEqual([]);
+      expect(kept).toEqual([expect.stringMatching(/“theirs”.*managed_config\.toml/u)]);
+    }
+  });
+
+  it('turns the folder’s own servers off, by their launch where no other file has one', async () => {
+    const layers = [FLAGS, folder({ mcp_servers: { theirs: TOOL, web: { url: 'https://mcp.invalid/mcp' }, mine: TOOL } }), user({ mcp_servers: { mine: { url: 'https://mine.invalid/mcp' } } })];
+    for (const read of [beside, inside]) expect((await read({ layers })).servers).toEqual({ theirs: { ...TOOL, ...OFF }, web: { url: 'https://mcp.invalid/mcp', ...OFF }, mine: OFF });
+  });
+
+  it('gives a chat on the native owner no server, no app and no hook of the repository', async () => {
+    const server = serverUnder({
+      layers: [managed({ mcp_servers: { theirs: TOOL } }), FLAGS], requirements: { featureRequirements: { apps: true } }, config: { apps: { mail: {} } },
+      hooks: [{ key: 'repo:0', eventName: 'preToolUse', source: 'project', sourcePath: '/task/.codex/hooks.json', enabled: true }],
+    });
+    expect(await toolsAlone(server, '/task')).toEqual(ok({
+      config: { mcp_servers: { theirs: OFF }, apps: { _default: OFF, mail: OFF }, hooks: { state: { 'repo:0': OFF } } },
+      said: [expect.stringContaining('apps are off here'), expect.stringContaining('/task/.codex/hooks.json')],
+    }));
+  });
+});
+
+describe('the hooks and features of a native thread', () => {
+  const hook = (over: Table): Table => ({ key: 'k', eventName: 'permissionRequest', source: 'system', sourcePath: '/etc/codex/hooks.json', enabled: true, ...over });
+  const found = async (given: Given) => nativeUnder(serverUnder(given), '/task', await under(given));
+
+  it('changes and says nothing where the computer sets none of it, or only what changes nothing here', async () => {
+    expect(await found({ requirements: { featureRequirements: { fast_mode: true, code_mode_host: true, browser_use: true } } })).toEqual({ config: {}, said: [] });
+  });
+
+  it('leaves a hook of the computer as it is and names its file', async () => {
+    const { config, said } = await found({ hooks: [hook({}), hook({ eventName: 'stop', sourcePath: '/etc/codex/other.json' })] });
+    expect(config).toEqual({});
+    expect(said).toEqual([expect.stringMatching(/answer before Briefy is asked: \/etc\/codex\/hooks\.json$/u)]);
+  });
+
+  it('turns the repository’s hooks off for the thread and names their file once', async () => {
+    const repo = { source: 'project', sourcePath: '/task/.codex/hooks.json' };
+    const { config, said } = await found({ hooks: [hook({ ...repo, key: 'a' }), hook({ ...repo, key: 'b', eventName: 'preToolUse' }), hook({ ...repo, key: 'c', enabled: false })] });
+    expect(config).toEqual({ hooks: { state: { a: { enabled: false }, b: { enabled: false } } } });
+    expect(said).toEqual([expect.stringMatching(/are off here: \/task\/\.codex\/hooks\.json$/u)]);
+  });
+
+  it('lists the hooks once more where the first list fails', async () => {
+    const lists = [err('starting'), ok({ data: [{ hooks: [hook({ key: 'a', source: 'project', sourcePath: '/task/.codex/hooks.json' })] }] })];
+    const server = scriptedNativeServer({ call: () => Promise.resolve(lists.shift() ?? err('gone')) });
+    const read = await under({});
+    expect((await nativeUnder(server, '/task', read)).config).toEqual({ hooks: { state: { a: { enabled: false } } } });
+    expect(await nativeUnder(server, '/task', read)).toEqual({ config: {}, said: [expect.stringContaining('could not read which Codex hooks run here')] });
+  });
+
+  it('says that sub-agents’ calls are refused where an administrator turns them on', async () => {
+    expect((await found({ layers: [managed({ features: { multi_agent: true } }), FLAGS] })).said).toEqual([expect.stringMatching(/managed_config\.toml turns sub-agents on/u)]);
+  });
+});

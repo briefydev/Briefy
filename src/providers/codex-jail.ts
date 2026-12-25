@@ -32,13 +32,13 @@ const programOf = async (bin: string): Promise<Result<{ readonly file: string; r
   return found.ok ? ok({ file: found.value, folder: dirname(dirname(found.value)) }) : err(`Briefy could not find the codex program at ${bin}: ${found.error.message}`);
 };
 
-/** **The sandbox the chat's app-server starts in**: `bin` read there, its bridge among what it reaches. */
-export const codexJail = async (own: OwnDoor, bridge: McpHttp | null, bin: string): Promise<Result<CodexJail, string>> => {
+/** **The sandbox the chat's app-server starts in**: `bin` read there, its bridges among what it reaches. */
+export const codexJail = async (own: OwnDoor, bridges: readonly McpHttp[], bin: string): Promise<Result<CodexJail, string>> => {
   if (own.sandbox === undefined) return ok(UNJAILED);
   const [home, program] = await Promise.all([chatHomeFor(HOME, 'codex'), programOf(bin)]);
   if (!home.ok) return home;
   if (!program.ok) return program;
-  const box = await own.sandbox({ vendor: [home.value], doors: [...forwarderPorts(), ...(bridge === null ? [] : [bridge.port])], reads: bridge === null ? [] : [bridge.file], programs: [program.value.folder] });
+  const box = await own.sandbox({ vendor: [home.value], doors: [...forwarderPorts(), ...bridges.map((b) => b.port)], reads: bridges.map((b) => b.file), programs: [program.value.folder] });
   if (!box.ok) return ok(outside(box.error));
   const { jail, env, done } = box.value;
   // A worker's environment, with the proxy over it: none of the daemon's keys, and its own home.
@@ -60,19 +60,21 @@ const startedIn = async (jail: Result<CodexJail, string>, owner: object, launch:
   return server.ok ? ok({ server: server.value, said }) : server;
 };
 
-/** **A thread's sandbox, made once** for its provider, and whether its process is in it: `bridge` serves Briefy's tools
+/** **A thread's sandbox, made once** for its provider, and whether its process is in it: `bridges` serve Briefy's tools
  *  first, since the jail lets the process reach them. Its say on the proxy ends, and its process stops, with `close`. */
 export type Jailing = { readonly start: (launch: Launch, given?: AppServer) => Promise<Result<Started, string>>; readonly inside: () => boolean; readonly close: () => Promise<void> };
 
 /** For a thread whose process runs as it is: its own login with it, or no own shell to hold. */
 export const UNJAILING: Jailing = { start: (launch, given) => startedIn(ok(UNJAILED), {}, launch, given), inside: () => false, close: () => Promise.resolve() };
 
-export const jailingFor = (own: OwnDoor, bridge: () => Promise<McpHttp | null>): Jailing => {
+/** `held`: its thread ran in the sandbox before, so it opens in no process outside one. */
+export const jailingFor = (own: OwnDoor, o: { readonly bridges: () => Promise<readonly McpHttp[]>; readonly held: boolean }): Jailing => {
   let made: Promise<Result<CodexJail, string>> | null = null;
-  let inside = false;
+  let inside = o.held;
   const owner = {};
   const make = async (bin: string): Promise<Result<CodexJail, string>> => {
-    const jail = await codexJail(own, await bridge(), bin);
+    const jail = await codexJail(own, await o.bridges(), bin);
+    if (o.held && jail.ok && jail.value.confined === null) { made = null; return err(`Briefy’s sandbox did not start again for this chat. ${jail.value.said.join(' ')}`); }
     if (!jail.ok) made = null;
     else inside = jail.value.confined !== null;
     return jail;

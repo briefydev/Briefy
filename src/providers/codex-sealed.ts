@@ -29,13 +29,14 @@ export const untrusted = (cwd: string): Readonly<Record<string, { readonly trust
 };
 
 /** `codex features list`: `name  stage  on`, one per line — a stage may be two words ("under development"); a
- *  removed feature is not ours to set. */
-export const featuresOff = (listing: string): Off =>
+ *  removed feature is not ours to set. `named`: `all` names the ones listed off as well, where a config may turn one on. */
+export const featuresOff = (listing: string, o: { readonly named: 'on' | 'all' } = { named: 'on' }): Off =>
   Object.fromEntries(
     listing.split('\n').flatMap((l) => {
       const words = l.trim().split(/\s+/);
       const name = words[0] ?? '';
-      return words.at(-1) === 'true' && !words.includes('removed') && !KEPT.has(name) ? [[name, false]] : [];
+      const listed = words.at(-1) === 'true' || (o.named === 'all' && words.at(-1) === 'false' && !words.includes('deprecated'));
+      return listed && !words.includes('removed') && !KEPT.has(name) ? [[name, false]] : [];
     }),
   );
 

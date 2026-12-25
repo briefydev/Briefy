@@ -112,6 +112,8 @@ export type OwnDoor = {
   readonly held?: (tool: string, input: unknown) => Promise<boolean>;
   /** A finished plan, put to the person: null to go ahead with it, else why not, in the words the model reads. */
   readonly plan?: (plan: string, file: string) => Promise<string | null>;
+  /** Whether the turn running now is a line the person typed at this machine, as the dial reads it. */
+  readonly typed?: () => boolean;
   /** The launch the person's own line gets, where this door offers one. */
   readonly asYou?: AsYou;
   /** This door for one of the chat's two sessions: while the other's turn runs (`mine` false), its calls are nobody's. A

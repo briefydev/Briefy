@@ -325,6 +325,8 @@ export type SpawnOptions = {
   /** Live admission for a CLI whose permission covers its whole session, not individual actions. */
   readonly nativeAssignment?: import('../core/native-assignment.js').NativeAssignmentRecorder;
   readonly sessionAuthority?: () => Result<void, string>;
+  /** Whether the task this worker is on now is the user's own work, typed at this machine. */
+  readonly typedHere?: () => boolean;
   /** A resident room asks its daemon for the current never-rule, failing closed while it is absent. */
   readonly judge?: (tool: string, input: unknown) => Promise<Result<string | null, string>>;
   readonly answerBrowser?: (ask: import('./browser-asks.js').BrowserAsk, signal?: AbortSignal) => Promise<string>;

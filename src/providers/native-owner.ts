@@ -41,7 +41,7 @@ const HELLO_MS = 10000;
 const WAIT_MS = 20000;
 const POLL_MS = 100;
 const CONTROL_BYTES = 32;
-const CONTROL = new Set(['thread/start', 'thread/resume', 'thread/read', 'thread/unsubscribe', 'turn/start', 'turn/steer', 'turn/interrupt', 'environment/add', 'environment/status', 'environment/info', 'model/list', 'config/read', 'configRequirements/read', 'account/read', 'account/rateLimits/read']);
+const CONTROL = new Set(['thread/start', 'thread/resume', 'thread/read', 'thread/unsubscribe', 'turn/start', 'turn/steer', 'turn/interrupt', 'environment/add', 'environment/status', 'environment/info', 'model/list', 'config/read', 'configRequirements/read', 'hooks/list', 'account/read', 'account/rateLimits/read']);
 /** The one note a thread is given: why a call was refused, in words (`codex-refused.ts`). Nothing else goes in by that call. */
 const NOTE = z.strictObject({ threadId: z.string(), items: z.tuple([z.strictObject({
   type: z.literal('message'), role: z.literal('developer'), content: z.array(z.strictObject({ type: z.literal('input_text'), text: z.string() })).min(1),
@@ -152,7 +152,7 @@ const launchNative = (spec: NativeSpec, generation: string, fd: number) => tryCa
     await clearOld(spec.profile);
     const url = `ws://127.0.0.1:${String(await freePort())}`;
     const owner = thisOwner();
-    const child = spawn(spec.bin, ['app-server', '--strict-config', '--listen', url, '--ws-auth', 'capability-token', '--ws-token-sha256', createHash('sha256').update(token).digest('hex'), ...configFlags(spec.config)], {
+    const child = spawn(spec.bin, ['app-server', '--listen', url, '--ws-auth', 'capability-token', '--ws-token-sha256', createHash('sha256').update(token).digest('hex'), ...configFlags(spec.config)], {
       detached: true, cwd: spec.profile, stdio: ['ignore', 'ignore', 'ignore', fd],
       env: { HOME: process.env['HOME'] ?? spec.profile, USER: process.env['USER'] ?? '', PATH: process.env['PATH'] ?? '/usr/bin:/bin', LANG: 'en_US.UTF-8', CODEX_HOME: spec.profile, CODEX_EXEC_SERVER_URL: 'none', BRIEFY_OWNER: markOf(owner), [BORN]: '1' },
     });
