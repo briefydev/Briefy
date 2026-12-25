@@ -4,7 +4,7 @@
 // less surely than that names none, and its push asks as git starts it.
 import { shownAddress } from '../core/git-address.js';
 import { bodiless, gitVerbAt } from '../core/shell-line.js';
-import { runsIn } from '../core/shell-pieces.js';
+import { foldersOf, runsIn } from '../core/shell-pieces.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import type { Push } from './push-ask.js';
 
@@ -67,8 +67,8 @@ const seenAt = async (cwd: string, remote: string, ref: string): Promise<Forced>
   return { ref, at: said?.split(/\s/u)[0] ?? null };
 };
 
-/** The one push this command names, or null where it names none, or more than one. */
-export const pushNamed = async (command: string, cwd: string): Promise<Named | null> => {
+/** The one push this command names in this folder, or null where it names none, or more than one. */
+const namedIn = async (command: string, cwd: string): Promise<Named | null> => {
   const words = pushIn(command), sent = words === null ? null : await sends(words.filter((w) => !w.startsWith('-')), cwd);
   const url = sent === null ? null : await read(cwd, ['remote', 'get-url', '--push', sent.remote]);
   // Its card could not say where it goes, so git's own ask at the push does.
@@ -76,4 +76,11 @@ export const pushNamed = async (command: string, cwd: string): Promise<Named | n
   const all = words.some((w) => FORCE.includes(w)), some = words.filter((w) => w.startsWith(`${LEASE}=`)).map((w) => w.slice(LEASE.length + 1).split(':')[0] ?? '');
   const forced = await Promise.all(sent.refs.map(async (ref) => { const to = fromTo(ref)[1]; return all || ref.startsWith('+') || some.includes(to) ? [await seenAt(cwd, sent.remote, await whole(cwd, to))] : []; }));
   return { push: await one(cwd, { remote: shownAddress(sent.remote) ?? sent.remote, url }, sent.refs.map(fromTo)), forced: forced.flat() };
+};
+
+/** The one push this command names, whichever folder a `cd` in it leaves it in; null where that is not one and the same, so
+ *  its card says nothing of another repo's commits and git asks as the push starts. */
+export const pushNamed = async (command: string, cwd: string): Promise<Named | null> => {
+  const [first = null, ...rest] = await Promise.all(foldersOf(cwd, [bodiless(command)]).map((dir) => namedIn(command, dir)));
+  return rest.every((named) => named?.push === first?.push) ? first : null;
 };
