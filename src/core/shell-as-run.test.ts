@@ -57,6 +57,8 @@ describe('each plain word is the word the shell hands its program', () => {
       ['env "/usr/bin/git" push', 'env /usr/bin/git push'],
       ["/bin/zsh -lc '\"git\" push'", "/bin/zsh -lc 'git push'"],
       ["bash <<'EOF'\n'gh' pr create\nEOF", "bash <<'EOF'\ngh pr create\nEOF"],
+      ["bash <<'A' 3<<'B'\n\"git\" push\nA\n'gh' pr create\nB", "bash <<'A' 3<<'B'\ngit push\nA\ngh pr create\nB"],
+      ["bash <<'A' \"$(tee <<'B'\nb\nB\n)\"\n'gh' pr create\nA", "bash <<'A' \"$(tee <<'B'\nb\nB\n)\"\ngh pr create\nA"],
     ]);
   });
 

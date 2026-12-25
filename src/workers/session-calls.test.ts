@@ -50,7 +50,7 @@ describe('a call of a session with no sandbox', () => {
   });
 
   it('is the CLI’s own where it runs a program of a language Briefy does not know, in a line it cannot read whole too', async () => {
-    const lines = ['./mylang build --emit=ir src/main.my', "./mylang check --want-fd 3 <<'IN' 3<<'OUT'\nlet a = 1\nIN\nit's 1\nOUT"];
+    const lines = ['./mylang build --emit=ir src/main.my', "./mylang check --want 'let a = 1"];
     expect(scan(lines[1] ?? '').unsure).toBe(true);
     expect(await Promise.all(lines.map(async (command) => (await said('Bash', { command }, GONE)).said))).toEqual([null, null]);
   });

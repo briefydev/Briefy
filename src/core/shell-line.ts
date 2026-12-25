@@ -1,8 +1,8 @@
 // How a shell line is read: its words, its stages, the program a stage runs and the heredoc bodies it carries.
 // No policy lives here (R7: one reading).
 // What is quoted, a comment, a heredoc body or inside a group is decided once, by `shell-scan.ts`.
-import { CONTINUED, PIPELINES, pipelineOfOpening, STAGES, type Pipeline } from './shell-opener.js';
-import { grouped, scan, spliced, stagesWithBodies } from './shell-scan.js';
+import { CONTINUED, PIPELINES, pipelineOfOpening, STAGES, stagesWithBodies, type Pipeline } from './shell-opener.js';
+import { grouped, scan, spliced } from './shell-scan.js';
 import { wordText } from './shell-word.js';
 
 /** The command as every reader here is written against: trimmed, with runs of whitespace collapsed to one space.

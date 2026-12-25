@@ -50,6 +50,41 @@ describe('a heredoc body', () => {
   });
 });
 
+describe('several heredocs on one line', () => {
+  const bodiesIn = (line: string): readonly string[] => scan(line).heredocs.map((h) => line.slice(h.body + 1, h.close));
+
+  it('are each a body, in the order of their openers, whatever descriptor one is for, and the command after them is read', () => {
+    const line = "./check <<'IN' 3<<'OUT'\nlet a = 1\nIN\nit's 1\nOUT\ngit push";
+    expect([bodiesIn(line), readAs(line), scan(line).unsure]).toEqual([['let a = 1\n', "it's 1\n"], "./check <<'' 3<<''\ngit push", false]);
+  });
+
+  it('end each by its own tag, tabs and quoting', () => {
+    const line = "cat <<-A <<'B'\n\t$(x)\n\tA\n\tB\n$(y)\nB\nrun";
+    expect([bodiesIn(line), scan(line).heredocs.map((h) => h.quote), readAs(line)]).toEqual([['\t$(x)\n', '\tB\n$(y)\n'], ['', "'"], "cat <<-A <<''\nrun"]);
+  });
+
+  it('leave the line unsure where one has no end line, and all from there on is read', () => {
+    const line = 'cat <<A 3<<B\na\nA\nrun\nC';
+    expect([bodiesIn(line), readAs(line), scan(line).unsure]).toEqual([['a\n'], 'cat <<A 3<<B\nrun\nC', true]);
+  });
+
+  it('stand inside a substitution under its own line, and under the whole line in a subshell', () => {
+    const inside = "cat <<'A' \"$(cat <<'B'\nb\nB\n)\"\na\nA\nrun", shared = "cat <<'A' | (cat <<'B'\na\nA\nb\nB\n)";
+    expect([bodiesIn(inside), readAs(inside), scan(inside).unsure]).toEqual([['b\n', 'a\n'], "cat <<'' \"$(cat <<''\n)\"\nrun", false]);
+    expect([bodiesIn(shared), readAs(shared), scan(shared).unsure]).toEqual([['a\n', 'b\n'], "cat <<'' | (cat <<''\n)", false]);
+  });
+
+  it('are unsure where one stands in a substitution closed on its line, which alone is read, and past the most read on a line', () => {
+    expect([scan('cat $(cat <<B) <<A\nb\nB\na\nA').unsure, scan('x=$(cat <<B)\nb\nB').unsure]).toEqual([true, false]);
+    const many = (n: number): string => `cat ${'<<A '.repeat(n)}\n${'A\n'.repeat(n)}`;
+    expect([scan(many(16)).unsure, scan(many(17)).unsure]).toEqual([false, true]);
+  });
+
+  it('go each to the stage its opener stands in', () => {
+    expect(stagesOf("cat <<'A' | sh 3<<'B'\na\nA\nb\nB")).toEqual(["cat <<'A' \na\nA", " sh 3<<'B'    \nb\nB"]);
+  });
+});
+
 describe('a line the scan cannot read whole', () => {
   it('is unsure of an unclosed quote, backtick, group or keyword group, and of an opener with no delimiter — not of a stray closer', () => {
     for (const line of ['echo "a', "echo $'a", 'echo `a', 'echo `a )', '( a', 'if a; then b', 'cat <<EOF\nx', 'cat <<EOF']) expect(scan(line).unsure, line).toBe(true);
@@ -88,7 +123,7 @@ describe('a line read once, then read again', () => {
   // The review of `be2e813`, blocker 3: the grant's reading ran `oneSpaced` over `oneSpaced`'s own output, and a
   // heredoc's `# Title`, joined into the line, came back a comment over the push after it.
   it('reads the same', () => {
-    for (const line of ["git commit -m \"$(cat <<'EOF'\nfix 2\" padding\nEOF\n)\" && git  push", "cat > f <<'EOF'\n# Title\n  two  spaces\nEOF\ngit  push", "cat <<-EOF | sh\n\t a  b\n\tEOF\nnext", 'sh -c "\n# c\nrun  it\n" # tail', 'a \\\n#b; c', "echo 'x  y'\n\n  z"]) {
+    for (const line of ["git commit -m \"$(cat <<'EOF'\nfix 2\" padding\nEOF\n)\" && git  push", "cat > f <<'EOF'\n# Title\n  two  spaces\nEOF\ngit  push", "cat <<'A' 3<<'B' | sh\na  b\nA\n# c\nB\ngit  push", "cat <<-EOF | sh\n\t a  b\n\tEOF\nnext", 'sh -c "\n# c\nrun  it\n" # tail', 'a \\\n#b; c', "echo 'x  y'\n\n  z"]) {
       expect(oneSpaced(oneSpaced(line)), line).toBe(oneSpaced(line));
     }
     expect(oneSpaced("cat > f <<'EOF'\n# Title\nEOF\ngit  push  'x  y'")).toBe("cat > f <<'EOF'\n# Title\nEOF\ngit push 'x y'");
