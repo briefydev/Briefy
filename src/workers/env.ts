@@ -37,9 +37,10 @@ export const WORKER_NAMES = { kept: { names: KEEP, prefixes: KEEP_PREFIX }, secr
 export const isSecret = (name: string): boolean => SECRET.test(name) || SECRET_PREFIX.some((p) => name.startsWith(p));
 const isKept = (name: string): boolean => KEEP.includes(name) || KEEP_PREFIX.some((p) => name.startsWith(p));
 
-/** Allowlist first, then a secret-shaped name is dropped even if it slipped through the allowlist. */
-export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> =>
-  Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && isKept(e[0]) && !isSecret(e[0])));
+/** The whole environment but its secret-shaped names: for a program of Briefy's own that reads what a worker wrote. */
+export const withoutSecrets = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && !isSecret(e[0])));
+/** The names a worker keeps, less any that is secret-shaped. */
+export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => Object.fromEntries(Object.entries(withoutSecrets(base)).filter(([name]) => isKept(name)));
 
 const commandPath = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_PATH'] ?? env['PATH'] ?? '/usr/bin:/bin';
 const commandShell = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_SHELL'] ?? env['SHELL'] ?? '/bin/zsh';
