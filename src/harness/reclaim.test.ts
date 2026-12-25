@@ -1137,7 +1137,7 @@ describe('what git ignores that a task made outlives its checkout', () => {
       mkdirSync(join(repo, 'node_modules', 'left-pad'), { recursive: true });
       writeFileSync(join(repo, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
     } });
-    expect(await copyIncluded(r.repo, r.path)).toEqual(['.env']);
+    expect(await copyIncluded(r.repo, r.path)).toEqual({ copied: ['.env'], left: [] });
     const at = (rel: string): string => join(r.path, rel);
     for (const dir of ['out/clips', 'node_modules/new-pkg', '.venv/bin', 'venv/bin', 'target/debug']) mkdirSync(at(dir), { recursive: true });
     writeFileSync(at('.env.local'), 'MADE=by the task\n');

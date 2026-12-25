@@ -4,6 +4,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { cleanupHold } from '../workers/cleanup.js';
 import { factsOf } from '../providers/catalog.js';
 import { cliFace } from '../providers/index.js';
+import { filesNamed } from '../core/changes.js';
 import { UNTITLED } from '../core/task-name.js';
 import { SIGNED_OUT_ROW } from '../core/words.js';
 import { retiredAdapterNotice, type AdapterId, type RoomChat, type RoomCli, type RoomNews, type WorkerAdapter, type WorkerScreen } from '../workers/adapter.js';
@@ -84,12 +85,14 @@ export const roomStarted = (bus: Pick<EventBus, 'emit'>, at: { readonly taskId: 
   bus.emit({ type: 'task.started', taskId: at.taskId, workerId: l.worker.id, adapter: l.adapter, cwd: l.worktree.path, rulesHash: at.row.rulesHash, cardHash: at.row.cardHash, reason, light: false, room: true });
 };
 
+/** The most files left out of a checkout that its room's row names. */
+const LEFT_NAMED = 3;
 /** Publish a fresh room's assignment and included files before its first prompt is released. */
 export const roomOpened = async (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: Pick<EventBus, 'emit'>; readonly repo: string }, at: { readonly taskId: string; readonly lease: Leased; readonly row: Pick<TaskRow, 'rulesHash' | 'cardHash'>; readonly cli: RoomCli }): Promise<void> => {
   const { taskId, lease: l, row, cli } = at;
   if (!board(o, taskId, { state: 'running', fromStates: ['queued'], workerId: l.worker.id, adapter: l.adapter, model: l.model, worktree: l.worktree.path, branch: l.worktree.branch, base: l.worktree.base, rulesHash: row.rulesHash, cardHash: row.cardHash, dismissedAt: 0 }).ok) return;
-  const copied = await copyIncluded(o.repo, l.worktree.path);
-  const said = [`your own ${l.adapter} ${cli.version}`, cli.note, `PORT ${String(l.port)}`, copied.length === 0 ? '' : `${copied.join(', ')} copied in`];
+  const { copied, left } = await copyIncluded(o.repo, l.worktree.path);
+  const said = [`your own ${l.adapter} ${cli.version}`, cli.note, `PORT ${String(l.port)}`, copied.length === 0 ? '' : `${copied.join(', ')} copied in`, left.length === 0 ? '' : `not copied in: ${filesNamed(left, LEFT_NAMED)}`];
   roomStarted(o.bus, at, said.filter((w) => w !== '').join(' · '));
 };
 

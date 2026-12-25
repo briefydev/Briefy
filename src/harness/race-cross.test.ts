@@ -1,9 +1,11 @@
 // Running beats reading (task row 32, lever 7): each finished attempt against the tests the others wrote — those files
 // alone, each run by itself, read case by case (2026-11-16).
 import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ok } from '../core/result.js';
-import { commitFiles, fixtureRepo } from '../workers/fixture.js';
+import { commitAll, commitFiles, fixtureRepo, tempDir } from '../workers/fixture.js';
 import { crossPassed, crossRuns } from './race-cross.js';
 import type { Check } from './verify.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -122,6 +124,18 @@ describe('crossRuns', () => {
     expect(verdict(runs, '1', '2')).toEqual({ attempt: '1', rival: '2', ran: 2, failed: [], unrun: [{ name: `${WRONG} > reads ps`, why: "red on its author's checkout too" }], unbound: [] });
     expect(verdict(runs, '3', '1')?.unbound).toEqual([OLD]);
     expect(calls.filter((c) => c.endsWith(OLD))).toEqual([`base ${OLD}`]);
+  });
+
+  it('writes a rival’s test only inside the checkout: where a link of the attempt stands on its path it does not run, and says why', async () => {
+    const { repo, runner, done } = await threeAttempts(), elsewhere = await tempDir(), kept = join(elsewhere, 'kept');
+    writeFileSync(kept, 'as it was');
+    sh(repo, 'checkout', '-q', 'wrong');
+    symlinkSync(kept, join(repo, RIGHT));
+    commitAll(repo, 'a link where the rival has its test');
+    sh(repo, 'checkout', '-q', 'main');
+    const runs = await crossRuns(repo, done, { runner });
+    expect(verdict(runs, '2', '1')?.unrun).toEqual([{ name: RIGHT, why: 'a link or a file stands on its path' }]);
+    expect(readFileSync(kept, 'utf8')).toBe('as it was');
   });
 
   it('scores each attempt by the attempts, its own included, of which no counted case failed', async () => {

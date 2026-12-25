@@ -1,6 +1,6 @@
 // The daemon's reach into a folder a jail writes: what it takes for a file there, and what it leaves alone.
 import { describe, expect, it, vi } from 'vitest';
-import { appendFileSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { lstat, open, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tempDir, until } from './fixture.js';
@@ -58,6 +58,21 @@ describe('a folder a jail writes', () => {
     expect([readFileSync(yours, 'utf8'), readFileSync(join(dir, 'answer'), 'utf8'), readdirSync(dir)]).toEqual(['kept', 'said', ['answer']]);
     await into.remove('answer');
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('keeps the permissions of the plain file it goes over where asked, no special bit among them, and never a link’s', async () => {
+    const { dir, yours } = await withYours('kept'), into = jailWritten(dir);
+    for (const [name, mode] of [['run', 0o4755], ['shut', 0o600]] as const) {
+      writeFileSync(join(dir, name), 'was');
+      chmodSync(join(dir, name), mode);
+    }
+    chmodSync(yours, 0o700);
+    symlinkSync(yours, join(dir, 'link'));
+    for (const name of ['run', 'shut', 'link', 'new']) expect((await into.write(name, 'said', { keepMode: true })).ok).toBe(true);
+    const modes = await Promise.all(['run', 'shut', 'link', 'new'].map(async (name) => (await lstat(join(dir, name))).mode & 0o7777));
+    expect(modes.slice(0, 2)).toEqual([0o755, 0o600]);
+    // A link gives nothing: the file in its place is as a new one is.
+    expect([modes[2], (await lstat(yours)).mode & 0o7777]).toEqual([modes[3], 0o700]);
   });
 
   it('does nothing at all in a folder that is a link, and says so once', async () => {

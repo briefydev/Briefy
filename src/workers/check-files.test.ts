@@ -260,7 +260,7 @@ describe('a check’s own files', () => {
     await commitFiles(yours, { '.gitignore': '.env\n.env.local\n', '.worktreeinclude': '.env\n.env.local\n' }, 'the project');
     await Promise.all([writeFile(join(yours, '.env'), 'PASS=1\n'), writeFile(join(yours, '.env.local'), 'A=1\n')]);
     gitSync(yours, ['worktree', 'add', '-q', '-b', 'room', cwd]);
-    expect(await copyIncluded(yours, cwd)).toEqual(['.env', '.env.local']);
+    expect(await copyIncluded(yours, cwd)).toEqual({ copied: ['.env', '.env.local'], left: [] });
     const read = untrackedIn(cwd, yours);
     expect(await read(['.env', '.env.*'])).toEqual([]);
     await writeFile(join(cwd, '.env.local'), 'A=2\n');
