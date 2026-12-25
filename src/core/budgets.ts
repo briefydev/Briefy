@@ -318,6 +318,8 @@ export const SHELL_LINE = {
 
 /** How long a new site's card holds up who asked: a worker's while the card is shown, a chat's command's time limit. */
 export const SITE_CARD_MS = 180_000;
+/** How long a chat's card for a site waits for others wanted with it before it goes up. */
+export const SITE_CARD_GATHER_MS = 300;
 
 export const RAW = {
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)

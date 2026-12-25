@@ -562,26 +562,30 @@ describe('a chat’s card up when a worker’s is answered', () => {
   const chatOf = (p: Proxied, repo = REPO) => siteCards(() => ({ ...toolCtx(repo, { store: p.store, bus: p.bus, curator: createCurator(p.store, p.bus, repo) }), ask: p.asker.ask }), () => []).reach;
   const sites = (p: Proxied): readonly string[] => p.asker.pending().map((q) => `${q.sites?.repo ?? 'a worker'} ${(q.sites?.at ?? []).map((at) => `${at.host}:${String(at.port)}`).join(', ')}`);
   const AT = { host: 'example.com', port: 443 };
+  /** The chat's card goes up a moment after its site is wanted. */
+  const standing = (p: Proxied, cards: number): Promise<void> => vi.waitFor(() => { expect(p.up()).toHaveLength(cards); });
   /** A worker's card and the chat's, both up for one site. */
-  const both = () => {
+  const both = async () => {
     const p = proxied(), chat = chatOf(p);
     p.running('w-1');
-    return { p, chat, worker: p.reach('w-1', AT.host), chats: chat(AT) };
+    const worker = p.reach('w-1', AT.host), chats = chat(AT);
+    await standing(p, 2);
+    return { p, chat, worker, chats };
   };
 
   it('takes the yes of an “always for this repo” that covers its site, and no other card does', async () => {
-    const { p, chat, worker, chats } = both();
-    const covered = [chats, chat({ host: 'feeds.example.com', port: 443 })];
-    void chat({ host: 'example.com', port: 8080 });
-    void chat({ host: 'other.org', port: 443 });
+    const { p, worker, chats } = await both();
+    const covered = [chats, chatOf(p)({ host: 'feeds.example.com', port: 443 })];
+    void chatOf(p)({ host: 'example.com', port: 8080 });
+    void chatOf(p)({ host: 'other.org', port: 443 });
     void chatOf(p, '/other')({ host: 'example.com', port: 443 });
-    expect(p.up()).toHaveLength(6);
+    await standing(p, 6);
     expect(await p.answered(ALWAYS, worker, ...covered)).toEqual([true, true, true]);
     expect(sites(p)).toEqual([`${REPO} example.com:8080`, `${REPO} other.org:443`, '/other example.com:443']);
   });
 
   it.each([ONCE, ANY, 'no'])('stays up where the worker’s was answered “%s”', async (word) => {
-    const { p, worker } = both();
+    const { p, worker } = await both();
     await p.answered(word, worker);
     expect(sites(p)).toEqual([`${REPO} example.com:443`]);
   });
@@ -599,19 +603,20 @@ describe('a chat’s card up when a worker’s is answered', () => {
   });
 
   it('asks again in the same turn once the grant that answered it is revoked, and keeps your own yes', async () => {
-    const { p, chat, worker, chats } = both();
+    const { p, chat, worker, chats } = await both();
     expect(await p.answered(ALWAYS, worker, chats)).toEqual([true, true]);
     expect([await chat(AT), sites(p)]).toEqual([true, []]);
     const rows = p.store.grants(REPO);
     for (const g of rows.ok ? rows.value : []) p.store.revokeGrant(g.id, Date.now());
     const again = chat(AT);
+    await standing(p, 1);
     expect(sites(p)).toEqual([`${REPO} example.com:443`]);
     expect(await p.answered('y', again)).toEqual([true]);
     expect([await chat(AT), sites(p)]).toEqual([true, []]);
   });
 
   it('leaves the worker its yes where the chat’s card cannot be answered', async () => {
-    const { p, worker } = both();
+    const { p, worker } = await both();
     const answer = p.asker.answer;
     vi.spyOn(p.asker, 'answer').mockImplementation((id, said, by) => {
       if (said === 'y') throw new Error('disk is full');
@@ -622,7 +627,7 @@ describe('a chat’s card up when a worker’s is answered', () => {
   });
 
   it('stays up where the store could not keep the grant', async () => {
-    const { p, worker } = both();
+    const { p, worker } = await both();
     vi.spyOn(p.store, 'grant').mockReturnValue(err(new Error('disk is full')));
     await p.answered(ALWAYS, worker);
     expect(sites(p)).toEqual([`${REPO} example.com:443`]);
