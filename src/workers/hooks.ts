@@ -89,7 +89,8 @@ export const JUDGED = '.judged';
 /** The refusal a hook says when it cannot stand behind an answer, in its CLI's words: written beside the answers when
  *  the daemon starts watching. */
 export const HELD = 'held';
-const HELD_ANSWER: HookAnswer = { permissionDecision: 'deny', permissionDecisionReason: 'briefy held this call back: its request was changed or taken before briefy answered it, or briefy did not answer in time — try it again' };
+const HELD_REASON = 'briefy held this call back: its request was changed or taken before briefy answered it, or briefy did not answer in time — try it again';
+const HELD_ANSWER: HookAnswer = { permissionDecision: 'deny', permissionDecisionReason: HELD_REASON };
 const POLL_S = '0.05';
 /** A hook looks at its own pace this long — the daemon answers most at once — then every `SLOW_S`: each look is a
  *  `sleep` process, and 100 a second for an hour of a card nobody answers is a core's worth of forks. */
@@ -109,9 +110,9 @@ const MS_PER_S = 1000;
 export const answersOf = (facts: string): string => join(paths.answers, basename(dirname(facts)));
 
 /** What a hook does when it cannot stand behind an answer — its request changed, taken, or not answered in time: a tool
- *  call is refused, in its CLI's words (`HELD`), or, with not even those to read, by the first CLI's blocking exit; any
- *  other event goes on without one, as it always did. */
-const giveUp = (answers: string, event: string): string => (ANSWERED.has(event) ? `{ cat ${quoted(join(answers, HELD))} 2>/dev/null || exit 2; exit 0; }` : 'exit 1');
+ *  call is refused, in its CLI's words (`HELD`), or, with not even those to read, by the first CLI's blocking exit with
+ *  the reason beside it; any other event goes on without one. */
+const giveUp = (answers: string, event: string): string => (ANSWERED.has(event) ? `{ cat ${quoted(join(answers, HELD))} 2>/dev/null || { printf '%s' ${quoted(HELD_REASON)} >&2; exit 2; }; exit 0; }` : 'exit 1');
 
 /** The shell each hook runs: its stdin to a file, renamed whole so the watcher never reads half of it. POSIX sh,
  *  because the CLI picks the shell. */
@@ -123,9 +124,8 @@ const writing = (dir: string, event: Hook['hook_event_name']): string => `f=$(mk
  *
  *  **The wait ends with the CLI that started it** (row 41, 2026-10-01). A room's CLI killed under a hook left this
  *  loop polling for ever, handed to launchd — one was found 7 h 41 min old, starting 100 `sleep`s a second. A live
- *  CLI ends a hook at `timeoutS`; so the loop gives up `BEFORE_S` ahead of that, by the clock once its quick looks are
- *  done — a count of looks ran a second past it, each `sleep` slower to start than it sleeps (task row 116) — taking its
- *  request back. Timed, not signalled: the jail refuses `kill -0` even to a live parent, so asking after the CLI would
+ *  CLI ends a hook at `timeoutS`; so the loop gives up `BEFORE_S` ahead of that, by the clock at every look — a
+ *  count of looks ran past it, each `sleep` slower to start than it sleeps — taking its request back. Timed, not signalled: the jail refuses `kill -0` even to a live parent, so asking after the CLI would
  *  have ended every card at once (measured, 2026-10-01).
  *
  *  **Only the answer to the request it wrote** (task row 116): the hook keeps its request, and prints an answer only
@@ -135,7 +135,7 @@ const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: {
   const quick = Math.max(1, Math.round(QUICK_S / Number(poll)));
   const answers = answersOf(dir);
   const fail = giveUp(answers, event);
-  const look = `n=$((n+1)); if [ $n -gt ${String(quick)} ]; then [ "$(date +%s)" -lt $d ] || { rm -f "$f${REQUEST}"; ${fail}; }; sleep ${SLOW_S}; else sleep ${poll}; fi`;
+  const look = `n=$((n+1)); [ "$(date +%s)" -lt $d ] || { rm -f "$f${REQUEST}"; ${fail}; }; if [ $n -gt ${String(quick)} ]; then sleep ${SLOW_S}; else sleep ${poll}; fi`;
   return [
     // `ended`: a wait its CLI may end itself — its dialog answered at the Mac — takes its request back as it goes, so the
     // card it raised comes down at once (`watchHooks` hears the request go).

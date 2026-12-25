@@ -9,7 +9,7 @@ import { PTY } from '../core/budgets.js';
 import { quoted } from '../core/shell.js';
 import { sleep } from '../core/time.js';
 import { fireHook as fire, jailedAt, keptHooks, tempDir, until } from './fixture.js';
-import { answerJson, answersOf, roomHookCommand, type Hook, type HookAnswer } from './hooks.js';
+import { answerJson, answersOf, HELD, roomHookCommand, type Hook, type HookAnswer } from './hooks.js';
 import { answersFor } from './vendor-home.js';
 import { onHost } from './jail-fixture.js';
 
@@ -36,13 +36,13 @@ const firedPush = async (on = (command: string): string => command): Promise<{ r
 
 /** A `date` and a `sleep` the hook finds first on its PATH, each writing a line per call, so its waits are counted, never
  *  timed (rule 3): `date +%s` is a second later on every read, so the hook's clock is its reads; `sleep` sleeps for real,
- *  or not at all. */
-const shimmed = async (o: { readonly sleeps: boolean }): Promise<{ readonly on: (command: string) => string; readonly dates: () => number; readonly sleeps: () => number }> => {
+ *  or not at all. `still`: its reads are counted and its time does not move. */
+const shimmed = async (o: { readonly sleeps: boolean; readonly still?: true }): Promise<{ readonly on: (command: string) => string; readonly dates: () => number; readonly sleeps: () => number }> => {
   const bin = await tempDir();
   const [dates, sleeps] = [join(bin, 'dates'), join(bin, 'sleeps')];
   writeFileSync(dates, '');
   writeFileSync(sleeps, '');
-  writeFileSync(join(bin, 'date'), `#!/bin/sh\necho >> ${quoted(dates)}\necho $((1000000000 + $(wc -l < ${quoted(dates)})))\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'date'), `#!/bin/sh\necho >> ${quoted(dates)}\necho ${o.still === true ? '1000000000' : `$((1000000000 + $(wc -l < ${quoted(dates)})))`}\n`, { mode: 0o755 });
   writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho >> ${quoted(sleeps)}\n${o.sleeps ? 'exec /bin/sleep "$@"' : ''}\n`, { mode: 0o755 });
   /** Each call wrote one empty line. */
   const calls = (file: string): number => readFileSync(file, 'utf8').length;
@@ -73,15 +73,15 @@ describe('a hook believes only the daemon', () => {
   });
 
   it('refuses a call whose request was taken from under it, at once', async () => {
-    const shim = await shimmed({ sleeps: true });
+    const shim = await shimmed({ sleeps: true, still: true });
     const { dir, request, firing } = await firedPush(shim.on);
     const looked = shim.sleeps();
     rmSync(join(dir, request() ?? ''));
     expect(held(await firing)).toBe(true);
     // At once is its next look: no sleep after the one it may have been starting as the request went, and its clock read
-    // only for the deadline, never again past its quick looks.
+    // for the deadline and at each look.
     expect(shim.sleeps() - looked).toBeLessThanOrEqual(1);
-    expect(shim.dates()).toBe(1);
+    expect(shim.dates()).toBe(shim.sleeps() + 1);
   });
 
   it('refuses a call left unanswered before its CLI times the hook out; any other event goes on, as it did', { timeout: 15_000 }, async () => {
@@ -92,6 +92,16 @@ describe('a hook believes only the daemon', () => {
     // Its first read set the deadline and its last found it passed: the seconds between, on a clock a second a read.
     const waited = [push.dates() - 1, stopped.dates() - 1];
     expect(waited.filter((s) => s > 0 && s < PTY.roomHookS)).toEqual(waited);
+    // Its clock was read at each look, the first included.
+    expect(push.sleeps()).toBe(waited[0] === undefined ? undefined : waited[0] - 1);
+  });
+
+  it('refuses with its reason where the refusal written for its CLI is gone', async () => {
+    const { dir } = await facts(), { on } = await shimmed({ sleeps: false });
+    rmSync(join(answersOf(dir), HELD));
+    // What it says beside the exit goes where what it prints is read here.
+    const said = await fire(`( ${on(roomHookCommand(dir, 'PreToolUse'))} ) 2>&1; echo " exit $?"`, PUSH);
+    expect(said).toMatch(/^briefy held this call back: .* exit 2\n$/u);
   });
 });
 
