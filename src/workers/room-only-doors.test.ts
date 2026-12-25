@@ -2,7 +2,7 @@
 // fired through the room's hook command, read by the room's watcher in that CLI's dialect, and the room's answer
 // printed back in the CLI's own words. The command lines each CLI is started with are checked here too; that the real
 // binaries still take them is E160's.
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -15,7 +15,7 @@ import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { AI_CREDITS, COPILOT_DIALECT, copilotHome, roomArgs as copilotArgs } from './copilot-room.js';
 import { refusedIn } from './room-refusal.js';
 import { CURSOR_DIALECT, roomArgs as cursorArgs } from './cursor-room.js';
-import { GEMINI_DIALECT, roomArgs as geminiArgs, roomSettings } from './gemini-room.js';
+import { GEMINI_DIALECT, linked, roomArgs as geminiArgs, roomSettings } from './gemini-room.js';
 import { opencodeHome, pluginSource, opencodeArgs, roomArgs as forkArgs } from './opencode-room.js';
 import { DECISION_DIALECT, writeAboveWorktree } from './room-home.js';
 import { roomArgs as aiderArgs } from './aider-room.js';
@@ -28,6 +28,7 @@ import { GROK_DIALECT, grokHome, roomArgs as grokArgs } from './grok-room.js';
 import { crushHome, roomArgs as crushArgs } from './crush-room.js';
 import { GOOSE_DIALECT, gooseHome, roomArgs as gooseArgs } from './goose-room.js';
 import { roomOnlyAdapters } from './index.js';
+import { onHost } from './jail-fixture.js';
 
 const RULE = "briefy's rule: never push to main";
 
@@ -119,6 +120,27 @@ describe('the gemini door', () => {
     const own = { ui: { theme: 'x' }, security: { auth: { selectedType: 'oauth-personal' } } };
     expect(roomSettings(own, 'yours')).toMatchObject({ ui: { theme: 'x', dynamicWindowTitle: true }, hooksConfig: { enabled: true }, general: { enableAutoUpdate: false }, tools: { sandbox: false }, security: { auth: { selectedType: 'oauth-personal' } } });
     expect(roomSettings(own, 'key')).toMatchObject({ security: { auth: { selectedType: 'gemini-api-key' } } });
+  });
+
+  onHost('has Gemini register Briefy’s extension in the room’s home and sandbox at each start, and says what is missing where it does not', async () => {
+    const home = realpathSync(await tempDir()), own = join(home, '.gemini'), file = join(home, 'gemini'), wrapped: string[] = [];
+    // As Gemini's: a name it has a folder of is refused.
+    writeFileSync(file, `#!/bin/sh
+case "$1" in --version) echo 0.74.1; exit;; esac
+[ -s "$3/gemini-extension.json" ] && [ -s "$3/hooks/hooks.json" ] || { echo 'no manifest' >&2; exit 1; }
+[ -e "$GEMINI_CLI_HOME/.gemini/extensions" ] || [ -e "$GEMINI_CLI_HOME/.gemini/extension_integrity.json" ] && { echo 'a directory with that name already exists' >&2; exit 1; }
+[ -e "$GEMINI_CLI_HOME/refuses" ] && { printf 'first\\nnot loaded\\n' >&2; exit 1; }
+mkdir "$GEMINI_CLI_HOME/.gemini/extensions"; echo "$1 $2 $4" > "$GEMINI_CLI_HOME/.gemini/extension_integrity.json"
+`, { mode: 0o755 });
+    const start = (limitS?: number): Promise<readonly string[]> => linked({ home, cwd: home, file, reads: () => true, jail: { wrap: (program, args) => { wrapped.push(program); return { file: program, args }; } } }, limitS);
+    expect([await start(), await start(), readFileSync(join(own, 'extension_integrity.json'), 'utf8')]).toEqual([[], [], 'extensions link --consent\n']);
+    writeFileSync(join(home, 'refuses'), '');
+    expect(await start()).toEqual([expect.stringMatching(/did not load Briefy’s extension.*does not ask.*turns.*instructions.*version 0\.74\.1: not loaded/u)]);
+    writeFileSync(file, '#!/bin/sh\ncase "$1" in --version) echo 0.74.1; exit;; esac\nexit 1\n', { mode: 0o755 });
+    expect(await start()).toEqual([expect.stringMatching(/\(version 0\.74\.1: it gave no reason\)$/u)]);
+    writeFileSync(file, '#!/bin/sh\ncase "$1" in --version) echo 0.74.1; exit;; esac\nexec sleep 60\n', { mode: 0o755 });
+    expect(await start(0.1)).toEqual([expect.stringMatching(/\(version 0\.74\.1: it did not answer in 0\.1 seconds\)$/u)]);
+    expect(wrapped).toEqual([file, file, file, file, file]);
   });
 });
 

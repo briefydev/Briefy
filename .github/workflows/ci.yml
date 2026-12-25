@@ -211,6 +211,16 @@ jobs:
           ln -s "$(find "$RUNNER_TEMP/codex" -path '*/vendor/*/bin/codex' -type f)" "$RUNNER_TEMP/codex-bin/codex-$pinned"
           if [ "$RUNNER_OS" = macOS ]; then ln -s "codex-$pinned" "$RUNNER_TEMP/codex-bin/codex"; fi
           echo "$RUNNER_TEMP/codex-bin" >> "$GITHUB_PATH"
+      # The Gemini CLI releases `src/workers/gemini-room.test.ts` names, each as `gemini-<version>`: without them it skips.
+      - run: |
+          versions=$(sed -n "s/^const GEMINIS = \[\(.*\)\] as const;$/\1/p" src/workers/gemini-room.test.ts | tr -d "',")
+          test -n "$versions"
+          mkdir "$RUNNER_TEMP/gemini-bin"
+          for version in $versions; do
+            npm install --global --prefix "$RUNNER_TEMP/gemini-$version" --ignore-scripts "@google/gemini-cli@$version"
+            ln -s "$RUNNER_TEMP/gemini-$version/bin/gemini" "$RUNNER_TEMP/gemini-bin/gemini-$version"
+          done
+          echo "$RUNNER_TEMP/gemini-bin" >> "$GITHUB_PATH"
       - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
       - run: npm ci
       # The OpenCode and Kilo releases `src/workers/opencode-plugin.test.ts` names, on the PATH as `<cli>-<version>`. Each comes

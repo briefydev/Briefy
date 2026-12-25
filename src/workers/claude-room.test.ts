@@ -9,6 +9,7 @@ import { rawSpawn, tempDir } from './fixture.js';
 import { variablesOf } from './pty.js';
 import * as config from './own-config.js';
 import * as terminal from './room-terminal.js';
+import { unjailed } from './jail.js';
 import * as bins from '../providers/cli-bins.js';
 import * as status from '../providers/claude-status.js';
 import * as logins from '../providers/login-homes.js';
@@ -149,14 +150,14 @@ describe('your skills in a room', () => {
     writeFileSync(join(skill, 'SKILL.md'), '---\nname: deploy\nhooks:\n  Stop: []\n---\n');
     writeFileSync(join(skill, 'run.sh'), 'echo ran');
     writeFileSync(join(skill, 'token.json'), '{}');
-    const left = await door?.prepare?.({ home, reads: (at) => at !== join(skill, 'token.json') });
+    const left = await door?.prepare?.({ home, cwd: '/w', file: '/cli', jail: unjailed(), reads: (at) => at !== join(skill, 'token.json') });
     const laid = join(home, 'skills', 'deploy');
     expect([readFileSync(join(laid, 'SKILL.md'), 'utf8'), lstatSync(join(laid, 'run.sh')).isSymbolicLink(), existsSync(join(laid, '.claude-plugin')), existsSync(join(laid, 'token.json'))]).toEqual(['---\nname: deploy\nhooks:\n  Stop: []\n---\n', true, true, false]);
     expect(left).toEqual(['your skill deploy comes without token.json: the sandbox does not read them where they are kept']);
     // A jail that shuts the files beside a secret shuts its SKILL.md too: that is still written from the text read here,
     // and the rest it does not read is said in one order whatever the disk lists first.
     writeFileSync(join(skill, 'a.pem'), 'key');
-    const shut = await door?.prepare?.({ home, reads: (at) => ![join(skill, 'token.json'), join(skill, 'a.pem'), join(skill, 'SKILL.md')].includes(at) });
+    const shut = await door?.prepare?.({ home, cwd: '/w', file: '/cli', jail: unjailed(), reads: (at) => ![join(skill, 'token.json'), join(skill, 'a.pem'), join(skill, 'SKILL.md')].includes(at) });
     expect([readFileSync(join(laid, 'SKILL.md'), 'utf8'), shut]).toEqual(['---\nname: deploy\nhooks:\n  Stop: []\n---\n', ['your skill deploy comes without a.pem, token.json: the sandbox does not read them where they are kept']]);
   });
 
@@ -165,7 +166,7 @@ describe('your skills in a room', () => {
     own.skills = join(dir, 'skills');
     mkdirSync(join(own.skills, 'synced', 'account', 'docs'), { recursive: true });
     mkdirSync(join(dir, 'plugins', 'synced', 'account', 'kit'), { recursive: true });
-    expect(await door?.prepare?.({ home, reads: () => true })).toEqual([expect.stringMatching(/^your plugins synced from claude\.ai left out: kit\. /u)]);
+    expect(await door?.prepare?.({ home, cwd: '/w', file: '/cli', jail: unjailed(), reads: () => true })).toEqual([expect.stringMatching(/^your plugins synced from claude\.ai left out: kit\. /u)]);
     expect(existsSync(join(home, 'skills', 'synced', 'account', 'docs'))).toBe(true);
   });
 });
