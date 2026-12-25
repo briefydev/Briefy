@@ -1,0 +1,16 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>dev.briefy</groupId>
+  <artifactId>uses</artifactId>
+  <version>1</version>
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>dev.briefy</groupId>
+      <artifactId>builds</artifactId>
+      <version>1</version>
+    </dependency>
+  </dependencies>
+</project>
