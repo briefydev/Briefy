@@ -3,7 +3,7 @@
 //   bun scripts/trial.mts <binary> night <minutes> <seconds>   small tasks in two projects, one filed every <seconds>
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileOf } from './trial-files.mjs';
 import { openDb } from '../src/memory/db.js';
@@ -192,9 +192,11 @@ finally {
   await sleep(5000);
   const left = ours();
   hold(left.length === 0, `still running after the stop: ${left.join(' | ')}`);
-  const disk = (at: string, ...args: readonly string[]): void => { try { console.log(`\n===== on disk: ${at}\n${execFileSync('du', [...args, at], { encoding: 'utf8' }).split('\n').slice(0, 150).join('\n')}`); } catch (cause) { say(`on disk ${at}: ${String(cause).slice(0, 200)}`); } };
-  disk(home, '-ah', '--max-depth=3');
-  disk(tmpdir(), '-ah', '--max-depth=2');
+  const listed = (words: string): void => { console.log(`\n===== on disk: ${words}\n${execFileSync('sh', ['-c', `${words} 2>/dev/null; true`], { encoding: 'utf8', env: { ...process.env, H: home, B: base } })}`); };
+  listed('du -h --max-depth=1 "$H" | sort -k2');
+  listed('for d in "$H"/*/; do echo "$d $(ls -A "$d" | wc -l) entries: $(ls -A "$d" | head -12 | tr "\\n" " ")"; done');
+  listed('ls -la "$H" "$B"');
+  listed('ls -la "${TMPDIR:-/tmp}"');
   model.kill();
   const lines = readFileSync(log, 'utf8').trim().split('\n');
   console.log(`\n===== the model's log, ${String(lines.length)} lines\n${lines.slice(-60).join('\n')}`);
