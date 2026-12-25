@@ -15,6 +15,8 @@ import { LOST_BY, modelForRole, roleOfMode, roleRows, tableRows, workerModelOn, 
 import type { WorkerModel } from './worker-model.js';
 import type { Outcomes } from '../memory/task-state.js';
 import type { Store } from '../memory/store.js';
+import type { Heard } from '../memory/work-origin.js';
+import type { TaskControls } from '../tools/types.js';
 import { createTaskPins, savedRoute } from './task-routing.js';
 import { fitDiscovered } from './discovery.js';
 export type { Outcomes } from '../memory/task-state.js';
@@ -109,6 +111,9 @@ export type AssignOptions = RoleReads & {
 };
 
 const REPO = 'repo';
+/** A pin as its sender asks it: a task's is the CLI and model it starts on next, a direction to that task; the repo's is a setting. */
+export const pinHeard = (heard: Heard, tasks: Pick<TaskControls, 'pin'>): TaskControls['pin'] => (target, adapter) =>
+  (target === REPO ? tasks.pin(target, adapter) : heard(target, () => tasks.pin(target, adapter)));
 const BOOT_SCALE = 10_000;
 /** plan-only puts a paid path behind everything else that could run. */
 const PAID: Readonly<Record<Policy, number>> = { balanced: 0, fastest: 0, 'plan-only': 1 };

@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { WORKER } from '../core/budgets.js';
 import type { Store } from '../memory/store.js';
-import { tempDir } from '../workers/fixture.js';
-import { freshStore } from './fixture.js';
+import { freshStore } from '../harness/fixture.js';
+import { tempDir } from './fixture.js';
 import { homeAside, sweepRoomHomes } from './room-homes.js';
 
 const WEEK_ON = Date.now() + (WORKER.reclaimAfterDays + 1) * 86_400_000;

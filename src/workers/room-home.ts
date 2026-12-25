@@ -73,7 +73,7 @@ export const writeMade = (file: string, text: string): void => {
 
 /** What a switch carried into a room's home for the session it begins there (task row 122): where the chat and the work
  *  stand — said to the CLI in the room's word at every opening of that session, and set aside with the home at the next
- *  switch (`harness/room-homes.ts homeAside`). */
+ *  switch (`room-homes.ts homeAside`). */
 const CARRIED = 'briefy-carried.md';
 export const carriedInto = (home: string, text: string): void => {
   writeMade(join(home, CARRIED), text);

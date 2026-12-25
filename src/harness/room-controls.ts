@@ -2,6 +2,7 @@
 // room's turn commands reach, the runner with a room's own answers in front of its own, and the boot that brings the
 // rooms a restart cut short back. Split from `rooms.ts`, which holds the rooms themselves, at the 300-line rule (R6).
 import { err, ok, type Result } from '../core/result.js';
+import type { AsPerson } from '../memory/work-origin.js';
 import type { TaskControls } from '../tools/types.js';
 import { roomAdapterOf, type AdapterId, type WorkerAdapter } from '../workers/adapter.js';
 import { turnControls } from './room-turns.js';
@@ -34,9 +35,8 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
     return adapter === null ? Promise.resolve(err(unknown)) : act(rooms, adapter);
   };
   return {
-    // The `+` form's pick (2026-10-01): what its CLI starts on, and the model and effort it runs at — each absent for
-    // the CLI's own. `/room <cli>` sends none, as before.
-    room: (cli, pick) => byName(cli, `no CLI called ${cli} — /drive with its name as you type it`, (r, adapter) => opening(r, adapter, pick)),
+    // The `+` form's pick: what its CLI starts on, and the model and effort it runs at, each absent for the CLI's own.
+    room: (cli, pick, asPerson) => byName(cli, `no CLI called ${cli} — /drive with its name as you type it`, (r, adapter) => opening(r, adapter, pick, asPerson)),
     roomClis: () => rooms?.ways() ?? Promise.resolve(bare()),
     // A name no room opens on goes on to `room`, which says so.
     roomGate: (cli, key) => {
@@ -53,11 +53,11 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
       const adapter = roomAdapterOf(cli);
       return rooms === null || adapter === null ? Promise.resolve('') : rooms.signIn(adapter);
     },
-    roomRace: (clis, prompt) => {
+    roomRace: (clis, prompt, asPerson) => {
       const adapters = clis.map((cli) => roomAdapterOf(cli));
       const unknown = clis.find((_cli, i) => adapters[i] === null);
       if (rooms === null) return Promise.resolve(err(noPool));
-      return unknown === undefined ? rooms.race(adapters.filter((a) => a !== null), prompt) : Promise.resolve(err(`no CLI called ${unknown} — /drive race <cli> <cli> <prompt>`));
+      return unknown === undefined ? rooms.race(adapters.filter((a) => a !== null), prompt, asPerson) : Promise.resolve(err(`no CLI called ${unknown} — /drive race <cli> <cli> <prompt>`));
     },
     ...turnControls(rooms, noPool),
   };
@@ -65,12 +65,12 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
 
 /** A room's opening. A client that hands a terminal over (`hands`) was answered the login it waits on before this
  *  (`handlers.ts`); any other — the phone, `briefy say` — is gated here, and a CLI that is not signed in signs in from a
- *  card, the room opening on its own once it has (sign in on the fly, `room-device-login.ts`). */
-const opening = async (r: Rooms, adapter: AdapterId, pick: RoomPick | undefined): Promise<Result<string, string>> => {
-  if (pick?.hands === true) return r.open(adapter, openOf(pick));
-  const gated = await r.gate(adapter, pick?.key);
-  if (!gated.ok || gated.value === null) return gated.ok ? r.open(adapter, openOf(pick)) : gated;
-  return r.device(adapter, gated.value, () => void r.open(adapter, openOf(pick)));
+ *  card (`room-device-login.ts`). That room opens once the sign-in ends, as whoever asked for it: what it runs and is
+ *  told was fixed when they asked. */
+const opening = async (r: Rooms, adapter: AdapterId, pick: RoomPick | undefined, asPerson: AsPerson | undefined): Promise<Result<string, string>> => {
+  const how: RoomOpen = { ...openOf(pick), asPerson }, gated = pick?.hands === true ? ok(null) : await r.gate(adapter, pick?.key);
+  if (!gated.ok || gated.value === null) return gated.ok ? r.open(adapter, how) : gated;
+  return r.device(adapter, gated.value, () => void r.open(adapter, how));
 };
 
 /** The boot: a room a restart cut short comes back on its session, whatever the dial — it is your own terminal. */

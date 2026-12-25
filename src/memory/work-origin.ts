@@ -77,8 +77,8 @@ const SPOKE: Partial<Readonly<Record<Speaker, string>>> = {
   window: 'a window Briefy could not check as your own terminal', typed: 'a window Briefy could not check as your own terminal', delegated: 'the chat, while it ran in the sandbox',
 };
 
-/** The doors the person's own turn files by. */
-const TURN_KINDS: ReadonlySet<OriginKind> = new Set(['typed', 'delegated', 'race']);
+/** The doors the person's own turn files by, and the one an agent of theirs opens through. */
+const TURN_KINDS: ReadonlySet<OriginKind> = new Set(['typed', 'delegated', 'race', 'room']);
 /** Whether a row began on a turn of theirs, by its own word. */
 const begun = ({ kind, facts }: Origin): boolean => TURN_KINDS.has(kind) && facts?.ranAsPerson === true;
 
@@ -91,6 +91,9 @@ export const filedForSandbox = (origin: Origin | undefined): boolean => origin !
 
 /** An origin as a turn that runs as the person files a row with it, which says so (`OriginFacts.ranAsPerson`). */
 export type AsPerson = (origin: Origin) => Origin;
+const ranAsPerson: AsPerson = (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } });
+/** The same for a call that is no turn, by who the daemon found on its connection: only the person at this machine gets one. */
+export const asPersonFor = (who: Who | undefined): AsPerson | undefined => (who === 'here' ? ranAsPerson : undefined);
 
 export type OwnWork = {
   /** For the door that sees a turn run as the person: only this files work as theirs. */
@@ -116,6 +119,9 @@ export type OwnWork = {
    *  of it is not theirs, was asked for with other variables, or was filed before this daemon started. */
   readonly terminalOf: (ids: readonly string[]) => TerminalEnvironment | undefined;
 };
+/** What another sender's words to a row change. An agent's own session is in the sandbox either way. */
+const changing = (row: Kept | null | undefined): string => (row?.origin?.kind === 'room' ? 'work filed for it' : 'what comes of it');
+
 /** **Whose work it is, read to its root.** Work of any other root — an issue, a pull request's comment, a schedule, a line of
  *  another's — is not the person's, and neither is work whose origin is not known, work another sender said something to
  *  (`others`), or any part of a goal that holds such work. `row`, `tasks`: null where they cannot be read. `keep`:
@@ -177,7 +183,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
     if (!o.keep(id)) lost.add(id);
     if (!theirs) return;
     whys.set(id, `${workLabel(id)} ${why}`);
-    if (!moved.includes(id)) o.say(id, `${why}, so what comes of it${goal === '' ? '' : ` and of ${goal}`} runs in the sandbox`);
+    if (!moved.includes(id)) o.say(id, `${why}, so ${changing(o.row(id))}${goal === '' ? '' : ` and of ${goal}`} runs in the sandbox`);
   };
   const heard = (from: Speaker): Heard => (named, then) => {
     const id = named.replace(/^#/u, '');
@@ -198,9 +204,8 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefin
     if (said instanceof Promise) void said.then(ended, () => { over('took'); }); else ended(said);
     return said;
   };
-  const asPerson: AsPerson = (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } });
-  const asPersonIn: OwnWork['asPersonIn'] = (terminal) => (origin) => ({ ...asPerson(origin), ...(terminal === undefined ? {} : { terminal }) });
-  return { asPerson, asPersonIn, traced, restsOn, ownContext, heard, terminalOf, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  const asPersonIn: OwnWork['asPersonIn'] = (terminal) => (origin) => ({ ...ranAsPerson(origin), ...(terminal === undefined ? {} : { terminal }) });
+  return { asPerson: ranAsPerson, asPersonIn, traced, restsOn, ownContext, heard, terminalOf, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is

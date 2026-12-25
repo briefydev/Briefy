@@ -52,7 +52,7 @@ const SCREEN_POLL_MS = 50;
 import { grantTake } from './room-study.js';
 import { CLI, handingOver, oneRoom, opened, outOfQuota, roomsOn, typed, typedOn, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
 import type { Rooms } from './rooms.js';
-import { homeOf } from './room-homes.js';
+import { homeOf } from '../workers/room-homes.js';
 import { roomWord } from '../workers/room-home.js';
 import { onHost } from '../workers/jail-fixture.js';
 

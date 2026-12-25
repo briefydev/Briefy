@@ -9,7 +9,7 @@ import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
 import { ownWorkIn } from './store-goals.js';
 import { forRepo } from './store-repo.js';
-import { clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
+import { asPersonFor, clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
 
 // A fix's opening words, as anybody can type them.
 const LAND_WORDS = 'Bring your branch into this work (task #1): `git merge main`';
@@ -183,8 +183,9 @@ describe('the door, in words', () => {
 const THEIRS = { ranAsPerson: true } as const;
 
 describe('whose work it is', () => {
+  /** A row that was kept as another sender's reads so after, as the store's does. */
   const ownIn = (rows: Readonly<Record<string, Origin & { readonly goalId?: string }>>, keep: (id: string) => boolean = () => true) => {
-    const said: string[] = [], own = ownWork({ keep, coming: () => true, refused: () => undefined, terminal: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); }, row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
+    const kept = new Set<string>(), said: string[] = [], own = ownWork({ keep: (id) => { const done = keep(id); if (done) kept.add(id); return done; }, coming: () => true, refused: () => undefined, terminal: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); }, row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: kept.has(id) ? { ...row, facts: { ...row.facts, others: true } } : row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
     return { ...own, said };
   };
   const at = (rows: Parameters<typeof ownIn>[0]) => ownIn(rows).traced;
@@ -248,6 +249,13 @@ describe('whose work it is', () => {
     const own = ownIn({ 1: { kind: 'typed', ref: 't1', facts: THEIRS } }, () => false);
     own.heard('program')('1', () => ok('told'));
     expect([own.traced('1'), own.said]).toEqual([false, ['1 took words from another program on this machine, so what comes of it runs in the sandbox']]);
+  });
+
+  it('says of an agent of theirs that the work filed for it is what changes', () => {
+    const own = ownIn({ 1: { kind: 'room', ref: '', facts: THEIRS }, 2: { kind: 'land', ref: '1' } });
+    expect(own.traced('2')).toBe(true);
+    own.heard('phone')('1', () => ok('told'));
+    expect([own.traced('2'), own.said]).toEqual([false, ['1 took words from your phone, so work filed for it runs in the sandbox']]);
   });
 
   it('is the person’s where every door leads back to a turn that ran as them', () => {
@@ -417,6 +425,15 @@ describe('whose work it is, once the daemon that filed it is gone', () => {
     const ids = [task(store, asPerson(race)), task(store, race)];
     expect([ids.map(own.traced), ids.map(started(store).traced)]).toEqual([[true, false], [true, false]]);
     store.close();
+  });
+
+  it('stays the person’s for an agent they opened, and for none opened by another caller or filed with no word of who did', async () => {
+    const { path, store } = await newStore(), room: Origin = { kind: 'room', ref: '' };
+    const ids = (['here', 'window', 'program', undefined] as const).map((who) => task(store, asPersonFor(who)?.(room) ?? room));
+    store.close();
+    const again = opened(path);
+    expect(ids.map(started(again).traced)).toEqual([true, false, false, false]);
+    again.close();
   });
 
   it('stays the person’s for their goal and its tasks, until another sender’s task joins it', () => {

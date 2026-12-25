@@ -9,6 +9,7 @@ import { attempt, ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { openStore, type Store, type TaskRow } from '../memory/store.js';
+import { ownWorkIn } from '../memory/store-goals.js';
 import type { SpawnOptions, WorkerAdapter } from '../workers/adapter.js';
 import { createBrowsers } from '../workers/browsers.js';
 import { commitAll, NO_RULES, tempDir, tempRepo, until } from '../workers/fixture.js';
@@ -19,6 +20,7 @@ import { createWarmth } from '../workers/warmth.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { createQuota } from './quota.js';
 import { createRooms, type Rooms } from './rooms.js';
+import type { RoomOpen } from './rooms-api.js';
 import { GO_ON } from './room-handover.js';
 import { answering } from './task-fixture.js';
 
@@ -79,7 +81,7 @@ export const roomsOn = async (answer: string, o: { readonly checks?: readonly { 
   const adapter: WorkerAdapter = { capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: standInDoor(dir, capability) };
   const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter, ...(o.also ?? [])], bus });
   const quota = createQuota([adapter, ...(o.also ?? [])], store, bus);
-  const holder = (): Rooms => createRooms({ store, bus, asker, repo, pool, adapters: [adapter, ...(o.also ?? [])], quota });
+  const holder = (): Rooms => createRooms({ store, bus, asker, repo, pool, adapters: [adapter, ...(o.also ?? [])], quota, traced: ownWorkIn(() => store, () => undefined).traced });
   const rooms = holder();
   const row = (id: string): TaskRow => {
     const rows = store.tasks();
@@ -114,8 +116,8 @@ export const oneRoom = async (answer: string): Promise<{ readonly h: Held; reado
   return { h, id, at: h.row(id).worktree ?? '' };
 };
 
-export const opened = async (h: Held): Promise<string> => {
-  const id = await h.rooms.open(CLI);
+export const opened = async (h: Held, how?: RoomOpen): Promise<string> => {
+  const id = await h.rooms.open(CLI, how);
   if (!id.ok) throw new Error(id.error);
   if (!(await until(() => h.row(id.value).lastAction.startsWith('idle'), WAIT_MS))) throw new Error(`room #${id.value} never came to its prompt`);
   return id.value;

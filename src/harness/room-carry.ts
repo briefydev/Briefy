@@ -3,7 +3,7 @@
 // old one as killed: its tab went blank and said `failed`, its row `stopped`, and the work went on under another number in
 // another tab. Now the agent stays itself — its number, tab, name, checkout, branch and turn ledger — and only its program
 // changes: the CLI before is let go with its checkout kept (`pool.park`), and the one chosen takes that checkout up
-// (`pool.ts checkoutFor`). Two CLIs never share a home (`room-homes.ts homeAside`). The same CLI on another model takes
+// (`pool.ts checkoutFor`). Two CLIs never share a home (`workers/room-homes.ts homeAside`). The same CLI on another model takes
 // its own session up again on it (`RoomSpawn.retune`). Another CLI is handed the chat (task row 122, `wayOf`). Split from
 // `rooms.ts` at its cap (R6).
 import { randomUUID } from 'node:crypto';
@@ -16,7 +16,7 @@ import { newer } from '../core/update-check.js';
 import { SWITCH_STEP, SWITCH_STEPS, switchingRow } from '../core/words.js';
 import { cliFace } from '../providers/index.js';
 import { carriedInto } from '../workers/room-home.js';
-import { homeAside, homeOf } from './room-homes.js';
+import { homeAside, homeOf } from '../workers/room-homes.js';
 import { roomRefused } from './room-login.js';
 import { roomStarted, type Carried, type Carry, type Handed } from './rooms-api.js';
 import { board } from './task-row.js';

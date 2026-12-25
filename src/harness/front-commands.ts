@@ -96,7 +96,7 @@ const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<Answer
 
 /** `/drive <cli>` typed outside the cockpit: the CLI opened, and what it says where it will ask you to sign in. */
 const openedLine = async (o: FrontOptions, cli: string): Promise<string> => {
-  const opened = await o.tasks.room(cli);
+  const opened = await o.tasks.room(cli, undefined, o.asPerson);
   if (!opened.ok) return opened.error;
   const signIn = await o.tasks.roomSignIn(cli);
   return `#${opened.value} is open for you to drive — ^A a on its row takes you in, ^Q back to Briefy leaves it running${signIn === '' ? '' : ` · ${signIn}`}`;
@@ -108,7 +108,7 @@ const drive: Command = async (o, _front, rest) => {
   if (rest[0] === 'login') return o.tasks.roomLogin(rest[1] ?? '');
   if (rest[0] === 'keys') return roomKeys(taskRows(o.store), taskWord(rest[1]));
   if (rest[0] === 'revoke') return revokeSaid(taskRows(o.store), taskWord(rest[1]));
-  if (rest[0] === 'race') return o.tasks.roomRace(rest.slice(1, RACE_WORDS), rest.slice(RACE_WORDS).join(' '));
+  if (rest[0] === 'race') return o.tasks.roomRace(rest.slice(1, RACE_WORDS), rest.slice(RACE_WORDS).join(' '), o.asPerson);
   if (rest[0] === 'resume' || rest[1] === 'resume') return err('a conversation of yours is picked in Briefy itself: type /drive <cli> resume there');
   return openedLine(o, rest[0] ?? '');
 };
@@ -265,14 +265,14 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/study': (o) => studyText({ store: o.store, repo: o.repo }),
   '/failures': (o, _front, rest) => (rest[0] === 'days' ? failuresByDay(o.store, o.repo, Date.now()) : rest[0] === 'sizes' ? sizesText(taskRows(o.store), o.repo) : failuresText(taskRows(o.store), o.repo)),
   '/undo': (o, _front, rest) => o.tasks.undo(taskWord(rest[0]), rest[1] ?? ''),
-  '/again': (o, _front, rest) => o.tasks.again(rest[0] ?? '', taskWord(rest[1]), rest[2] ?? ''),
+  '/again': (o, _front, rest) => o.tasks.again(rest[0] ?? '', taskWord(rest[1]), rest[2] ?? '', o.asPerson),
   '/switch': (o, _front, rest) => switchSaid(o.tasks, rest, (id) => taskIn(o.store, id)?.adapter ?? ''),
   '/drive': drive,
   '/room': drive,
   // `/agents` (2026-10-05): the agents form the cockpit opens itself (`engine/lines.ts`); typed anywhere else, `/drive`'s.
   '/agents': drive,
   '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus, heard: o.heard }, rest),
-  '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd }, rest),
+  '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd, heard: o.heard }, rest),
   // `/remove` is the row menu's `remove from the crew` (`task.remove`), for a door with no row menu.
   '/drop': (o, _front, rest) => dropTask(o, rest[0] ?? ''), '/remove': (o, _front, rest) => removeRow({ store: o.store, bus: o.bus, ...(o.tasks.roomClose === undefined ? {} : { close: o.tasks.roomClose }) }, (rest[0] ?? '').replace(/^#/u, '')),
   '/pause': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.pause(id)), '/kill': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.kill(id, '/kill')),
