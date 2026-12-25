@@ -5,7 +5,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { until } from './fixture.js';
 import { onHost, signalGroup } from './jail-fixture.js';
 import { leftAsking } from './keeper-left.js';
-import { sessionMark, type Held } from './owned.js';
+import { sessionMark, sessionTable, type Held } from './owned.js';
 import { gone, markedProgram } from './session-fixture.js';
 
 const row = (id: string): Held => ({ pid: 1000 + Number(id.slice('room-'.length)), ppid: 1, kb: 1, start: 100, mark: sessionMark(id), name: 'node' });
@@ -48,22 +48,30 @@ it('ends those of a session whose task is no longer the user’s own, and all as
 });
 
 const WAIT_MS = 15_000;
+/** Whether nothing of this process's group runs: the `sleep` a script ran may outlast its shell. */
+const groupOver = (leader: number): boolean => { try { signalGroup(leader, 0); return false; } catch { return true; } };
 
 // A system may withhold a shell's environment, so only the program that started it says whose it is.
 onHost('keeps it for a shell script that outlives the program that started it, until the script ends', async () => {
   const script = "const c = require('node:child_process').spawn('/bin/sh', ['-c', 'while :; do sleep 0.2; done'], { detached: true, stdio: 'ignore' }); process.stdout.write(String(c.pid)); setInterval(() => {}, 1000);";
   const program = markedProgram(sessionMark('room-1'), script), said: unknown = await once(program.stdout, 'data'), shell = Number(String(said)), over = once(program, 'close');
-  const left = leftAsking(), ended: string[] = [];
+  // An ask is kept where a process of the script still runs, and where the table cannot be read: a red says which.
+  let saw = '';
+  const left = leftAsking(async () => {
+    const table = await sessionTable();
+    saw = table.ok ? `the script's group in the table: ${JSON.stringify(table.value.filter((p) => p.pgid === shell))}` : `no table: ${table.error}`;
+    return table;
+  }), ended: string[] = [];
   try {
     await left.closing('room-1');
     program.kill('SIGKILL');
     await over;
     left.keep('room-1', () => { ended.push('room-1'); });
     for (let i = 0; i < 2; i += 1) await left.look();
-    expect([gone(shell), ended, left.any()]).toEqual([false, [], true]);
+    expect([gone(shell), ended, left.any()], saw).toEqual([false, [], true]);
     signalGroup(shell, 'SIGKILL');
-    expect(await until(() => gone(shell), WAIT_MS)).toBe(true);
+    expect(await until(() => groupOver(shell), WAIT_MS)).toBe(true);
     await left.look();
-    expect([ended, left.any()]).toEqual([['room-1'], false]);
+    expect([ended, left.any()], saw).toEqual([['room-1'], false]);
   } finally { program.kill('SIGKILL'); if (!gone(shell)) signalGroup(shell, 'SIGKILL'); }
 }, 60_000);
