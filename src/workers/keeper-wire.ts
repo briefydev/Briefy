@@ -18,7 +18,7 @@ const jailShape = z.object({
   net: z.enum(['none', 'local', 'loopback', 'https', 'proxied']), home: z.string(), denied: paths, guarded: paths, vendor: paths,
   port: z.number().optional(), proxy: z.number().optional(), closed: optionalPaths,
   shared: optionalPaths, programs: z.array(z.object({ real: z.string(), named: z.string() })).optional(), cliOutside: z.object({ open: paths, shut: z.object({ folder: z.string(), but: paths }).optional() }).optional(), answers: z.string().optional(),
-  pinned: optionalPaths, blanks: optionalPaths, scratch: z.string().optional(), goalFiles: z.string().optional(), linked: optionalPaths, reads: optionalPaths, named: optionalPaths,
+  pinned: optionalPaths, blanks: optionalPaths, scratch: z.string().optional(), goalFiles: z.string().optional(), linked: optionalPaths, reads: optionalPaths, named: optionalPaths, noTaskPort: z.literal(true).optional(),
   // Added in scale step 2, optional: a holder that reads none holds its room's jail open to the whole block, as before.
   doors: z.array(z.number()).optional(),
 });
@@ -31,7 +31,7 @@ const jailRoots = (s: ReadJail): Pick<JailSpec, 'closed' | 'shared' | 'programs'
 });
 const jail = jailShape.transform((s): JailSpec => ({
   backend: s.backend, worktree: s.worktree, writable: s.writable, net: s.net, home: s.home,
-  denied: s.denied, guarded: s.guarded, vendor: s.vendor, ...jailRoots(s),
+  denied: s.denied, guarded: s.guarded, vendor: s.vendor, ...jailRoots(s), ...(s.noTaskPort === undefined ? {} : { noTaskPort: s.noTaskPort }),
   ...(s.port === undefined ? {} : { port: s.port }), ...(s.proxy === undefined ? {} : { proxy: s.proxy }),
   ...(s.cliOutside === undefined ? {} : { cliOutside: s.cliOutside }), ...(s.answers === undefined ? {} : { answers: s.answers }),
   ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.doors === undefined ? {} : { doors: s.doors }),

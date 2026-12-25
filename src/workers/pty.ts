@@ -6,9 +6,8 @@
 // It was script(1), a FIFO and a `cat` feeding it, an outer shell and its watcher, and a `stty` started on every
 // resize: five processes and 4.9 MB a terminal, a resize 4.7 ms to the program where a pty-host's took 0.71
 // (measured 2026-10-10). Now, and why:
-//  · the pty is opened *outside* the jail and the program runs inside it (R20 review): a jail that lets a worker open
-//    a pseudo-terminal lets it ioctl every tty the developer owns. The wrapper (`wrapOnTty`) learns its own tty and
-//    the jail admits that one path and no other.
+//  · the pty is opened outside the jail and the program runs inside it: the wrapper (`wrapOnTty`) learns its own tty
+//    and writes it into the jail's rules (`jail-tty.ts`).
 //  · the program leads its own session on that pty, so its signals are its own: Ctrl+C reaches it, and the daemon's
 //    own signals (a Ctrl+C on a foreground daemon) never do. A kill walks its descendants too, which may have left
 //    its group.
