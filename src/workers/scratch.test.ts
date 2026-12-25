@@ -1,11 +1,11 @@
-import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { mkdir, rm, symlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { runDirs, testRoot } from '../../vitest.config.js';
 import { JAILED, SOCKET_SCRATCH } from './jail-backend.js';
-import { createScratches, dropGoalFiles, dropScratch, goalFilesOf, homeSocketTooLong, inScratch, readyCaches, scratchOf } from './scratch.js';
+import { createScratches, dropGoalFiles, dropInstallsOf, dropScratch, goalFilesOf, homeSocketTooLong, inScratch, installsOf, keepInstalls, readyCaches, scratchOf, takeInstalls } from './scratch.js';
 import { HOST } from '../core/budgets.js';
 import { paths, socketTooLong, toolHome } from '../core/paths.js';
 import { tempDir } from './fixture.js';
@@ -147,6 +147,39 @@ const takesAway = async (dir: string, drop: Parameters<typeof readOnlyInside>[1]
 it('is dropped though a folder in it cannot be removed: the daemon stays up, and its log names what is left', async () => {
   const scratches = createScratches(), dir = scratches.for('/a/checkout');
   await takesAway(dir, () => { scratches.drop('/a/checkout'); });
+});
+
+it('takes what a work’s Maven builds installed with it, no other work’s, and nothing through a link', async () => {
+  const scratches = createScratches(), scratch = basename(scratches.for('/a/builds')), maven = join(toolHome(), 'maven'), installed = join(maven, 'installed'), elsewhere = join(await tempDir(), 'elsewhere');
+  const works = [scratch, 'g-ends', 'g-stays'].sort(), make = (at: string): void => { for (const work of works) mkdirSync(join(at, work), { recursive: true }); };
+  const dropped = async (): Promise<void> => { scratches.for('/a/builds'); scratches.drop('/a/builds'); await dropGoalFiles('g-ends'); };
+  rmSync(maven, { recursive: true, force: true });
+  make(installed);
+  await dropped();
+  await vi.waitFor(() => { expect(readdirSync(installed)).toEqual(['g-stays']); });
+  rmSync(installed, { recursive: true });
+  make(elsewhere);
+  symlinkSync(elsewhere, installed);
+  await dropped();
+  expect(readdirSync(elsewhere).sort()).toEqual(works);
+  rmSync(maven, { recursive: true, force: true });
+});
+
+it('keeps what a task’s Maven builds installed when its checkout is given back, for its merge and its next checkout, until it is over', async () => {
+  const scratches = createScratches(), installed = join(toolHome(), 'maven', 'installed'), first = '/a/given-back', next = '/a/resumed', other = '/a/other';
+  const task = (id: string, worktree: string | null): string => join(installed, installsOf({ id, goalId: null, worktree })), holds = (at: string): boolean => existsSync(join(at, 'module'));
+  rmSync(installed, { recursive: true, force: true });
+  for (const at of [task('t1', first), task('t2', other)]) mkdirSync(join(at, 'module'), { recursive: true });
+  scratches.for(first);
+  scratches.drop(first, { installs: 'kept' });
+  keepInstalls({ id: 't1', worktree: first });
+  expect([holds(task('t1', '')), holds(task('t1', first))]).toEqual([true, false]);
+  takeInstalls('t1', next);
+  expect([holds(task('t1', next)), holds(task('t1', ''))]).toEqual([true, false]);
+  keepInstalls({ id: 't1', worktree: next });
+  await dropInstallsOf((work) => work === 't1');
+  expect([holds(task('t1', '')), holds(task('t2', other))]).toEqual([false, true]);
+  rmSync(installed, { recursive: true });
 });
 
 // A task dropped by hand and a goal that ends wait for these: one that failed there left the rest of the work undone.

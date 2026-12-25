@@ -17,7 +17,7 @@ import { landingOf, pastCheckout } from './lands-on.js';
 import { laterFork } from './diff-base.js';
 import { plural } from '../core/words.js';
 import { shortHash } from './identity.js';
-import { leftSaid } from '../core/changes.js'; import { removeWorktree, uncommittedFiles, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js';
+import { leftSaid } from '../core/changes.js'; import { removeWorktree, uncommittedFiles, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js'; import { keepInstalls } from '../workers/scratch.js';
 import { rulesEditedIn } from '../workers/rules-files.js';
 import { advanceBranch, reverted, workBack, type Reverted } from '../workers/head.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -173,8 +173,9 @@ export const reclaim = async (store: Store, repo: string | null, row: Parameters
 const recycled = async (w: Worktree, recycle: Pool['recycle'], said: Said): Promise<boolean> =>
   recycle !== undefined && w.repo !== '' && existsSync(w.path) && !(await holdsWork(w.path)) && (await recycle(w, said));
 
-/** The row stops pointing at a checkout it no longer has. */
-const cleared = (store: Store, row: { readonly id: string; readonly kind: Work['kind'] }): Reclaimed => {
+/** The row stops pointing at a checkout it no longer has, and what its builds installed goes by its id from here. */
+const cleared = (store: Store, row: { readonly id: string; readonly kind: Work['kind']; readonly worktree: string | null }): Reclaimed => {
+  keepInstalls(row);
   const saved = row.kind === 'goal' ? store.updateGoal(row.id, { worktree: '' }) : store.updateTask(row.id, { worktree: '' });
   if (!saved.ok) throw saved.error;
   return 'gone';

@@ -1,7 +1,7 @@
 // **What a folder holds that runs as the person**: the files the plan's own CLI loads each time it opens there, and what
 // the person's own git runs, or reads to find it. The chat's sandbox keeps a shell line from them (`sandbox.ts`), and the
 // chat's file tools ask before writing them (`own.ts heldEdit`): one list, so the tool beside the sandbox is no way past it.
-import { lstat } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { repoRoot } from '../core/repo.js';
@@ -24,6 +24,12 @@ const configsOf = async (root: string): Promise<Result<readonly string[], string
   return listed.ok ? ok(configFiles(listed.value, root)) : err(listed.error.message);
 };
 
+/** Where git keeps submodules' stores: the shared folder's, this checkout's own, and each other linked worktree's. */
+const moduleStores = async (gitdir: string, common: string): Promise<readonly string[]> => {
+  const linked = await tryCatch(() => readdir(join(common, 'worktrees')));
+  return [...new Set([common, gitdir, ...(linked.ok ? linked.value.map((name) => join(common, 'worktrees', name)) : [])])].map((store) => join(store, 'modules'));
+};
+
 /** A repo's stores, its hooks folders, and `held`: what its git runs or reads to find it — the hooks wherever the config
  *  points them, the config and every file it includes, each store's `commondir`, the submodules' stores, and a `.git`
  *  that is a file. */
@@ -36,7 +42,7 @@ export const gitHeld = async (root: string): Promise<Result<GitHeld, string>> =>
   const pointer = join(root, '.git'), at = await tryCatch(() => lstat(pointer));
   const file = at.ok && !at.value.isDirectory();
   const hookDirs = [...new Set([hooks, join(common, 'hooks')])];
-  const own = [...configs.value, join(gitdir, 'config.worktree'), join(gitdir, 'commondir'), join(common, 'commondir'), join(common, 'modules')];
+  const own = [...configs.value, join(gitdir, 'config.worktree'), join(gitdir, 'commondir'), join(common, 'commondir'), ...(await moduleStores(gitdir, common))];
   return ok({ gitdir, common, hooks: hookDirs, held: [...hookDirs, ...own, ...(file ? [pointer] : [])] });
 };
 

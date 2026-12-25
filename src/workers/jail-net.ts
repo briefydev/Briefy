@@ -68,10 +68,12 @@ export const sbNet = (net: Net, doors?: readonly number[], verifies = false): re
 
 /** Whether a jail is a check's: localhost, and none of Briefy's doors (`jail.ts forChecks`). */
 export const noDoor = (s: Pick<JailSpec, 'net' | 'doors'>): boolean => s.net === 'local' && s.doors?.length === 0;
+/** One run of a check on its door: the door, whether it may let something through, and the work whose installs it sees. */
+export type Through<T> = (door: number, open: boolean, installs?: string) => T;
 /** A check's commands, each able to be wrapped again with the one door its run is given (`check-door.ts`): `opened` is
  *  the same jail with that door. Any other jail's, and one with no confinement, as they are. */
-export const checkWrap = (s: Pick<JailSpec, 'net' | 'doors' | 'backend'>, plain: Jail['wrap'], opened: (door: number, open: boolean) => Jail['wrap']): Jail['wrap'] =>
-  !noDoor(s) || s.backend === 'off' ? plain : (file, args) => ({ ...plain(file, args), through: (door, open) => opened(door, open)(file, args) });
+export const checkWrap = (s: Pick<JailSpec, 'net' | 'doors' | 'backend'>, plain: Jail['wrap'], opened: Through<Jail['wrap']>): Jail['wrap'] =>
+  !noDoor(s) || s.backend === 'off' ? plain : (file, args) => ({ ...plain(file, args), through: (...door) => opened(...door)(file, args) });
 
 /** The host's ports carried into a namespace: a proxied jail's proxy and its doors, or the door of one check's run. */
 export const carriedIn = (s: Pick<JailSpec, 'net' | 'doors' | 'proxy'>): readonly number[] => {

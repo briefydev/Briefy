@@ -7,6 +7,7 @@
 // before any card).
 import { z } from 'zod';
 import { attempt, err, type Result } from '../core/result.js';
+import { REPOS_CLOSED } from '../core/submodules.js';
 import { sleep } from '../core/time.js';
 import { cardRefused } from '../core/words.js';
 import { deskProgram, runShell, shellSaid, startShell, type ShellRun } from '../harness/shell.js';
@@ -32,7 +33,7 @@ const typedAs = (line: string): string => spaced(spaced(line).replace(TICKED, '$
 
 export const shell = measuring(defineTool({
   name: 'shell',
-  description: 'One /bin/sh line here, in a sandbox: builds, tests, commits, files, the web. It writes only this folder, its git store and temp, never git’s config, hooks or a repo below; logins are hidden; code hosts and registries are read-only: push, fetch, and commit where an answer says the store is read-only, with the git tool; an unlisted site asks the user first. outside: true runs the one line outside the sandbox: a publish the user asked for, or a tool the sandbox stops (ssh, an app). One that reads a secret or deletes past the project asks the user first; other changes are kept for ^Z. $TMPDIR holds files between lines until the turn ends.',
+  description: 'One /bin/sh line here, in a sandbox: builds, tests, commits, files, the web. It writes only this folder, its git store and temp, never git’s config, hooks or a repo below; logins are hidden; code hosts and registries are read-only: push, fetch, add submodules, and commit where the store is read-only, with the git tool; an unlisted site asks the user first. outside: true runs the one line outside the sandbox: a publish the user asked for, or a tool the sandbox stops (ssh, an app). One that reads a secret or deletes past the project asks the user first; other changes are kept for ^Z. $TMPDIR holds files between lines until the turn ends.',
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
@@ -107,7 +108,7 @@ const noteOf = (where: Where | null): string | null => {
 /** …and, on a line that failed, what may have failed it: a git store the sandbox kept read-only (`Sandbox.storeShut`), and
  *  what a folder that did not answer in time left closed (`Sandbox.late`). */
 const failedNotes = (box: Pick<Sandbox, 'storeShut' | 'late'> | undefined): readonly string[] => [
-  ...(box?.storeShut === undefined ? [] : [`Briefy’s sandbox kept the git store read-only: ${box.storeShut}. Commit, stash, switch and the like with the git tool.`]),
+  ...(box?.storeShut === undefined ? [] : [`Briefy’s sandbox kept the git store read-only: ${box.storeShut}. Commit, stash, switch, add a submodule and the like with the git tool.`]),
   ...((box?.late ?? '') === '' ? [] : [box?.late ?? '']),
 ];
 const noted = (answer: Result<string, string>, note: string | null, box?: Pick<Sandbox, 'storeShut' | 'late'>): Result<string, string> => {
@@ -145,7 +146,8 @@ const reposOf = async (box: Sandbox | undefined, command: string, ctx: ToolConte
     const a = await settle();
     if (a === null) return null;
     ctx.bus.emit({ type: 'chat.repos', turnId: ctx.turnId, command, folder: a.folder, moved: a.moved, left: a.left, said: a.said });
-    return a.said;
+    // Moved aside, where the sandbox could not refuse it: the way that keeps a submodule is the same.
+    return box?.reposClosed !== true || a.moved === 0 ? a.said : `${a.said}\n${REPOS_CLOSED}`;
   };
 };
 /** An answer with what was said of the line's repos after it. */

@@ -1,9 +1,12 @@
 // **What the process that holds a session with no sandbox does for it** (`workers/keeper-start.ts`): git's ask at each
 // push, and what is refused while there is no daemon to ask.
 import { isAbsolute } from 'node:path';
+import { digestsRead } from '../core/known-digests.js';
 import { ok, tryCatch } from '../core/result.js';
+import { scan } from '../core/shell-scan.js';
 import { everyOnPath } from '../providers/cli-bins.js';
 import type { SessionsHeld } from '../workers/keeper-start.js';
+import { describePermission } from '../workers/describe.js';
 import { shellsFor, type Way, type WorkerShells } from '../workers/worker-git.js';
 import { sendsOrSpends } from './hard-limit.js';
 import { startedAsking } from './own-launch.js';
@@ -39,5 +42,12 @@ export const sessionsHeld: SessionsHeld = {
       const weighed = await weigh(call);
       return weighed === null ? null : { why: weighed.why, held: weighed.secret || (call.kind === 'shell' && sendsOrSpends(call.command)) };
     };
+  },
+  whole: (calls) => {
+    const commands = calls.flatMap((call) => (call.kind === 'shell' ? [call.command] : []));
+    return digestsRead(null) && commands.every((command) => {
+      const { input, what } = describePermission('Bash', { command });
+      return !scan(command).unsure && digestsRead([input, what]);
+    });
   },
 };

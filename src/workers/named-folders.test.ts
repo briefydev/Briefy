@@ -98,7 +98,7 @@ describe('the folders you name for workers and the chat to read', () => {
   onHost.each(WHOSE)('open to %s around an app’s sign-ins, which stay closed in them', async (_whose, own) => {
     const home = await homeWith(mkdtempSync(join(dirname(tmpdir()), 'named-'))), data = '~/Library/Application Support', at = (file: string): string => join(home, 'Library/Application Support', file);
     onTestFinished(() => { rmSync(home, { recursive: true, force: true }); });
-    const open = ['Google/x', 'Firefox/x', 'kit/x'].map(at), closed = ['Google/Chrome/Default/Cookies', 'Firefox/Profiles/a/logins.json', 'Bitwarden/data.json'].map(at);
+    const open = ['Google/x', 'Firefox/x', 'kit/x'].map(at), closed = ['Google/Chrome/Default/Cookies', 'Firefox/Profiles/a/logins.json', 'Bitwarden/data.json', 'kilo-uts/production.cred'].map(at);
     [...open, ...closed].forEach(put);
     const wrong = [`${data}/Google/Chrome`, `${data}/Firefox/Profiles/a`];
     expect(nameFolders([...wrong, data], home).map((line) => line.split(' — ')[0])).toEqual(wrong);

@@ -38,6 +38,14 @@ describe('an agent CLI\'s own folders, as the chat reads them', () => {
     expect(agentShared(join(skills, 'key'), dir)).toBe(false);
   });
 
+  it('counts the folders Kilo keeps an account in among them, on Linux and on macOS, and where a variable moved the first', () => {
+    const home = '/Users/dev', moved = '/Volumes/data', account = join('kilo-uts', 'production.keyring.sqlite');
+    vi.stubEnv('XDG_DATA_HOME', moved);
+    for (const file of [join(home, '.local/share', account), join(home, 'Library/Application Support', account), join(moved, account)]) {
+      expect([secretPlace(file, home), keptFromWorkers(file, home), agentShared(file, home)], file).toEqual([true, true, false]);
+    }
+  });
+
   it('decides the chat\'s read of a skill as a plain read, and of a login as a card', async () => {
     const skill = await ownTool({ kind: 'read', path: join(homedir(), '.claude', 'skills', 'xlsx', 'SKILL.md') }, '/repo');
     expect(skill.tool.permission).toBe('read');

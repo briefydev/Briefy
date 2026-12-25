@@ -3,7 +3,7 @@
 // none of it. The files are written here directly: what the jail lets a line write is the shell tests' to prove.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { toolCtx } from './fixture.js';
@@ -16,7 +16,7 @@ import * as snapshots from '../harness/snapshot.js';
 import { err, ok } from '../core/result.js';
 import { useKeptOut } from '../core/secrets.js';
 import type { Gh } from '../harness/gh.js';
-import { commitFiles, tempDir, tempRepo } from '../workers/fixture.js';
+import { commitFiles, gitSync, tempDir, tempRepo } from '../workers/fixture.js';
 import { submoduled } from '../workers/submodule-fixture.js';
 
 /** A folder past the temp folders, where no shell line writes: a push to one in reach of a line is refused. */
@@ -138,7 +138,90 @@ describe('the git tool runs nothing a shell line planted', () => {
     expect(readFileSync(trace, 'utf8')).toContain("trace: built-in: git status");
     expect(readFileSync(trace, 'utf8')).not.toContain('cd sub');
     expect(await git.invoke({ args: ['status', '--ignore-submodules=none'] }, c)).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
+    for (const args of [['fetch', '--recurse-submod'], ['reset', '--rec', 'HEAD'], ['status', '--ignore-subm=none'], ['diff', '--submod=log']]) expect(await git.invoke({ args }, c), args.join(' ')).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
     expect(await git.invoke({ args: ['grep', '--recurse-submodules', 'x'] }, c)).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
+    expect(existsSync(marker)).toBe(false);
+  });
+});
+
+// The sandbox closes a submodule's store to every line, so this tool adds one, at the commit asked for.
+describe('a submodule', () => {
+  /** A repo with two commits: the first's id, tagged, and its files past `v.txt`. */
+  const sourced = async (files: Readonly<Record<string, string>> = {}): Promise<{ readonly source: string; readonly first: string }> => {
+    const source = await tempRepo();
+    await commitFiles(source, { 'v.txt': 'one\n', ...files }, 'one');
+    gitSync(source, ['tag', 'v1']);
+    await commitFiles(source, { 'v.txt': 'two\n' }, 'two');
+    return { source, first: gitSync(source, ['rev-parse', 'v1^{commit}']) };
+  };
+  const pin = (commit: string, at: string): readonly string[] => ['update-index', '--cacheinfo', `160000,${commit},${at}`];
+  const ran = async (repo: string, args: readonly string[], then: readonly (readonly string[])[] = []): Promise<string> => {
+    vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file');
+    try {
+      const said = await git.invoke({ args, ...(then.length === 0 ? {} : { then }) }, toolCtx(repo));
+      return said.ok ? String(said.value) : said.error;
+    } finally { vi.unstubAllEnvs(); }
+  };
+  const OTHER = 'holds a git repository whose store is not among this repo’s own submodules';
+
+  it('is added and pinned to a tag’s commit in one call, and committed, in a linked worktree too', async () => {
+    const { source, first } = await sourced(), repo = await tempRepo(homeFolder()), linked = join(homeFolder(), 'linked');
+    await commitFiles(repo, { 'a.txt': 'a\n' }, 'base');
+    gitSync(repo, ['worktree', 'add', '-q', linked]);
+    for (const at of [repo, linked]) {
+      const said = await ran(at, ['submodule', 'add', source, 'lib/x'], [pin(first, 'lib/x'), ['submodule', 'update', 'lib/x'], ['commit', '-m', 'add x']]);
+      expect([gitSync(at, ['ls-tree', 'HEAD', 'lib/x']), readFileSync(join(at, 'lib', 'x', 'v.txt'), 'utf8')], said).toEqual([`160000 commit ${first}\tlib/x`, 'one\n']);
+      expect(await ran(at, ['submodule', 'status'])).toContain(`${first} lib/x`);
+    }
+  });
+
+  it('is never entered where its store is not this repo’s own, nor a repo inside it', async () => {
+    const [folder, nested, pointer, link, away] = [await replacedSub(''), await submoduled(), await submoduled(), await submoduled(), await tempRepo()];
+    execFileSync('git', ['init', '-q', join(nested, 'sub', 'deep')]);
+    for (const repo of [pointer, link]) await rm(join(repo, 'sub', '.git'));
+    await writeFile(join(pointer, 'sub', '.git'), `gitdir: ${join(away, '.git')}\n`);
+    await symlink(join(away, '.git'), join(link, 'sub', '.git'));
+    for (const [repo, held] of [[folder, 'sub'], [nested, 'sub/deep'], [pointer, 'sub'], [link, 'sub']] as const) {
+      gitSync(repo, ['config', 'alias.subs', 'submodule update --recursive']);
+      for (const args of [['submodule', 'update', '--recursive', 'sub'], ['submodule--helper', 'update', '--recursive', 'sub'], ['-c', 'color.ui=always', 'submodule', 'update', '--recursive', 'sub'], ['subs', 'sub']]) expect(await ran(repo, args), args.join(' ')).toMatch(new RegExp(`^not run: ${held} ${OTHER}`, 'u'));
+      // A line that only reads answers from this repo, alone or in a batch, and says why it is no more.
+      const recorded = gitSync(repo, ['rev-parse', 'HEAD:sub']);
+      for (const said of [await ran(repo, ['submodule', 'status']), await ran(repo, ['submodule', 'status'], [['log', '-1']])]) expect([said.includes(`160000 ${recorded} 0\tsub`), said.includes(`${held} ${OTHER}`)], said).toEqual([true, true]);
+    }
+  });
+
+  it('is never added onto a folder that holds a repository, named or taken from the address', async () => {
+    const repo = await tempRepo();
+    for (const name of ['named', 'taken']) execFileSync('git', ['init', '-q', join(repo, name)]);
+    expect(await ran(repo, ['submodule', 'add', 'https://example.invalid/x.git', 'named'])).toContain(`not run: named ${OTHER}`);
+    expect(await ran(repo, ['submodule', 'add', '--ref-format', 'files', 'https://example.invalid/x.git', 'named'])).toContain(`not run: named ${OTHER}`);
+    for (const options of [['--refer', 'X'], ['--ref-f', 'files'], ['-qb', 'main'], ['--dep=1']]) expect(await ran(repo, ['submodule--helper', 'add', ...options, 'https://example.invalid/x.git', 'named']), options.join(' ')).toContain(`not run: named ${OTHER}`);
+    for (const address of ['host.invalid:taken.git', 'https://example.invalid/a/taken.git/', 'https://example.invalid/taken/.git']) expect(await ran(repo, ['submodule', 'add', address]), address).toContain(`not run: taken ${OTHER}`);
+  });
+
+  it('runs no program its own settings name that a line could change', async () => {
+    const { source, first } = await sourced({ '.gitattributes': '* filter=x\n' }), repo = await tempRepo(), marker = join(await tempDir(), 'ran');
+    await ran(repo, ['submodule', 'add', source, 'x']);
+    const program = join(repo, 'program.sh'), store = join(repo, '.git', 'modules', 'x', 'config');
+    await runnable(program, `#!/bin/sh\ntouch '${marker}'\ncat\n`);
+    gitSync(repo, ['config', '--file', store, 'filter.x.smudge', program]);
+    const said = await ran(repo, pin(first, 'x'), [['submodule', 'update', 'x']]);
+    expect([readFileSync(join(repo, 'x', 'v.txt'), 'utf8'), existsSync(marker)], said).toEqual(['one\n', false]);
+    // Taken up again from its store alone, as after a deinit, it runs none either.
+    const again = await ran(repo, ['submodule', 'deinit', '-f', 'x'], [['submodule', 'update', '--init', 'x']]);
+    await rm(join(repo, 'x'), { recursive: true });
+    await ran(repo, ['submodule', 'update', 'x']);
+    expect([readFileSync(join(repo, 'x', 'v.txt'), 'utf8'), existsSync(marker)], again).toEqual(['one\n', false]);
+    // One that would fetch with it does not run; one that only looks does.
+    gitSync(repo, ['config', '--file', store, 'credential.helper', program]);
+    expect(await ran(repo, ['submodule', 'update', 'x'])).toContain('not run in x: this repo\'s git config runs credential.helper');
+    expect(await ran(repo, ['submodule', 'status'])).toContain(first);
+    gitSync(repo, ['config', '--file', store, '--unset', 'credential.helper']);
+    gitSync(repo, ['config', '--file', store, 'include.path', join(repo, 'more.cfg')]);
+    expect(await ran(repo, ['submodule', 'status'])).toContain(`not run: the git settings of x read ${join(repo, 'more.cfg')}`);
+    gitSync(repo, ['config', '--file', store, '--unset', 'include.path']);
+    gitSync(repo, ['config', 'submodule.x.update', `!${program}`]);
+    expect(await ran(repo, ['submodule', 'update', 'x'])).toContain('run a command of their own to update a submodule');
     expect(existsSync(marker)).toBe(false);
   });
 });
@@ -283,6 +366,79 @@ describe('a driver the config names in the work tree', () => {
     execFileSync('git', ['-C', lfs, 'config', 'filter.lfs.process', 'git-lfs filter-process']);
     execFileSync('git', ['-C', lfs, 'config', 'filter.lfs.clean', 'git-lfs clean -- %f']);
     expect((await programsOf(lfs)).driver).toBeNull();
+  });
+});
+
+// Aliases are the person's own shorthand: the tool asks, holds and runs what each stands for.
+describe('an alias', () => {
+  it('is asked about and run as the line it stands for', async () => {
+    const repo = await tempRepo(), marker = join(await tempDir(), 'alias-ran');
+    await commitFiles(repo, { 'a b.txt': 'a\n' }, 'one two');
+    const aliases = { st: 'status --short', Up: 'push origin main', get: 'fetch', twice: 'st', words: `log --format="%s  end" -- 'a b.txt'`, run: `!touch '${marker}'`, through: 'run', status: `!touch '${marker}'`, loop: 'loop', open: 'log "' };
+    for (const [name, value] of Object.entries(aliases)) gitSync(repo, ['config', `alias.${name}`, value]);
+    const asks = async (args: readonly string[]): Promise<unknown> => git.permissionOf({ args }, { cwd: repo });
+    const asked = { st: 'read', up: 'outward', get: 'outward', twice: 'read', words: 'read', run: 'outward', through: 'outward', status: 'read', loop: 'write', open: 'write' };
+    for (const [name, permission] of Object.entries(asked)) expect(await asks([name]), name).toBe(permission);
+    expect([await git.programOf?.({ args: ['through'] }, { cwd: repo }), await git.programOf?.({ args: ['status'] }, { cwd: repo }), await git.bringsIn?.({ args: ['get'] }, { cwd: repo })]).toEqual(['a git line that runs a program', null, true]);
+    expect(await git.askedOf?.({ args: ['st'], then: [['twice']] }, { repo })).toBe('run “git status --short && git status --short” in this checkout?');
+    expect(await git.askedOf?.({ args: ['through'] }, { repo })).toMatch(/^Briefy does not know “-c alias\.run” to be harmless.*\. Run “git -c /u);
+    const said = async (name: string): Promise<string> => { const r = await git.invoke({ args: [name] }, toolCtx(repo)); return r.ok ? String(r.value) : r.error; };
+    expect([await said('words'), await said('status'), existsSync(marker)]).toEqual(['one two  end', expect.stringContaining('On branch main'), false]);
+    await said('through');
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it('set by one command of a batch is held to the same rules in the next', async () => {
+    const repo = await replacedSub('');
+    const said = await git.invoke({ args: ['config', 'alias.later', 'submodule update --recursive'], then: [['later', 'sub']] }, toolCtx(repo));
+    expect(said.ok && String(said.value)).toContain('$ git submodule update --recursive sub\nnot run: sub holds a git repository');
+  });
+
+  it('that a batch makes more than what was asked about ends the batch there', async () => {
+    const marker = join(await tempDir(), 'later-ran'), user = join(homeFolder(), 'gitconfig');
+    execFileSync('git', ['config', '--file', user, 'alias.later', `!touch '${marker}'`]);
+    const renamed = (value: string): readonly (readonly string[])[] => [['config', 'column.later', value], ['config', '--rename-section', 'column', 'alias']];
+    const cases = [
+      { before: renamed(`!touch '${marker}'`), asks: 'outward' }, { before: renamed('push origin main'), asks: 'outward' }, { before: renamed('clean -fd'), asks: 'outward' },
+      { local: 'log "', before: [['config', '--unset', 'alias.later']], asks: 'write' },
+    ];
+    for (const { local, before: [first = [], ...more], asks } of cases) {
+      const repo = await tempRepo(), input = { args: [...first], then: [...more, ['later'], ['branch', 'after']].map((line) => [...line]) };
+      await writeFile(join(repo, 'new.txt'), 'mine\n');
+      if (local !== undefined) {
+        gitSync(repo, ['config', 'alias.later', local]);
+        vi.stubEnv('GIT_CONFIG_GLOBAL', user);
+      }
+      try {
+        expect(await git.permissionOf(input, { cwd: repo })).toBe(asks);
+        const ran = await git.invoke(input, toolCtx(repo)), said = ran.ok ? String(ran.value) : ran.error;
+        expect(said).toContain('not run: the lines before it changed what “git later” stands for, and nobody was asked about this. Send it in a call of its own\nstopped: the rest did not run');
+        // The lines before it stand, and nothing of it or after it ran.
+        expect([gitSync(repo, ['branch', '--list', 'after']), existsSync(marker), existsSync(join(repo, 'new.txt'))], said).toEqual(['', false, true]);
+      } finally { vi.unstubAllEnvs(); }
+    }
+  });
+});
+
+// The tool runs no hook, one a setting names among them, and says nothing else of the line for it.
+describe('a program a setting names for git’s own work', () => {
+  it('is not run where a line could change it, in the project or a submodule: the answer names a hook, and the line goes through', async () => {
+    const repo = await submoduled(), marker = join(await tempDir(), 'setting-ran');
+    await runnable(join(repo, 'program.sh'), `#!/bin/sh\ntouch '${marker}'\n`);
+    const keys = ['hook.mine.command', 'core.alternateRefsCommand'];
+    for (const at of [repo, join(repo, 'sub')]) {
+      for (const key of keys) gitSync(at, ['config', key, join(repo, 'program.sh')]);
+      const { overrides, driver } = await programsOf(at, { tree: repo });
+      expect([overrides, driver]).toEqual([expect.arrayContaining(['hook.mine.command=true', 'core.alternaterefscommand=true']), null]);
+    }
+    gitSync(repo, ['config', 'hook.mine.event', 'pre-commit']);
+    await writeFile(join(repo, 'new.txt'), 'n\n');
+    const said = await git.invoke({ args: ['add', 'new.txt'], then: [['commit', '-m', 'new']] }, toolCtx(repo));
+    expect([gitSync(repo, ['log', '-1', '--format=%s']), existsSync(marker)], JSON.stringify(said)).toEqual(['new', false]);
+    // On the commit it is set for, and not on the add before it.
+    expect((said.ok ? String(said.value) : said.error).split('not run: hook.mine.command, set for pre-commit. ')).toHaveLength(2);
+    const updated = await git.invoke({ args: ['submodule', 'update', 'sub'] }, toolCtx(repo));
+    expect(updated.ok && String(updated.value)).toContain('not run: hook.mine.command. ');
   });
 });
 

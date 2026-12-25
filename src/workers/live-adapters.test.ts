@@ -29,6 +29,9 @@ import type { Leased, Pool } from './pool.js';
 import { executorFor, nativeCalled, nativeCommand, nativeEdit, nativeOwner, nativeTool } from './native-runtime-fixture.js';
 import { collectedWorkerEvents } from './native-fixture.js';
 import { model, noModel } from './raw-model-fixture.js';
+import { jailFor, seatbeltProfile } from './jail.js';
+import { plainSpec } from './jail-fixture.js';
+import { heldOf } from './pool-room.js';
 import { callRawTool } from './raw-tools.js';
 import { opensOn } from './sandbox-for.js';
 import { terminalWith } from './terminal-env-fixture.js';
@@ -326,5 +329,15 @@ describe('the worker on your API key', () => {
     sealed.set('api-key:anthropic', CLAUDE_KEY);
     ringOn();
     expect(adaptersFor(LIVE)[0]?.capability.models[0]).toBe('claude-opus-5-5');
+  });
+});
+
+describe('a worker whose sandbox runs the user’s tool servers with their credentials', () => {
+  it('has a sandbox that gives no task port, while every other worker’s and its own checks’ give one', async () => {
+    const home = await tempDir(), w = { path: `${home}/wt`, branch: 'test/port', repo: home, base: '' };
+    const without = everyWorker().filter((worker) => !seatbeltProfile(plainSpec(home, heldOf(undefined, home, w, worker))).includes('task-port'));
+    expect(without.map((worker) => worker.capability.id)).toEqual(['codex-native']);
+    const checks = jailFor(plainSpec(home, { noTaskPort: true })).forChecks().wrap('/usr/bin/true', []);
+    expect(checks.args.join(' ')).toContain('(allow mach-priv-task-port (target same-sandbox))');
   });
 });

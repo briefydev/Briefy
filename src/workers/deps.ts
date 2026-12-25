@@ -41,10 +41,9 @@ import { outOfTheWay } from './left-behind.js';
 const run = promisify(execFile);
 
 /** Where a package manager puts what it installed. Only names, never globs: a link is cheap, a wrong link is a
- *  worker editing the wrong tree. **cargo's `target` is not one** (2026-12-10): it is what a build writes, every
- *  time, and a build through a link is refused in the jail — a goal's checkout got the repo's as a link, its own
- *  `cargo test` could not open the build lock, and finished work read as `cargo test ✗`. A checkout builds its own. */
-const INSTALLED = new Set(['node_modules', '.venv', 'venv', 'vendor', '.bundle', '.tox', '.gradle']);
+ *  worker editing the wrong tree. **cargo's `target` and Gradle's `.gradle` are not ones**: each is what a build
+ *  writes, every time, its lock among them, and a build through a link is refused in the jail. A checkout builds its own. */
+const INSTALLED = new Set(['node_modules', '.venv', 'venv', 'vendor', '.bundle', '.tox']);
 
 /** Whether git ignores this name. A directory git already ignores is one git cannot see through the link
  *  either, so a worker's `git add -A` can never commit it and a diff can never contain it. Anything git tracks

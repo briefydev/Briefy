@@ -14,6 +14,7 @@ import { createOwnDoor } from '../harness/own-door.js';
 import { endTurn } from '../harness/turn-scratch.js';
 import { toolCtx, watchedCtx } from '../tools/fixture.js';
 import { STORE_SHUT } from '../tools/sandbox.js';
+import { REPOS_CLOSED } from '../core/submodules.js';
 import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
 import { insideJail, sandboxBuilt } from '../workers/jail-fixture.js';
 import { answeringOn, dialling } from '../workers/jail-net-fixture.js';
@@ -538,6 +539,8 @@ describe('the chat’s own commands', () => {
     });
     try {
       expect(shell?.said).toContain('Your Bash commands run in Briefy’s sandbox');
+      expect(shell?.said).toContain(REPOS_CLOSED);
+      expect(REPOS_CLOSED).toMatch(/refused, or what it made is moved aside after it\. Nor does one move or replace a submodule’s folder/u);
       expect((await run('echo "${BRIEFY_PROBE_TOKEN:-unset}"')).stdout).toBe('unset\n');
       const pushed = await run('git push https://github.com/briefy-test/none.git HEAD:refs/heads/main');
       expect([pushed.failed, pushed.stderr.includes('Briefy refused a git push on github.com')]).toEqual([true, true]);

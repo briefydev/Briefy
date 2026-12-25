@@ -5,24 +5,26 @@ import { SHUT } from '../harness/git-shut.js';
 import { GIT_VALUES } from '../harness/shell-line.js';
 
 /** git's own options that only change how it looks. Any other before the verb, but one that gives a plain setting
- *  (`git.ts PLAIN_KEY`), may hand git a program or a place to find one. */
+ *  (`git-config-line.ts PLAIN_KEY`), may hand git a program or a place to find one. */
 const LOOKS: ReadonlySet<string> = new Set(['--no-pager', '-P', '--no-replace-objects', '--no-optional-locks', '--no-lazy-fetch', '--no-advice', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs']);
 
 export type Line = { readonly verb: string; readonly lead: readonly string[]; readonly rest: readonly string[] };
 
 /** The options git itself reads as a verb. */
 const AS_VERB: ReadonlyMap<string, string> = new Map([['--version', 'version'], ['-v', 'version'], ['--help', 'help'], ['-h', 'help']]);
-/** The verb, past git's own leading options and the values the closed set says they take: `-c k=v push` is a push. */
+/** The names git runs one command by. */
+const SAME: ReadonlyMap<string, string> = new Map([...AS_VERB, ['submodule--helper', 'submodule']]);
+/** The verb, past git's own leading options and the values the closed set says they take: `-c k=v push` is a push, and the
+ *  program behind `submodule` is it. */
 export const verbOf = (args: readonly string[]): Line => {
   let at = 0;
   while (at < args.length && (args[at] ?? '').startsWith('-') && !AS_VERB.has(args[at] ?? '')) at += 1 + Number(GIT_VALUES.has(args[at] ?? ''));
   const word = args[at] ?? '';
-  return { verb: AS_VERB.get(word) ?? word, lead: args.slice(0, at), rest: args.slice(at + 1) };
+  return { verb: SAME.get(word) ?? word, lead: args.slice(0, at), rest: args.slice(at + 1) };
 };
 
-/** Plain by name, yet asked about when given for one command: the settings Briefy itself keeps closed (`git-shut.ts SHUT`),
- *  and one whose value git carries out. */
-const ASKED_HERE: ReadonlySet<string> = new Set([...SHUT.filter((a) => a !== '-c').map((kv) => (kv.split('=')[0] ?? '').toLowerCase()), 'rebase.instructionformat']);
+/** Plain by name, yet asked about when given for one command: the settings Briefy itself keeps closed (`git-shut.ts SHUT`). */
+const ASKED_HERE: ReadonlySet<string> = new Set([...SHUT.filter((a) => a !== '-c').map((kv) => (kv.split('=')[0] ?? '').toLowerCase())]);
 
 const optionOf = (word: string): string => (word.startsWith('-') ? word.split('=')[0] ?? word : word);
 /** The setting `-c key=value` or `--config-env=key=NAME` gives, '' for any other option. */

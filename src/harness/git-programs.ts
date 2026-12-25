@@ -44,14 +44,15 @@ const trusted = async (value: string, w: Where, o: { readonly bare: boolean }): 
   return true;
 };
 
-/** Drivers a file's attributes pick, and what each is overridden to: content passed through, a plain `diff -u` of the
- *  two sides git hands an external diff (`$2` and `$5`, `git help git` GIT_EXTERNAL_DIFF), no merge. */
-const DRIVER = /^(filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command)|merge\..+\.driver|diff\.external)$/iu;
+/** Drivers a file's attributes pick, and what each is overridden to: content passed through, a plain `diff -u` of the two
+ *  sides git hands an external diff (`$2` and `$5`, GIT_EXTERNAL_DIFF), no merge; a hook or listing of git's own, nothing. */
+const DRIVER = /^(filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command)|merge\..+\.driver|diff\.external)$|^(?:hook\..+\.command|core\.alternaterefscommand)$/iu;
 const DIFF_U = 'sh -c \'diff -u "$2" "$5" || true\' --';
 const overrideOf = (key: string): readonly string[] => {
   const filter = /^filter\.(.+)\.process$/iu.exec(key);
   if (filter !== null) return [`${key}=`, `filter.${filter[1] ?? ''}.required=false`, `filter.${filter[1] ?? ''}.clean=cat`, `filter.${filter[1] ?? ''}.smudge=cat`];
   if (/\.(?:clean|smudge|textconv)$/iu.test(key)) return [`${key}=cat`];
+  if (/^(?:hook|core)\./iu.test(key)) return [`${key}=true`];
   return /\.driver$/iu.test(key) ? [`${key}=false`] : [`${key}=${DIFF_U}`];
 };
 /** Programs a push or fetch runs: who you are to the remote, and how it is reached. */
@@ -59,8 +60,8 @@ const REACHER = /^(?:credential(?:\..+)?\.helper|core\.sshcommand|core\.askpass|
 /** A credential helper with no `!` and no `/` is `git credential-<name>`, from git's own programs. */
 const helperValue = (key: string, value: string): string => (/\.helper$/iu.test(key) && !value.startsWith('!') && !value.includes('/') ? `git credential-${value}` : value);
 
-/** What git config runs here: the `-c` overrides that shut the untrusted drivers, the first such driver (null where none
- *  is), the first untrusted program a push or fetch would run, and the remotes' URLs, by name. */
+/** What git config runs here: the `-c` overrides that shut the untrusted drivers, the first such driver or null, the first
+ *  untrusted program a push or fetch would run, and the remotes' URLs, by name. `file`: that config alone, not all of `repo`'s. */
 export type Programs = { readonly overrides: readonly string[]; readonly driver: string | null; readonly reacher: string | null; readonly urls: ReadonlyMap<string, readonly string[]> };
 const NONE: Programs = { overrides: [], driver: null, reacher: null, urls: new Map() };
 
@@ -68,10 +69,10 @@ const entriesOf = (listed: string): readonly (readonly [string, string])[] =>
   listed.split('\0').filter((e) => e !== '').map((e) => [e.slice(0, Math.max(0, e.indexOf('\n'))) || e, e.includes('\n') ? e.slice(e.indexOf('\n') + 1) : ''] as const);
 const said = (key: string, value: string, what: string): string => `this repo's git config runs ${key} = ${value}, a program a shell line can change, so Briefy's git ${what}: run that git yourself`;
 
-export const programsOf = async (repo: string): Promise<Programs> => {
-  const [listed, top] = await Promise.all([gitIn(repo, ['config', '--list', '-z'], { closed: CLOSED }), gitIn(repo, ['rev-parse', '--show-toplevel'], { closed: CLOSED })]);
+export const programsOf = async (repo: string, o: { readonly tree?: string; readonly file?: readonly string[] } = {}): Promise<Programs> => {
+  const [listed, top] = await Promise.all([gitIn(repo, ['config', ...(o.file ?? []), '--list', '-z'], { closed: CLOSED }), gitIn(repo, ['rev-parse', '--show-toplevel'], { closed: CLOSED })]);
   if (!listed.ok) return NONE;
-  const w: Where = { tree: await realOf(top.ok ? top.value : repo), places: await writablePlaces() };
+  const w: Where = { tree: await realOf(o.tree ?? (top.ok ? top.value : repo)), places: await writablePlaces() };
   const read: Read = { overrides: [], urls: new Map(), driver: null, reacher: null };
   for (const [key, value] of entriesOf(listed.value)) await readOne(read, w, key, value);
   return read;
@@ -87,7 +88,7 @@ const readOne = async (read: Read, w: Where, key: string, value: string): Promis
   if (value === '') return;
   if (DRIVER.test(key) && !(await trusted(value, w, { bare: false }))) {
     read.overrides.push(...overrideOf(key).flatMap((kv) => ['-c', kv]));
-    read.driver ??= said(key, value, 'stages nothing through it');
+    if (!/^(?:hook|core)\./iu.test(key)) read.driver ??= said(key, value, 'stages nothing through it');
   } else if (REACHER.test(key) && !(await trusted(helperValue(key, value), w, { bare: true }))) read.reacher ??= said(key, value, 'reaches no remote with it');
 };
 

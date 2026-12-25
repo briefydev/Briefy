@@ -12,7 +12,7 @@ import { boundedLook } from './bounded-look.js';
 import { besideItself, foundOnDisk, onDiskSoFar, under } from './jail-paths.js';
 
 /** Under the home: each agent CLI's own folder. */
-const AGENT_HOMES: readonly string[] = ['.claude', '.codex', '.gemini', '.copilot', '.cursor', '.local/share/opencode', '.config/opencode', '.local/share/amp', '.config/amp', '.config/kilo', '.local/share/kilo', '.kilo', '.kilocode', '.pi', '.factory', '.qwen', '.kimi-code', '.kimi', '.grok', '.vibe', '.config/crush', '.local/share/crush', '.config/goose', '.local/share/goose'];
+const AGENT_HOMES: readonly string[] = ['.claude', '.codex', '.gemini', '.copilot', '.cursor', '.local/share/opencode', '.config/opencode', '.local/share/amp', '.config/amp', '.config/kilo', '.local/share/kilo', '.local/share/kilo-uts', '.kilo', '.kilocode', '.pi', '.factory', '.qwen', '.kimi-code', '.kimi', '.grok', '.vibe', '.config/crush', '.local/share/crush', '.config/goose', '.local/share/goose'];
 /** The variables that move one of those folders, and the folder's place in what each names: read off each CLI's own source
  *  or binary (its room's file says where, and Crush's and Vibe's source). */
 const MOVES: readonly (readonly [name: string, at: string])[] = [

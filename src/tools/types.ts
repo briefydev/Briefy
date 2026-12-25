@@ -291,10 +291,10 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
    *  line's yes; absent, every outward call is a card. */
   readonly named?: (input: z.output<z.ZodObject<S>>, line: string) => boolean;
   /** **Whether an outward call only brings something in** (a fetch, a clone): no card on full-auto. */
-  readonly bringsIn?: (input: z.output<z.ZodObject<S>>) => boolean;
+  readonly bringsIn?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd'>) => boolean | Promise<boolean>;
   /** **What this call runs as a program on this machine**, in words for the refusal (`a shell command`), or null.
    *  A phone's turn runs none (security pass 2026-09-25), and is refused before any card (`dispatch.ts`). */
-  readonly program?: (input: z.output<z.ZodObject<S>>) => string | null;
+  readonly program?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd'>) => string | null | Promise<string | null>;
   /** **The task this call carries on**, or null (plan step 3): a resume Briefy makes on its own news is its recovery —
    *  run on full-auto, a card below it, and no more than twice a task (`dispatch.ts recovering`). */
   readonly recovers?: (input: z.output<z.ZodObject<S>>) => string | null;
@@ -325,9 +325,9 @@ export type Tool = {
   /** Whether the typed line names this call (`ToolDef.named`). */
   readonly namedBy?: (raw: unknown, line: string) => boolean;
   /** Whether the call only brings something in (`ToolDef.bringsIn`). */
-  readonly bringsIn?: (raw: unknown) => boolean;
+  readonly bringsIn?: (raw: unknown, place?: Pick<ToolContext, 'cwd'>) => boolean | Promise<boolean>;
   /** The program this call runs here, in words, or null (`ToolDef.program`). */
-  readonly programOf?: (raw: unknown) => string | null;
+  readonly programOf?: (raw: unknown, place?: Pick<ToolContext, 'cwd'>) => string | null | Promise<string | null>;
   /** The task this call carries on, or null (`ToolDef.recovers`). */
   readonly recoversOf?: (raw: unknown) => string | null;
   /** What an "always" on this call's card covers, or null where it offers none (`ToolDef.always`). */
@@ -384,17 +384,17 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
     const parsed = def.shown === undefined ? null : def.schema.safeParse(raw);
     return parsed?.success === true ? def.shown?.(parsed.data) : undefined;
   },
-  bringsIn: (raw) => {
+  bringsIn: (raw, place) => {
     const parsed = def.bringsIn === undefined ? null : def.schema.safeParse(raw);
-    return parsed?.success === true && def.bringsIn?.(parsed.data) === true;
+    return parsed?.success === true ? (def.bringsIn?.(parsed.data, place) ?? false) : false;
   },
   namedBy: (raw, line) => {
     const parsed = def.named === undefined ? null : def.schema.safeParse(raw);
     return parsed?.success === true && def.named?.(parsed.data, line) === true;
   },
-  programOf: (raw) => {
+  programOf: (raw, place) => {
     const parsed = def.program === undefined ? null : def.schema.safeParse(raw);
-    return parsed?.success === true ? (def.program?.(parsed.data) ?? null) : null;
+    return parsed?.success === true ? (def.program?.(parsed.data, place) ?? null) : null;
   },
   recoversOf: (raw) => {
     const parsed = def.schema.safeParse(raw);
