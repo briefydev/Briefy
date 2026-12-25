@@ -150,7 +150,7 @@ const TOLD = 'own-work-told';
 export const sayOwnWorkOnce = async (o: { readonly home: string }): Promise<string | null> => {
   const mark = join(o.home, TOLD);
   if (settingIn('ownWork', EVERY)?.value === 'sandbox' || (await tryCatch(() => access(mark))).ok) return null;
-  const line = `Lines you type to the chat in a terminal on this machine run as you, with your logins and no sandbox, where the chat is on your plan’s own CLI; tasks run in the sandbox. To keep those lines in it too: /settings own-work sandbox · ${notCovered()}.`;
+  const line = `Lines you type to the chat in a terminal on this machine run as you, with your logins and no sandbox, where the chat is on your plan’s own CLI; tasks run in the sandbox. Those lines ask before they change anything until you set the dial once in each project with /mode, in Briefy’s own terminal here; your CLI’s own check may still ask. To keep those lines in the sandbox too: /settings own-work sandbox · ${notCovered()}.`;
   const marked = await tryCatch(() => writeWhole(mark, `${new Date().toISOString()}\n`));
   return marked.ok ? line : `${line} This is said again at the next start: ${marked.error.message}`;
 };
