@@ -61,7 +61,7 @@ jobs:
   terminals:
     needs: plan
     if: false
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 20
     permissions: { contents: read }
     steps:
@@ -115,9 +115,9 @@ jobs:
   macos:
     needs: plan
     if: needs.plan.outputs.macos != '[]'
-    strategy: { fail-fast: false, max-parallel: 2, matrix: { include: "${{ fromJSON(needs.plan.outputs.macos) }}" } }
+    strategy: { fail-fast: false, max-parallel: 5, matrix: { include: "${{ fromJSON(needs.plan.outputs.macos) }}" } }
     name: "${{ matrix.case }} on macOS, ${{ matrix.side }}${{ matrix.left && ', no ' }}${{ matrix.left }}"
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     permissions: { contents: read }
     steps:
