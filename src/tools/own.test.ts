@@ -46,7 +46,7 @@ describe('ownTool', () => {
     expect((await ownTool({ kind: 'edit', path: '.git/config' }, '/repo')).tool.permission).toBe('outward');
     const { tool, input } = await ownTool({ kind: 'edit', path: '/repo/README.md' }, '/repo');
     expect(tool.askedOf?.(input)).toBe('change README.md?');
-    expect(tool.shownOf?.(input)).toBeUndefined();
+    expect(tool.shownOf?.(input)).toEqual({ file_path: 'README.md' });
   });
 
   // The walk, 2026-12-08: manual mode asked "change public/index.html?" and showed no line of the change.
@@ -94,7 +94,7 @@ describe('the chat’s own edit in a checkout', () => {
     expect(await editIn('auto-edits')).toEqual({ said: null, asks: 0, edited: 1, file: 'Install deps\n' });
   });
 
-  it('hands the card it asks at manual the change to show, and nothing where the call carries none', async () => {
+  it('hands the card it asks at manual the change to show, or the file alone where the call carries none', async () => {
     const { dir, ctx } = watchedCtx('own-edit-shown');
     mkdirSync(join(dir, '.git'));
     const change = { file_path: join(dir, 'README.md'), old_string: 'Instal', new_string: 'Install' };
@@ -104,7 +104,7 @@ describe('the chat’s own edit in a checkout', () => {
     const door = createOwnDoor({ permits: askingPermits, context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => 'manual' as const }, ask }) });
     expect(await door.permit({ kind: 'edit', path: change.file_path, change })).toBe('denied by user: edit');
     expect(await door.permit({ kind: 'edit', path: change.file_path })).toBe('denied by user: edit');
-    expect(shown).toEqual([change, undefined]);
+    expect(shown).toEqual([change, { file_path: 'README.md' }]);
   });
 
   it('asks one card at manual, and is refused at plan with nothing changed', async () => {

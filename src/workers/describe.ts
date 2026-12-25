@@ -132,6 +132,9 @@ const subjectOf = (input: Record<string, unknown>): string => {
   return typeof command === 'string' ? command : JSON.stringify(input);
 };
 
+/** How a card's line names a shell command, all of it. */
+export const runLine = (command: string): string => `run: ${command}`;
+
 export const describePermission = (tool: string, input: Record<string, unknown>, cwd = '', own: string | PermissionSpace = ''): PermissionRequest => {
   const space = typeof own === 'string' ? { own } : own;
   const target = subjectOf(input);
@@ -139,7 +142,7 @@ export const describePermission = (tool: string, input: Record<string, unknown>,
     const reach = fileReach(placeOf(input), cwd, space);
     return { tool, input, what: `${tool} ${target}`, blastRadius: FILE_REACH[reach], reversible: reach !== 'outside' };
   }
-  if (tool === 'Bash') return { tool, input, what: `run: ${target}`, blastRadius: SHELL_REACH, reversible: shellOnlyReads(target) };
+  if (tool === 'Bash') return { tool, input, what: runLine(target), blastRadius: SHELL_REACH, reversible: shellOnlyReads(target) };
   return { tool, input, what: `${tool} ${target}`, blastRadius: tool.startsWith('Web') ? 'network' : 'unknown', reversible: false };
 };
 

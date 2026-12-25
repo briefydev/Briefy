@@ -2,6 +2,7 @@
 // you are on, a digit answers directly, and what you type instead becomes the answer in your own words. The login card's
 // keys live here too, because the two cards stand in the same place.
 import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, enterOff, movedOver, walkable, type CardChoice } from './card-model.js';
+import { changeIn } from './screens/edit-diff.js';
 import { takesWords } from './derive.js';
 import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
@@ -151,9 +152,11 @@ export const inRow = (q: Question): Partial<Ui> => {
 /** A question that only shows its change (the chat's own edit) has nothing to rewrite: `e` is a plan's or a permission's. */
 const edits = (q: Question): boolean => q.kind === 'plan' || (q.kind === 'permission' && q.input !== undefined);
 
+/** Whether `v` opens a detail: a permission's call, or the change of an edit. */
+const opensDetail = (q: Question): boolean => q.input !== undefined && (q.kind === 'permission' || changeIn(q.input) !== null);
 /** A key the card itself reads, or the one that lists every key. */
 const cardReads = (q: Question, input: string): boolean =>
-  answerFor(q, input) !== null || opensWords(q, input) || input === '?' || (input === 'v' && q.input !== undefined) || (input === 'e' && edits(q));
+  answerFor(q, input) !== null || opensWords(q, input) || input === '?' || (input === 'v' && opensDetail(q)) || (input === 'e' && edits(q));
 
 /** Words at a card's set answers: they are your line's. Several characters at once are never its keys, so text sent in
  *  one piece cannot answer it. */
@@ -245,7 +248,7 @@ const picked = (c: KeyContext, q: Question, answer: string): Command[] | null =>
 const cardKey = (c: KeyContext, input: string): Command[] | null => {
   const q = c.question;
   if (!q) return null;
-  if (input === 'v' && q.input !== undefined) return [p({ detail: !c.ui.detail })];
+  if (input === 'v' && opensDetail(q)) return [p({ detail: !c.ui.detail })];
   // A plan is a **document on disk**, so `e` opens it in your editor — the same thing `^G` does — and the card
   // re-reads the file before it runs anything. Dumping the plan's own JSON into the composer, which is what the
   // generic `e` does for every other card's input, would be editing a copy nothing reads (§1).

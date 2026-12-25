@@ -8,6 +8,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, mapOk, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { fromBase64Url, seal, sealContext } from '../core/seal.js';
+import { runLine } from '../workers/describe.js';
 import type { Route } from './serve.js';
 
 /** Briefy's push gateway: the one place the app's Apple key lives. */
@@ -27,24 +28,53 @@ const PRO_REST_MS = 21_600_000;
 const MAX_TICKETS = 8;
 /** The card's first line, as a Lock Screen shows it. */
 const HEADLINE_CHARS = 160;
+/** A character that breaks a line, or that is not drawn as it is. */
+const UNDRAWN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 /** APNs takes a collapse id of at most 64 bytes. */
 const COLLAPSE_CHARS = 64;
 
 type Asked = Extract<Stamped, { type: 'question.asked' }>;
+/** What a card is judged by. */
+type Shown = Pick<Asked, 'kind' | 'options' | 'text' | 'input' | 'consequences' | 'outcomes'>;
+
+/** The card's first line as an alert shows it, one that is cut ending in "…", and whether that is all the card says. */
+const headlineOf = (text: string): { readonly headline: string; readonly whole: boolean } => {
+  const all = text.trim(), chars = Array.from(all.split('\n')[0] ?? '');
+  const headline = chars.length > HEADLINE_CHARS ? `${chars.slice(0, HEADLINE_CHARS - 1).join('')}…` : chars.join('');
+  return { headline, whole: headline === all && !UNDRAWN.test(all) };
+};
+
+/** What a shell call may carry with its line still saying all of it. */
+const SAID_IN_LINE: ReadonlySet<string> = new Set(['command', 'description']);
+/** Whether a card's line already holds the call it carries: a shell's command and nothing beside it, or all that another
+ *  tool was given. The change of a file edit is never in the line, nor is the folder of a run outside the sandbox. */
+const callIsIn = (text: string, input: unknown): boolean => {
+  if (input === undefined || text.includes(JSON.stringify(input))) return true;
+  if (!isObject(input) || typeof input['command'] !== 'string') return false;
+  return Object.keys(input).every((key) => SAID_IN_LINE.has(key)) && text.includes(runLine(input['command']));
+};
+
+/** Whether the alert shows all that is read before answering: the dialog also draws the call, and what each answer
+ *  costs or makes true. */
+const shownWhole = (card: Shown): boolean =>
+  headlineOf(card.text).whole && callIsIn(card.text, card.input) && card.consequences === undefined && card.outcomes === undefined;
 
 /** Which buttons a notification may carry, as the app registered them (`CardAlerts.Family`): a permission's light
- *  answers, a yes or no, or none — every other card opens. */
-export const familyOf = (card: Pick<Asked, 'kind' | 'options'>): 'permission' | 'confirmation' | 'open' => {
+ *  answers, a yes or no, or none. A card the alert does not show whole opens: nobody says yes to what they were not
+ *  shown. */
+export const familyOf = (card: Shown): 'permission' | 'confirmation' | 'open' => {
+  if (!shownWhole(card)) return 'open';
   if (card.kind === 'permission' && card.options.includes('allow') && card.options.includes('deny')) return 'permission';
   return card.options.join(' ') === 'y n' ? 'confirmation' : 'open';
 };
 
-/** What the phone opens: enough to show the card on the Lock Screen and answer it from there. */
+/** What the phone opens: enough to show the card on the Lock Screen and, where it is shown whole, answer it there. */
 const alertOf = (card: Asked): Record<string, unknown> => ({
   repo: card.repo ?? '',
   question: card.questionId,
-  headline: (card.text.split('\n')[0] ?? '').slice(0, HEADLINE_CHARS),
-  options: card.options,
+  headline: headlineOf(card.text).headline,
+  // The line does not say what an "always" covers.
+  options: familyOf(card) === 'permission' ? card.options.filter((option) => option !== 'always') : card.options,
   ...(card.taskId === undefined ? {} : { taskId: card.taskId }),
 });
 

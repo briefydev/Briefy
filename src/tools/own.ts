@@ -49,9 +49,12 @@ const heldEdit = async (cwd: string, path: string): Promise<boolean> => {
 export const editPermission = async (path: string, place?: Pick<ToolContext, 'cwd'>): Promise<Permission> =>
   (place !== undefined && (await heldEdit(place.cwd, path)) ? 'outward' : 'write');
 
+/** What an edit's card shows: the change, or the file alone where the CLI's call does not say what changes in it. */
+const showing = (i: z.infer<typeof onEdit>): unknown => i.change ?? { file_path: i.path };
+
 /** A change to a file in this folder: git takes it back, and `^Z` too (`harness/own-door.ts`), so the dial decides
  *  it as an edit `^Z` undoes: no card at auto-edits and above, a card at manual, refused at plan (`dispatch.ts`). */
-const asEdit = defineTool({ name: 'edit', description: 'a change to a file in this folder', schema: onEdit, permission: 'write', cost: 'io', asked: (i) => `change ${i.path}?`, shown: (i) => i.change, handler: never,
+const asEdit = defineTool({ name: 'edit', description: 'a change to a file in this folder', schema: onEdit, permission: 'write', cost: 'io', asked: (i) => `change ${i.path}?`, shown: showing, handler: never,
   permissionOf: (i, place) => editPermission(i.path, place) });
 const edit: UndoableEdit = { ...asEdit, undoable: () => true };
 /** A change in this folder that is no project's to make unasked (`freeEdit`): a write as before, a card below full-auto. */
@@ -60,7 +63,7 @@ const editAsked: Tool = asEdit;
 /** A change outside the folder, or to git's own files: nothing here takes it back, so overwriting a file there is a card
  *  on every dial. **A new file in the home is a write** (the owner, 2026-12-05): it loses nothing, so the dial decides
  *  it — never one in git's store, Briefy's home, a dot or Library folder of the home, or a secret (`guarded`). */
-const editOutside = defineTool({ name: 'edit', description: 'a change outside this folder', schema: onEdit, permission: 'outward', cost: 'io', asked: (i) => `change ${i.path}, outside this folder?`, shown: (i) => i.change, handler: never,
+const editOutside = defineTool({ name: 'edit', description: 'a change outside this folder', schema: onEdit, permission: 'outward', cost: 'io', asked: (i) => `change ${i.path}, outside this folder?`, shown: showing, handler: never,
   permissionOf: async (i, place) => ((await guarded(i.path)) || (await tryCatch(() => lstat(i.path))).ok || (place !== undefined && (await heldEdit(place.cwd, i.path))) ? 'outward' : 'write') });
 
 /** A read, silent as `read_file` is. */

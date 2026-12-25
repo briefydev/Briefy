@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { readConfig } from '../core/config.js';
 import { createBus } from '../core/events.js';
 import { ok } from '../core/result.js';
@@ -10,15 +11,52 @@ import { fakeGateway, TEST_TOKENS } from './relay-fixture.js';
 import { keepEnded } from './relay-activity.js';
 import { relayKeys, watchRelay } from './relay-keys.js';
 import { familyOf, pushRoute, spendTicket, startPushing } from './relay-push.js';
+import { describePermission } from '../workers/describe.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { doorsMap } from '../providers/openai-fixture.js';
 
 describe('which buttons a pushed card may carry', () => {
   it('is the app\'s families: a permission\'s light answers, a yes or no, and every other card opens', () => {
-    expect(familyOf({ kind: 'permission', options: ['allow', 'deny', 'always'] })).toBe('permission');
-    expect(familyOf({ options: ['y', 'n'] })).toBe('confirmation');
-    expect(familyOf({ kind: 'plan', options: ['Yes, and use auto mode', 'No, drop this plan'] })).toBe('open');
-    expect(familyOf({ options: [] })).toBe('open');
+    expect(familyOf({ text: 'w1: npm test', kind: 'permission', options: ['allow', 'deny', 'always'] })).toBe('permission');
+    expect(familyOf({ text: 'Carry on?', options: ['y', 'n'] })).toBe('confirmation');
+    expect(familyOf({ text: 'The plan', kind: 'plan', options: ['Yes, and use auto mode', 'No, drop this plan'] })).toBe('open');
+    expect(familyOf({ text: 'Which one?', options: [] })).toBe('open');
+  });
+
+  it.each([
+    ['a second line', 'w1: npm test\nin this worktree'],
+    ['a carriage return', 'w1: npm test\rin this worktree'],
+    ['a mark that turns the reading direction', 'w1: run: npm \u202Etest'],
+    ['more than an alert holds', `w1: ${'x'.repeat(160)}`],
+  ])('is none for a card with %s: it opens, where the whole card is read', (_, text) => {
+    expect(familyOf({ text, kind: 'permission', options: ['allow', 'deny', 'always'] })).toBe('open');
+    expect(familyOf({ text, options: ['y', 'n'] })).toBe('open');
+  });
+
+  it('is none where the card carries more than its line: a file\'s change, a run\'s folder, or what an answer costs or makes true', () => {
+    const asked = { kind: 'permission' as const, options: ['allow', 'deny'] };
+    const edit = describePermission('Edit', { file_path: 'src/a.ts', old_string: 'a', new_string: 'b' });
+    expect(familyOf({ ...asked, text: `w1: ${edit.what}`, input: edit.input })).toBe('open');
+    const outside = { command: 'make', cwd: '/work' };
+    expect(familyOf({ ...asked, text: 'w1: run outside the sandbox: make', input: outside })).toBe('open');
+    const beside = describePermission('Bash', { command: 'npm test', dangerouslyDisableSandbox: true });
+    expect(familyOf({ ...asked, text: `w1: ${beside.what}`, input: beside.input })).toBe('open');
+    const named = describePermission('mcp__files__apply', { command: 'create', content: 'b' });
+    expect(familyOf({ ...asked, text: `w1: ${named.what}`, input: named.input })).toBe('open');
+    expect(familyOf({ text: 'Set it up?', options: ['y', 'n'], consequences: { y: 'writes three files' } })).toBe('open');
+    expect(familyOf({ text: 'Sign in?', options: ['y', 'n'], outcomes: { y: 'signing in' } })).toBe('open');
+  });
+
+  it.each([
+    ['a command', 'Bash', { command: 'npm test', description: 'Run the tests' }],
+    ['another tool\'s call', 'WebFetch', { url: 'https://example.com' }],
+  ])('are still there for %s its line holds', (_, tool, input) => {
+    const req = describePermission(tool, input);
+    expect(familyOf({ text: `w1: ${req.what}`, input: req.input, kind: 'permission', options: ['allow', 'deny'] })).toBe('permission');
+  });
+
+  it('are still there for a line that just fits, a line break at its end aside', () => {
+    expect(familyOf({ text: `${'x'.repeat(160)}\n`, options: ['y', 'n'] })).toBe('confirmation');
   });
 });
 
@@ -30,7 +68,7 @@ describe('a card asked, pushed', () => {
     const { got } = gateway;
     const bus = createBus();
     const stop = startPushing({ bus, id: 'mac', sealKey: TEST_TOKENS.sealKey, tickets: () => Promise.resolve(['t1', 't2']), spend: () => Promise.resolve(), gateway: gateway.url, log: () => undefined });
-    bus.emit({ type: 'question.asked', questionId: 'q7', text: 'may codex run npm install?\nin this worktree', options: ['y', 'n'], taskId: '42' });
+    bus.emit({ type: 'question.asked', questionId: 'q7', text: 'may codex run npm install?', options: ['y', 'n'], taskId: '42' });
     bus.emit({ type: 'question.asked', questionId: 'q8', text: 'the password', options: [], secret: true });
     await new Promise((resolve) => setTimeout(resolve, 300));
     stop();
@@ -41,6 +79,27 @@ describe('a card asked, pushed', () => {
     expect(got[0]).not.toContain('npm install');
     const box = typeof sent === 'object' && sent !== null && 'box' in sent && typeof sent.box === 'string' ? sent.box : '';
     expect(await unseal(TEST_TOKENS.sealKey, sealContext.event('mac'), box)).toEqual(ok({ repo: '', question: 'q7', headline: 'may codex run npm install?', options: ['y', 'n'], taskId: '42' }));
+  });
+});
+
+describe('what the phone opens', () => {
+  onHost('is a line cut with an ellipsis where the card is longer, and never an "always" beside a line', async () => {
+    const gateway = await fakeGateway(() => ({ status: OK, text: '{}' })), bus = createBus();
+    const stop = startPushing({ bus, id: 'mac', sealKey: TEST_TOKENS.sealKey, tickets: () => Promise.resolve(['t1']), spend: () => Promise.resolve(), gateway: gateway.url, log: () => undefined });
+    const asked = { type: 'question.asked' as const, kind: 'permission' as const, options: ['allow', 'deny', 'always'] };
+    bus.emit({ ...asked, questionId: 'long', text: `w1: run: ${'😀'.repeat(200)}` });
+    bus.emit({ ...asked, questionId: 'short', text: 'w1: run: npm test' });
+    await expect.poll(() => gateway.got.length).toBe(2);
+    stop();
+    gateway.close();
+    const opened = await Promise.all(gateway.got.map(async (body) => {
+      const { box, category } = z.object({ box: z.string(), category: z.string() }).parse(JSON.parse(body));
+      return { category, card: await unseal(TEST_TOKENS.sealKey, sealContext.event('mac'), box) };
+    }));
+    expect(opened).toEqual(expect.arrayContaining([
+      { category: 'open', card: ok({ repo: '', question: 'long', headline: `w1: run: ${'😀'.repeat(150)}…`, options: ['allow', 'deny', 'always'] }) },
+      { category: 'permission', card: ok({ repo: '', question: 'short', headline: 'w1: run: npm test', options: ['allow', 'deny'] }) },
+    ]));
   });
 });
 

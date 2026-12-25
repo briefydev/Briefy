@@ -108,9 +108,12 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     // `e` is no key of its own there, having nothing to rewrite.
     const own: Question = { questionId: 'q2', text: 'change lib/store.js?', options: ['y', 'n'], input: editing.input };
     expect(card(own, { detail: false })).toEqual(change);
-    const pressed = (input: string): ReturnType<typeof cardFocusKey> => cardFocusKey({ ...keyContext({ question: own, focus: 'card' }), input });
+    const pressed = (input: string, question = own): ReturnType<typeof cardFocusKey> => cardFocusKey({ ...keyContext({ question, focus: 'card' }), input });
     expect(pressed('v')).toEqual([{ type: 'patch', patch: { detail: true } }]);
     expect(pressed('e')).toEqual(pressed('x'));
+    // One whose CLI does not say what changes has nothing to open, so `v` is a letter like any other.
+    const unsaid: Question = { ...own, input: { file_path: 'lib/store.js' } };
+    expect(pressed('v', unsaid)).toEqual(pressed('x', unsaid));
     // A command changes no file the card can show: `v` adds nothing to it.
     expect(card(ASKING, { detail: true })).toEqual(card(ASKING, { detail: false }));
   });
