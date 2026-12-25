@@ -96,7 +96,7 @@ describe('a room whose CLI is out of quota', () => {
     const phone = new AbortController(), r = await refusing({ from: 'codex', clis: ['raw-ollama'], answer: '', signedIn: ['raw-ollama'] });
     r.bus.subscribe((e) => {
       if (e.type !== 'question.asked') return;
-      r.asker.answer(e.questionId, e.options[0] ?? '', undefined, whyCut(phone.signal));
+      r.asker.answer(e.questionId, e.options[0] ?? '', undefined, { off: whyCut(phone.signal) });
       phone.abort();
     });
     r.heard('3', 'codex', { kind: 'refused', words: WORDS });

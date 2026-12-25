@@ -75,7 +75,7 @@ describe('the Slack door', () => {
     r.hear(press('e5', 'U2', 'q3|allow'));
     r.hear(press('e6', 'U1', 'q3|deny'));
     await settle();
-    expect(r.calls.at(-1)).toEqual({ method: 'question.answer', params: { questionId: 'q3', answer: 'deny' } });
+    expect(r.calls.at(-1)).toEqual({ method: 'question.answer', params: { questionId: 'q3', answer: 'deny', door: 'remote', via: 'slack' } });
     expect(r.acks.map((a): unknown => JSON.parse(a))).toEqual(['e1', 'e2', 'e3', 'e4', 'e5', 'e6'].map((id) => ({ envelope_id: id })));
     const posted = r.api.filter((a) => a.method === 'chat.postMessage');
     expect(posted.map((p) => p.body['channel'])).toEqual(['D1', 'D1']);

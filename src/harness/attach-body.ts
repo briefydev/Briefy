@@ -8,6 +8,7 @@ import { nativeSessionRevision } from './native-authority.js';
 import { rowAgain, recordExecutorExit, waiting } from './row-news.js';
 import { ownedAttachment } from './work-owner.js';
 import { spill } from './spill.js';
+import { PROGRAM_FROM } from '../core/relay.js';
 import { themeOf } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
 import type { EventBus } from '../core/events.js';
@@ -285,7 +286,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   const finish = async (front: Front): Promise<Grown> => {
     await announce(front); await announceSavedAdapter(config(), folder, store, front);
     // Your plan or your credit run out: one card, your answer the move (task row 125).
-    const spilled = spill({ bus, asker, keys: sh.keys, chat: { candidate: () => front.candidate, list: () => front.list(), say: (line) => void front.run(line) }, whenOut: () => shared.config().whenOut, keep: (rule, to) => shared.save((now) => ({ whenOut: { ...now.whenOut, [rule]: to } })) });
+    const spilled = spill({ bus, asker, keys: sh.keys, chat: { candidate: () => front.candidate, list: () => front.list(), say: (line, by) => void front.run(line, by ?? { from: PROGRAM_FROM, sender: 'program' }) }, whenOut: () => shared.config().whenOut, keep: (rule, to) => shared.save((now) => ({ whenOut: { ...now.whenOut, [rule]: to } })) });
     const goals = goalsOf({ store, bus, asker, tasks, dial, repo, jail: workers?.jail ?? 'off', setProfile, ownContext: front.ownContext, workers, movers: shared.movers });
     dial.goals = goals;
     const review = reviewFor({ store, bus, repo, config, asker, ownContext: front.ownContext, plan: tasks.plan, start: tasks.start, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', saved: asReviewMode(config().review) ?? 'on', save: (m) => save({ review: m }), unattended: () => inForce(dial.profile, sh.shadow()) === 'full-auto', settled: (taskId) => { dial.goals?.reviewed(taskId); if (config().scale.subscriptions) rowAgain(store, bus, taskId); } }, workers);

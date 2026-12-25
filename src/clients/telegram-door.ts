@@ -169,7 +169,7 @@ type Press = { readonly id: string; readonly data?: string | undefined };
  *  Telegram did not answer — never thrown. */
 export const answerPress = async (o: { readonly post: Post; readonly press: Press; readonly call: Client['call'] | null; readonly say: (text: string) => void }): Promise<void> => {
   const answer = inboundAnswer(o.press.data);
-  const refused = answer === null || o.call === null ? null : await sendAnswer(o.call, answer);
+  const refused = answer === null || o.call === null ? null : await sendAnswer(o.call, { ...answer, door: 'remote', via: 'telegram' });
   if (refused !== null) o.say(refused);
   await o.post('answerCallbackQuery', { callback_query_id: o.press.id, ...(refused === null ? {} : { text: fit(refused, NOTICE_CHARS).text }) });
 };

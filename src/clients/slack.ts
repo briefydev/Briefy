@@ -143,7 +143,7 @@ const openDoor = (d: SlackDeps, tokens: Tokens, first: Slack): SlackDoor => {
       post({ text: `Briefy did not get that answer: ${at.error}` });
       return;
     }
-    const refused = await sendAnswer(at.value.call, a);
+    const refused = await sendAnswer(at.value.call, { ...a, door: 'remote', via: 'slack' });
     await slackCall(dial, tokens.bot, 'chat.update', { channel: h.channel, ts: h.ts, ...answeredOf(h.text, refused ?? a.answer) });
   };
   const later = (): void => {
