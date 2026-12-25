@@ -82,9 +82,11 @@ const asks = async (tool: Tool, input: unknown, ctx: ToolContext, options: reado
 const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: string): Promise<string> => {
   const now = Date.now(), covers = { repo: ctx.repo, tool: tool.name, target }, given = ctx.store.matchGrant({ ...covers, now });
   if (given.ok && given.value !== null) return 'y';
-  const answer = await asks(tool, input, ctx, ['allow', 'deny', 'always']);
-  if (answer === 'always') ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });
-  return answer;
+  const always = tool.alwaysSaid ?? 'always', answer = await asks(tool, input, ctx, ['allow', 'deny', always]);
+  // The bare word typed at the card is that answer too.
+  if (answer !== always && answer !== 'always') return answer;
+  ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });
+  return 'always';
 };
 export const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
   const target = tool.alwaysOf?.(input) ?? null;
