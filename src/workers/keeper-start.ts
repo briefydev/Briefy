@@ -69,6 +69,8 @@ export type Start = {
   readonly told: (egress: Egress, o: Through) => Readonly<Record<string, string>>;
   /** What git asks at its pushes with, and its CLI says who answered a prompt with. */
   readonly pushes: Readonly<Record<string, string>> | undefined;
+  /** The folder git writes that question in. */
+  readonly asksIn?: string | undefined;
   /** What its row says for as long as it runs, to each daemon that attaches. */
   readonly stands: readonly string[];
   /** What its row says as it starts, as far as it is known when this is asked. */
@@ -87,7 +89,7 @@ const openStart = async (s: Asked, { environment, held, push, left, reads, last 
   const heard = await reads?.record?.answers(variables()), answers = heard === undefined || 'unheard' in heard ? undefined : heard;
   if (answers !== undefined) last.hears(answers);
   return {
-    open: true, pushes: { ...asking.env, ...answers?.env }, rules: { ...EGRESS_RULES, tunnels: 0, open: { way } }, policy: () => () => Promise.resolve(true),
+    open: true, pushes: { ...asking.env, ...answers?.env }, asksIn: asking.asksIn, rules: { ...EGRESS_RULES, tunnels: 0, open: { way } }, policy: () => () => Promise.resolve(true),
     told: (egress, { through }) => (through ? egress.env(s.workerId) : besideProxy(variables())),
     stands: [NO_SANDBOX],
     notes: ({ through }) => [...(heard !== undefined && 'unheard' in heard ? [heard.unheard] : []), ...(environment === undefined ? [NO_ENVIRONMENT] : []), ...(way.unused ? unproxied(s.workerId, { through }) : [])],

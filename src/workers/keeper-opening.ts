@@ -127,8 +127,8 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen) => Promise<Result<unk
       return result.ok && (result.value === 'allow' || result.value === 'deny') ? result.value : null;
     },
   });
-  const openOptions = (s: KeeperOpen, { start, door, environment, last }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'calls'> => (!start.open ? {} : {
-    environment, session: sessionMark(s.workerId), pushes: start.pushes,
+  const openOptions = (s: KeeperOpen, { start, door, environment, last }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'asksIn' | 'calls'> => (!start.open ? {} : {
+    environment, session: sessionMark(s.workerId), pushes: start.pushes, asksIn: start.asksIn,
     ...(door.reads === undefined ? {} : { calls: sessionCalls({ workerId: s.workerId, ask, reads: door.reads, weigh: o.held.weigh(s.cwd), asks: last.asks }) }),
   });
   const optionsOf = (s: KeeperOpen, by: Starting, at: Pick<SpawnOptions, 'jail' | 'egress'>): SpawnOptions => {

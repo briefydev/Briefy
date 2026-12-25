@@ -370,8 +370,8 @@ export type SpawnOptions = {
   readonly egress?: Readonly<Record<string, string>>;
   /** The environment this worker's processes start with in place of the daemon's own: an open session's. */
   readonly environment?: TerminalEnvironment | undefined;
-  /** What git asks at a push with, laid over it. */
-  readonly pushes?: Readonly<Record<string, string>> | undefined;
+  /** What git asks at a push with, laid over it, and the folder it writes the question in. */
+  readonly pushes?: Readonly<Record<string, string>> | undefined; readonly asksIn?: string | undefined;
   /** This leg's mark (`owned.ts legMark`), carried by every process it starts and ended with it; absent outside a pool. */
   readonly leg?: string;
   /** The mark of an open session (`owned.ts sessionMark`), carried by every process it starts. */

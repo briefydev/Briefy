@@ -28,8 +28,8 @@ export const pushed = ({ named, ask }: Pushing): Decide => async (push, signal) 
 };
 /** What a session with no sandbox starts with: each push put to `decide`, and the mark of every process the daemon starts. */
 export const startedAsking = async (decide: Decide, run: Run): ReturnType<AsYou['start']> => {
-  const { env, close } = await pushAsks(decide, run);
-  return { env: { ...env, [BORN]: '1' }, done: () => { void close(); } };
+  const { env, dir, close } = await pushAsks(decide, run);
+  return { env: { ...env, [BORN]: '1' }, asksIn: dir, done: () => { void close(); } };
 };
 
 /** Said to the user, and to the model, where pushes ask from a hooks folder: what installs hooks finds that folder. */

@@ -93,7 +93,7 @@ export type AsYou = {
   /** What the CLI is started with, read before it starts; it throws, with why, where git could not ask at a push.
    *  `ownSandbox`: how the CLI's own sandbox may be on, which can keep git from it (`workers/worker-git.ts pastSandbox`); asked
    *  only where git asks from a folder. */
-  readonly start: (ownSandbox: () => Promise<string | undefined>) => Promise<{ readonly env: Readonly<Record<string, string>>; /** What the model is told of the git it has. */ readonly said?: string; readonly done: () => void }>;
+  readonly start: (ownSandbox: () => Promise<string | undefined>) => Promise<{ readonly env: Readonly<Record<string, string>>; /** What the model is told of the git it has. */ readonly said?: string; /** Where git writes its question at a push. */ readonly asksIn?: string; readonly done: () => void }>;
   /** The dial as it stands, which sets the CLI's own permission mode. */
   readonly dial: () => Profile;
   /** The chat's turn as it stands, by its id. */

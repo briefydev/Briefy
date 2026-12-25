@@ -89,8 +89,8 @@ const answeredIn = async (dir: string): Promise<void> => {
 export type Decide = (push: Push, signal?: AbortSignal) => Promise<string | null>;
 /** **Every push of one run that sends something, decided as git starts it**: `decide` answers null to let it go, else why
  *  not. `env` for the run, its pairs numbered after those of the environment it is laid over; `close` once it has ended.
- *  A push that waits then is refused with the reason, and one after that at once: its request folder is gone. */
-export const pushAsks = async (decide: Decide, run: Run): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: Pairs; readonly close: () => Promise<void> }> => {
+ *  A push that waits then is refused with the reason, and one after that at once: its request folder, `dir`, is gone. */
+export const pushAsks = async (decide: Decide, run: Run): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: Pairs; readonly dir: string; readonly close: () => Promise<void> }> => {
   const dir = join(await mkdtemp(join(tmpdir(), 'briefy-push-')), 'asks');
   const { pairs, close } = await pointed(hookCommand(dir, run.asked ?? HERE), run);
   const ended = new AbortController(), isOver = (): boolean => ended.signal.aborted;
@@ -112,6 +112,7 @@ export const pushAsks = async (decide: Decide, run: Run): Promise<{ readonly env
   return {
     env: after(run.env ?? workerEnv(), pairs),
     pairs,
+    dir,
     close: async () => {
       ended.abort();
       await tryCatch(() => answeredIn(dir));

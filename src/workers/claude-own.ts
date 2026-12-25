@@ -40,6 +40,10 @@ export const openPermissions = ({ rules, memory }: Pick<OwnStart, 'rules' | 'mem
   return joinedRules(rules, { ...NO_RULES, deny: kept }) ?? NO_RULES;
 };
 
+/** Where the user has the CLI's own sandbox on, git asks about a push from inside it: the folder it writes the question in is
+ *  one more that sandbox may write. This adds to what the user's settings name, and turns no sandbox on. */
+export const asksSettings = (asksIn: string | undefined): Readonly<Record<string, unknown>> => (asksIn === undefined ? {} : { sandbox: { filesystem: { allowWrite: [`/${real(asksIn)}`] } } });
+
 /** Which settings its CLI reads. With hooks off it reads the user's alone, and the project's instructions by name. */
 export const openSources = ({ hooks }: Pick<OwnStart, 'hooks'>, cwd: string): readonly string[] => (hooks ? ['--setting-sources=user,project,local'] : ['--setting-sources=user', '--add-dir', cwd]);
 export const openReads = ({ hooks }: Pick<OwnStart, 'hooks'>): Readonly<Record<string, string>> => (hooks ? {} : INSTRUCTIONS_ONLY);

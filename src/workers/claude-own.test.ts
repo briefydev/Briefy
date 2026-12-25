@@ -132,10 +132,10 @@ describe('the home it opens on', () => {
 
 describe('its command line', () => {
   /** What the CLI would be started with. */
-  const started = async (own?: OwnStart): Promise<{ readonly args: readonly string[]; readonly env: Readonly<Record<string, string | undefined>>; readonly settings: unknown; readonly home: string }> => {
+  const started = async (own?: OwnStart, asksIn?: string): Promise<{ readonly args: readonly string[]; readonly env: Readonly<Record<string, string | undefined>>; readonly settings: unknown; readonly home: string }> => {
     await keepTrust({});
     const start = vi.spyOn(terminal, 'roomTerminal').mockImplementation(() => { throw new Error('nothing is started here'); }), home = await tempDir();
-    expect(() => claudeCodeAdapter.room?.open({ ...rawSpawn({ cwd: '/w', onPermission: () => Promise.resolve('allow') }), workerId: 'room-1', vendorHome: home }, { session: 's-1', token: null, resume: false, cli: { file: '/stand-in/claude', version: ROOM_VERSIONS.proven, note: '' }, told: () => undefined, memory: '/their/memory', ...(own === undefined ? {} : { own }) })).toThrow('nothing is started here');
+    expect(() => claudeCodeAdapter.room?.open({ ...rawSpawn({ cwd: '/w', onPermission: () => Promise.resolve('allow') }), workerId: 'room-1', vendorHome: home, asksIn }, { session: 's-1', token: null, resume: false, cli: { file: '/stand-in/claude', version: ROOM_VERSIONS.proven, note: '' }, told: () => undefined, memory: '/their/memory', ...(own === undefined ? {} : { own }) })).toThrow('nothing is started here');
     const { args = [], env = {} } = start.mock.calls[0]?.[0] ?? {};
     start.mockRestore();
     return { args, env: variablesOf(env), settings: JSON.parse(args[args.indexOf('--settings') + 1] ?? ''), home };
@@ -150,6 +150,11 @@ describe('its command line', () => {
     expect(settings).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse', { reads: claudeCodeAdapter.room?.reads }) }] }] } });
     expect(env).not.toHaveProperty('CLAUDE_CODE_SHELL_PREFIX');
     expect(JSON.stringify(settings)).not.toContain('"type":"http"');
+  });
+
+  it('lets git ask about a push from inside the CLI’s own sandbox, which it does not turn on', async () => {
+    const asksIn = realpathSync(await tempDir());
+    expect((await started(OWN, asksIn)).settings).toHaveProperty('sandbox', { filesystem: { allowWrite: [`/${asksIn}`] } });
   });
 
   it('reads the user’s settings alone, and the project’s instructions, where hooks are off', async () => {
