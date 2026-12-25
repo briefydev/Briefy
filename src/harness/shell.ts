@@ -190,6 +190,7 @@ const GIT_LOSES: ReadonlyMap<string, (args: readonly string[]) => boolean> = new
   clean: (args) => !args.some((w) => /^-\w*n/u.test(w) || w === '--dry-run'),
   reset: (args) => args.includes('--hard'),
   restore: (args) => !args.some((w) => w === '--staged' || w === '-S') || args.includes('--worktree'),
+  worktree: (args) => args[0] === 'remove' && args.some((w) => /^-\w*f/u.test(w) || w === '--force'),
   stash: (args) => args[0] === 'drop' || args[0] === 'clear',
   checkout: (args) => args.some((w) => ['--', '.', '-f', '--force'].includes(w)),
   switch: (args) => args.some((w) => ['-f', '--force', '--discard-changes'].includes(w)),

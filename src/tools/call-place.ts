@@ -1,21 +1,34 @@
 // **Where a call of the person's own session runs**: the CLI's own working folder can move while it works, into a worktree
 // of the project or a folder under it. A relative path is read from there.
+import { readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { within } from '../core/files.js';
 import { pointerNow } from '../core/git-pointer.js';
-import { mainCheckoutOf, repoRoot } from '../core/repo.js';
+import { commonDirOf, mainCheckoutOf, repoRoot } from '../core/repo.js';
+import { tryCatch } from '../core/result.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import { gitDirsNow } from '../workers/worktree.js';
 
+/** Where the worktree is that a repository keeps `entry` for, or null where the entry does not say. */
+const listedAt = async (entry: string): Promise<string | null> => {
+  const said = await pointerNow(join(entry, 'gitdir'));
+  // Whole, or from the entry's own folder.
+  return said === null ? null : onDiskSoFar(dirname(resolve(entry, said)));
+};
+/** The worktrees that the repository `folder` is in lists, by where the disk has each. */
+export const worktreesOf = async (folder: string): Promise<readonly string[]> => {
+  const top = await repoRoot(folder), common = top.ok && top.value !== '' ? commonDirOf(top.value) : top;
+  if (!common.ok || common.value === '') return [];
+  const entries = join(common.value, 'worktrees'), ids = await tryCatch(() => readdir(entries));
+  return ids.ok ? (await Promise.all(ids.value.map((id) => listedAt(join(entries, id))))).filter((at) => at !== null) : [];
+};
 /** The main checkout that `top` was cut from, where that repository lists it as its worktree; else `top` itself. */
 const mainOf = async (top: string): Promise<string> => {
   const place = onDiskSoFar(top), main = onDiskSoFar(mainCheckoutOf(top));
   if (main === place) return place;
   const [entry = ''] = await gitDirsNow(top);
   if (onDiskSoFar(dirname(entry)) !== onDiskSoFar(join(main, '.git', 'worktrees'))) return place;
-  // Whole, or from the entry's own folder.
-  const listed = await pointerNow(join(entry, 'gitdir'));
-  return listed !== null && onDiskSoFar(dirname(resolve(entry, listed))) === place ? main : place;
+  return (await listedAt(entry)) === place ? main : place;
 };
 /** The top of the checkout a folder lies in, or null where it lies in none. */
 const topOf = async (folder: string): Promise<string | null> => {

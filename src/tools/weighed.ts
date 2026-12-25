@@ -10,6 +10,7 @@ import { takeSnap, type Snap } from '../harness/snapshot.js';
 import { turnScratch } from '../harness/turn-scratch.js';
 import type { OwnCall } from '../providers/types.js';
 import { describePermission } from '../workers/describe.js';
+import { projectAt } from './call-place.js';
 import { AT_ONCE, hardLimit, mayRunModel } from './hard-limit.js';
 import { secretRead } from './own.js';
 import type { ToolContext } from './types.js';
@@ -42,10 +43,10 @@ export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readon
   return snap.ok ? { why: null, snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
 };
 
-/** `project` kept for a line that may run a model, once it has its yes: `^Z` takes back what that model edits. */
-export const keptOnYes = async (why: string | null, project: string, ctx: Pick<ToolContext, 'bus' | 'turnId'>): Promise<Snap | null> => {
+/** The project a line run in `from` works on, kept where that line may run a model, once it has its yes: `^Z` takes back what that model edits. */
+export const keptOnYes = async (why: string | null, from: string | undefined, ctx: Pick<ToolContext, 'bus' | 'cwd' | 'turnId'>): Promise<Snap | null> => {
   if (!mayRunModel(why)) return null;
-  const snap = await takeSnap(project);
+  const snap = await takeSnap(await projectAt(ctx.cwd, from));
   if (snap.ok) return snap.value;
   ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind: 'no copy', text: `^Z cannot put back what this command changes: ${snap.error}` });
   return null;

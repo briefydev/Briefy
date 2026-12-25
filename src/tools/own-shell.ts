@@ -77,7 +77,7 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
     permit: async (call, ctx, { callId, asked }) => {
       const { tool, input, covers, snap, why, push } = await nativeCommand(call, ctx);
       const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input, covers }, ctx, asked);
-      const copy = refused === null ? snap ?? await keptOnYes(why, await projectAt(ctx.cwd, call.from), ctx) : null;
+      const copy = refused === null ? snap ?? await keptOnYes(why, call.from, ctx) : null;
       if (copy !== null && callId !== undefined) snaps.set(callId, { snap: copy, command: call.command });
       if (refused === null && push !== null && callId !== undefined) named.set(callId, { ...push, turnId: ctx.turnId });
       return refused;

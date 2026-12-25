@@ -12,8 +12,10 @@ import { commandsOf, literal, programsIn, type Piece } from '../core/shell-piece
 import { scan } from '../core/shell-scan.js';
 import { segmentLoses } from '../harness/shell.js';
 import { toolCaches } from '../harness/typed-reach.js';
+import { daemonGit } from '../workers/daemon-git.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import { patchChanges } from '../workers/tool-calls.js';
+import { worktreesOf } from './call-place.js';
 
 type Words = readonly string[];
 const named = (rest: Words): Words => rest.filter((w) => !w.startsWith('-'));
@@ -48,9 +50,22 @@ const PATCHES: ReadonlySet<string> = new Set(['apply_patch', 'applypatch']);
 /** A folder `mktemp` makes, wherever the line puts it. */
 const MADE_TEMP = /\$\(\s*mktemp\b[^()]*\)|`\s*mktemp\b[^`]*`/gu;
 
+/** Programs that delete the places they name, or some of what is in them (`IN_PART`). */
+const IN_PART: ReadonlySet<string> = new Set(['find', 'git']);
+const DELETES: ReadonlySet<string> = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', ...IN_PART]);
+
 const SETS = /^([A-Za-z_]\w*)=([\s\S]*)$/u;
 const GLOB = /[$`*?[{]/u;
-type Place = { readonly at: string; /** What the shell alone fills in past `at`: `*.txt`. */ readonly tail: string; /** Counts only where it is a file: what a `>` or a copy writes over. */ readonly file: boolean };
+type Place = { readonly at: string; /** What the shell alone fills in past `at`: `*.txt`. */ readonly tail: string; /** Counts only where it is a file: what a `>` or a copy writes over. */ readonly file: boolean; /** In another worktree of the project, of which no copy is kept. */ readonly apart?: boolean };
+
+/** A worktree by the file that ties it to its repository. */
+const storeOf = (tree: string): Place => ({ at: join(tree, '.git'), tail: '', file: false });
+
+/** Whether a worktree holds what no commit has, or cannot say: what git refuses to remove it over without `--force`. */
+const unsavedIn = async (tree: string): Promise<boolean> => {
+  const said = await daemonGit(tree, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none']);
+  return !said.ok || said.value.trim() !== '';
+};
 
 /** What of a word only the shell can fill, from the folder it is in: nothing where the word is whole. */
 const tailOf = (said: string): string => { const cut = said.search(GLOB); return cut < 0 ? '' : said.slice(said.lastIndexOf('/', cut) + 1); };
@@ -101,12 +116,42 @@ const takenBy = async (cwd: string, line: string, o: { readonly project: string;
     const whole = program === 'rm' && named(rest).some((w) => !GLOB.test(shell.filled(w)) && shell.placed(w) === resolve(o.project));
     return [...places(said.filter((w) => !w.startsWith('=')), { file: false }), ...places(said.filter((w) => w.startsWith('=')).map((w) => w.slice(1)), { file: true }), ...(whole ? [{ at: join(o.project, '.git'), tail: '', file: false }] : [])];
   };
+  /** What a deletion takes of the project's other worktrees, which no copy of the project holds: a place in one as itself,
+   *  and a worktree that goes whole by its `.git`. `whole`: a folder it names goes with all in it; otherwise the project's
+   *  own folder counts for none. */
+  const treesIn = async (gone: readonly Place[], { whole }: { readonly whole: boolean }): Promise<readonly Place[]> => {
+    if (gone.length === 0) return [];
+    const project = onDiskSoFar(o.project), others = (await worktreesOf(o.project)).filter((tree) => !within(project, tree));
+    const takes = (place: Place, tree: string): readonly Place[] => {
+      const at = onDiskSoFar(place.at), all = whole && place.tail === '';
+      if (within(at, tree) && !(all && at === tree)) return [{ ...place, apart: true }];
+      return within(tree, at) && (all || at !== project) ? [storeOf(tree)] : [];
+    };
+    return others.flatMap((tree) => gone.flatMap((place) => takes(place, tree)));
+  };
+  /** The worktrees with something to lose that `git worktree remove` takes: the one it names, by its path or the end of
+   *  it, or any listed where only the shell knows the name or the folder it is read from. */
+  const treeRemoved = async (rest: Words): Promise<readonly Place[]> => {
+    const folder = after(rest, '-C')[0] ?? '.', at = shell.placed(folder), from = at ?? o.project, listed = await worktreesOf(from);
+    const [name = ''] = named(rest.slice(rest.indexOf('remove') + 1)).map(shell.filled);
+    const told = at !== null && name !== '' && ![folder, name].map(shell.filled).some((w) => GLOB.test(w));
+    if (!told) unread.push('git worktree');
+    const meant = told ? listed.filter((tree) => tree === onDiskSoFar(resolve(from, name)) || tree.endsWith(`${sep}${name}`)) : listed;
+    return (await Promise.all(meant.map(async (tree) => ((await unsavedIn(tree)) ? [storeOf(tree)] : [])))).flat();
+  };
+  /** What a program that loses files takes. */
+  const lostBy = async (program: string, words: Words, rest: Words): Promise<readonly Place[]> => {
+    if (program === 'git' && rest[rest.indexOf('remove') - 1] === 'worktree') return treeRemoved(rest);
+    if (words.includes('xargs') && !COPIES.has(program)) unread.push(program);
+    const gone = lost(program, rest);
+    return DELETES.has(program) ? [...gone, ...(await treesIn(gone, { whole: !IN_PART.has(program) }))] : gone;
+  };
   /** What one program of the line takes: what it loses, or a file it moves where the temp folder is emptied. */
   const takenIn = async (program: string, words: Words, rest: Words): Promise<readonly Place[]> => {
-    if (await segmentLoses(shell.here(), words.map(shell.filled))) {
-      if (words.includes('xargs') && !COPIES.has(program)) unread.push(program);
-      return lost(program, rest);
-    }
+    if (await segmentLoses(shell.here(), words.map(shell.filled))) return lostBy(program, words, rest);
+    // The flags of an `xargs` stand before the git it runs.
+    const git = words.includes('xargs') ? words.findIndex((w) => basename(w) === 'git') : -1;
+    if (git > 0) return takenIn('git', words.slice(git), words.slice(git + 1));
     const to = program === 'mv' ? shell.placed(named(rest).at(-1) ?? '') : null;
     return to !== null && o.emptied(to) ? places(named(rest).slice(0, -1), { file: false }) : [];
   };
@@ -127,7 +172,9 @@ const takenBy = async (cwd: string, line: string, o: { readonly project: string;
     if (program === 'cd') shell.cd(code, c.words[words.length - rest.length]);
     else taken.push(...(await takenIn(program, words, rest)));
   }
-  return unread.length > 0 ? { places: [...taken, ...places(namedOn(code), { file: false })], unsure: true } : { places: taken, unsure: false };
+  if (unread.length === 0) return { places: taken, unsure: false };
+  const may = places(namedOn(code), { file: false });
+  return { places: [...taken, ...may, ...(unread.some((program) => DELETES.has(program)) ? await treesIn(may, { whole: false }) : [])], unsure: true };
 };
 
 /** Where nothing is kept, so nothing is lost. */
@@ -149,10 +196,10 @@ export const takesYours = async (cwd: string, command: string, o: { readonly tem
   const emptied = (p: string): boolean => open.some((d) => p !== d && within(p, d));
   // A home opened as the project is no project: none of it is kept for `^Z` (`snapshot.ts keepable`).
   const held = !within(onDiskSoFar(homedir()), project);
-  const free = (p: string): boolean => (held && within(p, project) ? !p.slice(project.length).split(sep).includes('.git') : emptied(p));
-  const yours = async ({ at, file }: Place): Promise<boolean> => {
+  const free = (p: string, { apart }: { readonly apart: boolean }): boolean => (held && within(p, project) ? !apart && !p.slice(project.length).split(sep).includes('.git') : emptied(p));
+  const yours = async ({ at, file, apart = false }: Place): Promise<boolean> => {
     const p = onDiskSoFar(at);
-    if (SINK.test(at) || free(p)) return false;
+    if (SINK.test(at) || free(p, { apart })) return false;
     const is = await tryCatch(() => lstat(p));
     return is.ok && (!file || is.value.isFile()) && is.value.birthtimeMs < o.since;
   };
