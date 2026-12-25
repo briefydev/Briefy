@@ -3,6 +3,8 @@
 // reader names its calls here too (`workers/claude-stream.ts`), and a worker module must load without the chat's
 // harness: that one opens Briefy's door (`harness/own-door.ts`), which loads the daemon's side and, through it,
 // `workers/index.ts` — while the worker module that asked is still half loaded.
+import { join } from 'node:path';
+import { bracesOf } from '../core/hosts.js';
 import { forWord, isObject } from '../core/schema.js';
 import { changeLines, ownNaming, type Naming } from './calling.js';
 import { shownPath, type OwnCall } from './types.js';
@@ -16,13 +18,22 @@ const leftOn = (input: Readonly<Record<string, unknown>>): { readonly background
 
 type Input = Readonly<Record<string, unknown>>;
 const readOf = (input: Input): OwnCall => ({ kind: 'read', path: text(input['file_path']) || text(input['path']) || '.' });
+/** The files a search is held to, split as the CLI splits its `glob`: at blanks, and at commas outside a brace group. One it
+ *  leaves out (`!`) is not read. */
+const filesOf = (glob: string): readonly string[] =>
+  glob.split(/\s+/u).flatMap((part) => (part.includes('{') && part.includes('}') ? bracesOf(part) : part.split(','))).filter((file) => file !== '' && !file.startsWith('!'));
+/** A search of files' text. One that lists names alone (`Glob`) shows nothing in them, so its pattern is no read. */
+const searchOf = (input: Input): OwnCall => {
+  const path = text(input['path']) || '.', files = filesOf(text(input['glob'])).map((file) => join(path, file));
+  return { kind: 'read', path, ...(files.length === 0 ? {} : { files }) };
+};
 const editOf = (input: Input): OwnCall => ({ kind: 'edit', path: text(input['file_path']), change: input });
 const CALLS: Readonly<Record<string, (input: Input) => OwnCall>> = {
   Bash: (input) => ({ kind: 'shell', command: text(input['command']), ...leftOn(input) }),
   // A watch runs its command past its answer, each line of it read as it comes; one on a socket runs none.
   Monitor: (input) => (typeof input['command'] === 'string' ? { kind: 'shell', command: input['command'], background: true } : { kind: 'other', name: 'Monitor', input }),
   Agent: (input) => ({ kind: 'other', name: 'agent', input }),
-  Read: readOf, Grep: readOf, Glob: readOf,
+  Read: readOf, Grep: searchOf, Glob: readOf,
   Edit: editOf, Write: editOf,
   NotebookEdit: (input) => ({ kind: 'edit', path: text(input['notebook_path']) }),
 };
