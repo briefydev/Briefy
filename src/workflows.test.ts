@@ -374,8 +374,8 @@ jobs:
       return enabled(body, { github: { event_name: event }, needs: { publish: { result: publish }, latest: { result: 'success' } } }) === true;
     });
     expect(runs('workflow_dispatch', 'skipped')).toEqual(['latest', 'npm-back']);
-    expect(runs('push', 'success')).toEqual(['verify', 'ci', 'binaries', 'publish', 'latest', 'npm']);
-    expect(runs('push', 'failure')).toEqual(['verify', 'ci', 'binaries']);
+    expect(runs('push', 'success')).toEqual(['verify', 'ci', 'binaries', 'builds', 'publish', 'latest', 'npm']);
+    expect(runs('push', 'failure')).toEqual(['verify', 'ci', 'binaries', 'builds']);
     const latest = jobs.get('latest') ?? '';
     // The typed version reaches the shell as a variable, never as text of the script, and is checked first.
     expect(latest).toContain('env: { TAG: "${{ inputs.version || github.ref_name }}" }');
@@ -416,6 +416,64 @@ jobs:
     expect(jobs.get('binaries')).toMatch(/^ {4}needs: \[verify, ci\]$/mu);
     expect(jobs.get('publish')).toMatch(/^ {4}needs: \[verify, ci, binaries\]$/mu);
     for (const name of ['latest', 'npm']) expect(jobs.get(name)).toMatch(/^ {4}needs: publish$/mu);
+  });
+
+  it('build real projects in the sandbox with read access alone, six Linux machines and two Macs at a time, and write outside a job’s folders on GitHub’s machines only', () => {
+    const { jobs } = granted('builds.yml', /: write/u), bodies = [...jobs.values()], steps = bodies.flatMap((body) => body.split(/^ {6}- /mu).slice(1));
+    expect([...jobs.keys()]).toEqual(['plan', 'terminals', 'linux', 'macos', 'report']);
+    for (const body of bodies) {
+      expect(body).toContain('    permissions: { contents: read }\n');
+      expect(body).toMatch(/^ {4}timeout-minutes: \d+$/mu);
+      expect(body).not.toMatch(/secrets|github\.token/u);
+    }
+    expect(steps.filter((step) => step.includes('actions/checkout@')).every((step) => step.includes('persist-credentials: false'))).toBe(true);
+    const outside = steps.filter((step) => /sudo |\$HOME|run\.sh/u.test(step));
+    expect(outside).toHaveLength(4);
+    for (const step of outside) expect(step).toMatch(/^if: runner\.environment == 'github-hosted'/u);
+    expect(jobs.get('linux')).toContain('max-parallel: 6,');
+    expect(jobs.get('macos')).toMatch(/needs: \[plan, terminals\][\s\S]*max-parallel: 2/u);
+    expect(jobsOf(text('release.yml')).jobs.get('builds')).toContain('    permissions: { contents: read }\n    uses: ./.github/workflows/builds.yml\n');
+  });
+
+  it('build real projects for a label of their own, and neither start nor cancel a build for another label', () => {
+    const { top, jobs } = jobsOf(text('builds.yml')), plan = jobs.get('plan') ?? '';
+    const group = `    if: ${/^ {2}group: builds-(\$\{\{.+\}\})$/mu.exec(top)?.[1] ?? ''}\n`;
+    const on = (action: string, label?: string) => ({ github: { run_id: 'its own', event: { action, label: { name: label }, pull_request: { number: 7 } } } });
+    for (const event of [on('opened'), on('synchronize'), on('reopened'), on('labeled', 'compare-builds')]) expect([enabled(plan, event), enabled(group, event)]).toEqual([true, 7]);
+    expect([enabled(plan, on('labeled', 'docs')), enabled(group, on('labeled', 'docs'))]).toEqual([false, 'its own']);
+    expect(top).toContain('    types: [opened, synchronize, reopened, labeled]\n');
+  });
+
+  it('build real projects on Macs and beside `main` on a pull request only where that label asks for it', () => {
+    const plan = jobsOf(text('builds.yml')).jobs.get('plan') ?? '', labelled = "contains(github.event.pull_request.labels.*.name, 'compare-builds')";
+    expect(plan).toContain(`COMPARE: \${{ inputs.compare || ${labelled} }}\n`);
+    expect(plan).toContain(`MACS: \${{ github.event_name != 'pull_request' || ${labelled} }}\n`);
+    // A pull request has no inputs, and a checkout given an empty ref takes the change itself.
+    expect([...text('builds.yml').matchAll(/ref: "(.+?)"/gu)].map((m) => m[1])).toEqual(["${{ inputs.against || 'main' }}", "${{ inputs.against || 'main' }}"]);
+  });
+
+  it('plan the real builds and report on them with no Briefy home', () => {
+    const { jobs } = jobsOf(text('builds.yml'));
+    standIns((dir) => {
+      const out = join(dir, 'out'), outcomes = join(dir, 'outcomes');
+      const ran = (job: string, args: readonly string[]) => spawnSync(process.execPath, [join(import.meta.dirname, '..', /bun (src\/\S+)/u.exec(jobs.get(job) ?? '')?.[1] ?? ''), ...args], { encoding: 'utf8', env: { ...process.env, BRIEFY_HOME: undefined, GITHUB_OUTPUT: out } });
+      const planned = ran('plan', ['plan', 'false', 'false']);
+      expect([planned.stderr, planned.status]).toEqual(['', 0]);
+      expect(readFileSync(out, 'utf8')).toMatch(/^linux=\[\{.+\}\]\nmacos=\[\]\n$/u);
+      mkdirSync(outcomes);
+      writeFileSync(join(outcomes, 'java-linux-with.json'), JSON.stringify({ case: 'java', side: 'with', left: '', on: 'linux', steps: [] }));
+      const reported = ran('report', ['report', outcomes]);
+      expect([reported.stderr, reported.status]).toEqual(['', 0]);
+      expect(reported.stdout).toContain('| java | linux | with |  | did not start |');
+    });
+  });
+
+  it('leave the Macs out of the real builds where the plan has none, and run the terminals alone where that is asked', () => {
+    const { jobs } = jobsOf(text('builds.yml'));
+    const starts = (macos: string, terminals = false): readonly string[] => ['terminals', 'linux', 'macos', 'report'].filter((name) => enabled(jobs.get(name) ?? '', { inputs: { terminals }, needs: { plan: { result: 'success', outputs: { macos } } } }) === true);
+    expect(starts('[]')).toEqual(['linux', 'report']);
+    expect(starts('[{"case":"ios"}]')).toEqual(['terminals', 'linux', 'macos', 'report']);
+    expect(starts('[{"case":"ios"}]', true)).toEqual(['terminals']);
   });
 
   // A binary carries other projects' code, whose licences ask that their text goes where a copy goes. One machine of

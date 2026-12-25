@@ -1,0 +1,20 @@
+{
+  "name": "builds",
+  "version": "1.0.0",
+  "description": "A window and a native module",
+  "author": "Briefy",
+  "private": true,
+  "main": "main.cjs",
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "^26.0.0",
+    "node-gyp": "^12.0.0"
+  },
+  "build": {
+    "appId": "dev.briefy.builds",
+    "npmRebuild": false,
+    "files": ["main.cjs", "build/Release/answer.node"],
+    "linux": { "target": "dir", "executableName": "builds" },
+    "mac": { "target": "dir", "identity": null }
+  }
+}

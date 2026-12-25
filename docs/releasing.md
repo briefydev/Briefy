@@ -70,6 +70,9 @@ binaries. Nothing is published before an approval in the `release` environment:
 
 GitHub asks for the approval once for each job that names the environment, so a release is two approvals.
 
+Real projects are built in the sandbox beside this (`builds` in the run). Their downloads come from other servers, so the
+release does not wait for them: look at their result before you approve.
+
 ## Going back from a bad release
 
 Make an older release the newest again. Start the release workflow by hand, on the tag of a release that has this

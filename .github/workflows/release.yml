@@ -99,6 +99,12 @@ jobs:
       - if: matrix.name == 'briefy-linux-x64'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: third-party-notices, path: dist/THIRD-PARTY-NOTICES.txt, if-no-files-found: error }
+  # Real projects built in the sandbox (`builds.yml`). Their downloads come from other people's servers, so the release waits
+  # for none of them: a red one shows in this run, before anyone approves it.
+  builds:
+    if: github.event_name == 'push'
+    permissions: { contents: read }
+    uses: ./.github/workflows/builds.yml
   # The release appears on GitHub only once approved: it holds no secret, and waits in the environment for the click.
   publish:
     needs: [verify, ci, binaries]
