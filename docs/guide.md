@@ -764,6 +764,18 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
+  Settings → Phone says when a phone is connected. If you lose your phone, run `briefy pair --new` in a terminal on the
+  Mac: every phone paired before is cut off, the turn a phone is running stops, and a merge, a pull request or an undo
+  it asked for that still waits is not run. The tasks and goals a phone started that are still open are paused and listed,
+  for you to resume or stop, in projects that are not open too. That includes work that already waits for a login, a
+  limit, an update or another task: it does not start again by itself. A task of a phone's that failed in a goal still
+  open is listed too, and starts again only when you resume it. Finished work a phone started is listed as well:
+  full-auto neither lands nor publishes it until you type `/merge`, `/pr`, `/resume` or `/tell` with its number in
+  Briefy, and what a review or a red pull request finds on it is left for you. When you ask the chat in plain words to go
+  on with such work, it runs, but lands only after `/resume N`, `/tell N` or `/merge N`. Work that already waits in a
+  merge queue is named as such, and lands unless you take it out there. The command says first whether the phone is cut
+  off, and names a project whose work it could not pause. It shows a new link; the phone you keep scans it again.
+  Settings changed from a phone before that stay as they are, so look through them.
 - **Reviews of pull requests.** With `/review prs on`, Briefy watches the newest 30 open pull requests and reviews each
   one it did not open, once per push. A draft waits until it is ready, and a bot's is reviewed only when you ask. Where
   more than 30 are open, the chat says so once, with the count; `/review pr <n>` reviews any open one, an older one or a
@@ -841,6 +853,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `briefy` | open Briefy in this repo (starts the daemon if needed) |
 | `briefy doctor` | what is ready, what is missing, and how to fix it |
 | `briefy pair` | pair your phone |
+| `briefy pair --new` | cut off every phone paired before, pause the work they started, and show a new link |
 | `briefy --host <machine>` | the cockpit on another machine's daemon |
 | `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent; at a terminal, `say` prints what Briefy is doing until the reply |
 | `briefy login chatgpt` | Sign in with ChatGPT for Codex |

@@ -28,7 +28,7 @@ import { createLane } from './front-lane.js';
 import { createActions, createLater, endedNews, laterRunning } from './front-actions.js';
 import { local } from './front-local.js';
 import { openDb } from '../memory/db.js';
-import { laterStore } from '../memory/store-later.js';
+import { laterId, laterStore } from '../memory/store-later.js'; import { CUT_OFF } from '../core/cut-off.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
 
 const WAIT_MS = 10_000;
@@ -348,6 +348,70 @@ describe('turn.run while another turn answers', () => {
     expect(replay.seen.filter((e) => e.type === 'turn.delta')).toHaveLength(1);
     await vi.waitFor(() => { expect(laterRunning(repo)).toEqual([]); });
     after.close();
+  });
+
+  describe('of a phone that is cut off', () => {
+    /** A repo with one task, a `/merge` of it as its sender's line takes it, and what its merges and its news were. */
+    const merges = (store = freshStore()) => {
+      const { bus } = recording(store), repo = 'merge-of-a-cut-phone', actions = createActions(bus), said: string[] = [], began: string[] = [];
+      const task = store.addTask('add it', 'implement'), input = `/merge ${task.ok ? task.value : ''}`;
+      const [hold, free] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
+      /** An earlier action on the checkout, until `free`. */
+      const busy = () => actions.line(['checkout'], undefined, async () => { await free.promise; return ok({}); });
+      const later = createLater(actions, {
+        store, repo,
+        run: async (line, door) => { began.push(door); await hold.promise; return ok(`${line} merged`); },
+        ending: () => ({ news: (r) => (r.ok ? r.value : r.error), say: (line, id) => { said.push(line); void local({ bus: bus.forRepo(repo) }, id ?? '', { kind: 'event', input: line, answer: () => line }); } }),
+      });
+      const take = (sender: string) => later.take(input, 'remote', (now) => now().then((r) => (r.ok ? ok({ text: r.value }) : r)), laterId(sender));
+      return { store, repo, busy, free, input, later, take, hold, said, began };
+    };
+
+    it('does not run once its turn comes, says so, and leaves the user’s own to run', async () => {
+      const m = merges(), first = m.busy();
+      const theirs = m.take('phone'), own = m.take('typed');
+      expect(m.store.cutLater()).toEqual(ok(undefined));
+      m.free.resolve(undefined);
+      m.hold.resolve(undefined);
+      await Promise.all([first, theirs, own]);
+      expect([await theirs, m.began]).toEqual([err(CUT_OFF), ['remote']]);
+      await vi.waitFor(() => { expect(m.store.laterIn(m.repo)).toEqual(ok([])); });
+      m.store.close();
+    });
+
+    it('does not run after a restart, whose daemon says so', async () => {
+      const m = merges();
+      m.store.keepLater(laterId('phone'), m.repo, m.input);
+      m.store.keepLater(laterId('typed'), m.repo, m.input);
+      m.store.cutLater();
+      m.hold.resolve(undefined);
+      m.later.again();
+      await vi.waitFor(() => { expect(m.said).toHaveLength(2); });
+      expect(m.said.sort()).toEqual([`${m.input} merged`, `${m.input}: the phone that sent it was cut off, so it is not taken up again`].sort());
+      expect(m.began).toEqual(['here']);
+      m.store.close();
+    });
+
+    it('does not run where a restart took it up and it still waits', async () => {
+      const m = merges(), first = m.busy();
+      m.store.keepLater(laterId('phone'), m.repo, m.input);
+      m.later.again();
+      m.store.cutLater();
+      m.free.resolve(undefined);
+      await first;
+      await vi.waitFor(() => { expect(m.said).toEqual([CUT_OFF]); });
+      expect(m.began).toEqual([]);
+      m.store.close();
+    });
+
+    it('finishes where it is under way, with its own outcome', async () => {
+      const m = merges(), theirs = m.take('phone');
+      await vi.waitFor(() => { expect(m.began).toEqual(['remote']); });
+      m.store.cutLater();
+      m.hold.resolve(undefined);
+      expect(await theirs).toMatchObject(ok({ text: `${m.input} merged` }));
+      m.store.close();
+    });
   });
 
   it('does not repeat recorded outcome news when a restart cuts removal of the deferred row', async () => {

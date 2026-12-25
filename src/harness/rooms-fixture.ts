@@ -19,7 +19,9 @@ import { standInDoor } from '../workers/room-fixture.js';
 import { createWarmth } from '../workers/warmth.js';
 import { capabilityNamed } from '../evals/kit.js';
 import { createQuota } from './quota.js';
-import { createRooms, type Rooms } from './rooms.js';
+import { withRooms } from './room-controls.js';
+import { createRooms, type Rooms, type RoomsOptions } from './rooms.js';
+import type { TaskRunner } from './tasks.js';
 import type { RoomOpen } from './rooms-api.js';
 import { GO_ON } from './room-handover.js';
 import { answering } from './task-fixture.js';
@@ -28,7 +30,7 @@ export const WAIT_MS = 15_000;
 export const CLI = 'raw-openai';
 const MODELS: readonly string[] = ['m-1', 'm-2'];
 
-export type Held = { /** Where the stand-in keeps what a room's CLI writes of itself (`room-fixture.ts standInDoor`). */ readonly dir: string; readonly rooms: Rooms; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly cards: readonly { readonly text: string }[]; readonly row: (id: string) => TaskRow; readonly close: () => Promise<void>; /** A second holder of the same repo's rooms, on the same store and pool: what a daemon's restart builds. */ readonly again: () => Rooms };
+export type Held = { /** Where the stand-in keeps what a room's CLI writes of itself (`room-fixture.ts standInDoor`). */ readonly dir: string; readonly rooms: Rooms; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly cards: readonly { readonly text: string }[]; readonly row: (id: string) => TaskRow; readonly close: () => Promise<void>; /** A second holder of the same repo's rooms, on the same store and pool: what a daemon's restart builds. */ readonly again: () => Rooms; /** Another, with its answers in front of `runner`'s, as a daemon has them. */ readonly inFrontOf: (runner: TaskRunner) => ReturnType<typeof withRooms> };
 
 /** What a pool under a test runs on, but for its repo, its adapters, its bus and its warmth: no spares, no sandbox, every card allowed. */
 const POOL: Omit<PoolOptions, 'repo' | 'adapters' | 'bus' | 'warmth'> = {
@@ -81,7 +83,8 @@ export const roomsOn = async (answer: string, o: { readonly checks?: readonly { 
   const adapter: WorkerAdapter = { capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: { ...standInDoor(dir, capability), ...(o.held === undefined ? {} : { resident: true as const }) } };
   const pool = createPool({ ...POOL, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), repo, adapters: [adapter, ...(o.also ?? [])], bus, ...o.held?.(store) });
   const quota = createQuota([adapter, ...(o.also ?? [])], store, bus);
-  const holder = (): Rooms => createRooms({ store, bus, asker, repo, pool, adapters: [adapter, ...(o.also ?? [])], quota, traced: ownWorkIn(() => store, () => undefined).traced });
+  const options: RoomsOptions = { store, bus, asker, repo, pool, adapters: [adapter, ...(o.also ?? [])], quota, traced: ownWorkIn(() => store, () => undefined).traced };
+  const holder = (): Rooms => createRooms(options);
   const rooms = holder();
   const row = (id: string): TaskRow => {
     const rows = store.tasks();
@@ -90,7 +93,7 @@ export const roomsOn = async (answer: string, o: { readonly checks?: readonly { 
     return found;
   };
   let closing: Promise<void> | undefined;
-  return { dir, rooms, store, bus, repo, cards, row, again: holder, close: () => (closing ??= (async () => { rooms.shut(); await pool.close(); })()) };
+  return { dir, rooms, store, bus, repo, cards, row, again: holder, inFrontOf: (runner) => withRooms(options, runner), close: () => (closing ??= (async () => { rooms.shut(); await pool.close(); })()) };
 };
 
 /** Rooms whose cards carry a room on in a second CLI, `raw-ollama`, on its own stand-in (task rows 50, 52 and 113). */

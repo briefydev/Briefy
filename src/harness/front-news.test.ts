@@ -448,6 +448,47 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     await stop();
   });
 
+  it('starts nothing by itself on work of a cut-off phone, and still answers the user about it', async () => {
+    const { b, ids: [id = ''], turns, fails, asks, stop } = await given([['add split', true]]);
+    b.bus.emit({ type: 'task.alert', taskId: id, kind: 'cut-off', detail: '' });
+    fails(id);
+    await b.front.idle();
+    expect([await asks(id), turns.length]).toEqual([undefined, 1]);
+    await b.front.run(`why did #${id} fail?`, { here: true });
+    expect([turns.length, turns[1]?.launch, turns[1]?.sent.includes(`why did #${id} fail?`)]).toEqual([2, 'yours', true]);
+    await stop();
+  });
+
+  it.each([true, false])('takes its one turn on the user’s own work beside a piece of a cut-off phone, and names that alone (cut off: %s)', async (cut) => {
+    const { b, ids: [theirs = '', own = ''], turns, fails, over, stop } = await given([['add split', true], ['add join', true]]), followed: (readonly string[])[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'chat.followed') followed.push(e.work.map((w) => w.id).sort()); });
+    if (cut) b.bus.emit({ type: 'task.alert', taskId: theirs, kind: 'cut-off', detail: '' });
+    fails(theirs);
+    await b.front.idle();
+    const before = turns.length;
+    await over(own);
+    expect([before, turns.length, followed]).toEqual([2, 3, [cut ? [own] : [theirs, own].sort()]]);
+    await stop();
+  });
+
+  it.each([['full-auto', 5, 12], ['full-auto', 20, 42], ['manual', 5, 0], ['manual', 20, 0]] as const)('reads the marks of the work it follows in one pass as it goes on, on %s with %i tasks', async (dial, count, marks) => {
+    const { b, ids: [first = ''], turns, stop } = await given([['add split', true]]), ref = taskIn(b.store, first)?.origin?.ref ?? '';
+    for (let i = 1; i < count; i += 1) {
+      const filed = b.store.addTaskFrom({ kind: 'delegated', ref }, `piece ${String(i)}`, 'implement');
+      expect(filed.ok && b.store.updateTask(filed.value, { state: 'running' }).ok).toBe(true);
+    }
+    if (dial === 'manual') await b.front.run('/mode manual');
+    await b.front.idle();
+    const before = turns.length, filed = b.store.workFrom(ref), followed = new Set(filed.ok ? filed.value : []);
+    const reads = { workFrom: vi.spyOn(b.store, 'workFrom'), events: vi.spyOn(b.store, 'events') };
+    await b.front.wake('news of nothing it follows');
+    await b.front.idle();
+    // The first piece alone says there is work; the pass after it reads every piece, its own events and its goal's or its own again.
+    expect([followed.size, reads.events.mock.calls.filter(([id]) => followed.has(id)).length, reads.workFrom.mock.calls.length > 0, turns.length]).toEqual([count, marks, dial === 'full-auto', before]);
+    vi.restoreAllMocks();
+    await stop();
+  });
+
   it('runs in the sandbox for work of a line of theirs that ran in the sandbox', async () => {
     const { over, typed, stop } = await given([['hello', true]]);
     takes = () => false;

@@ -1,7 +1,7 @@
 // The door every switch comes through (task row 50): `s` on a row, `/switch`, the phone. It finds the adapter among
 // what this task can move to — a worker's adapters, or the CLIs a room opens on — and checks the model and the effort
 // against what their provider said (`catalog.ts factsOf`), so a typo is answered with the choices, never a dead worker.
-import { err, ok, orError, type Result } from '../core/result.js';
+import { err, ok, orError, type Result } from '../core/result.js'; import { unlessCut } from '../core/cut-off.js';
 import type { SwitchTo } from '../core/rpc.js';
 import { factsOf } from '../providers/catalog.js';
 import { choosing } from '../providers/choosing.js';
@@ -67,7 +67,7 @@ export const switchDoor = (workers: Moving, noPool: string): Pick<TaskControls, 
     // An agent's CLIs as `+` offers them, each with where it stands on a login, so the form asks before the switch.
     switchWays: (taskId) => (workers?.rooms.has(taskId) === true ? workers.rooms.ways() : Promise.resolve(offers(taskId))),
     switchGate: gate,
-    switch: async (taskId, to): Promise<Result<string, string>> => {
+    switch: async (taskId, to, off): Promise<Result<string, string>> => {
       if (workers === null) return err(noPool);
       const all = offers(taskId);
       const offer = all.find((o) => o.id === to.adapter);
@@ -78,7 +78,7 @@ export const switchDoor = (workers: Moving, noPool: string): Pick<TaskControls, 
       const waits = await gate(taskId, offer.id);
       if (!waits.ok) return waits;
       if (waits.value !== null) return err(waitWords(offer.id, waits.value));
-      const moved = await workers.runner.switch(taskId, { ...to, adapter: offer.id });
+      const moved = await unlessCut(off, () => workers.runner.switch(taskId, { ...to, adapter: offer.id }, off));
       return moved.ok ? ok(`${moved.value}${keyNote(offer.paid)}`) : moved;
     },
   };

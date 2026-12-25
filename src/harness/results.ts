@@ -39,7 +39,7 @@ import { checkoutBranch, label, landedOutside, markMerged, reconcileMerged, stil
 import { refusedLanding } from './land-fix.js';
 import { putBack, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
-import { rowSaved } from './task-row.js';
+import { rowSaved } from './task-row.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
 import { saveFinal } from './kept-saved.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { exportsWritten } from './exports-guard.js';
@@ -254,7 +254,7 @@ type MergeDeps = OwnDeps & { readonly reviewing?: (taskId: string) => boolean };
 /** A take's notes, and what the owner's /merge says of a review still running on the work (`merge-wait.ts reviewingNote`). */
 const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): string => [by.note ?? '', by.auto === true ? '' : reviewingNote(deps.store, id, deps.reviewing)].filter((n) => n !== '').join(' · ');
 export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: string, id: string, by: MergeBy = {}): Promise<Result<string, string>> =>
-  whileMerging(id, () => oneAtATime(repo, () => withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
+  whileMerging(id, () => oneAtATime(repo, () => by.off?.() === CUT_OFF ? Promise.resolve(err(CUT_OFF)) : withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
     const onWord = (reply: Result<string, string>): Result<string, string> => reply.ok ? ok(`${ownerMergeWord(row, by)}${reply.value}`) : reply;
     // **Where it lands is the work's own** (task row 123, `lands-on.ts`): the branch kept when it opened — your setting's, else
     // the one your checkout was on — never the one your checkout happens to stand on now. Off your checkout's branch it
@@ -400,10 +400,10 @@ const brought = async (repo: string, row: Work & { readonly branch: string }, la
 
 /** The inverse of a merge (§12 phase 4): a revert commit on top, never a rewrite. `-m 1` keeps the first parent,
  *  which is your branch — the merge is undone, the history is not edited, and a push already made still holds. */
-export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, id: string): Promise<Result<string, string>> =>
+export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBus; /** Why it is not undone, asked as its turn comes and again before the revert. */ readonly off?: Off | undefined }, repo: string, id: string): Promise<Result<string, string>> =>
   // Asked before the turn that merge holds: waited for, it would be undone the moment it is in. Its final may still be
   // copying too: an undo now would leave its record saying final (the review of round 2).
-  stillMerging(id) ? withRow(deps.store, id, (row) => Promise.resolve(err(`${label(row)}’s merge is still finishing — press ^Z again once its line is in`))) : oneAtATime(repo, () => withBranch(deps.store, id, async (row) => {
+  stillMerging(id) ? withRow(deps.store, id, (row) => Promise.resolve(err(`${label(row)}’s merge is still finishing — press ^Z again once its line is in`))) : oneAtATime(repo, () => unlessCut(deps.off, () => withBranch(deps.store, id, async (row) => {
     const allowed = await cannotUndo(deps.store, repo, row);
     if (!allowed.ok) return err(allowed.error.message);
     const clean = await checkout(repo, { to: 'undo', needs: 'clean' });
@@ -420,9 +420,9 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
     if (!merge.ok || merge.value.trim() === '') return err(`nothing that landed ${label(row)} is on this branch any more`);
     const [landed = '', ...parents] = merge.value.trim().split(/\s+/u);
     const { commits, ...was } = await brought(repo, row, landed, parents);
-    const made = await reverted(repo, commits, parents.length > 1 ? ['-m', '1'] : []);
+    const made = await unlessCut(deps.off, () => reverted(repo, commits, parents.length > 1 ? ['-m', '1'] : []));
     return made.ok ? undone(deps, repo, row, { ...was, ...made.value, landed }) : made;
-  }));
+  })));
 
 /** The full report as the worker (or the goal) returned it, rendered here where its shape is known — a schema is not
  *  a thing to read, so never the raw JSON; the raw text stays in the store for any other client and the ledger. */

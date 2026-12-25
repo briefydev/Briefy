@@ -3,12 +3,15 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, vi } from 'vitest';
+import { CUT_OFF, type Off } from '../core/cut-off.js';
 import { err, type Result } from '../core/result.js';
 import { commitAll, looked, until } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
-import type { Worker } from '../workers/adapter.js';
+import { byPhone } from '../memory/work-origin.js';
+import type { RoomDoor, RoomSpawn, Worker } from '../workers/adapter.js';
 import * as environment from '../workers/env.js';
 import * as roomFixture from '../workers/room-fixture.js';
+import type { RoomOpen } from './rooms-api.js';
 import { CLI, handingOver, helloed, typed, WAIT_MS, type Held } from './rooms-fixture.js';
 
 const CLOSED = 'closed · its CLI was closed by you — ^A a opens it again on its session';
@@ -29,20 +32,25 @@ type Session = {
   /** Runs once, as the next program starts. */
   readonly asOneStarts: (then: (program: Worker) => void) => void;
 };
-/** A session asked one thing, so that opening it again takes it up. */
-const asked = async (then: (s: Session) => Promise<void>): Promise<void> => {
-  const { standInDoor } = roomFixture, opens: string[] = [], rows: string[] = [];
-  let starting: (program: Worker) => void = () => undefined, checks = 0, gate: PromiseWithResolvers<undefined> | null = null;
+/** The stand-in's door with `over` in place of what it has, for each CLI. */
+const onDoor = (over: (door: RoomDoor, cli: string) => Partial<RoomDoor>): void => {
+  const { standInDoor } = roomFixture;
   vi.spyOn(roomFixture, 'standInDoor').mockImplementation((dir, capability) => {
     const door = standInDoor(dir, capability);
-    return { ...door, ready: async () => { checks += 1; await gate?.promise; return door.ready(); }, open: (o, r) => { 
-      opens.push(capability.id);
-      const now = starting, program = door.open(o, r);
-      starting = () => undefined;
-      now(program);
-      return program;
-    } };
+    return { ...door, ...over(door, capability.id) };
   });
+};
+/** A session asked one thing, so that opening it again takes it up. */
+const asked = async (then: (s: Session) => Promise<void>): Promise<void> => {
+  const opens: string[] = [], rows: string[] = [];
+  let starting: (program: Worker) => void = () => undefined, checks = 0, gate: PromiseWithResolvers<undefined> | null = null;
+  onDoor((door, cli) => ({ ready: async () => { checks += 1; await gate?.promise; return door.ready(); }, open: (o, r) => { 
+    opens.push(cli);
+    const now = starting, program = door.open(o, r);
+    starting = () => undefined;
+    now(program);
+    return program;
+  } }));
   const h = await handingOver();
   try {
     const id = await helloed(h);
@@ -120,15 +128,123 @@ onHost('makes no switch asked for before a pause, says so, and makes one asked f
   expect(opens).toEqual([CLI, CLI]);
 }));
 
-onHost('goes back to the CLI and the session it was on where the pause comes as the CLI of a switch is about to start', () => asked(async (s) => {
+onHost.each([
+  ['the CLI of a switch is about to start', (s: Session, rest: () => void): Off | undefined => {
+    s.h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.includes('starting ')) rest(); });
+    return undefined;
+  }],
+  ['the switch is refused', (_s: Session, rest: () => void): Off | undefined => () => { rest(); return CUT_OFF; }],
+] as const)('goes back to the CLI and the session it was on where the pause comes as %s', (_what, begin) => asked(async (s) => {
   const { h, id } = s, session = h.row(id).room, rested: Promise<unknown>[] = [];
-  const stop = h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.includes('starting ') && rested.length === 0) rested.push(h.rooms.rest(id)); });
-  expect((await h.rooms.carry(id, { adapter: 'raw-ollama' })).ok).toBe(false);
-  stop();
+  const off = begin(s, () => { if (rested.length === 0) rested.push(h.rooms.rest(id)); });
+  expect((await h.rooms.carry(id, { adapter: 'raw-ollama', off })).ok).toBe(false);
   await Promise.all(rested);
   expect([rested.length, s.opens, s.line(), h.row(id).room]).toEqual([1, [CLI], CLOSED, session]);
   await opensOnce(s, session);
 }));
+
+onHost('keeps the CLI and the session it was on where a switch is refused as its CLI is about to start', () => asked(async (s) => {
+  const { h, id } = s, session = h.row(id).room;
+  expect(await h.rooms.carry(id, { adapter: 'raw-ollama', off: () => CUT_OFF })).toEqual(err(CUT_OFF));
+  expect([s.opens, h.row(id).room, s.line()]).toEqual([[CLI], session, `closed · failed to resume: ${CUT_OFF} — ^A a tries again`]);
+  await opensOnce(s, session);
+}));
+
+/** Its CLI is up once more, on a second program. */
+const opensAgain = (h: Held, given: readonly unknown[]): Promise<boolean> => until(() => given.length === 2 && h.rooms.holding().length === 1, WAIT_MS);
+/** What comes while a session first opens: before its program starts, and as it has started. */
+type Meanwhile = { readonly before?: (h: Held, id: string) => void; readonly started?: (h: Held, id: string, spawn: RoomSpawn) => void };
+type FirstOpened = Pick<Session, 'h' | 'id' | 'line' | 'rows'> & {
+  /** The first words of each program started, in order. */
+  readonly given: readonly unknown[];
+  readonly made: Result<string, string>;
+  /** How many of the programs started were closed. */
+  readonly closed: () => number;
+};
+/** A session opened as `how` says, and what comes meanwhile. */
+const openedOn = async (how: RoomOpen, meanwhile: Meanwhile, then: (s: FirstOpened) => Promise<void>): Promise<void> => {
+  const { freePort } = environment, given: unknown[] = [], rows: string[] = [], closes: (() => boolean)[] = [];
+  let id = '', starting: (spawn: RoomSpawn) => void = () => undefined;
+  onDoor((door) => ({ open: (o, r) => {
+    const program = door.open(o, r), close = vi.spyOn(program, 'close'), now = starting;
+    given.push(r.first);
+    closes.push(() => close.mock.calls.length > 0);
+    starting = () => undefined;
+    now(r);
+    return program;
+  } }));
+  const h = await handingOver();
+  starting = (spawn) => { meanwhile.started?.(h, id, spawn); };
+  h.bus.subscribe((e) => {
+    if (e.type === 'task.created') id = e.taskId;
+    if (e.type === 'task.alert') rows.push(e.detail);
+  });
+  vi.spyOn(environment, 'freePort').mockImplementationOnce(() => { meanwhile.before?.(h, id); return freePort(); });
+  try {
+    const made = await h.rooms.open(CLI, how);
+    await then({ h, id, given, made, rows, closed: () => closes.filter((was) => was()).length, line: () => h.row(id).lastAction });
+  } finally { await h.close(); }
+};
+
+onHost('closes a phone’s session paused while it first opens, runs none of its first words, and keeps the session', async () => {
+  const rested: Promise<Result<string, string>>[] = [];
+  await openedOn({ first: 'use pnpm', byPhone }, { before: (h, id) => { rested.push(h.rooms.rest(id)); } }, async ({ h, id, given, line }) => {
+    expect((await Promise.all(rested)).map((r) => r.ok)).toEqual([true]);
+    expect([given, line(), h.rooms.holding(), h.rooms.said(id)?.asked]).toEqual([[undefined], UNREAD, [], []]);
+    expect(h.rooms.attach(id).ok).toBe(true);
+    expect(await opensAgain(h, given)).toBe(true);
+  });
+});
+
+onHost('closes the user’s own session paused while it first opens, once its program has had its first words', async () => {
+  const rested: Promise<Result<string, string>>[] = [];
+  await openedOn({ first: 'use pnpm' }, { before: (h, id) => { rested.push(h.rooms.rest(id)); } }, async ({ h, given, rows }) => {
+    expect((await Promise.all(rested)).map((r) => r.ok)).toEqual([true]);
+    expect([given, h.rooms.holding()]).toEqual([['use pnpm'], []]);
+    expect(rows).toContain(UNREAD);
+  });
+});
+
+onHost.each([
+  ['ends with an error', { kind: 'exit', code: 1, said: 'it would not start' }],
+  ['asks for a new one', { kind: 'move' }],
+] as const)('starts no second program where it is paused while it first opens and its program then %s', async (_what, news) => {
+  const rested: Promise<Result<string, string>>[] = [];
+  await openedOn({ first: 'use pnpm', byPhone }, {
+    before: (h, id) => { rested.push(h.rooms.rest(id)); },
+    started: (_h, _id, spawn) => { void spawn.told(news); },
+  }, async ({ h, given, line }) => {
+    await Promise.all(rested);
+    await looked();
+    expect([given.length, h.rooms.holding(), line()]).toEqual([1, [], UNREAD]);
+  });
+});
+
+onHost('closes the program of a session that is closed for good while it first opens', async () => {
+  const stopped: Promise<Result<string, string>>[] = [];
+  await openedOn({}, { started: (h, id) => { stopped.push(h.rooms.close(id, 'by a test')); } }, async ({ h, id, given, made, closed }) => {
+    expect((await Promise.all(stopped)).map((r) => r.ok)).toEqual([true]);
+    expect(made).toEqual(err(`#${id} was closed while it opened`));
+    expect([given.length, closed(), h.rooms.holding(), h.row(id).state]).toEqual([1, 1, [], 'failed']);
+  });
+});
+
+onHost('is open where the user opens it again before its first opening, paused meanwhile, has ended', async () => {
+  const rested: Promise<Result<string, string>>[] = [];
+  await openedOn({ first: 'use pnpm' }, { before: (h, id) => { rested.push(h.rooms.rest(id)); h.rooms.attach(id); } }, async ({ h, given }) => {
+    await Promise.all(rested);
+    expect(await opensAgain(h, given)).toBe(true);
+  });
+});
+
+onHost('says why it did not open where it is paused meanwhile, and nothing of the pause', async () => {
+  const rested: Promise<Result<string, string>>[] = [];
+  await openedOn({ first: 'use pnpm' }, { before: (h, id) => { rested.push(h.rooms.rest(id)); throw new Error('no port is free'); } }, async ({ h, id, given, made }) => {
+    await Promise.all(rested);
+    expect([made.ok, given, h.row(id).state, h.row(id).summary]).toEqual([false, [], 'failed', expect.stringContaining('no port is free')]);
+    for (const words of ['was closed', 'is not an agent here', 'still opening']) expect(h.row(id).lastAction).not.toContain(words);
+  });
+});
 
 onHost('starts one program where it is opened again before the start the pause gave up has ended', () => asked(async (s) => {
   const { session, go } = await pausedAsTold(s);

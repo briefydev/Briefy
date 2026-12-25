@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { commitAll, tempRepo } from '../workers/fixture.js';
 import { declarationText } from './checks.js';
-import { bootHarness, goalRunnerOn, recording, reportDone, settled } from './fixture.js';
+import { bootHarness, goalRunnerOn, markCutOff, recording, reportDone, settled } from './fixture.js';
 import { elsewhereOf, landElsewhere, landWhere, type Landing } from './merge-into.js';
 import { git, mergeTask } from './results.js';
 import { board, git as sh, readyTask, type Ready } from './task-fixture.js';
@@ -38,6 +38,7 @@ import { evidenceBriefOf } from './merge-queue.js';
 import { fakeDone } from './completion-fixture.js';
 import { createLandFix } from './land-fix.js';
 import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
+import { cutOffAsPushReads } from './cut-off-fixture.js';
 import { holdSettings } from '../core/setting.js';
 import { useKeptOut } from '../core/secrets.js';
 
@@ -394,6 +395,17 @@ const onOrigin = (repo: string, ref: string): string => sh(repo, ['ls-remote', '
 const said = (r: Awaited<ReturnType<typeof mergeTask>>): string => (r.ok ? r.value : r.error);
 
 describe('the merge queue (root-fix step 1)', () => {
+  it.each(['on it', 'on another branch'])('takes no unasked merge of a phone cut off while the commits are read, the checkout %s', async (where) => {
+    const r = await queued();
+    if (where === 'on another branch') {
+      expect(r.store.updateTask(r.id, { landsOn: 'main' }).ok).toBe(true);
+      sh(r.repo, ['checkout', '-q', '-b', 'other']);
+    }
+    cutOffAsPushReads(r.store, () => r.id);
+    expect(said(await mergeTask(r.deps, r.repo, r.id, { auto: true }))).toContain('did not reach the merge queue: a phone that was cut off started it');
+    expect([onOrigin(r.repo, r.ref), board(r.store, r.id)?.state]).toEqual(['', 'done']);
+  });
+
   it('reports a refused merged row without reclaiming its checkout after the queue lands it', async () => {
     const r = await queued();
     try {
@@ -552,5 +564,11 @@ describe('the merge queue (root-fix step 1)', () => {
     expect(await sentBack()).toMatch(/Briefy resumes it with the queue's red lines/u);
     const out = deps.seen.findLast((e) => e.type === 'task.alert' && e.kind === 'queue-out');
     expect(out?.type === 'task.alert' ? out.why : '').toContain('AssertionError: expected 2 to be 3');
+    // Work a cut-off phone started stays done, for the user, whatever the runner noted.
+    await mergeTask(deps, r.repo, r.id);
+    writeFileSync(join(state, 'queue'), `2026-10-27 13:52 out ${ref} ${onOrigin(r.repo, ref).slice(0, 8)} main's full run went red with it: src/a.test.ts (${log})\n`);
+    markCutOff(r.store, r.id);
+    expect(await sentBack()).toContain(`it stays done; /merge ${r.id} queues it again, and scripts/gate.sh status says what failed`);
+    expect(deps.seen.findLast((e) => e.type === 'task.alert' && e.kind === 'queue-out')).not.toHaveProperty('why');
   });
 });

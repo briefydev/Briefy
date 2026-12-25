@@ -390,7 +390,12 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     if (goalId !== null && leftOn(o.store, goalRow(goalId), taskId)) advance(goalId); };
   /** Nor is one whose own pull request merged while its goal waited on it. */
   const onMerged = (taskId: string): void => { const goalId = goalOf(taskId); if (goalId !== null && resumeWaiting(goalId, taskId)) advance(goalId); };
-  const onGone = (e: Stamped): void => { if (e.type === 'task.dismissed') onLeft(e.taskId); else if (e.type === 'task.merged') onMerged(e.taskId); };
+  /** The phone that started a task this goal waits on was cut off: the wait is said anew, as only the user starts that task again. */
+  const onCut = (taskId: string): void => {
+    const goalId = goalOf(taskId);
+    if (goalId !== null && waitsOn(goalRow(goalId), taskId)) void preparing.track(shutdown.run(async () => { await conflicts.finish(goalRow(goalId), rowsOf(goalId), stateOf); }));
+  };
+  const onGone = (e: Stamped): void => { if (e.type === 'task.alert' && e.kind === 'cut-off') onCut(e.taskId); else if (e.type === 'task.dismissed') onLeft(e.taskId); else if (e.type === 'task.merged') onMerged(e.taskId); };
 
   const unsubscribe = o.bus.subscribe((e) => {
     retainResume({ store: o.store, bus: o.bus }, e);

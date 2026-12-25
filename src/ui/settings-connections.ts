@@ -74,8 +74,12 @@ const phone: GoRow = {
   id: 'phone',
   name: 'Phone',
   help: 'Approve and merge from your phone, through Briefy’s relay.',
-  applies: (s) => (s.view?.off.includes('phone') === true ? '/settings phone on turns it back on' : 'Set up with briefy pair in a shell'),
+  applies: (s) => {
+    if (s.view?.off.includes('phone') === true) return '/settings phone on turns it back on';
+    return s.view?.relay === true ? 'briefy pair --new in a shell cuts off a phone you lost' : 'Set up with briefy pair in a shell';
+  },
   shown: (s) => {
+    if (s.phone) return { text: '● a phone is connected', tone: 'good' };
     if (s.relay) return { text: '● answering', tone: 'good' };
     if (s.view?.off.includes('phone') === true) return { text: '○ off', tone: 'quiet' };
     return s.view?.relay === true ? { text: '○ set up, not answering', tone: 'bad' } : { text: '○ not set up', tone: 'quiet' };

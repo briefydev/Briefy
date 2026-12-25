@@ -30,7 +30,7 @@ import { freePort } from './env.js';
 import type { Left } from './session-left.js';
 
 /** The door the room opens through, checked by whoever asked (`RoomDoor.ready`), and the session it opens on. */
-export type RoomClaim = { readonly door: RoomDoor; readonly spawn: RoomSpawn; /** Asked last before its program starts: false once its start is given up. */ readonly wanted?: () => boolean };
+export type RoomClaim = { readonly door: RoomDoor; readonly spawn: RoomSpawn; /** Asked last before its program starts: false once its start is given up. */ readonly wanted?: () => boolean; /** Asked as its program starts: true where the words it was to start on are given up. */ readonly unsaid?: () => boolean };
 
 /** The last waits before each start: what the task left running with no sandbox is gone, and a room's start is still wanted.
  *  `portFor`: a worker's port, asked for before them; where either is not so, the checkout stays the task's. `clearIf`: whether a
@@ -109,7 +109,8 @@ export const memoryOf = (room: RoomClaim | undefined, checkout: string): string 
 /** The worker a spawn makes: the room's terminal — told the folder of yours its jail opened — or the adapter's own. */
 export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open' | 'leaves'> }): Worker => {
   if (room === undefined) return adapter.spawn(options);
-  const spawn = { ...room.spawn, ...session, ...(memory === null ? {} : { memory }) };
+  const { first, ...bare } = room.spawn;
+  const spawn = { ...bare, ...(first === undefined || room.unsaid?.() === true ? {} : { first }), ...session, ...(memory === null ? {} : { memory }) };
   const jail = jailSpecOf(options.jail);
   return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail }) : room.door.open(options, spawn);
 };

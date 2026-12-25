@@ -3,7 +3,7 @@
 // no card — but for files no commit has, which nothing could bring back: those are named and asked about first.
 import { WORKER } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
-import { err, mapErr, ok, type Result } from '../core/result.js';
+import { err, mapErr, ok, type Result } from '../core/result.js'; import { unlessCut, type Asked, type Off } from '../core/cut-off.js';
 import { filesNamed } from '../core/changes.js'; import { plural } from '../core/words.js';
 import { forgetTaught, putBackLine } from '../memory/forget-task.js';
 import { WORK_OVER, taskRows, type PrRow, type Store } from '../memory/store.js';
@@ -16,7 +16,7 @@ import { queued, saidDelete } from './reclaim.js';
 import { git, label, reclaim, rowOf, withRow, type Work } from './results.js';
 import { setAside } from './set-aside.js';
 
-type DropDeps = { readonly store: Store; readonly bus: EventBus; readonly tasks?: { readonly kill: (id: string, door?: string) => Result<string, string> }; readonly gh?: Gh; /** Absent, nobody can say yes: uncommitted work refuses. */ readonly asker?: Pick<Asker, 'ask'> };
+type DropDeps = { readonly store: Store; readonly bus: EventBus; readonly tasks?: { readonly kill: (id: string, door?: string) => Result<string, string> }; readonly gh?: Gh; /** Why its checkout stays, asked as its turn comes. */ readonly off?: Off | undefined; /** Absent, nobody can say yes: uncommitted work refuses. */ readonly asker?: Pick<Asker, 'ask'> };
 
 /** Whether a row is over, waiting on its bus up to `WORKER.dropWaitMs` for a worker already asked to stop. */
 const over = (d: DropDeps, id: string): Promise<boolean> => new Promise((resolve) => {
@@ -30,7 +30,7 @@ const over = (d: DropDeps, id: string): Promise<boolean> => new Promise((resolve
 /** Its checkout given back in the repo's own line (`reclaim.ts queued`), read again there. Uncommitted work refuses, named
  *  in `holds`, but where it is the very files `agreed` to be deleted. */
 const checkoutGone = (d: DropDeps, repo: string, id: string, agreed: readonly string[] = []): Promise<Result<string, { readonly said: string; readonly holds: readonly string[] }>> => queued(repo, async () => {
-  const now = rowOf(d.store, id);
+  const now = await unlessCut(d.off, () => Promise.resolve(rowOf(d.store, id)));
   if (!now.ok) return err({ said: now.error, holds: [] });
   const path = now.value.worktree ?? '';
   if (path === '') return ok('');
@@ -47,10 +47,10 @@ const checkoutGone = (d: DropDeps, repo: string, id: string, agreed: readonly st
 const checkoutDropped = async (d: DropDeps, row: Work): Promise<Result<string, string>> => {
   const repo = row.repo ?? '', first = await checkoutGone(d, repo, row.id);
   if (first.ok) return first;
-  const { said, holds } = first.error;
+  const { said, holds } = first.error, by: Asked = {};
   if (holds.length === 0 || d.asker === undefined) return err(said);
-  const answer = await d.asker.ask(`${label(row)} holds ${plural(holds.length, 'file')} no commit has: ${filesNamed(holds)}\nKeep or delete?`, ['keep', 'delete'], { id: cardId('drop', row.id), kind: 'question', consequences: { keep: 'drops nothing: the task, its branch and these files stay', delete: 'deletes these files for good, and drops the task' } });
-  return saidDelete(answer) ? mapErr(await checkoutGone(d, repo, row.id, holds), (e) => e.said) : err(said);
+  const answer = await d.asker.ask(`${label(row)} holds ${plural(holds.length, 'file')} no commit has: ${filesNamed(holds)}\nKeep or delete?`, ['keep', 'delete'], { id: cardId('drop', row.id), kind: 'question', answeredOff: (off) => { by.off = off; }, consequences: { keep: 'drops nothing: the task, its branch and these files stay', delete: 'deletes these files for good, and drops the task' } });
+  return saidDelete(answer) ? mapErr(await checkoutGone({ ...d, off: by.off }, repo, row.id, holds), (e) => e.said) : err(said);
 };
 
 /** Its PR closed, and its branch deleted on origin only while origin's tip is the one Briefy pushed there. */

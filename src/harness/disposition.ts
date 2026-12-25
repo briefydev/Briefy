@@ -33,7 +33,7 @@ import { isFrom } from '../memory/work-origin.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
 import { unreadSaid } from './reviewed.js';
-import { dialStill, roundOf, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
+import { cutHeldSaid, dialStill, roundOf, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
 import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
@@ -298,6 +298,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
    *  a refusal or a throw there is a hold with the mechanic's own words on the row, never a crash and never a silent nothing. */
   const taken = async (taskId: string, note?: string): Promise<void> => {
     if (await unchangedConflict(taskId) || taskIn(o.store, taskId)?.state === 'merged') return;
+    if (cutHeldSaid(o.store, taskId, heldOnce)) return;
     const merged = await tryCatch(() => merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) })), refused = merged.ok ? merged.value : err(merged.error.message);
     if (!refused.ok) held(taskId, refused.error);
   };

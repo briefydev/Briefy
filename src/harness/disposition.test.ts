@@ -11,7 +11,7 @@ import { goalIn, taskIn, taskRows, type Store } from '../memory/store.js';
 import type { TaskPatch } from '../memory/store-tasks.js';
 import { DECLARATION, declarationText } from './checks.js';
 import { createDisposition, disposeOf, unfinishedOf, type DispositionInput, type DispositionOptions } from './disposition.js';
-import { filedTask, freshStore, recordedHarness, recording, settled } from './fixture.js';
+import { filedTask, freshStore, markCutOff, recordedHarness, recording, settled } from './fixture.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import type { Profile } from './modes.js';
 import * as checks from './checks.js';
@@ -260,6 +260,23 @@ describe('what a restart picks up again', () => {
         await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(c.merges); });
       } });
       await vi.waitFor(() => { expect([merge.mock.calls.length, taskIn(store, id)?.lastAction]).toEqual([c.merges, c.after ?? c.said]); });
+    } finally {
+      vi.restoreAllMocks();
+      store.close();
+    }
+  });
+  it.each(['a cut-off phone’s', 'the user’s own'])('takes after a restart finished work that is not a cut-off phone’s, and says once what lands one: %s', async (whose) => {
+    const { store, cwd, id } = await finishedAt(), merge = vi.fn(() => Promise.resolve(ok('merged'))), held = whose !== 'the user’s own', alerts: string[] = [];
+    if (held) markCutOff(store, id);
+    const says = `not taken — a phone that was cut off started it: /merge ${id} lands it, /pr ${id} opens a pull request`;
+    const boot = (): Promise<void> => booted(store, cwd, { merge, beside: (bus) => ({ stop: bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'no-take') alerts.push(e.detail); }) }), quiet: async () => {
+      await vi.waitFor(() => { expect(held ? taskIn(store, id)?.lastAction : merge.mock.calls.length).toBe(held ? says : 1); });
+      await settled();
+    } });
+    try {
+      await boot();
+      if (held) await boot();
+      expect([merge.mock.calls.length, alerts]).toEqual(held ? [0, [says]] : [1, []]);
     } finally {
       vi.restoreAllMocks();
       store.close();

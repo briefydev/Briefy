@@ -5,21 +5,21 @@ import { isUnknown, rawOf, type EventBus, type Unknown } from '../core/events.js
 import { err, ok, type Result } from '../core/result.js';
 import type { TaskRow } from '../memory/store.js';
 import type { Leased } from '../workers/pool.js';
-import type { RoomState } from '../workers/room-signals.js';
+import type { RoomState } from '../workers/room-signals.js'; import type { Asked, Off } from '../core/cut-off.js';
 import { roomDone, roomReady, type Checked, type DoneDeps, type Read } from './room-done.js';
 import { findingsOf, reviewerOf, reviewStands } from './findings.js';
 import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
 
 /** What a verdict needs of a room: its lease, whether it is open and at rest, what its CLI last claimed, and its
  *  checked `/done` that waits on the review. */
-type VerdictRoom = { readonly lease: Leased | null; readonly phase: string; readonly state: RoomState; readonly claimed: string; checked: Checked | null };
+type VerdictRoom = { readonly lease: Leased | null; readonly phase: string; readonly state: RoomState; readonly claimed: string; checked: Checked | null } & Asked;
 
 /** A room's work as a race judges it: checked and read, or stopped at its checks. */
-export type Verdict = { readonly checked: Checked; readonly read: Read } | { readonly failed: string };
+export type Verdict = ({ readonly checked: Checked; readonly read: Read } & Readonly<Asked>) | { readonly failed: string };
 
 export type Verdicts = {
   /** `/done`: the room's work checked; passed, another model reads it, then its card. No id is the one room open. */
-  readonly done: (taskId: string) => Promise<Result<string, string>>;
+  readonly done: (taskId: string, off?: Off) => Promise<Result<string, string>>;
   /** A room's ready card, raised: the race's winner's. */
   readonly card: (taskId: string, v: Extract<Verdict, { readonly checked: Checked }>) => void;
   readonly close: () => void;
@@ -53,9 +53,9 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
   const carded = (taskId: string, read: Read): void => {
     const h = o.rooms.get(taskId);
     if (h?.checked === undefined || h.checked === null) return;
-    const checked = h.checked;
+    const { checked, off } = h;
     h.checked = null;
-    if (!o.raced(taskId, { checked, read })) card(taskId, { checked, read });
+    if (!o.raced(taskId, { checked, read, off })) card(taskId, { checked, read, off });
   };
   /** A review that still covers this commit is not made again, so its verdict is the card's. */
   const standing = async (id: string): Promise<void> => {
@@ -71,14 +71,14 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
     if (h.lease === null || (h.phase !== 'open' && h.phase !== 'ended')) return `agent #${id} is not open — ${RETURN} opens it again`;
     return h.state === 'working' || h.state === 'needs you' ? `#${id} is ${h.state} — /done checks the work once its turn has ended` : null;
   };
-  const done = async (taskId: string): Promise<Result<string, string>> => {
+  const done = async (taskId: string, off?: Off): Promise<Result<string, string>> => {
     const id = named(taskId);
     const h = o.rooms.get(id);
     const row = o.rowOf(id);
     if (h === undefined || row === undefined) return err(id === '' ? `which agent? /done <task> — ${String(o.rooms.size)} are open` : `#${id} is not an agent here`);
     const why = notNow(id, h);
     if (why !== null || h.lease === null) return err(why ?? '');
-    const checked = await roomDone(o.d, h.lease, row, { claimed: () => h.claimed, passed: (c) => { h.checked = c; } });
+    const checked = await roomDone(o.d, h.lease, row, { claimed: () => h.claimed, passed: (c) => { Object.assign(h, { checked: c, off }); } });
     if (!checked.ok) o.raced(id, { failed: checked.error });
     else await standing(id);
     return checked.ok ? ok(`#${id}: checks passed · another model reads it, then the ready card`) : checked;

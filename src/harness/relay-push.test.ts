@@ -148,7 +148,7 @@ describe('the relay watch, as a push ticket is kept', () => {
     const made = await relayKeys(path, doors, 'http://127.0.0.1:1');
     expect(made.ok).toBe(true);
     let starts = 0;
-    const watch = watchRelay({ path, log: () => undefined, doors, everyMs: 20, start: () => ((starts += 1), { stop: () => undefined, connects: () => 0, phone: () => false }) });
+    const watch = watchRelay({ path, log: () => undefined, doors, everyMs: 20, start: () => ((starts += 1), { stop: () => undefined, connects: () => 0, phone: () => false, cut: () => Promise.resolve() }) });
     await new Promise((resolve) => setTimeout(resolve, 100));
     await pushRoute(() => null, path)('push.register', {})?.({ ticket: 't' });
     await keepEnded(path, 1);

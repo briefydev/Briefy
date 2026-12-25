@@ -12,6 +12,7 @@ import type { Store } from '../memory/store.js';
 import { defaultBranch } from '../workers/daemon-git.js';
 import { pushChecked } from '../workers/landed-secrets.js';
 import { landedLine, said } from './merge-after.js';
+import { cutHolds } from './merge-wait.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 type Work = { readonly id: string; readonly kind: 'task' | 'goal'; readonly landed: string | null };
@@ -42,8 +43,8 @@ export const viaQueue = async (git: Git, repo: string, onto: string): Promise<bo
 
 /** The merge's commit into the queue, in place of an older entry, once what it publishes holds no secret. The repo's own
  *  pre-push hook runs on it, and starts the runner. */
-export const toQueue = async (git: Git, repo: string, o: { readonly label: string; readonly ref: string; readonly sha: string }): Promise<Result<string, string>> => {
-  const pushed = await pushChecked(git, repo, { remote: 'origin', sha: o.sha, branch: o.ref, force: true });
+export const toQueue = async (git: Git, repo: string, o: { readonly label: string; readonly ref: string; readonly sha: string; /** Why the merge is not made any more. */ readonly still: () => string | null | Promise<string | null> }): Promise<Result<string, string>> => {
+  const pushed = await pushChecked(git, repo, { remote: 'origin', sha: o.sha, branch: o.ref, force: true, still: o.still });
   return pushed.ok ? ok('') : err(`${o.label} did not reach the merge queue: ${pushed.error.trim()}; nothing landed`);
 };
 
@@ -106,8 +107,10 @@ type Held = { readonly row: Work; readonly label: string; readonly branch: strin
  *  tree, the same fact a merge checked here leaves (`merge.red`). */
 const sentBack = async (deps: { readonly store: Store; readonly bus: EventBus }, w: Held): Promise<Result<string, string>> => {
   // With the runner's own words and red lines, the task goes back to work on them (`queue-out.ts`, front-door E5).
-  const evidence = await sentBackWhy({ entry: w.ref.replace(/^queue\//u, ''), sha: w.sha });
-  const detail = `the merge queue sent ${w.label} back: the whole suite did not pass on ${w.onto} with it, so ${w.onto} never had it — ${evidence === null ? `it stays done; /merge ${w.row.id} queues it again` : 'Briefy resumes it with the queue\'s red lines, or asks you on a card first'}`;
+  // Work a cut-off phone started stays done, for the user to queue again.
+  const cut = cutHolds(deps.store, w.row.id) !== null;
+  const evidence = cut ? null : await sentBackWhy({ entry: w.ref.replace(/^queue\//u, ''), sha: w.sha });
+  const detail = `the merge queue sent ${w.label} back: the whole suite did not pass on ${w.onto} with it, so ${w.onto} never had it — ${evidence === null ? `it stays done; /merge ${w.row.id} queues it again${cut ? ', and scripts/gate.sh status says what failed' : ''}` : 'Briefy resumes it with the queue\'s red lines, or asks you on a card first'}`;
   // '' and never null: a patch's null leaves the column as it was.
   if (w.row.kind === 'goal') deps.store.updateGoal(w.row.id, { landed: '' });
   else deps.store.updateTask(w.row.id, { landed: '' });

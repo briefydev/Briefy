@@ -30,7 +30,7 @@ import { compileMemory } from '../memory/compile.js';
 import { dependencyGoal } from './goal-stack.js';
 import { ensureCommitIdentity, gitIn, IDENTITY_FAILED } from '../workers/worktree.js';
 import { preparing } from './preparing.js';
-import { CANCELLED } from './dispatch.js';
+import { CANCELLED } from './dispatch.js'; import type { Off } from '../core/cut-off.js';
 
 /** What filing needs of the front: the repo, its store and bus, the runner, the asker for a plan card, and the
  *  offer to make a bare folder a repo. */
@@ -39,7 +39,7 @@ export type Filing = {
   /** **The turn's stop** (`front-grow.ts growingDoor`): stopped before its row is written, the line is not filed and the
    *  call answers `tool call cancelled` — the "nothing came of it" its stop line says (walk 7: Esc while the folder became
    *  a repo said so, and the filing went on and filed #7). A copy-in a card went on with is the card's (`cards`). */
-  readonly stopped?: () => boolean;
+  readonly stopped?: () => boolean; /** Why it is not filed, a card's too. */ readonly off?: Off | undefined;
   readonly cwd: string;
   readonly repo: string;
   readonly store: Store;
@@ -186,7 +186,7 @@ const filedThere = async (o: Filing, at: MadeAt, line: { readonly input: string;
  *  never waited on twice. Stopped meanwhile, nothing is filed: the call says it was cancelled. */
 const refiled = async (o: Filing, input: string, said: Said, { born }: Born): Promise<string> => {
   const moved = await (o.moved?.() ?? Promise.resolve(err(SEND_AGAIN)));
-  if (!moved.ok) return moved.error === CANCELLED ? CANCELLED : [born, moved.error].filter((line) => line !== '').join(' — ');
+  if (!moved.ok) return moved.error === CANCELLED ? o.off?.() ?? CANCELLED : [born, moved.error].filter((line) => line !== '').join(' — ');
   const ack = await delegated(moved.value, input, said);
   return born === '' ? ack : `${ack}\n${born}`;
 };
@@ -409,6 +409,8 @@ export const delegated = async (o: Filing, input: string, said: Said): Promise<s
   const next = await oneAtATime(`filing:${o.repo === '' ? o.cwd : o.repo}`, async () => {
     const r = await read;
     if (!r.ok) return r.error;
+    // Asked before the stop, which a cut-off sets as well: the answer says why.
+    const off = o.off?.() ?? null; if (off !== null) return off;
     if (r.value.carded !== true && o.stopped?.() === true) return CANCELLED;
     // After a copy-in, the row and its setup are the card's too (`cards`).
     const row = cards(r.value, () => written(o, r.value)), noted = (ack: string): string => (r.value.note === '' ? ack : `${ack}\n${r.value.note}`);

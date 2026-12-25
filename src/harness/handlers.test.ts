@@ -9,6 +9,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { CUT_OFF, type Off } from '../core/cut-off.js';
+import { oneAtATime } from '../core/serialize.js';
 import * as config from '../core/config.js';
 import { listFiles } from '../core/files.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -359,6 +361,31 @@ describe('the person’s own terminal, connected', () => {
     await b.stop();
     await config.writeConfig(paths.config, { prefer: {} });
     holdSettings({});
+  });
+
+  it('begins no merge of a phone cut off while it waited for the repo, and leaves one asked for here to its turn', async () => {
+    const b = await frontOn(await tempRepo()), merge = handlersFor(b).handlers.get('task.merge'), phone = new AbortController();
+    const task = b.store.addTask('add it', 'implement'), at = { taskId: task.ok ? task.value : '' };
+    const before = Promise.withResolvers<undefined>(), turn = oneAtATime(b.repo, () => before.promise);
+    const theirs = merge?.(at, phone.signal), own = merge?.(at, phone.signal, () => Promise.resolve('window'));
+    phone.abort();
+    before.resolve(undefined);
+    await turn;
+    expect(await theirs).toEqual(err(CUT_OFF));
+    expect(await own).not.toEqual(err(CUT_OFF));
+    await b.stop();
+  });
+
+  it('leaves with a card’s answer whether the phone that gave it was cut off since', async () => {
+    const b = await frontOn(await tempDir()), answer = handlersFor(b).handlers.get('question.answer'), phone = new AbortController(), offs: (Off | undefined)[] = [];
+    for (const who of [undefined, (): Promise<Who> => Promise.resolve('window')]) {
+      const answered = b.asker.ask('land it?', ['y', 'n'], { answeredOff: (off) => { offs.push(off); } });
+      await answer?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'y' }, phone.signal, who);
+      await answered;
+    }
+    phone.abort();
+    expect(offs.map((off) => off?.())).toEqual([CUT_OFF, null]);
+    await b.stop();
   });
 
   it('is the one place an answer is told to have been given at, and one from another window or program is taken too', async () => {

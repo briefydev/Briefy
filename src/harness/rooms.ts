@@ -24,8 +24,8 @@ import { identify } from './identity.js';
 import { dropEmpty, named, namesRoom, roomCut, titleOf } from './room-branch.js';
 import { carriedLanding, sayLanding, toldOf } from './lands-on.js';
 import { askReady, atWork, chosen, metered, ownNews, reviveAll, firstClaim, firstSpawn, ledgerOf, offerOf, roomStarted, roomOpened, rowLineOf, unavailableRoom, type OwnNews, type RoomCliOffer, type RoomOpen, type Rooms } from './rooms-api.js';
-import { firstOf, targetFor, type Reopening } from './room-carry.js';
-import { RETURN, roomStarts } from './room-start.js';
+import { closedMeanwhile, firstOf, targetFor, type Reopening } from './room-carry.js';
+import { RETURN, roomStarts, wordsLeft } from './room-start.js';
 import { board, moveTask, rowSaved } from './task-row.js'; import { roomsHeld } from './held-work.js';
 
 export type { Ledgered, Rooms } from './rooms-api.js';
@@ -87,8 +87,8 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   };
 
   /** Idle on a holder of an older protocol (scale step 3, `workers/keeper-move.ts`): closed there and opened again on its
-   *  session in this daemon's holder — its end there is ours, not a death. One whose task goes on in the sandbox moves the same way, once it is open. */
-  const moved = (taskId: string, h: Held | undefined): void => { if (h === undefined || h.phase === 'ended') return; h.moves = true; if (h.phase === 'open') void reopen(taskId, { ours: true }); };
+   *  session in this daemon's holder — its end there is ours, not a death. One whose task goes on in the sandbox moves the same way, once it is open. A paused one starts nothing. */
+  const moved = (taskId: string, h: Held | undefined): void => { if (h === undefined || h.phase === 'ended' || h.due !== h.rests) return; h.moves = true; if (h.phase === 'open') void reopen(taskId, { ours: true }); };
 
   /** The room's reading on its row, and at a turn's end its checkout kept as the turn left it. Between programs no key
    *  reaches it (`workers/room-screen.ts`), so what its new program says waits for the room to open (`leased`). */
@@ -164,13 +164,16 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     if (h.lease !== null) roomStarted(o.bus, { taskId, lease: h.lease, row });
   };
 
+  /** Whether its program's end is asked for: by a pause, one that waits for the opening too, or by a start that follows it. */
+  const ending = (h: Held): boolean => h.phase === 'closing' || h.due !== h.rests;
+
   /** The program is gone. Closed by you — `/exit`, ^C twice — the room is closed and waits for you. Died, it comes
    *  back once; dead again before you asked it anything, it is closed with why: a count, not a clock, so a CLI that
    *  dies a while after every start cannot loop. */
   const ended = async (taskId: string, exit: Extract<RoomNews, { kind: 'exit' }>): Promise<void> => {
     const h = held.get(taskId);
     // A close of yours (`rest`) is said already: the end it asked for is no death.
-    if (h === undefined || h.phase === 'closing' || h.moves === true || shutting || (h.phase === 'ended' && h.state === 'closed')) return;
+    if (h === undefined || ending(h) || h.moves === true || shutting || (h.phase === 'ended' && h.state === 'closed')) return;
     h.phase = 'ended';
     if (exit.code === 0) closed(taskId, h, `its CLI was closed — ${RETURN} opens it again on its session`);
     else if (h.resumes > 0) closed(taskId, h, `failed to resume: ${exit.said === '' ? `exit ${String(exit.code)}` : exit.said} — ${RETURN} tries again`);
@@ -243,6 +246,12 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     if (!shut && row.state === 'running') await reopen(row.id);
   };
 
+  /** An opening that failed, said on its row. */
+  const notOpened = (taskId: string, cli: AdapterId, why: string): Result<never, string> => {
+    const message = `${cli} did not open: ${why}`;
+    return rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'failed', fromStates: ['queued'], summary: message, lastAction: '' }, { type: 'task.failed', message })) ? err(why) : err('could not save work state');
+  };
+
   const open = async (cli: AdapterId, how?: RoomOpen): Promise<Result<string, string>> => {
     const door = doorOf(cli);
     if (door === undefined) return err(`${cli} cannot be driven here yet — Briefy cannot open it on this machine`);
@@ -267,13 +276,13 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     // row below, or that first turn edits without a snapshot. Other startup news still reaches the room immediately.
     const started = Promise.withResolvers<undefined>(); h.opening = started.promise;
     try {
-      const got = await onceCopied(on.value.chat, { home: homeOf(taskId), session }, async () => o.pool.acquire({ adapter: cli, taskId, mode: 'implement', ...roomCut(taskId, brief), brief, fresh: true, ...firstClaim(how), commit: { brief: id.brief, ...(await leasedCredit(o, taskId)) }, room: { door, spawn: { session, resume: false, cli: on.value.cli, told: (news) => news.kind === 'asked' ? started.promise.then(() => held.get(taskId) === h ? heard(taskId)(news) : undefined) : heard(taskId)(news), permit: roomPermit(o, taskId, () => h.lease?.worker.id ?? `#${taskId}`), token: tokenOf(cli), ...firstSpawn(how) } } }));
+      const got = await onceCopied(on.value.chat, { home: homeOf(taskId), session }, async () => o.pool.acquire({ adapter: cli, taskId, mode: 'implement', ...roomCut(taskId, brief), brief, fresh: true, ...firstClaim(how), commit: { brief: id.brief, ...(await leasedCredit(o, taskId)) }, room: { door, unsaid: () => how?.byPhone !== undefined && h.rests > 0, spawn: { session, resume: false, cli: on.value.cli, told: (news) => news.kind === 'asked' ? started.promise.then(() => held.get(taskId) === h ? heard(taskId)(news) : undefined) : heard(taskId)(news), permit: roomPermit(o, taskId, () => h.lease?.worker.id ?? `#${taskId}`), token: tokenOf(cli), ...firstSpawn(how) } } }));
       if (!got.ok) {
         held.delete(taskId);
-        const message = `${cli} did not open: ${got.error}`;
-        return rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'failed', fromStates: ['queued'], summary: message }, { type: 'task.failed', message })) ? err(got.error) : err('could not save work state');
+        return notOpened(taskId, cli, got.error);
       }
-      await leased(taskId, h, got.value, () => false);
+      wordsLeft(h, how);
+      if (!(await leased(taskId, h, got.value, () => held.get(taskId) !== h))) return closedMeanwhile(taskId);
       await roomOpened(o, { taskId, lease: got.value, row: id, cli: on.value.cli });
       return ok(taskId);
     } finally {
@@ -294,6 +303,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     open,
     clis,
     has: (taskId) => held.has(taskId), traced: o.traced,
+    opening: (taskId) => held.get(taskId)?.opening !== undefined,
     meter: (taskId) => held.get(taskId)?.meter,
     atWork: () => atWork(held), holding: () => roomsHeld(held),
     ledger: (taskId) => ledgerOf(held, taskId, RETURN),
@@ -303,7 +313,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       if (h === undefined) return err(`#${taskId} is not an agent`);
       if (h.phase === 'ended') void reopen(taskId);
       // Asked for while a pause still closes its CLI: what is asked last has the room, and the end of that CLI is no death.
-      else if (h.phase === 'closing' && h.due !== h.rests) void reopen(taskId, { ours: true });
+      else if ((h.phase === 'closing' || h.opening !== undefined) && h.due !== h.rests) void reopen(taskId, { ours: true });
       cameBack(h, { reading: rowOf(taskId)?.lastAction ?? '', said: (lines) => { o.bus.emit({ type: 'room.away', taskId, lines: [...lines] }); } });
       return ok('');
     },

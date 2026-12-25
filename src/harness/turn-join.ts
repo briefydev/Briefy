@@ -16,7 +16,7 @@ type Kept<T> = { readonly answer: Answer<T>; readonly input: string; joined: boo
 export type KeptLines<T = unknown> = {
   /** A line run under its ref, its answer kept. Its caller is gone, for the lane, only while no socket has come
    *  back for it: a line still waiting when its socket went is run for the one that joins (`front-lane.ts line`). */
-  readonly run: (line: { readonly ref: string; readonly input: string }, signal: Caller | undefined, turn: (caller: Caller) => Answer<T>) => Answer<T>;
+  readonly run: (line: { readonly ref: string; readonly input: string } & Pick<Caller, 'off'>, signal: Caller | undefined, turn: (caller: Caller) => Answer<T>) => Answer<T>;
   /** The line's own answer — waited on while it still runs — or why there is none. */
   readonly join: (ref: string) => Answer<T>;
   /** Whether this daemon took the line and holds it still: its answer not yet given, or given within `KEEP_MS`. */
@@ -124,7 +124,7 @@ const linesOf = <T>(durable: Durable | undefined, decode: Decoder<T>, encode: (v
     // The same ref twice is the same line: answered once, however often it is asked for. A script's retry names its
     // line (`briefy say --request-id`), so a lost answer is asked for again and never files twice — and the same name
     // on other words is refused, never answered with the first line's (front-door E1).
-    run: ({ ref, input }, signal, turn) => {
+    run: ({ ref, input, off }, signal, turn) => {
       const was = lines.get(ref);
       if (was?.input !== undefined && was.input !== input) return Promise.resolve(err(`${REF_TAKEN}: ${ref}`));
       if (was !== undefined) return join(ref);
@@ -136,6 +136,7 @@ const linesOf = <T>(durable: Durable | undefined, decode: Decoder<T>, encode: (v
       const request = root.value;
       const caller: Caller = {
         ...(request === undefined ? {} : { request }),
+        off,
         get aborted() {
           return signal?.aborted === true && lines.get(ref)?.joined !== true;
         },

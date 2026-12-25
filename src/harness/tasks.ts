@@ -3,7 +3,7 @@
 // watcher can rotate a task (E13); WIP is limited; a task resumes from its last checkpoint by id (E11).
 import { reachingAs } from '../workers/check-door.js';
 import { cleanupHeld, cleanupHold, WorkerCleanupError } from '../workers/cleanup.js'; import { asMode, type Mode } from '../core/intent.js'; import { NO_WORKER, type AssignTask, type Placement } from './assign.js';
-import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
+import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import type { Off } from '../core/cut-off.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
 import { firstUngated } from '../memory/first-ungated.js'; import { toldFor } from '../memory/store-repo.js';
 import type { AdapterId, SteeredLine, WorkerScreen } from '../workers/adapter.js'; import { attachControls, keptScreens, screenOfLease } from './screen.js'; import { handoff } from '../workers/handoff.js';
@@ -50,7 +50,7 @@ type RunOptions = Reopen & { readonly taskAt?: number; readonly stopRevision?: n
 export type TaskRunner = Pick<TaskControls, 'tell' | 'pause' | 'kill' | 'first' | 'hold' | 'attach' | 'detach'> & Required<Pick<TaskControls, 'leaveForUpdate'>> & Pick<ReturnType<typeof createLeaving>, 'stop'> & {
   readonly run: (taskId: string, line: string, mode: Mode, options?: RunOptions) => Promise<Result<Report, string>>;
   /** Move a running task to another model (`task-switch.ts`): live on its session where it can, else at its checkpoint. */
-  readonly switch: (taskId: string, to: SwitchOn) => Promise<Result<string, string>>;
+  readonly switch: (taskId: string, to: SwitchOn, off?: Off) => Promise<Result<string, string>>;
   /** Continue a task that is not running from its last checkpoint on the board — `carry`, told to it beside that. */
   readonly resume: (taskId: string, carry?: string, rank?: Rank, permittedStopRevision?: number) => Promise<Result<Report, string>>;
   /** Whether that task could be resumed at all, answered before anything starts: a caller that cannot wait for
