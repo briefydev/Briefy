@@ -230,7 +230,7 @@ describe('a settings file that cannot be read', () => {
 describe('what the first start says', () => {
   it('is what runs as the user and the line that turns it off, once per home', async () => {
     const home = await tempDir();
-    expect(await sayOwnWorkOnce({ home })).toMatch(/run as you.*no sandbox.*\/settings own-work sandbox · not covered: a chat on the installed Codex CLI.*run as you\.$/u);
+    expect(await sayOwnWorkOnce({ home })).toMatch(/run as you.*no sandbox.*once in each project with \/mode.*\/settings own-work sandbox · not covered: a chat on the installed Codex CLI.*run as you\.$/u);
     expect(await sayOwnWorkOnce({ home })).toBeNull();
   });
 

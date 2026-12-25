@@ -883,6 +883,9 @@ sandbox too:
   own; where you set one there, the answer says that it lasts only until the folder is next opened after a restart. A
   project Briefy makes for one of your lines takes a `sandbox` from the folder you typed it in, never a `no-sandbox`.
 - Where the settings file exists and cannot be read, your own work runs in the sandbox, and Briefy says so.
+- A line that runs as you follows the dial only where you last set it in Briefy's own terminal on this machine. In a
+  project where you have not, it asks as it does at manual, and each card says why: type `/mode full-auto` there once
+  to have your own lines act without asking. Your CLI's own check may still ask.
 - `briefy doctor` says what the running Briefy holds, or what the settings file has where none runs, and which it read.
 - It does not change a chat on the installed Codex CLI, Cursor or Copilot, whose CLI runs its commands as you
   ([Safety](#safety)), nor a line you run yourself with `!`. The switch says so where you read or set it.
