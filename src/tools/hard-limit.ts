@@ -28,6 +28,7 @@ import { chatReads, liesIn, ownHome, secretPlace, secretToRead } from '../worker
 import type { OwnCall } from '../providers/types.js';
 import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
+import { ghWrites } from './gh-writes.js';
 import { takenSaid, takesYours } from './yours.js';
 
 const word = (w: string): string => basename(w.replace(/^\\/u, ''));
@@ -52,9 +53,6 @@ const DEFAULTS_WRITE: ReadonlySet<string> = new Set(['write', 'delete', 'import'
 const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc', 'ncat', 'netcat', 'telnet', 'socat', 'mosh']);
 /** A place on another machine, as rsync names one (`host:path`): one between two folders here is a copy. */
 const AWAY = /^[^\s/:'"-][^\s/:'"]*:/u;
-const GH_MAKES: ReadonlySet<string> = new Set(['pr', 'issue', 'gist', 'repo']);
-/** A look at a release already out publishes nothing (2026-12-16: 37 cards over 18,672 real commands). */
-const GH_LOOKS: ReadonlySet<string> = new Set(['view', 'list', 'download', 'verify']);
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
 /** A path-like word as the shell will reach it. */
@@ -118,7 +116,7 @@ const setsRemote = (run: readonly string[]): boolean => { const at = gitVerbAt(r
 /** A map, since any word of a line is looked up in it: a plain object has entries of its own, such as `constructor`. */
 const PUBLISHES: ReadonlyMap<string, (run: readonly string[]) => boolean> = new Map(Object.entries<(run: readonly string[]) => boolean>({
   git: (run) => gitPublishes(run) || gitSends(run),
-  gh: ([, what, verb]) => (what === 'release' ? !GH_LOOKS.has(verb ?? '') : verb === 'create' && GH_MAKES.has(what ?? '')),
+  gh: ghWrites,
   docker: ([, verb]) => verb === 'push',
 }));
 /** Every word is tried as the program: a group, a loop or a wrapper can stand before the one that publishes. */

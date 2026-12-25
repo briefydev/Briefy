@@ -1189,7 +1189,8 @@ sandbox too:
     that replaces commits on the remote asks again and says so, unless the command you
     said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
     again; a push with nothing to send asks nothing), and a publish, a secret, Briefy's own home, an erased disk or a delete past the project that Briefy reads in the
-    command.
+    command. A publish is also a post that others read, made with `gh`: a comment, a review, a merge, a change to a
+    pull request, an issue, a discussion, a gist or a repository, a release, a published skill, or a `gh api` call that writes.
     Everything else is that CLI's own permission mode to ask about, as in a plain terminal: `sudo`, another machine, the
     machine's settings, the clipboard, a remote added or changed, a stash dropped. `^Z` puts
     back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.

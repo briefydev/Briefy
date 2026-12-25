@@ -33,6 +33,29 @@ describe('the one reading of which commands ask first', () => {
     ])).toEqual([]);
   });
 
+  it('asks before a line posts on GitHub, in the user’s own session too, and not before one that looks', async () => {
+    const writes = [
+      'gh pr comment 5 --body hi', 'gh pr merge 5 --squash', 'gh pr edit 5 --title x', 'gh pr review 5 --approve', 'gh pr close 5', 'gh pr reopen 5', 'gh pr ready 5', 'gh pr new --fill', 'gh pr -R o/r comment 5 -b hi', 'gh pr update-branch 5',
+      'gh issue comment 5 -b hi', 'gh issue close 5', 'gh issue edit 5 --add-label bug', 'gh issue delete 5 --yes', 'gh issue transfer 5 o/r', 'gh issue develop 5 --name x', 'gh discussion comment 5 -b hi', 'gh gist edit abc a.md', 'gh skill publish', 'gh skill publish ./skills --tag v1', 'gh skill publish --dry-run=false',
+      'gh repo edit --visibility public', 'gh repo delete o/r --yes', 'gh repo fork o/r', 'gh repo sync me/r', 'gh repo deploy-key add key.pub',
+      'gh api -X DELETE repos/o/r/git/refs/heads/x', 'gh api repos/o/r --method=PATCH', 'gh api -iXPUT repos/o/r/pulls/5/merge', 'gh api repos/o/r/issues/5/comments -f body=hi', 'gh api repos/o/r/issues/5/comments -Fbody=@a.md', 'gh api repos/o/r/issues --input a.json', 'gh api -X "$METHOD" repos/o/r',
+      "gh api graphql -f query='mutation { addStar(input: {starrableId: \"x\"}) { clientMutationId } }'", 'gh api graphql -F query=@a.graphql',
+    ];
+    const looks = [
+      'gh pr list', 'gh pr diff 5', 'gh pr checkout 5', 'gh pr -R o/r view 5', 'gh pr view 5 --comments', 'gh issue list --search "comment"', 'gh issue develop 5 --list', 'gh discussion view 5', 'gh gist view abc', 'gh release view v1',
+      'gh repo view o/r', 'gh repo clone o/r', 'gh repo sync', 'gh repo deploy-key list', 'gh run view 7 --log', 'gh workflow run ci.yml --ref x', 'gh skill publish --dry-run', 'gh skill list',
+      'gh api repos/o/r/pulls --paginate --jq ".[] | .number"', 'gh api -X GET search/issues -f q=x', 'gh api --method get repos/o/r', 'gh api -H "Accept: application/json" repos/o/r',
+      "gh api graphql -F number=5 -f query='query($number: Int!) { viewer { login } }'", "gh api graphql -f query='{ viewer { login } }'",
+      'grep -rn "gh pr merge" docs', 'git commit -m "gh pr comment asks first"',
+    ];
+    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base'));
+    for (const run of [{}, { asYou: true }] as const) {
+      const said = (lines: readonly string[]): Promise<readonly (string | null)[]> => Promise.all(lines.map((line) => hardLimit(line, ctx, null, run)));
+      expect((await said(writes)).map((why, i) => [writes[i], why])).toEqual(writes.map((line) => [line, 'it publishes']));
+      expect((await said(looks)).map((why, i) => [looks[i], why])).toEqual(looks.map((line) => [line, null]));
+    }
+  });
+
   it('asks before a push or a publish behind a quote in a substitution, a group, a loop, a wrapper or a flag', async () => {
     expect(await unasked([
       `git commit -m "$(cat <<'EOF'\nfix 2" padding\nEOF\n)" && git push && echo "pushed"`, `echo "$(cd "$(git rev-parse --show-toplevel)" && git push)"`,
