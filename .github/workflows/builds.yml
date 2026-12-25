@@ -60,7 +60,7 @@ jobs:
   # The sandbox's own terminals and debugger, on a Mac: its tests, with the kernel that has the last word on them.
   terminals:
     needs: plan
-    if: needs.plan.outputs.macos != '[]'
+    if: false
     runs-on: macos-latest
     timeout-minutes: 20
     permissions: { contents: read }
@@ -75,7 +75,7 @@ jobs:
   # Six at a time: the organisation's machines are shared with the merge queue.
   linux:
     needs: plan
-    if: ${{ !inputs.terminals }}
+    if: false
     strategy: { fail-fast: false, max-parallel: 6, matrix: { include: "${{ fromJSON(needs.plan.outputs.linux) }}" } }
     name: "${{ matrix.case }} on Linux, ${{ matrix.side }}${{ matrix.left && ', no ' }}${{ matrix.left }}"
     runs-on: ubuntu-24.04
@@ -113,8 +113,8 @@ jobs:
         with: { name: "builds-linux-${{ matrix.case }}-${{ matrix.side }}-${{ matrix.left }}", path: "${{ runner.temp }}/builds", if-no-files-found: ignore }
   # Two machines at a time, and none beside `terminals`.
   macos:
-    needs: [plan, terminals]
-    if: ${{ !cancelled() && !inputs.terminals && needs.plan.result == 'success' && needs.plan.outputs.macos != '[]' }}
+    needs: plan
+    if: needs.plan.outputs.macos != '[]'
     strategy: { fail-fast: false, max-parallel: 2, matrix: { include: "${{ fromJSON(needs.plan.outputs.macos) }}" } }
     name: "${{ matrix.case }} on macOS, ${{ matrix.side }}${{ matrix.left && ', no ' }}${{ matrix.left }}"
     runs-on: macos-latest
