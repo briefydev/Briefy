@@ -35,7 +35,7 @@ export const ownLaunch = (o: Launching): AsYou => ({
   first: async (id, call, drifted) => {
     const ctx = o.context();
     if (call.kind === 'shell') return (await o.commands.first(id, call, ctx)) || ((drifted || ctx.tasks.profile() === 'plan') && !onlyLooks(call.command, ctx));
-    if (call.kind === 'read') return secretRead(ctx.cwd, call);
+    if (call.kind === 'read') return secretRead(ctx.cwd, call) !== null;
     if (call.kind === 'other' || drifted) return drifted;
     const { tool, input } = await ownTool(call, ctx.cwd);
     return (await tool.permissionOf(input, ctx)) === 'outward';

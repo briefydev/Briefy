@@ -3,7 +3,7 @@
 import type { CanUseTool, HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Profile } from '../core/profile.js';
@@ -89,11 +89,15 @@ describe('wholeHarness', () => {
       return said?.behavior === 'deny' ? said.message : 'read';
     };
     expect(await read(files.output)).toBe('read');
-    for (const file of [files.link, files.key, files.other, files.log, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
-    // Where the chat runs as the person, the same output is no question, and a secret is one.
+    for (const file of [files.link, files.key, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
+    // Closed for where it lies: what is in it is not known, and not said.
+    for (const file of [files.other, files.log]) expect(await read(file), file).toContain(`${file} is kept where logins and keys are, and on full-auto nobody is asked`);
+    // Where the chat runs as the person, the same output is no question, read by a file tool or a command, and a secret is one.
     const first = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir, 'yours').options.hooks?.PreToolUse?.[0]?.hooks[1];
     const asks = async (path: string): Promise<boolean> => JSON.stringify(await run(first, { ...pre('Read', { file_path: path }, 'r2'), transcript_path: files.log })).includes('"ask"');
     expect([await asks(files.output), await asks(files.login)]).toEqual([false, true]);
+    const shellAsks = async (path: string): Promise<boolean> => JSON.stringify(await run(first, { ...pre('Bash', { command: `grep -n x "${path}"` }, 'r3'), transcript_path: files.log })).includes('"ask"');
+    expect(await Promise.all([files.output, files.link, files.key, files.other, files.log, files.login].map(shellAsks))).toEqual([false, true, true, true, true, true]);
   });
 
   it('carries CLI ownership into the existing gate and rejects malformed provenance', async () => {
@@ -479,6 +483,14 @@ const onBwrap = ((here) => here.ok && here.value === 'bwrap')(detectJailBackend(
 // where the code-host door refuses a publish at the request. So the door reads no publish off its words, and a push
 // goes through Briefy's git tool, on a card.
 describe('the chat’s own commands', () => {
+  /** A line as the CLI hands its prefix one, and all it said: never a blocking spawn, since the proxy answers on this process. Its input is no socket: bash reads the home's `.bashrc` where
+   *  it is one, and says so where that is closed. */
+  const lineRun = (prefix: string, cwd: string) => (line: string): Promise<string> => new Promise((resolve) => { execFile('/bin/sh', ['-c', 'exec "$0" "$1" </dev/null', prefix, line], { cwd, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
+  /** The hooks before a command of the session whose log this is. */
+  const hooked = async ({ options }: ReturnType<typeof wholeHarness>, command: string, log: string): Promise<void> => {
+    for (const hook of options.hooks?.PreToolUse?.[0]?.hooks ?? []) await run(hook, { ...pre('Bash', { command }, 'b1'), transcript_path: log });
+  };
+
   inSandbox('run in Briefy’s sandbox for the whole session: a push refused at the door with no card, git’s config, the CLI’s settings and servers unwritten, the daemon’s keys unset', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'one\n', '.mcp.json': '{"mcpServers":{}}' }, 'base');
     const asked: string[] = [];
@@ -542,8 +554,7 @@ describe('the chat’s own commands', () => {
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) }), '', dir);
     const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
     vi.unstubAllEnvs();
-    // Its input is no socket: bash reads the home's `.bashrc` where it is one, and says so where that is closed.
-    const run = (line: string): Promise<string> => new Promise((resolve) => { execFile('/bin/sh', ['-c', 'exec "$0" "$1" </dev/null', prefix, line], { cwd: dir, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
+    const run = lineRun(prefix, dir);
     try {
       expect([await run(`PATH="${guard}:$PATH" && rm gone.txt`), existsSync(join(dir, 'gone.txt'))]).toEqual(['guarded\n', false]);
       expect(await run('nice -n 5 echo ran')).toBe('ran\n');
@@ -552,6 +563,71 @@ describe('the chat’s own commands', () => {
       await run(`echo x >> "${join(guard, 'rm')}"; echo x > "${join(guard, 'new')}"`);
       expect([readFileSync(join(guard, 'rm'), 'utf8').endsWith('"$@"\n'), existsSync(join(guard, 'new'))]).toEqual([true, false]);
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  /** The chat's CLI on a home of its own, beside another session's output. `line` runs one as the CLI runs its hooks and
+   *  servers too, by its prefix alone; `bash` runs a command: its hooks, its question, then the line, or why it was refused. */
+  const savedHome = async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base'), home = realpathSync(await tempDir()), project = join(home, 'projects', 'p'), saved = join(project, 's1', 'tool-results'), other = join(project, 's2', 'tool-results', 'b2.txt');
+    mkdirSync(join(project, 's2', 'tool-results'), { recursive: true });
+    writeFileSync(other, 'held');
+    vi.stubEnv('CLAUDE_CONFIG_DIR', home);
+    const ctx = toolCtx(dir);
+    const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => 'full-auto' } }) }), '', dir);
+    onTestFinished(async () => { vi.unstubAllEnvs(); harness.done?.(); await endTurn(dir, 't1'); });
+    const line = lineRun((await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', dir);
+    /** A call of the session named, whose log the CLI's hooks are told. */
+    const called = (session: string): Promise<void> => hooked(harness, 'ls', join(project, `${session}.jsonl`));
+    const bash = async (command: string): Promise<string> => {
+      await hooked(harness, command, join(project, 's1.jsonl'));
+      const said = await harness.options.canUseTool?.('Bash', { command }, ask);
+      return said?.behavior === 'deny' ? said.message : line(command);
+    };
+    return { home, project, saved, other, output: join(saved, 'b1.txt'), line, called, bash };
+  };
+
+  // The CLI makes the folder with its first long output, after the sandbox is drawn, and names it on every call.
+  inSandbox('read a long output of their own session back, and nothing else of the CLI’s home', async () => {
+    const { home, project, saved, other, output, line, bash } = await savedHome();
+    const login = join(home, '.credentials.json'), link = join(saved, 'link.txt');
+    expect(await bash('echo ran')).toBe('ran\n');
+    mkdirSync(saved, { recursive: true });
+    writeFileSync(output, 'first\nneedle\nlast\n');
+    symlinkSync(login, link);
+    expect([await bash(`grep -n needle "${output}"`), await bash(`tail -n 1 "${output}"`)]).toEqual(['2:needle\n', 'last\n']);
+    const beside = [join(project, 's1.jsonl'), join(project, 's2.jsonl'), join(home, 'settings.json')];
+    for (const file of [login, ...beside]) writeFileSync(file, 'held');
+    // The `..` is the line's own, not resolved here.
+    for (const file of [login, ...beside, other, link, `${saved}/../../s2/tool-results/b2.txt`]) {
+      // A login's own file is refused by its name, before where it lies is read.
+      expect(await bash(`cat "${file}"`), file).toContain(file === login ? 'not run: it reads a secret' : 'not run: it opens a folder where keys and logins are kept');
+      // What the CLI starts with no question, a hook or a server, is held by the sandbox alone.
+      expect(await line(`cat "${file}"`), file).not.toContain('held');
+    }
+    await line(`echo x >> "${output}"; echo x > "${join(saved, 'new')}"`);
+    expect([readFileSync(output, 'utf8'), existsSync(join(saved, 'new'))]).toEqual(['first\nneedle\nlast\n', false]);
+  }, 60_000);
+
+  inSandbox('read no output of a session the CLI has left, and run on once the folder of outputs is gone or a link', async () => {
+    const { project, saved, other, output, line, called } = await savedHome();
+    mkdirSync(saved, { recursive: true });
+    writeFileSync(output, 'needle\n');
+    const read = async (file: string, word: string): Promise<boolean> => (await line(`cat "${file}"`)).includes(word);
+    await called('s1');
+    expect(await read(output, 'needle')).toBe(true);
+    // A session with no long output yet: the folder of the one before is closed, though nothing takes its place.
+    await called('s3');
+    expect([await read(output, 'needle'), await read(other, 'held'), await line('echo ran')]).toEqual([false, false, 'ran\n']);
+    await called('s2');
+    expect([await read(output, 'needle'), await read(other, 'held')]).toEqual([false, true]);
+    await called('s1');
+    expect([await read(output, 'needle'), await read(other, 'held')]).toEqual([true, false]);
+    renameSync(saved, `${saved}-moved`);
+    await called('s1');
+    expect(await line('echo ran')).toBe('ran\n');
+    symlinkSync(join(project, 's2', 'tool-results'), saved);
+    await called('s1');
+    expect([await read(join(saved, 'b2.txt'), 'held'), await read(other, 'held'), await line('echo ran')]).toEqual([false, false, 'ran\n']);
   }, 60_000);
 
   inSandbox('are kept from the daemon’s own socket, where it answers, by the launch the chat really gets', async () => {

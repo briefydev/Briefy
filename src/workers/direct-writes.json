@@ -4,7 +4,6 @@
   "src/workers/deps.ts": 1,
   "src/workers/dry-run.ts": 1,
   "src/workers/held-hooks.ts": 1,
-  "src/workers/jail-prefix.ts": 1,
   "src/workers/own-config.ts": 1,
   "src/workers/own-plugins.ts": 1,
   "src/workers/raw-tools.ts": 1,

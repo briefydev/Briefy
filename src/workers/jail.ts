@@ -244,7 +244,7 @@ export const keptFromWorkers = (path: string, home: string = homedir()): boolean
 export const keptSecret = (path: string, home: string = homedir()): boolean => secretPlace(path, home) || ownHome(path);
 /** `path` is one of `dirs` or under one. A file not made yet is placed by the folders it would be in: a home under /tmp
  *  is /private/tmp's on macOS. */
-const liesIn = (path: string, dirs: readonly string[]): boolean => { const at = onDiskSoFar(path); return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`)); };
+export const liesIn = (path: string, dirs: readonly string[]): boolean => { const at = onDiskSoFar(path); return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`)); };
 /** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptSecret` that is a secret. The
  *  temp folder is none, wherever your TMPDIR puts it. `secretToRead`: the same of a read alone, to which a dot folder you
  *  named is open; a change there still asks. */
