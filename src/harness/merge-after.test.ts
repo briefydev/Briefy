@@ -16,6 +16,7 @@ import { checksLine, gatedRecord, pinnedWhole, ranIn, runnerIn, verdictSaid } fr
 import { landWhere } from './merge-into.js';
 import { markMerged } from './landed.js';
 import { git, inCheckout, mergeTask } from './results.js';
+import { toolHome } from '../core/paths.js';
 import { readyTask } from './task-fixture.js';
 import { transcriptLines } from '../ui/conversation.js';
 import { initial, reduce } from '../ui/state.js';
@@ -355,6 +356,14 @@ describe('a check run in a throwaway checkout', () => {
     ] });
     expect(ran.map((c) => [c.name, c.ok])).toEqual([['flaky', true], ['broken', false]]);
     expect(existsSync(marker)).toBe(true);
+  }, 60_000);
+
+  onHost('gives a merge’s checks the tool homes the tasks’ checks had, and lets them write there', async () => {
+    const run = runnerIn(await tempRepo(), { whole: true });
+    if (!run.ok) throw new Error(run.error);
+    const names = ['GOPATH', 'CARGO_HOME', 'GRADLE_USER_HOME', 'MAVEN_USER_HOME', 'DOTNET_CLI_HOME'];
+    const ran = await run.value({ name: 'homes', run: `for home in ${names.map((name) => `"$${name}"`).join(' ')}; do mkdir -p "$home" && echo "$home"; done` });
+    expect([ran.ok, ran.evidence.split('\n')]).toEqual([true, ['go', 'cargo', 'gradle', 'maven-wrapper', 'dotnet'].map((home) => join(toolHome(), home))]);
   }, 60_000);
 
   // A merge's checks, a proof's and a probe's run here, the code as unread as a task's: no door of Briefy's is theirs. This

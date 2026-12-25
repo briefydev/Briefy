@@ -64,6 +64,14 @@ describe('the door of one run of a check', () => {
     expect(ran.refused).toEqual(['github.com', 'odd-port.example']);
   });
 
+  onHost('names the work whose installs the run sees, and none for a run of nobody’s work', async () => {
+    const through = vi.fn<NonNullable<Jailed['through']>>(() => COMMAND), run = () => atCheckDoor({ ...COMMAND, through }, () => Promise.resolve({ exit: 0 }));
+    off.push(checksReachBy(REPO, () => ({ allows: () => Promise.resolve(false), answers: () => '', installs: () => 'g7' })));
+    await reachingAs(REPO, '4', run);
+    await run();
+    expect(through.mock.calls).toEqual([[expect.any(Number), true, 'g7'], [expect.any(Number), false, undefined]]);
+  });
+
   onHost('lets through what the policy of the work allows, and no other site, and nothing once that policy is gone', async () => {
     const server = createServer((_req, res) => { res.end('the site'); }).unref(), site = await listenLocal(server);
     policy(({ host }) => Promise.resolve(host === '127.0.0.1'));

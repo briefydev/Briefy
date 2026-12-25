@@ -26,6 +26,8 @@ const cargoHome = (env: NodeJS.ProcessEnv, home: string): string | null => named
 const bunInstall = (env: NodeJS.ProcessEnv, home: string): string | null => folderIn(namedOr(env, 'BUN_INSTALL', () => join(home, '.bun')), 'install');
 
 type At = (env: NodeJS.ProcessEnv, home: string) => string | null;
+type Row = { readonly name?: string; readonly at: At; readonly stores?: string };
+type Found = { readonly name?: string; readonly dir: string; readonly stores?: string };
 /** **The packages your package managers downloaded**, where each keeps them: read as you read them, a dependency's source
  *  among them. Opened with no variable set, since a jailed command's own downloads go to Briefy's tool home
  *  (`scratch.ts toolHomeEnv`). Each is the packages' folder alone, never the tool's home around it: Cargo's holds
@@ -45,14 +47,24 @@ const DOWNLOADED: readonly (At | { readonly at: At; readonly stores: string })[]
   (env, home) => join(userCache(env, home), 'pnpm'),
 ];
 
+/** **Where you keep the SDKs and toolchains your projects build with**, by the variable each tool reads: yours reach a
+ *  worker as you set them (`env.ts`), and the folder one names is opened. */
+const LOCATIONS: readonly string[] = ['ANDROID_HOME', 'ANDROID_SDK_ROOT', 'ANDROID_NDK_HOME', 'ANDROID_NDK_ROOT', 'JAVA_HOME', 'DEVELOPER_DIR', 'GOROOT', 'RUSTUP_HOME', 'DOTNET_ROOT'];
+/** Android Studio's own SDK folder, named where you name none: a project finds it by `local.properties`, which git ignores
+ *  and a new checkout lacks. */
+const androidSdk: At = (env, home) => (['ANDROID_HOME', 'ANDROID_SDK_ROOT'].some((name) => (env[name] ?? '') !== '') ? null : join(home, ...(process.platform === 'darwin' ? ['Library', 'Android', 'sdk'] : ['Android', 'Sdk'])));
+
+const SDKS: readonly Row[] = [{ name: 'ANDROID_HOME', at: androidSdk }, ...LOCATIONS.map((name) => ({ at: (env: NodeJS.ProcessEnv) => namedOr(env, name, () => null) }))];
+
 /** **What you installed under a cache**, where its tool looks for it. A jailed command's XDG cache is its jail's own
  *  (`scratch.ts cacheHome`), so a browser, a binary or a model you downloaded is named to it by the variable its tool
  *  reads, and opened read-only. Each default is the tool's own: Playwright's registry, Cypress's binary (`cachedir`),
  *  Deno's modules (`deno info`), Puppeteer's configuration, Corepack's package managers (`COREPACK_HOME`, read in its
  *  source), huggingface_hub's hub — never `HF_HOME` whole, which holds the token — and torch.hub's home. node-gyp's
  *  headers on macOS (env-paths) are opened alone: npm warns on every command that names its `devdir`, and on Linux they
- *  follow the jail's own XDG cache. */
-const INSTALLED: readonly { readonly name?: string; readonly at: At; readonly stores?: string }[] = [
+ *  follow the jail's own XDG cache. So are the Electrons you downloaded (`@electron/get`, each by a hash of its address):
+ *  its reader fails on one it sees and cannot open. */
+const INSTALLED: readonly Row[] = [
   { name: 'PLAYWRIGHT_BROWSERS_PATH', at: (env, home) => namedOr(env, 'PLAYWRIGHT_BROWSERS_PATH', () => join(userCache(env, home), 'ms-playwright')) },
   { name: 'CYPRESS_CACHE_FOLDER', at: (env, home) => namedOr(env, 'CYPRESS_CACHE_FOLDER', () => join(userCache(env, home), 'Cypress')) },
   { name: 'DENO_DIR', at: (env, home) => namedOr(env, 'DENO_DIR', () => join(userCache(env, home), 'deno')) },
@@ -63,13 +75,17 @@ const INSTALLED: readonly { readonly name?: string; readonly at: At; readonly st
     return hfHome === null ? null : join(hfHome, 'hub');
   })) },
   { name: 'TORCH_HOME', at: (env, home) => namedOr(env, 'TORCH_HOME', () => join(xdgCache(env, home), 'torch')) },
-  { at: (_, home) => (process.platform === 'darwin' ? join(home, 'Library', 'Caches', 'node-gyp') : null) },
+  ...['node-gyp', 'electron'].map((name) => ({ at: (_: NodeJS.ProcessEnv, home: string) => (process.platform === 'darwin' ? join(home, 'Library', 'Caches', name) : null) })),
   ...DOWNLOADED.map((d) => (typeof d === 'function' ? { at: d } : d)),
 ];
 
-/** The variables `INSTALLED` names: a worker's environment keeps them as you set them (`env.ts`), a relative one too. */
-export const INSTALLED_NAMES: readonly string[] = INSTALLED.flatMap((i) => i.name ?? []);
+/** The variables `INSTALLED` names, and your own locations: a worker's environment keeps them as you set them (`env.ts`), a relative one too. */
+export const INSTALLED_NAMES: readonly string[] = [...new Set([...INSTALLED.flatMap((i) => i.name ?? []), ...LOCATIONS])];
 
-/** The folders of `INSTALLED` that are there, each with the variable that names it, read off the daemon's environment. */
-export const installedCaches = (home: string, env: NodeJS.ProcessEnv = process.env): readonly { readonly name?: string; readonly dir: string; readonly stores?: string }[] =>
-  INSTALLED.flatMap(({ name, at, stores }) => { const dir = at(env, home); return dir !== null && existing([dir]).length > 0 ? [{ ...(name === undefined ? {} : { name }), ...(stores === undefined ? {} : { stores }), dir }] : []; });
+/** The folders of `rows` that are there, each with the variable that names it, read off the daemon's environment. */
+const foundOf = (rows: readonly Row[]) => (home: string, env: NodeJS.ProcessEnv = process.env): readonly Found[] =>
+  rows.flatMap(({ name, at, stores }) => { const dir = at(env, home); return dir !== null && existing([dir]).length > 0 ? [{ ...(name === undefined ? {} : { name }), ...(stores === undefined ? {} : { stores }), dir }] : []; });
+export const installedCaches = foundOf(INSTALLED);
+/** Your SDKs' folders: programs you installed, not downloads, so none is looked through for logins (`cache-logins.ts`), which
+ *  in an SDK's many thousand files would hold up every jail. Named only where you name none: yours are in the environment. */
+export const sdkFolders = foundOf(SDKS);

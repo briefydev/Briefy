@@ -41,9 +41,9 @@ import { runCommand } from './raw-tools.js';
 import { openLaunch } from '../tools/session-launch.js';
 import { ended, hostBackend, onHost, signalPid } from './jail-fixture.js';
 import { pinnedDirs } from './daemon-git.js';
-import { picturesOf } from './scratch.js';
+import { installsOf, keepInstalls, picturesOf } from './scratch.js';
 import { jailSpecOf, real, type Jail, type JailBackend } from './jail.js';
-import { paths, socketTooLong } from '../core/paths.js';
+import { paths, socketTooLong, toolHome } from '../core/paths.js';
 import { spawnEnv, workerEnv } from './env.js';
 import * as environment from './worker-git.js';
 import * as homes from './agent-homes.js';
@@ -553,6 +553,21 @@ describe('a finished task’s checkout', () => {
     expect({ recycled, old: existsSync(lease.worktree.path), added: calls.filter((l) => l.includes(' worktree add ')).length, moved: calls.filter((l) => l.includes(' worktree move ')).length }).toEqual({ recycled: true, old: false, added: 0, moved: 1 });
     // The spare booted on the recycled checkout is the worker the next task got.
     expect(next.value.worker.id).toBe(spare);
+  });
+
+  it('keeps what the finished task’s Maven builds installed for that task alone, also in its next checkout', async () => {
+    const { pool, lease } = await finished();
+    const installs = (id: string, worktree: string): string => join(toolHome(), 'maven', 'installed', installsOf({ id, goalId: null, worktree }), 'module');
+    mkdirSync(installs(TASK, lease.worktree.path), { recursive: true });
+    await pool.recycle?.(lease.worktree);
+    keepInstalls({ id: TASK, worktree: lease.worktree.path });
+    const other = await pool.acquire({ adapter: 'codex', taskId: '2', mode: 'implement', branch: 'feat/two' });
+    const again = await pool.acquire({ adapter: 'codex', taskId: TASK, mode: 'implement', branch: 'feat/one', fresh: false });
+    if (!other.ok || !again.ok) throw new Error('no checkout');
+    const seen = [existsSync(installs('2', other.value.worktree.path)), existsSync(installs(TASK, again.value.worktree.path))];
+    await pool.close();
+    rmSync(join(toolHome(), 'maven'), { recursive: true, force: true });
+    expect(seen).toEqual([false, true]);
   });
 
   // Review of #933: the slot kept its worker's installed folders and its own git dir, and an unchanged lockfile says
@@ -1164,12 +1179,15 @@ describe('whose work a worker runs', () => {
 
   it('opens the user’s work without the terminal’s environment where none is held, with a worker’s own, and says so once on its row', async () => {
     const { pool, spawned, events } = await ownOn({ terminalOf: () => undefined });
+    vi.stubEnv('DEPLOY_TOKEN', HELD);
+    vi.stubEnv('JAVA_HOME', '/opt/jdk');
     try {
       const own = await start(pool, OWN), next = await pool.rotate(own, null);
       if (!next.ok) throw new Error(next.error);
       expect([kind(own), kind(next.value)]).toEqual([['off', true], ['off', true]]);
       expect(envOf(spawned, own.worker.id)).toMatchObject(Object.fromEntries(Object.entries(workerEnv()).filter(([name]) => ['HOME', 'USER', 'LANG'].includes(name))));
-      expect(envOf(spawned, own.worker.id)).not.toHaveProperty('JAVA_HOME');
+      expect(envOf(spawned, own.worker.id)).toMatchObject({ JAVA_HOME: '/opt/jdk' });
+      expect(JSON.stringify(envOf(spawned, own.worker.id))).not.toContain(HELD);
       expect(notesIn(events)).toEqual([[OWN, expect.stringContaining('The environment of the terminal this task was typed in is not available')]]);
     } finally { await pool.close(); }
   });

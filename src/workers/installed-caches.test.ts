@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { installedCaches } from './installed-caches.js';
+import { installedCaches, sdkFolders } from './installed-caches.js';
 import { tempDir } from './fixture.js';
 
 /** A home holding each folder, under its tool's default. */
@@ -32,6 +32,15 @@ describe('what you installed under a cache', () => {
     const home = await homeWith(['hf/hub', 'xdg/torch', 'models']);
     expect(installedCaches(home, { HF_HOME: join(home, 'hf'), XDG_CACHE_HOME: join(home, 'xdg') }).map((c) => c.dir)).toEqual([join(home, 'hf/hub'), join(home, 'xdg/torch')]);
     expect(installedCaches(home, { HUGGINGFACE_HUB_CACHE: join(home, 'models') }).map((c) => c.dir)).toEqual([join(home, 'models')]);
+  });
+
+  it('finds the SDKs your variables name, apart from the downloads looked through for logins, and names Android’s own default where you name none', async () => {
+    const sdk = process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk', home = await homeWith([sdk, 'mine/sdk', 'jdk']);
+    expect(sdkFolders(home, {})).toEqual([{ name: 'ANDROID_HOME', dir: join(home, sdk) }]);
+    // Yours stands: Android's tools stop where two variables name two SDKs.
+    const yours = { ANDROID_SDK_ROOT: join(home, 'mine/sdk'), JAVA_HOME: join(home, 'jdk'), GOROOT: join(home, 'gone') };
+    expect(sdkFolders(home, yours)).toEqual([{ dir: join(home, 'mine/sdk') }, { dir: join(home, 'jdk') }]);
+    expect(installedCaches(home, yours)).toEqual([]);
   });
 
   it('opens nothing for a value its tool reads itself: a relative one, or `0`', async () => {

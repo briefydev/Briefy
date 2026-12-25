@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { ChildProcess, execFile, spawnSync, type ExecException } from 'node:child_process';
 import { connect, createServer, Server } from 'node:net';
+import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { moveHome, spawnDaemon } from '../core/runtime.js';
@@ -15,7 +16,7 @@ import { terminalWith } from './terminal-env-fixture.js';
 import { BORN, OWNER } from './owner-mark.js';
 import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
-import { createScratches, picturesOf } from './scratch.js';
+import { createScratches, installsOf, picturesOf, scratchKey } from './scratch.js';
 import { jailFor, jailForCheckout, jailSpecOf, type JailBackend } from './jail.js';
 import { paths, toolHome } from '../core/paths.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
@@ -113,12 +114,24 @@ const resetProbes = (): void => {
   vi.useRealTimers();
 };
 
+/** Maven's as a wrapped line passes them: one place for downloads, and one of its own for what `work` installs. */
+const mavenArgs = (work: string): string =>
+  `MAVEN_ARGS=-Dmaven.repo.local=${join(toolHome(), 'maven')} -Dmaven.repo.local.tail=${join(homedir(), '.m2', 'repository')} -Daether.enhancedLocalRepository.split=true -Daether.enhancedLocalRepository.remotePrefix= -Daether.enhancedLocalRepository.localPrefix=installed/${work}`;
+
 /** The tool home's settings as a wrapped line passes them (`scratch.ts toolHomeEnv`): Go, Cargo, pip, uv, bun and yarn
- *  write Briefy's one tool home, never the person's. */
-const toolArgs = (): readonly string[] => {
+ *  write Briefy's one tool home, never the person's, and so do the tools of Java, .NET, iOS, Electron and Android. */
+const toolArgs = (scratch: string | undefined, work: string): readonly string[] => {
   const home = toolHome();
   return [`GOPATH=${join(home, 'go')}`, `GOMODCACHE=${join(home, 'go', 'pkg', 'mod')}`, `GOCACHE=${join(home, 'go-build')}`, `CARGO_HOME=${join(home, 'cargo')}`,
-    `PIP_CACHE_DIR=${join(home, 'pip')}`, `UV_CACHE_DIR=${join(home, 'uv')}`, `BUN_INSTALL_CACHE_DIR=${join(home, 'bun')}`, `YARN_GLOBAL_FOLDER=${join(home, 'yarn')}`];
+    `PIP_CACHE_DIR=${join(home, 'pip')}`, `UV_CACHE_DIR=${join(home, 'uv')}`, `BUN_INSTALL_CACHE_DIR=${join(home, 'bun')}`, `YARN_GLOBAL_FOLDER=${join(home, 'yarn')}`,
+    // With no scratch of its own, a build leaves no daemon behind it.
+    `GRADLE_USER_HOME=${join(scratch !== undefined && process.platform === 'linux' ? scratch : home, 'gradle')}`,
+    `GRADLE_OPTS=${scratch === undefined ? '-Dorg.gradle.daemon=false' : `"-Dorg.gradle.daemon.registry.base=${join(scratch, 'gradle-daemon')}"`}`, `MAVEN_USER_HOME=${join(home, 'maven-wrapper')}`, mavenArgs(work),
+    `CP_HOME_DIR=${join(home, 'cocoapods')}`, `CP_CACHE_DIR=${join(home, 'cocoapods-cache')}`, `ANDROID_USER_HOME=${join(home, 'android')}`,
+    `electron_config_cache=${join(home, 'electron')}`, `ELECTRON_BUILDER_CACHE=${join(home, 'electron-builder')}`, `DOTNET_CLI_HOME=${join(home, 'dotnet')}`, 'DOTNET_GENERATE_ASPNET_CERTIFICATE=false', `DOTNET_CLI_TELEMETRY_OPTOUT=${process.env['DOTNET_CLI_TELEMETRY_OPTOUT'] ?? '1'}`, `DOTNET_SDK_VULNERABILITY_CHECK_DISABLE=${process.env['DOTNET_SDK_VULNERABILITY_CHECK_DISABLE'] ?? 'true'}`, `NUGET_HTTP_CACHE_PATH=${join(home, 'nuget-http')}`,
+    ...(existsSync(join(homedir(), '.nuget', 'packages')) ? [`NUGET_FALLBACK_PACKAGES=${join(homedir(), '.nuget', 'packages')}`] : []),
+    ...(process.platform === 'darwin' ? [`ELECTRON_CACHE=${join(home, 'electron')}`, 'ELECTRON_DOWNLOAD_CACHE_MODE=1'] : []),
+    ...(process.platform === 'darwin' && !existsSync(join(homedir(), 'Library', 'Caches', 'node-gyp')) ? [`npm_package_config_node_gyp_devdir=${join(home, 'node-gyp')}`] : [])];
 };
 
 describe('worker Git probe', () => {
@@ -271,7 +284,8 @@ describe('worker environment', () => {
         expect([env['TMPDIR'], env['TMP'], env['TEMP']]).toEqual([scratch, scratch, scratch]);
         expect([env['BRIEFY_SOCKET_SCRATCH'], env['GOCACHE']]).toEqual([scratch, join(toolHome(), 'go-build')]);
         const wrapped = boundary.wrap('/bin/true', []);
-        expect(wrapped.args.slice(-14)).toEqual([`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, ...toolArgs(), `XDG_CACHE_HOME=${join(scratch, 'cache')}`, '/bin/true']);
+        const told = [`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, ...toolArgs(scratch, basename(scratch)), `XDG_CACHE_HOME=${join(scratch, 'cache')}`, '/bin/true'];
+        expect(wrapped.args.slice(-told.length)).toEqual(told);
         // A CLI's own environment names no cache a worker writes, and a room's CLI on a terminal keeps the one it names.
         expect(env['XDG_CACHE_HOME']).toBeUndefined();
         expect(boundary.wrapOnTty('/bin/true', []).args.filter((a) => a.startsWith('XDG_CACHE_HOME='))).toEqual([]);
@@ -298,18 +312,33 @@ describe('worker environment', () => {
     } finally { scratches.close(); rmSync(root, { recursive: true, force: true }); }
   });
 
+  it('shows a Maven build what the same work installed: its goal’s, else its checkout’s, in a merge’s checkout too', () => {
+    const scratches = createScratches(), git = { writable: [], guarded: [] };
+    const worker = (worktree: string, more: { readonly goalFiles?: string } = {}) => jailFor({ backend: 'seatbelt', worktree, writable: [], net: 'none', home: '/w', denied: [], guarded: [], vendor: [], scratch: scratches.for(worktree), ...more });
+    const seen = (args: readonly string[]): string | undefined => args.map((arg) => /^MAVEN_ARGS=.*localPrefix=installed\/(\S+)$/u.exec(arg)?.[1]).find((work) => work !== undefined);
+    try {
+      const alone = worker('/a/one'), own = installsOf({ id: '1', goalId: null, worktree: '/a/one' }), goal = worker('/a/two', { goalFiles: '/goal-files/g7' });
+      expect([alone, alone.forChecks(), goal, goal.forChecks()].map((jail) => seen(jail.wrap('/bin/true', []).args))).toEqual([own, own, 'g7', 'g7']);
+      expect([installsOf({ id: '2', goalId: 'g7', worktree: '/a/two' }), installsOf({ id: '3', goalId: null, worktree: null })]).toEqual(['g7', '3']);
+      const merge = (dir: string) => jailForCheckout('seatbelt', dir, git).forChecks().wrap('/bin/true', []);
+      expect([merge('/m/one').through?.(47124, true, own), merge('/m/two').through?.(47124, true, 'g7')].map((run) => seen(run?.args ?? []))).toEqual([own, 'g7']);
+      // A run of nobody's work sees its own checkout's alone.
+      expect(new Set([own, seen(worker('/a/three').wrap('/bin/true', []).args), seen(merge('/m/one').args), seen(merge('/m/two').args)]).size).toBe(4);
+    } finally { scratches.close(); }
+  });
+
   it('gives a goal branch check the tool home though its jail has no scratch', () => {
     // go-http (2026-12-05): the goal check failed at setup on ~/Library/Caches a moment after its task's check passed.
     // It runs offline, on the caches its tasks' runs left warm in the one tool home.
-    const jail = jailForCheckout('seatbelt', '/goal/branch', { writable: [], guarded: [] });
+    const jail = jailForCheckout('seatbelt', '/goal/branch', { writable: [], guarded: [] }), told = toolArgs(undefined, scratchKey('/goal/branch'));
     for (const boundary of [jail, jail.forChecks()]) {
       const args = boundary.wrap('/bin/true', []).args, env = args.lastIndexOf('/usr/bin/env');
-      expect([args.slice(env - 4, env + 1), args.slice(-9)]).toEqual([['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own', '/usr/bin/env'], [...toolArgs(), '/bin/true']]);
+      expect([args.slice(env - 4, env + 1), args.slice(-told.length - 1)]).toEqual([['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own', '/usr/bin/env'], [...told, '/bin/true']]);
     }
   });
 
   it('gives each command of the daemon’s own jails a cache of its own, a merge’s gate as a goal’s check', () => {
-    // A merge's gate has neither a scratch nor a cache (`merge-after.ts runnerIn`), and runs the branch's code: its cache
+    // A merge's gate has no scratch (`merge-after.ts runnerIn`), and runs the branch's code: its XDG cache
     // is made for the one command, never shared with the next, never your closed `~/.cache`.
     const gate = jailFor({ backend: 'seatbelt', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
     const npm = ['/usr/bin/env', `npm_config_cache=${join(toolHome(), 'npm')}`, 'npm_config_prefer_offline=true'];
@@ -339,6 +368,19 @@ describe('worker environment', () => {
     expect(open).toMatchObject({ ...THEIRS, TMPDIR: '/scratch', BRIEFY_GOAL_FILES: '/goal' });
     expect(open).not.toHaveProperty('GOCACHE');
     expect(started('seatbelt')).toMatchObject({ GOPATH: join(toolHome(), 'go'), CARGO_HOME: join(toolHome(), 'cargo') });
+  });
+
+  it('keeps the variables that name where your SDKs are, and still no secret beside them', () => {
+    const named = { ANDROID_HOME: '/sdk', ANDROID_SDK_ROOT: '/sdk', JAVA_HOME: '/jdk', DEVELOPER_DIR: '/Applications/Xcode-beta.app/Contents/Developer', GOROOT: '/go' };
+    expect(workerEnv({ PATH: '/bin', ...named, ANDROID_KEYSTORE_PASSWORD: 'x', JAVA_TOOL_OPTIONS: '-Dtoken=x', GRADLE_OPTS: '-Dtoken=x' })).toEqual({ PATH: '/bin', ...named });
+  });
+
+  it('gives each task a Gradle daemon registry of its own, and on Linux a Gradle home', () => {
+    const of = (scratch: string): Record<string, string> => spawnEnv({ port: 0, jail: { scratch } });
+    const [one, two] = [of('/s/one'), of('/s/two')];
+    expect([one['GRADLE_OPTS'], two['GRADLE_OPTS']]).toEqual(['one', 'two'].map((s) => `"-Dorg.gradle.daemon.registry.base=/s/${s}/gradle-daemon"`));
+    expect(one['GRADLE_USER_HOME']).toBe(join(process.platform === 'linux' ? '/s/one' : toolHome(), 'gradle'));
+    expect(one['CP_HOME_DIR']).toBe(two['CP_HOME_DIR']);
   });
 
   it('keeps the variables that name where you installed a tool’s browsers or models, as you set them', () => {

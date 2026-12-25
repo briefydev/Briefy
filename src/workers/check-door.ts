@@ -27,6 +27,8 @@ export type CheckReach = {
   readonly answers: () => string;
   /** Whether you said no to this site for the work's own worker. A card nobody answered is no such answer. */
   readonly refused?: (host: string) => boolean;
+  /** The work whose installs its runs see, in whatever checkout they run (`scratch.ts installsOf`). */
+  readonly installs?: () => string;
 };
 type ReachOf = (work: string) => CheckReach;
 const policies = new Map<string, ReachOf>();
@@ -194,6 +196,8 @@ export const lookedInto = async <T extends Look>(run: Promise<T>, signal?: Abort
   const { tried, ...ran } = await run;
   return { ...ran, ...(await tried?.(signal)) };
 };
+/** The work whose installs a run sees; undefined, its own checkout's, for a run of nobody's work. */
+const installsOn = (scope: Scope | undefined): string | undefined => scope?.reach?.installs?.();
 /** A check whose launch failed, so nothing of it ran. */
 export class NotLaunched extends Error {}
 /** One run of an open worker's check: the network is the machine's, and a push it makes asks as one of the worker's does. */
@@ -239,7 +243,7 @@ const doored = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T 
   try {
     const port = (await door.listening?.()) ?? 0;
     if (port === 0) return refusing(await run(jailed, {}, () => 0), [EVERY_SITE]);
-    const own = ownNames(), told = await trusting({ ...door.env(CHECK), NO_PROXY: own, no_proxy: own }, { open }), at = jailed.through(port, open);
+    const own = ownNames(), told = await trusting({ ...door.env(CHECK), NO_PROXY: own, no_proxy: own }, { open }), at = jailed.through(port, open, installsOn(scope));
     const ran = await watched(port, (started) => run(at, told, clock.waited, started));
     return refusing(ran, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
   } finally {

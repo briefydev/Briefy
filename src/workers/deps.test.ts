@@ -48,15 +48,13 @@ describe('what a fresh checkout is missing', () => {
     expect(await installedDirs(repo, ignoresAll)).toEqual(['node_modules']);
   });
 
-  // A fresh install's drive, 2026-12-10: the repo held cargo's `target` (a chat line had built there), the goal's
-  // checkout got it as a link, and the goal's own `cargo test` could not open its build lock in the jail: finished
-  // work read as `cargo test ✗` and did not land. A build's folder is written by every build; it is no install.
-  it('does not take cargo’s build folder for an install, to link or to clone', async () => {
-    const repo = await repoWith(['target', 'vendor']);
+  // A build's folder is written by every build, its lock first, and a link to one is read-only in the jail: no install.
+  it('does not take the folder cargo or Gradle builds in for an install, to link or to clone', async () => {
+    const repo = await repoWith(['target', '.gradle', 'vendor']);
     for (const how of [{}, { clone: true }] as const) {
       const worktree = await mkdtemp(join(tmpdir(), 'briefy-wt-'));
       const placed = await installInto(repo, worktree, ignoresAll, how);
-      expect([[...placed.linked, ...placed.cloned], existsSync(join(worktree, 'target'))]).toEqual([['vendor'], false]);
+      expect([[...placed.linked, ...placed.cloned], ['target', '.gradle'].filter((built) => existsSync(join(worktree, built)))]).toEqual([['vendor'], []]);
     }
   });
 

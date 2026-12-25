@@ -4,17 +4,19 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { chmod, mkdir } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { existing, notLink, real, realBeside, realFolders } from './jail-paths.js';
-import { installedCaches } from './installed-caches.js';
-import { outOfTheWay, removeBehind } from './left-behind.js';
+import { installedCaches, sdkFolders } from './installed-caches.js';
+import { outOfTheWay, removeBehind, removeWhere } from './left-behind.js';
 import type { Jail } from './jail.js';
-import { SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
+import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 
 const PRIVATE = 0o700;
 const KEY_CHARS = 16;
+/** The folder of what sandboxed builds install, in the Maven repository they share. */
+const INSTALLED = 'installed';
 /** Leave room for a normal mkdtemp prefix, its six random characters, and the service's socket filename. */
 const SOCKET_ROOM = 40;
 /** In a lease, the scratch sits straight in the lease's own, its one socket grant: a test run's home lies under that
@@ -39,7 +41,7 @@ export const makeGoalFiles = async (goalId: string, root: string = paths.goalFil
   await chmod(root, PRIVATE);
   await chmod(dir, PRIVATE);
 };
-export const dropGoalFiles = async (goalId: string, root?: string): Promise<void> => { await outOfTheWay(goalFilesOf(goalId, root), `goal-${goalId}`); };
+export const dropGoalFiles = async (goalId: string, root?: string): Promise<void> => { await Promise.all([outOfTheWay(goalFilesOf(goalId, root), `goal-${goalId}`), dropInstalls(goalId)]); };
 /** A task's goal files folder, by its id: null for a task of no goal (`goal-waits.ts goalFilesOfTask`). */
 export type GoalFiles = (taskId: string) => string | null;
 /** …as a worker's jail takes it (`jail.ts`: writable, and named in its environment). */
@@ -48,23 +50,85 @@ export const goalFilesIn = (files: GoalFiles | undefined, taskId: string | null)
   return dir === null ? {} : { goalFiles: dir };
 };
 
-/** **One tool home, Briefy's, for every jailed command** (Homebrew builds this way). Go's modules and build cache, Cargo's registry, and pip's, uv's, bun's and yarn's caches
- *  are written there and kept warm between tasks: their defaults under the person's home are outside the jail's writable
+/** **Gradle's home and its daemon.** A daemon a build leaves running is held to its own jail, so another task's build must
+ *  never find it: each scratch has its own registry, and a jail with none leaves no daemon. Builds that share a home ask
+ *  each other for its locks over loopback; on Linux each jail has a loopback of its own, so a task's home is its own too. */
+const gradleEnv = (home: string, scratch?: string): Record<string, string> => ({
+  GRADLE_USER_HOME: join(scratch !== undefined && process.platform === 'linux' ? scratch : home, 'gradle'),
+  GRADLE_OPTS: scratch === undefined ? '-Dorg.gradle.daemon=false' : `"-Dorg.gradle.daemon.registry.base=${join(scratch, 'gradle-daemon')}"`,
+});
+/** **.NET's home**: its first-run marks, its tools' cache and NuGet's packages. NuGet's downloads have a name of their
+ *  own, as `XDG_DATA_HOME` would move them to your data folder. It looks in your own packages next, and stops where a
+ *  folder named for that is missing. A first run makes no development certificate: that goes to your certificate store. Its usage
+ *  data and its look for known problems of the SDK go to sites no build needs, so both are off unless you set them. */
+const dotnetEnv = (home: string): Record<string, string> => ({
+  DOTNET_CLI_HOME: join(home, 'dotnet'), DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false', DOTNET_CLI_TELEMETRY_OPTOUT: process.env['DOTNET_CLI_TELEMETRY_OPTOUT'] ?? '1', DOTNET_SDK_VULNERABILITY_CHECK_DISABLE: process.env['DOTNET_SDK_VULNERABILITY_CHECK_DISABLE'] ?? 'true', NUGET_HTTP_CACHE_PATH: join(home, 'nuget-http'),
+  ...Object.fromEntries(existing([join(homedir(), '.nuget', 'packages')]).map((yours) => ['NUGET_FALLBACK_PACKAGES', yours])),
+});
+/** **One tool home, Briefy's, for every jailed command** (Homebrew builds this way). Go's modules and build cache, Cargo's registry, and the homes and caches of pip, uv, bun,
+ *  yarn, Maven, .NET, CocoaPods, Electron and Android's tools are written there and kept warm between tasks: their defaults under the person's home are outside the jail's writable
  *  places (go-http, 2026-12-05: `go test` failed at setup), and a program put in `~/.bun/bin` would run outside the jail
- *  later. The real home stays read-only, so settings kept there for these tools (a company Go proxy) are not read. */
-const toolHomeEnv = (home: string = toolHome()): Record<string, string> => ({
+ *  later. The real home stays read-only, so settings kept there for these tools (a company Go proxy) are not read.
+ *  Maven reads your own downloads first (its `tail`, from 3.9), and its wrapper keeps the Mavens it installs in a home of its own. node-gyp takes its headers' folder by this name with no
+ *  warning from npm; the headers you have are read instead, and on Linux it follows the jail's XDG cache.
+ *  On macOS electron-builder keeps its Electron in your cache folder whatever Electron's own variable says: up to 26.9 one
+ *  of its own moves it, and from 26.10 it is told to write no cache (`ElectronDownloadCacheMode.ReadOnly`). */
+const toolHomeEnv = (work: string, scratch?: string, home: string = toolHome()): Record<string, string> => ({
   GOPATH: join(home, 'go'), GOMODCACHE: join(home, 'go', 'pkg', 'mod'), GOCACHE: join(home, 'go-build'), CARGO_HOME: join(home, 'cargo'),
   PIP_CACHE_DIR: join(home, 'pip'), UV_CACHE_DIR: join(home, 'uv'), BUN_INSTALL_CACHE_DIR: join(home, 'bun'), YARN_GLOBAL_FOLDER: join(home, 'yarn'),
+  ...gradleEnv(home, scratch), MAVEN_USER_HOME: join(home, 'maven-wrapper'), MAVEN_ARGS: mavenArgs(home, work),
+  CP_HOME_DIR: join(home, 'cocoapods'), CP_CACHE_DIR: join(home, 'cocoapods-cache'), ANDROID_USER_HOME: join(home, 'android'),
+  electron_config_cache: join(home, 'electron'), ELECTRON_BUILDER_CACHE: join(home, 'electron-builder'), ...dotnetEnv(home),
+  ...(process.platform === 'darwin' ? { ELECTRON_CACHE: join(home, 'electron'), ELECTRON_DOWNLOAD_CACHE_MODE: '1' } : {}),
+  ...(process.platform === 'darwin' && existing([join(homedir(), 'Library', 'Caches', 'node-gyp')]).length === 0 ? { npm_package_config_node_gyp_devdir: join(home, 'node-gyp') } : {}),
 });
+/** Maven's repository: a download is every sandbox's, and what `mvn install` puts there is seen by the same work alone. The
+ *  empty prefix leaves the downloads where they are. A Maven before 3.9, and one an older `mvnw` starts by its own jar, reads
+ *  none of this: it builds with what your own repository holds, which the jail only reads. */
+const mavenArgs = (home: string, work: string): string => [
+  `maven.repo.local=${join(home, 'maven')}`, `maven.repo.local.tail=${join(homedir(), '.m2', 'repository')}`,
+  ...['split=true', 'remotePrefix=', `localPrefix=${INSTALLED}/${work}`].map((set) => `aether.enhancedLocalRepository.${set}`),
+].map((set) => `-D${set}`).join(' ');
+/** The work a task's installs belong to: its goal, where it has one, or its own checkout. A merge of it and its checks in
+ *  other checkouts go by the same (`check-door.ts reachingAs`). */
+export const installsOf = (row: { readonly id: string; readonly goalId: string | null; readonly worktree: string | null }): string =>
+  row.goalId ?? (row.worktree === null || row.worktree === '' ? row.id : scratchKey(row.worktree, socketScratch() === undefined ? KEY_CHARS : LEASED_KEY_CHARS));
+/** …and a jail's: the work its run was told, else the goal or the checkout it was drawn for. */
+const installsIn = (s: Pick<Wrapped, 'installs' | 'goalFiles' | 'scratch' | 'worktree'>): string => s.installs ?? basename(s.goalFiles ?? s.scratch ?? scratchKey(s.worktree ?? ''));
+/** The folder of every work's installs, or null: nothing is followed through a link in the place of a folder above them. */
+const installsDir = (): string | null => {
+  const maven = join(toolHome(), 'maven'), dir = join(maven, INSTALLED);
+  return notLink(maven) && notLink(dir) ? dir : null;
+};
+const dropInstalls = async (work: string): Promise<void> => {
+  const dir = installsDir();
+  if (dir !== null) await outOfTheWay(join(dir, work), `installs-${work}`);
+};
+/** The installs of every work that `over` names, removed. */
+export const dropInstallsOf = async (over: (work: string) => boolean): Promise<void> => {
+  const dir = installsDir();
+  if (dir !== null) await removeWhere(dir, over);
+};
+/** A folder given another name in the same parent, in one step; false where it is not there. */
+const renamed = (from: string, to: string): boolean => attempt(() => { renameSync(from, to); }).ok;
+const moveInstalls = (from: string, to: string): void => {
+  const dir = installsDir();
+  if (dir !== null) renamed(join(dir, from), join(dir, to));
+};
+/** **A task's installs outlive its checkout**: its merge's checks need them, and so does a worker that takes the task up
+ *  again. They go by the checkout while it has one, as a spare's jail is drawn before it has a task, and by its id after. */
+const byCheckout = (id: string, worktree: string | null): string => installsOf({ id, goalId: null, worktree });
+export const keepInstalls = (row: { readonly id: string; readonly worktree: string | null }): void => { moveInstalls(byCheckout(row.id, row.worktree), row.id); };
+export const takeInstalls = (id: string, worktree: string): void => { moveInstalls(id, byCheckout(id, worktree)); };
 /** The names programs find their temporary folder by. */
 export const tempEnv = (dir: string): Readonly<Record<string, string>> => ({ TMPDIR: dir, TMP: dir, TEMP: dir });
 /** Whether there is a jail at all. Briefy's tool folders stand in for the person's, which a jail cannot write: with none, the person's are used. */
 const jailed = ({ backend }: Pick<Wrapped, 'backend'>): boolean => backend !== 'off';
 /** A jail that writes (a lease's scratch, or a goal branch's check that names a cache, `jail.ts jailForCheckout`) names
  *  the tool home too: the goal check runs offline, on what its tasks' runs left warm there. */
-export const scratchEnv = ({ backend, scratch, goalFiles, cache }: Pick<Wrapped, 'backend' | 'scratch' | 'goalFiles' | 'cache'>): Record<string, string> => ({
+export const scratchEnv = ({ backend, scratch, goalFiles, cache, ...of }: Pick<Wrapped, 'backend' | 'scratch' | 'goalFiles' | 'cache' | 'worktree' | 'installs'>): Record<string, string> => ({
   ...(scratch === undefined ? {} : { ...tempEnv(scratch), [SOCKET_SCRATCH]: scratch }),
-  ...(jailed({ backend }) && (scratch !== undefined || cache !== undefined) ? toolHomeEnv() : {}),
+  ...(jailed({ backend }) && (scratch !== undefined || cache !== undefined) ? toolHomeEnv(installsIn({ ...of, scratch, goalFiles }), scratch) : {}),
   ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }),
 });
 
@@ -115,7 +179,7 @@ export const jailTemps = (s: { readonly temps?: readonly string[]; readonly scra
  *  runs (`jail-home.ts`): what you installed there is named by its tool's own variable instead (`installedCaches`). Named
  *  by the jail's own wrapping alone, never in a CLI's environment: a CLI that runs outside the jail would read a cache
  *  its workers write. */
-type Wrapped = { readonly home: string; readonly backend?: string | undefined; readonly net?: string | undefined; readonly proxy?: number | undefined; readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly temps?: readonly string[] | undefined };
+type Wrapped = { readonly home: string; readonly backend?: string | undefined; readonly net?: string | undefined; readonly proxy?: number | undefined; readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly worktree?: string | undefined; readonly installs?: string | undefined; readonly temps?: readonly string[] | undefined };
 const cacheHome = (s: Wrapped): string | null => {
   if (s.temps !== undefined) return s.temps[0] === undefined ? null : join(s.temps[0], 'cache');
   return s.scratch === undefined ? null : join(s.scratch, 'cache');
@@ -136,6 +200,7 @@ const FRESH = [
   'p=$(command -p mktemp -d /tmp/briefy-cache.XXXXXX) && command -p mkfifo "$p/end" && command -p mkdir "$p/cache" || exit 1',
   '( set -m; (read _ <"$p/end"; command -p rm -rf "$p") </dev/null >/dev/null 2>&1 & )',
   'exec 9>"$p/end"',
+  `[ "$${JAILED}" = bwrap ] && export XDG_RUNTIME_DIR="$p"`,
   'XDG_CACHE_HOME=$p/cache; export XDG_CACHE_HOME; exec "$@"',
 ].join('\n');
 
@@ -148,8 +213,11 @@ const naming = (wrap: Jail['wrap'], set: readonly (readonly [string, string])[])
  *  each keeps the person's, and what is installed there needs no naming. */
 export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: boolean }): Jail['wrap'] => {
   if (!jailed(s)) return naming(wrap, Object.entries(scratchEnv(s)));
-  const xdg = cacheHome(s), installed = installedCaches(s.home).flatMap((c) => (c.name === undefined ? [] : [[c.name, c.dir] as const]));
-  const set = [...installed, ...Object.entries(npmEnv(s)), ...Object.entries(scratchEnv(s)), ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])];
+  const xdg = cacheHome(s), installed = [...installedCaches(s.home), ...sdkFolders(s.home)].flatMap((c) => (c.name === undefined ? [] : [[c.name, c.dir] as const]));
+  // Your login's is hidden, and .NET 11 keeps its locks between programs there, or else in your home. On macOS it keeps
+  // them in TMPDIR, and pnpm shares a lock with your own pnpm in `/tmp` where this names no other place.
+  const runtime = xdg === null || s.backend !== 'bwrap' ? [] : [['XDG_RUNTIME_DIR', dirname(xdg)] as const];
+  const set = [...installed, ...Object.entries(npmEnv(s)), ...Object.entries(scratchEnv(s)), ...runtime, ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])];
   const shell = (line: string, zero: string): Jail['wrap'] => naming((file, args) => wrap('/bin/sh', ['-c', line, zero, file, ...args]), set);
   if (xdg === null) return shell(FRESH, o.kept ? 'kept' : 'own');
   if (o.kept) return shell(CACHE_DEFAULT, xdg);
@@ -175,7 +243,7 @@ export const chatPictures = (): string => join(paths.home, CHAT_PICTURES);
 /** What showed a task's work, for the person alone: no jail reads it. */
 export const taskShots = (taskId: string): string => join(paths.home, 'shots', taskId);
 
-export type Scratches = { readonly for: (checkout: string) => string; readonly drop: (checkout: string) => void; readonly close: () => void };
+export type Scratches = { readonly for: (checkout: string) => string; /** What its builds installed goes with it, but where the task it was given back by still needs that (`keepInstalls`). */ readonly drop: (checkout: string, o?: { readonly installs: 'kept' }) => void; readonly close: () => void };
 
 type Where = { readonly root?: string | undefined; readonly env?: NodeJS.ProcessEnv; readonly home?: string };
 
@@ -187,7 +255,7 @@ export const scratchKey = (checkout: string, chars: number = KEY_CHARS): string 
 export const dropScratch = async (checkout: string): Promise<void> => {
   const key = scratchKey(checkout), at = attempt(() => scratchOf(checkout));
   await outOfTheWay(picturesOf(checkout), `pages-${key}`);
-  if (at.ok) await outOfTheWay(at.value.dir, `scratch-${key}`);
+  if (at.ok) await Promise.all([outOfTheWay(at.value.dir, `scratch-${key}`), dropInstalls(basename(at.value.dir))]);
 };
 
 /** Where a checkout's scratch goes, refused before anything is made when a socket in it would not fit. `leased` when it
@@ -215,13 +283,14 @@ export const createScratches = (rootPath?: string): Scratches => {
   const held = new Map<string, string>();
   /** Moved aside at once, so the checkout's next scratch starts empty, and deleted behind it: a worker's folder of installs
    *  held the daemon, and every window with it, for 2.5 s (2026-12-16). One a stopped daemon left goes at the next boot. */
-  const drop = (checkout: string): void => {
+  const drop: Scratches['drop'] = (checkout, o) => {
     const dir = held.get(checkout);
     if (dir === undefined) return;
     held.delete(checkout);
+    if (o?.installs !== 'kept') void dropInstalls(basename(dir));
     for (const spent of [dir, picturesOf(checkout)]) {
       const aside = `${spent}.${randomUUID()}`;
-      if (attempt(() => { renameSync(spent, aside); }).ok) removeBehind(aside);
+      if (renamed(spent, aside)) removeBehind(aside);
     }
   };
   return {

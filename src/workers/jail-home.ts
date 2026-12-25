@@ -20,7 +20,7 @@ import { CONTAINER_HOMES } from './jail-containers.js';
 import { forwards, sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
 import { seeCacheLogins } from './cache-logins.js';
-import { installedCaches } from './installed-caches.js';
+import { installedCaches, sdkFolders } from './installed-caches.js';
 import { installedPrograms, lookForInstalled } from './installed-programs.js';
 import { jailTemps, NPM_CONTENT, trustBundles } from './scratch.js';
 
@@ -36,9 +36,10 @@ const DOTNET: readonly string[] = ['dotnet', 'dnx', 'host', 'sdk', 'shared', 'pa
  *  two live in `Library`: a framework Python's user packages (`site.getuserbase()`) and pnpm's store (`@pnpm/config`
  *  `getDataDir`). A version manager's installs, which its shims run, and Composer's packages, which its `vendor/bin`
  *  scripts include. The SDKs found where their tools look and run from no PATH folder: JDKs where macOS's `java_home`
- *  looks (`.jdks` is IntelliJ's on Linux), Android Studio's SDK on each platform, and Go's `golang.org/dl` toolchains. */
+ *  looks (`.jdks` is IntelliJ's on Linux), Android Studio's SDK on each platform, and Go's `golang.org/dl` toolchains. And
+ *  Electron's headers, which `@electron/rebuild` reads here whatever is set. */
 const OPEN: readonly string[] = [
-  NPM_CONTENT, '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.terminfo', '.CFUserTextEncoding',
+  NPM_CONTENT, '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.electron-gyp', '.terminfo', '.CFUserTextEncoding',
   '.local/lib', '.local/share/pnpm', '.local/share/mise', '.local/share/uv/python', '.local/share/uv/tools', 'Library/Python', 'Library/pnpm',
   'Library/Java/JavaVirtualMachines', 'Library/Android/sdk', 'Android/Sdk', 'sdk',
   '.nvm/versions', '.pyenv', '.rbenv', '.nodenv', '.goenv', '.asdf', '.volta', '.sdkman/candidates', '.config/composer/vendor', '.composer/vendor',
@@ -141,7 +142,7 @@ export const homeLine = (home: string, owned: Owned, entries: Entries, shown: re
     return config === undefined ? homes.map((h) => inHome(h, at, entries)).find((rel) => rel !== null) ?? null : join('.config', relative(config, at));
   };
   const absolute = (rel: string): readonly string[] => [...homes.map((h) => join(h, rel)), ...(rel.startsWith(`.config${sep}`) ? configs.map((c) => join(c, rel.slice(`.config${sep}`.length))) : [])];
-  const named = [...OPEN, ...[...gitReads(home), ...installedCaches(home).map((c) => c.dir)].flatMap((f) => placeOf(f) ?? [])];
+  const named = [...OPEN, ...[...gitReads(home), ...[...installedCaches(home), ...sdkFolders(home)].map((c) => c.dir)].flatMap((f) => placeOf(f) ?? [])];
   const partial = new Set(named.flatMap(parentsOf));
   const vouched = owned.vouched.flatMap((p) => placeOf(p) ?? []);
   const deeper = (path: string): boolean => { const rel = placeOf(path); return rel !== null && rel !== entryOf(rel, partial); };

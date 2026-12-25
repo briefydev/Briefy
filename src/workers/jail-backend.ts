@@ -23,6 +23,11 @@ export const JAILED = 'BRIEFY_JAILED';
 /** The lease's socket directory, carried beside TMPDIR even when a test runner gives its run a child directory.
  *  This selects socket-only tests; it grants no permission and never replaces the backend's real jail mark. */
 export const SOCKET_SCRATCH = 'BRIEFY_SOCKET_SCRATCH';
+/** The runtime folder your login names, '' for none. The one a jail names itself is that jail's scratch (`scratch.ts inScratch`). */
+export const ownRuntime = (env: NodeJS.ProcessEnv): string => {
+  const named = env['XDG_RUNTIME_DIR'] ?? '';
+  return env[JAILED] === 'bwrap' && named === env[SOCKET_SCRATCH] ? '' : named;
+};
 export const socketScratch = (env: NodeJS.ProcessEnv = process.env): string | undefined => {
   const backend = env[JAILED], scratch = env[SOCKET_SCRATCH] ?? '', tmp = env['TMPDIR'] ?? '';
   if ((backend !== 'seatbelt' && backend !== 'bwrap') || !isAbsolute(scratch) || !isAbsolute(tmp)) return undefined;

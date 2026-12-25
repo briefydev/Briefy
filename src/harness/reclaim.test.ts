@@ -30,7 +30,7 @@ import { slotFrom } from '../workers/slots.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { pinOf } from '../workers/git-pins.js';
 import type { Said } from '../workers/ignored-aside.js';
-import { paths } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { createAsker, type Asker } from './ask.js';
 import { CUT_OFF } from '../core/cut-off.js';
 import * as results from './results.js';
@@ -484,6 +484,19 @@ describe('a task’s checkout is given back the moment it ends', () => {
     expect({ back, offered: pool.offered, there: [existsSync(review.path), existsSync(done.path)], rows: [board(review.store, review.id)?.worktree, board(done.store, done.id)?.worktree] })
       .toEqual({ back: ['gone', 'gone'], offered: [review.path, done.path], there: [false, false], rows: ['', ''] });
     expect(git(done.repo, ['rev-parse', '--verify', '--quiet', `feat/task-${done.id}`]).trim()).not.toBe('');
+  });
+
+  it('keeps what a done task’s Maven builds installed until the task has landed', async () => {
+    const done = await readyTask();
+    const installs = (worktree: string | null): string => join(toolHome(), 'maven', 'installed', scratchFiles.installsOf({ id: done.id, goalId: null, worktree }), 'module');
+    mkdirSync(installs(done.path), { recursive: true });
+    expect(await givenBack(done.store, done.repo, noSpare(), done.id)).toBe('gone');
+    await reclaimSpent(done.store, done.repo);
+    expect(existsSync(installs(board(done.store, done.id)?.worktree ?? null))).toBe(true);
+    const merged = await mergeTask({ store: done.store, bus: createBus() }, done.repo, done.id);
+    expect(merged.ok).toBe(true);
+    await reclaimSpent(done.store, done.repo);
+    expect(existsSync(installs(null))).toBe(false);
   });
 
   // Review of #933: `reclaim` cleared the row only below a recycle no test took, so a row left on the moved path passed.
@@ -1032,7 +1045,7 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     expect(git(repo, ['rev-parse', `refs/briefy/dropped/${id}`]).trim()).toBe(tip);
   });
 
-  it('drops a goal whole: every task’s branch, the goal’s own branch and its files', async () => {
+  it('drops a goal whole: every task’s branch, the goal’s own branch, and the files and installs of each', async () => {
     const r = await readyTask();
     const goal = r.store.addGoal('ship both halves'), other = r.store.addTask('the other half', 'implement');
     if (!goal.ok || !other.ok) throw new Error('no rows');
@@ -1047,7 +1060,7 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
       expect(dropped.ok ? dropped.value.split('\n').length : dropped.error).toBe(branches.length);
       expect(branches.map((b) => git(r.repo, ['branch', '--list', b]))).toEqual(['', '', '']);
       expect(existsSync(r.path)).toBe(false);
-      expect(files).toHaveBeenCalledExactlyOnceWith(goal.value);
+      expect(files.mock.calls.map(([id]) => id)).toEqual([r.id, other.value, goal.value]);
     } finally { files.mockRestore(); }
   });
 

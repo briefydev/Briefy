@@ -2,6 +2,7 @@
 // any other host is one card per worker, however many connections wait on it; "always for this repo" is a grant every
 // later worker of the repo reads; a no holds for that worker and is never asked twice.
 import { describe, expect, it, vi } from 'vitest';
+import { installsOf } from '../workers/scratch.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { createCurator } from '../memory/curator.js';
 import { seedStore } from '../memory/fixture.js';
@@ -1061,6 +1062,14 @@ describe('what the checks of a task’s work may reach', () => {
     const theirs = check(other, 'solc.example');
     expect(p.up()).toEqual([`a check of #${other} wants to reach solc.example`]);
     expect(await p.answered('no', theirs)).toEqual([false]);
+  });
+
+  it('comes with the work whose installs its runs see: a goal’s for each of its tasks, else the task’s own', () => {
+    const p = proxied(), alone = p.running('w-1'), ofGoal = p.running('w-2'), goal = p.store.addGoal('ship it', 'owner');
+    if (!goal.ok) throw goal.error;
+    p.move(alone, { worktree: '/a/one' });
+    p.move(ofGoal, { goalId: goal.value, worktree: '/a/two' });
+    expect([alone, ofGoal, goal.value].map((work) => link.checks(work).installs?.())).toEqual([installsOf({ id: alone, goalId: null, worktree: '/a/one' }), goal.value, goal.value]);
   });
 
   it('is every named site under “any site for this task”, until a secret is read', async () => {
