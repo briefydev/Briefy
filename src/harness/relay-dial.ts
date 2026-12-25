@@ -90,9 +90,9 @@ const liveKey = (e: Stamped, o: { readonly available: boolean }): string | null 
 export const runOf = async (i: Omit<DialInput, 'once'>, c: Omit<RelayCall, 'at'>, cut?: AbortSignal): Promise<{ readonly answer: RelayAnswer; readonly began: boolean }> => {
   const refused = (error: string): { readonly answer: RelayAnswer; readonly began: boolean } => ({ answer: { id: c.id, error }, began: false });
   if (RELAY_NEVER.has(c.method) || !RELAY_METHODS.has(c.method)) return refused(`${c.method} is not something a phone may do`);
-  // A phone's turn is marked here, whatever it says of itself: the front runs it no `!` line and no command
-  // RELAY_COMMANDS leaves out (security pass 2026-09-25) — a method name was all this read, and `turn.run` is one.
-  const params = c.method === 'turn.run' && isObject(c.params) ? { ...c.params, door: 'remote' } : c.params;
+  // A phone's turn, and its answer to a card, is marked here, whatever it says of itself: the front runs it no `!`
+  // line and no command RELAY_COMMANDS leaves out (security pass 2026-09-25) — a method name was all this read, and `turn.run` is one.
+  const params = (c.method === 'turn.run' || c.method === 'question.answer') && isObject(c.params) ? { ...c.params, door: 'remote' } : c.params;
   const handler = i.route(c.method, params);
   if (handler === null) return refused(`unknown method: ${c.method}`);
   const r = await handler(params, cut).catch((cause: unknown) => ({ ok: false as const, error: cause instanceof Error ? cause.message : 'failed' }));

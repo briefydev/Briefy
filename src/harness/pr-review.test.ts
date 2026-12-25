@@ -314,7 +314,7 @@ const FIX_CARD = 'Start a task on some-cli:model-w, then push its commits to tea
 
 /** Every card answered start by a phone. */
 const byPhoneYes = (h: ReturnType<typeof recordedHarness>): ReturnType<typeof recordedHarness> => {
-  h.bus.subscribe((e) => { if (e.type === 'question.asked') h.asker.answer(e.questionId, 'start', 'phone', whyCut(undefined)); });
+  h.bus.subscribe((e) => { if (e.type === 'question.asked') h.asker.answer(e.questionId, 'start', 'phone', { off: whyCut(undefined) }); });
   return h;
 };
 
@@ -406,7 +406,7 @@ describe('a teammate asking Briefy to fix their PR', () => {
 
   it('raises no second card for a comment while the yes to its first is acted on', async () => {
     const slow = Promise.withResolvers<undefined>(), opens = vi.fn(() => slow.promise), s = await askedFix('OWNER', opens);
-    s.h.asker.answer(s.h.asker.pending()[0]?.questionId ?? '', 'start', 'phone', whyCut(undefined));
+    s.h.asker.answer(s.h.asker.pending()[0]?.questionId ?? '', 'start', 'phone', { off: whyCut(undefined) });
     await vi.waitFor(() => { expect(opens).toHaveBeenCalled(); });
     await s.reviews.tick();
     expect(cardsUp(s.h)).toEqual([]);
@@ -419,7 +419,7 @@ describe('a teammate asking Briefy to fix their PR', () => {
 
   it('files nothing on the yes of a phone cut off before the task was filed, and asks again', async () => {
     const s = await askedFix(), phone = new AbortController();
-    s.h.asker.answer(s.h.asker.pending()[0]?.questionId ?? '', 'start', 'phone', whyCut(phone.signal));
+    s.h.asker.answer(s.h.asker.pending()[0]?.questionId ?? '', 'start', 'phone', { off: whyCut(phone.signal) });
     phone.abort();
     await vi.waitFor(() => { expect(s.h.seen).toContainEqual(expect.objectContaining({ type: 'task.alert', detail: 'PR #9: the fix @them asked for has not started — the phone that said yes was cut off' })); });
     await s.reviews.tick();

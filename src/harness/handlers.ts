@@ -51,7 +51,7 @@ import { roleSet } from './role-command.js';
 import { browserLink } from '../clients/browser.js'; import { updatePill } from '../clients/update-pill.js';
 import { prTask } from './pr-open.js';
 import { settingsHandlers } from './settings-handlers.js';
-import { answersCard, closedLine } from './ask.js';
+import { answersCard, closedLine, type SentBy } from './ask.js';
 import { steerHandler } from './front-steer.js';
 import { roomHandlers } from './room-handlers.js';
 import { taking, type Asked, type Handler } from './taking.js';
@@ -80,6 +80,11 @@ const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged',
 const named = (p: z.infer<typeof turnParams>): boolean => p.door === 'remote' || p.via !== undefined;
 /** A line as its client sent it, and who that is. */
 const lineSaid = (p: z.infer<typeof turnParams>, who: Who | undefined): Parameters<Booted['front']['run']>[1] => ({ ...lineFrom(p, who), sender: lineSender(p, who), ...(p.ref === undefined ? {} : { ref: p.ref }), ...(p.kind === undefined ? {} : { as: p.kind }), ...(p.context === undefined ? {} : { context: p.context }), ...(p.door === undefined ? {} : { door: p.door }), ...(p.toolOwner === undefined ? {} : { toolOwner: p.toolOwner }) });
+/** Words typed on a card, as the line they are of whoever sent them. `cut`: over once the phone that sent them is cut off. */
+const saidOn = async ({ answer, via, door }: z.infer<typeof answerParams>, by: Who | undefined, { typedIn, cut }: { readonly typedIn: Parameters<Handler>[3]; readonly cut: AbortSignal | undefined }): Promise<SentBy> => {
+  const line = { input: answer, via, door }, sender = named(line) ? undefined : by;
+  return { ...lineSaid(line, sender), terminal: sender === 'here' ? await typedIn?.() : undefined, ...(cut === undefined ? {} : { signal: cut }) };
+};
 /** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is, but where
  *  only this machine's terminal answers the card: elsewhere it is refused, and moves nothing. An option another sender picks on a
  *  permission prompt carries none of their words, so it is no input to the task. */
@@ -277,10 +282,12 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     return waiting === undefined ? err('no plan is waiting for you') : ok(planPath(waiting.id, waiting.line));
   }));
   handlers.set('rules.export', () => inRepo(async (root) => mapErr(await exportManagedSection(compileMemory(store, b.repo), root, basename(root)), (e) => e.message)));
-  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who, _terminal, signal) => {
-    const by = await who?.(), heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open();
+  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who, typedIn, signal) => {
+    // Words typed on the card are a line of whoever sent them, as `turn.run` takes theirs.
+    const by = await who?.(), sent = await saidOn(p, by, { typedIn, cut: who === undefined ? signal : undefined });
+    const heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open();
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : who === undefined ? 'phone' : 'owner', callCut(who, signal)) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
+    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : who === undefined ? 'phone' : 'owner', { off: callCut(who, signal), sent }) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
     // Any answer that is input is heard for the work first, which takes down the prompt of an agent that moves: the text then goes to the one after it.
     return about === undefined || by === 'child' || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? close() : heard(about, () => (card?.kind === 'permission' && open() === undefined ? mapOk(b.tasks.tell(about, p.answer), () => `#${about} is starting again in the sandbox with your text`) : close()));
   }));

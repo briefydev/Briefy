@@ -1817,7 +1817,7 @@ const unanswered = async (s: Stood) => {
     : s.deps.gh(cwd, args);
   const deps: PrWatchDeps = { ...s.deps, asker, gh };
   const up = (): readonly string[] => asker.pending().map((card) => card.text);
-  const answer = (word: string, off?: Off, by: 'owner' | 'phone' = 'owner'): void => { asker.answer(asker.pending()[0]?.questionId ?? '', word, by, off); };
+  const answer = (word: string, off?: Off, by: 'owner' | 'phone' = 'owner'): void => { asker.answer(asker.pending()[0]?.questionId ?? '', word, by, off === undefined ? undefined : { off }); };
   // Whose answer a card got is read back from the store, where the daemon's bus keeps it.
   const lines = keepingIn(s.store);
   s.bus.subscribe((e) => { if (e.type === 'question.answered') lines.emit(e); });

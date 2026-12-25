@@ -545,7 +545,7 @@ describe('a command that publishes or spends', () => {
 
   it('publishes nothing on the yes of a phone that was cut off', async () => {
     const b = await offlineFront(), reached = await ghStoodIn();
-    b.bus.subscribe((e) => { if (e.type === 'question.asked') b.asker.answer(e.questionId, 'create and push', 'phone', () => CUT_OFF); });
+    b.bus.subscribe((e) => { if (e.type === 'question.asked') b.asker.answer(e.questionId, 'create and push', 'phone', { off: () => CUT_OFF }); });
     expect(text(await b.front.run('/publish it'))).toBe(`GitHub did not make it: ${CUT_OFF}`);
     expect(reached).toEqual([]);
     await b.stop();
