@@ -68,7 +68,8 @@ const result = await Bun.build({
   // drive, and electron — which the bundler would otherwise refuse to build without.
   external: ['chromium-bidi', 'electron'],
   define: { BRIEFY_VERSION: JSON.stringify(version), BRIEFY_BUILT: JSON.stringify(String(Math.floor(Date.now() / 1000))), BRIEFY_EXTENSION: JSON.stringify(JSON.stringify(carried)) },
-  compile: target === undefined ? { outfile: out } : { outfile: out, target },
+  // Briefy starts from its own settings: files in the folder it is started in do not configure its runtime.
+  compile: { outfile: out, autoloadDotenv: false, autoloadBunfig: false, ...(target === undefined ? {} : { target }) },
   plugins: [inlineJsonReads],
 });
 if (!result.success) {

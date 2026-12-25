@@ -6,7 +6,7 @@
 // inside the jail no process outside answers, and the TypeScript and Python servers quit at the first try. Told none, both
 // ran on. So the script passes the first message on without it, and ends the server when the CLI closes its side.
 import { quoted } from '../core/shell.js';
-import { BE_BUN } from '../core/runtime.js';
+import { BE_BUN, codeOnRuntime, WITH_FOLDER } from '../core/runtime.js';
 import type { Jail } from './jail.js';
 import { jailScript } from './jail-prefix.js';
 
@@ -17,7 +17,8 @@ const END_MS = 2000;
 /** Runs outside the jail and reads the CLI's side alone; what the server says goes straight back. */
 const RELAY = `const { spawn } = require('node:child_process');
 const env = { ...process.env }; delete env.${BE_BUN};
-const child = spawn(process.argv[1], process.argv.slice(2), { env, stdio: ['pipe', 'inherit', 'inherit'] });
+const cwd = process.argv.pop();
+const child = spawn(process.argv[1], process.argv.slice(2), { cwd, env, stdio: ['pipe', 'inherit', 'inherit'] });
 child.on('error', () => process.exit(127));
 child.on('exit', (code) => process.exit(code ?? 1));
 child.stdin.on('error', () => {});
@@ -44,6 +45,6 @@ export const serversStartIn = (jail: Jail, who: string): ServerStart => {
   return (name, command, args) => {
     const { file, args: inside } = jail.wrap(command, args);
     made += 1;
-    return jailScript(`${who}-language-${String(made)}`, { file: process.execPath, args: ['-e', RELAY, '--', file, ...inside] }, '"$@"', { env: { [BE_BUN]: '1' }, note: `The language server ${quoted(name).replaceAll('\n', ' ')} of a plugin, in Briefy's sandbox.` });
+    return jailScript(`${who}-language-${String(made)}`, codeOnRuntime(RELAY, [file, ...inside]), WITH_FOLDER, { env: { [BE_BUN]: '1' }, note: `The language server ${quoted(name).replaceAll('\n', ' ')} of a plugin, in Briefy's sandbox.` });
   };
 };
