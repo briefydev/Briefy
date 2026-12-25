@@ -400,6 +400,20 @@ describe('wholeHarness', () => {
     }
   });
 
+  it('leaves such a tool to the CLI’s own permission on every turn of the person’s own session but a phone’s', async () => {
+    const { ctx, dir } = watchedCtx('own-unknown-yours'), at = { ctx: { ...ctx, turnLine: 'watch the build' } as typeof ctx };
+    const door = createOwnDoor({ context: () => at.ctx, permits: askingPermits }), own = door.apart?.(() => true, 'yours');
+    if (own === undefined) throw new Error('the door has no session of its own');
+    const [forbid, first] = wholeHarness({ ...own, asYou: { start: () => Promise.resolve({ env: {}, done: () => undefined }), dial: () => 'full-auto', turn: () => 't1', first: () => Promise.resolve(false) } }, '', dir, 'yours').options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+    const call = pre('ToolOfANewerCli', { to: 'x' }, 'u1');
+    for (const turn of [{}, { turnKind: 'event' as const, turnLine: '' }, { turnLine: '' }]) {
+      at.ctx = { ...ctx, turnLine: 'watch the build', ...turn };
+      expect([await run(forbid, call), await run(first, { ...call, permission_mode: 'auto' })]).toEqual([{}, {}]);
+    }
+    at.ctx = { ...ctx, turnDoor: 'remote' };
+    expect(JSON.stringify(await run(forbid, call))).toContain('ToolOfANewerCli runs only on a line the user typed at their own machine');
+  });
+
   // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything, and so does a command (2026-12-15).
   it('puts checkout edits to the dial in the callback and the always-run hook, and a native git write too', async () => {
     const { dir, door } = checkoutDoor();

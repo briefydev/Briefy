@@ -21,10 +21,11 @@ import type { UndoableEdit } from '../harness/dispatch.js';
 import { inForce } from '../harness/shadow.js';
 
 /** Why a call may not run before any dial is read: a phone's turn runs no program on this machine, and a tool Briefy does
- *  not know runs on a line the person typed alone (`typed`). It may act outside this chat or later on, and on any other
- *  turn the words that led to it can be a worker's or a page's. */
-export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean; readonly typed: boolean }): string | null => {
-  if (call.kind === 'other' && call.unknown === true && !o.typed) return `${call.name} runs only on a line the user typed at their own machine, and this turn is none. Say what you would use it for: they can ask you for it there.`;
+ *  not know runs on a line the person typed, or in their own session, whose follow-on turns are told only of work that
+ *  began with them (`theirs`). It may act outside this chat or later on, and on any other turn the words that led to it
+ *  can be a worker's or a page's. */
+export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean; readonly theirs: boolean }): string | null => {
+  if (call.kind === 'other' && call.unknown === true && !o.theirs) return `${call.name} runs only on a line the user typed at their own machine, and this turn is none. Say what you would use it for: they can ask you for it there.`;
   if (!o.remote) return null;
   if (call.kind === 'shell') return notFromAPhone('a shell command');
   // A helper agent runs on past the phone's turn, with a shell of its own.
