@@ -369,7 +369,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const moved = await briefedAt(onto === undefined ? await renameBranch(spare.worktree, branch, rules, cut) : await rebaseWorktree(spare.worktree, branch, rules, { ...cut, from: onto }), brief); if (!moved.ok) return moved;
     // Kept as it is only where it was spawned as this claim wants it (`pool-room.ts spawnedAs`).
     const setup = await setupNow(adapter, moved.value.path);
-    if (await clearIf({ taskId, fits: spare.answer === asked.answer && spare.textOnly === asked.textOnly && spawnedAs(spare, { adapter, mode, model, context: JSON.stringify(o.context?.(taskId) ?? []), rules: rulesKey(rules), setup, open: opens({ adapter, taskId, mode, answer: asked.answer }), nobodyAsked: o.nobodyAsked }) })) return ok(lease({ ...spare, worktree: moved.value }, taskId, mode));
+    if (await clearIf({ taskId, fits: spare.answer === asked.answer && spare.textOnly === asked.textOnly && spawnedAs(spare, { adapter, mode, model, context: JSON.stringify(o.context?.(taskId) ?? []), rules: rulesKey(rules), setup, open: opens({ adapter, taskId, mode, answer: asked.answer }), nobodyAsked: o.nobodyAsked, ...goalFilesIn(o.goalFiles, taskId) }) })) return ok(lease({ ...spare, worktree: moved.value }, taskId, mode));
     const prepared = await preparedIn(moved.value, adapter, { scratch: scratch.for(moved.value.path), rules, commit }), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior); await portFor(taskId, moved.value, { port: spare.port });
     return ok(lease(spawn({ adapter, worktree: moved.value, prepared, taskId, mode, ...answerSession(asked), port: spare.port, ...(model === undefined ? {} : { model }) }), taskId, mode));
   };

@@ -154,7 +154,7 @@ const capabilityFor = (o: Pick<WorkerAdapter['capability'], 'roomOnly' | 'mayOpe
   ...capabilityNamed(o.adapter ?? 'codex', 'plan', [MODEL, OTHER]), ...(o.roomOnly === undefined ? {} : { roomOnly: o.roomOnly }), ...(o.mayOpen === undefined ? {} : { mayOpen: o.mayOpen }), ...(o.bin === undefined ? {} : { bin: o.bin }),
 });
 
-const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly rules?: (taskId: string | null) => string; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
+const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly goalFiles?: PoolOptions['goalFiles']; readonly rules?: (taskId: string | null) => string; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
   const spawned: Spawned[] = [];
   const askedBy: WorkerRef[] = [];
   const told: string[] = [];
@@ -207,6 +207,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
     jail: o.jail ?? 'off',
     spareModel: o.spareModel,
     ...(o.context === undefined ? {} : { context: o.context }),
+    ...(o.goalFiles === undefined ? {} : { goalFiles: o.goalFiles }),
     warmth: o.warmth ?? createWarmth({ idleMs: WORKER.idleSpareMs }),
     weigh: o.weigh ?? { afterMs: WORKER.weighAfterMs, into: () => undefined },
     fleet: createSemaphore({ all: () => KILL.wipLimit, here: () => KILL.wipLimit }),
@@ -728,6 +729,23 @@ describe('the warm pool', () => {
     };
     expect([await spawnsFor('1'), await spawnsFor('2')]).toEqual([0, 1]);
     await pool.close();
+  });
+
+  it('starts a goal’s task on a spare’s checkout with its goal’s files folder, and gives a task of no goal the spare as it is', async () => {
+    let size = 1;
+    const files = await tempDir(), { pool, spawned } = await poolOn({ spareModel: () => MODEL, size: () => size, goalFiles: (taskId) => (taskId === '2' ? files : null) });
+    const claimed = async (taskId: string) => {
+      size = 1;
+      await pool.warm();
+      size = 0;
+      const spare = spawned.at(-1), before = spawned.length, got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/goal-files-${taskId}` });
+      const worker = spawned.find((one) => got.ok && one.id === got.value.worker.id);
+      return { spawns: spawned.length - before, folder: worker?.env['BRIEFY_GOAL_FILES'], onItsCheckout: worker?.env['TMPDIR'] === spare?.env['TMPDIR'] };
+    };
+    try {
+      expect(await claimed('1')).toEqual({ spawns: 0, folder: undefined, onItsCheckout: true });
+      expect(await claimed('2')).toEqual({ spawns: 1, folder: files, onItsCheckout: true });
+    } finally { await pool.close(); }
   });
 
   it('gives a task its own context servers, and respawns a spare warmed with others', async () => {
