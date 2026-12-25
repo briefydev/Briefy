@@ -70,8 +70,9 @@ export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_SHELLS, 'git']);
 export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly storeShut?: string; readonly late?: string; readonly done: () => void };
 /** What a harness that runs inside the sandbox whole needs there past its commands' own: `vendor`, its own home, written
  *  and pinned, as a worker's is, since the daemon writes in it by its path; `doors`, Briefy's ports it reaches (its login forwarder, its tool bridge); `reads`, files of Briefy's home it reads;
- *  `programs`, the folders its own programs lie in, read where that is a hidden folder (`~/.codex/packages`). */
-export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[] };
+ *  `programs`, the folders its own programs lie in, read where that is a hidden folder (`~/.codex/packages`). `turn`, for one line
+ *  of the chat's: the folder of its turn in temp (`harness/turn-scratch.ts`). */
+export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[]; readonly turn?: readonly string[] };
 
 /** What a harness's model is told of where its commands run: in Briefy's sandbox, or as the person where there is none.
  *  `commands`: what it calls them. */

@@ -23,6 +23,7 @@ import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { ledFolders, namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { isTerminal, OWN_TERMINAL, OWN_TTY, terminalNamed, TTY_MARK } from './jail-tty.js';
+import { othersBelow, othersTurn, turnHolds, turnMounts, turnRule, turnsFolder } from './jail-turn.js';
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundle } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
@@ -322,8 +323,8 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...sharedRules(sharedOf(s, hidden, secrets, line), s.programs ?? []),
     // A turn capability is never a shared memory folder, even if an ancestor or the folder itself was granted.
     `(deny file-read* file-write* ${subpaths([real(paths.toolOwners)])})`,
-    // Last word on terminals: a command has its own.
-    OWN_TERMINAL,
+    // Last word on terminals and on the folders of the chat's turns: a command has its own.
+    OWN_TERMINAL, turnRule(own),
     // Readable, never writable, last: the main repo's hooks, config, HEAD, index — a hook written here runs
     // unjailed at the developer's next commit (R20 review, B2) — and the developer's own tags, `packed-refs` and
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
@@ -332,7 +333,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
-    ...heldRule(neverWritten(s), [...own, ...scratch]),
+    ...heldRule([...neverWritten(s), turnsFolder()], [...own, ...scratch]),
     ...sbNet(s.net, s.doors, s.verifies),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
     // Last, so no socket opened above reaches one: a container daemon's socket, and its clients (`jail-containers.ts`).
@@ -366,8 +367,7 @@ const OPEN: JailRules = { reads: () => true, writes: () => true, searches: () =>
 export const jailRules = (s: JailSpec): JailRules => {
   const { hidden, secrets, own, kept, scratch, line } = linesOf(s);
   const shared = sharedOf(s, hidden, secrets, line), homeClosed = closedBy(line);
-  const briefy = real(paths.home);
-  const closedTo = s.closed === undefined ? null : reals(s.closed);
+  const briefy = real(paths.home), closedTo = s.closed === undefined ? null : reals(s.closed);
   const guarded = guardedAt(s, neverWritten(s));
   const readOnly = s.readOnly === undefined ? null : { root: real(s.readOnly.root), writable: s.readOnly.writable.map(realBeside) };
   const pinned = new Set(pinnedIn(s));
@@ -377,9 +377,10 @@ export const jailRules = (s: JailSpec): JailRules => {
   const owners = [real(paths.toolOwners)];
   const shut = shutPaths(s.cliOutside?.shut), login = cacheLogin(s.home), secret = (at: string): boolean => shut.shuts(at) || login(at) || inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
   const listed = new Set(listedBy(line));
+  const others = (at: string): boolean => isTerminal(at) || othersTurn(at, own);
   const reads = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
-    if ([at, ...through].some(secret) || listed.has(at) || isTerminal(at)) return false;
+    if ([at, ...through].some(secret) || listed.has(at) || others(at)) return false;
     if (inside(at, own) || inside(at, kept) || inside(at, shared)) return true;
     if (closedTo !== null && inside(at, [real(s.home)]) && !inside(at, closedTo)) return false;
     return !inside(at, [briefy]);
@@ -387,13 +388,14 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && !isTerminal(at) && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !login(p) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
+    return checkout && !others(at) && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !login(p) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
-  // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
+  // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole. The
+  // sandbox leaves the turns' folders out of a search made in it; a CLI outside it makes its own.
   const downloads = downloadFolders(s.home), closedBelow = [...secrets.filter((d) => !inside(d, shared)), ...shut.folders, briefy, ...downloads];
   const searches = (path: string): boolean => {
     const at = onDiskSoFar(path);
-    return reads(at) && !inside(at, downloads) && !holdsClosed(line, at) && !closedBelow.some((d) => d !== at && inside(d, [at]) && !inside(d, own));
+    return reads(at) && !inside(at, downloads) && !holdsClosed(line, at) && !closedBelow.some((d) => d !== at && inside(d, [at]) && !inside(d, own)) && (s.cliOutside === undefined || !othersBelow(at, own));
   };
   return { reads, writes, searches };
 };
@@ -454,7 +456,6 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
   const hidden = existing([...secretsOf(s.home), ...cacheLoginsHidden(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]).filter(home.there);
   const dirs = reals([...existing([paths.home]), ...hidden.filter((p) => statSync(p).isDirectory())]);
   const files = reals(hidden.filter((p) => !statSync(p).isDirectory()));
-  const hideFiles = files.flatMap((f) => ['--ro-bind', '/dev/null', f]);
   // A folder of yours a room shares lies inside a hidden one (`sharedOf`), so it is bound back after every hiding and
   // every writable bind — a later mount covers an earlier one — and read-only, the bind the whole root is: the room reads
   // your notes and writes, links, makes and removes nothing there, nor can a namespace of its own unmount or remount it
@@ -504,6 +505,17 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
   // correct flags"), which took every Linux worker down with it (CI, ubuntu). The home's own tmpfs is sealed last
   // instead (`home.sealed`): a write to the home is refused, as the root's bind refused it. It is told what is hidden,
   // and seals nothing a hiding after the home's mounts took away.
+  const held = [
+    ...home.after,
+    ...readOnlyMounts(s, ownPaths), ...guardPinMounts(s, ownPaths),
+    ...tmpfs(dirs.filter(within)),
+    ...vendor, ...way,
+    ...answersMounts(s), ...readMounts(s),
+    ...pinnedMounts(s), ...guardedMounts(s), ...blankMounts(s),
+    ...shared,
+    ...files.flatMap((f) => ['--ro-bind', '/dev/null', f]),
+    ...tmpfs(owners),
+  ];
   return [
     '--die-with-parent', NEW_SESSION,
     '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', TMP,
@@ -511,21 +523,8 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
     ...(s.closed === undefined ? [] : ['--tmpfs', real(s.home), ...reals(existing(s.closed)).flatMap((p) => ['--ro-bind', p, p])]),
     ...home.before,
     ...tmpfs(dirs.filter((d) => !within(d))),
-    ...ownPaths.flatMap((d) => ['--bind', d, d]),
-    ...home.after,
-    ...readOnlyMounts(s, ownPaths),
-    ...guardPinMounts(s, ownPaths),
-    ...tmpfs(dirs.filter(within)),
-    ...vendor,
-    ...way,
-    ...answersMounts(s),
-    ...readMounts(s),
-    ...pinnedMounts(s),
-    ...guardedMounts(s),
-    ...blankMounts(s),
-    ...shared,
-    ...hideFiles,
-    ...tmpfs(owners),
+    ...ownPaths.flatMap((d) => ['--bind', d, d]), ...turnHolds(ownPaths),
+    ...held, ...turnMounts(ownPaths, held),
     ...home.sealed({ before: dirs.filter((d) => !within(d)), after: hiddenAfter }),
     ...briefySealed,
     ...isolated,

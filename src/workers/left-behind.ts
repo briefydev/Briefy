@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { removeTree } from '../core/files.js';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
-import { attempt, toError, tryCatch } from '../core/result.js';
+import { attempt, toError, tryCatch, type Result } from '../core/result.js';
 import { notLink } from './jail-paths.js';
 import { removeLeft } from './jail-written.js';
 
@@ -19,13 +19,18 @@ export const removeBehind = (path: string): void => { void removeTree(path).catc
 const trashOf = (home: string): string => join(home, 'trash');
 export const asideName = (label: string): string => `${label}-${String(Date.now())}`;
 const setAsideAt = (name: string): number => Number(/-(\d+)$/u.exec(name)?.[1] ?? Number.NaN);
+/** A folder renamed into Briefy's own trash and removed there behind the work: nothing of it is removed where it stands. */
+export const setAside = async (dir: string, label: string): Promise<Result<void, Error>> => {
+  const trash = trashOf(paths.home), moved = join(trash, asideName(label));
+  const aside = await tryCatch(async () => { await mkdir(trash, { recursive: true }); await rename(dir, moved); });
+  if (aside.ok) removeBehind(moved);
+  return aside;
+};
 /** **A folder out of the way at once** — renamed into Briefy's own trash, same disk — and removed behind the work; where
  *  the rename cannot be made, as of a read-only one, removed where it stands. Whether its place is clear: it never rejects, since what waits for
  *  it is a task's start, its checks or its end, and a folder that will not go is no reason to stop one. */
 export const outOfTheWay = async (dir: string, label: string): Promise<boolean> => {
-  const trash = trashOf(paths.home), moved = join(trash, asideName(label));
-  const aside = await tryCatch(async () => { await mkdir(trash, { recursive: true }); await rename(dir, moved); });
-  if (aside.ok) removeBehind(moved);
+  const aside = await setAside(dir, label);
   const gone = aside.ok ? aside : await tryCatch(() => removeLeft(dir));
   if (!gone.ok) saidLeft(dir, gone.error);
   return gone.ok;

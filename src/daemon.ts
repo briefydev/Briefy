@@ -30,7 +30,7 @@ import { logRoomHomes } from './workers/room-homes.js';
 import { holdersAtBoot, keeperFiles, keeperRoots, type Holders } from './workers/keeper-identity.js';
 import { afterBoot, clearRunFiles, trimLogs } from './harness/earlier-life.js'; import { keepTrimming } from './harness/kept-retention.js';
 import { clearOldLogins } from './workers/login-sweep.js';
-import { sweepCliTemp } from './workers/cli-temp.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { dropCodeHostBundle } from './workers/code-host-door.js'; import { archiveLeftOpen } from './providers/codex-installed.js';
+import { sweepCliTemp } from './workers/cli-temp.js'; import { readyTurns } from './workers/jail-turn.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { dropCodeHostBundle } from './workers/code-host-door.js'; import { archiveLeftOpen } from './providers/codex-installed.js';
 import { setRightOnce } from './memory/old-lines.js'; import { sayMovedOnce, sayRulesToldOnce } from './memory/dialog-rules.js';
 import { dueWithin, schedulesKept } from './harness/every.js';
 import { startRelayDial } from './harness/relay-dial.js';
@@ -105,7 +105,7 @@ type Started = { readonly route: Route; readonly onEvent: (l: (e: Stamped) => vo
  *  people's terminals are connected, what a stop says of them (`daemon-stop.ts`). */
 const start = async (standing: (folder: string) => number, windows: () => number): Promise<Result<Started, string>> => {
   // The person's environment as it started this daemon: a value of it no worker is given is a secret wherever it shows.
-  await Promise.all([makeHome(), learnKeptOut(), seeYours()]);
+  await Promise.all([makeHome(), learnKeptOut(), seeYours(), readyTurns()]);
   // What an earlier life left that this one makes again (row 86): an older Briefy's terminal FIFOs, launchers, sockets and door
   // tokens — before this life has made any, past the single-daemon guard — and logs grown past their cap.
   trimLogs([paths.log, paths.clientLog]);
