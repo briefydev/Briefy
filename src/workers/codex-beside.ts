@@ -1,11 +1,11 @@
 // What a Codex session's home holds beside its config. With no sandbox it links to what the user keeps in their own Codex
 // folder, so what Codex saves there in the session is saved for them; their sign-in is not among it.
-import { access, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, rmdir, symlink, unlink } from 'node:fs/promises';
-import { basename, isAbsolute, join, normalize, relative, sep } from 'node:path';
+import { mkdir, rename, rm } from 'node:fs/promises';
+import { basename, isAbsolute, join, normalize, sep } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { codexHome } from '../providers/login-homes.js';
 import { CONFIG, configAt, tableOf, VARIABLES, type Table } from './codex-own.js';
-import { wholeWritten } from './jail-written.js';
+import { inEither, isThere, linked, unlinked } from './own-links.js';
 import { memorySeeded } from './own-memory.js';
 import type { OwnStart } from './own-start.js';
 import { writeMade } from './room-home.js';
@@ -25,59 +25,9 @@ const APART: ReadonlySet<string> = new Set([CONFIG, 'auth.json', '.credentials.j
 /** The files a config names from the folder it lies in, each by its first folder there. */
 const namedBeside = (config: Table): readonly string[] => {
   const agents = Object.values(tableOf(config['agents'])).map((agent) => tableOf(agent)['config_file']);
-  return [config['model_instructions_file'], config['experimental_compact_prompt_file'], ...agents]
+  return [config['model_catalog_json'], config['model_instructions_file'], config['experimental_compact_prompt_file'], ...agents]
     .filter((path) => typeof path === 'string').filter((path) => !isAbsolute(path) && !path.startsWith('~'))
     .map((path) => normalize(path).split(sep)[0] ?? '').filter((name) => name !== '' && name !== '.' && name !== '..');
-};
-
-const isThere = async (path: string): Promise<boolean> => (await tryCatch(() => access(path))).ok;
-const namesIn = async (dir: string): Promise<readonly string[]> => {
-  const names = await tryCatch(() => readdir(dir));
-  return names.ok ? names.value : [];
-};
-/** Each link gone from a folder of the home; what the session's own Codex made there stays. */
-const unlinked = async (dir: string): Promise<void> => {
-  for (const name of await namesIn(dir)) if ((await tryCatch(() => readlink(join(dir, name)))).ok) await unlink(join(dir, name));
-};
-
-/** `one` is the session's, `other` the user's, which may be a link. */
-const sameFile = async (one: string, other: string): Promise<boolean> => {
-  const [a, b] = await Promise.all([tryCatch(() => wholeWritten(one)), tryCatch(() => readFile(other))]);
-  return a.ok && b.ok && a.value.equals(b.value);
-};
-/** What has this name itself, for a link is never followed: `other` is a link too, and what cannot be read. */
-const kindOf = async (path: string): Promise<'folder' | 'file' | 'other' | null> => {
-  const is = await tryCatch(() => lstat(path));
-  if (!is.ok) return 'code' in is.error && is.error.code === 'ENOENT' ? null : 'other';
-  if (is.value.isDirectory()) return 'folder';
-  return is.value.isFile() ? 'file' : 'other';
-};
-/** What the session's Codex made at `at` moved to `to`, the user's own place for it. Nothing there is written over: answers
- *  what is in both and differs, and each link, which stay where they are. Safe only because a session that has run in the
- *  sandbox never goes back to a start without it. */
-const moved = async (at: string, to: string): Promise<readonly string[]> => {
-  const here = await kindOf(at), there = await kindOf(to);
-  if (here === 'other') return [at];
-  if (there === null) { await rename(at, to); return []; }
-  if (here === 'file' && there === 'file' && await sameFile(at, to)) { await unlink(at); return []; }
-  if (here !== 'folder' || there !== 'folder') return [at];
-  const kept: string[] = [];
-  for (const name of (await readdir(at)).sort()) kept.push(...await moved(join(at, name), join(to, name)));
-  if (kept.length === 0) await rmdir(at);
-  return kept;
-};
-
-/** One name of the home on the user's own, with what Codex had made in its place moved there first. */
-const linked = async (from: string, to: string, name: string): Promise<readonly string[]> => {
-  const made = await tryCatch(async () => {
-    // The user may keep this folder of theirs elsewhere, on a link.
-    const here = await isThere(join(to, name)), theirs = await tryCatch(() => realpath(join(from, name)));
-    const kept = here ? await moved(join(to, name), theirs.ok ? theirs.value : join(from, name)) : [];
-    if (kept.length > 0) return [`your Codex’s ${name} is left out: this tab has ${kept.map((file) => relative(to, file)).join(', ')} of its own, which could not be joined with it`];
-    await symlink(join(from, name), join(to, name));
-    return here ? [`what Codex had saved under ${name} in this tab is now in your own Codex folder`] : [];
-  });
-  return made.ok ? made.value : [`your Codex’s ${name} is left out: ${made.error.message}`];
 };
 
 const LEARNT = 'what Codex learns in this session stays with this tab: its memory here is a copy of yours';
@@ -121,9 +71,8 @@ export const codexBeside = async (home: string, own: OwnStart | undefined): Prom
   const from = codexHome(), wanted = new Set([...BESIDE, ...namedBeside(await configAt(join(from, CONFIG)))]);
   await mkdir(skills, { recursive: true });
   const ruled = await tryCatch(() => mkdir(join(from, RULES), { recursive: true }));
-  const either = async (one: string, other: string): Promise<readonly string[]> => [...new Set([...await namesIn(one), ...await namesIn(other)])];
   const said = [...own.said, ...(ruled.ok ? [] : [`a command you allow for good in this tab is not kept in your own Codex: ${ruled.error.message}`]), ...await memoryCopied(from, home)];
-  for (const name of await either(from, home)) if (wanted.has(name) && !APART.has(name)) said.push(...await linked(from, home, name));
-  for (const name of await either(join(from, SKILLS), skills)) if (name !== BROUGHT) said.push(...await linked(join(from, SKILLS), skills, name));
+  for (const name of await inEither(from, home)) if (wanted.has(name) && !APART.has(name)) said.push(...await linked('Codex', { from, to: home }, name));
+  for (const name of await inEither(join(from, SKILLS), skills)) if (name !== BROUGHT) said.push(...await linked('Codex', { from: join(from, SKILLS), to: skills }, name));
   return said;
 };

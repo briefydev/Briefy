@@ -35,17 +35,17 @@ import { untrusted } from '../providers/codex-sealed.js';
 import { recordOf } from '../core/schema.js';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { isObject } from '../core/schema.js';
 import { ok } from '../core/result.js';
 import type { Capability, RoomDoor, RoomSignIn, RoomSpawn, SpawnOptions } from './adapter.js';
 import { tomlChosen, type ChosenSources } from './room-chosen.js';
-import { hooksFileIn, writeRoomHooks, type HookTrust } from './codex-hooks.js';
+import { hooksFileIn, inline, trustFlags, writeRoomHooks, type HookTrust } from './codex-hooks.js';
+import { onTheirs, providerSaid, theirsPays } from './codex-provider.js';
 import { codexBilling, codexOnToken, configFlags, hasOpenaiToken, NO_PLAN_SEEN, openaiMasks } from './openai-plan.js';
 import { self } from '../core/runtime.js';
 import { codexBeside } from './codex-beside.js';
-import { unheld } from './codex-holds.js';
+import { hooksHeard, ownHooks, unheld } from './codex-holds.js';
 import { hooksListed } from './codex-hooks-list.js';
-import { asksFlags, CODEX_READS, codexOwnStart, pushFlags, theirHooks, writeOwnInstructions } from './codex-own.js';
+import { asksFlags, CODEX_READS, codexOwnStart, pushFlags, writeOwnInstructions } from './codex-own.js';
 import { skillsOff, unrunnable } from './codex-skills.js';
 import type { Opening } from './room-opening.js';
 import type { Refusal } from './room-refusal.js';
@@ -93,12 +93,6 @@ export const approvalFor = (home: string): string | null => {
   return /^[^\S\n\r\u2028\u2029]*approval_policy\s*[=.]/mu.test(top) ? null : 'on-request';
 };
 
-/** A table as one line of TOML, for `-c`: every key quoted, a boolean as it is and every other leaf a string. */
-const inline = (table: Readonly<Record<string, unknown>>): string =>
-  `{${Object.entries(table)
-    .map(([key, value]) => `${JSON.stringify(key)} = ${isObject(value) ? inline(value) : typeof value === 'boolean' ? String(value) : JSON.stringify(String(value))}`)
-    .join(', ')}}`;
-
 /** The effort the `+` form chose, the way the vendor's own SDK passes it (`--config model_reasoning_effort="…"`). */
 const EFFORT = (level: string): readonly string[] => ['-c', `model_reasoning_effort=${JSON.stringify(level)}`];
 
@@ -123,7 +117,7 @@ export const roomArgs = (o: Chosen & Sandboxed & { /** What a session with no sa
   '--no-alt-screen',
   ...(newer(NO_DAEMON_FROM, o.version) ? [] : ['--no-daemon']),
   '-c', 'check_for_update_on_startup=false',
-  '-c', `hooks=${inline({ state: o.trust })}`,
+  ...trustFlags(o.trust),
   ...(o.flags ?? []),
   ...chosenFlags(o, EFFORT),
   ...(o.resume ? [o.session] : []),
@@ -167,7 +161,7 @@ const readied = (o: Pick<SpawnOptions, 'vendorHome' | 'workerId' | 'cwd'>, own: 
     return { home, facts, trust: writeRoomHooks(home, facts) };
   }
   writeOwnInstructions(home);
-  return { home, facts, trust: writeRoomHooks(home, facts, { theirs: theirHooks(home, own), asks: { reads: CODEX_READS } }) };
+  return { home, facts, trust: ownHooks({ home, facts, own }).all };
 };
 /** What its command line has in the sandbox, and in its place with none: nothing over the user's config but that hooks run,
  *  Briefy's among them, and that git's question at a push reaches its commands. */
@@ -203,6 +197,18 @@ const SIGNED_OUT = new RegExp(`${SIGN_IN.screen.source}|${NO_PLAN_SEEN.source}`,
 /** Your own OpenAI API key, the other way its agents run (task row 106): usage billed to your key. */
 const KEY_LOGIN = { env: specOf('openai').env, asks: 'an OpenAI API key', make: specOf('openai').make, shape: specOf('openai').shape } as const;
 
+type Login = { readonly flags: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly forget: () => void; readonly watched: Pick<Parameters<typeof roomTerminal>[0], 'refusal' | 'signedOut' | 'meter'> };
+/** What pays for the session. On the user's provider the command line gives its name alone, and Codex reads the rest from their
+ *  config: a conversation taken up again otherwise goes on with the provider it began on. No limit or sign-in it reports is taken
+ *  for the plan's. */
+const loginOf = (o: SpawnOptions, r: RoomSpawn, home: string): Login => {
+  const theirs = onTheirs(r);
+  if (theirs !== null) return { flags: configFlags({ model_provider: theirs }), env: {}, forget: () => undefined, watched: { meter: codexMeter(home, { apart: true }) } };
+  // On Briefy's token (task row 106): the key you gave its agents, else Briefy's plan or your key — a placeholder here.
+  const { config, env, forget } = codexOnToken(o.workerId, r.token);
+  return { flags: configFlags({ ...config, model_catalog_json: roomCatalogFile(home) }), env, forget, watched: { refusal: USAGE_LIMIT, signedOut: SIGNED_OUT, meter: codexMeter(home, { billing: r.token === null ? codexBilling : 'api' }) } };
+};
+
 export const codexRoom = (capability: Capability): RoomDoor => ({
     resident: true,
   // Their trust rides the command line; the hooks themselves, a file in the home, are held (task row 119).
@@ -220,9 +226,14 @@ export const codexRoom = (capability: Capability): RoomDoor => ({
   takesModel: true,
   reads: CODEX_READS,
   own: codexOwnStart,
-  prepare: async ({ home, own, cwd, file }) => {
-    const said = await codexBeside(home, own);
-    return own?.hooks === false ? [...said, ...await hooksListed({ home, cwd, file: real(file), trusts: own.trusts })] : said;
+  ownLogin: theirsPays,
+  prepare: async ({ home, own, cwd, file, environment, opening }) => {
+    const said = [...await codexBeside(home, own), ...(opening === undefined ? [] : providerSaid({ token: opening.token, own }))];
+    if (own === undefined) return said;
+    const at = { home, cwd, file: real(file), env: spawnEnv({ port: 0, environment }) };
+    const off = own.hooks ? [] : await hooksListed({ ...at, trusts: own.trusts });
+    await hooksHeard({ ...at, own });
+    return [...said, ...off];
   },
   // A switch to it is the same chat (task row 122): proven on 0.160.0, 2026-10-10 (`room-chat.ts`).
   chat: '0.160.0',
@@ -239,10 +250,9 @@ export const codexRoom = (capability: Capability): RoomDoor => ({
     const file = r.resume ? sessionFile(home, r.session) : r.chat === undefined ? undefined : codexChat({ home, session: r.session, cwd: o.cwd, version: r.cli.version, chat: r.chat, at: Date.now() });
     // A switch's model and effort (task row 113) over what the session last ran on: `codex resume` takes `--model`.
     const chosen = file === undefined ? { model: o.model, effort: r.effort } : r.retune === true ? over(lastTurn(file), { model: o.model, effort: r.effort }) : lastTurn(file);
-    // On Briefy's token (task row 106): the key you gave its agents, else Briefy's plan or your key — a placeholder here.
-    const login = codexOnToken(o.workerId, r.token);
-    const args = roomArgs({ ...launchOf(o, r.own, home), trust, version: r.cli.version, session: r.session, resume: file !== undefined, first: r.first, flags: configFlags({ ...login.config, model_catalog_json: roomCatalogFile(home) }), ...chosen });
-    const room = roomTerminal({ ...o, capability, told: r.told, file: real(r.cli.file), args, env: () => ({ ...spawnEnv(o), ...ROOM_TERMINAL, CODEX_HOME: home, ...login.env }), factsDir: facts, titles: ROOM_TITLES, floor: 'deny', ...(r.own === undefined ? { opening: FOLDER_ACCESS } : {}), refusal: USAGE_LIMIT, signedOut: SIGNED_OUT, chosen: chosenIn(home), meter: codexMeter(home, { billing: r.token === null ? codexBilling : 'api' }), tells: true });
+    const login = loginOf(o, r, home);
+    const args = roomArgs({ ...launchOf(o, r.own, home), trust, version: r.cli.version, session: r.session, resume: file !== undefined, first: r.first, flags: login.flags, ...chosen });
+    const room = roomTerminal({ ...o, capability, told: r.told, file: real(r.cli.file), args, env: () => ({ ...spawnEnv(o), ...ROOM_TERMINAL, CODEX_HOME: home, ...login.env }), factsDir: facts, titles: ROOM_TITLES, floor: 'deny', ...(r.own === undefined ? { opening: FOLDER_ACCESS } : {}), chosen: chosenIn(home), ...login.watched, tells: true });
     return {
       ...room,
       close: async () => {

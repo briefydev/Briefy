@@ -14,6 +14,7 @@ import { PTY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
+import { NOT_ANSWERING } from '../core/words.js';
 import { quoted } from '../core/shell.js';
 import { foldersMade, jailWritten, pendingOf } from './jail-written.js';
 import { joinedHooks, type Hooks } from './own-programs.js';
@@ -46,7 +47,7 @@ const call = { tool_name: z.string(), tool_input: z.unknown() };
 const hookSchema = z.discriminatedUnion('hook_event_name', [
   z.object({ hook_event_name: z.literal('SessionStart'), ...base, source: z.string().default('') }),
   z.object({ hook_event_name: z.literal('UserPromptSubmit'), ...base, prompt: z.string().default('') }),
-  z.object({ hook_event_name: z.literal('PreToolUse'), ...base, ...call, agent_id: z.string().optional(), tool_use_id: z.string().optional() }),
+  z.object({ hook_event_name: z.literal('PreToolUse'), ...base, ...call, agent_id: z.string().optional(), tool_use_id: z.string().optional(), parent_tool_use_id: z.string().nullish(), /** Of a CLI that a command of the tab started. */ nested: z.boolean().optional() }),
   z.object({ hook_event_name: z.literal('PermissionRequest'), ...base, ...call }),
   z.object({ hook_event_name: z.literal('PostToolUse'), ...base, ...call }),
   z.object({ hook_event_name: z.literal('PostToolUseFailure'), ...base, ...call, error: z.string().default('') }),
@@ -90,14 +91,15 @@ const ANSWER = '.ans';
 const SEEN = '.seen';
 /** The request as the daemon judged it, beside its answer (task row 116). */
 export const JUDGED = '.judged';
-/** Beside them while a call waits that is asked about: no other call of a session with no sandbox waits long, or is refused
- *  because no answer came. */
-const ASKED = '.asked';
+/** Beside them once Briefy has taken a call of a session with no sandbox and has no answer to it yet. */
+export const ASKED = '.asked';
 /** The refusal a hook says when it cannot stand behind an answer, in its CLI's words: written beside the answers when
  *  the daemon starts watching. */
 export const HELD = 'held';
 const HELD_REASON = 'briefy held this call back: its request was changed or taken before briefy answered it, or briefy did not answer in time — try it again';
 const HELD_ANSWER: HookAnswer = { permissionDecision: 'deny', permissionDecisionReason: HELD_REASON };
+/** …and the two for a call of a session with no sandbox: Briefy gave no sign of having taken it, or could not read it. */
+export const UNTAKEN = { silent: NOT_ANSWERING, unread: 'Briefy could not read this call, so it was not made — try it again' } as const;
 const POLL_S = '0.05';
 /** A hook looks at its own pace this long — the daemon answers most at once — then every `SLOW_S`: each look is a
  *  `sleep` process, and 100 a second for an hour of a card nobody answers is a core's worth of forks. */
@@ -107,6 +109,8 @@ const SLOW_S = '0.25';
  *  itself. Two seconds: its clock counts whole ones, and a loaded machine is slow to start each look. */
 const BEFORE_S = 2;
 const MS_PER_S = 1000;
+/** How long the hook of a call of a session with no sandbox waits for a sign that Briefy has taken it. */
+export const QUIET_S = PTY.roomHookS - BEFORE_S;
 
 /** **Where the daemon answers a worker's hooks** (task row 116, 2026-10-10): under `paths.answers`, in a folder named by
  *  the worker's own home — the one its hooks' folder `facts` lies in. The answers lay beside the requests, in a folder the
@@ -119,6 +123,8 @@ export const answersOf = (facts: string): string => join(paths.answers, basename
  *  call is refused, in its CLI's words (`HELD`), or, with not even those to read, by the first CLI's blocking exit with
  *  the reason beside it; any other event goes on without one. */
 const giveUp = (answers: string, event: string): string => (ANSWERED.has(event) ? `{ cat ${quoted(join(answers, HELD))} 2>/dev/null || { printf '%s' ${quoted(HELD_REASON)} >&2; exit 2; }; exit 0; }` : 'exit 1');
+
+const untaken = (answers: string, why: keyof typeof UNTAKEN): string => `{ cat ${quoted(join(answers, why))} 2>/dev/null || { printf '%s' ${quoted(UNTAKEN[why])} >&2; exit 2; }; exit 0; }`;
 
 /** The shell each hook runs: its stdin to a file, renamed whole so the watcher never reads half of it. POSIX sh,
  *  because the CLI picks the shell. */
@@ -137,15 +143,18 @@ const stillThere = ({ pid, seenS, gone }: Answerer): { readonly start: string; r
   };
 };
 
-type Quiet = { readonly heard: string; readonly lost: string; readonly late: string; readonly unsent: string; readonly clock: string };
-/** A wait that hears within `quietS` that its call is asked about (`ASKED`), after which the call is its CLI's to decide. One
- *  that has not heard it (`w`) is never refused, whatever became of its request. */
-const quietly = (quietS: number, { waitS, fail, over }: { readonly waitS: number; readonly fail: string; readonly over: string }): Quiet => ({
-  heard: `[ -f "$a${ASKED}" ] && w=1; `, lost: `{ [ -n "$w" ] || exit 0; ${fail}; }`, unsent: 'exit 0',
-  // One that hears it as the clock ends goes on waiting.
-  late: `[ -f "$a${ASKED}" ] && w=1; if [ -z "$w" ]; then rm -f "$f${REQUEST}"; exit 0; elif [ $d -lt $l ]; then d=$l; else ${over}; fi`,
-  clock: `d=$(($(date +%s)+${String(quietS)})); w=; l=$((d+${String(waitS - quietS)}))`,
-});
+type Quiet = { readonly heard: string; readonly unread: string; readonly late: string; readonly clock: string };
+/** A wait for a sign within `quietS` that Briefy has taken the call (`ASKED`). With one it waits on for the answer (`w`), and
+ *  with none the call is refused, so that no call goes on because time passed. */
+const quietly = (quietS: number, { waitS, answers, over }: { readonly waitS: number; readonly answers: string; readonly over: string }): Quiet => {
+  const heard = `[ -f "$a${ASKED}" ] && w=1; `;
+  return {
+    heard, unread: untaken(answers, 'unread'),
+    // A sign that comes as the clock ends counts too.
+    late: `${heard}if [ -z "$w" ]; then rm -f "$f${REQUEST}"; ${untaken(answers, 'silent')}; elif [ $d -lt $l ]; then d=$l; else ${over}; fi`,
+    clock: `d=$(($(date +%s)+${String(quietS)})); w=; l=$((d+${String(waitS - quietS)}))`,
+  };
+};
 /** …and, for a hook the CLI waits on, the wait for the answer, printed. `poll`: how often it looks at first — a
  *  card's wait on a worker, a room's answer that is ready at once — for `QUICK_S`, then every `SLOW_S`: each look
  *  starts a `sleep`, and a card nobody has answered yet must not start one every 10 ms.
@@ -159,7 +168,7 @@ const quietly = (quietS: number, { waitS, fail, over }: { readonly waitS: number
  *  where the daemon's copy of what it judged is that request; one taken from under it, or left unanswered, is
  *  `giveUp`. The answer is read before the request goes — its going is what tells the daemon to take the answer back.
  *
- *  `quietS`: how long it waits to hear that its call is asked about (`quietly`). */
+ *  `quietS`, for a session with no sandbox: how long it waits for a sign that Briefy has taken its call (`quietly`). */
 const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: { readonly timeoutS: number; readonly quietS?: number | undefined; readonly ended?: true; readonly answerer?: Answerer }): string => {
   const quick = Math.max(1, Math.round(QUICK_S / Number(poll)));
   const answers = answersOf(dir);
@@ -167,18 +176,18 @@ const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: {
   // A request folder that is gone is a run that was closed.
   const fail = o.answerer === undefined ? giveUp(answers, event) : `{ [ -d ${quoted(dir)} ] && cat ${quoted(join(answers, HELD))} 2>/dev/null || printf '%s' ${quoted(o.answerer.gone)}; exit 0; }`;
   const waitS = Math.max(1, o.timeoutS - BEFORE_S), over = `rm -f "$f${REQUEST}"; ${fail}`;
-  const { heard, lost, late, unsent, clock } = o.quietS === undefined ? { heard: '', lost: fail, late: over, unsent: fail, clock: `d=$(($(date +%s)+${String(waitS)}))` } : quietly(o.quietS, { waitS, fail, over });
+  const { heard, unread, late, clock } = o.quietS === undefined ? { heard: '', unread: fail, late: over, clock: `d=$(($(date +%s)+${String(waitS)}))` } : quietly(o.quietS, { waitS, answers, over });
   const look = `${there?.look ?? ''}n=$((n+1)); [ "$(date +%s)" -lt $d ] || { ${late}; }; if [ $n -gt ${String(quick)} ]; then sleep ${SLOW_S}; else sleep ${poll}; fi`;
   return [
     // `ended`: a wait its CLI may end itself — its dialog answered at the Mac — takes its request back as it goes, so the
     // card it raised comes down at once (`watchHooks` hears the request go).
     ...(o.ended === true ? [`trap '[ -n "$f" ] && rm -f "$f${REQUEST}"; exit 1' TERM INT HUP`] : []),
-    `{ r=$(cat) && f=$(mktemp ${quoted(join(dir, `${event}.XXXXXX`))}) && printf '%s' "$r" >"$f" && mv "$f" "$f${REQUEST}"; }${there === null ? '' : ' 2>/dev/null'} || ${unsent}`,
+    `{ r=$(cat) && f=$(mktemp ${quoted(join(dir, `${event}.XXXXXX`))}) && printf '%s' "$r" >"$f" && mv "$f" "$f${REQUEST}"; }${there === null ? '' : ' 2>/dev/null'} || ${unread}`,
     `a=${quoted(answers)}/\${f##*/}; n=0; ${clock}`,
     ...(there === null ? [] : [there.start]),
-    `while [ ! -f "$a${ANSWER}" ]; do ${heard}[ -f "$f${REQUEST}" ] || ${lost}; ${look}; done`,
-    `${heard}o=$(cat "$a${ANSWER}"); j=$(cat "$a${JUDGED}"); rm -f "$f${REQUEST}"`,
-    `[ "$j" = "$r" ] || ${lost}`,
+    `while [ ! -f "$a${ANSWER}" ]; do ${heard}[ -f "$f${REQUEST}" ] || ${unread}; ${look}; done`,
+    `o=$(cat "$a${ANSWER}"); j=$(cat "$a${JUDGED}"); rm -f "$f${REQUEST}"`,
+    `[ "$j" = "$r" ] || ${unread}`,
     `printf '%s' "$o"`,
   ].join('; ');
 };
@@ -208,7 +217,7 @@ export const hookSettings = (dir: string, extra: Readonly<Record<string, unknown
 
 /** The command a room's hook runs for `event`, writing into `dir` and waiting on its answer — the one every CLI's
  *  room installs, however it installs its hooks (a flag for one, a file in its home for another). */
-export const roomHookCommand = (dir: string, event: Hook['hook_event_name'], o: RoomAsks = {}): string => waiting(dir, event, PTY.roomPollS, { timeoutS: roomWaitFor(event, o), ...(event === 'PreToolUse' && o.reads !== undefined ? { quietS: PTY.roomHookS - BEFORE_S } : {}), ...(asksOn(event, o) ? { ended: true as const } : {}) });
+export const roomHookCommand = (dir: string, event: Hook['hook_event_name'], o: RoomAsks = {}): string => waiting(dir, event, PTY.roomPollS, { timeoutS: roomWaitFor(event, o), ...(event === 'PreToolUse' && o.reads !== undefined ? { quietS: QUIET_S } : {}), ...(asksOn(event, o) ? { ended: true as const } : {}) });
 
 /** How long a room's hook for `event` waits: a permission dialog a card may answer waits as long as a card does
  *  (`asks`), every other hook the moment a busy daemon is allowed. */
@@ -216,9 +225,9 @@ export const roomHookCommand = (dir: string, event: Hook['hook_event_name'], o: 
  *  its dialog stays answerable at the Mac all the while. */
 const ROOM_ASK_S = Math.ceil(WORKER.askTimeoutMs / MS_PER_S) + PTY.hookSlackS;
 const asksOn = (event: Hook['hook_event_name'], o: RoomAsks): boolean => (o.asks === true && event === 'PermissionRequest') || (asksOnCard(o.reads) && event === 'PreToolUse');
-export const roomWaitFor = (event: Hook['hook_event_name'], o: RoomAsks): number => (asksOn(event, o) ? ROOM_ASK_S : event === 'PreToolUse' && o.reads !== undefined ? PTY.askedHookS : PTY.roomHookS);
+export const roomWaitFor = (event: Hook['hook_event_name'], o: RoomAsks): number => (asksOn(event, o) && o.reads?.cardOutlasts !== true ? ROOM_ASK_S : event === 'PreToolUse' && o.reads !== undefined ? PTY.askedHookS : PTY.roomHookS);
 /** `asks`: its permission dialog is also a card (`PermissionAnswer`), for a CLI whose hook is proven to settle it. */
-export type RoomAsks = { readonly asks?: boolean; /** How its calls are read where it runs with no sandbox: one that is asked about may wait for a card of Briefy's, and the rest wait for nothing. */ readonly reads?: Pick<SessionReads, 'record'> | undefined };
+export type RoomAsks = { readonly asks?: boolean; /** How its calls are read where it runs with no sandbox: one that is asked about may wait for a card of Briefy's, and the rest wait for nothing. */ readonly reads?: Pick<SessionReads, 'record' | 'cardOutlasts'> | undefined };
 
 /** A room's hooks (`ROOM_EVENTS`) as the settings a flag carries — and the wall's beside the tool call's, as above.
  *  `o.asks`: its permission dialog is also a card (`RoomAsks`). */
@@ -290,7 +299,8 @@ export const watchNamed = (dir: string, list: () => readonly string[] | Promise<
 /** Watches `dir`; `on` is given every parsed event, with when its hook wrote it, and returns the answer for one that
  *  takes an answer, null for the rest. **In a room null is an answer too** (`pass`): every hook there waits, and is
  *  answered with nothing — the tool call goes on to the CLI's own permissions — and a request nobody can read is
- *  passed the same way, never refused for the developer's own agent. */
+ *  passed the same way, never refused for the developer's own agent, but for a tool call of a session with no sandbox
+ *  (`judged`), which only Briefy's reading of it guards. */
 /** An answer in its CLI's words: a tool call's decision, or words for the model where its prompt hook carries them. */
 const answerText = (answer: HookAnswer | HookContext | PermissionAnswer | null, dialect: HookDialect): string => {
   if (answer === null) return '';
@@ -298,12 +308,21 @@ const answerText = (answer: HookAnswer | HookContext | PermissionAnswer | null, 
   return 'context' in answer ? (dialect.context?.(answer.context) ?? '') : dialect.answer(answer);
 };
 
-export const watchHooks = (dir: string, on: (hook: Hook, at: number, waiting?: Waiting) => Promise<HookAnswer | HookContext | PermissionAnswer | null>, unanswered: 'deny' | 'pass' = 'deny', dialect: HookDialect = OWN): HookWatch => {
+type Unanswered = 'deny' | 'pass' | 'judged';
+/** What a waiting hook's request that nobody can read is answered: a worker's tool call is refused, and so is that of a session
+ *  whose calls are read here (`judged`); any other hook of a session is passed. */
+const unreadable = (name: string, unanswered: Unanswered): HookAnswer | null => {
+  if (unanswered === 'deny') return { permissionDecision: 'deny', permissionDecisionReason: 'the hook sent something briefy could not read' };
+  return unanswered === 'judged' && name.startsWith('PreToolUse.') ? { permissionDecision: 'deny', permissionDecisionReason: UNTAKEN.unread } : null;
+};
+
+export const watchHooks = (dir: string, on: (hook: Hook, at: number, waiting?: Waiting) => Promise<HookAnswer | HookContext | PermissionAnswer | null>, unanswered: Unanswered = 'deny', dialect: HookDialect = OWN): HookWatch => {
   const answers = answersOf(dir);
   const requests = jailWritten(dir);
   foldersMade(dir);
   mkdirSync(answers, { recursive: true });
   writeWhole(join(answers, HELD), dialect.answer(HELD_ANSWER));
+  for (const [why, permissionDecisionReason] of Object.entries(UNTAKEN)) writeWhole(join(answers, why), dialect.answer({ permissionDecision: 'deny', permissionDecisionReason }));
   const stemOf = (name: string): string => join(answers, name.slice(0, -REQUEST.length));
   /** The requests whose answer is still being decided: a card may be up for one. */
   const deciding = new Map<string, AbortController>();
@@ -325,12 +344,12 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, waiting?: W
       if (dialect.seen === true) writeWhole(`${stemOf(name)}${SEEN}`, '');
       const parsed = hookIn(bytes, name, dialect);
       // A room's hooks all wait; a worker's, only the tool call's.
-      const waits = unanswered === 'pass' || [...ANSWERED].some((event) => name.startsWith(`${event}.`));
+      const waits = unanswered !== 'deny' || [...ANSWERED].some((event) => name.startsWith(`${event}.`));
       // A request the schema cannot read is still a hook waiting on its answer: a tool call is refused with the
       // reason, so the CLI's own prompt never fills the silence; anything else is dropped (R20 review).
       const decided = new AbortController();
       deciding.set(name, decided);
-      const answer = parsed !== null ? await on(parsed, read.value.stat.mtimeMs, { signal: decided.signal, asked: () => { if (!decided.signal.aborted) writeWhole(`${stemOf(name)}${ASKED}`, ''); } }) : waits && unanswered === 'deny' ? { permissionDecision: 'deny' as const, permissionDecisionReason: 'the hook sent something briefy could not read' } : null;
+      const answer = parsed !== null ? await on(parsed, read.value.stat.mtimeMs, { signal: decided.signal, asked: () => { if (!decided.signal.aborted) writeWhole(`${stemOf(name)}${ASKED}`, ''); } }) : waits ? unreadable(name, unanswered) : null;
       if (deciding.get(name) === decided) deciding.delete(name);
       if (!waits) {
         await requests.remove(name);

@@ -2,20 +2,21 @@
 import { z } from 'zod';
 import type { Size } from '../core/cell.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { isReport } from '../core/vt-talk.js';
 import { frameResult, screenResult } from '../core/rpc.js';
 import { PTY } from '../core/budgets.js';
 import type { RoomDoor, RoomNews, RoomSpawn, SpawnOptions, Worker, WorkerAdapter } from './adapter.js';
 import { storeAt } from './daemon-git.js';
 import type { JailSpec } from './jail.js';
 import { keeperPacket } from './keeper-packet.js';
-import { BOUNDARY_CHANGED, NOT_STARTED, keeperSize, keeperNews } from './keeper-wire.js';
+import { BOUNDARY_CHANGED, NEEDS_LOGIN, NOT_STARTED, keeperSize, keeperNews } from './keeper-wire.js';
 import { registerKeeper } from './keeper-callbacks.js';
 import { holderOf, leftOlder, moveAtIdle, ownHolder, type Holder } from './keeper-move.js';
 import { KEYS_PROTOCOL, PROTOCOL } from './keeper-place.js';
 import type { KeeperPeer } from './keeper-peer.js';
 import { saying } from './room-terminal.js';
 
-const metadata = z.object({ size: keeperSize, live: z.boolean(), news: z.array(keeperNews), /** Absent from a holder that starts every session in its sandbox. */ open: z.boolean().default(false) });
+const metadata = z.object({ size: keeperSize, live: z.boolean(), news: z.array(keeperNews), /** Absent from a holder that starts every session in its sandbox. */ open: z.boolean().default(false), /** Its CLI asks the user about trust. */ asks: z.boolean().default(false) });
 
 /** Keys as a holder of `protocol` takes them: bytes as base64 from 5 on, text before it, which is what it always took. */
 const keysFor = (protocol: number, bytes: Uint8Array): readonly [string, string] => (protocol >= KEYS_PROTOCOL ? ['keys', Buffer.from(bytes).toString('base64')] : ['type', Buffer.from(bytes).toString('utf8')]);
@@ -39,7 +40,11 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
    *  was refused for a changed boundary, this room's own otherwise — a program that never started says its end before
    *  the answer that opened it, and in one read with it (the review of this fix). */
   const kept: { ends: RoomNews[] } = { ends: [] };
+  /** Its program is said to be starting, and can be looked at while its open waits for an answer. */
+  const shown = Promise.withResolvers<undefined>();
+  let shows = false;
   const fromHolder: RoomSpawn['told'] = (news) => {
+    if (news.kind === 'setup' && !answered) { shows = true; shown.resolve(undefined); }
     if (news.kind !== 'exit' || answered) return heard(news);
     kept.ends.push(news);
     return undefined;
@@ -50,8 +55,13 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
   let size: Size = { cols: PTY.cols, rows: PTY.rows };
   /** A size asked for before the holder answered — a switch's carry (`rooms.ts relaunch`), a client's first — kept and
    *  sent once it has. Refused, the new program stayed at the default 78×40 under a smaller pane (task 187, 2026-10-14). */
-  const early: { size: Size | null } = { size: null };
+  const early: { size: Size | null; typed: boolean } = { size: null, typed: false };
   let open = false;
+  /** The holder an open was asked of, which shows the program before it answers. */
+  let asking: KeeperPeer | null = null;
+  const asked = Promise.withResolvers<undefined>();
+  /** Keys typed before the answer may not answer a question of the CLI's that the user had not seen. */
+  let asks = false, unsent = false;
   /** Whether a holder was asked to start it: what became of that is then not known without its answer. */
   let sent = false;
   /** Opened on `h` — and, where it closed the old program for a changed boundary and said to open it again, opened again
@@ -61,10 +71,10 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     const connected = await h.link;
     if (!connected.ok) return connected;
     const ask = async (): Promise<Result<unknown, string>> => {
-      const own = await tryCatch(async () => (at.room.open === undefined ? undefined : at.own?.(o.cwd)));
+      const own = await tryCatch(async () => (at.room.open === undefined ? undefined : at.own?.(o.cwd, at.room.open.environment?.variables() ?? process.env)));
       if (!own.ok) return err(`your own CLI’s setup could not be read: ${own.error.message}`);
       const store = await storeAt(o.cwd);
-      sent = true;
+      sent = true; asking = connected.value; asked.resolve(undefined);
       return connected.value.call('open', keeperPacket(o, { ...at.room, ...(own.value === undefined ? {} : { own: own.value }) }, { adapter: a.capability.id, jail: at.jail, protocol: h.protocol, store }));
     };
     const first = await ask();
@@ -94,10 +104,10 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     const connected = await holder.link;
     if (!connected.ok) { live = false; void heard({ kind: 'exit', code: null, said: connected.error }); return connected; }
     peer = connected.value;
-    if (!answer.ok) { live = false; void heard({ kind: 'exit', code: null, said: answer.error }); return answer; }
+    if (!answer.ok) { live = false; void heard({ kind: 'exit', code: null, ...(answer.error.startsWith(NEEDS_LOGIN) ? { said: `${answer.error}${early.typed ? ' · what you typed here was not sent either' : ''}`, waits: true } : { said: answer.error }) }); return answer; }
     watch = moveAtIdle(holder, at.room.told);
     const read = metadata.parse(answer.value);
-    live = read.live; size = read.size; open = read.open; attached = true;
+    live = read.live; size = read.size; open = read.open; asks = read.asks; attached = true;
     at.room.open?.runs?.(open);
     // Said once: the holder's own account of the room carries its end too, where it had one by then.
     const ended = read.news.some((news) => news.kind === 'exit');
@@ -123,8 +133,21 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     early.size = null;
     if (owed !== null && attached && (owed.cols !== size.cols || owed.rows !== size.rows)) { size = owed; tell('resize', owed); }
   });
+  /** A look at the program, before its open is answered too. */
+  const look = async (method: string, value: unknown): Promise<Result<unknown, string>> => {
+    await Promise.race([opened, shown.promise]);
+    const early = answered ? undefined : await asking?.call(method, { workerId: o.workerId, value });
+    return early?.ok === true ? early : call(method, value);
+  };
+  const keyed = async (bytes: Uint8Array, { early }: { readonly early: boolean }): Promise<void> => {
+    const [{ holder }] = await Promise.all([where, opened]);
+    if (left()) return;
+    if (!early || !asks) { tell(...keysFor(holder.protocol, bytes)); return; }
+    if (!unsent) tell('unsent', null);
+    unsent = true;
+  };
   const read = async <T>(method: string, shape: z.ZodType<T>, value: unknown = null): Promise<Result<T, string>> => {
-    const answer = await call(method, value);
+    const answer = await look(method, value);
     const parsed = answer.ok ? shape.safeParse(answer.value) : null;
     return parsed?.success === true ? ok(parsed.data) : err(answer.ok ? 'the holder sent an unreadable screen' : answer.error);
   };
@@ -133,6 +156,9 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     send: () => saying('an agent is driven by the developer at its own terminal; nothing is sent into it'),
     interrupt: () => Promise.resolve(),
     close: async () => {
+      // Ends the wait for a program that is still to be heard.
+      await Promise.race([opened, asked.promise]);
+      if (!answered) await asking?.call('close', { workerId: o.workerId });
       await opened;
       const connected = await link;
       if (!connected.ok) throw new Error(connected.error);
@@ -153,8 +179,8 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     screen: {
       get size() { return early.size ?? size; }, live: () => live && (peer?.live() ?? true),
       frame: (since) => read('frame', frameResult, since), view: () => read('view', screenResult),
-      type: (bytes) => { if (live && !left()) { watch?.typed(); void Promise.all([where, opened]).then(([{ holder }]) => { if (!left()) tell(...keysFor(holder.protocol, bytes)); }); } },
-      resize: (next) => { if (!live) return false; if (!attached) { early.size = next; return true; } early.size = null; size = next; tell('resize', next); return true; },
+      type: (bytes) => { if (live && !left()) { watch?.typed(); early.typed ||= !isReport(bytes); void keyed(bytes, { early: !attached }); } },
+      resize: (next) => { if (!live) return false; if (!attached) { early.size = next; if (shows && !answered) void asking?.call('resize', { workerId: o.workerId, value: next }); return true; } early.size = null; size = next; tell('resize', next); return true; },
     },
   };
 };

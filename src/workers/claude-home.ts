@@ -29,13 +29,23 @@ const trustWritten = (file: string): readonly string[] | null => {
   return read.ok && Array.isArray(read.value) ? read.value.filter((dir) => typeof dir === 'string') : null;
 };
 
+/** A folder as the kernel spells it; an error where it is gone. */
+const resolved = (dir: string): ReturnType<typeof attempt<string>> => attempt(() => realpathSync(dir));
+
+/** Whether the user answered the CLI's question about trust in this home, for one of `dirs`. */
+export const answeredIn = (home: string, dirs: readonly string[]): boolean => {
+  const written = trustWritten(join(home, TRUST_NOTE)), { projects } = keptIn(join(home, CONFIG_FILE));
+  return written !== null && isObject(projects) && dirs.some((dir) => { const at = projects[dir]; return !written.includes(dir) && isObject(at) && at['hasTrustDialogAccepted'] === true; });
+};
+
 /** The private home's config: onboarding done, this worktree trusted — the two dialogs an interactive session
  *  opens on a fresh directory, and would wait on forever with nobody at the keyboard (measured 2026-09-03).
  *  Headless the CLI reads the same file, and the attach terminal is interactive by definition. The trust grants
  *  nothing of the repo's: it is what armed the repo's own allow rules, and no settings of the repo's are read
  *  any more (`INSTRUCTIONS_ONLY`).
  *  `own`: a session with no sandbox reads the repository's settings, so it is trusted only where the user's own CLI has
- *  their trust of it. Else what was written here for the checkout is taken back, and what they answered in it stays. */
+ *  their trust of it. Else what was written here for the checkout is taken back, and what they answered in it stays. What
+ *  was written for a folder that is gone goes too. */
 const seedInteractive = (home: string, cwd: string, own?: Pick<OwnStart, 'trusts'>): void => {
   const path = join(home, CONFIG_FILE);
   const config = keptIn(path);
@@ -45,17 +55,18 @@ const seedInteractive = (home: string, cwd: string, own?: Pick<OwnStart, 'trusts
   // only asked for where the directory is there to be resolved. `realpathSync` on a checkout that had been
   // reclaimed threw ENOENT straight out of a spawn nothing was catching, and the whole daemon died with it,
   // taking every repo and every other task on the machine (R27, 2026-09-04: `/drop` or `/merge`, then `/resume`).
-  const real = attempt(() => realpathSync(cwd));
+  const real = resolved(cwd);
   const trust = own?.trusts !== null, dirs = [...new Set([cwd, ...(real.ok ? [real.value] : [])])], note = join(home, TRUST_NOTE), written = trustWritten(note);
   const entryOf = (dir: string): Readonly<Record<string, unknown>> => { const at = projects[dir]; return isObject(at) ? at : {}; };
   const theirs = new Set(dirs.filter((dir) => written !== null && !written.includes(dir) && entryOf(dir)['hasTrustDialogAccepted'] === true));
   // Kept before the entries are written: one left out of the note would stay when the user takes their trust back.
-  writeMade(note, JSON.stringify([...(written ?? []).filter((dir) => !dirs.includes(dir)), ...dirs.filter((dir) => trust && !theirs.has(dir))]));
+  const before = (written ?? Object.keys(projects)).filter((dir) => !dirs.includes(dir) && Object.hasOwn(projects, dir)), gone = new Set(before.filter((dir) => !resolved(dir).ok));
+  writeMade(note, JSON.stringify([...before, ...dirs.filter((dir) => trust && !theirs.has(dir))]));
   const trusted = Object.fromEntries(dirs.map((dir) => [dir, { ...entryOf(dir), hasTrustDialogAccepted: trust || theirs.has(dir) }]));
   // The Chrome-extension notice opened on a fresh home and held the session (17.3): the cached detection is seeded off.
   // A home with no theme of its own follows its pane (row 90): `auto` asks the ground Briefy's theme answers and asks
   // again when `/theme` changes it, where the CLI's own default, `dark`, drew dark bars on a paper pane.
-  writeMade(path, JSON.stringify({ theme: FOLLOW_PANE, ...config, hasCompletedOnboarding: true, cachedChromeExtensionInstalled: false, projects: { ...projects, ...trusted } }));
+  writeMade(path, JSON.stringify({ theme: FOLLOW_PANE, ...config, hasCompletedOnboarding: true, cachedChromeExtensionInstalled: false, projects: { ...Object.fromEntries(Object.entries(projects).filter(([dir]) => !gone.has(dir))), ...trusted } }));
 };
 
 /** **What the CLI reads off the worktree: its instructions, never its settings** (security pass, 2026-09-25). The

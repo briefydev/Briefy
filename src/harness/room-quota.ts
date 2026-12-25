@@ -47,8 +47,8 @@ const quotaSaid = (o: RefusalDeps, adapter: AdapterId, status: 'rejected' | 'all
   o.bus.emit({ type: 'worker.quota', adapter, status, utilization: null, resetsAt: null, window: 'unknown' });
 };
 
-/** Whether a room of this CLI opens on a login here: a key its rooms were given, or one of yours to copy in. */
-const signedIn = async (o: RefusalDeps, cli: AdapterId): Promise<boolean> => roomRefused(o, o.doorOf(cli), cli) === null && (await roomSignIn(o, o.doorOf(cli), cli)) === '';
+/** Whether a room of this CLI opens on a login here: a key its rooms were given that it reads, or one of yours to copy in. */
+const signedIn = async (o: RefusalDeps, cli: AdapterId): Promise<boolean> => (await roomRefused({ store: o.store }, o.doorOf(cli), cli)) === null && o.doorOf(cli)?.readsKey?.() !== false && (await roomSignIn({ store: o.store }, o.doorOf(cli), cli)) === '';
 
 /** How full a CLI's window is, where the quota knows: one it knows nothing of comes after every one it does. */
 const fullness = (o: RefusalDeps, cli: AdapterId): number => {

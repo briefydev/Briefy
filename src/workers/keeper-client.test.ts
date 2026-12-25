@@ -8,7 +8,7 @@ import { looked, rawSpawn } from './fixture.js';
 import { roomAdapters } from './index.js';
 import { jailFor, type JailSpec } from './jail.js';
 import { residentWorker } from './keeper-client.js';
-import { BOUNDARY_CHANGED, keeperOpen, type KeeperOpen, NOT_STARTED } from './keeper-wire.js';
+import { BOUNDARY_CHANGED, keeperOpen, type KeeperOpen, NEEDS_LOGIN, NOT_STARTED } from './keeper-wire.js';
 import { hearKeeperOn } from './keeper-callbacks.js';
 import { PROTOCOL } from './keeper-place.js';
 import type { RoomDoor, RoomNews, RoomSpawn } from './adapter.js';
@@ -126,6 +126,20 @@ describe('a session asked for with no sandbox', () => {
       await vi.waitFor(() => { expect(over).toHaveBeenCalledTimes(1); });
       expect(unsent).toHaveBeenCalledTimes(times);
     }
+  });
+
+  it.each([[`${NEEDS_LOGIN}: how to give one`, true], [`${NOT_STARTED}: its proxy did not listen`, undefined]])('ends as one that waits for the user only where it lacks what signs it in: %s', async (why, waits) => {
+    const news = await hearing('room-waits');
+    holder.refuse(why);
+    await vi.waitFor(() => { expect(news.map((each) => (each.kind === 'exit' ? [each.said, each.waits] : each.kind))).toEqual([[why, waits]]); });
+  });
+
+  it.each([['a prompt', 'fix the login page', ' · what you typed here was not sent either'], ['no report of the pane’s focus', '\u001B[I', ''], ['no report of its mouse', '\u001B[<0;4;2M', '']])('names what was typed while it started as not sent, where it lacks what signs it in: %s', async (_what, bytes, unsent) => {
+    const news: RoomNews[] = [], w = opened('room-typed', undefined, (n) => { news.push(n); return undefined; });
+    await looked();
+    w.screen?.type(Buffer.from(bytes));
+    holder.refuse(`${NEEDS_LOGIN}: how to give one`);
+    await vi.waitFor(() => { expect(news).toContainEqual(expect.objectContaining({ kind: 'exit', said: `${NEEDS_LOGIN}: how to give one${unsent}`, waits: true })); });
   });
 
   it('is asked of a holder on protocol 5 as that holder knows it, with nothing of the environment, and is sandboxed there', async () => {

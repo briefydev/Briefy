@@ -37,6 +37,8 @@ export type RoomTerminal = SpawnOptions &
   Pick<RoomSpawn, 'told' | 'permit'> &
   TerminalProgram & {
     readonly titles: Titles | null;
+    /** What the row says, once, where its title says that a turn works and no hook has come from it; null for nothing. */
+    readonly unheard?: () => Promise<string | null>;
     readonly floor: 'ask' | 'deny';
     /** How this CLI's hooks speak, where it is not the first CLI's shape (rooms P3). */
     readonly dialect?: HookDialect;
@@ -57,6 +59,7 @@ export type RoomTerminal = SpawnOptions &
 /** How often a room's stillness is looked at: ten times in the silence it measures. */
 const LOOKS = 10;
 const STILL_LOOK_MS = STILL_MS / LOOKS;
+const MS_PER_S = 1000;
 
 /** A turn that is one error and nothing else: what is said for work nobody here will do. */
 export const saying = (message: string): AsyncIterable<WorkerEvent> => {
@@ -77,9 +80,11 @@ const endedBy = (hook: Hook, refusal: string | null): RoomNews | null => {
 };
 
 type Called = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
+/** A call of a CLI that a command of the tab started: it is asked about, and is no news of the tab's. */
+const isNested = (hook: Hook): boolean => hook.hook_event_name === 'PreToolUse' && hook.nested === true;
 /** The same of a session with no sandbox: the CLI's own permission mode decides each call Briefy says nothing of. */
-const openAnswer = async (calls: SessionCalls, floor: RoomTerminal['floor'], { tool_name: tool, tool_input: input, tool_use_id: id = '', transcript_path: log, cwd = '' }: Called, waiting: Waiting | undefined): Promise<HookAnswer | null> => {
-  const said = await calls({ tool, input, id, log, cwd }, waiting);
+const openAnswer = async (calls: SessionCalls, floor: RoomTerminal['floor'], { tool_name: tool, tool_input: input, tool_use_id: id = '', transcript_path: log, cwd = '', parent_tool_use_id: parent }: Called, waiting: Waiting | undefined): Promise<HookAnswer | null> => {
+  const said = await calls({ tool, input, id, log, cwd, parent }, waiting);
   if (said === null) return null;
   return 'refused' in said ? { permissionDecision: 'deny', permissionDecisionReason: said.refused } : { permissionDecision: floor, permissionDecisionReason: `Briefy asks first: ${said.asks}` };
 };
@@ -169,6 +174,17 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
   // When a key of yours last reached it (task row 87): a draft still waiting then is dropped (`draft` below).
   let keyed = 0;
   let look = (): void => undefined;
+  /** Told from the first title of a turn, whose hook may come a little after it. */
+  let hearing: NodeJS.Timeout | undefined;
+  const unheard = async (): Promise<void> => {
+    const said = await o.unheard?.() ?? null;
+    if (said !== null && reading.hookAt === 0) tell({ kind: 'setup', said });
+  };
+  const listen = (title: string): void => {
+    if (o.unheard === undefined || hearing !== undefined || o.titles?.working.test(title) !== true) return;
+    hearing = setTimeout(() => { void unheard(); }, PTY.roomHookS * MS_PER_S);
+    hearing.unref();
+  };
   /** Its CLI said it is out of quota (task row 52): the turn ended on it, and the room hears the CLI's own words. */
   const refused = (words: string): void => {
     refusedLast = true;
@@ -205,6 +221,7 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
       wrote = Date.now();
     },
     moved: (signs) => {
+      listen(signs.title);
       const next = heardSigns(reading, signs, o.titles, Date.now());
       if (next.by === 'terminal' && next.state === 'working') titleWorked = true;
       // A turn its CLI's refusal ended stays ended until a hook speaks, whatever the terminal is told.
@@ -247,6 +264,8 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
       // A request the program before this one left in the room's folder as it closed — its session ending, on a switch
       // or a reopen — is not this one's news: the row read `unknown · its session ended` mid-switch (task row 113).
       if (notOurs(at)) return leftBehind(o, hook, waiting);
+      if (isNested(hook)) return answered(hook, waiting);
+      o.hooked?.();
       refusedLast = false;
       read(heardHook(reading, hook, at));
       turnEnd(hook);
@@ -256,7 +275,7 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
       if (hook.hook_event_name === 'Stop') chosen.turnEnded();
       return answered(hook, waiting);
     },
-    'pass',
+    o.calls === undefined ? 'pass' : 'judged',
     o.dialect,
   );
   const asks = watchAsks(o.factsDir, (ask, signal) => o.answerBrowser === undefined ? answerAsk(o.browser, ask, signal) : o.answerBrowser(ask, signal));
@@ -284,11 +303,11 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
       if (!vt.paste()) return false;
       const asked = Date.now();
       const line = d.ask.replace(/\s+/gu, ' ').trim();
-      const typed = d.evidence === '' ? line : `${line} ${PASTE_ON}${d.evidence.replaceAll(PASTE_OFF, '')}${PASTE_OFF}`;
+      const typed = [line, d.evidence === '' ? '' : `${PASTE_ON}${d.evidence.replaceAll(PASTE_OFF, '')}${PASTE_OFF}`].filter((part) => part !== '').join(' ');
       const typeWhenStill = (): void => {
-        if (keyed >= asked || closing) return;
+        if (keyed >= asked || closing) { d.typed?.(false); return; }
         const still = Date.now() - wrote;
-        if (still >= PTY.draftQuietMs || Date.now() - asked >= PTY.draftWaitMs) screen.type(Buffer.from(typed));
+        if (still >= PTY.draftQuietMs || Date.now() - asked >= PTY.draftWaitMs) { screen.type(Buffer.from(typed)); d.typed?.(true); }
         else setTimeout(typeWhenStill, PTY.draftQuietMs - still);
       };
       typeWhenStill();
@@ -297,6 +316,7 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
     close: async () => {
       closing = true;
       clearInterval(still);
+      clearTimeout(hearing);
       asks.close();
       refusals.close();
       chosen.close();

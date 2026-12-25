@@ -7,26 +7,29 @@ import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { onPath } from '../providers/cli-bins.js';
 import { specOf } from '../providers/keys.js';
-import type { Capability, RoomDoor, RoomSpawn } from './adapter.js';
+import type { Capability, RoomCli, RoomDoor, RoomSpawn } from './adapter.js';
 import type { HookDialect } from './hooks.js';
 import { spawnEnv } from './env.js';
 import { onwardFor } from './onward.js';
 import { sourceOf, type Forwarder, type Masked, type RealToken } from './login-mask.js';
+import { ok } from '../core/result.js';
+import type { OwnStart } from './own-start.js';
 import { readyCli, type RoomVersions } from './room-cli.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
 import type { Titles } from './room-signals.js';
 import type { Refusal } from './room-refusal.js';
 import { roomHome, writeMade } from './room-home.js';
-import { roomTerminal } from './room-terminal.js';
+import { roomTerminal, type RoomTerminal } from './room-terminal.js';
+import type { TerminalEnvironment } from './terminal-env.js';
 
 /** The room's home, the folder its hooks write into, its worktree, the login you gave its rooms (or null), and — on a
  *  door that masks it — the placeholder and address the room is given in its place (or null). */
-export type Readied = { readonly home: string; readonly facts: string; readonly cwd: string; readonly token: string | null; readonly masked: Masked | null };
+export type Readied = { readonly home: string; readonly facts: string; readonly cwd: string; readonly token: string | null; readonly masked: Masked | null; /** The CLI's. */ readonly version?: string; /** The variables of the terminal it was opened from, where it starts in them. */ readonly environment?: TerminalEnvironment | undefined; /** As `RoomSpawn.own`. */ readonly own?: OwnStart | undefined };
 
 /** A key the room never holds (keyless rooms, task row 26): the door's forwarder, and how the real token is had from the
  *  key you gave its agents — as it is, or traded for a short-lived one — at each call. Never a CLI's own sign-in, read
  *  where the daemon runs (task row 106: Cursor's was, from the Keychain). */
-type MaskedLogin = { readonly masks: Forwarder; readonly real: (sealed: string) => RealToken };
+type MaskedLogin = { readonly masks: Forwarder; readonly real: (sealed: string) => RealToken; /** Whether this version of the CLI runs on a key. Absent: each does. */ readonly readsKey?: (version: string) => boolean };
 
 /** The card for an Anthropic API key a CLI's rooms run on, carried in the variable its CLIs read (Pi, Crush). */
 export const ANTHROPIC_KEY_LOGIN: NonNullable<RoomDoor['login']> = { env: specOf('anthropic').env, asks: 'an Anthropic API key', make: specOf('anthropic').make, shape: specOf('anthropic').shape };
@@ -35,7 +38,7 @@ export const ANTHROPIC_KEY_LOGIN: NonNullable<RoomDoor['login']> = { env: specOf
 export const asGiven = (masks: Forwarder): MaskedLogin => ({ masks, real: (key) => () => Promise.resolve(key) });
 
 /** The real token a room's calls are carried on: the key you gave its agents, else none. */
-const realOf = (m: MaskedLogin, sealed: string | null): RealToken | null => (sealed === null ? null : m.real(sealed));
+const realOf = (m: MaskedLogin, r: Pick<RoomSpawn, 'cli' | 'token'>): RealToken | null => (r.token === null || m.readsKey?.(r.cli.version) === false ? null : m.real(r.token));
 
 /** A CLI that owns authentication holds the key itself; its terminal and news must never reveal it. */
 const secretsOf = (masked: Masked | null, token: string | null): readonly string[] => masked === null && token !== null ? [token] : [];
@@ -86,6 +89,11 @@ export const resumedBy = (flag: string, r: Opening): readonly string[] | null =>
  *  history (proven 2026-10-01: Gemini 0.62.0 against a stand-in API, four runs of four; Copilot 1.0.89 live). */
 export const firstArg = (flag: string, r: Opening): readonly string[] => (r.first === undefined ? [] : [flag, r.first]);
 
+/** How its hooks speak and its calls are read; a CLI started as the user starts it has no hook of Briefy's to read. */
+type Hears =
+  | { readonly asStarted?: undefined; readonly dialect?: HookDialect; readonly reads?: RoomDoor['reads'] }
+  | { readonly asStarted: true; readonly dialect?: undefined; readonly reads?: undefined };
+
 export type DoorSpec = {
   readonly cli: string;
   /** Other names the CLI is installed under, tried after its own. */
@@ -99,10 +107,19 @@ export type DoorSpec = {
   readonly home: (r: Readied) => Readonly<Record<string, string>>;
   /** What comes before the CLI starts (`RoomDoor.prepare`), after its login's forwarder is up. */
   readonly prepare?: RoomDoor['prepare'];
+  /** Why a session of this copy of the CLI has the sandbox (`RoomCli.boxed`), or null. */
+  readonly unheld?: (cli: RoomCli) => Promise<string | null>;
+  /** With `unheld`, what its sessions with no sandbox start with (`RoomDoor`). */
+  readonly own?: RoomDoor['own'];
+  readonly ownLogin?: RoomDoor['ownLogin'];
+  readonly boxes?: RoomDoor['boxes'];
+  readonly firstHookMs?: number;
+  readonly trust?: RoomDoor['trust'];
   readonly args: (r: RoomSpawn, home: string, masked: Masked | null) => readonly string[];
   readonly titles: Titles | null;
+  /** `RoomTerminal.unheard` of a session in this home. */
+  readonly unheard?: (home: string) => Promise<string | null>;
   readonly floor: 'ask' | 'deny';
-  readonly dialect?: HookDialect;
   /** How it says it is out of quota, where a room can see it (task row 52). */
   readonly refusal?: Refusal;
   readonly login?: RoomDoor['login'];
@@ -114,7 +131,7 @@ export type DoorSpec = {
   readonly held?: RoomDoor['held'];
   /** The checkout's own files the CLI reads as your say, guarded from the jail (`RoomDoor.guarded`, task row 124). */
   readonly guarded?: RoomDoor['guarded'];
-};
+} & Hears;
 
 /** Where the CLI is on your PATH, under its own name or another it is installed under — null where it is nowhere. */
 const fileOf = (s: DoorSpec): string | null => [s.cli, ...(s.also ?? [])].map((name) => onPath(name)).find((file) => file !== null) ?? null;
@@ -125,27 +142,45 @@ const releaseOf = (r: { readonly file: () => string | null; readonly update: str
   return { file: r.file, update: r.update, ...(pkg === undefined ? {} : { pkg }) };
 };
 
+/** What a door says of its sessions with no sandbox, where it has any. */
+const openOf = ({ own, ownLogin, asStarted, reads, boxes, firstHookMs, trust }: DoorSpec): Pick<RoomDoor, 'own' | 'ownLogin' | 'asStarted' | 'reads' | 'boxes' | 'firstHookMs' | 'trust'> => ({ ...(asStarted === undefined ? {} : { asStarted }), ...(trust === undefined ? {} : { trust }), ...(ownLogin === undefined ? {} : { ownLogin }), ...(firstHookMs === undefined ? {} : { firstHookMs }), ...(own === undefined ? {} : { own }), ...(reads === undefined ? {} : { reads }), ...(boxes === undefined ? {} : { boxes }) });
+
+/** How its hooks speak, and what is said where they do not. */
+const hearingOf = ({ dialect, unheard }: DoorSpec, home: string): Pick<RoomTerminal, 'dialect' | 'unheard'> => ({ ...(dialect === undefined ? {} : { dialect }), ...(unheard === undefined ? {} : { unheard: () => unheard(home) }) });
+
+/** The check of the CLI before it opens, and whether the version last read there runs on a key. */
+const checkOf = (s: DoorSpec): Pick<RoomDoor, 'ready' | 'readsKey'> => {
+  const readsKey = s.masked?.readsKey;
+  let version: string | null = null;
+  return {
+    ready: async () => {
+      await s.masked?.masks.ready();
+      const found = await readyCli({ cli: s.cli, file: fileOf(s), versions: s.versions, update: s.update }), boxed = found.ok ? await s.unheld?.(found.value) ?? null : null;
+      if (found.ok) version = found.value.version;
+      return found.ok && boxed !== null ? ok({ ...found.value, boxed }) : found;
+    },
+    ...(readsKey === undefined ? {} : { readsKey: () => version === null || readsKey(version) }),
+  };
+};
+
 export const roomDoor =
   (s: DoorSpec) =>
   (capability: Capability): RoomDoor => ({
     resident: true,
     ...(s.masked === undefined ? {} : { masks: true as const }),
     prepare: async (room) => { await s.masked?.masks.ready(); return (await s.prepare?.(room)) ?? []; },
-    ready: async () => {
-      await s.masked?.masks.ready();
-      return readyCli({ cli: s.cli, file: fileOf(s), versions: s.versions, update: s.update });
-    },
+    ...checkOf(s),
     onPath: () => fileOf(s) !== null,
     release: releaseOf({ file: () => fileOf(s), update: s.update, pkg: s.pkg }),
     open: (o, r) => {
       const { home, facts } = roomHome(o);
       // Most doors hand the room a placeholder; a CLI that owns its authentication takes its key through `home`.
-      const real = s.masked === undefined ? null : realOf(s.masked, r.token);
+      const real = s.masked === undefined ? null : realOf(s.masked, r);
       const masked = s.masked === undefined || real === null ? null : besideYours(s.masked.masks.mask(real, { who: o.workerId, source: sourceOf(r.token) }), o.workerId);
-      const own = s.home({ home, facts, cwd: o.cwd, token: r.token, masked }), env = (): Record<string, string> => ({ ...spawnEnv(o), ...ROOM_TERMINAL, ...own });
+      const own = s.home({ home, facts, cwd: o.cwd, token: r.token, masked, own: r.own, environment: o.environment, version: r.cli.version }), env = (): Record<string, string> => ({ ...spawnEnv(o), ...ROOM_TERMINAL, ...own });
       // A masked CLI can also report quota refusals from its vendor's answers.
       const refusal = s.refusal ?? (masked?.heard === undefined ? undefined : { where: 'login' as const, heard: masked.heard });
-      const room = roomTerminal({ ...o, capability, told: r.told, file: r.cli.file, args: s.args(r, home, masked), env, secrets: secretsOf(masked, r.token), factsDir: facts, titles: s.titles, floor: s.floor, ...(s.dialect === undefined ? {} : { dialect: s.dialect }), ...(refusal === undefined ? {} : { refusal }) });
+      const room = roomTerminal({ ...o, capability, told: r.told, file: r.cli.file, args: s.args(r, home, masked), env, secrets: secretsOf(masked, r.token), factsDir: facts, titles: s.titles, floor: s.floor, ...hearingOf(s, home), ...(refusal === undefined ? {} : { refusal }) });
       return masked === null
         ? room
         : {
@@ -160,6 +195,7 @@ export const roomDoor =
     ...(s.toldOnResume === undefined ? {} : { toldOnResume: s.toldOnResume }),
     ...(s.takesFirst === undefined ? {} : { takesFirst: s.takesFirst }),
     ...(s.ownWord === undefined ? {} : { ownWord: s.ownWord }),
+    ...openOf(s),
     ...(s.held === undefined ? {} : { held: s.held }),
     ...(s.guarded === undefined ? {} : { guarded: s.guarded }),
   });

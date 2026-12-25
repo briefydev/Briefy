@@ -518,7 +518,7 @@ describe('a codex worker asks Briefy before every call', () => {
       const script = lastScript();
       expect(script).toContain("'--enable' 'hooks' '--disable' 'unified_exec_tty'");
       expect(script).not.toContain('bypass-hook-trust');
-      const trust = `hooks={state = {${JSON.stringify(`${realpathSync(join(home, 'hooks.json'))}:pre_tool_use:0:0`)} = {trusted_hash = ${JSON.stringify(hookHash('PreToolUse', handler))}}}}`;
+      const trust = `hooks={"state" = {${JSON.stringify(`${realpathSync(join(home, 'hooks.json'))}:pre_tool_use:0:0`)} = {"trusted_hash" = ${JSON.stringify(hookHash('PreToolUse', handler))}, "enabled" = true}}}`;
       expect((await lastArguments()).map((args) => args.filter((arg) => arg.startsWith('hooks=')))).toEqual([[trust], [trust]]);
       expect(codexAdapterFor(null).held?.(home)).toEqual([{ file: join(home, 'hooks.json') }]);
     } finally { await worker.close(); }

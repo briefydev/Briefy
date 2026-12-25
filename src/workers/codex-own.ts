@@ -9,6 +9,7 @@ import { attempt, tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { quoted } from '../core/shell.js';
 import { codexHome } from '../providers/login-homes.js';
+import type { OwnCall } from '../providers/types.js';
 import type { SpawnOptions } from './adapter.js';
 import { projectOf } from './claude-memory.js';
 import { NO_RULES } from './claude-settings.js';
@@ -31,7 +32,7 @@ const parsed = (text: string): Table => {
 export const CONFIG = 'config.toml';
 /** Where Codex reads a project's config, in the task's own checkout. */
 const projectConfig = (checkout: string): string => join(checkout, '.codex', CONFIG);
-const configNow = (file: string): Table => parsed(textIn(file) ?? '');
+export const configNow = (file: string): Table => parsed(textIn(file) ?? '');
 export const configAt = async (file: string): Promise<Table> => {
   const text = await tryCatch(() => readFile(file, 'utf8'));
   return text.ok ? parsed(text.value) : {};
@@ -136,15 +137,17 @@ const givesNetwork = (profiles: Table, name: string, seen: readonly string[] = [
 };
 
 const SHELL = 'Bash';
-/** Codex's calls as Briefy weighs them: a command, and a patch as the edits it makes and a removal of the files it takes away.
- *  Its log does not say in time that a call was allowed, so Briefy asks on its own card. */
+/** A patch as the edits it makes, and a removal of the files it takes away. */
+export const patchCalls = (patch: string): readonly OwnCall[] => {
+  const { written, removed } = patchChanges(patch);
+  return [...written.map((path) => ({ kind: 'edit', path }) as const), ...(removed.length === 0 ? [] : [{ kind: 'shell', command: `rm -- ${removed.map(quoted).join(' ')}`, asYou: true } as const])];
+};
+/** Codex's calls as Briefy weighs them: a command, and a patch. Its log does not say in time that a call was allowed, so Briefy asks on its own card. */
 export const CODEX_READS: SessionReads = {
   callsIn: (tool, input) => {
     const text = fieldOf(input, 'command');
     if (text === null) return [];
     if (tool === SHELL) return [{ kind: 'shell', command: text, asYou: true }];
-    if (tool !== PATCH_TOOL) return [];
-    const { written, removed } = patchChanges(text);
-    return [...written.map((path) => ({ kind: 'edit', path }) as const), ...(removed.length === 0 ? [] : [{ kind: 'shell', command: `rm -- ${removed.map(quoted).join(' ')}`, asYou: true } as const])];
+    return tool === PATCH_TOOL ? patchCalls(text) : [];
   },
 };

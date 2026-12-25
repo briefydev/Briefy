@@ -2,21 +2,33 @@
 // asked about each; without one, a read of a secret and a command that publishes are refused, and the rest is the CLI's.
 import { z } from 'zod';
 import { tryCatch, type Result } from '../core/result.js';
-import { MOVED_CALL } from '../core/words.js';
+import { MOVED_CALL, NOT_ANSWERING } from '../core/words.js';
 import { placedIn } from '../providers/command-actions.js';
 import type { OwnCall } from '../providers/types.js';
 import type { Push } from '../tools/push-ask.js';
 import type { CommandShell } from './open-launch.js';
 import type { SessionsHeld } from './keeper-start.js';
 
+/** Work that a call hands to an agent whose own calls reach no hook of Briefy's, or a page it has the CLI publish. */
+export type HandOver = { readonly agent: string; /** What tells this definition of the agent from another. */ readonly by: string; readonly why: string; /** What works without it. */ readonly instead: string; /** A yes is for the next call that is the same, once. */ readonly once?: true | undefined };
 /** One tool call of a session: its id, the log the CLI keeps of the session and the folder the call runs in, as its hook names
  *  them; '' for one it does not name. */
-export type SessionCall = { readonly tool: string; readonly input: unknown; readonly id: string; readonly log: string; readonly cwd: string };
+export type SessionCall = { readonly tool: string; readonly input: unknown; readonly id: string; readonly log: string; readonly cwd: string; /** The command that this call is a part of, where the CLI asks about both. */ readonly parent?: string | null | undefined; readonly handOver?: HandOver | undefined };
+/** Where a session runs, and the variables its CLI started with. */
+export type SessionAt = { readonly cwd: string; readonly env: NodeJS.ProcessEnv };
 export type SessionReads = {
   /** The shell the CLI hands its commands to; absent where it may be any. */
   readonly shell?: CommandShell;
+  /** The folder in the temp folder that the CLI's own sandbox lets a command write, where git's question at a push goes. */
+  readonly asksUnder?: string;
   /** What a call does, as Briefy weighs it; none for one it never asks about first. */
   readonly callsIn: (tool: string, input: unknown, log: string) => readonly OwnCall[];
+  /** The CLI ends a hook before the user can be expected to answer, so Briefy's card stays open after it, and its answer is
+   *  for the next call that is the same. */
+  readonly cardOutlasts?: true;
+  /** What a call hands to an agent that Briefy does not see, or publishes by a setting of the user's, in a session in this
+   *  folder and environment, so that it is asked about on a card that outlasts the hook. Null for every other. */
+  readonly handsTo?: (call: SessionCall, at: SessionAt) => Promise<HandOver | null>;
   /** What the CLI's log says of its own prompt. Absent: it does not say in time that a call was allowed, so Briefy asks on a
    *  card of its own and the call waits for the answer. */
   readonly record?: {
@@ -26,7 +38,7 @@ export type SessionReads = {
     readonly answers: (variables: Readonly<Record<string, string>>) => Promise<CallAnswers | { readonly unheard: string }>;
   };
 };
-/** What a call does, in the folder it runs in. */
+/** What a call does, in the folder it runs in: the one its hook names, or the one the call names from there. */
 export const callsAt = ({ callsIn }: Pick<SessionReads, 'callsIn'>, { tool, input, log, cwd }: SessionCall): readonly OwnCall[] => {
   const from = cwd === '' ? undefined : cwd;
   return callsIn(tool, input, log).map((call) => placedIn(call, from));
@@ -35,6 +47,8 @@ export const callsAt = ({ callsIn }: Pick<SessionReads, 'callsIn'>, { tool, inpu
 export const asksOnCard = (reads: Pick<SessionReads, 'record'> | undefined): boolean => reads !== undefined && reads.record === undefined;
 /** The daemon's card for a call that `judge` said is asked about, for as long as the user takes. */
 export const ON_CARD = 'judgeOnCard';
+/** What a daemon that has not answered yet is taken to have said (`keeper-peer.ts`). */
+export const LATE = 'the room holder call timed out';
 export type CallAnswers = {
   /** What the CLI is started with to say it. */
   readonly env: Readonly<Record<string, string>>;
@@ -57,7 +71,7 @@ const refused = z.object({ refused: z.string() }).readonly();
 const callSaid = z.union([z.null(), z.string(), refused]);
 export type CallSaid = z.infer<typeof callSaid>;
 /** A hook that waits for its answer. `signal`: it no longer does, for it gave up or its CLI ended it. `asked`: tells it that
- *  its call is asked about, so it waits for as long as the question may take. */
+ *  its call is taken, so it waits for the answer for as long as a question may take. */
 export type Waiting = { readonly signal: AbortSignal; readonly asked: () => void };
 /** The same, as the holder acts on it. */
 export type SessionCalls = (call: SessionCall, waiting?: Waiting) => Promise<z.infer<typeof refused> | { readonly asks: string } | null>;
@@ -72,6 +86,7 @@ type Given = {
   readonly workerId: string;
   readonly ask: (method: string, value: unknown, signal?: AbortSignal) => Promise<Result<unknown, string>>;
   readonly reads: SessionReads;
+  readonly at?: SessionAt;
   readonly weigh: ReturnType<SessionsHeld['weigh']>;
   /** Told each call the CLI is to ask about. */
   readonly asks: (id: string) => void;
@@ -89,10 +104,13 @@ export const eachSaid = async <T>(calls: readonly OwnCall[], weigh: (call: OwnCa
 export const whyAll = (said: readonly { readonly why: string }[]): string => [...new Set(said.map(({ why }) => why))].join('; ');
 
 type Weighed = readonly { readonly why: string; readonly held: boolean }[];
+/** Well inside the time a hook waits for a sign that its call is taken (`hooks.ts`). */
+const TAKEN_MS = 1000;
 /** What the holder itself finds in a call that Briefy asks about. Its hook hears of it before the daemon answers, so a
  *  daemon that does not answer holds no other call back. */
 const weighed = async ({ reads, weigh }: Pick<Given, 'reads' | 'weigh'>, call: SessionCall, waiting: Waiting | undefined): Promise<Weighed> => {
-  const read = await tryCatch(() => eachSaid(callsAt(reads, call), weigh)), found = read.ok ? read.value : [UNREAD];
+  const read = await tryCatch(() => eachSaid(callsAt(reads, call), weigh)), handed = call.handOver === undefined ? [] : [{ why: call.handOver.why, held: true }];
+  const found = [...handed, ...(read.ok ? read.value : [UNREAD])];
   if (found.length > 0) waiting?.asked();
   return found;
 };
@@ -101,21 +119,38 @@ const alone = (reads: SessionReads, found: Weighed): Awaited<ReturnType<SessionC
   if (found.length === 0) return null;
   return asksOnCard(reads) || found.some(({ held }) => held) ? { refused: `${whyAll(found)}, and ${NOBODY}` } : { asks: whyAll(found) };
 };
-export const sessionCalls = ({ workerId, ask, asks, ...by }: Given): SessionCalls => async (call, waiting) => {
-  const { tool, input, id, log, cwd } = call;
+const isLate = (said: Result<unknown, string>): boolean => !said.ok && said.error === LATE;
+const callAnswer = ({ workerId, ask, asks, ...by }: Given): SessionCalls => async (call, waiting) => {
+  const { tool, input, id, log, cwd, parent, handOver } = call, reading = weighed(by, call, waiting);
   const put = async (method: string): Promise<CallSaid | undefined> => {
-    const said = await ask(method, { workerId, tool, input, call: { id, log, cwd } }, waiting?.signal), answer = callSaid.safeParse(said.ok ? said.value : undefined);
+    const said = await ask(method, { workerId, tool, input, call: { id, log, cwd, parent, handOver } }, waiting?.signal), answer = callSaid.safeParse(said.ok ? said.value : undefined);
+    // A daemon that is there and does not answer may know of a secret that the holder does not.
+    if (isLate(said) && (await reading).length === 0) return { refused: NOT_ANSWERING };
     return !said.ok && said.error === MOVED_CALL ? { refused: MOVED_CALL } : answer.data;
   };
-  const [found, said] = await Promise.all([weighed(by, call, waiting), put('judge')]);
+  const [found, said] = await Promise.all([reading, put('judge')]);
   if (said === undefined) return alone(by.reads, found);
-  if (typeof said !== 'string') return said;
+  const why = said ?? handOver?.why ?? null;
+  if (typeof why !== 'string') return why;
   // The daemon knows of secrets that the holder does not, so its word too has the hook wait, before there is a card.
   waiting?.asked();
   if (asksOnCard(by.reads)) {
     const answer = await put(ON_CARD);
-    return answer === undefined || typeof answer === 'string' ? { refused: `${said}, and ${NOBODY}` } : answer;
+    return answer === undefined || typeof answer === 'string' ? { refused: `${why}, and ${NOBODY}` } : answer;
   }
   asks(id);
-  return { asks: said };
+  return { asks: why };
+};
+/** Its hook is told, where there is no answer yet, that the call is taken: the call then goes by its answer alone, and never
+ *  by the time that took. */
+export const sessionCalls = (o: Given): SessionCalls => {
+  const answer = callAnswer(o);
+  return async (call, waiting) => {
+    const slow = setTimeout(() => { waiting?.asked(); }, TAKEN_MS);
+    try {
+      const handOver = o.at === undefined ? null : await o.reads.handsTo?.(call, o.at) ?? null;
+      const said = await answer(handOver === null ? call : { ...call, handOver }, waiting);
+      return handOver !== null && said !== null && 'refused' in said ? { refused: `${said.refused} ${handOver.instead}` } : said;
+    } finally { clearTimeout(slow); }
+  };
 };

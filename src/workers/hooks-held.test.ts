@@ -2,7 +2,7 @@
 // folder the jail writes: a background command of the agent's could write "allow" before the daemon did, change a request
 // before the daemon read it, or take it away so the wait ran out and the call went on. Each of those, tried as the agent
 // would try it — the folder's walls inside the real jail.
-import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PTY } from '../core/budgets.js';
@@ -11,6 +11,7 @@ import { sleep } from '../core/time.js';
 import { fireHook as fire, jailedAt, keptHooks, tempDir, until } from './fixture.js';
 import { answerJson, answersOf, HELD, roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
 import { answersFor } from './vendor-home.js';
+import { shimmed } from './hook-clock-fixture.js';
 import { onHost } from './jail-fixture.js';
 
 const PUSH = { hook_event_name: 'PreToolUse', session_id: 's1', transcript_path: '/t', cwd: '/w', tool_use_id: 'u1', tool_name: 'Bash', tool_input: { command: 'git push --force' } };
@@ -32,21 +33,6 @@ const firedPush = async (on = (command: string): string => command): Promise<{ r
   const firing = fire(on(roomHookCommand(dir, 'PreToolUse')), PUSH);
   expect(await until(() => request() !== undefined, WAIT_MS)).toBe(true);
   return { dir, request, firing };
-};
-
-/** A `date` and a `sleep` the hook finds first on its PATH, each writing a line per call, so its waits are counted, never
- *  timed (rule 3): `date +%s` is a second later on every read, so the hook's clock is its reads; `sleep` sleeps for real,
- *  or not at all. `still`: its reads are counted and its time does not move. */
-const shimmed = async (o: { readonly sleeps: boolean; readonly still?: true }): Promise<{ readonly on: (command: string) => string; readonly dates: () => number; readonly sleeps: () => number }> => {
-  const bin = await tempDir();
-  const [dates, sleeps] = [join(bin, 'dates'), join(bin, 'sleeps')];
-  writeFileSync(dates, '');
-  writeFileSync(sleeps, '');
-  writeFileSync(join(bin, 'date'), `#!/bin/sh\necho >> ${quoted(dates)}\necho ${o.still === true ? '1000000000' : `$((1000000000 + $(wc -l < ${quoted(dates)})))`}\n`, { mode: 0o755 });
-  writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho >> ${quoted(sleeps)}\n${o.sleeps ? 'exec /bin/sleep "$@"' : ''}\n`, { mode: 0o755 });
-  /** Each call wrote one empty line. */
-  const calls = (file: string): number => readFileSync(file, 'utf8').length;
-  return { on: (command) => `PATH=${quoted(bin)}:$PATH; ${command}`, dates: () => calls(dates), sleeps: () => calls(sleeps) };
 };
 
 /** What a hook said, as the refusal it is: a tool call held back. */
@@ -109,17 +95,19 @@ describe('a hook believes only the daemon', () => {
 });
 
 describe('a hook of a session with no sandbox', () => {
+  const SILENT = 'Briefy is not answering';
   const RECORDED = { record: { runs: () => Promise.resolve(false), answers: () => Promise.resolve({ unheard: 'not here' }) } };
 
-  it.each([['Briefy’s card', {}], ['the CLI’s own prompt', RECORDED]] as const)('leaves a call to its CLI where it does not hear in time that it is asked about, asked on %s or not', { timeout: 15_000 }, async (_where, reads) => {
-    const { dir, request } = await facts(), shim = await shimmed({ sleeps: false });
-    expect(await fire(shim.on(roomHookCommand(dir, 'PreToolUse', { reads })), PUSH)).toBe('');
-    expect([shim.dates() - 1 < PTY.roomHookS, request()]).toEqual([true, undefined]);
+  it.each([['on Briefy’s card', { reads: {} }, SILENT], ['in the CLI’s own prompt', { reads: RECORDED }, SILENT], ['in the sandbox', {}, 'held this call back']] as const)('refuses a call that Briefy gives no sign of having taken, in the words for how it runs, and lets the same call through once Briefy answers: %s', { timeout: 15_000 }, async (_where, o, said) => {
+    const { dir, request } = await facts(), shim = await shimmed({ sleeps: false }), out = await fire(shim.on(roomHookCommand(dir, 'PreToolUse', o)), PUSH);
+    expect([out.includes('"permissionDecision":"deny"'), out.includes(said), shim.dates() - 1 < PTY.roomHookS, request()]).toEqual([true, true, true, undefined]);
+    const { watch } = keptHooks(dir, () => null, 'pass');
+    try { expect(await fire(roomHookCommand(dir, 'PreToolUse', o), PUSH)).toBe(''); } finally { watch.close(); }
   });
 
   it.each([['Briefy’s card', {}], ['the CLI’s own prompt', RECORDED]] as const)('waits on for the answer once it hears that its call is asked about, on %s', { timeout: 30_000 }, async (_where, reads) => {
-    const { dir } = await facts(), shim = await shimmed({ sleeps: true }), said = Promise.withResolvers<HookAnswer>();
-    const watch = watchHooks(dir, (_hook, _at, waiting) => { waiting?.asked(); return said.promise; }, 'pass'), firing = fire(shim.on(roomHookCommand(dir, 'PreToolUse', { reads })), PUSH);
+    const { dir } = await facts(), shim = await shimmed({ sleeps: true, paused: true }), said = Promise.withResolvers<HookAnswer>();
+    const watch = watchHooks(dir, (_hook, _at, waiting) => { waiting?.asked(); shim.start(); return said.promise; }, 'pass'), firing = fire(shim.on(roomHookCommand(dir, 'PreToolUse', { reads })), PUSH);
     // More seconds have gone, on its clock, than any other hook waits.
     expect(await until(() => shim.dates() > PTY.roomHookS + 1, 20_000)).toBe(true);
     said.resolve(ASK);
@@ -128,7 +116,7 @@ describe('a hook of a session with no sandbox', () => {
   });
 
   it.each([['taken', (path: string) => { rmSync(path); }], ['changed', (path: string) => { writeFileSync(path, JSON.stringify({ ...PUSH, tool_input: { command: 'ls' } })); }]] as const)(
-    'leaves a call to its CLI where its request was %s, unless it heard that the call is asked about', { timeout: 15_000 }, async (_how, touch) => {
+    'refuses a call whose request was %s, whether or not it heard that the call is taken', { timeout: 15_000 }, async (_how, touch) => {
       const spoilt = async ({ asked }: { readonly asked: boolean }): Promise<string> => {
         const { dir, request } = await facts(), firing = fire(roomHookCommand(dir, 'PreToolUse', { reads: RECORDED }), PUSH);
         expect(await until(() => request() !== undefined, WAIT_MS)).toBe(true);
@@ -138,15 +126,38 @@ describe('a hook of a session with no sandbox', () => {
         await sleep(300);
         touch(join(dir, name));
         const { watch } = keptHooks(dir, () => null, 'pass');
-        try { return await firing; } finally { watch.close(); }
+        try {
+          const said = await firing;
+          // The same call sent again goes through.
+          expect(await fire(roomHookCommand(dir, 'PreToolUse', { reads: RECORDED }), PUSH)).toBe('');
+          return said;
+        } finally { watch.close(); }
       };
-      expect(await spoilt({ asked: false })).toBe('');
-      expect(held(await spoilt({ asked: true }))).toBe(true);
+      for (const asked of [false, true]) expect(await spoilt({ asked })).toContain('could not read this call');
     });
 
+  it('refuses a tool call that cannot be read where its session has no sandbox, and passes it and every other hook in one that has', { timeout: 15_000 }, async () => {
+    const said = async (event: 'PreToolUse' | 'Stop', unanswered: 'pass' | 'judged'): Promise<string> => {
+      const { dir } = await facts(), { seen, watch } = keptHooks(dir, () => null, unanswered);
+      try {
+        const answer = await fire(roomHookCommand(dir, event, { reads: RECORDED }), { no: 'event' });
+        expect(seen).toEqual([]);
+        return answer;
+      } finally { watch.close(); }
+    };
+    expect(await said('PreToolUse', 'judged')).toContain('could not read this call');
+    expect([await said('PreToolUse', 'pass'), await said('Stop', 'judged')]).toEqual(['', '']);
+  });
+
+  it('refuses a call whose request cannot be written', { timeout: 15_000 }, async () => {
+    const { dir } = await facts();
+    rmSync(dir, { recursive: true });
+    expect(await fire(roomHookCommand(dir, 'PreToolUse', { reads: RECORDED }), PUSH)).toContain('could not read this call');
+  });
+
   it('refuses a call that is asked about and gets no answer', { timeout: 30_000 }, async () => {
-    const { dir } = await facts(), shim = await shimmed({ sleeps: true });
-    const watch = watchHooks(dir, (_hook, _at, waiting) => { waiting?.asked(); return new Promise(() => undefined); }, 'pass');
+    const { dir } = await facts(), shim = await shimmed({ sleeps: true, paused: true });
+    const watch = watchHooks(dir, (_hook, _at, waiting) => { waiting?.asked(); shim.start(); return new Promise(() => undefined); }, 'pass');
     expect(held(await fire(shim.on(roomHookCommand(dir, 'PreToolUse', { reads: RECORDED })), PUSH))).toBe(true);
     watch.close();
   });

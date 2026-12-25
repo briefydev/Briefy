@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { claudeCodeAdapter } from './claude-code.js';
 import { seededHome, TRUST_NOTE } from './claude-home.js';
 import { projectKey } from './claude-memory.js';
-import { openPermissions, openSettings, ownStartOf } from './claude-own.js';
+import { claudeTrust, openPermissions, openSettings, ownStartOf } from './claude-own.js';
 import { memoryIn, memorySeeded } from './own-memory.js';
 import { ROOM_VERSIONS } from './claude-room.js';
 import { rawSpawn, tempDir } from './fixture.js';
@@ -130,6 +130,35 @@ describe('the home it opens on', () => {
     h.start(null);
     h.answers();
     expect([h.start(null), h.start('/repo'), h.start(null)]).toEqual([all(TRUSTED), all(TRUSTED), all(TRUSTED)]);
+  });
+
+  it('says that the CLI asks until the user’s own CLI or the session itself has their answer', async () => {
+    const h = await homeOf(), said = (trusts: string | null = null): unknown => claudeTrust({ home: h.home, cwd: h.dirs[0] ?? '', own: { ...OWN, trusts }, env: {} });
+    const found = [said(), said('/repo')];
+    h.start('/repo');
+    found.push(said());
+    h.start(null);
+    h.answers();
+    expect([...found, said()]).toEqual(['asks', 'trusted', 'asks', 'trusted']);
+  });
+
+  it('keeps no entry of Briefy’s as the user’s once another folder was trusted in it', async () => {
+    const h = await homeOf(), elsewhere = await tempDir();
+    h.start('/repo');
+    rmSync(join(h.home, TRUST_NOTE));
+    seededHome({ ...rawSpawn({ cwd: elsewhere, onPermission: () => Promise.resolve('allow') }), vendorHome: h.home }, undefined, { trusts: elsewhere });
+    h.start(null);
+    expect(h.projects()).toMatchObject(Object.fromEntries(h.dirs.map((dir) => [dir, NOT_TRUSTED])));
+  });
+
+  it('keeps no entry it wrote for a folder that is gone, and every one of the user’s', async () => {
+    const h = await homeOf(), empty = await tempDir();
+    h.start('/repo');
+    seededHome({ ...rawSpawn({ cwd: empty, onPermission: () => Promise.resolve('allow') }), vendorHome: h.home }, undefined, { trusts: empty });
+    writeFileSync(join(h.home, '.claude.json'), JSON.stringify({ projects: { ...h.projects(), '/no/such/folder': TRUSTED } }));
+    rmSync(empty, { recursive: true });
+    h.start('/repo');
+    expect(Object.keys(h.projects()).sort()).toEqual([...h.dirs, '/no/such/folder'].sort());
   });
 
   it('takes no entry for the user’s in a home that does not say which are Briefy’s', async () => {

@@ -5,10 +5,9 @@ import { homedir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { isObject } from '../core/schema.js';
-import { attempt } from '../core/result.js';
+import { attempt, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
-import { PTY } from '../core/budgets.js';
-import { roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
+import { roomHookCommand, roomWaitFor, type RoomAsks, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { FACTS_DIR, ROOM_BROWSER_NOTE } from './browser-asks.js';
 import type { HeldHook, SpawnOptions } from './adapter.js';
 import { carriedRules, NO_FOLLOW, regularText } from './rules-files.js';
@@ -26,9 +25,11 @@ export const roomHome = (o: Pick<SpawnOptions, 'vendorHome' | 'workerId'>): { re
   return { home, facts };
 };
 
+/** A file's text, or why it could not be read. */
+export const readIn = (file: string): Result<string, Error> => attempt(() => readFileSync(file, 'utf8'));
 /** A file's text, or null where it is missing or blank. */
 export const textIn = (file: string): string | null => {
-  const read = attempt(() => readFileSync(file, 'utf8'));
+  const read = readIn(file);
   return read.ok && read.value.trim() !== '' ? read.value : null;
 };
 
@@ -138,8 +139,8 @@ export const sameNames = (names: readonly Hook['hook_event_name'][]): EventMap =
 
 /** One command per event, in a CLI's own nesting: `nest` wraps the command the room's hook runs for that event, with the
  *  seconds the CLI is to give it. `longestS`: the most it takes, for the hook of a call (`hooks.ts LONGEST_S`). */
-export const hooksFor = <T>(facts: string, events: EventMap, nest: (command: string, vendor: string, timeoutS: number) => T, o: { readonly longestS?: number } = {}): Readonly<Record<string, T>> =>
-  Object.fromEntries(Object.entries(events).map(([vendor, room]) => [vendor, nest(roomHookCommand(facts, room), vendor, room === 'PreToolUse' ? o.longestS ?? PTY.roomHookS : PTY.roomHookS)]));
+export const hooksFor = <T>(facts: string, events: EventMap, nest: (command: string, vendor: string, timeoutS: number) => T, { longestS, ...asks }: RoomAsks & { readonly longestS?: number } = {}): Readonly<Record<string, T>> =>
+  Object.fromEntries(Object.entries(events).map(([vendor, room]) => [vendor, nest(roomHookCommand(facts, room, asks), vendor, room === 'PreToolUse' && longestS !== undefined ? longestS : roomWaitFor(room, asks))]));
 
 /** A payload with the room's event named in it, over whatever the CLI said. */
 export const asRoom = (event: string, raw: unknown, fields: Readonly<Record<string, unknown>> = {}): unknown => (isObject(raw) ? { ...raw, ...fields, hook_event_name: event } : raw);

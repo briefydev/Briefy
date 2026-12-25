@@ -2,6 +2,7 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -10,11 +11,12 @@ import { err } from '../core/result.js';
 import type { CommandShell } from '../workers/open-launch.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import { workerEnv } from '../workers/env.js';
+import { answersOf } from '../workers/hooks.js';
 import { workerGit, type ReadWay, type Way } from '../workers/worker-git.js';
 import { branchesIn, remotePair, saidIn, went } from './fixture.js';
 import { firstWay, gitsUnasked, othersKept, othersUnasked, pushAsks, pushSaid, pushWay, workersWay, type Push } from './push-ask.js';
 import { gitIn, tempDir } from '../workers/fixture.js';
-import { onHost } from '../workers/jail-fixture.js';
+import { needs, onHost } from '../workers/jail-fixture.js';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 /** A home of this file's own: a hooks folder is shared by every process of one home, those of other test files too. */
@@ -56,6 +58,32 @@ describe.each<Way>(['config', 'folder'])('a push asked at git’s own signal, fr
       expect([await went(work, push, pushes.env), await went(work, push, pushes.env)]).toEqual([true, true]);
       expect(asked.map(({ url, refs }) => [url, refs.length])).toEqual([[remote, 1]]);
     } finally { await pushes.close(); }
+  });
+
+  it('is asked in a folder that the run’s own sandbox writes, made for the user alone, with the answers apart from it', async () => {
+    const { work, remote } = await remotePair(), TMPDIR = await tempDir(), kilo = join(TMPDIR, 'kilo'), requests: number[] = [];
+    const pushes = await pushAsks(() => { requests.push(readdirSync(pushes.dir).length); return Promise.resolve(null); }, { env: { ...workerEnv(), TMPDIR }, folder: work, way, under: 'kilo' });
+    try {
+      expect(dirname(dirname(pushes.dir))).toBe(kilo);
+      expect(statSync(kilo).mode & 0o777).toBe(0o700);
+      expect(answersOf(pushes.dir).startsWith(TMPDIR)).toBe(false);
+      expect(await went(work, ['push', 'origin', 'HEAD:main'], pushes.env)).toBe(true);
+      expect([requests, branchesIn(remote)]).toEqual([[1], 'main']);
+    } finally { await pushes.close(); }
+    expect(readdirSync(kilo)).toEqual([]);
+  });
+
+  it('is asked in Briefy’s own temp folder where that folder is a link, another user’s, written by others or not writable', async (ctx) => {
+    needs(ctx, { 'a user whose writes are refused': process.getuid?.() !== 0 });
+    const temp = await tempDir(), at = (name: string, mode: number): string => { mkdirSync(join(temp, name)); chmodSync(join(temp, name), mode); return name; };
+    symlinkSync(await tempDir(), join(temp, 'linked'));
+    const folders = [[temp, 'linked'], ['/', 'usr'], [temp, at('shared', 0o777)], [temp, at('shut', 0o500)], [join(temp, 'missing'), 'kilo'], ['relative', 'kilo']] as const;
+    for (const [TMPDIR, under] of folders) {
+      const pushes = await pushAsks(() => Promise.resolve(null), { env: { ...workerEnv(), TMPDIR }, folder: temp, way, under });
+      try {
+        expect([under, dirname(dirname(pushes.dir)), existsSync(pushes.dir)]).toEqual([under, tmpdir(), true]);
+      } finally { await pushes.close(); }
+    }
   });
 
   it('asks at a push whose address cannot be shown, says so, and sends it nowhere on a no', async () => {

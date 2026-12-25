@@ -371,7 +371,7 @@ export const fakeSession = (o: { readonly where?: string; readonly controls?: Re
 
 /** A room's hooks watched as the daemon watches them — in `dialect`, where given — each one kept, and answered with
  *  `answer`. */
-export const keptHooks = (dir: string, answer: (h: Hook) => HookAnswer | null, unanswered?: 'deny' | 'pass', dialect?: HookDialect): { readonly seen: Hook[]; readonly watch: HookWatch } => {
+export const keptHooks = (dir: string, answer: (h: Hook) => HookAnswer | null, unanswered?: 'deny' | 'pass' | 'judged', dialect?: HookDialect): { readonly seen: Hook[]; readonly watch: HookWatch } => {
   const seen: Hook[] = [];
   const watch = watchHooks(
     dir,

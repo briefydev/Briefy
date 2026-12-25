@@ -6,6 +6,7 @@ import { isBuiltin } from 'node:module';
 import { posix } from 'node:path';
 import { attempt } from '../core/result.js';
 import { isObject } from '../core/schema.js';
+import { jsoncOf } from './jsonc.js';
 
 const MANIFEST = 'package.json', PNPM = 'pnpm-workspace.yaml';
 /** The config an importing file is under: the nearest folder's, the first of these it holds. */
@@ -21,7 +22,7 @@ const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? v
 const wordsOf = (value: unknown): readonly string[] => listOf(value).filter((one) => typeof one === 'string');
 /** A config's fields: none where it does not parse. */
 const configOf = (path: string, text: string): Fields => {
-  const read = attempt(() => (posix.basename(path) === PNPM ? Bun.YAML : Bun.JSONC).parse(text));
+  const read = attempt(() => (posix.basename(path) === PNPM ? Bun.YAML.parse(text) : jsoncOf(text)));
   return read.ok ? fieldsOf(read.value) : {};
 };
 

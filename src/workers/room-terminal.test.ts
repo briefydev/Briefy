@@ -1,6 +1,6 @@
 // A room end to end (rooms P1b, task row 4): the room's own flags — its watching hooks among them — on a stand-in that
 // runs those hooks as the vendor's CLI does, on a pseudo-terminal in the jail. What the room hears is what its row says.
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { Server } from 'node:net';
 import { delimiter, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -97,7 +97,7 @@ const openRoom = async (o: { readonly resume: boolean; readonly left?: string } 
 
 /** A room on a program of the test's own, which writes what it heard to the file it is handed; with an opening screen
  *  the room answers, and its CLI's refusal, where given. */
-const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal, 'opening' | 'refusal' | 'told' | 'browser' | 'answerBrowser'> & { readonly titles?: Titles } = { told: () => undefined }): Promise<{ readonly room: ReturnType<typeof roomTerminal>; readonly log: string; readonly facts: string }> => {
+const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal, 'opening' | 'refusal' | 'told' | 'browser' | 'answerBrowser' | 'unheard'> & { readonly titles?: Titles } = { told: () => undefined }): Promise<{ readonly room: ReturnType<typeof roomTerminal>; readonly log: string; readonly facts: string }> => {
   const dir = await tempDir();
   const facts = join(dir, 'facts');
   mkdirSync(facts);
@@ -194,6 +194,16 @@ describe('a room', () => {
     expect(heard).toEqual([{ tool: 'Write', input, id: 'c-1', log: '/a/log', cwd: '/elsewhere' }]);
   });
 
+  onHost('judges a call of a CLI that a command of the tab started, which moves its row to nothing', async () => {
+    const { news, room, facts } = await idleRoom(), before = states(news).length, name = 'PreToolUse.nested';
+    writeFileSync(join(facts, `${name}.req`), JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'another', nested: true, tool_name: 'Bash', tool_input: { command: 'git push' } }));
+    const answer = join(answersOf(facts), `${name}.ans`);
+    expect(await until(() => existsSync(answer), WAIT_MS)).toBe(true);
+    expect(JSON.parse(readFileSync(answer, 'utf8'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+    expect(states(news).slice(before)).not.toContain('working');
+    await room.close();
+  });
+
   onHost('owns its session, and its row follows the hooks and the title through a turn', async () => {
     const { news, heard, room, screen } = await idleRoom();
     expect(await shows(screen, 'stand-in · session the-session · no agent view')).toBe(true);
@@ -221,6 +231,16 @@ describe('a room', () => {
     expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, PTY.draftQuietMs));
     expect(JSON.parse(readFileSync(log, 'utf8'))).toBe('continue');
+    await room.close();
+  });
+
+  onHost('types a draft with no line as the paste alone, and says that it was typed', async () => {
+    const { room, log } = await bareRoom((heard) => `process.stdout.write('\\x1b[?2004h> ');process.stdin.setRawMode(true);let got='';process.stdin.on('data',(d)=>{got+=d;require('node:fs').writeFileSync(${heard},JSON.stringify(got));});`);
+    const typed: boolean[] = [];
+    expect(await until(() => room.draft?.({ ask: '', evidence: 'one\ntwo', typed: (was) => { typed.push(was); } }) === true, WAIT_MS)).toBe(true);
+    expect(await until(() => existsSync(log) && typed.length > 0, WAIT_MS)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, PTY.draftQuietMs));
+    expect([JSON.parse(readFileSync(log, 'utf8')), typed]).toEqual(['\u001b[200~one\ntwo\u001b[201~', [true]]);
     await room.close();
   });
 
@@ -357,6 +377,27 @@ describe('a room', () => {
     expect(news.filter((n) => n.kind === 'refused')).toEqual([{ kind: 'refused', words: 'You’ve hit your usage limit. Upgrade to Plus' }]);
     expect(states(news)).toEqual(['working', 'idle']);
     await room.close();
+  });
+
+  onHost.each([['says once that no hook is heard from a CLI whose title works', false, [{ kind: 'setup', said: 'no hook is heard' }]], ['says nothing of the kind where one is', true, [{ kind: 'asked', prompt: 'go' }]]] as const)('%s', async (_what, hook, told) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { news, told: tell, heard } = listening();
+      const { room, facts } = await bareRoom(() => `const t=(w)=>process.stdout.write('\\x1b]0;'+w+'\\x07');t('✦  One');setTimeout(()=>t('◇  Ready'),200);setTimeout(()=>t('✦  Two'),400);setInterval(()=>{},1000);`, { titles: { working: /^✦ /u, idle: /^◇ /u }, unheard: () => Promise.resolve('no hook is heard'), told: tell });
+      // The title's second turn starts no wait of its own.
+      await heard((seen) => states(seen).lastIndexOf('working') > states(seen).indexOf('idle') && states(seen).includes('idle'));
+      // Written well after the start: a file's time can lie a few milliseconds back.
+      if (hook) {
+        const file = join(facts, 'UserPromptSubmit.one');
+        writeFileSync(file, JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' }));
+        renameSync(file, `${file}.req`);
+        await heard((seen) => seen.some((n) => n.kind === 'asked'));
+      }
+      await vi.advanceTimersByTimeAsync(4 * PTY.roomHookS * 1000);
+      expect(news.filter((n) => n.kind === 'setup' || n.kind === 'asked')).toEqual(told);
+      vi.useRealTimers();
+      await room.close();
+    } finally { vi.useRealTimers(); }
   });
 
   onHost('holds the turn its CLI’s refusal ended, whatever its title still says, until a hook speaks', async () => {

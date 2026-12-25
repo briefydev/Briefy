@@ -17,11 +17,11 @@ export const HANDOFF_FILE = '.briefy-handoff.md';
 /** Every file of Briefy's a checkout may hold. */
 export const OWN_FILES: readonly string[] = [...RULES_FILES, BRANCH_FILE, HANDOFF_FILE];
 
-/** Briefy's files into the repo's info/exclude, once each; that cannot reach a file the repo tracks, which git is told to
+/** Files Briefy keeps out of a task's change into the repo's info/exclude, once each; that cannot reach a file the repo tracks, which git is told to
  *  leave alone instead (`rules-files.ts keepRulesOut`, row 52). Pinned like every daemon-git in a checkout (§1.51): a
  *  rewritten `.git` would resolve this to another repo's `info/exclude` and Briefy would append to *that*. `names` is
- *  another set of Briefy's — the project's `Exports/` (`harness/kept-saved.ts`), which saves nothing unless this says
- *  every name is excluded now. */
+ *  another set: the project's `Exports/` (`harness/kept-saved.ts`), which saves nothing unless this says every name is
+ *  excluded now, or what a CLI writes there for itself (`aider-room.ts`). */
 export const excludeOwnFiles = async (worktree: string, names: readonly string[] = OWN_FILES): Promise<boolean> => {
   const where = await daemonGit(worktree, ['rev-parse', '--git-path', 'info/exclude']);
   if (!where.ok) return false;
@@ -31,7 +31,7 @@ export const excludeOwnFiles = async (worktree: string, names: readonly string[]
   const missing = names.filter((name) => !current.split('\n').includes(`/${name}`));
   if (missing.length === 0) return true;
   await mkdir(dirname(file), { recursive: true });
-  return (await tryCatch(() => appendFile(file, `${current.endsWith('\n') || current === '' ? '' : '\n'}# briefy: its own files, written per worktree\n${missing.map((n) => `/${n}`).join('\n')}\n`))).ok;
+  return (await tryCatch(() => appendFile(file, `${current.endsWith('\n') || current === '' ? '' : '\n'}# briefy: files it keeps out of the change of a task\n${missing.map((n) => `/${n}`).join('\n')}\n`))).ok;
 };
 
 /** The branch file's words: the branch, and where it lands — none yet where the work opened with your checkout on none. */

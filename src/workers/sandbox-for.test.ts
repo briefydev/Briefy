@@ -8,11 +8,13 @@ import { ownWorkIn } from '../memory/store-goals.js';
 import { holdSettings, settingPatchSchema } from '../core/setting.js';
 import { createBus } from '../core/events.js';
 import { forRepo } from '../memory/store-repo.js';
-import { filedWhere, type RanAs } from '../memory/work-origin.js';
+import type { Who } from '../core/hello.js';
+import { asPersonFor, filedWhere, type Origin, type RanAs, type Speaker } from '../memory/work-origin.js';
 import { err, ok, tryCatch } from '../core/result.js';
 import type { WorkerAdapter } from './adapter.js';
 import { claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import type { Way, WorkerGitResult } from './worker-git.js';
+import { roomOnlyAdapters } from './index.js';
 import { tempDir } from './fixture.js';
 import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { couldOpen, opensOn } from './sandbox-for.js';
@@ -67,6 +69,30 @@ describe('whether a worker starts open', () => {
   ])('is not where $but', async ({ pool, start, setting }) => {
     holdSettings(setting === null ? {} : { [REPO]: { ownWork: setting ?? 'open' } });
     expect(await opened({ ...POOL, ...pool }, { ...START, ...start })).toBe(false);
+  });
+
+  /** A start of this CLI's tab, by the adapter Briefy has for it. */
+  const tabOf = (cli: string): Start => {
+    const adapter = roomOnlyAdapters().find((a) => a.capability.id === cli);
+    return { ...START, adapter, ...(adapter?.room === undefined ? {} : { room: { door: adapter.room } }) };
+  };
+  it.each(['aider', 'amp'])('is so for the user’s own %s tab, and not for another sender’s or where the setting is the sandbox', async (cli) => {
+    const start = tabOf(cli);
+    const opens = (ownWork: 'open' | 'sandbox', pool: Partial<Pool> = {}): Promise<boolean> => { holdSettings({ [REPO]: { ownWork } }); return opened({ ...POOL, ...pool }, start); };
+    expect([await opens('open'), await opens('open', { traced: () => false }), await opens('sandbox')]).toEqual([true, false, false]);
+  });
+
+  it.each(['aider', 'amp'])('is so for an %s tab opened at this machine, and for none opened or spoken to by anybody else', async (cli) => {
+    holdSettings({ [REPO]: { ownWork: 'open' } });
+    const store = seedStore([]), own = ownWorkIn(() => store, () => undefined), room: Origin = { kind: 'room', ref: '' };
+    const filed = (who?: Who): string => { const id = store.addTaskFrom(filedWhere(asPersonFor(who)?.(room) ?? room, () => true), 'an agent', 'implement'); if (!id.ok) throw id.error; return id.value; };
+    const opens = (taskId: string): Promise<boolean> => opened({ ...POOL, traced: own.traced }, { ...tabOf(cli), taskId });
+    const spokenTo = (from: Speaker): string => { const id = filed('here'); own.heard(from)(id, () => ok('told')); return id; };
+    expect(await opens(filed('here'))).toBe(true);
+    // The phone, Slack and Telegram open one over the relay, which no terminal is known for.
+    const others = [filed(), filed('window'), filed('child'), filed('program'), ...(['phone', 'slack', 'telegram', 'say', 'mcp', 'program'] as const).map(spokenTo)];
+    expect(await Promise.all(others.map(opens))).toEqual(others.map(() => false));
+    store.close();
   });
 
   it('is not where nobody tells the pool whose work it is, or what an open worker starts with', async () => {
@@ -160,6 +186,17 @@ describe('whether a worker starts open', () => {
     const { starts, notes } = noted(), shut: Start = { ...START, ...start };
     expect([starts.opens(shut), starts.runsOf(shut).run, starts.runsOf(shut).run]).toEqual([false, {}, {}]);
     expect(notes).toEqual([['1', `${SANDBOXED}${reason}`]]);
+  });
+
+  it('is not where the settings of a session’s CLI keep Briefy from asking, as they were last read', async () => {
+    let why: string | null = 'its settings turn hooks off';
+    const { starts, notes } = noted(), session: Start = { ...START, room: { door: { ...ROOM.door, boxes: () => Promise.resolve(why) } } }, open: boolean[] = [];
+    for (const next of [why, null]) {
+      why = next;
+      await starts.readGit(session, reads());
+      open.push(starts.opens(session));
+    }
+    expect([open, notes]).toEqual([[false, true], [['1', `${SANDBOXED}its settings turn hooks off`]]]);
   });
 
   it.each<{ readonly what: string; readonly start: Partial<Start> }>([

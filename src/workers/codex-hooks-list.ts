@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import { inTime, releaseServer, warmServer } from '../providers/codex-app.js';
-import type { HookTrust } from './codex-hooks.js';
+import { trustFlags, type HookTrust } from './codex-hooks.js';
 import type { OwnStart } from './own-start.js';
 import { BORN } from './owner-mark.js';
 import { objectIn, writeMade } from './room-home.js';
@@ -17,12 +17,13 @@ const ASKED = 'your Codex settings turn hooks off, and Codex may ask you about h
 /** How long Codex may take to list them; its answer came in well under a second. */
 const LIST_S = 10;
 
-type Where = { readonly home: string; readonly cwd: string; readonly file: string };
-export const listed = async ({ home, cwd, file }: Where): Promise<Result<z.infer<typeof LISTED>, string>> => {
+type Where = { readonly home: string; readonly cwd: string; readonly file: string; /** The session's own variables, so that Codex reads what the session does. */ readonly env?: NodeJS.ProcessEnv | undefined };
+/** `trust`: what the session's command line has Codex trust. */
+export const listed = async ({ home, cwd, file, trust, env }: Where & { readonly trust?: HookTrust }): Promise<Result<z.infer<typeof LISTED>, string>> => {
   // It may be at work in the user's shared plugin folder, so it ends by itself.
   const owner = {}, { PATH = '/usr/bin:/bin', HOME = home } = process.env;
   try {
-    const server = await warmServer(file, { features: { hooks: true } }, { ownLogin: true, owner, ends: true, confined: { key: home, program: file, jail: { wrap: (program, args) => ({ file: program, args }) }, env: { PATH, HOME, CODEX_HOME: home, [BORN]: '1' } } });
+    const server = await warmServer(file, { features: { hooks: true } }, { ownLogin: true, owner, ends: true, confined: { key: `${home}${trust === undefined ? '' : ' with its trust'}`, program: file, jail: { wrap: (program, args) => ({ file: program, args: [...args, ...(trust === undefined ? [] : trustFlags(trust))] }) }, env: { ...(env ?? { PATH, HOME }), CODEX_HOME: home, [BORN]: '1' } } });
     if (!server.ok) return server;
     const said = await inTime(LIST_S, server.value.call('hooks/list', { cwds: [cwd] }));
     if (!said.ok) return said;

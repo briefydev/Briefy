@@ -124,7 +124,7 @@ export default tseslint.config(
   },
   {
     // Bun's own parsers, where node has none: the files allowed to reach for them, and the declarations they read.
-    files: ['src/workers/front-matter.ts', 'src/workers/bun-yaml.d.ts', 'src/workers/check-loads.ts', 'src/workers/bun-transpiler.d.ts', 'src/workers/check-aliases.ts', 'src/workers/bun-jsonc.d.ts', 'src/workers/version-asked.ts', 'src/workers/bun-semver.d.ts'],
+    files: ['src/workers/front-matter.ts', 'src/workers/bun-yaml.d.ts', 'src/workers/check-loads.ts', 'src/workers/bun-transpiler.d.ts', 'src/workers/check-aliases.ts', 'src/workers/jsonc.ts', 'src/workers/bun-jsonc.d.ts', 'src/workers/version-asked.ts', 'src/workers/bun-semver.d.ts'],
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax.filter((r) => r !== bunApi), sqliteNamed] },
   },
   {

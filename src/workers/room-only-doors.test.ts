@@ -2,23 +2,30 @@
 // fired through the room's hook command, read by the room's watcher in that CLI's dialect, and the room's answer
 // printed back in the CLI's own words. The command lines each CLI is started with are checked here too; that the real
 // binaries still take them is E160's.
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PTY } from '../core/budgets.js';
 import { isObject } from '../core/schema.js';
-import { fireHook, keptHooks, tempDir } from './fixture.js';
-import { LONGEST_S, roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
+import { commitFiles, fireHook, keptHooks, tempDir, tempRepo } from './fixture.js';
+import { uncommittedFiles } from './worktree.js';
+import { ok } from '../core/result.js';
+import { LONGEST_S, roomHookCommand, UNTAKEN, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { paths } from '../core/paths.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { AI_CREDITS, COPILOT_DIALECT, copilotHome, roomArgs as copilotArgs } from './copilot-room.js';
 import { refusedIn } from './room-refusal.js';
 import { CURSOR_DIALECT, roomArgs as cursorArgs } from './cursor-room.js';
 import { GEMINI_DIALECT, linked, roomArgs as geminiArgs, roomSettings } from './gemini-room.js';
+import { OPENCODE_READS } from './opencode-own.js';
 import { opencodeHome, pluginSource, opencodeArgs, roomArgs as forkArgs } from './opencode-room.js';
 import { DECISION_DIALECT, writeAboveWorktree } from './room-home.js';
-import { roomArgs as aiderArgs } from './aider-room.js';
+import { aiderHome, roomArgs as aiderArgs } from './aider-room.js';
+import { ampHome } from './amp-room.js';
+import { startedSaid } from './as-started.js';
+import { unjailed } from './jail.js';
+import { OWN } from './own-fixture.js';
 import { kiloHome } from './kilo-room.js';
 import { extensionSource, roomArgs as piArgs } from './pi-room.js';
 import { droidHome, roomArgs as droidArgs } from './droid-room.js';
@@ -132,7 +139,7 @@ case "$1" in --version) echo 0.74.1; exit;; esac
 [ -e "$GEMINI_CLI_HOME/refuses" ] && { printf 'first\\nnot loaded\\n' >&2; exit 1; }
 mkdir "$GEMINI_CLI_HOME/.gemini/extensions"; echo "$1 $2 $4" > "$GEMINI_CLI_HOME/.gemini/extension_integrity.json"
 `, { mode: 0o755 });
-    const start = (limitS?: number): Promise<readonly string[]> => linked({ home, cwd: home, file, reads: () => true, jail: { wrap: (program, args) => { wrapped.push(program); return { file: program, args }; } } }, limitS);
+    const start = (limitS?: number): Promise<readonly string[]> => linked({ home, cwd: home, file, reads: () => true, jail: { backend: 'off', wrap: (program, args) => { wrapped.push(program); return { file: program, args }; } } }, limitS);
     expect([await start(), await start(), readFileSync(join(own, 'extension_integrity.json'), 'utf8')]).toEqual([[], [], 'extensions link --consent\n']);
     writeFileSync(join(home, 'refuses'), '');
     expect(await start()).toEqual([expect.stringMatching(/did not load Briefy’s extension.*does not ask.*turns.*instructions.*version 0\.74\.1: not loaded/u)]);
@@ -203,6 +210,8 @@ describe('the cursor door', () => {
 });
 
 describe('the opencode door', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it('its plugin tells the room each event in the room’s words, and a refused call throws', async () => {
     const r = await room(undefined, 'deny');
     const hooks = await pluginOf(await written(pluginSource(r.dir)));
@@ -211,6 +220,17 @@ describe('the opencode door', () => {
     await expect(hooks['tool.execute.before']?.({ tool: 'bash', sessionID: 'ses_4', callID: 'k' }, { args: { command: 'git push' } })).rejects.toThrow(RULE);
     await hooks['event']?.({ event: { type: 'session.idle', properties: { sessionID: 'ses_4' } } });
     expect(r.seen).toMatchObject([{ hook_event_name: 'SessionStart', session_id: 'ses_4' }, { hook_event_name: 'UserPromptSubmit', prompt: 'push it' }, { hook_event_name: 'PreToolUse', tool_name: 'bash' }, { hook_event_name: 'Stop' }]);
+    r.close();
+  });
+
+  it('its plugin tells only the calls of an OpenCode that a command of the tab starts', async () => {
+    const r = await room(undefined, 'deny');
+    vi.stubEnv('BRIEFY_TAB_CLI', `${r.dir}:1`);
+    const hooks = await pluginOf(await written(pluginSource(r.dir)));
+    await hooks['event']?.({ event: { type: 'session.created', properties: { info: { id: 'ses_9' } } } });
+    await expect(hooks['tool.execute.before']?.({ tool: 'bash', sessionID: 'ses_9', callID: 'k' }, { args: { command: 'git push' } })).rejects.toThrow(RULE);
+    await hooks['event']?.({ event: { type: 'session.idle', properties: { sessionID: 'ses_9' } } });
+    expect(r.seen).toMatchObject([{ hook_event_name: 'PreToolUse', nested: true }]);
     r.close();
   });
 
@@ -245,6 +265,32 @@ describe('the opencode door', () => {
     r.close();
   });
 
+  it('its plugin tells a session with no sandbox that it is in place, with either OpenCode, and a sandboxed one nothing', async () => {
+    const own = await room(undefined, 'deny'), boxed = await room(undefined, 'deny');
+    const hook = (): Promise<void> => Promise.resolve(), subscribe = async function* (): AsyncGenerator { yield await Promise.resolve({ type: 'none' }); };
+    for (const source of [pluginSource(boxed.dir), pluginSource(own.dir, { reads: OPENCODE_READS })]) {
+      const file = await written(source);
+      await (await pluginOf(file))['config']?.({});
+      await madeByPlugin(file, 'setup', [{ tool: { hook }, session: { hook }, event: { subscribe } }]);
+    }
+    await expect.poll(() => own.seen.length).toBe(2);
+    expect(own.seen).toMatchObject([{ hook_event_name: 'SessionStart', session_id: '' }, { hook_event_name: 'SessionStart', session_id: '' }]);
+    expect(boxed.seen).toEqual([]);
+    own.close(); boxed.close();
+  });
+
+  /** The plugin's shell calls to a Briefy that answers none. */
+  const unanswered = async (asks?: Parameters<typeof pluginSource>[1]) => {
+    const r = await room(undefined, 'deny');
+    r.close();
+    const hooks = await pluginOf(await written(pluginSource(r.dir, asks)));
+    return { r, call: (command: string): Promise<unknown> | undefined => hooks['tool.execute.before']?.({ tool: 'bash', sessionID: 'ses_4', callID: 'k' }, { args: { command } }) };
+  };
+  it('its plugin refuses a call of a session with no sandbox that Briefy gives no sign of having taken', { timeout: 15_000 }, async () => {
+    const { call } = await unanswered({ reads: OPENCODE_READS });
+    await expect(call('ls')).rejects.toThrow(UNTAKEN.silent);
+  });
+
   it('has a server of its own from OpenCode 2 on', () => {
     const args = (version: string): readonly string[] => opencodeArgs({ session: 'ses_4', resume: true, cli: { file: '/opencode', version, note: '' } });
     expect([args('1.19.6'), args('2.0.0'), args('2.6.7')]).toEqual([['--session', 'ses_4'], ['--standalone', '--session', 'ses_4'], ['--standalone', '--session', 'ses_4']]);
@@ -252,10 +298,7 @@ describe('the opencode door', () => {
 
   // Task row 116: its answers come from where the jail cannot write, and a call it cannot stand behind is refused.
   it('its plugin refuses a call whose request is taken, or that no answer comes for', { timeout: 15_000 }, async () => {
-    const r = await room(undefined, 'deny');
-    r.close();
-    const hooks = await pluginOf(await written(pluginSource(r.dir)));
-    const call = (command: string): Promise<unknown> | undefined => hooks['tool.execute.before']?.({ tool: 'bash', sessionID: 'ses_4', callID: 'k' }, { args: { command } });
+    const { r, call } = await unanswered();
     const taken = call('ls');
     const requests = (): readonly string[] => readdirSync(r.dir).filter((name) => name.endsWith('.req'));
     // The plugin writes its request before its first wait (`room-plugin.ts tell`): there as soon as the call is made.
@@ -275,6 +318,22 @@ describe('the opencode door', () => {
   });
 });
 
+/** What the row of a tab taken up again says of its start. */
+const startsOf = (cli: string, home: string, cwd = home) => async (session: string, own?: typeof OWN): Promise<unknown> =>
+  roomOnlyAdapters().find((a) => a.capability.id === cli)?.room?.prepare?.({ home, cwd, file: `/${cli}`, jail: unjailed(), reads: () => true, own, opening: { session, resume: true, token: null } });
+
+/** The CLIs that a tab with no sandbox starts as the user does. */
+const asStarted = () => roomOnlyAdapters().filter((a) => a.room?.asStarted === true);
+it('starts no CLI that has a hook of Briefy’s as the user starts it', () => {
+  const doors = asStarted();
+  expect(doors.length).toBeGreaterThan(0);
+  expect(doors.flatMap(({ capability, room }) => (room?.reads === undefined && room?.held === undefined && room?.firstHookMs === undefined ? [] : [capability.id]))).toEqual([]);
+});
+it('keeps those CLIs with no sandbox where git asks from Briefy’s hooks folder', async () => {
+  const closed = await Promise.all(asStarted().map(async ({ room }) => (await room?.own?.('/w', {}))?.hooksClosed));
+  expect(closed).toEqual(closed.map(() => null));
+});
+
 describe('the aider door', () => {
   it('keeps its histories in the room’s home, out of the change, and takes its chat up again on a reopen', () => {
     const args = aiderArgs({ home: '/h', resume: true });
@@ -282,6 +341,54 @@ describe('the aider door', () => {
     expect(args.slice(args.indexOf('--chat-history-file'), args.indexOf('--chat-history-file') + 2)).toEqual(['--chat-history-file', '/h/chat.history.md']);
     expect(aiderArgs({ home: '/h', resume: false })).not.toContain('--restore-chat-history');
   });
+
+  it('starts with no sandbox as the user starts Aider, with its chat taken up again on a reopen alone, and says so on the row', async () => {
+    const home = await tempDir(), masked = { placeholder: 'stand-in', url: 'http://127.0.0.1:1', forget: () => undefined };
+    expect([aiderHome({ home, masked, own: OWN }), readdirSync(home)]).toEqual([{}, []]);
+    expect([false, true].map((resume) => aiderArgs({ home, resume, own: OWN }))).toEqual([[], ['--restore-chat-history']]);
+    expect(await startsOf('aider', home, await tempRepo())('s', OWN)).toEqual([startedSaid('Aider'), expect.stringContaining('left out of this task’s change')]);
+  });
+
+  /** An Aider tab started in a repo that already holds these files, and then saved `names`: what its row said of the change, and the change. */
+  const savedIn = async (held: Readonly<Record<string, string>>, names: readonly string[]): Promise<readonly [unknown, unknown]> => {
+    const repo = await tempRepo();
+    if (Object.keys(held).length > 0) await commitFiles(repo, held, 'hold these');
+    const said: unknown = await startsOf('aider', await tempDir(), repo)('s', OWN);
+    for (const name of names) { mkdirSync(dirname(join(repo, name)), { recursive: true }); writeFileSync(join(repo, name), 'said here\n'); }
+    return [Array.isArray(said) ? said.at(1) : said, await uncommittedFiles(repo)];
+  };
+  const CHAT = '.aider.chat.history.md', TYPED = '.aider.input.history';
+  const OTHERWISE = 'a chat history that your settings keep in the checkout under another name is part of the change';
+
+  it('leaves its histories and its index in the checkout out of the change, and nothing else of its name', async () => {
+    expect(await savedIn({}, [CHAT, TYPED, '.aider.tags.cache.v4/cache.db', '.aider.conf.yml', '.aider.tags.md', 'work.txt']))
+      .toEqual([`left out of this task’s change: ${CHAT} and ${TYPED}; ${OTHERWISE}`, ok(['.aider.conf.yml', '.aider.tags.md', 'work.txt'])]);
+  });
+
+  it.each([
+    { what: 'tracks', held: { [CHAT]: 'tracked\n' } },
+    { what: 'takes back in', held: { '.gitignore': `!${CHAT}\n` } },
+  ])('names a history that the repo $what as part of the change, where it is', async ({ held }) => {
+    expect(await savedIn(held, [CHAT, TYPED])).toEqual([`left out of this task’s change: ${TYPED}; part of this task’s change, since git does not leave it out here: ${CHAT}; ${OTHERWISE}`, ok([CHAT])]);
+  });
+
+  it('names both as part of the change where git cannot say', async () => {
+    expect(await startsOf('aider', await tempDir())('s', OWN)).toEqual([startedSaid('Aider'), `part of this task’s change, since git does not leave it out here: ${CHAT} and ${TYPED}; ${OTHERWISE}`]);
+  });
+});
+
+describe('the amp door', () => {
+  it('starts with no sandbox as the user starts Amp, writes nothing, and says so on the row', async () => {
+    const root = await tempDir(), home = join(root, 'home'), cwd = join(root, 'trees', 'one'), masked = { placeholder: 'stand-in', url: 'http://127.0.0.1:1', forget: () => undefined };
+    expect([ampHome({ home, cwd, masked, own: OWN }), readdirSync(root)]).toEqual([{}, []]);
+    expect(await startsOf('amp', home)('s', OWN)).toEqual([startedSaid('Amp')]);
+  });
+});
+
+it.each(['aider', 'amp'])('says that a %s tab starts a new conversation where it goes on in the sandbox, and not at the start after', async (cli) => {
+  const starts = startsOf(cli, await tempDir());
+  await starts('s', OWN);
+  expect([await starts('s'), await starts('s')]).toEqual([[expect.stringMatching(/^this is a new conversation/u)], []]);
 });
 
 describe('the kilo door', () => {

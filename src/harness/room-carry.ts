@@ -3,7 +3,7 @@
 // share a home (`workers/room-homes.ts homeAside`). The same CLI on another model takes its own session up again on it
 // (`RoomSpawn.retune`); another CLI is handed the chat (`wayOf`).
 import { randomUUID } from 'node:crypto';
-import type { AdapterId, RoomCli, RoomDoor, RoomSpawn } from '../workers/adapter.js';
+import type { AdapterId, RoomCli, RoomDoor, RoomSpawn, Worker } from '../workers/adapter.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -11,6 +11,7 @@ import type { EventBus } from '../core/events.js';
 import { newer } from '../core/update-check.js';
 import { MAYBE_UNREAD, SWITCH_STEP, SWITCH_STEPS, switchingRow } from '../core/words.js';
 import { cliFace } from '../providers/index.js';
+import { loginAsks, runsOpen, type LoginAsks } from '../workers/own-login.js';
 import { carriedInto } from '../workers/room-home.js';
 import { homeAside, homeBack, homeOf } from '../workers/room-homes.js'; import { hasLeft } from '../workers/sandbox-move.js';
 import { roomRefused } from './room-login.js';
@@ -29,13 +30,13 @@ const betweenOf = (h: { readonly rests: number; readonly due: number }): string 
 /** A switch's CLI found and checked while the room's own still runs — a CLI that cannot open here leaves the room as it
  *  was — or why it cannot take the room: none held here, one opening now, no such CLI, no key for one that runs on one. One
  *  starting again in the sandbox takes it: the switch waits for that (`rooms.ts reopen`). */
-export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; readonly doorOf: (cli: AdapterId) => RoomDoor | undefined }, at: { readonly taskId: string; readonly h: { readonly adapter: AdapterId; readonly phase: string; readonly lease: Pick<Leased, 'leaves'> | null; readonly rests: number; readonly due: number } | undefined }, to: Carry): Promise<Result<Target, string>> => {
+export const targetFor = async (o: LoginAsks<Pick<Store, 'doorOf'>> & { readonly doorOf: (cli: AdapterId) => RoomDoor | undefined }, at: { readonly taskId: string; readonly h: { readonly adapter: AdapterId; readonly phase: string; readonly lease: (Pick<Leased, 'leaves'> & { readonly worker: Pick<Worker, 'open'> }) | null; readonly rests: number; readonly due: number } | undefined }, to: Carry): Promise<Result<Target, string>> => {
   if (at.h === undefined) return err(`#${at.taskId} is not an agent here`);
   if ((at.h.phase === 'resuming' || at.h.phase === 'closing') && (at.h.lease === null || !hasLeft(at.h.lease))) return err(`#${at.taskId} is ${betweenOf(at.h)}`);
   const adapter = to.adapter ?? at.h.adapter;
   const door = o.doorOf(adapter);
   if (door === undefined) return err(`${adapter} cannot be driven here`);
-  const refused = roomRefused(o, door, adapter);
+  const refused = await roomRefused(loginAsks(o, () => runsOpen(at.h)), door, adapter);
   const checked = refused === null ? await door.ready() : err(refused);
   return checked.ok ? ok({ ...to, adapter, door, cli: checked.value }) : checked;
 };

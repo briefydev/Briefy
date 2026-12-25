@@ -282,11 +282,13 @@ const madeWritable = async (dir: string): Promise<void> => {
   const inside = await tryCatch(() => readdir(dir, { withFileTypes: true }));
   for (const entry of inside.ok ? inside.value : []) if (entry.isDirectory()) await madeWritable(join(dir, entry.name));
 };
+/** The same of a folder by the path it is known by. */
+export const openedInside = async (path: string): Promise<void> => madeWritable(join(await realpath(dirname(path)), basename(path)));
 /** **What an earlier life left, removed though a folder in it is read-only**, as Go's module cache is: tried as it is, then
  *  once more with its own folders writable. It rejects where something still stands. */
 export const removeLeft = async (path: string): Promise<void> => {
   if ((await tryCatch(() => removeTree(path))).ok) return;
-  await madeWritable(join(await realpath(dirname(path)), basename(path)));
+  await openedInside(path);
   await removeTree(path);
 };
 

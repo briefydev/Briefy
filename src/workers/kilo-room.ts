@@ -3,8 +3,8 @@
 // 2026-10-03):
 //
 // - **Its config and data are the room's**: XDG's folders in the room's home (`kilo debug paths` follows them), and a
-//   config folder of the room's own (`KILO_CONFIG_DIR`, appended to its search list) holding the room's config — not a
-//   copy of yours, which may hold a provider's key (`provider.kilo.options.apiKey`). The repo's config is not read
+//   config folder of the room's own (`KILO_CONFIG_DIR`, appended to its search list) holding the room's config —
+//   yours, without the providers, tool servers and plugins, which may hold a key (`provider.kilo.options.apiKey`). The repo's config is not read
 //   (`KILO_DISABLE_PROJECT_CONFIG`).
 // - **OpenCode's plugin, as it is**: Kilo loads `{plugin,plugins}/*.{ts,js}` from every config folder and triggers the
 //   same hooks with the same shapes (`tool.execute.before` with `{tool, sessionID, callID}` and `{args}`, `chat.message`,
@@ -20,14 +20,20 @@
 //   `/api/openrouter/chat/completions`) over https through the jail's proxy, trusting the room's authority
 //   (`NODE_EXTRA_CA_CERTS`, read by its Bun); models.dev and PostHog carried no login. The door refuses the paths its
 //   binary names for signing in (`/api/device-auth/`) and its tRPC procedures (`/api/trpc/`), whose full list no trace
-//   shows. Without a key it would run anonymously; a room runs on the key you gave it or is refused (`room-login.ts`).
+//   shows. Without a key it would run anonymously; a room runs on the key you gave it or is refused (`room-login.ts`),
+//   and from `KEYLESS_FROM` on opens with none.
 //   Not yet proven with a turn: no Kilo key on this machine.
+import { newer } from '../core/update-check.js';
 import type { RoomVersions } from './room-cli.js';
 import { asGiven, doorLogin, roomDoor, type Readied } from './room-door.js';
 import { createLoginMask } from './egress-link.js';
 import { oneHostDoor } from './login-mask.js';
-import { FORK_DOOR, forkConfig } from './opencode-room.js';
+import { shellIn } from './gemini-own.js';
+import { OPENCODE_READS, ownDoor, type OwnFork } from './opencode-own.js';
+import { FORK_DOOR, forkConfig, ownHome } from './opencode-room.js';
 import { xdgRoom } from './room-home.js';
+import type { SessionReads } from './session-calls.js';
+import { fieldOf } from './tool-calls.js';
 
 const CLI = 'kilo';
 const KEY = 'KILO_API_KEY';
@@ -38,10 +44,33 @@ const masks = createLoginMask(oneHostDoor('api.kilo.ai', { deny: ['/api/device-a
 /** Read from 7.8.3 (R23, dated 2026-10-03). Not yet proven with a turn — that waits on a Kilo key. */
 const ROOM_VERSIONS: RoomVersions = { oldest: '7.8.3', proven: '7.8.3' };
 
+/** The tools of Kilo's own that name one file. */
+const FILES: ReadonlyMap<string, 'read' | 'edit'> = new Map([['send_file', 'read'], ['generate_image', 'edit']]);
+const KILO_READS: SessionReads = {
+  asksUnder: CLI,
+  callsIn: (tool, input, log) => {
+    if (tool === 'background_process') return shellIn(input, 'workdir');
+    const kind = FILES.get(tool), path = fieldOf(input, 'path'), image = tool === 'generate_image' ? fieldOf(input, 'image') : null;
+    if (kind === undefined) return OPENCODE_READS.callsIn(tool, input, log);
+    return [...(image === null ? [] : [{ kind: 'read' as const, path: image }]), ...(path === null ? [] : [{ kind, path }])];
+  },
+};
+/** Kilo signs in with an account of its own from here on, and reads no key. */
+const KEYLESS_FROM = '7.8.43';
+/** Whether this Kilo runs its own models on a key. */
+const readsKey = (version: string): boolean => newer(KEYLESS_FROM, version);
+const KILO: OwnFork = {
+  setup: { name: CLI, called: 'Kilo', files: ['config.json', 'kilo.json', 'kilo.jsonc', 'opencode.json', 'opencode.jsonc'], whole: null, login: CLI, homes: ['.kilocode', '.kilo'], fills: true, oneFolderFrom: null },
+  // Kilo joins a daemon of the user's where one runs, which has no plugin of Briefy's.
+  key: KEY, content: 'KILO_CONFIG_CONTENT', pure: 'KILO_PURE', sets: { KILO_DISABLE_AUTOUPDATE: 'true', KILO_NO_DAEMON: '1' }, reads: KILO_READS,
+  hooksClosed: 'of which Briefy does not know what it reads',
+  sandboxed: (version) => (readsKey(version) ? [] : ['this Kilo signs in with a Kilo account and does not use a key given to Briefy; a tab without the sandbox uses that account']),
+  paid: () => `Kilo runs here on your own sign-ins; one older than ${KEYLESS_FROM} runs its own models on the key you gave Briefy`,
+};
 /** The room's home readied — its config, its plugin, your instructions then the repo's then Briefy's browser — and what
  *  Kilo is told to find it by: on a key you gave its rooms, a placeholder for it and its authority's certificate. */
-export const kiloHome = ({ home, facts, cwd, masked = null }: Pick<Readied, 'home' | 'facts' | 'cwd'> & Partial<Pick<Readied, 'masked'>>): Readonly<Record<string, string>> => ({
-  KILO_CONFIG_DIR: forkConfig({ home, facts, cwd }, { name: CLI, file: 'kilo.json', plugin: '@kilocode/plugin', own: {} }),
+export const kiloHome = ({ home, facts, cwd, masked = null, own }: Pick<Readied, 'home' | 'facts' | 'cwd' | 'own'> & Partial<Pick<Readied, 'masked'>>): Readonly<Record<string, string>> => (own !== undefined ? ownHome(KILO, { home, facts, masked }) : {
+  KILO_CONFIG_DIR: forkConfig({ home, facts, cwd }, { ...KILO.setup, file: 'kilo.json', plugin: '@kilocode/plugin' }),
   KILO_DISABLE_PROJECT_CONFIG: 'true',
   KILO_DISABLE_AUTOUPDATE: 'true',
   KILO_DISABLE_SHARE: 'true',
@@ -60,6 +89,7 @@ export const kiloRoom = roomDoor({
   pkg: '@kilocode/cli',
   home: kiloHome,
   ...FORK_DOOR,
+  ...ownDoor(KILO),
   login: { env: KEY, asks: 'a Kilo API key', make: 'app.kilo.ai → your account', shape: /^[\w.-]{20,}$/u },
-  masked: asGiven(masks),
+  masked: { ...asGiven(masks), readsKey },
 });

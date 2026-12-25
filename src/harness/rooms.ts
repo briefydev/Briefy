@@ -7,6 +7,7 @@ import { cleanupHold } from '../workers/cleanup.js'; import { randomUUID } from 
 import { taskIn, type TaskRow } from '../memory/store.js';
 import { asAdapterId, type AdapterId, type RoomDoor, type RoomNews, type WorkerAdapter } from '../workers/adapter.js'; import { roomPermit } from './room-permit.js'; import { onceCopied, opensOn } from '../workers/own-chats.js'; import { homeOf } from '../workers/room-homes.js';
 import type { Leased, Pool } from '../workers/pool.js';
+import { loginAsks, runsOpen } from '../workers/own-login.js';
 import { roomScreen } from '../workers/room-screen.js';
 import { readingLine, type RoomState } from '../workers/room-signals.js';
 import { CLOSED_ROW, roomHead, type TextFate } from '../core/words.js';
@@ -34,6 +35,13 @@ export type RoomsOptions = Omit<DoneDeps, 'say'> & { readonly pool: Pool; readon
 
 /** Where a room is between its program and the pane. */
 type Phase = 'open' | 'resuming' | 'ended' | 'closing';
+type Exit = Extract<RoomNews, { kind: 'exit' }>;
+const endLine = (exit: Exit): string => (exit.waits === true ? `${exit.said} · ${RETURN} opens it then` : `failed to resume: ${exit.said === '' ? `exit ${String(exit.code)}` : exit.said} — ${RETURN} tries again`);
+const isShut = (h: { readonly phase: Phase; readonly state: RoomState }): boolean => h.phase === 'ended' && h.state === 'closed';
+/** Whether its program's end is asked for: by a pause, one that waits for the opening too, or by a start that follows it. */
+const ending = (h: { readonly phase: Phase; readonly due: number; readonly rests: number }): boolean => h.phase === 'closing' || h.due !== h.rests;
+/** Whether a program's end is dealt with already. One that waits for a login was never started. */
+const heeded = (h: Parameters<typeof ending>[0] & { readonly moves?: boolean; readonly state: RoomState }, exit: Exit): boolean => (ending(h) && exit.waits !== true) || h.moves === true || isShut(h);
 /** `state`: the room's last reading; `checked`: its `/done` that waits on a review; `follow`: its branch kept on its
  *  commits, as a worker's is (`head.ts`); `ledger`: its checkout kept at every prompt and every turn's end; `seenAt`:
  *  when you last came to it or left it, 0 before either; `line`: its reading as its row says it; `quiet`: its checks
@@ -164,19 +172,16 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     if (h.lease !== null) roomStarted(o.bus, { taskId, lease: h.lease, row });
   };
 
-  /** Whether its program's end is asked for: by a pause, one that waits for the opening too, or by a start that follows it. */
-  const ending = (h: Held): boolean => h.phase === 'closing' || h.due !== h.rests;
-
   /** The program is gone. Closed by you — `/exit`, ^C twice — the room is closed and waits for you. Died, it comes
    *  back once; dead again before you asked it anything, it is closed with why: a count, not a clock, so a CLI that
    *  dies a while after every start cannot loop. */
-  const ended = async (taskId: string, exit: Extract<RoomNews, { kind: 'exit' }>): Promise<void> => {
+  const ended = async (taskId: string, exit: Exit): Promise<void> => {
     const h = held.get(taskId);
     // A close of yours (`rest`) is said already: the end it asked for is no death.
-    if (h === undefined || ending(h) || h.moves === true || shutting || (h.phase === 'ended' && h.state === 'closed')) return;
+    if (h === undefined || shutting || heeded(h, exit)) return;
     h.phase = 'ended';
     if (exit.code === 0) closed(taskId, h, `its CLI was closed — ${RETURN} opens it again on its session`);
-    else if (h.resumes > 0) closed(taskId, h, `failed to resume: ${exit.said === '' ? `exit ${String(exit.code)}` : exit.said} — ${RETURN} tries again`);
+    else if (h.resumes > 0 || exit.waits === true) closed(taskId, h, endLine(exit));
     else await reopen(taskId);
   };
 
@@ -214,7 +219,8 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       told: () => { say(taskId, rowLineOf(h)); },
       say: (line) => { say(taskId, line); },
     });
-    Object.assign(h, { phase: 'open', under: false, out: false });
+    // Its program may have ended while this was made ready.
+    Object.assign(h, { under: false, out: false, ...(isShut(h) ? {} : { phase: 'open' }) });
     // What its program said while it opened, said now that it takes your keys (`reading`).
     if (h.state !== 'starting' && h.state !== 'closed') shown(taskId, h.state, rowLineOf(h));
     if (h.moves === true) moved(taskId, h);
@@ -255,7 +261,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   const open = async (cli: AdapterId, how?: RoomOpen): Promise<Result<string, string>> => {
     const door = doorOf(cli);
     if (door === undefined) return err(`${cli} cannot be driven here yet — Briefy cannot open it on this machine`);
-    const refused = roomRefused(o, door, cli);
+    const refused = await roomRefused(loginAsks(o, () => how?.asPerson !== undefined), door, cli);
     if (refused !== null) return err(refused);
     void sweepLedgers(o.repo);
     const checked = await door.ready();
@@ -358,7 +364,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     },
     done: verdicts.done,
     race: race.start,
-    ...roomLogins(o, doorOf, clis),
+    ...roomLogins(o, doorOf, clis, (taskId) => runsOpen(held.get(taskId))),
     // Signed in for it (the bar's `ctrl+q l`): its program again on its session, its home given the login anew.
     signedIn: (taskId) => reopen(taskId, { ours: true }),
   };

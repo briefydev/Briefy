@@ -1,6 +1,6 @@
 // A push of a session with no sandbox, on a real git and a real remote: asked about once, in the CLI's prompt for the
 // command that names it, or as git starts it where no command does.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { appendFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -11,8 +11,9 @@ import { onHost } from './jail-fixture.js';
 import { portOf } from './mask-fixture.js';
 import { bornOn } from './pool-room.js';
 import { saying } from './room-terminal.js';
-import type { PermissionRequest, RoomDoor, RoomPermit, RoomSpawn } from './adapter.js';
+import type { PermissionRequest, RoomDoor, RoomNews, RoomPermit, RoomSpawn } from './adapter.js';
 import { claudeCodeAdapter } from './claude-code.js';
+import { CODEX_READS } from './codex-own.js';
 import { describePermission, isUnjailed } from './describe.js';
 import { workerEnv } from './env.js';
 import type { Way } from './worker-git.js';
@@ -23,12 +24,13 @@ import type { SessionReads } from './session-calls.js';
 
 const PUSH = ['push', '-q', 'origin', 'HEAD:main'], COMMAND = 'git push -q origin HEAD:main';
 type Said = Awaited<ReturnType<RoomPermit>>;
+const TURN_OVER: RoomNews = { kind: 'ended', how: 'done' };
 /** `recorded`: whether its CLI keeps a record of its prompt. `callsIn`: what it reads in each call. */
-type Kept = { readonly recorded: boolean; readonly callsIn?: SessionReads['callsIn'] };
-const readsFor = ({ recorded, callsIn }: Kept): SessionReads => {
+type Kept = { readonly recorded: boolean; readonly callsIn?: SessionReads['callsIn']; /** Its card outlasts the hook. */ readonly cardOutlasts?: true };
+const readsFor = ({ recorded, callsIn, cardOutlasts }: Kept): SessionReads => {
   const own = claudeCodeAdapter.room?.reads;
   if (own === undefined) throw new Error('the CLI’s calls are not read');
-  return recorded ? own : { callsIn: callsIn ?? own.callsIn };
+  return recorded ? own : { callsIn: callsIn ?? own.callsIn, ...(cardOutlasts === undefined ? {} : { cardOutlasts }) };
 };
 /** A session in a repo with a remote: what its cards said, each answered as `answers` has it, and its log. */
 const session = async (answers: readonly Said[] = [], { way = 'config', ...kept }: Kept & { readonly way?: Way } = { recorded: true }) => {
@@ -38,12 +40,12 @@ const session = async (answers: readonly Said[] = [], { way = 'config', ...kept 
   const { asks, card, push, permit, told } = calls;
   if (asks === undefined || card === undefined || push === undefined || permit === undefined) throw new Error('the session was given no calls');
   let allowedCall: string | null = null;
-  const { env, done } = await sessionsHeld.pushes((told, signal) => push({ ...told, allowed: allowedCall }, signal), workerEnv(), { cwd: work, way });
+  const { env, done } = await sessionsHeld.pushes((told, signal) => push({ ...told, allowed: allowedCall }, signal), workerEnv(), { under: undefined, cwd: work, way });
   const record = (line: object): Promise<void> => appendFile(log, `${JSON.stringify(line)}\n`);
   const session = {
     work, remote, cards, done, told, heard,
     /** The CLI asks its hook about a command, which its log then has. */
-    asks: async (id: string, command = COMMAND) => { const call = { tool: 'Bash', input: { command }, id, log, cwd: '' }, found = await asks(call), why = kept.recorded || found === null ? found : await card(call); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
+    asks: async (id: string, command = COMMAND, { tool = 'Bash', parent }: { readonly tool?: string; readonly parent?: string } = {}) => { const call = { tool, input: { command }, id, log, cwd: '', parent }, found = await asks(call), why = kept.recorded || found === null ? found : await card(call); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
     /** Its prompt for the command. Answered in the terminal, or no longer waited for, its card is taken down. */
     prompt: (where: 'card' | 'terminal') => permit(describePermission('Bash', { command: COMMAND }, work), where === 'card' ? new AbortController().signal : AbortSignal.abort(), { here: true }),
     /** The CLI says that the user allowed this call in its prompt. */
@@ -212,11 +214,83 @@ describe('a call of a session with no sandbox', () => {
     expect(s.cards.map(({ here, req }) => [here, req.lasts, req.what.endsWith(': it reads a secret')])).toEqual([[true, undefined, true], [true, undefined, true], [true, undefined, true]]);
   }, CARDS));
 
+  it('and a patch in a command are asked about once, where the card for the command named every file the patch deletes', () => run(['allow', 'deny', 'deny', 'deny', 'allow', 'deny', 'deny'], async (s) => {
+    const patch = (...names: readonly string[]): string => ['*** Begin Patch', ...names.map((name) => `*** Delete File: ${name}`), '*** End Patch'].join('\n');
+    const line = `apply_patch <<'EOF'\n${patch('/etc/hosts')}\nEOF`, part = (id: string, parent: string | null, ...names: readonly string[]): Promise<unknown> => s.asks(id, patch(...names), { tool: 'apply_patch', ...(parent === null ? {} : { parent }) });
+    const no = { refused: 'denied by user' };
+    expect([await s.asks('c-1', line), await part('p-1', 'c-1', '/etc/hosts'), s.cards.length]).toEqual([null, null, 1]);
+    // One more file, another command, and a CLI that does not say.
+    expect([await part('p-2', 'c-1', '/etc/hosts', '/etc/shells'), await part('p-3', 'c-9', '/etc/hosts'), await part('p-4', null, '/etc/hosts'), s.cards.length]).toEqual([no, no, no, 4]);
+    // Its card was about something else.
+    await writeFile(join(s.work, '.env'), 'SERVICE_KEY=held\n');
+    expect([await s.asks('c-2', `cat .env && ${line}`), await part('p-5', 'c-2', '/etc/hosts'), s.cards.length]).toEqual([null, no, 6]);
+    await s.told({ kind: 'ended', how: 'done' });
+    expect([await part('p-6', 'c-1', '/etc/hosts'), s.cards.length]).toEqual([no, 7]);
+  }, { recorded: false, callsIn: CODEX_READS.callsIn }));
+
+  it('is allowed by a card that outlasts its hook for one call and the one push it names', () => run(['allow', 'deny', 'deny'], async (s) => {
+    expect([await s.asks('c-1'), await s.pushes(), branchesIn(s.remote)]).toEqual([null, true, 'main']);
+    expect([await s.asks('c-2'), await s.pushes(['push', '-q', 'origin', 'HEAD:other']), s.cards.length]).toEqual([{ refused: 'denied by user' }, false, 3]);
+  }, { recorded: false, cardOutlasts: true }));
+
+  it.each<{ readonly what: string; readonly ends: (s: { readonly told: (news: RoomNews) => void; readonly moves: () => void }) => void; readonly cards: number }>([
+    { what: 'in the next turn', ends: ({ told }) => { told(TURN_OVER); }, cards: 1 },
+    { what: 'once that turn ended too', ends: ({ told }) => { told(TURN_OVER); told(TURN_OVER); }, cards: 2 },
+    { what: 'once its session moved to the sandbox', ends: ({ moves }) => { moves(); }, cards: 2 },
+    { what: 'once its session ended', ends: ({ told }) => { told({ kind: 'exit', code: 0, said: '' }); }, cards: 2 },
+  ])('has a yes given after its hook, $what, with $cards cards put up', async ({ ends, cards }) => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, '.env'), 'SERVICE_KEY=held\n');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const leaves = new AbortController(), put: { readonly what: string; readonly answer: (said: Said) => void }[] = [];
+      const { card, told } = openLaunch.session({ cwd, reads: readsFor({ recorded: false, cardOutlasts: true }), leaves: leaves.signal, told: () => undefined, permit: ({ what }) => { const said = Promise.withResolvers<Said>(); put.push({ what, answer: said.resolve }); return said.promise; } });
+      const asks = async (times: number): Promise<unknown> => {
+        const said = card?.({ tool: 'Bash', input: { command: 'cat .env' }, id: 'c-1', log: '', cwd: '' });
+        await vi.waitFor(() => { expect(put).toHaveLength(times); });
+        await vi.advanceTimersByTimeAsync(30_000);
+        return said;
+      };
+      expect(await asks(1)).toHaveProperty('refused', expect.stringMatching(/open on Briefy’s card/u));
+      expect(put[0]?.what).toMatch(/your yes is for the next call that is the same, once, and ends unused when the agent’s next turn ends; only a turn whose end the CLI reports counts$/u);
+      put[0]?.answer('allow');
+      ends({ told: (news) => { void told(news); }, moves: () => { leaves.abort(); } });
+      expect(await asks(cards) === null).toBe(cards === 1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('that hands work to an agent Briefy does not see goes on a yes for that agent, until its definition changes or the session moves', async () => {
+    const cwd = await tempDir(), leaves = new AbortController(), answers: Said[] = ['deny', 'allow', 'allow', 'deny', 'allow'], put: PermissionRequest[] = [];
+    const { card } = openLaunch.session({ cwd, reads: readsFor({ recorded: false, cardOutlasts: true }), leaves: leaves.signal, told: () => undefined, permit: (req) => { put.push(req); return Promise.resolve(answers[put.length - 1] ?? null); } });
+    const hands = (agent: string, by = 'one'): Promise<unknown> | undefined => card?.({ tool: 'agent', input: { subagent_type: agent }, id: 'c-1', log: '', cwd: '', handOver: { agent, by, why: `Briefy cannot see what ${agent} does`, instead: 'Open it in a tab.' } });
+    expect(await hands('codex')).toEqual({ refused: 'not run: the user said no to it. Briefy cannot see what codex does.' });
+    expect([await hands('codex'), await hands('Codex'), put.length]).toEqual([null, null, 2]);
+    expect(put[1]?.what).toMatch(/^Briefy cannot see what codex does\. May this work go to codex\? · your yes is for this agent until the session ends/u);
+    expect([await hands('codex', 'two'), put.length]).toEqual([null, 3]);
+    expect([await hands('other') !== null, put.length]).toEqual([true, 4]);
+    leaves.abort();
+    expect([await hands('codex'), put.length]).toEqual([null, 5]);
+  });
+
+  it('that publishes a page by a setting goes on a yes for that call alone', async () => {
+    const cwd = await tempDir(), answers: Said[] = ['allow', 'deny'], put: PermissionRequest[] = [];
+    const { card } = openLaunch.session({ cwd, reads: readsFor({ recorded: false, cardOutlasts: true }), told: () => undefined, permit: (req) => { put.push(req); return Promise.resolve(answers[put.length - 1] ?? null); } });
+    const page = (): Promise<unknown> | undefined => card?.({ tool: 'artifact', input: {}, id: 'c-1', log: '', cwd: '', handOver: { agent: 'artifact', by: 'one', why: 'Qwen publishes a page', instead: 'It stays a file.', once: true } });
+    expect([await page(), await page()]).toEqual([null, { refused: 'not run: the user said no to it. Qwen publishes a page.' }]);
+    const once: unknown = expect.stringMatching(/^Qwen publishes a page · your yes is for the next call that is the same, once/u);
+    expect(put.map(({ what }) => what)).toEqual([once, once]);
+  });
+
   it('shows on one card each thing its call does that is asked about', () => run(['allow'], async (s) => {
     expect(await s.asks('c-1')).toBeNull();
     const [card, ...more] = s.cards;
     expect([more, card?.req.what.includes('.env'), card?.req.what.includes('it throws away stashed work')]).toEqual([[], true, true]);
   }, { recorded: false, callsIn: () => [{ kind: 'read', path: '.env' }, { kind: 'read', path: 'notes.txt' }, { kind: 'shell', command: 'git stash clear' }] }));
+
+  it('names on its card the file of a search that is asked about, and not where the search looks', () => run(['allow'], async (s) => {
+    expect(await s.asks('c-1')).toBeNull();
+    expect(s.cards.map(({ req }) => req.what)).toEqual([expect.stringContaining('/src/.env')]);
+  }, { recorded: false, callsIn: () => [{ kind: 'read', path: 'src', files: ['src/a.ts', 'src/.env'] }] }));
 
   it('lets the one push its command names go on that yes, until the next command or the end of the turn', () => run(['allow', 'deny', 'allow', 'deny', 'allow', 'deny'], async (s) => {
     expect([await s.asks('c-1'), await s.pushes(), branchesIn(s.remote)]).toEqual([null, true, 'main']);
@@ -230,5 +304,9 @@ describe('a call of a session with no sandbox', () => {
     await s.told({ kind: 'ended', how: 'done' });
     expect(await s.pushes()).toBe(false);
     expect([s.cards.length, s.heard]).toEqual([6, ['ended']]);
+  }, CARDS));
+
+  it.each([['keeps the yes for a push where it is a part of the command that names it', 'c-1', true], ['ends that yes where it is a part of another', 'c-0', false]])('%s', (_what, parent, goes) => run(['allow', 'deny'], async (s) => {
+    expect([await s.asks('c-1'), await s.asks('c-2', 'ls', { parent }), await s.pushes()]).toEqual([null, null, goes]);
   }, CARDS));
 });

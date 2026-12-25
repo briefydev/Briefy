@@ -96,10 +96,12 @@ export const onceCopied = async <T>(chat: TakenChat, at: { readonly home: string
   return copied.ok ? start() : copied;
 };
 
+/** Whether a home holds a copy of a conversation of yours. */
+export const broughtIn = (home: string): boolean => regularText(join(home, BROUGHT)) !== null;
 /** What a room that opened on a copy of yours closes to its commands: every transcript under its `projects` folder, a
  *  branch of it and a subagent's too. Its long tool outputs and its memory stay readable. Undefined for any other room. */
 export const shutChats = (home: string, workerId: string, session: string): ShutChats | undefined => {
-  if (regularText(join(home, BROUGHT)) === null) return undefined;
+  if (!broughtIn(home)) return undefined;
   const folder = join(home, 'projects', workerId);
   const but = [savedOutputs(sessionLog(home, workerId, session)), join(folder, 'memory')];
   for (const dir of but) foldersMade(dir);

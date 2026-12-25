@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isObject } from '../core/schema.js';
-import { hookHash, writeRoomHooks } from './codex-hooks.js';
+import { hookHash, writeRoomHooks, trustFlags } from './codex-hooks.js';
 import { LONGEST_S } from './hooks.js';
 import { tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
@@ -56,13 +56,18 @@ describe('a Codex room’s hooks file', () => {
     for (const handler of handlersIn(home).values()) expect(String(handler['command'])).toContain(join(home, 'briefy'));
   });
 
+  it('names each hook on, on the command line, whatever the config says of it', async () => {
+    const home = await tempDir(), [, said = ''] = trustFlags(writeRoomHooks(home, join(home, 'briefy')));
+    expect(said.match(/"trusted_hash" = "sha256:[0-9a-f]+", "enabled" = true/gu)).toHaveLength(handlersIn(home).size);
+  });
+
   it('trusts each hook by its place in the file, named by the file’s real path, at the hash of what was written', async () => {
     const home = await tempDir();
     const trust = writeRoomHooks(home, join(home, 'briefy'));
     const at = realpathSync(join(home, 'hooks.json'));
     for (const [event, handler] of handlersIn(home)) {
       const snake = event.replace(/(?<=[a-z])(?=[A-Z])/gu, '_').toLowerCase();
-      expect(trust[`${at}:${snake}:0:0`]).toEqual({ trusted_hash: hookHash(event, handler) });
+      expect(trust[`${at}:${snake}:0:0`]).toEqual({ trusted_hash: hookHash(event, handler), enabled: true });
     }
     expect(Object.keys(trust)).toHaveLength(handlersIn(home).size);
   });

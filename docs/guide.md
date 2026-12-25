@@ -502,8 +502,9 @@ so a commit in the middle may not pass the checks on its own.
 Sixteen agent CLIs open inside Briefy, each on its own real screen, in its own worktree, with every command it runs
 inside the sandbox unless the work is your own and runs without one ([Safety](#safety)). Codex and one more vendor's CLI
 also run as Briefy's own workers. The other fourteen open only as yours, and each needs a key or token first, given with
-`/drive login <cli>` or in the **+** form. Being signed in to the CLI already is not enough to open it. `aider`, `pi`,
-`crush` and `goose` need none of their own while `/key` shows the other vendor's API key on. The fourteen:
+`/drive login <cli>` or in the **+** form. Being signed in to the CLI already is not enough to open it, except for an
+OpenCode, Aider or Amp tab with no sandbox. Kilo from 7.8.43 on is asked for none, since it reads no key. `aider`, `pi`, `crush` and
+`goose` need none of their own while `/key` shows the other vendor's API key on. The fourteen:
 
 `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` ·
 `crush` · `goose`
@@ -518,6 +519,14 @@ Vibe is no longer offered pending Mistral's written authorization; saved choices
 /turns · /undo · /again <cli>         every turn kept · put files back · try a turn again on another CLI
 /drive race codex gemini <prompt>     two CLIs on one prompt; checks and review pick the winner, or you do
 ```
+
+An `opencode` or `kilo` tab reads your settings from `~/.config/opencode` or `~/.config/kilo`, comments included, with your
+agents, commands, themes and screen settings, as they are when the tab opens. It takes the settings Briefy knows, and the
+tab's row names every other one, and what stays out: your plugins, skills and tools; the providers, tool servers and
+plugins your settings name, and policies on them; a model of another provider than the tab's own; a setting that takes its text from a file; an
+address of instructions that may hold a sign-in; a file that does not parse; and instructions the sandbox cannot read. A plain `opencode.json` is taken whole. There a
+setting that takes its text from a file is passed on where the file is named by a full path or from `~/` and the tab can
+read it, and is named on the row where not.
 
 While a CLI's tab is in front, everything you type goes to that CLI, a line starting with `/` included: press **^Q**
 first (or the chord `~/.briefy/keys.json` binds instead), then type Briefy's command. While a CLI, or a worker's
@@ -950,22 +959,27 @@ sandbox too:
   a new task there starts with no sandbox and reads the project's settings as they landed. Where you leave landing to
   Briefy, that includes sandboxed work nobody read.
 - **An agent's tab with no sandbox.** Where work of your own runs outside the sandbox, a tab of the installed CLI
-  marked ✳, or of Codex, starts as that CLI does in your terminal: in the environment of the terminal you opened it
+  marked ✳, of Codex, of Gemini, of Qwen, of OpenCode 1, of Kilo, of Aider or of Amp, starts as that CLI does in your terminal: in the environment of the terminal you opened it
   from, with your settings and the project's, your permission mode and your rules. Its row says there is no sandbox,
-  and that the sites it reaches are not asked about. Its project's declared checks run with no sandbox while it does. A
+  and that the sites it reaches are not asked about. A call to a tool server of your own is asked about by the CLI, in
+  its own way. Its project's declared checks run with no sandbox while it does. A
   tab that still runs when Briefy starts again goes on as it was started. A tab of any other CLI stays in the sandbox
-  and its row says so. On a git before 2.54 its pushes are asked about from a hooks folder of Briefy's, as in the chat
-  ("Pushes on an older git" below), and its row says that a command that installs git hooks may fail there. On such a
-  git, a tab whose CLI has its own sandbox switched on stays in Briefy's, and so does a Codex tab where your config, the
-  project's or an administrator's makes or names a permission profile that is not one of Codex's own; its row says which.
+  and its row says so. On a git before 2.54 the pushes of such a tab, an Amp tab aside, are asked about
+  from a hooks folder of Briefy's, as in the chat ("Pushes on an older git" below), and its row says that a command that
+  installs git hooks may fail there. On such a
+  git, a tab whose CLI has its own sandbox switched on stays in Briefy's, and so do every Kilo tab and a Codex tab where your
+  config, the project's or an administrator's makes or names a permission profile that is not one of Codex's own; its row
+  says which.
   These settings are read when the tab starts. Git 2.54 or later has neither limit.
-  The CLI marked ✳ asks you whether you trust the repository, unless it has recorded that you do. A yes in the tab is kept for
-  that tab; another tab asks until you trust the repository in your own terminal. It reads the hooks, tool servers,
-  skills, commands and agents in the task's own checkout, as it would in your terminal, and applies a hook that
-  changes there while it runs. Where a setting of yours turns all hooks off, the project's hooks, tool servers,
-  skills, agents and commands are left out, and its permission rules are kept. The rules you saved for the project in
-  its main checkout apply; an “always” you give in the tab is saved in the task's checkout and ends with the task. For
-  one that lasts, give it in your own CLI in the main checkout. You and the agent may change the branch there as in your
+  The CLI marked ✳ asks you whether you trust the repository, unless it has recorded that you do. It runs no hook before
+  your answer, so Briefy first starts it once in an empty folder and waits for its hook there; your own start hooks
+  and tool servers run in that start too. Then the tab opens in the checkout and takes your keys, for that question. A
+  yes in the tab is kept for that tab; another tab asks until you trust the repository in your own terminal. It reads
+  the hooks, tool servers, skills, commands and agents in the task's own checkout, as it would in your terminal, and
+  applies a hook that changes there while it runs. Where a setting of yours turns all hooks off, the project's hooks,
+  tool servers, skills, agents and commands are left out, and its permission rules are kept. The rules you saved for
+  the project in its main checkout apply; an “always” you give in the tab is saved in the task's checkout and ends
+  with the task. For one that lasts, give it in your own CLI in the main checkout. You and the agent may change the branch there as in your
   terminal. The task's branch goes along to a branch that holds its commits. Where the checkout goes to other work, the
   task's branch stays at its last commit and the row says where the checkout is; the diff is then the task's branch, and
   `/done` checks nothing until you go back with `git switch --detach <the task's branch>`. The tab has a private home, so
@@ -982,25 +996,134 @@ sandbox too:
   files, and a patch that deletes them, each read in the folder it runs in. In a shell command that is a patch written
   in the command itself. What is typed into a command that already runs is not asked about, except a push it starts.
   No other call waits for a card, and Codex may still ask by its own prompt after your yes. This needs Codex 0.166.0
-  or later, and a Codex that lists Briefy's hook as one it runs; on any other the tab runs in the sandbox, and the row
-  names the version and says why. That task stays in the sandbox; a new task is checked again. With Codex 0.175.0 and
-  later, a patch in a shell command that deletes your files may be asked about twice. The tab runs the newer of your
+  or later. Before each start Briefy asks that Codex which hooks it runs in this tab, with your configuration and in this
+  checkout. Where Briefy's are not among them the tab runs in the sandbox, and the row says why. That task stays in the sandbox; a new task is checked again. With Codex 0.175.0 and
+  later, a patch in a shell command is asked about on its own as well, unless you allowed the command on a card that
+  named every file of yours the patch deletes. The tab runs the newer of your
   installed Codex and the one that comes with Briefy. The tab runs on the sign-in Briefy uses for Codex, and a tool
   server you signed in to may ask you to sign in again. The variables in your Codex folder's `.env` are left out, and
   the row says so. Where your config or the project's chooses which variables commands are given, or one of the
   git settings in your terminal's `GIT_CONFIG_` variables is named by an address that holds a sign-in, those git
   settings do not reach them.
-- **What Briefy asks about in such a tab.** Three things: a publish, a read of a secret and a deletion of your files:
+  Where your own `config.toml` names a `model_provider`, the tab runs on that provider, with the key variable of your
+  terminal or the command that provider names, and the row names it. Its use is not counted to Briefy's plan. A name in the
+  project's config does not count. A key you gave Briefy for Codex tabs comes first, and a provider that takes Codex's own
+  OpenAI sign-in stays on Briefy's login. In the sandbox a Codex tab always runs on Briefy's login. The row says each of these.
+  On your provider the tab opens without Briefy's ChatGPT sign-in and without an OpenAI key. Where such a tab has to have
+  the sandbox and Briefy has neither, Codex opens there signed out, and the row says how to sign in.
+- **A Gemini tab with no sandbox** reads your settings, instructions, commands, skills, agents and policies, and the
+  project's once you trust it. Your approval mode stays as you set it. Gemini asks whether you trust the repository
+  unless its own list says so. The tab starts from a copy of your `settings.json` each time it is opened, so a setting
+  you change in the tab is gone at the next opening; a yes to the repository stays with the tab. What Gemini saves in its
+  `GEMINI.md` is saved in your own; the private notes it keeps for the project are not read in the tab, and what it adds to
+  them stays with the tab. A command you allow for good is saved in your own policies, where you have that folder,
+  or else goes there when the tab is opened again. Your Gemini extensions are left out, and the row names them. The
+  variables in your Gemini folder's `.env` are left out and the row says so, unless the checkout lies in your home
+  folder, where Gemini finds that file itself once you trust the repository. Where your settings turn hooks off, only Briefy's
+  run. Gemini does not say who answered its prompt, so Briefy asks on a card at this machine, as for Codex, and Gemini
+  may still ask by its own prompt after your yes. The tab runs in the sandbox, and the row says why, where this Gemini
+  does not load Briefy's extension, where Gemini is set to run in its own sandbox, and where the project's settings, or
+  those of this machine, turn all hooks off or name the extensions that may load. That task then stays in the
+  sandbox, as does any task once work on it ran there; a new task is checked again. Where only the task's own checkout does so, Gemini is told not to trust it there, which leaves the project's settings out, and the row says so. The tab runs on
+  the key you gave Briefy. Your commands there find it in place of one you export, and a program they start can use it.
+  A tool
+  server you signed in to may ask you to sign in again. In a tab in the sandbox your extensions are left out too, and the
+  row names them. There, where Gemini works on a turn and Briefy
+  has heard nothing from its hooks since the start, the row says once that Briefy does not ask before Gemini's calls there.
+- **A Qwen tab with no sandbox** runs on your own Qwen folder: your settings, instructions, hooks, commands, skills
+  and extensions, and the project's once you trust it. What you change or save in the tab is changed for your own
+  Qwen too. Your approval mode stays as you set it, and Qwen asks whether you trust the repository where its settings say
+  so. Briefy adds its hooks and window title, turns off Qwen's own update, and keeps the tab's conversation with the tab.
+  The tab does not use what your Qwen has saved in its memory, and what it saves there stays with the tab.
+  The tab runs on the key you gave Briefy, at the Model Studio address your Qwen settings name, or at the
+  mainland China one where they name none; the row says so. Your commands there
+  find that key and address in place of those you export, and a program they start can use the key. A model you set up with a key variable of its own uses that
+  key. Qwen does not say who answered its prompt, so Briefy asks on a card at this machine, and Qwen may still ask by its
+  own prompt after your yes. Qwen does not wait long for an answer, so a call you have not answered within about half a
+  minute is refused, and the agent is told to run it again once you have. The card stays open, and your yes is for the next
+  call that is the same, once. It ends unused with the agent's next turn (only a turn whose end Qwen reports counts), with
+  the tab, and where the tab goes on in the sandbox. Qwen can hand work to an agent that another CLI runs, two that are
+  built into it among them (`codex`, and one for the CLI marked ✳). Briefy cannot see what that CLI does there, so it
+  cannot ask you first. In this tab it asks you on a card whether such a hand-over may go,
+  and also for an agent that no file defines and that Briefy does not know as Qwen's own. Your yes is for that agent until
+  the tab ends or goes on in the sandbox; where the agent's file changes, or Briefy was started again, Briefy asks again.
+  Without your yes the hand-over is refused: open that CLI in a tab of its own instead, or use the agent from a Qwen tab
+  in the sandbox.
+  Where `artifact.publisher` in your Qwen settings or the project's is not `local`, it also asks before Qwen publishes a
+  page, and that yes is for one call. The tab runs in the
+  sandbox, and the row says why, with a Qwen older than 0.31.1, where Qwen is set to run itself or its commands in a
+  sandbox of its own or to start in a mode that runs no hooks, where a `.env` in your home names your Qwen folder, where your settings or the project's turn
+  all hooks off, and where an administrator keeps Qwen settings on this machine.
+- **An OpenCode tab with no sandbox** runs on your own OpenCode: your settings, instructions, agents, commands, plugins,
+  permission rules and sign-ins, and the project's, as in your terminal. What you change or save in the tab is changed for
+  your own OpenCode too, and its conversations are in your own list. Briefy adds its plugin and a note for the agent, turns
+  off OpenCode's own update. It opens without a key given to Briefy, on the sign-ins your OpenCode has. Where you gave one,
+  OpenCode Zen runs on it, a program that a command in the tab starts can use it, and every other provider
+  runs on your own sign-in. OpenCode does not tell Briefy who answered
+  its prompt, so Briefy asks on a card at this machine, and OpenCode may still ask by its own prompt after your yes. Where
+  the tab goes on in the sandbox, it starts a new conversation there: the one before stays in your own OpenCode, and the
+  row names the command that opens it. The tab runs in the sandbox, and the row says why, where `OPENCODE_PURE` turns all
+  plugins off or `OPENCODE_CONFIG_CONTENT` is set in your terminal. OpenCode 2 sessions run in the sandbox in this release;
+  a tab of OpenCode 1, from 1.18.33 on, runs without it. The tab is for the folder it was opened in. A shell line in a
+  command file of yours or the project's runs as you type that command, as in your terminal.
+- **A Kilo tab with no sandbox** runs on your own Kilo in the same way, with the same prompts and conversations. It has the
+  sandbox where `KILO_PURE` or `KILO_CONFIG_CONTENT` is set in your terminal. It runs on your own sign-ins. A Kilo older than
+  7.8.43 runs Kilo's own models on the key you gave Briefy. In the sandbox, a Kilo tab uses the key you gave Briefy up to
+  Kilo 7.8.40. From 7.8.43 on, Kilo signs in with an account and reads no key; a tab without the sandbox uses that account.
+  Briefy asks for no key for such a Kilo, and a tab of it in the sandbox opens and says so on its row.
+  The tab runs in a process of its own and does not join a Kilo daemon you started. What Kilo starts by itself, in a skill or in a second `kilo`, is decided by Kilo's own permission mode.
+  A push of theirs on which git runs its pre-push hook is asked about by Briefy. Where Kilo's temp folder can be written by others and Kilo's own sandbox is on, a push is
+  refused; push from your terminal. A wake-up or
+  a scheduled task the agent sets for later runs in the Kilo that is open in that folder then.
+- **An Aider tab with no sandbox** starts as Aider does in your terminal, on your own settings and keys. Briefy does not see
+  Aider's calls before they run, so it asks about none of them. A push asks where git runs its pre-push hook. A key you
+  gave Briefy for Aider is used in the sandbox alone. Aider keeps its chat history where your settings say, by default in
+  the checkout, as `.aider.chat.history.md` and `.aider.input.history`. Briefy leaves these two files and Aider's index of
+  your code out of the task's change, unless your repository tracks them or its `.gitignore` takes them back in; the row
+  says which. It names them in the repository's `info/exclude`, so git ignores them in every checkout of it, also after
+  the tab closes. When the task's checkout goes, the two files are kept under `~/.briefy/set-aside`, and the task says how
+  many files were kept and where. A history you keep in the checkout under another name is part of the change. Where the
+  tab goes on in the sandbox, it starts a new conversation there.
+- **An Amp tab with no sandbox** starts as Amp does in your terminal, on your own settings and login. Briefy does not see
+  Amp's calls before they run, so it asks about none of them, and it does not promise a question before a push by Amp. A
+  key you gave Briefy for Amp is used in the sandbox alone. Where the tab goes on in the sandbox, it starts a new
+  conversation there; the one before is in your Amp threads.
+- **An OpenCode, Aider or Amp tab that has to have the sandbox** needs a key given to Briefy there. Without one it is not started: the
+  row says how to give one and shows the text the tab was to start on, which was not sent. What you typed in the tab
+  meanwhile was not sent either, and the row says so.
+- **While such a tab starts,** you see the CLI's own screen, and the row says "waiting for Gemini to start; what you
+  type is kept", with the CLI's name. What you type then goes once, in its order, to the program that runs. Gemini,
+  Qwen, OpenCode, Kilo and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini and Qwen
+  do so also while they ask about trust. Codex tells it only at the first prompt, so Briefy asks it for its hooks
+  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, the tab starts
+  again in the sandbox, as a new session of that CLI unless it was resumed, and the row says so. What you typed goes
+  there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
+  the first was heard, so your own start hooks and tool servers start twice. Where the second is not heard, the prompt
+  is not given again: the row has its text and says that it may not have been read. Closing the tab ends the wait.
+  This covers the start of the tab.
+- **Where the CLI marked ✳ may have a question for you first,** such as whether you trust the folder or approve a tool
+  server the project names, it may not tell Briefy that it started before you answer. Briefy then checks its hook with
+  that CLI in an empty folder. If it hears it there, the tab opens and you answer the question; if not, it starts in the
+  sandbox. In a folder you trust already, Briefy waits the 30 seconds there first.
+- **What you type while a CLI has a question open.** Where any of these CLIs but Codex, OpenCode and Kilo asks whether you trust the folder,
+  or the CLI marked ✳ may ask you anything else, what you type before the tab has started is not sent, so it cannot answer
+  that question for you, and the row says so. Text that Briefy has for the tab is kept until you answer. Then it is put
+  into the CLI's input line, and you press Enter to send it. So is a first prompt with Gemini and Qwen; the CLI marked ✳
+  keeps that itself and reads it after your answer. Where that CLI still tells no start 30 seconds after you said that you
+  trust the folder, the row says that Briefy may not see what it does there.
+- **What Briefy asks about in such a tab.** In an Aider tab, a push made by git alone. For an Amp tab,
+  Briefy promises no question. In every other, three things: a publish, a read of a secret and a deletion of your files:
   files outside the project, anything in a `.git` folder and stashed work. A deletion in the task's own checkout is not
-  asked about. The question is that CLI's own prompt, with Briefy's reason, or for Codex a card. Everything else is decided by that CLI's
+  asked about. The question is that CLI's own prompt, with Briefy's reason, or for Codex, Gemini, Qwen, OpenCode and Kilo a card. Everything else is decided by that CLI's
   own permission mode
   and rules, also a command that runs as the administrator or reaches another machine.
-  With Briefy closed, a publish and a read of a secret are refused, and say so. Where a CLI does not say who answered its
+  With Briefy closed, a publish, a read of a secret and a call that could not be read are refused, and say so. Where a CLI does not say who answered its
   prompt, the question is one card at this machine that lists each such thing the call does, and the call waits for it;
-  a no, no answer in ten minutes, and Briefy closed refuse it.
-- **A push from such a tab** asks where git runs its pre-push hook, whatever the command that started it looks like, and
-  is read for secrets first. A push the command names asks once, in that CLI's own prompt; any other asks on a card at
-  this machine, also one by a program that a closed tab left running. A card that nobody answers in ten minutes refuses
+  a no, no answer in ten minutes, and Briefy closed refuse it. A call that Briefy does not answer at all is refused too,
+  and says that it can be tried again.
+- **A push from such a tab,** an Amp tab aside, asks where git runs its pre-push hook, whatever the command that started it looks like, and
+  is read for secrets first. A push the command names asks once, in that CLI's own prompt; any other, and
+  each one from Aider, asks on a card at this machine, also one by a program that a closed tab left running. A card that nobody answers in ten minutes refuses
   the push, which can be started again. While Briefy is stopped, a push by such a program is refused; `briefy stop`
   names the programs. Briefy stores no answer. Only your own answer lets a push go, in that CLI's prompt or on Briefy's
   card. Where a hook or a rule allows the command, yours or the project's, or the CLI's own mode does, you are asked
@@ -1491,7 +1614,8 @@ sandbox too:
   ceiling stops new work once reported usage reaches it and a running turn can pass it. Some routes cannot be steered
   mid-turn, and some cannot be stopped mid-turn. [The table](how-it-works.md#what-briefy-can-control-on-each-route)
   says which.
-- **Not every CLI can ask you.** Aider and Amp have no hooks Briefy can use, so the sandbox is their only wall. Some
+- **Not every CLI can ask you.** Aider and Amp have no hooks Briefy can use: the sandbox is their only wall where they run in it,
+  and in their tabs with no sandbox Briefy asks about none of their calls. Some
   others can refuse a call but not ask you about it.
 - **Not every CLI keeps a repo's config out.** Crush, Droid and Amp load a repo's own settings and servers, Goose
   its plugins, Aider its `.aider.conf.yml` and Pi its `.pi/settings.json`. Copilot, Cursor, Kimi and Grok load a repo's

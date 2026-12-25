@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, createConnection, Socket } from 'node:net';
 import { z } from 'zod';
 import { join } from 'node:path';
+import { PTY } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
+import { NOT_ANSWERING } from '../core/words.js';
 import { err, ok, type Result } from '../core/result.js';
 import { keeperPeer } from './keeper-peer.js';
 import { onHost } from './jail-fixture.js';
@@ -103,6 +105,19 @@ describe('resident call cancellation', () => {
     } finally { peers.caller.close(); }
   });
 
+  it('lets an open wait for as long as a start may take, and no longer', async () => {
+    vi.useFakeTimers();
+    const peers = pair(() => new Promise(() => undefined)), over = vi.fn();
+    try {
+      const pending = peers.caller.call('open', {});
+      void pending.then(over);
+      await vi.advanceTimersByTimeAsync(PTY.openMs - 1);
+      expect(over).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await pending).toEqual(err('the room holder call timed out'));
+    } finally { peers.caller.close(); }
+  });
+
   it('lets a permission card wait past the timeout, until you answer it', async () => {
     vi.useFakeTimers();
     const done = Promise.withResolvers<Answer>();
@@ -121,13 +136,13 @@ describe('resident call cancellation', () => {
     const done = Promise.withResolvers<Answer>(), call = { tool: 'Bash', input: { command: 'cat .env' }, id: 'c-1', log: '', cwd: '' };
     const peers = pair((method) => (method === ON_CARD ? done.promise : Promise.resolve(ok('it reads a secret')))), silent = pair(() => new Promise(() => undefined));
     const callsIn = (): readonly OwnCall[] => [{ kind: 'read', path: '.env' }], record = { runs: () => Promise.resolve(true), answers: () => Promise.resolve({ unheard: '' }) };
-    const by = ({ caller }: typeof peers, reads: SessionReads): ReturnType<typeof sessionCalls> => sessionCalls({ workerId: 'room-1', ask: caller.call, reads, weigh: () => Promise.resolve({ why: 'it reads a secret', held: true }), asks: () => undefined });
+    const by = ({ caller }: typeof peers, reads: SessionReads, found: { readonly why: string; readonly held: boolean } | null = { why: 'it reads a secret', held: true }): ReturnType<typeof sessionCalls> => sessionCalls({ workerId: 'room-1', ask: caller.call, reads, weigh: () => Promise.resolve(found), asks: () => undefined });
     try {
-      const waits = by(peers, { callsIn })(call), others = [by(silent, { callsIn })(call), by(silent, { callsIn, record })(call)];
+      const waits = by(peers, { callsIn })(call), others = [by(silent, { callsIn })(call), by(silent, { callsIn, record })(call), by(silent, { callsIn }, null)(call)];
       await vi.advanceTimersByTimeAsync(5 * 30_000);
       const refused = { refused: 'it reads a secret, and Briefy could not be asked. Open Briefy, then try again.' };
-      expect(await Promise.all(others)).toEqual([refused, refused]);
-      expect([cancelled(peers.messages), cancelled(silent.messages)].map(({ length }) => length)).toEqual([0, 2]);
+      expect(await Promise.all(others)).toEqual([refused, refused, { refused: NOT_ANSWERING }]);
+      expect([cancelled(peers.messages), cancelled(silent.messages)].map(({ length }) => length)).toEqual([0, 3]);
       done.resolve(ok(null));
       expect(await waits).toBeNull();
     } finally { for (const { caller } of [peers, silent]) caller.close(); }

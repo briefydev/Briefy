@@ -30,7 +30,7 @@ const unanswered = (): { readonly asker: ReturnType<typeof createAsker>; readonl
 
 /** A room #3 on `from` at rest in a real checkout, the CLIs a room opens on here, and every card answered `answer`
  *  ('' leaves them up). What the rooms were asked to do is written to `calls`. */
-const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly AdapterId[]; readonly answer: string; readonly signedIn: readonly AdapterId[]; readonly paid?: Readonly<Partial<Record<AdapterId, string>>> }) => {
+const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly AdapterId[]; readonly answer: string; readonly signedIn: readonly AdapterId[]; readonly keyless?: AdapterId; readonly paid?: Readonly<Partial<Record<AdapterId, string>>> }) => {
   const { w } = await workedCheckout();
   const store = openStore(':memory:');
   if (!store.ok) throw store.error;
@@ -48,7 +48,7 @@ const refusing = async (o: { readonly from: AdapterId; readonly clis: readonly A
     said: () => null,
     carry: (id, to) => unlessCut(to.off, () => did(`carry ${id} to ${to.adapter ?? ''}: ${to.first?.split('\n')[0] ?? ''} | ${to.handed?.typed.split('\n')[0] ?? ''}`, 'said' as const)),
   };
-  const heard = roomRefusals({ bus, asker, store: store.value, quota, doorOf: (cli) => doorSigned({ signed: o.signedIn.includes(cli) }), rooms: () => rooms, say: (taskId, line) => said.push(`${taskId}: ${line}`) });
+  const heard = roomRefusals({ bus, asker, store: store.value, quota, doorOf: (cli) => ({ ...doorSigned({ signed: o.signedIn.includes(cli) }), readsKey: () => cli !== o.keyless }), rooms: () => rooms, say: (taskId, line) => said.push(`${taskId}: ${line}`) });
   return { heard, quota, bus, cards, calls, said, asker };
 };
 
@@ -69,8 +69,8 @@ describe('a room whose CLI is out of quota', () => {
     expect(r.calls[0]).toMatch(/^carry 3 to raw-ollama: Go on from where it stopped\. \| You are taking over this work from Codex, in the checkout it worked in/u);
   });
 
-  it('says beside each CLI what pays for it, also where that is not known', async () => {
-    const r = await refusing({ from: 'codex', clis: ['copilot', 'gemini'], answer: 'not now', signedIn: ['copilot', 'gemini'], paid: { copilot: 'the key you gave its agents', gemini: '' } });
+  it('says beside each CLI what pays for it, also where that is not known, and leaves out one whose version reads no key', async () => {
+    const r = await refusing({ from: 'codex', clis: ['copilot', 'gemini', 'kilo'], answer: 'not now', signedIn: ['copilot', 'gemini', 'kilo'], keyless: 'kilo', paid: { copilot: 'the key you gave its agents', gemini: '' } });
     r.heard('3', 'codex', { kind: 'refused', words: WORDS });
     await vi.waitFor(() => { expect(r.cards).toHaveLength(1); });
     expect([...(r.cards[0]?.options ?? [])].sort()).toEqual(['go on in Copilot (the key you gave its agents)', 'go on in Gemini (what pays is not known here)', 'not now']);
