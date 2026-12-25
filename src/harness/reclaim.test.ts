@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
+import { oneAtATime } from '../core/serialize.js';
 import { mergeTask, revertMerge } from './results.js';
 import { dropTask } from './drop-work.js';
 import type { Gh } from './gh.js';
@@ -752,6 +753,20 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     const retry = await r.nextCard();
     expect(retry.text).toContain('1 checkout');
     expect(retry.questionId).toBe(`reclaim:${encodeURIComponent(r.repo)}:${r.id}`);
+  });
+
+  it('keeps a checkout whose task is resumed while its agreed removal waits', async () => {
+    const r = await dirtyPair(), held = Promise.withResolvers<undefined>();
+    r.attach();
+    const card = await r.nextCard(), removal = vi.spyOn(results, 'reclaim'), turn = oneAtATime(r.path, () => held.promise);
+    expect(r.asker.answer(card.questionId, 'delete')).toBe(true);
+    await vi.waitFor(() => { expect(removal.mock.calls.map(([, , row]) => row.id)).toContain(r.id); }, WAIT);
+    r.store.updateTask(r.id, { state: 'running' });
+    held.resolve(undefined);
+    await turn;
+    await vi.waitFor(() => { expect(board(r.store, r.other.id)?.worktree).toBe(''); }, WAIT);
+    expect(readFileSync(join(r.path, UNCOMMITTED), 'utf8')).toBe('uncommitted work\n');
+    expect([board(r.store, r.id)?.worktree, r.alerts]).toEqual([r.path, []]);
   });
 
   /** A worker that writes a file, commits nothing, and waits to be stopped — what a task `/kill g1` stops mid-leg

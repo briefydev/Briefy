@@ -22,6 +22,8 @@ import * as verification from './verify.js';
 import * as progress from './progress.js';
 
 const LEG_MS = 250;
+/** How long a landing may take before the case fails, so the failure prints the row before the case's own limit. */
+const LANDING_MOST_MS = 60_000;
 /** The model the stand-in CLI is set to: Briefy names none for it, so the row learns it from the turn it serves. */
 const SET_TO = 'x-opus-5';
 const FEEDBACK = { ...SCRIPTED, models: [SET_TO] };
@@ -273,15 +275,22 @@ it.each([
     const rows = b.store.tasks();
     expect(rows.ok ? rows.value.filter((r) => r.reviewOf === null).map((r) => r.id) : []).toEqual([original.id]);
   };
+  /** Whether the landing after the round's note has ended: with its merge, or the word that it did not merge
+   *  (`disposition.ts held`). */
+  const landingOver = (id: string): boolean => {
+    const noted = seen.findLastIndex((e) => e.type === 'task.review-accepted' && e.taskId === id);
+    return seen.slice(noted + 1).some((e) => (e.type === 'task.merged' || (e.type === 'task.alert' && e.kind === 'no-take')) && e.taskId === id);
+  };
   /** Once the review has spoken, the checkout is not held for it any more (`reclaim.ts awaitsFeedback`, #257, decision
    *  22): the review loop gives it back after a clean verdict or word that none comes, the next give-back after a delivery
-   *  that failed. The row keeps its branch, brief and finished state — merged where the round's note let the work go on, a moment
-   *  after the note, so that state is waited for. */
+   *  that failed. The row keeps its branch, brief and finished state — merged where the round’s note let the work go on. */
   const released = async (original: CompletedFeedback, state: 'done' | 'merged' = 'done'): Promise<void> => {
     expect(await until(() => reviewSettled(original.id), 10_000)).toBe(true);
     await givenBack(b.store, cwd, { recycle }, original.id);
     expect(await until(() => (board(b.store, original.id)?.worktree ?? '') === '', 10_000)).toBe(true);
-    expect(await until(() => board(b.store, original.id)?.state === state, 10_000)).toBe(true);
+    const landing = state === 'merged' ? `the landing ${await until(() => landingOver(original.id), LANDING_MOST_MS) ? 'ended' : 'said no end'}, and ` : '';
+    const row = board(b.store, original.id);
+    expect(row?.state, `${landing}the row says: ${row?.lastAction ?? 'nothing'}`).toBe(state);
     expect(plainRow(board(b.store, original.id))).toMatchObject({ id: original.id, branch: original.branch, brief: original.brief, state });
   };
   /** Nothing to read: no reviewer is bought, the ending is said, and the checkout goes back with it. The review says

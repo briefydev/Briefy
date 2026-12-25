@@ -190,7 +190,7 @@ const sweepTasks = async (store: Store, repo: string, isSpent: (t: TaskRow) => b
     const row = read().find((r) => r.id === id);
     if (row === undefined || !isSpent(row)) continue;
     const at = { id, kind: 'task' as const, worktree: row.worktree, branch: row.branch };
-    so = counted(so, await reclaim(store, repo, at, { bus }), at);
+    so = counted(so, await reclaim(store, repo, at, { bus, still: () => read().some((r) => r.id === id && isSpent(r)) }), at);
   }
   return so;
 };
@@ -280,9 +280,10 @@ export const reclaimOnMerge = (store: Store, bus: EventBus, repo: string, { aske
       const errors: { readonly id: string; readonly error: unknown }[] = [];
       for (const c of listed) {
         try {
-          const row = currentCheckout(store, c);
+          const row = currentCheckout(store, c), still = (): boolean => active() && currentCheckout(store, c) !== null;
           if (!active() || row === null) continue;
-          if (await reclaim(store, repo, { ...row, uncommitted: 'discard' }, { bus }) !== 'gone') throw new Error(`could not remove checkout ${c.id} at ${c.path}; its row stays`);
+          // Refused because the checkout is in use again is nothing to do; refused while it is still spent is a failure.
+          if (await reclaim(store, repo, { ...row, uncommitted: 'discard' }, { bus, still }) !== 'gone' && still()) throw new Error(`could not remove checkout ${c.id} at ${c.path}; its row stays`);
         } catch (error: unknown) {
           errors.push({ id: c.id, error });
         }

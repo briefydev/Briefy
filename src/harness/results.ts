@@ -161,14 +161,16 @@ const giveBack = async (store: Store, repo: string | null, row: { readonly id: s
 };
 
 /** **One removal of a checkout at a time.** A merge gives its checkout back and the sweep that merge starts does too: the
- *  second read the folder half removed, took the missing files for uncommitted work, and asked to keep or delete it. */
+ *  second read the folder half removed, took the missing files for uncommitted work, and asked to keep or delete it. It
+ *  also takes its turn behind Briefy's own work there (`carry.ts carryTo`, `integrate.ts landBranch`, `merge-way.ts
+ *  replayed`); `still` is asked then. */
 const leaving = new Map<string, Promise<Reclaimed>>();
-export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus?: Pick<EventBus, 'emit'> | undefined } = {}): Promise<Reclaimed> => {
+export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus?: Pick<EventBus, 'emit'> | undefined; readonly still?: () => boolean } = {}): Promise<Reclaimed> => {
   const path = row.worktree ?? '';
   for (let going = leaving.get(path); going !== undefined; going = leaving.get(path)) {
     if ((await going.catch(() => 'refused')) === 'gone') return 'gone';
   }
-  const mine = giveBack(store, repo, row, { recycle: to.recycle, said: toTask(to.bus, row.id) }).finally(() => leaving.delete(path));
+  const mine = oneAtATime(path, async () => (to.still?.() === false ? 'refused' as const : giveBack(store, repo, row, { recycle: to.recycle, said: toTask(to.bus, row.id) }))).finally(() => leaving.delete(path));
   leaving.set(path, mine);
   return mine;
 };
