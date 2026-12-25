@@ -2,13 +2,15 @@
 // task there was refused — the card says what the offer itself would say, from the one rule both read.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../core/config.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
 import { err, ok } from '../core/result.js';
+import { holdSettings } from '../core/setting.js';
 import { tourOffered } from '../core/rpc.js';
 import { KEYS } from '../providers/keys.js';
 import { CHAT_UNCHOSEN } from '../providers/logins.js';
+import * as jailBackend from '../workers/jail-backend.js';
 import type { Front } from './front.js';
 import { TOUR_METHODS, tourRoutes } from './tour-routes.js';
 
@@ -55,6 +57,16 @@ describe('the welcome card’s line about checks', () => {
   it('says no checks are declared yet, in short, and how to declare them', async () => {
     const said = await found(join(homedir(), 'code', 'snake'), { repo: 'snake' });
     expect(said[2]).toBe('no checks declared yet — /checks ci has your agent declare them');
+  });
+});
+
+describe('the welcome card’s line about the sandbox', () => {
+  afterEach(() => { holdSettings({}); vi.restoreAllMocks(); });
+  it('leaves out the user’s own work, but where they keep that in the sandbox too', async () => {
+    vi.spyOn(jailBackend, 'detectJailBackend').mockReturnValue(ok('bwrap'));
+    const line = async (): Promise<string | undefined> => (await found(join(homedir(), 'code', 'snake'), { repo: 'snake' }))[1], unset = await line();
+    holdSettings({ '': { ownWork: 'sandbox' } });
+    expect([unset, await line()]).toEqual(['sandbox: bwrap, for all work but your own', 'sandbox: bwrap']);
   });
 });
 

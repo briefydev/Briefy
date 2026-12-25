@@ -30,7 +30,7 @@ export type OpenLaunch = {
 export type SessionLaunch = OpenLaunch & { readonly session: (given: { readonly cwd: string; readonly reads: SessionReads; readonly permit: RoomSpawn['permit']; readonly told: RoomSpawn['told']; /** Aborted once its task goes on in the sandbox. */ readonly leaves?: AbortSignal | undefined }) => Pick<RoomSpawn, 'asks' | 'card' | 'push' | 'permit' | 'told'>; /** Asks about a push of what a closed session left running. */ readonly left: (onPermission: SpawnOptions['onPermission']) => RoomPush };
 
 type Machine = { readonly jail: JailBackend; readonly repo: string };
-const isOpen = (repo: string): boolean => ownWorkOpens('worker', repo);
+const isOpen = (repo: string): boolean => ownWorkOpens(repo);
 const mayOpen = ({ capability }: Pick<WorkerAdapter, 'capability'>): boolean => capability.mayOpen !== undefined;
 /** Whether that repo's own work may open, by its setting and its adapters now and what this machine was found to confine with
  *  at boot: what work keeps as it is filed (`memory/work-origin.ts`). Where no adapter may, it is told what all other work is. */

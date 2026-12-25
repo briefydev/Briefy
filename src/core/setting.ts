@@ -76,16 +76,12 @@ export const settingIn = <K extends SettingName>(name: K, repo: string, settings
   return every === undefined ? null : { value: every, here: false };
 };
 
-type OwnWork = NonNullable<Setting['ownWork']> | 'default';
-/** What runs with no sandbox at each value, and where none is set: the chat's own session, and a worker. */
-const OPENS: Readonly<Record<OwnWork, readonly ('chat' | 'worker')[]>> = { sandbox: [], default: ['chat'], open: ['chat', 'worker'] };
-const ownWorkIn = (repo: string): OwnWork => settingIn('ownWork', repo)?.value ?? 'default';
+/** Whether the user's own work runs with no sandbox in `repo`, the chat's lines and their tasks alike: the one reader of
+ *  `ownWork`. It does where none is set. */
+export const ownWorkOpens = (repo: string): boolean => settingIn('ownWork', repo)?.value !== 'sandbox';
 
-/** Whether the user's own work runs with no sandbox in `repo`: the one reader of `ownWork`. */
-export const ownWorkOpens = (who: 'chat' | 'worker', repo: string): boolean => OPENS[ownWorkIn(repo)].includes(who);
-
-/** Whether setting `scope` to `own` takes the sandbox off anything that runs in it now. */
-export const ownWorkLoosens = (scope: string, own: Setting['ownWork'] | null): boolean => OPENS[own ?? (scope === EVERY ? 'default' : ownWorkIn(EVERY))].length > OPENS[ownWorkIn(scope)].length;
+/** Whether setting `scope` to `own` takes the sandbox off what runs in it now. */
+export const ownWorkLoosens = (scope: string, own: Setting['ownWork'] | null): boolean => !ownWorkOpens(scope) && (own === null ? scope === EVERY || ownWorkOpens(EVERY) : own === 'open');
 
 /** Each project that keeps its own `ownWork`, which one set for every project does not change. */
 export const ownWorkKept = (): readonly { readonly repo: string; readonly value: NonNullable<Setting['ownWork']> }[] =>

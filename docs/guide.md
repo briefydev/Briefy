@@ -37,7 +37,7 @@ Then run `briefy doctor`. To update a checkout, `git pull && npm install` in it.
 
 | | |
 |---|---|
-| macOS, Linux or WSL2 | every worker's commands run in the OS sandbox; on Windows, use WSL2 |
+| macOS, Linux or WSL2 | work that is not your own runs in the OS sandbox; on Windows, use WSL2 |
 | git | every task is a branch |
 | a sandbox | built in on macOS. Linux: `sudo apt install bubblewrap`; Ubuntu 24.04 and newer also `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |
 | one model | one of the two agent CLIs that run tasks ([Your agents](#your-agents)), signed in (Codex with `briefy login chatgpt`), your own API key (`/key`), or a local model on [Ollama](https://ollama.com) |
@@ -196,7 +196,7 @@ your line
    ↓  router     slash commands from the command table are handled here with no model call
    ↓  front      a question gets an answer; work becomes a task
    ↓  compiler   the task gets a spec: scope, proof, your rules pinned
-   ↓  worker     builds in its own worktree and branch, every command in the sandbox
+   ↓  worker     builds in its own worktree and branch, in the sandbox where the work is not your own
    ↓  checks     YOUR test · lint · typecheck, as the branch it lands on declares them
    ↓  reviewer   another model reads the diff; a must-fix goes back for repair
                  (never the model that wrote it; by default, a family with only one
@@ -268,7 +268,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
   `ungated` with that said, and a check its own branch added does not change that: the verdict says only the task's
   own checks ran. Nothing is written into your repo to hide that.
-- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your
+- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). What follows about the
+  sandbox holds for a sandboxed worker; [your own work](#what-runs-with-no-sandbox-and-why) may run with none. It
+  starts with your
   instructions, skills, commands, agents, output styles, settings and deny and ask rules, and never the repo's settings.
   It also gets the MCP servers your CLI starts in that folder: yours, and where you trusted the folder in your own CLI,
   the folder's own and the `.mcp.json` servers you approved there. Each server your CLI starts runs inside the sandbox;
@@ -390,7 +392,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. At plan the
   chat's edits are refused, and a command that may change something asks on a card that says plan mode is on. A card
   for a file says whether the chat's CLI changes, deletes or moves it, and where to if the CLI says. A folder
-  starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
+  starts on full-auto, already switched on; money, secrets and anything outward still ask. [Your own work with no
+  sandbox](#what-runs-with-no-sandbox-and-why) asks as at `manual` until you set the dial here yourself. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
   no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
   itself when its checks and review pass; until then finished work waits for your `/merge`. With `origin` on GitHub,
@@ -896,26 +899,30 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 
 ### Your own work and the sandbox
 
-Lines you type to the chat in a terminal on this machine, where the chat is on your plan's own CLI (not the Codex
-chat), run as you: its commands run with your logins and no sandbox. Tasks run in the sandbox. One switch keeps your own lines in the
-sandbox too:
+What you type in a terminal on this machine runs as you, with your logins and no sandbox, on the agents that can: your
+lines to the chat on your plan's own CLI (not the Codex chat), the tasks they start, a task you file yourself
+(<kbd>F2</kbd>, or **+** on the tab strip), and an agent's tab you open. All other work runs in the sandbox. [What
+runs with no sandbox, and why](#what-runs-with-no-sandbox-and-why) has the whole table. One switch keeps your own work
+in the sandbox too:
 
 | Type | What it does |
 |---|---|
 | `/settings own-work` | says how it stands, as `briefy doctor` does |
-| `/settings own-work sandbox` | your chat lines and your tasks run in the sandbox, in every project |
-| `/settings own-work no-sandbox` | both run as you, with no sandbox, on the agents that can |
-| `/settings own-work default` | back to where it starts: chat lines run as you where the chat is on your plan's own CLI, tasks in the sandbox |
+| `/settings own-work sandbox` | your chat lines, tasks and tabs run in the sandbox, in every project |
+| `/settings own-work no-sandbox` | they run as you, with no sandbox, on the agents that can |
+| `/settings own-work default` | back to where it starts, which is no sandbox, in every project that keeps no setting of its own |
 | `here` after any of them | sets it for this project alone; `default here` drops the project's own, so it follows every project |
 
 - It is also **Your own work** in Settings → Work. It is set only in Briefy's own terminal on this machine: a phone, a
   script, another program and the chat itself are refused.
 - A project's own setting wins over the one for every project. Setting it for every project names the projects that keep
-  their own.
+  their own. It belongs to that folder: a copy of the project, or another git worktree of it, follows the setting for
+  every project until you set its own.
 - What puts work in the sandbox applies at once, and stays in force until Briefy restarts even where it could not be
   saved: the chat's answer to your own line stops, its session outside the sandbox closes with the commands it runs, and
-  your next line runs in the sandbox. What takes the sandbox off applies from your next line, once it is saved. A task
-  you file while the switch is at `sandbox` stays in the sandbox after you change it.
+  each task of yours that is running goes on in the sandbox, with the reason on its row. What takes the sandbox off
+  applies once it is saved, from your next line, and to each task when it next starts. A task you file while the switch
+  is at `sandbox` stays in the sandbox after you change it.
 - A folder Briefy sees for the first time, or whose Git settings it cannot read or write, has no `no-sandbox` of its
   own; where you set one there, the answer says that it lasts only until the folder is next opened after a restart. A
   project Briefy makes for one of your lines takes a `sandbox` from the folder you typed it in, never a `no-sandbox`.
@@ -1419,7 +1426,7 @@ sandbox too:
   position that session reads, and that it runs as you. What the CLI's check asks about comes up on a card, on every
   dial.
   - **Everything else stays in the sandbox**: a line from a phone, a script, a program Briefy started, the browser's
-    side panel or a `--host` window, a turn about work that did not begin with you, and every worker. The side panel
+    side panel or a `--host` window, a turn about work that did not begin with you, and every worker on such work. The side panel
     and `--host` windows are yours too, but use the sandbox for now. You signed in over ssh with a terminal counts as
     you at this machine.
   - **Work stays yours while only you speak to it.** Once anyone else types something to a task (from a phone, a script or
@@ -1632,6 +1639,59 @@ sandbox too:
 - **The repo's config kept out.** Wherever a CLI allows it, an agent does not load the repo's own hooks, settings or MCP
   servers.
 
+### What runs with no sandbox, and why
+
+A sandbox stops what its list does not name: a new language's tools, a mobile or desktop toolchain, a debugger, a login
+in your own home. Work you typed at this machine is work you could have typed to the agent's CLI yourself, so it runs
+as that CLI would. Everything else may carry somebody else's text, so it stays in the sandbox.
+
+| Work | Where its commands run |
+|---|---|
+| a line you type at this machine to the chat on your plan's own CLI | as you |
+| a task that such a line starts, or that you file yourself: in the new-task form (<kbd>F2</kbd>), with `/race`, or with a line that starts with `delegate:` | as you |
+| a task the chat files for you while the chat is on another CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
+| a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, OpenCode 1, Kilo, Aider or Amp | as you |
+| a tab you open of Copilot, Crush, Cursor, Droid, Goose, Grok, Kimi or Pi | in the sandbox |
+| a review, and an answer read off your checkout | in the sandbox |
+| work from a phone, Slack, Telegram, `briefy say`, MCP, a script, the side panel, an issue, a pull request's comments or a schedule | in the sandbox |
+| your own work, once anyone else speaks to it or adds a task to its goal | in the sandbox, for good |
+| a task filed before the version that brought this | in the sandbox, unless you had set `no-sandbox` |
+| all work, with `/settings own-work sandbox`, or where the settings file cannot be read | in the sandbox |
+
+With `BRIEFY_JAIL=off` nothing is sandboxed, whatever the table says. A machine with no sandbox Briefy can use starts no
+worker. Where git cannot ask at a push in the shell a task's commands run in, or a setting of the agent's own CLI keeps
+it there, the task runs in the sandbox and its row says why.
+
+**What still asks**, on a card answered at this machine:
+
+- a git push on which git runs its pre-push hook, read for secrets first; on full-auto a task's is held, or a card where
+  the agent's own permission mode decides its calls
+- a publish, a read of a secret or a delete past the project that Briefy reads in a command. Where the agent's own
+  permission mode does not decide its calls, full-auto declines these, and the worker is told why
+- a command Briefy could not read whole, on a native Codex worker. On an API key or a local model full-auto declines it
+  instead, and tells the worker how to send it so that it can be read
+- whatever the agent's own CLI asks in the mode your dial sets; a tab asks in that CLI's own mode. The dial counts once
+  you have set it at this machine with `/mode`. Until then such work runs as at `manual`, so a task you leave alone
+  waits for you: type `/mode full-auto` once in the project, in Briefy's own terminal here, and your tasks there run
+  unattended. A mode set in 0.5.0 or before does not count
+
+The repository's declared checks and the review hold this work as they hold all other work.
+
+**What such work is told** is what the repository's own files state and what is yours: the rules and facts you had
+Briefy remember, the servers you added, and the browser flows your own work left. What others left is not read there.
+
+**The limits:**
+
+- A command can read what your account can: your environment, your files and the folders where logins are kept.
+- A command can write outside the task's folder, git's settings and Briefy's own home included, so Briefy cannot always
+  tell what such a command did from what you did.
+- Its traffic does not go through Briefy's proxy, so no card names the sites it reaches.
+- Git's own ask covers the pushes on which git runs that hook. Any other way to publish is checked by the CLI's own
+  permission mode, and by what Briefy reads in the command.
+
+To keep your own work in the sandbox: `/settings own-work sandbox`, or `/settings own-work sandbox here` for one project
+([the switch](#your-own-work-and-the-sandbox)).
+
 ## Honest limits
 
 - **One machine's memory.** One daemon and one SQLite file per machine; `--host` reaches another machine's daemon,
@@ -1639,8 +1699,8 @@ sandbox too:
 - **Exported keys.** A program can read keys `export`ed in the shell that started it; no sandbox stops that. Keep
   secrets out of shells where you run code you don't trust.
 - **One CLI runs outside the sandbox.** The other CLI Briefy runs as a worker must read your own login, which only it
-  may do, so its own process runs as you run it. Every command it starts is in the sandbox, and its file tools are
-  held to the same lines by a hook.
+  may do, so its own process runs as you run it. On sandboxed work every command it starts is in the sandbox, and its
+  file tools are held to the same lines by a hook.
 - **What an agent left running without the sandbox.** When its task goes on in the sandbox because another
   sender wrote to it, Briefy stops every program that carries the mark of that agent, its process group, and the
   programs below it whose environment the system hides; any other program keeps running. The agent starts again only

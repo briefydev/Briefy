@@ -30,7 +30,7 @@ const holder = vi.hoisted((): Holder => ({ started: [], refuses: [], dies: [], h
 
 // Sessions open here where their task is the user's own and the setting opens it, whatever the setting and the CLI.
 vi.mock(import('../workers/sandbox-for.js'), async (importOriginal) => { const real = await importOriginal(); return { ...real, opensOn: (pool) => {
-  const opens: ReturnType<typeof opensOn>['opens'] = (s) => ownWorkOpens('worker', pool.repo) && s.room !== undefined && s.taskId !== null && pool.traced?.(s.taskId) === true;
+  const opens: ReturnType<typeof opensOn>['opens'] = (s) => ownWorkOpens(pool.repo) && s.room !== undefined && s.taskId !== null && pool.traced?.(s.taskId) === true;
   return { ...real.opensOn(pool), opens, runsOf: (s) => ({ run: opens(s) ? { open: true } : {}, egress: pool.egress, launch: () => ({}), checks: () => ({}) }), readGit: (_s, read) => read() };
 } }; });
 

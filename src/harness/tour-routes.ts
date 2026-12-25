@@ -5,6 +5,7 @@ import type { Config } from '../core/config.js';
 import { placeSaid } from '../core/refuse-init.js';
 import { attachParams } from '../core/rpc.js';
 import { ok, type Result } from '../core/result.js';
+import { ownWorkOpens } from '../core/setting.js';
 import type { Store } from '../memory/store.js';
 import type { Billing } from '../providers/types.js';
 import { unchosenSaid } from '../providers/front.js';
@@ -49,10 +50,10 @@ const modelLine = (b: Seen | null): string => {
   return on === undefined || on.id.startsWith('none:') ? noChatLine(b, fronts.map((f) => f.id)) : `${on.short === '' ? on.model : on.short} via ${BILLED[on.quota]} (/model changes it)`;
 };
 
-const sandboxLine = (): string => {
+const sandboxLine = (repo: string): string => {
   const jail = detectJailBackend();
   if (!jail.ok) return 'no sandbox yet — `briefy doctor` says how to add one';
-  return jail.value === 'off' ? 'sandbox off (BRIEFY_JAIL=off)' : `sandbox: ${jail.value}`;
+  return jail.value === 'off' ? 'sandbox off (BRIEFY_JAIL=off)' : `sandbox: ${jail.value}${ownWorkOpens(repo) ? ', for all work but your own' : ''}`;
 };
 
 const NOT_YET = 'not a git repo yet — your first task makes it one';
@@ -76,13 +77,12 @@ const offered = async (d: TourDeps, params: unknown): Promise<Result<Offered, st
   if (!firstRun(d)) return ok({ offer: false, found: [] });
   const parsed = attachParams.safeParse(params);
   const b = d.of(parsed.success ? parsed.data.repo : '');
-  return ok({ offer: true, found: [modelLine(b), sandboxLine(), await checksLine(b)] });
+  return ok({ offer: true, found: [modelLine(b), sandboxLine(b?.repo ?? ''), await checksLine(b)] });
 };
 
 const toured = (d: Pick<TourDeps, 'config' | 'save'>, how: 'done' | 'skipped'): Promise<void> => d.save({ onboarding: { ...d.config().onboarding, toured: how } });
 
-/** The four, by name: what `docs/sdk.md` lists and E59 holds the terminal to reaching. The table below is typed by
- *  this list, so a fifth cannot be answered without being named here. */
+/** What `docs/sdk.md` lists; the table below is typed by it, so none is answered without being named here. */
 export const TOUR_METHODS = ['tour.offer', 'tour.start', 'tour.end', 'tour.skip'] as const;
 
 export const tourRoutes = (d: TourDeps): ReadonlyMap<string, Handler> => {

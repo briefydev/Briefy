@@ -8,6 +8,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import type { Plan } from '../core/goal.js';
 import { ackOf, briefLine, compileIntent, structuredIntent, type Intent, type Mode } from '../core/intent.js';
+import { ASKS_FIRST, ownDial } from '../core/profile.js';
 import { paidCard, stopsIt } from './openings.js';
 import type { IssueRef, Origin, Store } from '../memory/store.js';
 import type { TaskControls } from '../tools/types.js';
@@ -112,11 +113,19 @@ const waiting = (o: Filing, intent: Intent, task: Filed): string => {
   return `→ ${intent.mode} #${task.id} · ${WAITS_FOR_START} on its card`;
 };
 
+/** Whether a task that may run with no sandbox asks where the dial would not: the user has not set it here (`core/profile.ts ownDial`). */
+const asksFirst = (o: Filing, id: string): boolean => {
+  const dial = o.tasks.profile();
+  return ownDial(dial, { here: o.tasks.dialledHere() }) !== dial && taskIn(o.store, id)?.origin?.facts?.mayOpen === true;
+};
+
 /** Every dial, plan and manual included (the owner, 2026-11-30): the task starts now — its ack ends with the one
  *  command that always stops it. */
 const startFork = (o: Filing, intent: Intent, task: Filed, fork: Fork): string => {
+  const asks = asksFirst(o, task.id);
+  if (asks) saidOnRow(o, task.id, ASKS_FIRST, 'declared');
   o.tasks.start(task.id, task.line, intent.mode, fork.start);
-  return `${ackOf(intent, { said: task.input, id: task.id })} · ${stopsIt(task.id)}`;
+  return `${ackOf(intent, { said: task.input, id: task.id })} · ${stopsIt(task.id)}${asks ? `\n${ASKS_FIRST}` : ''}`;
 };
 
 /** Filed but deliberately not running yet: the reason a row waits belongs on the row, not only in the

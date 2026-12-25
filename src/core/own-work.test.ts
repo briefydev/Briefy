@@ -12,30 +12,36 @@ import { holdSettings, ownWorkHeld, ownWorkOpens, settingIn, type Settings } fro
 const REPO = '/work/app', OTHER = '/work/site';
 afterEach(() => { holdSettings({}); });
 const file = async (): Promise<string> => join(await tempDir(), 'config.json');
+/** `prefer` in the file as well as held: a save holds none that takes the sandbox off which the file does not have. */
+const inFile = async (prefer: Settings): Promise<string> => {
+  const path = await file();
+  await writeFile(path, JSON.stringify({ prefer }));
+  holdPreferred(await readConfig(path), path);
+  return path;
+};
 /** A path no file can be written at: a folder stands there. */
 const unwritable = async (): Promise<string> => { const path = await file(); await mkdir(path); return path; };
-const opens = (repo: string): readonly boolean[] => [ownWorkOpens('chat', repo), ownWorkOpens('worker', repo)];
 
 describe('where the user’s own work runs', () => {
-  it('is as the user for the chat alone where none is set, and for both or neither where one is', () => {
-    expect(opens(REPO)).toEqual([true, false]);
+  it('is as the user where none is set, as where no sandbox is, and in it only where that is set', () => {
+    expect(ownWorkOpens(REPO)).toBe(true);
     holdSettings({ '': { ownWork: 'open' } });
-    expect(opens(REPO)).toEqual([true, true]);
+    expect(ownWorkOpens(REPO)).toBe(true);
     holdSettings({ '': { ownWork: 'sandbox' } });
-    expect(opens(REPO)).toEqual([false, false]);
+    expect(ownWorkOpens(REPO)).toBe(false);
   });
 
   it('is a project’s own where it keeps one, whatever every project’s is', () => {
     holdSettings({ '': { ownWork: 'open' }, [REPO]: { ownWork: 'sandbox' } });
-    expect([opens(REPO), opens(OTHER)]).toEqual([[false, false], [true, true]]);
+    expect([ownWorkOpens(REPO), ownWorkOpens(OTHER)]).toEqual([false, true]);
   });
 
   it('is said in a sentence that names the line which changes it, and what it does not cover', () => {
-    expect(ownWorkSaid(null)).toContain('tasks run in the sandbox · keep both in it: /settings own-work sandbox');
-    expect(ownWorkSaid({ value: 'sandbox', here: false })).toBe(`your chat lines and tasks run in the sandbox, for every project · back to the default: /settings own-work default · ${notCovered()}`);
+    expect(ownWorkSaid(null)).toContain('run as you, with no sandbox, where the agent can · keep it in the sandbox: /settings own-work sandbox');
+    expect(ownWorkSaid({ value: 'sandbox', here: false })).toBe(`your chat lines, tasks and tabs run in the sandbox, for every project · back to the default: /settings own-work default · ${notCovered()}`);
     expect(ownWorkSaid({ value: 'open', here: true })).toContain('for this project · as every project is: /settings own-work default here');
     // A word a newer daemon sent is read, and said as it came.
-    expect(ownWorkSaid(ownWorkHeld.parse({ value: 'later', here: false }))).toContain('your chat lines and tasks are set to later, which this Briefy does not know, for every project');
+    expect(ownWorkSaid(ownWorkHeld.parse({ value: 'later', here: false }))).toContain('your chat lines, tasks and tabs are set to later, which this Briefy does not know, for every project');
     expect(notCovered()).toMatch(/on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you$/u);
     expect(ownWorkSaid({ value: 'sandbox', here: false }, 'Cursor')).toMatch(/this chat runs its commands as you in Cursor; the switch does not change that$/u);
   });
@@ -58,15 +64,27 @@ describe('setting it', () => {
     const said = await setOwnWork({ repo: OTHER }, { own: 'sandbox', here: false }, path);
     expect(said.ok && said.value).toContain(`every project but those that keep their own setting: ${REPO} (no sandbox)`);
     expect((await readConfig(path)).prefer).toEqual({ '': { ownWork: 'sandbox' }, [REPO]: { ownWork: 'open' } });
-    expect([opens(REPO), opens(OTHER)]).toEqual([[true, true], [false, false]]);
+    expect([ownWorkOpens(REPO), ownWorkOpens(OTHER)]).toEqual([true, false]);
   });
 
   it('moves what runs once it is the sandbox, and nothing where it is not', async () => {
-    const path = await file(), moved: boolean[] = [], moves = (): void => { moved.push(ownWorkOpens('chat', REPO)); };
+    const path = await file(), moved: boolean[] = [], moves = (): void => { moved.push(ownWorkOpens(REPO)); };
     await setOwnWork({ repo: REPO, moves }, { own: 'open', here: false }, path);
     expect(moved).toEqual([]);
     await setOwnWork({ repo: REPO, moves }, { own: 'sandbox', here: false }, path);
     expect(moved).toEqual([false]);
+  });
+
+  it('moves what runs where a project goes back to the sandbox every project is set to', async () => {
+    const path = await inFile({ '': { ownWork: 'sandbox' }, [REPO]: { ownWork: 'open' } }), moved: boolean[] = [];
+    expect(await setOwnWork({ repo: REPO, moves: () => { moved.push(ownWorkOpens(REPO)); } }, { own: null, here: true }, path)).toMatchObject({ ok: true });
+    expect(moved).toEqual([false]);
+  });
+
+  it('moves what runs in the other projects where every project is set to the sandbox from one that keeps its own', async () => {
+    const path = await inFile({ [REPO]: { ownWork: 'open' } }), moved: boolean[] = [];
+    expect(await setOwnWork({ repo: REPO, moves: () => { moved.push(ownWorkOpens(OTHER)); } }, { own: 'sandbox', here: false }, path)).toMatchObject({ ok: true });
+    expect([moved, ownWorkOpens(REPO)]).toEqual([[false], true]);
   });
 
   it('holds the sandbox where it cannot be saved, says so, and does not hold no sandbox there', async () => {
@@ -74,27 +92,30 @@ describe('setting it', () => {
     const kept = await setOwnWork({ repo: REPO }, { own: 'sandbox', here: false }, path);
     expect(kept.ok ? '' : kept.error).toContain('it applies all the same, until Briefy restarts');
     expect(await setOwnWork({ repo: REPO }, { own: 'open', here: false }, path)).toMatchObject({ ok: false });
-    expect(opens(REPO)).toEqual([false, false]);
+    expect(ownWorkOpens(REPO)).toBe(false);
   });
 
   it('is cleared by default, for a project or for every one, and says what holds then', async () => {
-    const path = await file(), moved: boolean[][] = [], o = { repo: REPO, moves: (): void => { moved.push([...opens(REPO)]); } };
-    // In the file as well as held: a save holds none that takes the sandbox off which the file does not have.
-    await writeFile(path, JSON.stringify({ prefer: { '': { ownWork: 'open' }, [REPO]: { ownWork: 'sandbox' } } }));
-    holdPreferred(await readConfig(path), path);
+    const path = await inFile({ '': { ownWork: 'open' }, [REPO]: { ownWork: 'sandbox' } }), moved: boolean[] = [], o = { repo: REPO, moves: (): void => { moved.push(ownWorkOpens(REPO)); } };
     const here = await setOwnWork(o, { own: null, here: true }, path);
     expect(here.ok && here.value).toContain('this project keeps no setting of its own now, and follows every project: no sandbox');
     // It took the sandbox off, so nothing that runs is moved.
     expect([settingIn('ownWork', REPO), moved]).toEqual([{ value: 'open', here: false }, []]);
     expect(await setOwnWork(o, { own: null, here: false }, path)).toMatchObject({ ok: true });
-    expect([settingIn('ownWork', REPO), moved, (await readConfig(path)).prefer]).toEqual([null, [[true, false]], {}]);
+    expect([settingIn('ownWork', REPO), moved, (await readConfig(path)).prefer]).toEqual([null, [], {}]);
   });
 
   it('is not cleared where that takes the sandbox off and cannot be saved', async () => {
     const path = await unwritable();
     holdSettings({ '': { ownWork: 'open' }, [REPO]: { ownWork: 'sandbox' } });
     const kept = await setOwnWork({ repo: REPO }, { own: null, here: true }, path);
-    expect([kept.ok ? '' : kept.error.includes('until Briefy restarts'), opens(REPO)]).toEqual([false, [false, false]]);
+    expect([kept.ok ? '' : kept.error.includes('until Briefy restarts'), ownWorkOpens(REPO)]).toEqual([false, false]);
+  });
+
+  it.each([['', false], [REPO, true]])('is not taken back to the default where that cannot be saved: %j', async (scope, here) => {
+    const path = await unwritable();
+    holdSettings({ [scope]: { ownWork: 'sandbox' } });
+    expect([(await setOwnWork({ repo: REPO }, { own: null, here }, path)).ok, ownWorkOpens(REPO)]).toEqual([false, false]);
   });
 
   it('holds the sandbox that could not be saved through another setting’s save', async () => {
@@ -102,7 +123,7 @@ describe('setting it', () => {
     await setOwnWork({ repo: REPO }, { own: 'open', here: false }, elsewhere);
     expect(await setOwnWork({ repo: REPO }, { own: 'sandbox', here: false }, path)).toMatchObject({ ok: false });
     expect(await keepSetting('', { workers: 3 }, elsewhere)).toMatchObject({ ok: true });
-    expect([opens(REPO), settingIn('workers', '')?.value]).toEqual([[false, false], 3]);
+    expect([ownWorkOpens(REPO), settingIn('workers', '')?.value]).toEqual([false, 3]);
   });
 
   it('holds with a save what another setting was changed to in the file, and no looser one of its own', async () => {
@@ -124,9 +145,9 @@ describe('setting it', () => {
   it('holds the newer of two set at once, whichever is saved last', async () => {
     const path = await file(), during: boolean[] = [];
     holdSettings({ '': { ownWork: 'sandbox' } });
-    const off = setOwnWork({ repo: REPO }, { own: 'open', here: false }, path).then((said) => { during.push(ownWorkOpens('worker', REPO)); return said; });
+    const off = setOwnWork({ repo: REPO }, { own: 'open', here: false }, path).then((said) => { during.push(ownWorkOpens(REPO)); return said; });
     const on = setOwnWork({ repo: REPO }, { own: 'sandbox', here: false }, path);
-    expect([await off, (await on).ok, during, opens(REPO)]).toEqual([err(expect.stringContaining('this one is in the file, and applies when Briefy next starts unless the later one is saved too')), true, [false], [false, false]]);
+    expect([await off, (await on).ok, during, ownWorkOpens(REPO)]).toEqual([err(expect.stringContaining('this one is in the file, and applies when Briefy next starts unless the later one is saved too')), true, [false], false]);
     expect((await readConfig(path)).prefer).toEqual({ '': { ownWork: 'sandbox' } });
   });
 
@@ -161,7 +182,7 @@ describe('a project’s own setting', () => {
     for (const [from, to] of [['open', 'sandbox'], ['sandbox', 'open']] as const) {
       holdSettings({ [REPO]: { ownWork: from }, [OTHER]: { ownWork: to } });
       await carryOwnWork(REPO, OTHER, path);
-      expect(opens(OTHER), from).toEqual([false, false]);
+      expect(ownWorkOpens(OTHER), from).toBe(false);
     }
   });
 
@@ -185,7 +206,7 @@ describe('a project’s own setting', () => {
   it('is not held to take the sandbox off where whose folder it is could not be read, and stays in the file', () => {
     holdSettings({ [REPO]: { ownWork: 'open' }, [OTHER]: { ownWork: 'sandbox' } });
     for (const repo of [REPO, OTHER]) holdNoOpen(repo);
-    expect([settingIn('ownWork', REPO), opens(OTHER)]).toEqual([null, [false, false]]);
+    expect([settingIn('ownWork', REPO), ownWorkOpens(OTHER)]).toEqual([null, false]);
   });
 
   it('is dropped with a project that left its path where it takes the sandbox off, and stays where it is the sandbox', async () => {
@@ -209,11 +230,11 @@ describe('a project’s own setting', () => {
 describe('a settings file that cannot be read', () => {
   it('is the sandbox, said once, where it exists; a missing one sets nothing', async () => {
     const path = await file(), said: string[] = [], stop = onConfigNote((line) => said.push(line));
-    const held = async (): Promise<readonly boolean[]> => { holdPreferred(await readConfig(path), path); return opens(REPO); };
-    expect([await held(), said]).toEqual([[true, false], []]);
+    const held = async (): Promise<boolean> => { holdPreferred(await readConfig(path), path); return ownWorkOpens(REPO); };
+    expect([await held(), said]).toEqual([true, []]);
     for (const text of ['not json', '[1]', JSON.stringify({ marks: 'symbols', prefer: { '': { ownWork: 'sandbx' } } })]) {
       await writeFile(path, text);
-      expect(await held(), text).toEqual([false, false]);
+      expect(await held(), text).toBe(false);
     }
     stop();
     expect(said).toEqual([`${path} could not be read for how your own work runs, so it runs in the sandbox · /settings own-work`]);
@@ -230,7 +251,9 @@ describe('a settings file that cannot be read', () => {
 describe('what the first start says', () => {
   it('is what runs as the user and the line that turns it off, once per home', async () => {
     const home = await tempDir();
-    expect(await sayOwnWorkOnce({ home })).toMatch(/run as you.*no sandbox.*once in each project with \/mode.*\/settings own-work sandbox · not covered: a chat on the installed Codex CLI.*run as you\.$/u);
+    // Told of the chat's lines alone, by an earlier version.
+    await writeFile(join(home, 'own-work-told'), '');
+    expect(await sayOwnWorkOnce({ home })).toMatch(/^Your own work at this machine now runs as you.*no sandbox.*ask first until you set \/mode there once.*\/mode full-auto lets them run unattended.*filed before this start stays where it was.*\/settings own-work sandbox · not covered: a chat on the installed Codex CLI.*run as you\.$/u);
     expect(await sayOwnWorkOnce({ home })).toBeNull();
   });
 
