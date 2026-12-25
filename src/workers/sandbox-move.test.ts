@@ -24,7 +24,7 @@ it('leaves up the card of a worker that gave its process back to wait for the an
     worker: { id: 'w', capability: capabilityNamed('codex', 'plan'), interrupt: () => Promise.resolve(), close: () => Promise.resolve(), async *send() { /* never sent to */ } },
   };
   const waiting = onPermission(LOOK);
-  moverOf({ repo: '/r', active: new Set([lease]), ending: new Set(), traced: () => false, restsOn: () => true, parked: () => true, close: (l) => { closed.push(l.worker.id); }, bus: createBus() })();
+  moverOf({ repo: '/r', active: new Set([lease]), ending: new Set(), traced: () => false, shared: () => true, sessions: undefined, ends: () => Promise.resolve(), restsOn: () => true, parked: () => true, close: (l) => { closed.push(l.worker.id); }, closed: () => Promise.resolve(), bus: createBus() }).open();
   expect([signals[0]?.aborted, closed, start.forbid(() => null)('Bash', {})]).toEqual([false, [], MOVED_CALL]);
   answer.resolve('allow');
   expect(await waiting).toBe('allow');

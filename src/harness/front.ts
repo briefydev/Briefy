@@ -58,7 +58,7 @@ const sentLine = (run: string, request: RequestIdentity | undefined, turn: strin
 
 type FrontOption = { readonly id: string; readonly model: string; readonly mark: string; readonly short: string; readonly quota: Billing; readonly priced: boolean; readonly selected: boolean };
 
-export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 'traced' | 'restsOn' | 'ownContext'> & {
+export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 'traced' | 'shared' | 'restsOn' | 'ownContext'> & {
   readonly candidate: string;
   readonly prefixHash: string; readonly help: CliCommands['help']; readonly cliMenu: CliCommands['menu'];
   /** `as: 'task'` files the line as a task with no model on the path, as the `+` dialog does whatever its words. It
@@ -293,7 +293,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     get candidate() { return session.candidate.id; },
     get prefixHash() { return opened.of('sandbox').hash; },
     ...frontTools,
-    settings: { line: async (line) => saidIn(await command(o, front, line)), fleet: o.fleet, ownWork: async (p) => { const said = await setOwnWork({ ...o, chat: asYouIn(session.candidate.id) }, p); o.bus.emit({ type: 'settings.changed', what: '/settings' }); return said; } },
+    settings: { line: async (line) => saidIn(await command(o, front, line)), fleet: o.fleet, ownWork: async (p) => { const said = await setOwnWork({ ...o, moves: o.moves?.open, chat: asYouIn(session.candidate.id) }, p); o.bus.emit({ type: 'settings.changed', what: '/settings' }); return said; } },
     join: requests.join, expects: () => { if (!closed && opens()) session.provider.expects?.(); },
     holdsRequest: requests.holds,
     run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, ...(opts.from === undefined ? {} : { from: opts.from }), answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
@@ -323,7 +323,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       for (const { line, about, by } of how?.each ?? [{ line: input.slice(EVENT_PREFIX.length), about: undefined, by: undefined }]) told.lands({ lines: line.split('\n'), routine: how?.routine === true, about, by });
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
     },
-    asked: questions.ask, heard: mine.heard, traced: mine.traced, restsOn: mine.restsOn, ownContext: mine.ownContext,
+    asked: questions.ask, heard: mine.heard, traced: mine.traced, shared: mine.shared, restsOn: mine.restsOn, ownContext: mine.ownContext,
     help: slashes.help, cliMenu: slashes.menu,
     file: (line, said) => delegated(growingDoor(() => ({ ...o }), o.growth), line, said), again: taken.again,
     chooseRole: async (role, model) => {

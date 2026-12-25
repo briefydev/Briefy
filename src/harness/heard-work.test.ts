@@ -258,8 +258,8 @@ it('takes the answer to the prompt of a sandboxed worker from another client', a
 
 it('starts work another sender spoke to, or may have, in the sandbox after a restart', async () => {
   const s = await stand();
-  for (const facts of [{ others: true }, { coming: true }] as const) expect((await s.run(s.file({ ...OWN, ...facts }))).ok).toBe(true);
-  expect(s.log.sent.map((each) => each.open)).toEqual([false, false]);
+  for (const facts of [{ others: true }, { coming: 'an earlier daemon' }, { coming: true }] as const) expect((await s.run(s.file({ ...OWN, ...facts }))).ok).toBe(true);
+  expect(s.log.sent.map((each) => each.open)).toEqual([false, false, false]);
 }, CASE_MS);
 
 /** Whether the row keeps that somebody else spoke to it. */

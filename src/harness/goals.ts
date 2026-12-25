@@ -127,7 +127,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const meta = joinOptions(after), shut = goalShut(goalRow(goalId));
     if (shut !== null) return err(shut);
     const filed = fileGoalTask(o, goalId, brief, { mode, ...meta });
-    if (filed.ok) o.moves?.(goalId, joinedBy(goalId, taskIn(o.store, filed.value) ?? { id: filed.value }));
+    if (filed.ok) { o.moves?.open(goalId, joinedBy(goalId, taskIn(o.store, filed.value) ?? { id: filed.value })); o.moves?.left(goalId); }
     return filed;
   };
 

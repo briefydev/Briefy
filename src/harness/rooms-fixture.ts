@@ -56,7 +56,7 @@ export const openPool = async (o: Partial<PoolOptions> = {}): Promise<OpenPool> 
     if (!got.ok) throw new Error(got.error);
     return got.value;
   };
-  return { repo, pool, start, own, spawned, closed, move: () => moveAll(movers)('1', (id) => `#${id} moved`) };
+  return { repo, pool, start, own, spawned, closed, move: () => moveAll(movers).open('1', (id) => `#${id} moved`) };
 };
 
 /** A repo whose checks say `hello.txt` must be there, and the rooms of it; every card answered `answer`. */

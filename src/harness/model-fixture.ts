@@ -101,7 +101,7 @@ export const answerRunner = (h: TestHarness, lease: Leased): { readonly options:
   const pool: Pool = {
     acquire, park, spares: () => 1, warm: () => Promise.resolve(), sessions: () => Promise.resolve([]),
     rotate, dial: () => undefined, release: () => Promise.resolve(),
-    renamed: (held) => held, parked: () => null, waitOn: (_held, answer) => answer, inherit: () => undefined, close: () => Promise.resolve(),
+    renamed: (held) => held, parked: () => null, waitOn: (_held, answer) => answer, inherit: () => undefined, stopLeft: () => undefined, close: () => Promise.resolve(),
   };
   const options: TaskRunnerOptions = {
     ...h, pool, slots, compile, quota: NO_QUOTA, doors: NO_DOORS, limits: () => DEFAULT_LIMITS, holds: () => 1,

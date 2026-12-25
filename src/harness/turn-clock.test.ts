@@ -164,7 +164,7 @@ const standIn = (h: ReturnType<typeof bootHarness>, o: { readonly acquire: Pool[
     }, spares: () => 0, warm: idle, close: idle, park: idle, release: idle,
     rotate: o.rotate ?? (() => Promise.resolve(err('unexpected rotation'))), sessions: () => Promise.resolve([]),
     dial: () => undefined, renamed: (lease) => lease, parked: () => null,
-    waitOn: (_lease, answers) => answers, inherit: () => undefined,
+    waitOn: (_lease, answers) => answers, inherit: () => undefined, stopLeft: () => undefined,
   };
   const assign: Assign = {
     rank: o.rank, reason: () => '', roles: () => [], modelOn: () => null, policy: () => 'balanced',
