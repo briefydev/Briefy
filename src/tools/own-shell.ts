@@ -11,7 +11,7 @@ import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
 import { coversPushes } from './hard-limit.js';
-import { forcedSaid, pushNamed, spends, type Named } from './named-push.js';
+import { forcedSaid, mayLast, pushNamed, spends, type Named } from './named-push.js';
 import type { Push } from './push-ask.js';
 import { askedOf, keptOnYes, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
 
@@ -19,9 +19,9 @@ import { askedOf, keptOnYes, limitOn, onlyLooks, skipped, weighed, type Command,
  *  it may lose a file. */
 type Native = OwnDecided & { readonly snap: Snap | null; readonly why: string | null; /** The push it names, read before its card, so a yes is to the commits the card said. */ readonly push: Named | null };
 
-/** What an "always" for a command covers: its exact words, in the chat's project and its worktrees; run in any other folder, there alone. None where it asks on every dial (`limit`). */
+/** What an "always" for a command covers: its exact words, in the chat's project and its worktrees; run in any other folder, there alone. None where it asks on every dial (`limit`), or where a yes to it may not last. */
 const coversOf = async ({ command, from }: Command, { cwd }: ToolContext, limit: string | null): Promise<string | null> => {
-  if (limit !== null) return null;
+  if (limit !== null || !mayLast(command)) return null;
   return from === undefined || (await sameProject(cwd, from)) ? command : `in ${from}: ${command}`;
 };
 
