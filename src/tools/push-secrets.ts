@@ -60,5 +60,5 @@ const NONE = /^0+$/u;
  *  with the person's own git, as the push itself runs: the shell's line is theirs, unjailed. */
 export const pushedSecret = (push: Push): Promise<string | null> => {
   const sent = push.refs.map((line) => line.split(' ')[1] ?? '').filter((sha) => sha !== '' && !NONE.test(sha));
-  return sent.length === 0 ? Promise.resolve(null) : secretPushing(git, push.at, push.url, sent);
+  return sent.length === 0 ? Promise.resolve(null) : secretPushing(git, push.at, push.to, sent);
 };

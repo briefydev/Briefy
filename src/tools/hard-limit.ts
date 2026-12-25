@@ -103,6 +103,13 @@ const secretOf: Limit = (command, { ctx, there, door, saved }) => {
   return placesOf(ctx.cwd, opened(command)).some((p) => closed(p) && !agentShared(p) && (saved === undefined || !liesIn(p, [saved]))) ? KEYS : undefined;
 };
 
+/** git's verbs beside `push` that send work elsewhere, two of them by the word after. */
+const GIT_SENDS: ReadonlySet<string> = new Set(['send-pack', 'http-push', 'send-email', 'imap-send', 'cvsexportcommit']);
+const gitSends = (run: readonly string[]): boolean => {
+  const at = gitVerbAt(run), verb = run[at] ?? '', then = run[at + 1];
+  return GIT_SENDS.has(verb) || (verb === 'svn' && then === 'dcommit') || (verb === 'p4' && then === 'submit');
+};
+
 /** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's
  *  text, `grep "git push"`, `npm run security`, `git checkout -b ssh` and a script that says `.env` were each a card. */
 const gitPublishes = (run: readonly string[]): boolean => run[gitVerbAt(run)] === 'push';
@@ -110,7 +117,7 @@ const gitPublishes = (run: readonly string[]): boolean => run[gitVerbAt(run)] ==
 const setsRemote = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return word(run[0] ?? '') === 'git' && run[at] === 'remote' && ['add', 'set-url'].includes(run[at + 1] ?? ''); };
 /** A map, since any word of a line is looked up in it: a plain object has entries of its own, such as `constructor`. */
 const PUBLISHES: ReadonlyMap<string, (run: readonly string[]) => boolean> = new Map(Object.entries<(run: readonly string[]) => boolean>({
-  git: gitPublishes,
+  git: (run) => gitPublishes(run) || gitSends(run),
   gh: ([, what, verb]) => (what === 'release' ? !GH_LOOKS.has(verb ?? '') : verb === 'create' && GH_MAKES.has(what ?? '')),
   docker: ([, verb]) => verb === 'push',
 }));

@@ -7,7 +7,7 @@ import { hearKeeperOn, registerKeeper } from './keeper-callbacks.js';
 import { PROTOCOL } from './keeper-place.js';
 import { PUSH_NOT_ASKED, pushOver } from './keeper-push.js';
 
-const PUSH = { at: '/repo', remote: 'origin', url: 'https://host.test/a.git', refs: ['refs/heads/a 1 refs/heads/a 0'] };
+const PUSH = { at: '/repo', remote: 'origin', url: 'https://host.test/a.git', to: 'https://host.test/a.git', refs: ['refs/heads/a 1 refs/heads/a 0'] };
 const NOBODY: Result<unknown, string> = err('the daemon has not reattached this room');
 
 describe('a push the holder asks about', () => {

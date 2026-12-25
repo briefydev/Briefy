@@ -2,6 +2,7 @@
 // task's branch with no card (`head.ts advanceBranch`), so the commits are read where they would leave for the person's
 // branch or a remote.
 import { randomUUID } from 'node:crypto';
+import { shownAddress } from '../core/git-address.js';
 import { log } from '../core/log.js';
 import { err, ok, type Result } from '../core/result.js';
 import { holdingSecret } from '../core/secrets.js';
@@ -222,6 +223,11 @@ const remoteHeads = async (git: Git, cwd: string, remote: string): Promise<Resul
   return listed.ok ? ok([...new Set(listed.value.split('\n').map((l) => l.split('\t')[0] ?? '').filter((sha) => sha !== ''))]) : listed;
 };
 
+/** A remote as it is said: by its name, or its address with no sign-in in it. */
+const named = (remote: string): string => shownAddress(remote) ?? 'the remote';
+/** What git said of it, the same. */
+const unsigned = (said: string, remote: string): string => said.replaceAll(remote, named(remote));
+
 /** Those of `heads` this repo lacks, fetched as objects alone: a fetch by commit writes no ref. Where the fetch fails,
  *  the history under them is read as new, which can only read more. */
 const fetchedMissing = async (git: Git, cwd: string, remote: string, heads: readonly string[]): Promise<void> => {
@@ -229,14 +235,14 @@ const fetchedMissing = async (git: Git, cwd: string, remote: string, heads: read
   const present = new Set(here.ok ? here.value.split('\n') : []), missing = heads.filter((h) => !present.has(h));
   if (missing.length === 0) return;
   const fetched = await git(cwd, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', remote, ...missing]);
-  if (!fetched.ok) log(`${String(missing.length)} branch tips of ${remote} could not be fetched, so the history under them is read for secrets as new: ${fetched.error}`);
+  if (!fetched.ok) log(`${String(missing.length)} branch tips of ${named(remote)} could not be fetched, so the history under them is read for secrets as new: ${unsigned(fetched.error, remote)}`);
 };
 
 /** **Why pushing `tips` to `remote` must not go**: what they hold past every branch the remote has now holds a secret
  *  (`secretLanding`). Null where nothing does. */
 export const secretPushing = async (git: Git, cwd: string, remote: string, tips: readonly string[]): Promise<string | null> => {
   const heads = await remoteHeads(git, cwd, remote);
-  if (!heads.ok) return `what it would publish could not be read for secrets: ${remote} did not list its branches: ${heads.error.trim()}`;
+  if (!heads.ok) return `what it would publish could not be read for secrets: ${named(remote)} did not list its branches: ${unsigned(heads.error.trim(), remote)}`;
   await fetchedMissing(git, cwd, remote, heads.value);
   return secretLanding(git, cwd, ['--ignore-missing', ...tips, '--not', ...heads.value]);
 };

@@ -2,6 +2,7 @@
 // one plain `git push` a command names, and of a push as git starts it. The two are one push only where all of it is the
 // same, and where every ref the push replaces commits at is one the command itself asked git to force. A command read any
 // less surely than that names none, and its push asks as git starts it.
+import { shownAddress } from '../core/git-address.js';
 import { bodiless, gitVerbAt } from '../core/shell-line.js';
 import { runsIn } from '../core/shell-pieces.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -15,7 +16,7 @@ const read = async (cwd: string, args: readonly string[]): Promise<string | null
 };
 /** A ref by its whole name, the branch checked out for `HEAD`. */
 const whole = async (cwd: string, ref: string): Promise<string> => (ref === 'HEAD' ? await read(cwd, ['symbolic-ref', 'HEAD']) ?? ref : ref.startsWith('refs/') ? ref : `${HEADS}${ref}`);
-const one = async (cwd: string, to: { readonly remote: string; readonly url: string }, refs: readonly (readonly [from: string, to: string])[]): Promise<string> =>
+const one = async (cwd: string, to: { readonly remote: string | null; readonly url: string }, refs: readonly (readonly [from: string, to: string])[]): Promise<string> =>
   JSON.stringify([await read(cwd, ['rev-parse', '--show-toplevel']), to.remote, to.url, (await Promise.all(refs.map(async (ref) => (await Promise.all(ref.map((r) => whole(cwd, r)))).join(' ')))).sort()]);
 
 type Started = { readonly from: string; readonly had: string; readonly now: string; readonly to: string };
@@ -38,7 +39,7 @@ const SHORT = 7;
 /** What a command's card says of the commits it may replace: the ones the yes is for. */
 export const forcedSaid = ({ forced }: Named): string => (forced.length === 0 ? '' : `, and may replace commits on the remote at ${forced.map(({ ref, at }) => `${ref}${at === null ? '' : ` (last seen at ${at.slice(0, SHORT)})`}`).join(', ')}`);
 /** Whether this push, as git starts it, is the one named: the same, replacing no commit but those its card named, so a remote moved since asks again. */
-export const isPush = async ({ at, remote, url, refs }: Push, replaced: readonly string[]): Promise<(named: Named) => boolean> => {
+export const isPush = async ({ at, remote, to: url, refs }: Push, replaced: readonly string[]): Promise<(named: Named) => boolean> => {
   const sent = refs.map(started), had = new Map(sent.map((r) => [r.to, r.had]));
   const push = await one(at, { remote, url }, sent.map(({ from, to }) => [from, to]));
   return (named) => named.push === push && replaced.every((ref) => named.forced.some((f) => f.ref === ref && f.at === had.get(ref)));
@@ -70,8 +71,9 @@ const seenAt = async (cwd: string, remote: string, ref: string): Promise<Forced>
 export const pushNamed = async (command: string, cwd: string): Promise<Named | null> => {
   const words = pushIn(command), sent = words === null ? null : await sends(words.filter((w) => !w.startsWith('-')), cwd);
   const url = sent === null ? null : await read(cwd, ['remote', 'get-url', '--push', sent.remote]);
-  if (words === null || sent === null || url === null) return null;
+  // Its card could not say where it goes, so git's own ask at the push does.
+  if (words === null || sent === null || url === null || shownAddress(url) === null) return null;
   const all = words.some((w) => FORCE.includes(w)), some = words.filter((w) => w.startsWith(`${LEASE}=`)).map((w) => w.slice(LEASE.length + 1).split(':')[0] ?? '');
   const forced = await Promise.all(sent.refs.map(async (ref) => { const to = fromTo(ref)[1]; return all || ref.startsWith('+') || some.includes(to) ? [await seenAt(cwd, sent.remote, await whole(cwd, to))] : []; }));
-  return { push: await one(cwd, { remote: sent.remote, url }, sent.refs.map(fromTo)), forced: forced.flat() };
+  return { push: await one(cwd, { remote: shownAddress(sent.remote) ?? sent.remote, url }, sent.refs.map(fromTo)), forced: forced.flat() };
 };

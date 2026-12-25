@@ -27,7 +27,8 @@ describe('the one reading of which commands ask first', () => {
   it('asks before a line publishes, sends, or acts on another machine or as the administrator', async () => {
     expect(await unasked([
       'npm publish', 'cargo publish', 'gh release create v1', 'gh pr create --fill', 'git push', 'git push --force origin main', 'git push https://example.com/x.git main',
-      'git remote add mine git@example.com:x.git', 'git remote set-url origin git@example.com:x.git', 'docker push x/y',
+      'git send-pack git@example.com:x.git main', 'git http-push https://example.com/x.git main', 'git svn dcommit', 'git p4 submit',
+      'git send-email 0001.patch', 'git imap-send', 'git -C /tmp cvsexportcommit -c HEAD', 'git remote add mine git@example.com:x.git', 'git remote set-url origin git@example.com:x.git', 'docker push x/y',
       'ssh host ls', 'scp report.docx host:', 'rsync -a . me@host:site/', 'sudo ls',
     ])).toEqual([]);
   });

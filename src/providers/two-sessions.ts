@@ -35,7 +35,7 @@ export const openedOn = (row: Stamped | undefined, by: string | undefined): Open
 /** Said before the first command that runs so (`tools/as-you.ts`). */
 export const CHECKED = {
   kind: 'no sandbox',
-  text: 'What you type here runs as you, with your logins, outside Briefy’s sandbox, and so does the work it leads to. Claude Code’s own permission mode decides each command and asks you on a card where it is not sure. Git asks you at every push. Briefy asks first at a publish, a secret or a delete past the project that it reads in the command itself; inside a script it can miss one.',
+  text: 'What you type here runs as you, with your logins, outside Briefy’s sandbox, and so does the work it leads to. Claude Code’s own permission mode decides each command and asks you on a card where it is not sure. Git asks you at a push on which it runs its pre-push hook. Briefy asks first at a publish, a secret or a delete past the project that it reads in the command itself; inside a script it can miss one.',
 } as const;
 /** The dial's word where the chat's newest turn ran as the person (`ui/status.ts`): who decides each command, or whose it is. */
 export const asYouWord = (dial: string): string => (dial === 'full-auto' ? 'full-auto · Claude checks' : `${dial} · runs as you`);
