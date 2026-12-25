@@ -309,19 +309,18 @@ async function* mapped(events: AsyncIterable<WorkerEvent>, as: (e: WorkerEvent) 
  *  every process codex starts is a child of the jail. A machine with no codex throws here, as the
  *  launcher's missing module used to, with the line that says so — its call hook let go first.
  *
- *  **The call hook's trust rides here** (2026-11-16), before the subcommand: every Codex process this worker starts runs
- *  through this one script, so none of them runs its calls unasked. Measured on CLI 0.166.0: `codex -c … exec` trusted
- *  the hook and obeyed its deny as `codex exec -c …` did. So does the checkout's distrust: no file in it sets the
- *  worker's settings (`codex-checkout.ts`). */
-const jailedCodexPath = (o: SpawnOptions, calls: Result<HeldCalls, string>): { readonly file: string; readonly script: string } => {
+ *  **The call hook is turned on here**, before the subcommand, for every Codex process this worker starts. `held`: its
+ *  trust, and the checkout named untrusted (`codex-checkout.ts`), as settings that the SDK gives after the subcommand with
+ *  its others, where every supported Codex reads them. */
+const jailedCodexPath = (o: SpawnOptions, calls: Result<HeldCalls, string>): { readonly file: string; readonly script: string; readonly held: string[] } => {
   const codex = o.bin === undefined || o.bin === '' ? codexBinary() : ok(o.bin);
   if (!codex.ok) {
     if (calls.ok) calls.value.close();
     throw new Error(codex.error);
   }
-  const args = [...(calls.ok ? calls.value.flags : []), '-c', untrustedLine(o.cwd)];
+  const { flags, settings } = calls.ok ? calls.value : { flags: [], settings: [] };
   // By where it really is: its installer's link on the PATH leads through your Codex home, which the jail closes.
-  return { file: codex.value, script: jailScript(o.workerId, o.jail.wrapWorker(real(codex.value), args), '"$@"', { session: true }) };
+  return { file: codex.value, script: jailScript(o.workerId, o.jail.wrapWorker(real(codex.value), flags), '"$@"', { session: true }), held: [...settings, untrustedLine(o.cwd)] };
 };
 
 /** The same plan-compatible catalog as a room, written before the SDK starts any CLI process. */
@@ -362,7 +361,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     // A call refused is told to the turn it was refused in, which the SDK's stream never says (`codex-hooks.ts Refused`).
     const calls = holdCodexCalls({ ...o, refused: (r) => { for (const e of calling({ ...r, gave: { ...answerOf(r.why, { ok: false }), refused: true } })) turn?.tell(e); } });
     // The scrubbed environment (E8), which this adapter had never been given: it inherited the daemon's whole one.
-    const { file, script } = jailedCodexPath(o, calls), explained = helperExplained(file, o.jail.rules);
+    const { file, script, held } = jailedCodexPath(o, calls), explained = helperExplained(file, o.jail.rules);
     // A thread on a socket hosts no tool of Briefy's, so its goals on the paired Chrome (T5) go by file: `briefy
     // browser do` in a command it runs writes into its facts directory, and the answer comes back beside it.
     const facts = o.vendorHome === null ? null : join(o.vendorHome, FACTS_DIR);
@@ -370,7 +369,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     // On a token Briefy holds (task row 106, `openai-plan.ts`): the plan you consented to, or your key — a placeholder in
     // the process, the token in the daemon's forwarder alone. No `auth.json` of yours is read or copied.
     const login = codexOnToken(o.workerId);
-    const codex = new Codex({ codexPathOverride: script, env: { ...spawnEnv(o), ...(o.vendorHome === null ? {} : { CODEX_HOME: o.vendorHome }), ...(facts === null ? {} : factsEnv(facts)), ...login.env }, config: { ...catalogConfig(o.vendorHome), ...contextConfig(o.context ?? []), ...NO_PLUGINS, ...login.config, ...CODEX_SHELL_CONFIG } });
+    const codex = new Codex({ codexPathOverride: script, env: { ...spawnEnv(o), ...(o.vendorHome === null ? {} : { CODEX_HOME: o.vendorHome }), ...(facts === null ? {} : factsEnv(facts)), ...login.env }, config: { ...catalogConfig(o.vendorHome), ...contextConfig(o.context ?? []), ...NO_PLUGINS, ...login.config, ...CODEX_SHELL_CONFIG }, configOverrides: held });
     const options = {
       workingDirectory: o.cwd,
       ...(o.model === undefined ? {} : { model: o.model }),
