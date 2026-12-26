@@ -19,7 +19,7 @@ const VOICE = { you: 'You', briefy: 'Briefy', daemon: 'News from Briefy' } as co
 
 const isLine = (v: unknown): v is Line => isRecord(v) && (v['who'] === 'you' || v['who'] === 'briefy' || v['who'] === 'daemon') && typeof v['text'] === 'string';
 
-type Said = { /** A card's button pressed. */ readonly onAnswer: (questionId: string, answer: string) => void };
+type Said = { /** A card's button pressed. */ readonly onAnswer: (questionId: string, answer: string) => void; /** A line let go at the limit. */ readonly onGone: (line: Line) => void };
 
 export type Lines = {
   readonly push: (line: Line) => void;
@@ -42,7 +42,7 @@ const newlyDrawn = (line: Line): Drawn => {
   return line.who === 'briefy' ? { node, reply: replyIn(node), steps: stepsBox() } : { node };
 };
 
-export const installLines = ({ onAnswer }: Said): Lines => {
+export const installLines = ({ onAnswer, onGone }: Said): Lines => {
   const main = must('lines');
   const heard = must('heard');
   const lines: Line[] = [];
@@ -113,6 +113,7 @@ export const installLines = ({ onAnswer }: Said): Lines => {
         nodes.get(gone)?.node.remove();
         nodes.get(gone)?.steps?.box.remove();
         nodes.delete(gone);
+        onGone(gone);
       }
     }
     if (follow) main.scrollTop = main.scrollHeight;

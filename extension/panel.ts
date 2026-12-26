@@ -48,6 +48,9 @@ const send = (m: FromPanel): void => {
 };
 const lines = installLines({
   onAnswer: (questionId, answer) => { send({ type: 'answer', questionId, answer }); },
+  onGone: (line) => {
+    if (line.turnId !== undefined && turns.get(line.turnId)?.reply === line) turns.delete(line.turnId);
+  },
 });
 /** The composer's words as they would be sent. */
 const typed = (): string => (input instanceof HTMLTextAreaElement ? input.value.trim() : '');
@@ -68,6 +71,7 @@ const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | nu
   done: (p) => ({ type: 'done', turnId: str(p, 'turnId') }),
   step: (p) => ({ type: 'step', turnId: str(p, 'turnId'), callId: str(p, 'callId'), state: str(p, 'state'), text: str(p, 'text'), ...(typeof p['now'] === 'string' ? { now: p['now'] } : {}) }),
   doing: (p) => ({ type: 'doing', turnId: str(p, 'turnId'), text: str(p, 'text') }),
+  unstopped: (p) => ({ type: 'unstopped', turnId: str(p, 'turnId') }),
   rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow), ...(isShare(p['finished']) ? { finished: p['finished'] } : {}) } : null),
   error: (p) => ({ type: 'error', code: str(p, 'code'), text: str(p, 'text') }),
 };
@@ -101,30 +105,34 @@ const taken = (questionId: string, answer: string): void => {
   c.taken = answer;
   lines.redraw(c);
 };
-/** A turn begun on this connection: its reply, and whether the daemon stops it and says its end by id. */
-type Turn = { readonly input: string; readonly reply: Line; readonly stops: boolean };
+/** A turn begun on this connection, for as long as its reply is kept: whether the daemon stops it and says its end by id,
+ *  and whether it said so. */
+type Turn = { readonly input: string; readonly reply: Line; readonly stops: boolean; over: boolean };
 const turns = new Map<string, Turn>();
 /** How an older daemon opens the line of a turn that failed (`src/clients/outbound.ts`): it sends no `done` for one and
  *  names no turn. The same words can open the line of an answer that did not go through, while a turn runs. */
 const FAILED = 'error: ';
 const endsReplies = (text: string): boolean => text.startsWith(FAILED) && ![...turns.values()].some((t) => t.stops);
 
-/** Something of a turn's, drawn on its reply: one that seemed over goes on where it stopped. */
+/** Something of a turn's, drawn on its reply. One that only seemed over goes on where it stopped; one the daemon ended
+ *  by id takes what comes late and stays ended, since no second end would follow. */
 const goesOn = (turnId: string, change: (reply: Line) => void): void => {
   const turn = turns.get(turnId);
   if (turn === undefined) return;
-  turn.reply.open = true;
+  turn.reply.open = !turn.over;
   turn.reply.now = '';
   change(turn.reply);
   lines.redraw(turn.reply);
-  if (turn.stops) stop.runs(turnId, turn.input);
+  if (turn.stops && !turn.over) stop.runs(turnId, turn.input);
 };
 const ended = (turnId: string): void => {
   stop.ended(turnId);
-  const reply = turns.get(turnId)?.reply;
-  if (reply?.open !== true) return;
-  reply.open = false;
-  lines.redraw(reply);
+  const turn = turns.get(turnId);
+  if (turn === undefined) return;
+  turn.over = turn.stops;
+  if (turn.reply.open !== true) return;
+  turn.reply.open = false;
+  lines.redraw(turn.reply);
 };
 /** A turn begun: its line, whoever's it is, and its reply. */
 const begun = (m: Extract<ToPanel, { type: 'turn' }>): void => {
@@ -132,7 +140,7 @@ const begun = (m: Extract<ToPanel, { type: 'turn' }>): void => {
   if (m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
   const reply: Line = { who: 'briefy', text: '', turnId: m.turnId, open: true };
   const stops = m.stops === true && m.turnId !== '';
-  turns.set(m.turnId, { input: m.input, reply, stops });
+  turns.set(m.turnId, { input: m.input, reply, stops, over: false });
   lines.push(reply);
   if (stops) stop.runs(m.turnId, m.input);
 };
@@ -155,12 +163,13 @@ const accept = (): void => {
   refused = null;
   showLink('connected');
 };
-type OfTurn = Extract<ToPanel, { type: 'turn' | 'delta' | 'done' | 'step' | 'doing' }>;
+type OfTurn = Extract<ToPanel, { type: 'turn' | 'delta' | 'done' | 'step' | 'doing' | 'unstopped' }>;
 const hearTurn = (m: OfTurn): void => {
   if (m.type === 'turn') begun(m);
   else if (m.type === 'delta') goesOn(m.turnId, (reply) => { reply.text += m.text; });
   else if (m.type === 'step') stepped(m);
   else if (m.type === 'doing') goesOn(m.turnId, (reply) => { reply.now = m.text; });
+  else if (m.type === 'unstopped') stop.missed(m.turnId);
   else ended(m.turnId);
 };
 const hear = (m: ToPanel): void => {
