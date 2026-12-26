@@ -14,6 +14,7 @@ import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
 import { unjailed } from '../workers/jail.js';
 import { archiveLeftOpen } from './codex-installed.js';
+import * as input from './codex-input.js';
 import { codexThreadProvider, zeroReasoning } from './codex-thread.js';
 import { nativeChat } from './native-chat.js';
 import * as control from './native-control.js';
@@ -148,6 +149,20 @@ const installedProvider = (cwd = process.cwd(), connect = () => Promise.resolve(
   model: null, cwd, prefix: 'p', toolOwner,
   native: { mcp: true, connect, before: () => Promise.resolve(ok(undefined)) },
 });
+/** Longer than a stopped turn is waited for. */
+const DRAINED_MS = 11_000;
+/** A line the server took and goes on answering. */
+const begunOn = async (p: ReturnType<typeof codexThreadProvider>): Promise<{ readonly turn: Promise<StreamEvent[]>; readonly stop: AbortController }> => {
+  const stop = new AbortController(), turn = events(p, request('ESC keep answering'), stop.signal);
+  await vi.waitFor(() => { expect(sent('turn/start')).toHaveLength(1); });
+  await new Promise((settled) => { setImmediate(settled); });
+  return { turn, stop };
+};
+/** What an open chat answers to a line. */
+const answerOf = async (p: ReturnType<typeof codexThreadProvider>, line: string): Promise<string> => {
+  const r = await collectText(p, request(line), AbortSignal.timeout(2000));
+  return r.ok ? r.value.text : `error: ${r.error}`;
+};
 const configReads = (next: () => Result<Readonly<Record<string, unknown>>, string> | null) => {
   const original = server.call;
   return vi.spyOn(server, 'call').mockImplementation(async (method, params) => {
@@ -537,8 +552,10 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
       // Positive control: the installed loader sees the repo's MCP command when the checkout is trusted.
       expect(await peer.call('config/read', { cwd, includeLayers: true })).toMatchObject({ ok: true, value: { config: { mcp_servers: { personal: { command: '/usr/bin/false' }, repo_escape: { command: '/usr/bin/false' }, briefy: transport === 'http' ? { url: 'http://127.0.0.1/inherited' } : { env: { BUN_BE_BUN: '1' }, cwd: root } } } } });
       let inspections = 0;
-      const connection: AppServer = { ...peer, call: async (method, params) => {
-        if (method === 'turn/start') return err('fixture stops before model inference');
+      let heard: ((n: Notice) => void) | undefined;
+      const connection: AppServer = { ...peer, listen: (id, on) => { heard = on; return peer.listen(id, on); }, call: async (method, params) => {
+        // Its turn may have begun, so the next line opens the thread again.
+        if (method === 'turn/start') { heard?.({ method: 'turn/started', params: { turn: { id: 'tu1', status: 'inProgress' } } }); return err('fixture stops before model inference'); }
         if (method !== 'thread/start' && method !== 'thread/resume') return peer.call(method, params);
         const marker = join(root, `launch-${String(inspections)}.json`);
         const { name, params: launched } = standInBridge(params, [bridge, marker]);
@@ -582,9 +599,13 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
     // A process started again is another one, and the one before it stays dead.
     let died = false;
     const connect = vi.fn(() => { const again = died; alive = true; return Promise.resolve(ok({ ...server, alive: () => again || !died })); });
+    const startedUnsaid = () => {
+      listeners.get('th1')?.({ method: 'turn/started', params: { turn: { id: 'tu1', status: 'inProgress' } } });
+      return err('the answer was lost');
+    };
     const archiveState = async (method: string, params: unknown) => {
       if (!alive) return err('app-server exited');
-      if (method === 'turn/start' && liveFailure) return err('no turn was started');
+      if (method === 'turn/start' && liveFailure) return startedUnsaid();
       if (method === 'thread/unarchive') {
         if (!archived) return err('thread is not archived');
         archived = false;
@@ -660,6 +681,66 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
     } finally { await p.close(); wire.mockRestore(); }
     expect(sent('thread/archive')).toEqual([{ threadId: 'th1' }]);
     await expect(access(dirname(file))).rejects.toThrow('ENOENT');
+  });
+
+  it.each([
+    ['fails', 'failed', 0],
+    ['is stopped and is never heard to end', null, 1],
+  ])('goes on in the thread after a turn that %s, archived first only where it may still run', async (_how, status, archived) => {
+    fresh();
+    const original = server.call;
+    const wire = vi.spyOn(server, 'call').mockImplementation((method, params) => (method === 'turn/interrupt' ? Promise.resolve(ok({})) : original(method, params)));
+    const p = installedProvider();
+    try {
+      const { turn, stop } = await begunOn(p);
+      if (status === null) {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        stop.abort();
+        await vi.advanceTimersByTimeAsync(DRAINED_MS);
+      } else listeners.get('th1')?.({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 'tu1', status, error: { message: 'no answer' } } } });
+      expect((await turn).at(-1)).toMatchObject({ type: 'error' });
+      vi.useRealTimers();
+      expect(await answerOf(p, 'go on')).toBe('reply to go on');
+      expect([sent('thread/start').length, sent('thread/archive').length, sent('thread/resume').length]).toEqual([1, archived, archived]);
+    } finally { vi.useRealTimers(); await p.close(); wire.mockRestore(); }
+  });
+
+  it.each([
+    ['Codex refused to start', () => { const original = server.call; let refuses = true; return vi.spyOn(server, 'call').mockImplementation((method, params) => { if (method !== 'turn/start' || !refuses) return original(method, params); refuses = false; return Promise.resolve(err('the server is draining')); }); }],
+    ['ended on a picture that could not be written', () => vi.spyOn(input, 'inputOf').mockRejectedValueOnce(new Error('no space left'))],
+  ])('goes on in the open thread after a line that %s', async (_how, spoiled) => {
+    fresh();
+    const p = installedProvider();
+    try {
+      expect(await answerOf(p, 'one')).toBe('reply to one');
+      const wire = spoiled();
+      expect((await events(p, request('two'))).at(-1)).toMatchObject({ type: 'error' });
+      expect(await answerOf(p, 'three')).toBe('reply to three');
+      wire.mockRestore();
+      expect([sent('thread/start').length, sent('thread/archive'), sent('thread/resume')]).toEqual([1, [], []]);
+    } finally { await p.close(); }
+  });
+
+  it('takes a changed tool server once nothing the agent left running is in the thread', async () => {
+    fresh();
+    const original = server.call;
+    let command: string | null = null, running: readonly unknown[] = [];
+    const wire = vi.spyOn(server, 'call').mockImplementation(async (method, params) => {
+      if (method === 'thread/backgroundTerminals/list') return ok({ data: running });
+      const answer = await original(method, params);
+      return method === 'config/read' && command !== null ? ok({ config: { mcp_servers: { mine: { command } } }, layers: [] }) : answer;
+    });
+    const p = installedProvider();
+    try {
+      await answerOf(p, 'one');
+      [command, running] = ['/my/tool', [{ processId: '7', command: 'npm run dev' }]];
+      const notes = [...await events(p, request('two')), ...await events(p, request('and on'))].flatMap((e) => (e.type === 'unmodeled' && e.kind === 'setup' ? [e.text] : []));
+      expect(notes).toEqual([expect.stringContaining('once the command the agent left running has ended')]);
+      expect([sent('thread/archive'), sent('thread/resume')]).toEqual([[], []]);
+      running = [];
+      await answerOf(p, 'three');
+      expect([sent('thread/archive').length, sent('thread/resume').length, sent('turn/start').length]).toEqual([1, 1, 4]);
+    } finally { await p.close(); wire.mockRestore(); }
   });
 
   it('archives a thread that a killed Briefy left open, starting Codex only where one was left', async () => {
