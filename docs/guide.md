@@ -717,7 +717,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`.
   A goal goes on
   while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after 250 steps or
-  10 minutes in all, and says which. A goal runs on a worker, so it can wait for a worker's place: its row says what
+  10 minutes in all, and says which. The time you take over one of its cards or questions is not counted: the goal goes
+  on once you answer, and asks again if the page changed there meanwhile. With those waits it ends after 14 minutes, and
+  a card still open then closes with nothing pressed. A goal runs on a worker, so it can wait for a worker's place: its row says what
   holds it, as a queued task's does, and its 10 minutes start once it has one. A plan used up faster than its time slows
   new tasks, never a goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
   The model

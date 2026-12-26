@@ -51,9 +51,11 @@ export type BrowsersOptions = {
 
 type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'> & { /** The worker runs with no sandbox, so its goals read the dial as it does. */ readonly open?: true | undefined };
 const cardSaid = (refusal: string | null): CardSaid => (refusal === null ? 'allowed' : refusal === UNANSWERED_CALL ? 'unanswered' : 'refused');
+/** The goal's stop, or the end of its wait for this answer. */
+const eitherOf = (signal: AbortSignal | undefined, over: AbortSignal | undefined): AbortSignal | undefined => (signal === undefined || over === undefined ? signal ?? over : AbortSignal.any([signal, over]));
 /** The one place the two answers a goal needs are made from a worker's channels: a card allowed is one the gate
  *  did not refuse; a question answered with nothing is no answer. */
-const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req) => cardSaid(denialOf(await channels.onPermission(req, signal))), question: async (what) => wordsOf(await channels.onAsk(what, [], signal, 'owner')), choose: async (what, options) => wordsOf(await channels.onAsk(what, options, signal)) });
+const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req, over) => cardSaid(denialOf(await channels.onPermission(req, eitherOf(signal, over)))), question: async (what, over) => wordsOf(await channels.onAsk(what, [], eitherOf(signal, over), 'owner')), choose: async (what, options) => wordsOf(await channels.onAsk(what, options, signal)) });
 /** The goal's model doors, on the task's own worker: a cancelled goal cannot submit another decision into a newer drive
  *  while its old work unwinds. */
 const driveSeed = (worker: WorkerDrive, signal?: AbortSignal): Pick<GoalDeps, 'signal' | 'once' | 'cheap' | 'zoom'> => {

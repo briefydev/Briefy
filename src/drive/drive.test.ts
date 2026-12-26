@@ -1803,6 +1803,56 @@ describe('driveGoal', () => {
     expect([plain.cards, plain.runs.length, beside.cards, beside.runs.length]).toEqual([[], 1, [], 1]);
   });
 
+  const SEND = { steps: [{ step: 'click', ref: 'e2', does: 'changes', outcome: 'milk is added' }, { step: 'wait', signal: 'idle' }] };
+  /** The rig with a person who takes `ms` over each card and question, and what the page does meanwhile. */
+  const answeredAfter = (r: Rig, ms: number, meanwhile: () => void = () => undefined): Rig => {
+    const wait = (): void => { vi.setSystemTime(Date.now() + ms); meanwhile(); };
+    return { ...r, deps: { ...r.deps, card: (req) => { wait(); return r.deps.card(req); }, question: () => { wait(); return Promise.resolve('the small one'); } } };
+  };
+
+  it.each([
+    ['a card', [SEND]],
+    ['a question', [{ steps: [{ step: 'ask', what: 'which list?', for: 'code' }] }, CLICK_WAIT]],
+  ])('does not count the wait for %s against the goal, and goes on where it was', (_what, plans) => withDateClock(async () => {
+    const r = answeredAfter(rig({ page: page(), plans }), GOAL.ms + 10_000);
+    expect((await outcomeOf(r)).done).toBe(true);
+    expect(r.runs).toHaveLength(1);
+    expect(r.logged).toContain('browser: waited 100 s for an answer, which the goal\'s time does not count');
+  }));
+
+  it('presses nothing where an answer came as late as a goal may take with its waits, and says so', () => withDateClock(async () => {
+    const r = answeredAfter(rig({ page: page(), plans: [SEND] }), GOAL.callMs);
+    await expectUnfinished(r, 'the longest a goal may take with the waits for your answers (840 s) is spent');
+    expect(r.runs).toEqual([]);
+  }));
+
+  it('asks again where what the press lands on changed under its card, and once where the page only drew it anew', () => withDateClock(async () => {
+    const changing = async (lines: string[], plan: object): Promise<Rig> => {
+      const shown = page(), r = rig({ page: shown, plans: [SEND, plan] });
+      expect((await outcomeOf(answeredAfter(r, 5000, () => { shown.lines = lines; }))).done).toBe(true);
+      return r;
+    };
+    const other = await changing(['textbox "New item" [e1]', 'button "Archive" [e2]', 'button "Add" [e9]'], { steps: [{ ...SEND.steps[0], ref: 'e9' }, SEND.steps[1]] });
+    expect([other.cards.map((c) => c.input), other.prompts.length]).toEqual([[expect.objectContaining({ step: 'click e2' }), expect.objectContaining({ step: 'click e9' })], 2]);
+    expect(other.runs.flat().filter((x) => x.step === 'click')).toEqual([expect.objectContaining({ ref: 'e9' })]);
+    const anew = await changing(['textbox "New item" [e7]', 'button "Add" [e8]'], {});
+    expect([anew.cards.length, anew.prompts.length, anew.runs.length]).toEqual([1, 1, 1]);
+  }));
+
+  it('takes the card down and ends the goal where nobody answers within the longest a goal may take', async () => {
+    vi.useFakeTimers();
+    const r = rig({ page: page(), plans: [SEND] });
+    const asked = Promise.withResolvers<AbortSignal | undefined>();
+    try {
+      const done = outcomeOf({ ...r, deps: { ...r.deps, card: (_req, signal) => { asked.resolve(signal); return new Promise(() => undefined); } } });
+      await vi.advanceTimersByTimeAsync(1000);
+      const signal = await asked.promise;
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(GOAL.callMs);
+      expect([signal?.aborted, (await done).why, r.runs]).toEqual([true, expect.stringContaining(UNANSWERED_CALL), []]);
+    } finally { vi.useRealTimers(); }
+  });
+
   // Silence is nobody's refusal: the goal stops at each of its cards saying so, and a refusal keeps its own words.
   it.each([
     { what: 'a press', plan: { steps: [{ step: 'click', ref: 'e2', does: 'changes', outcome: 'milk is added' }] }, unanswered: 'click e2: milk is added', refused: 'you refused click e2: milk is added' },

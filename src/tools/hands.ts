@@ -31,6 +31,12 @@ export const noHands = (repo: string): string =>
 export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Promise<Result<T, string>>): Promise<Result<T, string>> =>
   ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive), ctx.progress, ctx.callId);
 
+/** One stop of several: a goal and its cards end with the turn, with the worker that drives it, and with the wait. */
+const stopOf = (...signals: readonly (AbortSignal | undefined)[]): { readonly signal?: AbortSignal } => {
+  const given = signals.filter((s) => s !== undefined);
+  return given.length === 0 ? {} : { signal: AbortSignal.any(given) };
+};
+
 /** A read plans nothing and judges nothing: a goal's plan and its check are a browse worker's (`chatHands`). */
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));
 
@@ -45,19 +51,19 @@ export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGo
   decided,
   profile: ctx.tasks.profile,
   mode: 'browse',
-  card: async (req) => {
-    const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY]);
+  card: async (req, signal) => {
+    const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY], stopOf(worker?.signal(), signal));
     return said === ALLOW ? 'allowed' : ownAnswer(said) ? 'refused' : 'unanswered';
   },
   // A card nobody answered — taken down with its turn, or no client left — is no answer: the goal stops, it never
   // reads the closing word as one.
-  question: async (what) => {
-    const said = await ctx.ask(what, [SKIP], { kind: 'question' });
+  question: async (what, signal) => {
+    const said = await ctx.ask(what, [SKIP], { kind: 'question', ...stopOf(worker?.signal(), signal) });
     return said === SKIP || !ownAnswer(said) ? '' : said;
   },
   choose: (what, options) => ctx.ask(what, options, { kind: 'question' }),
   // A line somebody typed has somebody there: the own window is headed for them, whatever the dial (`backend.ts`).
   present: ctx.turnKind !== 'event',
-  ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+  ...stopOf(ctx.signal, worker?.signal()),
   log,
 });

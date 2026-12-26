@@ -21,6 +21,7 @@ import { repeatKey } from './heal.js';
 import type { Flows, Kept } from './flows.js';
 import type { Hands } from './hands.js';
 import { keepFlow, type Sites, type Workflows } from './keep.js';
+import { personWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type Words } from './plan.js';
 import { siteOf } from './scope.js';
 import { validate, verificationHandoff } from './validate.js';
@@ -73,10 +74,10 @@ export type DriveDeps = {
   /** A lasting fact the planner learned about an origin (site memory, task row 10): kept for its next goals there,
    *  as `memory` reads them back. Absent on a process with no memory to keep one in. */
   readonly learn?: (origin: string, fact: string) => void;
-  /** A card, and what came of it. */
-  readonly card: (req: PermissionRequest) => Promise<CardSaid>;
+  /** A card, and what came of it. `signal`: the goal stopped waiting, so the card comes down. */
+  readonly card: (req: PermissionRequest, signal?: AbortSignal) => Promise<CardSaid>;
   /** The planner's `ask`: the user's answer, or '' when nobody answered. */
-  readonly question: (what: string) => Promise<string>;
+  readonly question: (what: string, signal?: AbortSignal) => Promise<string>;
   /** Whether a login is kept for the site (T43): the planner is told so, and an `ask` for one is answered by
    *  the daemon — "type it as a secret" — with no card. Absent on a process with no store. */
   readonly login?: (origin: string) => boolean;
@@ -421,9 +422,10 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     const clock = goalClock();
     // The driver keeps the time, which progress moves, and its model doors are made before it is.
     const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
-    const timed: DriveDeps = { ...d, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
+    const person = personWait(d);
+    const timed: DriveDeps = { ...d, card: person.card, question: person.question, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
     const hands = told(clock.hands(raw), d.stepping);
-    const r = driver(timed, ask, hands, { first: first.value, kept });
+    const r = driver(timed, ask, hands, { first: first.value, kept, person });
     clocked.time = r.allowed.time;
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;
     const ready = filled === null ? await planned(timed, r, ask, kept) : await ran(timed, r, filled);

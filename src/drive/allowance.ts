@@ -2,6 +2,7 @@
 // goal may take. A goal ends where it stops getting anywhere, not at a fixed count.
 import { GOAL } from '../core/budgets.js';
 import type { Look } from './hands.js';
+import type { PersonWait } from './person-wait.js';
 import type { PlanStep } from './plan.js';
 
 const MS_PER_S = 1000;
@@ -21,9 +22,9 @@ export type Allowance = {
   readonly spent: () => string | null;
 };
 
-export const allowance = (s: Moved & { readonly ran: readonly PlanStep[]; readonly executed: number }): Allowance => {
-  const began = Date.now(), from = { executed: 0, ran: 0, at: began };
-  const renewed = (): void => { if (progressed(s, s.ran.slice(from.ran))) Object.assign(from, { executed: s.executed, ran: s.ran.length, at: Date.now() }); };
+export const allowance = (s: Moved & { readonly ran: readonly PlanStep[]; readonly executed: number }, person: Pick<PersonWait, 'ms'>): Allowance => {
+  const began = Date.now(), from = { executed: 0, ran: 0, at: began, waited: 0 };
+  const renewed = (): void => { if (progressed(s, s.ran.slice(from.ran))) Object.assign(from, { executed: s.executed, ran: s.ran.length, at: Date.now(), waited: person.ms() }); };
   const steps: Allowance['steps'] = () => {
     renewed();
     const stretch = GOAL.steps - (s.executed - from.executed), whole = GOAL.mostSteps - s.executed;
@@ -31,8 +32,11 @@ export const allowance = (s: Moved & { readonly ran: readonly PlanStep[]; readon
   };
   const time: Allowance['time'] = () => {
     renewed();
-    const stretch = from.at + GOAL.ms, whole = began + GOAL.mostMs;
-    return whole < stretch ? { by: whole, said: `the most time a goal may take (${String(GOAL.mostMs / MS_PER_S)} s)` } : { by: stretch, said: `the time budget (${String(GOAL.ms / MS_PER_S)} s) since the page last changed` };
+    const waited = person.ms();
+    const stretch = { by: from.at + GOAL.ms + waited - from.waited, said: `the time budget (${String(GOAL.ms / MS_PER_S)} s) since the page last changed` };
+    const whole = { by: began + GOAL.mostMs + waited, said: `the most time a goal may take (${String(GOAL.mostMs / MS_PER_S)} s)` };
+    const call = { by: began + GOAL.callMs, said: `the longest a goal may take with the waits for your answers (${String(GOAL.callMs / MS_PER_S)} s)` };
+    return [whole, call].reduce((first, x) => (x.by < first.by ? x : first), stretch);
   };
   const spent = (): string | null => {
     const { left, said } = steps(), clock = time();
