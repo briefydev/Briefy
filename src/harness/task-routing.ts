@@ -90,14 +90,14 @@ export const createTaskPins = (o: { readonly store?: Rows & Pick<Store, 'tasks'>
   };
 };
 
-/** Consume only after a worker exists, atomically recording its assignment. A switch also moves an existing
- *  task pin, so the next restart cannot undo the switch by restoring the pin it superseded. */
+/** Consume only after a worker exists, atomically recording its assignment. A switch is the user's choice for this
+ *  task, so it is kept as the task's pin: a restart cannot undo it, and work on a key asks nothing more of it. */
 const consumeSwitch = (store: Rows, taskId: string, next: Pick<Leased, 'adapter' | 'model'>): Result<void, string> => {
   const row = routingRow(store, taskId);
   if (pendingSwitch(row) === null) return ok(undefined);
   const saved = store.updateTask(taskId, {
     adapter: next.adapter, model: next.model ?? '', switchAdapter: '', switchModel: '',
-    ...((row?.taskPin ?? '') === '' ? {} : { taskPin: identityOf(next.adapter, next.model) }),
+    taskPin: identityOf(next.adapter, next.model),
   });
   return saved.ok ? ok(undefined) : err(`task #${taskId}'s switch could not be consumed: ${saved.error.message}`);
 };

@@ -25,7 +25,7 @@ export type BrowseWorkers = {
   readonly slots: Pick<Semaphore, 'take' | 'release' | 'cancel' | 'stepAside' | 'stepBack' | 'state' | 'here' | 'positionOf' | 'blockedBy'>;
   readonly limits: Pick<Fleet, 'holds' | 'slowed'>;
   readonly browsers: Pick<Browsers, 'accessFor' | 'close' | 'bind'>;
-  readonly assign: Pick<Assign, 'rank'>;
+  readonly assign: Pick<Assign, 'rank' | 'onKey'>;
   readonly adapters: () => readonly WorkerAdapter[];
   readonly bus: EventBus;
   readonly channels: (ref: WorkerRef) => Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
@@ -163,6 +163,8 @@ const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pic
   const id = `chat-${randomUUID()}`;
   const pick = chatPick(o, id);
   if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
+  const paid = o.assign.onKey?.({ taskId: id, mode: 'browse' }, pick.adapter) ?? null;
+  if (paid !== null) return err(`${paid.why}: \`/role ${paid.role} ${pick.adapter}\` chooses it`);
   const slot = `chat-browse:${id}`;
   const none = await placeFor({ d, o, turn, id: slot, pick, by }, tell);
   if (none !== null) return err(none);

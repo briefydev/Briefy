@@ -18,9 +18,8 @@ import { resumeOn } from './goal-waits.js';
 import { resumeWithWords } from './task-stop.js';
 import { reviewRead } from './findings.js';
 import { KEYS } from '../providers/keys.js';
-import type { Mode } from '../core/intent.js';
-import { roleOfMode, tableRows, type RoleRow } from './roles.js';
-import { assignmentInput } from './assign.js';
+import { tableRows, type RoleRow } from './roles.js';
+import { assignmentInput, type Placement } from './assign.js';
 import type { Goals } from './goals.js';
 import type { Review } from './review.js';
 import type { Disposition } from './disposition.js';
@@ -36,17 +35,13 @@ export type Dial = { profile: Profile; /** Whether the user set it at this machi
 
 type TaskDeps = { readonly store: Store; readonly bus: EventBus; readonly dial: Dial; readonly noPool: string; readonly folder: string; /** '' on a bare folder: nothing can be planned there, whichever door the line came through. */ readonly repo: string; readonly roles: RoleDeps; /** What this machine has signed in, pool or no pool: what the no-pool role table is answered from. */ readonly installed: () => readonly WorkerAdapter[]; readonly onNoPool: (taskId: string) => void; readonly setProfile: TaskControls['setProfile']; readonly setEffort: TaskControls['setEffort']; readonly setFast: (word: string) => Promise<string>; /** The `/suggest` word (task row 96). */ readonly suggestMode: () => SuggestMode; readonly setSuggestMode: (m: SuggestMode) => Promise<void>; readonly shadow: () => ShadowStatus; readonly confirmFullAuto: TaskControls['confirmFullAuto']; /** A tell this repo's runner refused, given to the project the task is in. */ readonly tellAnywhere: (taskId: string, text: string, said: Result<string, string>, by?: TellBy) => Result<string, string> };
 
-/** **What the plan dial does to a resumed task, said where it resumes** (the walk, 2026-11-30): the chat said "the end card
- *  is going onto the Short", resumed #2 under plan, and learnt only a turn later that plan refused every edit
- *  (`modes.ts underPlan`). The resume's own answer carries the fact, so the chat promises nothing the dial forbids. */
+/** What the plan dial does to a resumed task, said in the resume's own answer, so the chat promises nothing the dial
+ *  forbids (`modes.ts underPlan`). */
 export const UNDER_PLAN = 'the dial is on plan, so it runs read only: its edits are refused until the dial moves off plan';
 
-/** Whether a task the chat files would start on a key paid per call. Codex runs on the plan or on the key under one name:
- *  a user who chose it, and saw what pays, is asked nothing more; a worker that only follows the chat is. */
-const keyStart = (assign: NonNullable<Workers>['assign'], mode: Mode): boolean => {
-  const first = assign.rank({ taskId: '', mode })[0], by = assign.roles().find((r) => r.role === roleOfMode(mode))?.by;
-  return first?.billed === true && (by === 'follows the model you chose' || !KEYS.some((k) => k.plan.adapter === first.adapter));
-};
+/** Whether a task the chat files waits on a card before it starts on a key paid per call. A plan's CLI on a key asks at
+ *  its own start instead, and only where the user did not choose it (`key-ask.ts`). */
+const keyStart = (first: Placement | undefined): boolean => first?.billed === true && !KEYS.some((k) => k.plan.adapter === first.adapter);
 
 export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   const { store, bus, dial, noPool } = d;
@@ -68,9 +63,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   plan: (line, plan, owner, from) => (d.repo === '' ? err(NOT_A_PROJECT) : (dial.goals?.plan(line, plan, owner ?? line, from) ?? err('the goal runner is not ready yet'))), join: (goalId, brief, mode, after) => dial.goals?.join(goalId, brief, mode, after) ?? err('the goal runner is not ready yet'), recheck: (goalId) => dial.goals?.recheck(goalId) ?? err('the goal runner is not ready yet'),
   pin: (target, adapter) => workers?.assign.pin(target, adapter) ?? err(noPool),
   pins: () => workers?.assign.pins() ?? {},
-  // **A review already on record is read, not bought again** (2026-09-22 drive, row 2): `/review 6` filed a
-  // second paid review over three `must-fix` sitting in the store. Reading needs no pool, so it answers above
-  // the loop — a repo whose adapters have gone can still read what was found. `again` is the only way to spend.
+  // A review on record is read, not bought again, with a pool or without one: `again` is the only way to spend.
   review: async (taskId, again) => (await reviewRead(store, d.repo, taskId, again)) ?? dial.review?.review(taskId) ?? err(noPool),
   reviewMode: () => dial.review?.reviewMode() ?? 'off', reviewing: (taskId) => dial.review?.reviewing(taskId) ?? false,
   setReviewMode: (m) => dial.review?.setReviewMode(m) ?? Promise.resolve(),
@@ -79,7 +72,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   profile: () => dial.profile, dialledHere: () => dial.here, dialMoves: () => dial.moves, setProfile: d.setProfile,
   shadow: d.shadow, confirmFullAuto: d.confirmFullAuto,
   capabilities: async () => ({ browser: (await workers?.browser()) ?? false }),
-  billedStart: (mode) => workers !== null && keyStart(workers.assign, mode),
+  billedStart: (mode) => keyStart(workers?.assign.rank({ taskId: '', mode })[0]),
   warm: () => {
     void workers?.pool.warm();
   },
@@ -88,24 +81,20 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
       void workers.runner.run(taskId, line, mode, opts ?? {});
       return;
     }
-    // The row is written before the event, or the task sits at its schema default — `queued`, no adapter —
-    // and reads as waiting forever instead of failed (§13: task #5 in the owner's own store).
+    // The row is written before the event, or the task reads as waiting instead of failed.
     const saved = moveTask({ store, bus }, taskId, { state: 'failed', fromStates: ['queued'], summary: noPool }, { type: 'task.failed', message: noPool, repo: d.folder });
     if (!rowSaved(bus, taskId, saved)) return;
-    // The row still fails, exactly as before — but asking for work in a folder that is not a repo is the moment
-    // the offer is *about*, so it is raised here rather than leaving a dead end with a sentence on it.
+    // Asking for work in a folder that is not a repo is the moment to offer one.
     d.onNoPool(taskId);
   },
   adapters: () => (workers?.ids() ?? []), notHere: () => (workers ? null : { why: noPool, installed: d.installed().map((a) => a.capability.id) }),
   ...switchDoor(workers, noPool),
   resume: (taskId, settled = '', by, ownerResume) => {
     if (isGoalId(taskId)) return Promise.resolve(dial.goals?.unpause(taskId) ?? err('no goal runner yet')); if (!workers) return Promise.resolve(err(noPool));
-    // The run takes minutes and nobody waits for it, but whether it could start at all is known now — saying
-    // "resumes from its last checkpoint" about a task that does not exist is the bug this replaces (§13).
+    // Whether the run could start at all is known now; nobody waits for the run itself.
     const allowed = resumeWithWords({ store, bus }, workers.runner.resumable(taskId), { text: settled, by, ownerResume });
     if (!allowed.ok) return Promise.resolve(err(allowed.error));
-    // Said to the task as a tell is, so the brief it resumes on carries them above its line (`answers.ts ownersWord`,
-    // S97): #279's "Take your option (a), I authorise it" rode only the handoff, below "never edit a test".
+    // Said to the task as a tell is, so the brief it resumes on carries them above its line (`answers.ts ownersWord`).
     const resumed = resumeOn({ runner: workers.runner, relaunch: dial.goals?.relaunch, refile: (id) => dial.review?.resumeFiled(id) ?? null }, taskId, settled);
     return Promise.resolve(ok(dial.profile === 'plan' ? `${resumed} · ${UNDER_PLAN}` : resumed));
   },

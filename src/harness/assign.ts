@@ -1,15 +1,12 @@
-// Which model takes a task, and why (A6, pain 4; 16.5): the role table decides *what* should answer — the
-// worker for work, the reviewer for a review — and one comparator over demotions decides what actually can:
-// the vendor's word on quota first, then the role's adapter, then your cost policy, then measured load, then
-// the order the adapters were declared. Nothing is ever excluded: a demoted adapter still takes the task when
-// it is the only one that can. Pins, the model you chose and what this repo has measured all live in the role
-// table, so the reason on the row and `/models` cannot disagree — they did, for a day (plan.md 25.18).
+// Which model takes a task, and why: the role table decides what should answer, and one comparator over demotions decides
+// what can: the vendor's quota, the role's adapter, the cost policy, measured load, then the order declared. Pins and what
+// this repo has measured live in the role table, so the reason on the row and `/models` agree.
 import { clearRole } from '../core/commands.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asAdapterId, identityOf, isRawAdapter, listOf, splitIdentity, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
 import { LIGHT_NOTE, lightFits, type RepoPolicy } from './light.js';
-import { parkedWorkers, planWorkerOf, sameKey } from '../providers/keys.js';
+import { KEYS, parkedWorkers, planWorkerOf, sameKey } from '../providers/keys.js';
 import type { Quota } from './quota.js';
 import { LOST_BY, modelForRole, roleOfMode, roleRows, tableRows, workerModelOn, YOURS, type Role, type RoleInput, type RoleRow } from './roles.js';
 import type { WorkerModel } from './worker-model.js';
@@ -21,11 +18,8 @@ import { createTaskPins, savedRoute } from './task-routing.js';
 import { fitDiscovered } from './discovery.js';
 export type { Outcomes } from '../memory/task-state.js';
 
-/** What a task says when nothing here can run it (task row 109): a daemon boots its pool with no login yet, so a key given
- *  while it runs is a worker at once — and until then, this is the task's own answer. **True with a key on, too**
- *  (2026-11-27): a key runs only what you put on it (`yours` below), so a machine whose chat is a CLI that runs no worker
- *  ended every task on "no API key — `/key` gives Briefy your API key" with its key kept and on. And a machine signed
- *  in to Codex alone chats on that CLI's own login, which runs no task: the one step that lets it is named. */
+/** What a task says when nothing here can run it, also with a key on: a key runs only what the user puts on it, and a CLI
+ *  login that only answers the chat runs no task, so the step that lets it is named. */
 export const NO_WORKER = 'no worker can run this: no CLI login is ready, and no role is set to an API key — `/key` gives Briefy your API key, `/model` puts the worker on one of its models, `/chatgpt sign in` lets Codex run tasks on your ChatGPT plan, `briefy doctor` names every other way';
 
 /** **Whether a task filed here now has a worker to run on**, as `front.list` says it (`tasks`): the ranking a filed task
@@ -34,13 +28,10 @@ export const NO_WORKER = 'no worker can run this: no CLI login is ready, and no 
 export const tasksHere = (o: { readonly assign: Pick<Assign, 'rank'> | null }): { readonly tasks?: boolean } =>
   (o.assign !== null ? { tasks: o.assign.rank({ taskId: '', mode: 'implement' }).length > 0 } : {});
 
-/** balanced: headroom decides · fastest: the quickest to boot · plan-only: a paid path is the last resort, never
- *  a surprise on the bill. (There was a fourth, `cheapest`, which ranked identically to plan-only in every case —
- *  two names for one behaviour is a lie about what the dial does, R20 review.) */
+/** balanced: headroom decides · fastest: the quickest to boot · plan-only: a paid path is the last resort. */
 export type Policy = 'balanced' | 'fastest' | 'plan-only';
 
-/** Not exported since `/policy` was cut (pass 4 §1): what a repo may declare is read by `asPolicy`, and the
- *  list itself had one other reader — the command that offered it. */
+/** What a repo may declare is read by `asPolicy`. */
 const POLICIES: readonly Policy[] = ['balanced', 'fastest', 'plan-only'];
 
 export const asPolicy = (text: string): Policy | null => POLICIES.find((p) => p === text) ?? null;
@@ -49,11 +40,9 @@ export const asPolicy = (text: string): Policy | null => POLICIES.find((p) => p 
  *  and the reviewer role is defined against it, model and all (A11). */
 export type AssignTask = { readonly taskId: string; readonly mode: Mode; readonly against?: string; /** The spec this task was filed with, as the row holds it: what the light placement measures its scope from (P16). Absent is a task nobody scoped, and nothing is inferred from that. */ readonly spec?: string };
 
-/** One thing to spawn: the adapter, and the model the role named on it — null for the adapter's own tier.
- *  `light` is set on the one placement Briefy's own worker was put in front for (P16), and on no other: the
- *  runner reads it to know whose report it is holding when the verifier refuses one, and the row reads it for
- *  its second line. A raw adapter that merely won on quota carries nothing, because it is not the same fact.
- *  `billed` is set on a placement whose adapter bills a key (`quota: 'api'`): the one the day's dollars hold (S115). */
+/** One thing to spawn: the adapter, and the model the role named on it — null for the adapter's own tier. `light` is set
+ *  only where Briefy's own worker was put in front, for the verifier's hand-back and the row's second line; `billed` where
+ *  the adapter bills a key (`quota: 'api'`), which the day's ceiling holds. */
 export type Placement = { readonly adapter: AdapterId; readonly model: string | null; readonly light?: true; readonly billed?: true };
 
 export type Assign = {
@@ -64,6 +53,9 @@ export type Assign = {
   readonly fitted: (task: AssignTask) => Promise<void>;
   /** This task's role row where it lost your choice and names another model to run on, else null (`plan-move.ts`). */
   readonly lost?: (task: AssignTask) => RoleRow | null;
+  /** The question for this task where this worker is a plan's CLI that a key pays for now and the user chose it for
+   *  neither the task nor its role; else null (`key-ask.ts`). */
+  readonly onKey?: (task: AssignTask, adapter: AdapterId) => RoleRow | null;
   /** A filed session's original source, including exclusions that must survive a restart. */
   readonly filed?: (taskId: string) => { readonly from?: string | undefined; readonly against?: string | undefined } | undefined;
   /** Model overrides, including capacity recovery and live switches, obey the same assignment constraint. */
@@ -99,13 +91,11 @@ export type AssignOptions = RoleReads & {
   /** Read again at every use on the daemon (task row 109): a key given while it runs is a worker for the next task. */
   readonly adapters: AdapterList;
   readonly quota: Quota;
-  /** This repo's finished tasks per adapter, read fresh when a reason is asked for — not once at boot, or it
-   *  would answer with what was true when the daemon started. */
+  /** This repo's finished tasks per adapter, read fresh when a reason is asked for. */
   readonly outcomes: () => Outcomes;
   /** The developer's saved choices for *this repo*; `save` persists them for the next daemon (R22). */
   readonly saved: { readonly policy: Policy; readonly pin: string };
-  /** How heavy a worker this repo wants (P16), from its own `.briefy.json`. Read at boot, like the repo itself:
-   *  the declaration is committed, so it changes when the checkout does. Not the cost policy above it. */
+  /** How heavy a worker this repo wants, from its own `.briefy.json`, read at boot. Not the cost policy above it. */
   readonly repoPolicy: () => RepoPolicy;
   readonly save: (patch: { readonly policy?: Policy; readonly pin?: string }) => Promise<void>;
 };
@@ -186,15 +176,9 @@ export const createAssign = (o: AssignOptions): Assign => {
     return [load === Number.POSITIVE_INFINITY ? 1 : 0, want === a.capability.id ? 0 : 1, policyKey(a), load, index];
   };
 
-  /** Briefy's own light worker in front of the vendor's, where the repo asks for `policy: light` (P16). Which raw
-   *  adapter is the ranking's own answer — the first one it put up that is signed in here and has not been refused by
-   *  its vendor — so quota, pins and the role table still decide *between* them; light only decides that one of
-   *  them goes first. Any other policy, a review, anything reaching outward, or no raw adapter at all, and the order
-   *  is left exactly as it was.
-   *
-   *  **A key never takes work by itself** (task row 109; the owner: "if i want to switch again from api to normal how are
-   *  we cleanly differentiating"): light goes first on a path that costs nothing — a local model — or on the key the
-   *  role itself names, never onto a key only because one is set, which put every small task on your bill. */
+  /** Briefy's own light worker in front of the vendor's, where the repo asks for `policy: light`: the first raw adapter the
+   *  ranking put up that its vendor has not refused. Any other policy, a review or work reaching outward keeps the order.
+   *  A key never takes work by itself: light goes first on a path that costs nothing, or on the key the role names. */
   const lightIn = (order: readonly Placement[], task: AssignTask, want: string): Placement | undefined => {
     if (!lightFits({ spec: task.spec ?? '', mode: task.mode, policy: o.repoPolicy() })) return undefined;
     const billed = (id: AdapterId): boolean => listOf(o.adapters).find((a) => a.capability.id === id)?.capability.quota === 'api';
@@ -206,24 +190,19 @@ export const createAssign = (o: AssignOptions): Assign => {
     return pick === undefined ? order : [{ ...pick, light: true }, ...order.filter((p) => p !== pick)];
   };
 
-  /** Keys once per adapter, never once per comparison: `load` walks the ledger, and this runs on the thread that
-   *  is serving the front's stream (R1, R20 review). */
+  /** Keys once per adapter, never once per comparison: `load` walks the ledger on the thread that serves the front. */
   const normalRank = (task: AssignTask): readonly Placement[] => {
     const wanted = wantOf(task);
     const want = splitIdentity(wanted.model);
     const route = want.adapter || (listOf(o.adapters).find((a) => a.capability.quota !== 'api')?.capability.id ?? '');
     const own = asAdapterId(route);
     const refused = own !== null && o.quota.load(own) === Number.POSITIVE_INFINITY;
-    // **Your key runs only what you put on it** (task row 125; the owner: "its user's choice when to use api or max plan"):
-    // an adapter that bills your API key is in the running only where you named it — never because your plan is out,
-    // nor because it has headroom. Where nothing else can take the task, it waits and says so.
-    // A worker on the same key as the one you named is yours too (task row 126): Briefy's light worker beside the vendor's CLI.
+    // A key runs only what the user put on it, or on a worker of the same key: never because the plan is out or the key
+    // has headroom. Where nothing else can take the task, it waits and says so.
     const yours = (a: WorkerAdapter): boolean => a.capability.quota !== 'api' || ((a.capability.id === want.adapter || sameKey(a.capability.id, want.adapter)) && YOURS.has(wanted.by));
     // Quota cannot authorize another subscription. Only the same key or an unbilled local worker shares this route.
     const sameRoute = (a: WorkerAdapter): boolean => a.capability.id === route || (!refused && (sameKey(a.capability.id, route) || a.capability.id === 'raw-ollama'));
-    // The table is asked for *every* adapter, not only the one the row named: the walk below this line is where
-    // a task lands when the role's own adapter is out of quota or cannot start, and those placements used to
-    // carry no model, so the spawn quietly took the vendor's default and no row ever said which model ran.
+    // The table is asked for every adapter: a task can land on any below, and its row says which model runs.
     const rows = inputFor(task);
     const role = roleOfMode(task.mode);
     const on = (id: AdapterId): string | null => (id === want.adapter && want.model !== '' ? want.model : modelForRole(rows, { role, adapter: id, against: task.against ?? '' }));
@@ -245,6 +224,14 @@ export const createAssign = (o: AssignOptions): Assign => {
     const worker = listOf(o.adapters).find((a) => a.capability.id === adapter);
     const pick: Placement = { adapter, model: route.model || null, ...(worker?.capability.quota === 'api' ? { billed: true } : {}) };
     return [...withLight([pick], task, adapter), ...order.filter((p) => p.adapter !== adapter)];
+  };
+
+  /** Whether the user put this task, or its role, on this worker. Following the chat is no such word, and nor is a pin
+   *  Briefy made: an answer's reviewer (`worker-answer.ts`), a plan's task (`goal-plan-filing.ts`). */
+  const chose = (task: AssignTask, id: AdapterId): boolean => {
+    const row = taskPins.row(task.taskId), briefys = row?.operation === 'answer' || row?.origin?.kind === 'goal';
+    if (row?.switchAdapter === id || (!briefys && splitIdentity(taskPins.identity(task.taskId)).adapter === id)) return true;
+    return roleRows(input(), task.against).some((r) => r.role === roleOfMode(task.mode) && splitIdentity(r.model).adapter === id && (r.by === 'chosen for this role' || r.by === 'pinned for this repo'));
   };
 
   /** The measured half of the reason (A9): what this adapter has actually done in this repo. Silent until there
@@ -281,10 +268,14 @@ export const createAssign = (o: AssignOptions): Assign => {
       const same = chose.adapter === first.adapter && (chose.model === '' || chose.model === (first.model ?? ''));
       return same ? null : { ...want, model: identityOf(first.adapter, first.model) };
     },
+    onKey: (task, id) => {
+      const key = KEYS.find((k) => k.plan.adapter === id), worker = listOf(o.adapters).find((a) => a.capability.id === id);
+      if (key === undefined || worker?.capability.quota !== 'api' || chose(task, id)) return null;
+      return { role: roleOfMode(task.mode), model: `${id} with your ${key.name}`, by: 'detected default', why: `no ${key.plan.spent?.name ?? 'plan'} is signed in inside Briefy, so ${id} would be billed to your ${key.name}` };
+    },
     reason: (id, task) => {
       const want = wantOf(task);
-      // The light clause goes first because it is the decision: it is why this adapter is ahead of the one the
-      // role named, and the row that says `light` says what earned it (R23).
+      // The light clause goes first because it is the decision: why this adapter is ahead of the one the role named.
       const first = ranked(task)[0];
       const lit = first?.light === true && first.adapter === id ? LIGHT_NOTE : '';
       const parts = [lit, savedClause(id, task) || roleClause(id, want), policy === 'balanced' ? '' : `policy ${policy}`, o.quota.reason(id), measuredClause(o.outcomes(), id)];

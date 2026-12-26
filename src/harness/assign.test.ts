@@ -279,6 +279,30 @@ describe('E28 assignment table', () => {
       expect(placed(createAssign(optionsOf({ adapters: [codex, LIGHT], chosen: () => ({ worker: 'codex' }) })))[0]).toEqual(['codex', false]);
     });
 
+    it('asks before saved work goes onto a key, unless the user chose Codex for its role or put the task there', () => {
+      const store = freshStore();
+      try {
+        const following = createAssign(optionsOf({ store, adapters: [codex, LIGHT] })), chosen = createAssign(optionsOf({ store, adapters: [codex, LIGHT], chosen: () => ({ worker: 'codex' }) }));
+        const asks = (assign: Assign, mode: Mode = 'implement', id = '1') => assign.onKey?.({ taskId: id, mode }, 'codex')?.role ?? null;
+        store.ensureTask('1', 'build it', 'implement');
+        store.updateTask('1', { workerId: 'codex-1', adapter: 'codex' });
+        for (const on of [{ plan: 'held', key: true }, { plan: 'lapsed', key: true }] as const) {
+          pays(on);
+          expect(asks(following)).toBeNull();
+        }
+        pays({ key: true });
+        expect([asks(following), asks(following, 'review'), asks(chosen), asks(chosen, 'review')]).toEqual(['worker', 'reviewer', null, 'reviewer']);
+        store.updateTask('1', { taskPin: 'codex' });
+        expect(asks(following)).toBeNull();
+        store.updateTask('1', { taskPin: '', switchAdapter: 'codex' });
+        expect(asks(following)).toBeNull();
+        const planned = store.addTaskFrom({ kind: 'goal', ref: '1' }, 'a part of the plan', 'implement');
+        if (!planned.ok) throw planned.error;
+        store.updateTask(planned.value, { taskPin: 'codex' });
+        expect(asks(following, 'implement', planned.value)).toBe('worker');
+      } finally { store.close(); }
+    });
+
     it('asks nothing more before a start on Codex a user chose, and still asks before one on a key worker', async () => {
       const on = (id: AdapterId): WorkerAdapter => ({ ...quietWorker(), capability: capabilityOf(id, { quota: 'api' }) });
       const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', preferred: null, adapters: [on('codex'), on('raw-openai')] });

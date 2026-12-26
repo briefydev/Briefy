@@ -26,11 +26,11 @@ export const QUIET: ReadonlySet<string> = new Set(['/effort', '/review', '/githu
 const FORGET = /^\/forget\s+(\S+)$/u;
 
 
-export const settingsHandlers = (b: Pick<Booted, 'folder' | 'repo' | 'store' | 'tasks' | 'front' | 'curator'>): readonly (readonly [string, Handler])[] => [
+export const settingsHandlers = (b: Pick<Booted, 'folder' | 'repo' | 'store' | 'bus' | 'tasks' | 'front' | 'curator'>): readonly (readonly [string, Handler])[] => [
   ...commandOptionHandlers(b),
   ...commandPreviewHandlers(b),
   // Briefy's own ChatGPT plan (task row 106): its account, kept, signed out — the tokens stay in the daemon.
-  ...chatgptHandlers(b.store),
+  ...chatgptHandlers(b.store, () => { b.bus.emit({ type: 'settings.changed', what: '/chatgpt' }); }),
   ['settings.get', async (_params, _signal, who) => ok(await readSettings({ setsOwnWork: await who?.() === 'here', chat: asYouIn(b.front.candidate), cwd: b.folder, repo: b.repo, store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet }))],
   ['ownwork.set', taking(ownWorkParams, 'ownwork.set needs {own: sandbox|open|null, here?}', async (p, who) => (await who?.() === 'here' ? b.front.settings.ownWork(p) : err(OWN_WORK_HERE)))],
   ['settings.set', taking(settingsSetParams, 'settings.set needs {line} or {setting}', (p) => {
