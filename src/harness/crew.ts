@@ -1,14 +1,11 @@
-// A finished row leaves the crew when the owner says so, and not before: its diff stands behind it.
-// The removal is theirs, and it is one fact written once: `dismissed_at` on the row, so the next client reads the same
-// crew, and `task.dismissed` on the bus in the same call, so the open one drops the row now (R29). Nothing else
-// about the task changes — `/report` and `/diff` know it, `/merge` takes it, its tab stands. A task that
-// starts again is back in the crew (`tasks.ts` writes 0 on the start), because a worker is on it.
+// A finished row leaves the crew when the owner says so, and not before: its diff stands behind it. The removal is one fact
+// written once: `dismissed_at` on the row, so the next client reads the same crew, and `task.dismissed` on the bus in the
+// same call, so the open one drops the row now. Nothing else about the task changes, and a task that starts again is back
+// in the crew (`tasks.ts` writes 0 on the start).
 //
-// **A task waiting on one you removed goes with it** (the owner, 2026-10-13: "I have removed those workers myself").
-// A blocked row behind a removed task that stopped leaves with it, and so does
-// what waits on that row. A task you stopped counts as removed (the board shows neither): what its goal blocks behind it
-// leaves the moment it is blocked (`goal-block.ts`). It stays `blocked`: should the task it waits on be resumed and finish, it
-// runs, back in the crew. The tasks after a finished one stay, and so do those behind a task that failed on its own.
+// **A task waiting on one you removed goes with it**, and so does what waits on that row. A task you stopped counts as
+// removed: what its goal blocks behind it leaves the moment it is blocked (`goal-block.ts`). It stays `blocked`: should the
+// task it waits on finish after all, it runs, back in the crew. Those behind a task that failed on its own stay.
 import type { EventBus } from '../core/events.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { err, mapOk, ok, type Result } from '../core/result.js';

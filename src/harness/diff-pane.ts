@@ -1,14 +1,9 @@
-// The diff pane's one call, `task.hunks`: the change one piece at a time, what the review pane steps through (§12 phase
-// 4). One call answers everything the pane needs. The findings used to be re-parsed out of `task.report`, which
-// stopped being JSON when it started being rendered for a reader — so the pane's findings were always empty and the
-// feature could not fire at all. The checkout used to be scraped off the end of `task.open`'s sentence, which is a path
-// plus " (branch …)" — so `e` opened an editor on a directory that never existed. Neither is parsed from prose any
-// more (R20 review).
+// The diff pane's one call, `task.hunks`: the change one piece at a time, what the review pane steps through. One call
+// answers everything the pane needs, and nothing of it is parsed from prose.
 //
-// **Diffs on change** (scale step 1, design 4.1): the pane asks on every beat of a worker's stream, two and a half a
-// second, and each ask was a tree of the checkout, a listing and a diff, in git, with the task's newest thousand events
-// parsed for its reviewer. It is answered again only when the task moved — its row, a stored event of its own (a
-// worker's call or its end, a review), its checkout's git files — or the answer is `PANE_FRESH_MS` old.
+// **Diffs on change**: the pane asks on every beat of a worker's stream, and each full answer costs a tree of the checkout,
+// a listing and a diff in git, with the task's newest events parsed. It is answered again only when the task moved — its
+// row, a stored event of its own, its checkout's git files — or the answer is `PANE_FRESH_MS` old.
 import { LIVE_EVENTS, type EventBus } from '../core/events.js';
 import { hunksParams } from '../core/rpc.js';
 import { err, ok, type Result } from '../core/result.js';
