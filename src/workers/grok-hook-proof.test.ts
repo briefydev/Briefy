@@ -7,12 +7,15 @@ import { onPath } from '../providers/cli-bins.js';
 import { PTY } from '../core/budgets.js';
 import { heardElsewhere, heardFirst } from './first-hook.js';
 import { tempDir, tempRepo } from './fixture.js';
+import { grokRecord } from './grok-answers.js';
+import { GROK_READS } from './grok-own.js';
 import { GROK_DIALECT } from './grok-room.js';
 import { ALLOW, asksOfIt, callsTo, casesOf, heardOnce, proven, provesHook, REFUSE, RULE, silent, STAND, type Call, type ProofRun, type ProvenCli } from './hook-proof-fixture.js';
 import { LONGEST_S, type HookAnswer } from './hooks.js';
 import { needs, onHost } from './jail-fixture.js';
 import { firstHook, newSession, opensIn, OWN, runsUntilClosed, tabDoor, written } from './own-fixture.js';
 import { hooksFor, sameNames } from './room-home.js';
+import { asksOnCard, readsAt } from './session-calls.js';
 import { TerminalEnvironment } from './terminal-env.js';
 
 /** CI reads this line and installs each as `grok-<version>`: the oldest one in which a hook's question waits for the user in every mode, and a later one. */
@@ -115,8 +118,51 @@ for (const version of RELEASES.versions) describe(`a Grok ${version} session on 
     expect(run.made('unanswered'), run.told()).toBe(false);
   });
 
+  /** What the user chooses at each question of one turn, by the keys from the first choice down. Briefy reads each answer in Grok's log. */
+  const CHOICES = { yes: 0, no: 1, 'yes, and ask no more': 3 } as const;
+  const ANSWERED: readonly { readonly what: string; readonly says: readonly (keyof typeof CHOICES)[]; readonly home?: Home }[] = [
+    { what: 'allowed, then refused', says: ['yes', 'no'] },
+    { what: 'refused, which ends the turn', says: ['no'] },
+    { what: 'where a rule of the user’s allows both calls', says: ['yes', 'no'], home: { mode: 'always-approve', files: { '.claude/settings.json': JSON.stringify({ permissions: { allow: ['Bash(touch *)'] } }) } } },
+    { what: 'after the user chose to be asked no more', says: ['yes, and ask no more', 'no'], home: { mode: 'ask' } },
+  ];
+  for (const { what, says, home } of ANSWERED) {
+    const answers = grokRecord().answers({}), answered = new Map<string, () => Promise<boolean>>();
+    holds(`asks once about each call in its own prompt, and its log says whose answer it was: ${what}`, {
+      cli: own(home ?? { mode: 'always-approve' }), calls: [touch('one'), touch('two')],
+      judge: async (hook) => {
+        const from = await answers, id = hook.tool_use_id ?? '';
+        if ('unheard' in from) return null;
+        await from.asked?.(id, hook.transcript_path);
+        const byUser = (): Promise<boolean> => from.byUser(id);
+        answered.set(JSON.stringify(hook.tool_input).includes('touch one') ? 'one' : 'two', byUser);
+        return { permissionDecision: 'ask', permissionDecisionReason: RULE };
+      },
+    }, async (run) => {
+      const questions = (): number => run.hooks.filter((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt').length;
+      for (const [at, said] of says.entries()) {
+        await proven(run, () => questions() === at + 1);
+        await sleep(1000);
+        for (let down = 0; down < CHOICES[said]; down += 1) { run.types('\x1b[B'); await sleep(500); }
+        run.types('\r');
+        // Each answer is read before the next question: only the last call asked about is kept.
+        expect(await answered.get(at === 0 ? 'one' : 'two')?.(), run.told()).toBe(said !== 'no');
+      }
+      await sleep(3000);
+      expect([['one', 'two'].filter(run.made), questions(), answered.size], run.told()).toEqual([says[0] === 'no' ? [] : ['one'], says.length, says.length]);
+    });
+  }
+
   // Briefy has no word on this call, so Grok goes by its own rules, which let a bare `touch` run.
   holds('asks its own question where Briefy has no word', { cli: own(), calls: [toolsOf(version).shell('cp /dev/null asked')], judge: silent }, asksOfIt);
+
+  const settled = { 'checkout/.claude/settings.json': JSON.stringify({ permissions: { defaultMode: 'dontAsk', allow: ['Bash(cp *)'] } }) };
+  holds('runs a call that the user’s rule allows after their yes on Briefy’s card, with no question of its own, where it is set to ask about none', {
+    cli: own({ files: settled }), calls: [toolsOf(version).shell('cp /dev/null allowed')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(3000); return null; },
+  }, async (run) => {
+    await proven(run, () => run.made('allowed'));
+    expect([asksOnCard(await readsAt(GROK_READS, { cwd: join(run.root, 'checkout'), env: {} })), callsTo(run.hooks, 'allowed'), run.hooks.filter((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt')], run.told()).toEqual([true, 1, []]);
+  });
 
   holds('runs nothing until the user has said that they trust the folder', { cli: own({ untrusted: true }), calls: [touch('told')] }, async (run) => {
     await sleep(20_000);

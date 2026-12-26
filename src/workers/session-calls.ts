@@ -47,7 +47,14 @@ export type SessionReads = {
     readonly runs: (log: string, id: string) => Promise<boolean>;
     /** Has a CLI that starts in these variables say who answered its prompts, or why it cannot. */
     readonly answers: (variables: Readonly<Record<string, string>>) => Promise<CallAnswers | { readonly unheard: string }>;
-  };
+  } | undefined;
+  /** With `record`: whether the CLI may be set to refuse a call that it would have to ask the user about. */
+  readonly refusesToAsk?: (at: SessionAt) => Promise<boolean>;
+};
+/** How a session that starts here is read: one whose CLI may refuse rather than ask has Briefy's card. */
+export const readsAt = async (reads: SessionReads | undefined, at: SessionAt): Promise<SessionReads | undefined> => {
+  const onCard = await reads?.refusesToAsk?.(at) === true;
+  return reads !== undefined && onCard ? { ...reads, record: undefined } : reads;
 };
 /** What a call does, in the folder it runs in: the one its hook names, or the one the call names from there. */
 export const callsAt = ({ callsIn }: Pick<SessionReads, 'callsIn'>, { tool, input, log, cwd }: SessionCall): readonly OwnCall[] => {
@@ -65,13 +72,15 @@ export type CallAnswers = {
   readonly env: Readonly<Record<string, string>>;
   /** Whether the user allowed this call in the CLI's own prompt. No word of it in time is no. */
   readonly byUser: (id: string) => Promise<boolean>;
+  /** Told a call before the CLI is to ask about it, with the log its hook names. */
+  readonly asked?: (id: string, log: string) => Promise<void>;
   readonly close: () => void;
 };
 /** The call the CLI was last to ask about, and whether the user then allowed it there. */
-export const lastAsked = (): { readonly asks: (id: string) => void; readonly hears: (from: CallAnswers) => void; readonly allowed: () => Promise<string | null> } => {
+export const lastAsked = (): { readonly asks: (id: string, log?: string) => Promise<void>; readonly hears: (from: CallAnswers) => void; readonly allowed: () => Promise<string | null> } => {
   let last: string | null = null, heard: CallAnswers | null = null;
   return {
-    asks: (id) => { last = id; },
+    asks: async (id, log = '') => { last = id; await heard?.asked?.(id, log); },
     hears: (from) => { heard = from; },
     allowed: async () => { const id = last; return id !== null && await heard?.byUser(id) === true ? id : null; },
   };
@@ -106,7 +115,7 @@ type Given = {
   /** Told once, when a call first went on with no answer of a daemon that is there. */
   readonly slow: () => void;
   /** Told each call the CLI is to ask about. */
-  readonly asks: (id: string) => void;
+  readonly asks: (id: string, log: string) => Promise<void> | void;
 };
 const NOBODY = 'Briefy could not be asked. Open Briefy, then try again.';
 /** What is said of a call that could not be read, where there is no daemon to ask. */
@@ -166,7 +175,7 @@ const callAnswer = ({ workerId, ask, asks, ...by }: Given): SessionCalls => asyn
     const answer = await put(ON_CARD);
     return answer === undefined || typeof answer === 'string' ? { refused: `${why}, and ${NOBODY}` } : answer;
   }
-  asks(id);
+  await asks(id, log);
   return { asks: why };
 };
 /** A yes, but where the user's own rules are to be gone by. */

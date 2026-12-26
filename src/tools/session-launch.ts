@@ -34,8 +34,9 @@ const toldOf = async ({ at, remote, url, refs }: StartedPush): Promise<{ readonl
 /** Its request. Only the holder has the address as git has it, so what tells it from another is the holder's word. */
 const askedOf = (push: Push, replaced: readonly string[], { exact }: StartedPush): PermissionRequest => ({ ...requestOf(push, { replaced, run: null }), exact });
 
-/** The push that the command last asked about names. `allowed`: on Briefy's own card for the command. */
-type Asked = { readonly id: string; readonly log: string; readonly command: string; readonly push: Named; allowed: boolean };
+/** The push that the command last asked about names. `onCard`: on Briefy's own card, whose yes no record of the CLI's has.
+ *  `allowed`: with a yes on a card, that one or one for the CLI's own prompt. */
+type Asked = { readonly id: string; readonly log: string; readonly command: string; readonly push: Named; readonly onCard: boolean; allowed: boolean };
 
 /** A call as Briefy's own card says it. */
 const cardOf = (call: OwnCall, cwd: string): PermissionRequest =>
@@ -99,8 +100,8 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
     return read.ok && read.value.every(Boolean) ? ALLOWED : null;
   };
   type By = Pick<SessionCall, 'id' | 'log'>;
-  const keep = (found: readonly Found[], by: By, { allowed }: Pick<Asked, 'allowed'>): void => {
-    for (const { call, push } of found) if (push !== null && call.kind === 'shell') asked = { id: by.id, log: by.log, command: call.command, push, allowed };
+  const keep = (found: readonly Found[], by: By, { onCard }: Pick<Asked, 'onCard'>): void => {
+    for (const { call, push } of found) if (push !== null && call.kind === 'shell') asked = { id: by.id, log: by.log, command: call.command, push, onCard, allowed: onCard };
   };
   /** The question on one card of Briefy's, which the call waits for. The card says each thing the call does that is asked about. */
   const onCard = async (found: readonly [Found, ...Found[]], by: By, signal: AbortSignal | undefined): Promise<CallSaid> => {
@@ -117,11 +118,13 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
     const same = JSON.stringify([put.what, put.blastRadius, put.exact, found.map(({ call, push }) => [call, push])]);
     const said = lasting === null ? await permit?.(put, signal ?? new AbortController().signal, { here: true }) : await lasting.ask(same, { ...put, what: `${put.what} · ${GOOD_FOR}` }, signal);
     if (said !== 'allow') return { refused: refusedAs(said) };
-    keep(found, by, { allowed: true });
+    keep(found, by, { onCard: true });
     if (by.id !== '') deleted.set(by.id, new Set(names));
     // A CLI that takes a yes would ask a second time without one.
     return reads.takesYes === true ? ALLOWED : null;
   };
+  /** Whether a command that was asked about may still run. The CLI's record knows nothing of a yes on Briefy's card. */
+  const goesOn = async ({ id, log, onCard }: Asked): Promise<boolean> => onCard || await reads.record?.runs(log, id) === true;
   /** Whether this push is the one a command names that the user allowed, in the CLI's prompt for it (`byUser`: that call) or
    *  on Briefy's card, and that still runs. What a hook, a rule or a mode allowed was not the user's answer. The yes is taken
    *  while it is read, so two pushes at once are never both let go on it, and it ends with the command. */
@@ -129,7 +132,7 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
     const given = asked;
     if (given === null) return false;
     asked = null;
-    const runs = reads.record === undefined || await reads.record.runs(given.log, given.id), allowed = given.allowed || byUser === given.id;
+    const runs = await goesOn(given), allowed = given.allowed || byUser === given.id;
     if (runs && allowed && await spends(new Map([[given.id, given.push]]), push, replaced)) return true;
     // Once one is asked about for itself while the command runs, a later word of the CLI's changes nothing.
     if (!runs || allowed) asked ??= given;
@@ -146,7 +149,7 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
       }
       const found = await eachSaid(calls, whyOf);
       if (found.length === 0) return null;
-      keep(found, made, { allowed: false });
+      keep(found, made, { onCard: false });
       return whyAll(found);
     },
     card: async (made, signal) => {
@@ -154,11 +157,14 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
       const [first, ...more] = await eachSaid(begun(made), whyOf);
       return first === undefined ? null : onCard([first, ...more], made, signal);
     },
-    // A yes on Briefy's card has no record that says its command is over, so it ends with the turn at the latest.
+    // Nothing says when the command of a yes on Briefy's card is over, so the yes ends with the turn at the latest.
     told: (news) => {
       if (news.kind === 'exit') lasting?.close();
       if (news.kind === 'ended') lasting?.turnEnded();
-      if (reads.record === undefined && (news.kind === 'ended' || news.kind === 'asked')) { asked = null; deleted.clear(); }
+      if (news.kind === 'ended' || news.kind === 'asked') {
+        if (asked?.onCard === true) asked = null;
+        deleted.clear();
+      }
       return heard(news);
     },
     push: async (told, signal) => {
