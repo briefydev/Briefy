@@ -10,7 +10,7 @@
 // its number (T38, `frames.ts`), and the three calls about a document say which frame's mirror or runner they
 // are for; the daemon walks the frames and merges what they answer.
 import type { Answer, Box, Call, Fact, Numbers, Step } from '../src/browser/protocol.js';
-import { boxesOn, hearsDialogs, rememberDialogs, splitAtDialog, standFor } from './dialogs.js';
+import { boxesOn, boxStands, hearsDialogs, rememberDialogs, splitAtDialog, standFor } from './dialogs.js';
 import { forgetTab, frameCommitted, frameCompleted, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
 import { replay } from './replay.js';
 import { closeTab, forgetOurs, NO_TAB, ownWindow, shown, tabFor } from './tabs.js';
@@ -103,19 +103,22 @@ const navigate = async (tabId: number | undefined, url: string, o: { readonly ca
 type RunAnswer = Extract<Answer, { of: 'run' }>;
 const isRun = (v: unknown): v is RunAnswer => isAnswer(v) && v.of === 'run';
 
-/** A run's clock (T40 row 2): its steps' own waits, and `waitMs` past them. A tab that has not answered by then
- *  is behind a native box that nobody is attached to hear. */
+/** A run's clock (T40 row 2): its steps' own waits, and `waitMs` past them. A tab that has not answered by then, and
+ *  said that a native box opened, is behind one that nobody is attached to hear. One that said nothing is slow: it is
+ *  waited for, and the daemon's own limit on the call ends that wait. */
 const budgetOf = (steps: readonly Step[]): number => steps.reduce((ms, s) => ms + (s.step === 'wait' ? (s.timeoutMs ?? (numbers?.waitMs ?? 0)) : 0), numbers?.waitMs ?? 0);
-const FROZEN = 'the tab does not answer — a native dialog?';
+const FROZEN = 'the tab does not answer — a native dialog stands in it';
+const BOX_POLL_MS = 250;
 
 /** The frame's runner asked once: its answer; null when the document is gone from under it — left by a step,
- *  or closed; `frozen` when the tab did not answer within the run's clock. */
+ *  or closed; `frozen` when a native box kept the tab from answering within the run's clock. */
 const askRunner = async (tabId: number, frameId: number, steps: readonly Step[], observations?: Readonly<Record<string, string>>): Promise<RunAnswer | null | 'frozen'> => {
   steppedTo(tabId, frameId, 0);
-  let clock: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<'frozen'>((resolve) => { clock = setTimeout(() => { resolve('frozen'); }, budgetOf(steps)); });
+  let clock: ReturnType<typeof setInterval> | undefined;
+  const until = Date.now() + budgetOf(steps);
+  const late = new Promise<'frozen'>((resolve) => { clock = setInterval(() => { if (Date.now() >= until && boxStands(tabId)) resolve('frozen'); }, BOX_POLL_MS); });
   const got: unknown = await Promise.race([chrome.tabs.sendMessage(tabId, { type: 'run', steps, ...(observations === undefined ? {} : { observations }) }, { frameId }).catch(() => null), late]);
-  clearTimeout(clock);
+  clearInterval(clock);
   return got === 'frozen' ? 'frozen' : isRun(got) ? got : null;
 };
 
@@ -140,7 +143,7 @@ const segment = async (tabId: number, frameId: number, steps: readonly Step[], o
     return errorOf(e, frameId === TOP_FRAME ? 'no tab' : 'no frame');
   }
   const got = await askRunner(tabId, frameId, steps, observations);
-  if (got !== null) return { got, done: typeof got === 'string' ? 0 : got.done, began, left: false };
+  if (got !== null) return { got, done: got === 'frozen' ? steppedAt(tabId, frameId) : got.done, began, left: false };
   const done = steppedAt(tabId, frameId) + 1;
   return { got: null, done, began, left: !(await loaded(tabId, frameId, began)) };
 };
@@ -159,7 +162,7 @@ const refusal = (got: RunAnswer, at: number): Pick<RunAnswer, 'untrusted' | 'rea
 });
 const afterSegment = async (o: { readonly tabId: number; readonly at: number; readonly cut: Cut; readonly ran: Segment; readonly facts: Fact[]; readonly boxes: number; readonly steps: readonly Step[] }): Promise<Answer | number> => {
   const { ran, facts } = o;
-  if (ran.got === 'frozen') return thawed(o.tabId, { at: o.at, step: o.steps[o.at], facts, began: ran.began });
+  if (ran.got === 'frozen') return thawed(o.tabId, { at: o.at + ran.done, step: o.steps[o.at + ran.done], facts, began: ran.began });
   if (ran.got !== null) facts.push(...ran.got.facts);
   const done = o.at + ran.done;
   // The refusal travels (T6 row 3): the daemon presses for real off this one word.

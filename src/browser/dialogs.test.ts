@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { answerFor, DEFAULT_ANSWER, dialogAnswered, dialogOpened, kindOf, openedNative, splitAtDialog } from './dialogs.js';
 import { fact, step, type Step } from './protocol.js';
+import { serveApp } from '../evals/app-fixture.js';
+import { evaluate } from '../evals/browser-fixture.js';
+import { attachTab, onStand, untilMs } from '../evals/browser-stand.js';
+import { held } from '../evals/kit.js';
+import { onHost } from '../workers/jail-fixture.js';
 
 const CLICK: Step = { step: 'click', ref: 'e7' };
 const WAIT: Step = { step: 'wait', signal: 'idle' };
@@ -57,3 +62,53 @@ describe('native dialogs (T40)', () => {
     expect(step.safeParse({ step: 'dialog' }).success).toBe(false);
   });
 });
+
+const ASKS = `<!doctype html><title>Asks</title><main><input aria-label="Name"><button>Delete</button></main><script>
+document.querySelector('button').addEventListener('click', () => { confirm('Delete it?'); });
+</script>`;
+/** Its own site: one that a box has stopped before is run on with the debugger attached, and its boxes are answered. */
+const FRAMED_HOST = 'framed.test';
+/** The same in a frame, on a page whose own button keeps it busy for longer than a run of steps is given. */
+const FRAMED = `<!doctype html><title>Framed</title><main><button>Work</button><iframe src="/" title="Asks"></iframe></main><script>
+document.querySelector('button').addEventListener('click', () => { const until = performance.now() + 12000; while (performance.now() < until); });
+</script>`;
+const STOPPED = { ok: true, value: { of: 'run', done: 1, error: 'step 2 click: the tab does not answer — a native dialog stands in it' } };
+const DELETES: Step[] = [{ step: 'type', role: 'textbox', name: 'Name', text: 'Ada' }, { step: 'click', role: 'button', name: 'Delete' }, WAIT];
+
+// A tab of the user's has no debugger attached, so its box is known by the page's own word alone.
+onHost('a tab stopped by a box nobody can answer is loaded again, and is not taken for one the next time it is slow', async () => {
+  const groups = await onStand('dialogs', () => serveApp({ routes: { '/': ASKS, '/framed': FRAMED } }), (s, chrome, f) => {
+    /** A page opened as the user opens one: read by an expression, and run on as a goal does. */
+    const opened = async (address: string, title: string) => {
+      const options = `chrome-extension://${chrome.extensionId}/options.html`;
+      for (const url of [options, address]) await chrome.cdp.call('Target.createTarget', { url });
+      const worker = await attachTab(chrome, options), page = await attachTab(chrome, address);
+      if (worker === null || page === null) throw new Error('the pages did not open');
+      const read = (expression: string): Promise<unknown> => evaluate(chrome, page, expression);
+      await untilMs(async () => (await read(`document.title === '${title}' && document.readyState`)) === 'complete', 10_000);
+      const tabId = Number(await evaluate(chrome, worker, `chrome.tabs.query({}).then((tabs) => tabs.find((t) => t.title === '${title}')?.id ?? -1)`));
+      const run = (steps: Step[], frame?: number) => s.link().ask({ type: 'run', tabId, steps, ...(frame === undefined ? {} : { frame }) }, { extraMs: 5000 });
+      return { read, run, tabId };
+    };
+    return [
+      ['box', async () => {
+        const { read, run } = await opened(`${f.origin}/`, 'Asks');
+        expect(await run(DELETES)).toMatchObject(STOPPED);
+        expect(await read(`[performance.getEntriesByType('navigation')[0].type, document.querySelector('input').value]`)).toEqual(['reload', '']);
+        return held([['the page answers again', true]]);
+      }],
+      ['box in a frame, then a busy page', async () => {
+        const { read, run, tabId } = await opened(`${f.origin.replace('127.0.0.1', FRAMED_HOST)}/framed`, 'Framed');
+        const tree = await s.link().ask({ type: 'snapshot', tabId, filter: 'interactive' });
+        const frame = tree.ok && tree.value.of === 'snapshot' ? tree.value.refs.find((ref) => ref.holds !== undefined)?.holds : undefined;
+        if (frame === undefined) throw new Error('the page lists no frame');
+        expect(await run(DELETES, frame)).toMatchObject(STOPPED);
+        await read('window.kept = true');
+        expect(await run([{ step: 'click', role: 'button', name: 'Work' }, WAIT])).toMatchObject({ ok: true, value: { of: 'run', done: 2, error: '' } });
+        expect(await read('window.kept')).toBe(true);
+        return held([['the busy page is waited for', true]]);
+      }],
+    ];
+  }, { args: [`--host-resolver-rules=MAP ${FRAMED_HOST} 127.0.0.1`] });
+  expect(groups.flatMap((g) => g.samples.map(({ ok }) => ok))).toEqual([true, true]);
+}, 120_000);
