@@ -111,7 +111,7 @@ export type SignedOut = { readonly id: string; readonly signIn: string };
 export const signedOutWorkers = (auth: AuthStatus): readonly SignedOut[] => (keysOf(auth).codexLogin ? [] : [{ id: 'codex', signIn: 'briefy login chatgpt' }]);
 
 /** The plan's worker needs an installed CLI, whose login it owns. */
-export const adaptersFor = (auth: AuthStatus, cli: { readonly planInstalled?: boolean } = {}): WorkerAdapter[] => [...(cli.planInstalled === true ? [claudeCodeAdapter] : []), ...onYourKey(auth), ...(keysOf(auth).codexLogin ? [codexAdapterFor(auth.codexModel)] : []), ...rawAdapters(auth), ...(auth.nativeCodex !== undefined ? [codexNativeAdapterFor(null)] : [])];
+export const adaptersFor = (auth: AuthStatus, cli: { readonly planInstalled?: boolean; /** What pays for Codex, where this process does not hold the live answer (`briefy doctor`). */ readonly codexPays?: 'plan' | 'api' } = {}): WorkerAdapter[] => [...(cli.planInstalled === true ? [claudeCodeAdapter] : []), ...onYourKey(auth), ...(keysOf(auth).codexLogin ? [codexAdapterFor(auth.codexModel, cli.codexPays)] : []), ...rawAdapters(auth), ...(auth.nativeCodex !== undefined ? [codexNativeAdapterFor(null)] : [])];
 
 /** The CLIs Briefy opens only as your own, in a room (rooms P3, task row 19): offered to the pool and the rooms alone —
  *  never to the quota, the roles or a task. Each is checked when a room opens (`RoomDoor.ready`), so a CLI you have not

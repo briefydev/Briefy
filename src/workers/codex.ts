@@ -18,7 +18,8 @@ import { answerOf } from './filter.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
 import { codexBinary, type VersionRange } from '../providers/cli-bins.js';
 import { denialOf, TESTED_ON, type Capability, type PermissionRequest, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
-import { CODEX_NAMES, codexOnToken } from './openai-plan.js';
+import { CODEX_NAMES, codexBilling, codexOnToken } from './openai-plan.js';
+import { pricedOnKey } from './codex-usage.js';
 import { real } from './jail-paths.js';
 import { jailScript } from './jail-prefix.js';
 import { calling } from './codex-events.js';
@@ -61,7 +62,7 @@ const CAPABILITY: Capability = {
   structuredOutput: true,
   cacheSemantics: 'automatic',
   rulesFile: 'AGENTS.md',
-  quota: 'plan',
+  quota: 'plan', // The plan's, or a login of its own; the worker on Briefy's token says what pays now (`paidNow`).
   bootMs: 9000,
   network: 'self',
   screen: 'stream',
@@ -76,8 +77,9 @@ const CAPABILITY: Capability = {
 /** The family's models: the dated slots, each the vendor's newest of its line (task row 63), the login's own default
  *  when it names one they do not, then what the login's catalog offers beyond both — read when asked, because the
  *  catalog lands behind the boot. */
-export const codexCapability = (defaultModel: string | null, own: Pick<Capability, 'mayOpen' | 'cliDecides'> = {}): Capability => ({
+export const codexCapability = (defaultModel: string | null, own: Pick<Capability, 'mayOpen' | 'cliDecides'> = {}, pays: () => Capability['quota'] = () => CAPABILITY.quota): Capability => ({
   ...CAPABILITY, ...own,
+  get quota(): Capability['quota'] { return pays(); },
   get models(): readonly string[] {
     const found = discovered('codex-thread');
     return mergeModels([...newestOf(CODEX_MODELS, found), ...(defaultModel === null ? [] : [defaultModel])], found);
@@ -149,8 +151,12 @@ const sessionFor = (o: SpawnOptions, calls: OpenCalls | undefined, { codex, scri
     ? { ...execSession(o, { script, env, config, held, asWritten: commands.asWritten }), said: () => Promise.resolve([]), close: () => Promise.resolve() }
     : openSession(o, o.asYou, { codex, script, env, config, held, home: o.vendorHome, first: commands.first, calls });
 
-export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => ({
-  capability: codexCapability(defaultModel, OPENS),
+/** What pays for a Codex on Briefy's token: read when asked, because a plan or a key can come and go while the daemon runs.
+ *  `stated`: the answer of a process that does not hold the live one (`briefy doctor`). */
+const paidNow = (stated?: Capability['quota']) => (): Capability['quota'] => stated ?? codexBilling() ?? CAPABILITY.quota;
+
+export const codexAdapterFor = (defaultModel: string | null, stated?: Capability['quota']): WorkerAdapter => ({
+  capability: codexCapability(defaultModel, OPENS, paidNow(stated)),
   // Your own Codex on its real terminal, in a room of its own (rooms P1b, task row 5).
   room: codexRoom(CAPABILITY),
   // The worker's call hook, in its home as the room's is: read-only to its jail, so no call of its can rewrite the hook.
@@ -193,7 +199,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     };
     const worker: Worker = {
       id: o.workerId,
-      capability: codexCapability(defaultModel, OPENS),
+      capability: codexCapability(defaultModel, OPENS, paidNow(stated)),
       async *send(input, signal, report) {
         const refused = await refusal();
         if (refused !== null) {
@@ -201,7 +207,8 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
           return;
         }
         await carried;
-        const own = codexTurn((stopped) => mapped(session.turn(input, report, stopped), explained), signal, session.settled);
+        const paid = codexBilling();
+        const own = codexTurn((stopped) => mapped(session.turn(input, report, stopped), async (e) => pricedOnKey(await explained(e), [paid, codexBilling()])), signal, session.settled);
         turn = own;
         try {
           yield* told(own.events);
