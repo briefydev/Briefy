@@ -2,8 +2,9 @@ import { appendFileSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ThreadEvent, Usage } from '@openai/codex-sdk';
+import { costUsd } from '../providers/models.js';
 import { tempDir } from './fixture.js';
-import { codexTurnUsage } from './codex-usage.js';
+import { codexTurnUsage, pricedOnKey } from './codex-usage.js';
 import type { Relayed } from './codex-events.js';
 import { workerEvents } from './codex-events.js';
 
@@ -208,5 +209,19 @@ describe('Codex exec usage across turns and recovery', () => {
       ].map((line) => JSON.stringify(line)).join('\n'));
     }, total);
     expect(result.flatMap((event) => event.events)).toEqual([expect.objectContaining({ type: 'usage', usage: { input: 260, output: 11, cacheRead: 70, cacheWrite: 3 } })]);
+  });
+});
+
+describe('what a turn on a key cost', () => {
+  const used = { type: 'usage', usage: { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: null, costUsd: 0, window: null, model: null } as const;
+  it('is priced by its model where a key paid as it began or ended, and is nothing on a plan', () => {
+    const asked = { ...used, asked: 'gpt-5.6-luna' }, price = costUsd('gpt-5.6-luna', used.usage) ?? 0;
+    expect(price).toBeGreaterThan(0);
+    for (const paid of [['api', 'api'], ['api', 'plan'], ['plan', 'api']] as const) expect(pricedOnKey(asked, paid)).toEqual({ ...asked, costUsd: price });
+    for (const paid of [['plan', 'plan'], [undefined, undefined]] as const) expect(pricedOnKey(asked, paid)).toBe(asked);
+  });
+  it('stays unpriced on a model with no price, for the day to count by its tokens', () => {
+    expect(pricedOnKey({ ...used, asked: 'a-model-nobody-prices' }, ['api', 'api'])).toMatchObject({ costUsd: 0 });
+    expect(pricedOnKey(used, ['api', 'api'])).toMatchObject({ costUsd: 0 });
   });
 });

@@ -37,6 +37,8 @@ export type UsageRow = {
    *  written before the column existed, or a call outside a worker leg. Never 0 for "unknown": a measured zero and
    *  a reading nobody took are two different answers, and only one of them is a number. */
   readonly toolCalls: number | null;
+  /** Its leg was admitted as work on a key, whatever its worker's name says: one worker can run on a plan or on a key. */
+  readonly claimed?: true;
 };
 
 /** A ledger row as SQLite hands it back, in the reader's names. */
@@ -55,12 +57,13 @@ const usageRow = (row: Record<string, unknown>): UsageRow => ({
   model: typeof row['model'] === 'string' ? row['model'] : '',
   ...(typeof row['asked_model'] === 'string' ? { askedModel: row['asked_model'] } : {}),
   toolCalls: row['tool_calls'] === null || row['tool_calls'] === undefined ? null : Number(row['tool_calls']),
+  ...(row['claimed'] === 1 ? { claimed: true } : {}),
 });
 
 export const WORKER_USAGE_V63: readonly string[] = ['CREATE TABLE worker_usage_receipts (source_key TEXT PRIMARY KEY)'];
 
 /** `dispatchId`: the leg the row was booked in (`harness/legs-usage.ts`), what settles that leg's claim (v66). */
-type UsageEntry = Omit<UsageRow, 'at' | 'model' | 'askedModel' | 'toolCalls'> & { readonly model?: string; readonly askedModel?: string | null; readonly toolCalls?: number | null; readonly sourceKey?: string; readonly settlement?: WorkerUsageSettlement; readonly dispatchId?: string };
+type UsageEntry = Omit<UsageRow, 'at' | 'model' | 'askedModel' | 'toolCalls' | 'claimed'> & { readonly model?: string; readonly askedModel?: string | null; readonly toolCalls?: number | null; readonly sourceKey?: string; readonly settlement?: WorkerUsageSettlement; readonly dispatchId?: string };
 type UsageFilter = { readonly taskId?: string; readonly path?: string; readonly since?: number };
 export { SPEND_RESERVATIONS_V60, SPEND_RESERVATIONS_V66, type SpendReservation, type SpendIdentity, type SpendReservationStore } from './spend-reservations.js';
 import { reservationStore, type SpendReservationStore } from './spend-reservations.js';

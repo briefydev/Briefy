@@ -40,7 +40,7 @@ import { endedForStop, failedTaskStop, finishTaskStop, requestTaskStop, taskRunS
 
 export type { TaskRunnerOptions } from './legs.js';
 import type { Compiler } from './spec-expand.js';
-import { planMoves } from './plan-move.js';
+import { createKeyAsk } from './key-ask.js'; import { planMoves } from './plan-move.js';
 
 /** `from`: the branch this task's work starts on — its goal's branch when it waited for another task (A2). */
 type RunOptions = Reopen & { readonly taskAt?: number; readonly stopRevision?: number; /** The held row before this resume starts, for its existing probe and handoff. */ readonly recovery?: TaskRow; /** One read-only report; its caller owns validation and retries, without compiling or running checks. */ readonly answer?: true; /** The goal picker's model and reason, retained beside the actual assignment on its start event. */ readonly assignmentReason?: string; readonly checkpoint?: Checkpoint | null; readonly from?: string; /** A slot wait carried across a restart retains the owner's /first — and, given only there, is a wait the queue's bound never refuses. */ readonly rank?: Rank; /** The identity that wrote what this task reads: a review never runs on the model it reviews (A3, A11). */ readonly against?: string; /** What the next worker is told beside the same spec — P16's re-placement hands over the checks that refused the light worker's report. It rides the handoff segment, so the brief keeps one grammar. */ readonly carry?: string };
@@ -73,7 +73,7 @@ const stepOf = (r: Result<Next, string>): Stepped => (r.ok ? { next: r.value } :
 
 export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // Tasks an update leaves at its deadline say nothing more (scale step 4, `update-leave.ts`).
-  const leaving = createLeaving(options); const o: TaskRunnerOptions = { ...options, ...leaving.guard, recover: (p, input, turn) => recovered(p, input, turn), spendAllowed: (p, dispatch) => { const held = gate.reserveToday({ taskId: p.taskId, mode: p.mode }, p.lease.worker.id, dispatch); return held === '' ? '' : pausedOutcome(held); }, spendSettled: (p, dispatch) => { gate.settleSpend(p.taskId, dispatch); }, unreachable: (p, reason) => { capacity.down(p, reason); }, crowded: (p, reason) => { capacity.crowded(p, reason); } }; const rowOf = (taskId: string): TaskRow | undefined => taskIn(o.store, taskId);
+  const leaving = createLeaving(options); const o: TaskRunnerOptions = { ...options, ...leaving.guard, recover: (p, input, turn) => recovered(p, input, turn), spendAllowed: (p, dispatch) => { const held = (dispatch.billed ? keyAsk.held({ taskId: p.taskId, mode: p.mode }, p.lease.adapter) : '') || gate.reserveToday({ taskId: p.taskId, mode: p.mode }, p.lease.worker.id, dispatch); return held === '' ? '' : pausedOutcome(held); }, spendSettled: (p, dispatch) => { gate.settleSpend(p.taskId, dispatch); }, unreachable: (p, reason) => { capacity.down(p, reason); }, crowded: (p, reason) => { capacity.crowded(p, reason); } }; const rowOf = (taskId: string): TaskRow | undefined => taskIn(o.store, taskId);
   const switches = new Map<string, Wanted>(); const screens = keptScreens(); const active = timedMap<Leased>(); const tells = owedTo(); const { told } = tells; const completions = createCompletions(o, () => !halted, tells, (p) => o.pool.park(p.lease));
   /** Words told to a paused task, kept for the first leg its resume runs (S46), those a daemon before this one kept too. */
   const kept = keptTells(o.store, o.repo);
@@ -84,8 +84,16 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const starting = new Set<string>();
   /** Tasks with a run under way, from its ask to its end (`legs.ts oneRun`): `active` holds one only once a worker has it.
    *  A run that ended gives its checkout back once it is no longer going (`reclaim.ts createGiveBacks`). On one line: R6. */
-  const going = new Map<string, ReturnType<TaskRunner['run']>>(); const back = createGiveBacks({ store: o.store, repo: o.repo, pool: o.pool, bus: o.bus, going: (taskId) => going.has(taskId), failed: (taskId, e) => o.bus.emit({ type: 'task.alert', taskId, kind: 'reclaim', detail: 'its checkout could not be given back', why: String(e) }) }); const refusals = createRouteRefusals({ ...o, idle: (id) => going.get(id), killed: (id) => halted || userKills.has(id), current: (taskId, mode) => { const against = o.assign.filed?.(taskId)?.against; return o.assign.rank({ taskId, mode, spec: rowOf(taskId)?.brief ?? '', ...(against === undefined ? {} : { against }) })[0]; }, resume: async (taskId, outcome) => { const row = rowOf(taskId); if (!halted && row?.state === 'paused' && row.summary === outcome) { const resumed = await resume(taskId); if (!resumed.ok) throw new Error(resumed.error); } } });
+  const going = new Map<string, ReturnType<TaskRunner['run']>>(); const back = createGiveBacks({ store: o.store, repo: o.repo, pool: o.pool, bus: o.bus, going: (taskId) => going.has(taskId), failed: (taskId, e) => o.bus.emit({ type: 'task.alert', taskId, kind: 'reclaim', detail: 'its checkout could not be given back', why: String(e) }) }); const refusals = createRouteRefusals({ ...o, idle: (id) => going.get(id), killed: (id) => halted || userKills.has(id), current: (taskId, mode) => { const against = o.assign.filed?.(taskId)?.against; return o.assign.rank({ taskId, mode, spec: rowOf(taskId)?.brief ?? '', ...(against === undefined ? {} : { against }) })[0]; }, resume: (taskId, outcome) => resumeHeld(taskId, outcome) });
+  const resumeHeld = async (taskId: string, outcome: string): Promise<void> => { const row = rowOf(taskId); if (!halted && row?.state === 'paused' && row.summary === outcome) { const resumed = await resume(taskId); if (!resumed.ok) throw new Error(resumed.error); } };
   const mayMove = planMoves({ asker: o.asker, repo: o.repo, config: o.config, save: o.save });
+  const keyAsk = createKeyAsk({ ...options, mayMove, working: active, resume: async (id, outcome) => { await going.get(id); await resumeHeld(id, outcome); }, pause: (taskId, why) => { if (!pauses.has(taskId) && !userKills.has(taskId)) askWorker(taskId, 'pauses at next checkpoint', () => pauses.set(taskId, why)); } });
+  /** A worker about to be started on a key the user did not choose: the task paused on its question, no worker leased. */
+  const heldOnKey = (task: AssignTask, adapter: AdapterId): Result<Report, string> | null => {
+    const why = keyAsk.held(task, adapter), held = err(pausedOutcome(why));
+    if (why !== '') announce(o, task.taskId, held, '');
+    return why === '' ? null : held;
+  };
   /** What holds a task before its first placement: your word on a move off the worker you chose, then a refused route. */
   const heldBefore = async (wanted: AssignTask, input: Parameters<typeof refusals.check>[0]): Promise<Result<Report, string> | null> => {
     const lost = o.assign.lost?.(wanted) ?? null;
@@ -363,7 +371,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   /** Said out loud: this adapter produced nothing, and the next one takes it (or nothing does). */
   const passedOn = (taskId: string, from: AdapterId, next: Placement | undefined, failed: Failed): void => { if (next !== undefined) o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', ...noStart(from, next.adapter, failed) }); };
 
-  const endUnstarted = (taskId: string, last: Result<Report, string>): Result<Report, string> => { const ended = refusedLogin(last); if (!ended.ok) announce(o, taskId, ended, ''); return ended; }; const attempt = (s: Start): Promise<Attempt> => startedIn((sandboxedFor) => { const reason = taskStopReason(o.store, s.taskId, s.options.stopRevision); return reason === '' ? admittedAttempt({ ...s, sandboxedFor }) : Promise.resolve({ outcome: err(reason), touched: false, refused: true }); });
+  const endUnstarted = (taskId: string, last: Result<Report, string>): Result<Report, string> => { const ended = refusedLogin(last); if (!ended.ok) announce(o, taskId, ended, ''); return ended; }; const attempt = (s: Start): Promise<Attempt> => startedIn((sandboxedFor) => { const reason = taskStopReason(o.store, s.taskId, s.options.stopRevision); const held = reason === '' ? heldOnKey(s.wanted, s.pick.adapter) : err(reason); return held === null ? admittedAttempt({ ...s, sandboxedFor }) : Promise.resolve({ outcome: held, touched: false, refused: true }); });
   const attempts = async (taskId: string, line: string, mode: Mode, options: StartOptions): Promise<Result<Report, string>> => {
     let last: Result<Report, string> = err(NO_WORKER);
     const wanted: AssignTask = { taskId, mode, spec: line, ...againstOf(options) };
@@ -376,7 +384,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     if (userKills.has(taskId)) return err('stopped before it started');
     for (const [i, pick] of order.entries()) {
       // Retry the kept session's CLI from its checkpoint before the usual walk to another adapter (`orFresh`).
-      const { outcome, touched, refused } = await orFresh(options, pick.adapter, { kept: () => attempt({ taskId, line, mode, pick, options, wanted }), fresh: (why) => { board(o, taskId, { reopen: '' }); return attempt({ taskId, line, mode, pick, options: freshOf(options, why), wanted }); }, stopped: () => userKills.has(taskId) }); if (refused === true) return outcome;
+      const { outcome, touched, refused } = await orFresh(options, pick.adapter, { kept: () => attempt({ taskId, line, mode, pick, options, wanted }), fresh: (why) => { board(o, taskId, { reopen: '' }); return attempt({ taskId, line, mode, pick, options: freshOf(options, why), wanted }); }, stopped: () => userKills.has(taskId) || keyAsk.held(wanted, pick.adapter) !== '' }); if (refused === true) return outcome;
       last = outcome;
       // A vendor that answered 429 has shut its window, whether or not it sent the signal for it: recorded, so
       // the next task through here queues behind the wait instead of walking the same list into it again (P14).
@@ -511,7 +519,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // the daemon's stop: every task left as a crash leaves it, each one's session kept the same way for its resume.
     // Wake task-owned cards after marking shutdown, before closeWorkers drains the runner: nobody can answer
     // a parked card after that drain, and its resolved answer must never reopen a stopped session.
-    leaveForUpdate: (taskId) => { leftKept(options.store, active.get(taskId), rowOf(taskId)); return leaving.leave(taskId); }, stop: () => { if (halted) return; halted = true; refusals.stop(); proving.stop(); for (const [taskId, lease] of active) leftKept(options.store, lease, rowOf(taskId), BY_A_RESTART); leaving.stop(); for (const taskId of going.keys()) { userKills.set(taskId, BY_A_RESTART); parking.wake(taskId); gate.cancel(taskId); } },
+    leaveForUpdate: (taskId) => { leftKept(options.store, active.get(taskId), rowOf(taskId)); return leaving.leave(taskId); }, stop: () => { if (halted) return; halted = true; refusals.stop(); keyAsk.stop(); proving.stop(); for (const [taskId, lease] of active) leftKept(options.store, lease, rowOf(taskId), BY_A_RESTART); leaving.stop(); for (const taskId of going.keys()) { userKills.set(taskId, BY_A_RESTART); parking.wake(taskId); gate.cancel(taskId); } },
     resume, restoreHolds: refusals.restore, reopens, giveBack: back.ended,
   };
 };

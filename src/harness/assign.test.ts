@@ -1,9 +1,9 @@
 // A9: every finished task already recorded which adapter ran it and how it ended, and nothing read those rows
 // back — the learning wire was built at both ends and connected at neither (R29). This is the reading half; the
 // ordering itself is E28's subject.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { adapterOf, bootScriptedMany, NO_AUTH, quotaStub, reportEvent, runOne, taskState } from '../evals/kit.js';
+import { adapterOf, bootScriptedMany, mustBoot, NO_AUTH, quietWorker, quotaStub, reportEvent, runOne, taskState } from '../evals/kit.js';
 import { createAssign, successRate, tasksHere, type Assign, type AssignOptions, type AssignTask, type Policy } from './assign.js';
 import { asking, serveDiscovery } from './discovery.js';
 import { freshStore, held, savedConfig } from './fixture.js';
@@ -11,7 +11,9 @@ import { clearRole, commandNamed, formOf } from '../core/commands.js';
 import { createBus } from '../core/events.js';
 import { discovered, EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { KEYS, useKeyRing } from '../providers/keys.js';
-import { tempDir } from '../workers/fixture.js';
+import { codexAdapterFor } from '../workers/codex.js';
+import { tempDir, tempRepo } from '../workers/fixture.js';
+import { useOpenaiToken } from '../workers/openai-plan.js';
 import { fixLineOf } from './fix-line.js';
 import type { WorkerModel } from './worker-model.js';
 import type { Mode } from '../core/intent.js';
@@ -244,6 +246,72 @@ describe('E28 assignment table', () => {
       const pinned = on({ plan: true });
       expect(pinned.pin('1', other).ok).toBe(true);
       expect(first(pinned)).toBe(other);
+    });
+  });
+
+  // One Codex worker runs on the plan or on a key, and either can come or go while the daemon runs.
+  describe('Codex, by what pays for it now', () => {
+    const KEY = 'sk-kept-in-briefy-0123456789';
+    const pays = (o: { readonly plan?: 'held' | 'lapsed'; readonly key?: boolean }): void => {
+      useKeyRing({ sealed: (door) => (o.key === true && door === 'api-key:openai' ? KEY : null), off: () => false, plan: () => o.plan !== undefined });
+      useOpenaiToken({ token: () => Promise.resolve(null), held: () => o.plan !== undefined, lapsed: () => o.plan === 'lapsed' });
+    };
+    beforeEach(() => { vi.stubEnv('OPENAI_API_KEY', ''); });
+    afterEach(() => { useKeyRing(null); useOpenaiToken(null); vi.unstubAllEnvs(); });
+    const codex = codexAdapterFor(null);
+    const placed = (assign: Assign) => assign.rank(taskOf(LARGE)).map((p) => [p.adapter, p.billed === true]);
+
+    it('takes work nobody chose it for on the plan, held or lapsed, with or without a key, and never on a key alone', () => {
+      const alone = createAssign(optionsOf({ adapters: [codex] })), beside = createAssign(optionsOf({ adapters: [codex, LIGHT], outcomes: () => new Map([['codex', { done: 9, failed: 0 }]]) }));
+      for (const on of [{ plan: 'held' }, { plan: 'held', key: true }, { plan: 'lapsed', key: true }] as const) {
+        pays(on);
+        expect(placed(alone)).toEqual([['codex', false]]);
+      }
+      pays({ key: true });
+      expect(placed(alone)).toEqual([]);
+      expect(placed(beside)).toEqual([['raw-ollama', false]]);
+    });
+
+    it('keeps a user’s choice of it on a key, billed', () => {
+      pays({ key: true });
+      expect(placed(createAssign(optionsOf({ adapters: [codex, LIGHT], chosen: () => ({ worker: 'codex' }) })))[0]).toEqual(['codex', true]);
+      pays({ plan: 'held', key: true });
+      expect(placed(createAssign(optionsOf({ adapters: [codex, LIGHT], chosen: () => ({ worker: 'codex' }) })))[0]).toEqual(['codex', false]);
+    });
+
+    it('asks before saved work goes onto a key, unless the user chose Codex for its role or put the task there', () => {
+      const store = freshStore();
+      try {
+        const following = createAssign(optionsOf({ store, adapters: [codex, LIGHT] })), chosen = createAssign(optionsOf({ store, adapters: [codex, LIGHT], chosen: () => ({ worker: 'codex' }) }));
+        const asks = (assign: Assign, mode: Mode = 'implement', id = '1') => assign.onKey?.({ taskId: id, mode }, 'codex')?.role ?? null;
+        store.ensureTask('1', 'build it', 'implement');
+        store.updateTask('1', { workerId: 'codex-1', adapter: 'codex' });
+        for (const on of [{ plan: 'held', key: true }, { plan: 'lapsed', key: true }] as const) {
+          pays(on);
+          expect(asks(following)).toBeNull();
+        }
+        pays({ key: true });
+        expect([asks(following), asks(following, 'review'), asks(chosen), asks(chosen, 'review')]).toEqual(['worker', 'reviewer', null, 'reviewer']);
+        store.updateTask('1', { taskPin: 'codex' });
+        expect(asks(following)).toBeNull();
+        store.updateTask('1', { taskPin: '', switchAdapter: 'codex' });
+        expect(asks(following)).toBeNull();
+        const planned = store.addTaskFrom({ kind: 'goal', ref: '1' }, 'a part of the plan', 'implement');
+        if (!planned.ok) throw planned.error;
+        store.updateTask(planned.value, { taskPin: 'codex' });
+        expect(asks(following, 'implement', planned.value)).toBe('worker');
+      } finally { store.close(); }
+    });
+
+    it('asks nothing more before a start on Codex a user chose, and still asks before one on a key worker', async () => {
+      const on = (id: AdapterId): WorkerAdapter => ({ ...quietWorker(), capability: capabilityOf(id, { quota: 'api' }) });
+      const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', preferred: null, adapters: [on('codex'), on('raw-openai')] });
+      try {
+        await b.front.chooseRole('worker', 'codex');
+        expect(b.tasks.billedStart('implement')).toBe(false);
+        await b.front.chooseRole('worker', 'raw-openai');
+        expect(b.tasks.billedStart('implement')).toBe(true);
+      } finally { await b.stop(); }
     });
   });
 

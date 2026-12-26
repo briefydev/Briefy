@@ -1,13 +1,8 @@
-// **Specs written ahead** (row 59, the owner: "noone likes to wait"). A task's spec took 15 s before its worker could
-// start — three calls in a row on the front's model — and every wave of a goal paid it again when the tasks it built
-// on finished (g10: 15.4 s for the first, 14–17 s for each of the next three). The plan names every task the moment
-// its card goes up, so each one's spec is drafted then: while the owner reads the card — 30 s to 3 min in their own
-// store — and all of a goal's at once, so a task that waits on another starts with its spec already written.
-// Full-auto approves before anyone could read, so there the first wave still waits for its own.
+// **Specs written ahead.** A spec takes several model calls before its worker can start. The plan names every task the
+// moment its card goes up, so each one's spec is drafted then, while the person reads the card, and a task that waits on
+// another starts with its spec already written. Full-auto approves before anyone could read, so there the first wave waits.
 //
-// What a draft cannot read is what its predecessors will report: the compile it replaces saw their summaries on the
-// line. It never saw their files — paths are checked against the repo's HEAD, not the goal's branch (g10: #132's spec
-// dropped `src/App.tsx`, which #131 had just made) — and the worker is still handed the summaries in its brief.
+// A draft cannot read what its predecessors will report; the worker is still handed their summaries in its brief.
 //
 // A draft is the goal's until approval binds it to a task; a plan refused, replanned past or stopped throws its drafts
 // away.

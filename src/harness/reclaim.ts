@@ -71,26 +71,20 @@ const counted = (so: Swept, r: Reclaimed, row: { readonly id: string; readonly k
 
 const sweeps = new Map<string, Promise<unknown>>();
 
-/** Every checkout whose work is spent. A machine that already has the leak heals itself, and a reclaim that could
- *  not happen at the time (the directory busy, the repo moved) is retried rather than lost.
+/** Every checkout whose work is spent. A reclaim that could not happen at the time (the directory busy, the repo moved)
+ *  is retried rather than lost.
  *
  *  - A **merged task**, at any age: its commits are in the developer's history.
- *  - A **goal merged**, at once, **and every task of it** its row has not moved since: the goal's branch holds
- *    their work. A week's wait, with each checkout's installed packages, filled the disk.
- *  - A **goal dropped** `WORKER.reclaimAfterDays` ago, **and every task of it**: the window in which a dropped
- *    goal's work is still worth opening (P15).
+ *  - A **goal merged**, at once, **and every task of it** its row has not moved since: the goal's branch holds their work.
+ *  - A **goal dropped** `WORKER.reclaimAfterDays` ago, **and every task of it**: the window in which its work is still
+ *    worth opening.
+ *  - A task that **ended** — `done` or `failed` — at once, since kept checkouts fill the disk. Its branch still lands
+ *    (`merge-way.ts`), and `/resume` cuts a checkout from it again (`pool.ts checkoutFor`).
+ *  - A task **paused** and untouched for `WORKER.reclaimAfterDays`, unless the runner holds a run of it (`running`). Its
+ *    branch stays too.
  *
- *  - A task that **ended** — `done` or `failed`, a review, an investigation, a task of a goal that never merged — at
- *    once: a week's wait filled the owner's disk. Its branch still lands —
- *    a rebase merge replays in a throwaway cut from it (`merge-way.ts`) — and `/resume` cuts a checkout from it
- *    again (`pool.ts checkoutFor`); a hunk is taken back only while a checkout is there to edit.
- *
- *  - A task **paused** and untouched for `WORKER.reclaimAfterDays`, unless the runner holds a run of it (`running`):
- *    it kept its checkout however long it waited. Its branch stays, and `/resume` cuts a checkout from it again.
- *
- *  Never, for any of them, a checkout with uncommitted work in it — a `failed` task of a killed goal is exactly
- *  where that work is (`reclaim`). One sweep at a time per repo: a watch pass that saw five PRs merged starts
- *  five, and each walks the same rows. */
+ *  Never, for any of them, a checkout with uncommitted work in it — a `failed` task of a killed goal is exactly where
+ *  that work is (`reclaim`). One sweep at a time per repo: several PRs merged at once start several over the same rows. */
 export const reclaimSpent = (store: Store, repo: string, now: number = Date.now(), o: { readonly running?: Running | undefined; readonly bus?: EventBus } = {}): Promise<Swept> => queued(repo, () => swept(store, repo, now, o));
 
 /** Whether the runner holds a run of that task, from its slot queue on (`tasks.ts running`): the row says `running`

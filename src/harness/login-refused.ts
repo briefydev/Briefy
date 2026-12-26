@@ -25,10 +25,8 @@ import { goalShut } from './goal-waits.js';
 
 const SAID_CHARS = 120;
 
-/** Why an adapter produced nothing, in our words when we know them: a lapsed login is not a vendor's error dump, it is
- *  one fact with one fix (R27, the owner: "my model is selected — why is another one prompting?"). `codex → raw-ollama
- *  · couldn't start`: the pair the conversation draws (UITodo C). The vendor's own exit text is trimmed here, at the
- *  source, and rides `why` to the transcript alone. */
+/** Why an adapter produced nothing, in our words when we know them: a lapsed login is one fact with one fix. The vendor's
+ *  own exit text rides `why` to the transcript alone. */
 export const noStart = (adapter: string, next: string, { error, cause }: Failed): { readonly detail: string; readonly why: string } =>
   cause?.kind === 'login' ? { detail: `${adapter} → ${next} · not signed in — its login lapsed`, why: '' } : { detail: `${adapter} → ${next} · couldn't start`, why: error };
 
@@ -137,8 +135,8 @@ const loginRoute = (pick: Placement): string => {
   const key = KEYS.find((k) => k.worker === pick.adapter || k.cli === pick.adapter);
   return key === undefined ? pick.adapter : `key:${key.vendor}`;
 };
-const sameRoute = (a: Placement, b: Placement | undefined): boolean =>
-  a.adapter === b?.adapter && a.model === b.model && a.billed === b.billed;
+/** What pays is not part of it: a plan's CLI can go onto a key while its task is held, and the resume asks (`key-ask.ts`). */
+const sameRoute = (a: Placement, b: Placement | undefined): boolean => a.adapter === b?.adapter && a.model === b.model;
 
 /** Admission and refusals use the doctor's facts and the shared attribution decision. Recovery is driven by the
  *  existing settings/card events, never another poller; only holds we placed, still on that route, may resume. */
