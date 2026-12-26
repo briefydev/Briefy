@@ -38,7 +38,8 @@ import { join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { PTY } from '../core/budgets.js';
-import { COPILOT_OWN, COPILOT_READS } from './copilot-own.js';
+import type { First } from '../providers/acp-first.js';
+import { COPILOT_OWN, COPILOT_READS, projectHooksOff, unfitForChat } from './copilot-own.js';
 import { variablesOf } from './gemini-room.js';
 import { placed } from './opencode-own.js';
 import { doorLogin, firstArg, roomDoor, sessionArgs, type Opening, type Readied } from './room-door.js';
@@ -171,17 +172,27 @@ const homeTrusting = (home: string, folder: string): string => {
   return at;
 };
 const pluginIn = (home: string): string => join(home, 'copilot-plugin');
+/** Briefy's hooks for one session, in a plugin folder that its command line names. */
+const pluginWith = (home: string, facts: string, events: EventMap): void => {
+  const plugin = pluginIn(home), hooks = hooksFor(facts, events, (command, _event, timeout) => [{ hooks: [{ type: 'command', command, timeout }] }], { reads: COPILOT_READS, longestS: LONGEST_S });
+  writeMade(join(plugin, 'plugin.json'), JSON.stringify({ name: 'briefy-session', version: '1.0.0', description: 'Briefy’s hooks for this session' }));
+  writeMade(join(plugin, 'hooks.json'), JSON.stringify({ version: 1, hooks }));
+};
+/** …and for a chat, which hears of a call alone: the rest it is told over the protocol. */
+export const COPILOT_FIRST: First = {
+  name: 'Copilot',
+  args: (home, facts) => { pluginWith(home, facts, { PreToolUse: 'PreToolUse' }); return [`--plugin-dir=${pluginIn(home)}`]; },
+  dialect: COPILOT_DIALECT, reads: COPILOT_READS, unfit: unfitForChat, closed: projectHooksOff, allowing: ['COPILOT_ALLOW_ALL'],
+};
 /** The command line of a session with no sandbox. `--session-id` takes up a session that is there, and else starts it. No allow-all:
  *  what Briefy's hook has not answered, Copilot asks about. */
 const ownArgs = (r: Opening, { home, trusts }: { readonly home: string } & Pick<OwnStart, 'trusts'>): readonly string[] => ['--session-id', r.session, `--plugin-dir=${pluginIn(home)}`, '--no-auto-update', `--secret-env-vars=${TOKEN}`, ...firstArg('--interactive', trusts === null ? r : { ...r, first: 'start' })];
 /** The user's own Copilot home as it stands, with Briefy's hooks in a plugin and its word in an instructions folder, both the tab's. */
 const inOwnHome = (o: Readied, { trusts }: OwnStart): Readonly<Record<string, string>> => {
-  const plugin = pluginIn(o.home), word = join(o.home, 'copilot-word'), theirs = variablesOf(o.environment)[WORDS] ?? '';
+  const word = join(o.home, 'copilot-word'), theirs = variablesOf(o.environment)[WORDS] ?? '';
   // Copilot runs a permission hook before its own rules and the user's, so one would ask about calls that they allow.
   const events = Object.fromEntries(Object.entries(EVENTS).filter(([event]) => event !== 'PermissionRequest'));
-  const hooks = hooksFor(o.facts, events, (command, _event, timeout) => [{ hooks: [{ type: 'command', command, timeout }] }], { reads: COPILOT_READS, longestS: LONGEST_S });
-  writeMade(join(plugin, 'plugin.json'), JSON.stringify({ name: 'briefy-session', version: '1.0.0', description: 'Briefy’s hooks for this tab' }));
-  writeMade(join(plugin, 'hooks.json'), JSON.stringify({ version: 1, hooks }));
+  pluginWith(o.home, o.facts, events);
   writeMade(join(word, 'AGENTS.md'), roomWord(o.home));
   return { ...(trusts === null ? {} : { ...HEARD_ON, COPILOT_HOME: homeTrusting(o.home, trusts) }), COPILOT_AUTO_UPDATE: 'false', [WORDS]: [theirs, word].filter((each) => each !== '').join(','), ...doorLogin(o, TOKEN) };
 };

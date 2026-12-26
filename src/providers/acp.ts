@@ -6,20 +6,21 @@ import { tryCatch } from '../core/result.js';
 import { within } from '../core/time.js';
 import { modelsOf } from './acp-models.js';
 import { acpOwn } from './acp-own.js';
-import { agree, ended, opened, opening, pictured, saidOf, type AcpOptions, type Live, type Said, type Shown, type Turn } from './acp-session.js';
+import { agree, ended, opened, opening, pictured, saidOf, sayHooked, type AcpOptions, type Live, type Said, type Shown, type Turn } from './acp-session.js';
 import { AcpError, signedOut } from './acp-wire.js';
 import { prompted, type Line } from './acp-prompt.js';
 import { resumesBy, SessionLost } from './acp-resume.js';
 import { onPathAsync } from './cli-bins.js';
 import { heartbeat } from './heartbeat.js';
 import { acpChat } from './acp-chat.js';
+import { COPILOT_FIRST } from '../workers/copilot-room.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from './types.js';
 
 /** Later ACP fronts add data here, never another provider. `mode`: the one its new sessions start in, where that is known. */
 const FRONTS = [
-  { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'], login: ['login'], mode: 'agent' },
-  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'], login: ['login'], mode: undefined },
+  { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'], login: ['login'], mode: 'agent', first: undefined },
+  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'], login: ['login'], mode: undefined, first: COPILOT_FIRST },
 ] as const;
 export type AcpInstallation = {
   readonly binary: (front: string) => string | null;
@@ -45,7 +46,7 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
   const row = (at: Pick<Candidate, 'id' | 'model' | 'short'>, pick?: string): Candidate => ({
     ...at, mark: '◇',
     effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: f.command, args: f.login }, saves: f.id,
-    open: acpChat(ctx, (its) => acpProvider({ ...ctx, ...its, bin, args: f.args, front: f.id, pick, mode: f.mode })),
+    open: acpChat(ctx, (its) => acpProvider({ ...ctx, ...its, bin, args: f.args, front: f.id, pick, mode: f.mode, first: f.first })),
     proof: () => acpProvider({ bin, args: f.args, cwd: ctx.cwd, prefix: '', alone: true, front: f.id, pick }),
   });
   return [
@@ -91,7 +92,7 @@ const RESUME_MS = 25_000;
  *  `holds`: whether the session still has the chat, asked as a turn sits: where it has not, the turn's line brings the
  *  newest turns with it. */
 export const acpProvider = (given: AcpOptions): AcpProvider => {
-  const shown: Shown = given.shown ?? { commands: [], effort: null }, o = { ...given, shown };
+  const shown: Shown = given.shown ?? { commands: [], effort: null, unasked: null }, o = { ...given, shown };
   let active: Active | null = null;
   /** The session the chat is on, and the one it was on while a line that one refused is asked in a new one. */
   let live: Live | null = null, spare: Live | null = null;
@@ -156,6 +157,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
       [kept.turn, kept.idle] = [turn, false];
     } else fails = 0;
     const at = live = kept ?? await opened(o, { owner, turn, signal: turn.abort, speak, ...pictured(words) });
+    sayHooked(at);
     // A command goes as it was typed; the first line after it brings the opening.
     const said = at.begun || req.bare === true ? words : saidOf(lines, opening(at, req));
     at.begun ||= req.bare !== true;

@@ -13,7 +13,7 @@ type Its = { readonly prefix: string; readonly own?: OwnDoor; readonly on?: Open
 export const acpChat = (ctx: CandidateContext, session: (its: Its) => AcpProvider) => (on?: OpenedOn): Provider => {
   const { own } = ctx, asYou = own?.asYou, apart = own?.apart;
   if (on === undefined || asYou === undefined || apart === undefined) return session({ prefix: ctx.prefix, ...(own === undefined ? {} : { own }) });
-  const shown: Shown = { commands: [], effort: null };
+  const shown: Shown = { commands: [], effort: null, unasked: null };
   const seat = (launch: Launch, from: OpenedOn, mine: () => boolean): Seat => {
     const prefix = ctx.prefixFor?.(launch) ?? ctx.prefix, its = session({ prefix, own: apart(mine, launch), on: from, shown, ...(launch === 'yours' ? { yours: true } : {}) });
     return { permits: () => Promise.resolve(null), holds: its.holds, provider: { ...its, stream: (req, signal) => its.stream({ ...req, prefix }, signal) } };

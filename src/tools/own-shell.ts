@@ -25,10 +25,10 @@ const coversOf = async ({ command, from }: Command, { cwd }: ToolContext, limit:
   return from === undefined || (await sameProject(cwd, from)) ? command : `in ${from}: ${command}`;
 };
 
-const nativeCommand = async (call: Command, ctx: ToolContext): Promise<Native> => {
+const nativeCommand = async (call: Command, ctx: ToolContext, kept: Snap | undefined): Promise<Native> => {
   // In the person's own launch the project was kept as the call came (`first`), and what is asked is theirs to answer.
   const limit = call.asYou === true ? await limitOn(call, ctx) : null;
-  const { why, snap } = call.asYou === true ? { why: limit ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx);
+  const { why, snap } = call.asYou === true ? { why: limit ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx, kept);
   const push = call.asYou === true && coversPushes(why) ? await pushNamed(call.command, call.from ?? ctx.cwd) : null, said = push === null ? why : `${why ?? ''}${forcedSaid(push)}`;
   return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, covers: await coversOf(call, ctx, limit), snap, why, push };
 };
@@ -58,6 +58,11 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
   /** The push each command in hand was given a yes for, and in which turn, by the command's call. */
   const named = new Map<string, Named & { readonly turnId: string }>(), unkept = new Set<string>();
+  /** The copy made for this very call before its CLI asked about it. */
+  const keptFor = (id: string | undefined, { command }: Command): Snap | undefined => {
+    const held = id === undefined ? undefined : snaps.get(id);
+    return held?.command === command ? held.snap : undefined;
+  };
   return {
     first: async (id, call, ctx) => {
       if ((await limitOn(call, ctx)) !== null) return true;
@@ -72,7 +77,7 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
     },
     pushNamed: (push, replaced) => spends(named, push, replaced),
     permit: async (call, ctx, { callId, asked }) => {
-      const { tool, input, covers, snap, why, push } = await nativeCommand(call, ctx);
+      const { tool, input, covers, snap, why, push } = await nativeCommand(call, ctx, keptFor(callId, call));
       const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input, covers }, ctx, asked);
       const copy = refused === null ? snap ?? await keptOnYes(why, call.from, ctx) : null;
       if (copy !== null && callId !== undefined) snaps.set(callId, { snap: copy, command: call.command });
