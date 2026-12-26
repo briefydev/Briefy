@@ -263,8 +263,14 @@ export const ranOne = async (adapter: WorkerAdapter, repo: string, line: string,
   const id = o.id ?? '1';
   b.store.ensureTask(id, line, 'implement');
   b.tasks.start(id, line, 'implement');
-  const stopped = o.done ?? ((booted: Booted, task: string): boolean => ['done', 'failed'].includes(rowOf(booted, task)?.state ?? ''));
+  // A pause ends the wait too: nothing here resumes it, and the row says why it paused.
+  const stopped = o.done ?? ((booted: Booted, task: string): boolean => ['done', 'failed', 'paused'].includes(rowOf(booted, task)?.state ?? ''));
+  const hung = setTimeout(() => {
+    console.log('HUNG', JSON.stringify(rowOf(b, id)));
+    for (const e of seen) console.log('SEEN', JSON.stringify(e).slice(0, 700));
+  }, 45_000);
   await untilQuiet(b.bus, SETTLED_MS, () => stopped(b, id));
+  clearTimeout(hung);
   return { b, seen, id };
 };
 
