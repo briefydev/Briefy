@@ -57,7 +57,7 @@ const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonl
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
  *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
-const holderOf = async ({ starting = () => undefined, judged = ok(null), held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'trust' | 'hooksAwaitTrust' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; /** What a daemon says of each call. */ readonly judged?: Result<null, string>; readonly opens?: RoomDoor['open'] } = {}) => {
+const holderOf = async ({ starting = () => undefined, judged = ok(null), held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; /** What a daemon says of each call. */ readonly judged?: Result<null, string>; readonly opens?: RoomDoor['open'] } = {}) => {
   const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
   mkdirSync(vendorHome);
   const jail: JailSpec = { backend: 'off', worktree: home, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
@@ -201,6 +201,24 @@ describe('a session whose hook is waited for', () => {
       const { w } = sideOf(h);
       await programs(h, 1);
       expect(h.did.slice(0, 2)).toEqual([`told ${WAITING}`, 'program 0 started']);
+      await w.close();
+    } finally { await h.end(); }
+  });
+
+  onHost('has a row that says what a longer start is for, and the sandbox with the reason where its limit is reached', async () => {
+    clocked();
+    const asked: unknown[] = [], h = await holderOf({ firstHookMs: WAIT_MS, slowStart: ({ cwd, env }) => { asked.push(cwd, env['HOME']); return Promise.resolve({ waitMs: WAIT_MS * 2, said: 'it installs', cut: 'it was cut off' }); } });
+    try {
+      const { w, said } = sideOf(h);
+      await programs(h, 1);
+      expect(h.did.slice(0, 2)).toEqual([`told ${WAITING} · it installs`, 'program 0 started']);
+      await vi.advanceTimersByTimeAsync(WAIT_MS);
+      expect([h.given.length, h.did.includes('program 0 closed')]).toEqual([1, false]);
+      await vi.advanceTimersByTimeAsync(WAIT_MS);
+      await vi.waitFor(() => { expect(said).toEqual(['runs in the sandbox: it was cut off']); });
+      expect(h.given.map((o) => 'environment' in o)).toEqual([true, false]);
+      // Asked of the tab's own variables, which name no home, and not of the holder's.
+      expect(new Set(asked)).toEqual(new Set([h.home, undefined]));
       await w.close();
     } finally { await h.end(); }
   });

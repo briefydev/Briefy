@@ -1,10 +1,13 @@
 // What an earlier life left is given back, and nothing else (task rows 83 and 86): the daemon's own temp folders a day
 // on, the run folders before this life makes any, a log past its cap, and a spent task's screenshots and old drops.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { afterBoot, clearRunFiles, sweepTempLeftovers, trimLogs } from './earlier-life.js';
 import { filedTask, freshStore } from './fixture.js';
 import { WORKER } from '../core/budgets.js';
-import { tempDir } from '../workers/fixture.js';
+import { ok } from '../core/result.js';
+import { gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import { THIS_FENCE } from '../workers/owned.js';
+import { noteRepo } from '../workers/shared-checks.js';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { keeperFiles } from '../workers/keeper-identity.js';
@@ -119,6 +122,17 @@ describe('behind the boot', () => {
       expect([await afterBoot({ store, home, tmp: home }), existsSync(cut)]).toEqual([[], true]);
       expect([await afterBoot({ store, home, tmp: home, now: dayOn() }), existsSync(cut)]).toEqual([['boot: removed 1 throwaway checkout an earlier daemon left (briefy-checkout-AbC123)'], false]);
     } finally { store.close(); }
+  });
+
+  it('removes one a daemon that has gone made at once, and says so', async () => {
+    const home = await tempDir(), store = freshStore(), repo = await tempRepo(), maker = process.pid + 1, name = `briefy-checkout-${String(maker)}.AbC123`, cut = join(home, 'checks', name);
+    mkdirSync(cut, { recursive: true });
+    await noteRepo(cut, repo);
+    gitIn(repo, ['worktree', 'add', '-q', '--detach', join(cut, 'app'), 'HEAD']);
+    const table = vi.spyOn(THIS_FENCE, 'table').mockResolvedValue(ok([])), cwds = vi.spyOn(THIS_FENCE, 'cwdsOf').mockResolvedValue(new Map([[process.pid, '/']]));
+    try {
+      expect([await afterBoot({ store, home, tmp: home }), existsSync(cut)]).toEqual([[`boot: removed 1 throwaway checkout an earlier daemon left (${name})`], false]);
+    } finally { table.mockRestore(); cwds.mockRestore(); store.close(); }
   });
 
   // Wave 5: a crash while a room holder lived kept all of `tmp` (`clearRunFiles`), and a worker's scratch with it.

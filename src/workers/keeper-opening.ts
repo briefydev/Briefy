@@ -99,14 +99,18 @@ type Holder = {
   readonly left: Pick<LeftAsking, 'keep' | 'closing'>;
   readonly doorOf: (adapter: string) => RoomDoor | undefined;
 };
-type Given = { readonly options: SpawnOptions; readonly room: Parameters<RoomDoor['open']>[1]; readonly say: () => Promise<unknown>; readonly waits: () => Promise<unknown>; readonly stopping: () => boolean; readonly at: Underway; readonly undecided: boolean };
+/** What a start of the session now takes longer for, or null. */
+type Longer = () => ReturnType<NonNullable<RoomDoor['slowStart']>>;
+const longerIn = ({ cwd }: Pick<KeeperOpen, 'cwd'>, { door: { slowStart }, environment }: Pick<Starting, 'door' | 'environment'>): Longer | undefined =>
+  (slowStart === undefined ? undefined : () => slowStart({ cwd, env: environment?.variables() ?? process.env }));
+type Given = { readonly options: SpawnOptions; readonly room: Parameters<RoomDoor['open']>[1]; readonly say: () => Promise<unknown>; readonly waits: () => Promise<unknown>; readonly stopping: () => boolean; readonly at: Underway; readonly undecided: boolean; readonly slow: Longer | undefined };
 /** A session's program. Its row is told first, for its first call may go out before its open is answered; where its hook has to
  *  be heard, once it was, as its row is the sandbox's until then. */
-const programOf = async (door: RoomDoor, waitMs: number | undefined, { options, room, say, waits, stopping, at, undecided }: Given): Promise<Worker> => {
+const programOf = async (door: RoomDoor, waitMs: number | undefined, { options, room, say, waits, stopping, at, undecided, slow }: Given): Promise<Worker> => {
   if (waitMs !== undefined) {
     await waits();
     const heard = undecided && door.hooksAwaitTrust === true ? heardElsewhere : heardFirst;
-    const worker = await heard({ door, waitMs, options, at }, room);
+    const worker = await heard({ door, waitMs, options, at, ...(slow === undefined ? {} : { slow }) }, room);
     if (stopping()) { await worker.close(); throw new Error(STOPPING); }
     await say();
     return worker;
@@ -236,8 +240,9 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     let worker: Worker | null = null;
     const trust = trustIn(s, by, { own, home, say, worker: () => worker }), held = { news, ...(trust === undefined ? {} : { trust }) };
     const kept = keptFirst(s, trust, door), room = { ...roomOf(kept === null ? s : { ...s, room: { ...s.room, first: null } }, held), ...(own === undefined ? {} : { own }) };
-    const undecided = trust?.waits.undecided() === true;
-    const began = await tryCatch(() => programOf(door, start.open ? door.firstHookMs : undefined, { options, room, say: () => say(), waits: () => setup(s, [waitsFor(s.adapter, { undecided, door })]), stopping: o.stopping, at, undecided }));
+    const undecided = trust?.waits.undecided() === true, slow = longerIn(s, by);
+    const waits = async (): Promise<unknown> => { const longer = await slow?.() ?? null; return setup(s, [waitsFor(s.adapter, { undecided, door }), ...(longer === null ? [] : [longer.said])]); };
+    const began = await tryCatch(() => programOf(door, start.open ? door.firstHookMs : undefined, { options, room, say: () => say(), waits, stopping: o.stopping, at, undecided, slow }));
     if (!began.ok) { trust?.waits.forget(); throw began.error; }
     worker = began.value;
     return { ...held, worker, notes: kept === null ? [] : [trust?.waits.line() ?? TEXT_WAITS] };

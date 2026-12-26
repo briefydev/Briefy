@@ -2,7 +2,8 @@
 // the daemon's front door (`DOORS.front`, the port and token the worker kept), proved both ways without sending
 // the token (`handshake.ts`), says hello, and from then
 // on speaks in the shapes `src/browser/protocol.ts` gives the panel: a line typed is a `turn`, a card's button
-// an `answer`, "this tab" a `context`; and hears lines, cards, the reply as it streams and the board as rows.
+// an `answer`, Stop a `stop`, "this tab" a `context`; and hears lines, cards, the reply and its steps as they come and
+// the board as rows.
 // The daemon's half (`src/clients/panel.ts`) seats it among the daemon's clients, so what it hears is what the
 // cockpit hears. The socket is the panel's own — a page, not the worker, so it lives as long as the panel is
 // open — and comes back by itself when the daemon goes away, with backoff; the lines stay (`panel-lines.ts`).
@@ -14,6 +15,8 @@ import { isRecord, must } from './page.js';
 import { drawBoard } from './panel-board.js';
 import { installLines, type Line } from './panel-lines.js';
 import { showLink } from './panel-link.js';
+import type { Step } from './panel-steps.js';
+import { installStop } from './panel-stop.js';
 import { openDoor } from './handshake.js';
 
 const BACKOFF_MIN_MS = 1000;
@@ -35,8 +38,9 @@ let trusted: WebSocket | null = null;
 let backoffMs = BACKOFF_MIN_MS;
 let retry: ReturnType<typeof setTimeout> | null = null;
 let named: Named | null = null;
-/** Why the daemon turned this session away, kept past the close that follows it; '' while it has not. */
-let refused = '';
+/** Why the daemon turned this session away, kept over the tries that follow until it says something else; null while
+ *  it has not. */
+let refused: string | null = null;
 
 const ready = (): boolean => socket !== null && socket === trusted && socket.readyState === WebSocket.OPEN;
 const send = (m: FromPanel): void => {
@@ -44,7 +48,13 @@ const send = (m: FromPanel): void => {
 };
 const lines = installLines({
   onAnswer: (questionId, answer) => { send({ type: 'answer', questionId, answer }); },
+  onGone: (line) => {
+    if (line.turnId !== undefined && turns.get(line.turnId)?.reply === line) turns.delete(line.turnId);
+  },
 });
+/** The composer's words as they would be sent. */
+const typed = (): string => (input instanceof HTMLTextAreaElement ? input.value.trim() : '');
+const stop = installStop({ onStop: (turnId) => { send({ type: 'stop', turnId }); }, empty: () => typed() === '' });
 
 const str = (p: Record<string, unknown>, key: string): string => (typeof p[key] === 'string' ? p[key] : '');
 const isRow = (v: unknown): v is { id: string; state: string; brief: string } => isRecord(v) && typeof v['id'] === 'string' && typeof v['state'] === 'string' && typeof v['brief'] === 'string';
@@ -56,9 +66,12 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | null>> = {
   line: (p) => ({ type: 'line', text: str(p, 'text'), ...(Array.isArray(p['options']) ? { options: strings(p['options']) } : {}), ...(typeof p['questionId'] === 'string' ? { questionId: p['questionId'] } : {}) }),
   answered: (p) => (typeof p['questionId'] === 'string' && typeof p['answer'] === 'string' ? { type: 'answered', questionId: p['questionId'], answer: p['answer'] } : null),
-  turn: (p) => (typeof p['input'] === 'string' ? { type: 'turn', turnId: str(p, 'turnId'), kind: str(p, 'kind'), input: p['input'] } : null),
+  turn: (p) => (typeof p['input'] === 'string' ? { type: 'turn', turnId: str(p, 'turnId'), kind: str(p, 'kind'), input: p['input'], ...(p['stops'] === true ? { stops: true } : {}) } : null),
   delta: (p) => ({ type: 'delta', turnId: str(p, 'turnId'), text: str(p, 'text') }),
   done: (p) => ({ type: 'done', turnId: str(p, 'turnId') }),
+  step: (p) => ({ type: 'step', turnId: str(p, 'turnId'), callId: str(p, 'callId'), state: str(p, 'state'), text: str(p, 'text'), ...(typeof p['now'] === 'string' ? { now: p['now'] } : {}) }),
+  doing: (p) => ({ type: 'doing', turnId: str(p, 'turnId'), text: str(p, 'text') }),
+  unstopped: (p) => ({ type: 'unstopped', turnId: str(p, 'turnId') }),
   rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow), ...(isShare(p['finished']) ? { finished: p['finished'] } : {}) } : null),
   error: (p) => ({ type: 'error', code: str(p, 'code'), text: str(p, 'text') }),
 };
@@ -78,7 +91,7 @@ const messageOf = (raw: unknown): ToPanel | null => {
 
 /** A card asked again — the daemon says what waits on every hello — is the card already drawn. */
 const card = (m: Extract<ToPanel, { type: 'line' }>): void => {
-  if (m.questionId === undefined && m.text.startsWith(FAILED)) endReplies();
+  if (m.questionId === undefined && endsReplies(m.text)) lines.closeAll();
   const known = m.questionId === undefined ? null : lines.card(m.questionId);
   if (known !== null && known.taken === undefined) return;
   const line: Line = { who: 'daemon', text: m.text, ...(m.questionId === undefined ? {} : { questionId: m.questionId, options: m.options ?? [] }) };
@@ -92,43 +105,90 @@ const taken = (questionId: string, answer: string): void => {
   c.taken = answer;
   lines.redraw(c);
 };
-/** Replies ended without their own `done`, by turn: one that was not over after all goes on where it stopped. */
-const ended = new Map<string, Line>();
-const endReplies = (): void => {
-  for (const reply of lines.closeAll()) if (reply.turnId !== undefined) ended.set(reply.turnId, reply);
-};
-/** How the daemon opens the line of a turn that failed (`src/clients/outbound.ts`): the wire sends no `done` for one and
+/** A turn begun on this connection, for as long as its reply is kept: whether the daemon stops it and says its end by id,
+ *  and whether it said so. */
+type Turn = { readonly input: string; readonly reply: Line; readonly stops: boolean; over: boolean };
+const turns = new Map<string, Turn>();
+/** How an older daemon opens the line of a turn that failed (`src/clients/outbound.ts`): it sends no `done` for one and
  *  names no turn. The same words can open the line of an answer that did not go through, while a turn runs. */
 const FAILED = 'error: ';
+const endsReplies = (text: string): boolean => text.startsWith(FAILED) && ![...turns.values()].some((t) => t.stops);
 
-/** The reply as it streams: appended while open, closed on done. */
-const replied = (turnId: string, delta: string | null): void => {
-  const again = ended.get(turnId);
-  ended.delete(turnId);
-  const reply = lines.openReply(turnId) ?? (delta === null ? null : again ?? null);
-  if (reply === null) return;
-  reply.open = delta !== null;
-  reply.text += delta ?? '';
-  lines.redraw(reply);
+/** Something of a turn's, drawn on its reply. One that only seemed over goes on where it stopped; one the daemon ended
+ *  by id takes what comes late and stays ended, since no second end would follow. */
+const goesOn = (turnId: string, change: (reply: Line) => void): void => {
+  const turn = turns.get(turnId);
+  if (turn === undefined) return;
+  turn.reply.open = !turn.over;
+  turn.reply.now = '';
+  change(turn.reply);
+  lines.redraw(turn.reply);
+  if (turn.stops && !turn.over) stop.runs(turnId, turn.input);
+};
+const ended = (turnId: string): void => {
+  stop.ended(turnId);
+  const turn = turns.get(turnId);
+  if (turn === undefined) return;
+  turn.over = turn.stops;
+  if (turn.reply.open !== true) return;
+  turn.reply.open = false;
+  lines.redraw(turn.reply);
 };
 /** A turn begun: its line, whoever's it is, and its reply. */
 const begun = (m: Extract<ToPanel, { type: 'turn' }>): void => {
-  endReplies();
+  lines.closeAll();
   if (m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
-  lines.push({ who: 'briefy', text: '', turnId: m.turnId, open: true });
+  const reply: Line = { who: 'briefy', text: '', turnId: m.turnId, open: true };
+  const stops = m.stops === true && m.turnId !== '';
+  turns.set(m.turnId, { input: m.input, reply, stops, over: false });
+  lines.push(reply);
+  if (stops) stop.runs(m.turnId, m.input);
+};
+/** A call of the turn, new or changed. */
+const stepped = ({ turnId, callId, state, text, now }: Extract<ToPanel, { type: 'step' }>): void => {
+  goesOn(turnId, (reply) => {
+    const steps = reply.steps ?? [];
+    const step: Step = { callId, state, text, ...(now === undefined ? {} : { now }) };
+    reply.steps = steps.some((s) => s.callId === callId) ? steps.map((s) => (s.callId === callId ? step : s)) : [...steps, step];
+  });
 };
 
+const refuse = (why: string): void => {
+  refused = why;
+  showLink('refused', why);
+};
+/** Anything else said is the daemon taking the connection after it turned one away. */
+const accept = (): void => {
+  if (refused === null) return;
+  refused = null;
+  showLink('connected');
+};
+type OfTurn = Extract<ToPanel, { type: 'turn' | 'delta' | 'done' | 'step' | 'doing' | 'unstopped' }>;
+const hearTurn = (m: OfTurn): void => {
+  if (m.type === 'turn') begun(m);
+  else if (m.type === 'delta') goesOn(m.turnId, (reply) => { reply.text += m.text; });
+  else if (m.type === 'step') stepped(m);
+  else if (m.type === 'doing') goesOn(m.turnId, (reply) => { reply.now = m.text; });
+  else if (m.type === 'unstopped') stop.missed(m.turnId);
+  else ended(m.turnId);
+};
 const hear = (m: ToPanel): void => {
+  if (m.type === 'error') {
+    refuse(m.text);
+    return;
+  }
+  accept();
   if (m.type === 'line') card(m);
   else if (m.type === 'answered') taken(m.questionId, m.answer);
-  else if (m.type === 'turn') begun(m);
-  else if (m.type === 'delta') replied(m.turnId, m.text);
-  else if (m.type === 'done') replied(m.turnId, null);
   else if (m.type === 'rows') drawBoard(m, (rows) => { send({ type: 'finished', rows }); });
-  else {
-    refused = m.text;
-    showLink('refused', refused);
-  }
+  else hearTurn(m);
+};
+
+/** The connection is gone: what is said while it is down is not sent again, so no turn goes on past it. */
+const cutOff = (): void => {
+  lines.closeAll();
+  turns.clear();
+  stop.clear();
 };
 
 const schedule = (): void => {
@@ -168,16 +228,13 @@ const connect = async (): Promise<void> => {
     };
     send({ type: 'hello', proof: mine });
     if (named !== null) send({ type: 'context', tabId: named.tabId, context: named.context });
-    refused = '';
-    showLink('connected');
+    if (refused === null) showLink('connected');
   });
   ws.onclose = () => {
     if (socket !== ws) return;
     socket = null;
-    // What was said while the socket was down is not sent again, so no reply goes on past it.
-    lines.closeAll();
-    ended.clear();
-    showLink(refused === '' ? 'away' : 'refused', refused);
+    cutOff();
+    showLink(refused === null ? 'away' : 'refused', refused ?? '');
     schedule();
   };
   ws.onerror = () => {
@@ -203,15 +260,16 @@ const nameTab = (v: unknown): void => {
   send({ type: 'context', tabId: named?.tabId ?? NO_TAB, context: named?.context ?? null });
 };
 
-/** The composer's words, and the copy of them that gives the field its height (`panel.css`). */
+/** The field's words changed: the copy of them that gives it its height (`panel.css`), and which button stands by it. */
 const fitField = (): void => {
   if (input instanceof HTMLTextAreaElement && input.parentElement !== null) input.parentElement.dataset['words'] = input.value;
+  stop.draw();
 };
 input.addEventListener('input', fitField);
 
 const submit = (): void => {
-  const text = input instanceof HTMLTextAreaElement ? input.value.trim() : '';
-  if (text === '' || !ready()) return;
+  const text = typed();
+  if (text === '' || refused !== null || !ready()) return;
   send({ type: 'turn', input: text });
   if (input instanceof HTMLTextAreaElement) input.value = '';
   fitField();
@@ -227,13 +285,15 @@ input.addEventListener('keydown', (e) => {
     submit();
   }
 });
-/** A starting line goes into the composer, under what is written there already, and is sent by nobody but the user. */
+/** A starting line goes into the composer, under what is written there already, and is sent by nobody but the user. It is
+ *  about the page beside the panel, so pressing it names that page. */
 for (const start of document.querySelectorAll<HTMLElement>('[data-start]')) {
   start.addEventListener('click', () => {
     if (!(input instanceof HTMLTextAreaElement)) return;
     input.value = [input.value.trim(), start.dataset['start'] ?? ''].filter((l) => l !== '').join('\n');
     fitField();
     input.focus();
+    void chrome.runtime.sendMessage({ type: 'this-tab', pageOnly: true });
   });
 }
 must('tab').addEventListener('click', () => {
@@ -248,6 +308,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const old = socket;
     socket = null;
     old?.close();
+    cutOff();
+    refused = null;
     showLink('connecting');
     backoffMs = BACKOFF_MIN_MS;
     void connect();
