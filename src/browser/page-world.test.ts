@@ -587,7 +587,14 @@ it('e97-facts: counts, modal and console facts change once; a pending request pr
   });
   const request = Promise.withResolvers<Response>();
   p.window.fetch = () => request.promise;
-  (await built('content-facts.js'))(NUMBERS.idleMs, NUMBERS.settleMs);
+  // In the page before the scripts that hear it: what it says meanwhile comes once they are there, and once.
+  const factsIn = await built('content-facts.js');
+  factsIn(NUMBERS.idleMs, NUMBERS.settleMs, 'alone');
+  Reflect.apply(Reflect.get(console, 'error'), console, ['early']);
+  expect(facts(p)).toEqual([]);
+  factsIn(NUMBERS.idleMs, NUMBERS.settleMs);
+  factsIn(NUMBERS.idleMs, NUMBERS.settleMs);
+  expect(facts(p)).toEqual([{ kind: 'console', data: { level: 'error', text: 'early' } }]);
   await vi.advanceTimersByTimeAsync(NUMBERS.idleMs);
   p.sent.length = 0;
   p.post({ briefy: 'watch', selectors: ['#list li'] });
