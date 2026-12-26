@@ -64,6 +64,8 @@ export const installFrame = (): void => {
 
   const mark: FrameMark = { frame: () => frame, holds: (el) => holds.get(el) };
   Reflect.set(globalThis, MARK, mark);
+  /** A native box in this document, as the facts script says it: passed on at once, since the page stops while one stands. */
+  document.addEventListener('data-briefy-box', (e) => { if (e instanceof CustomEvent) void chrome.runtime.sendMessage({ type: 'box', how: e.detail === 'opens' ? 'opens' : 'over' }).catch(() => undefined); });
   /** The worker's one question here: the frame's number, taken — answered once the document above holds it. */
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (a: Framed) => void) => {
     if (typeof m !== 'object' || m === null || !('type' in m) || m.type !== 'frame' || !('id' in m) || typeof m.id !== 'number') return false;

@@ -209,14 +209,25 @@ export const installFacts = (idleMs: number, settleMs: number, alone?: 'alone'):
   // A native box (T40): `alert`, `confirm` and `prompt` freeze the page until the browser answers them, and the
   // runner cannot see one — so each is marked on the document as it is called, and the runner reads the mark
   // after its act (`content-runner.ts`): the act that opened a box ends its batch. The box itself is the
-  // browser's to hear and answer (`dialogs.ts`); `beforeunload` is not a call, and leaves no mark.
+  // browser's to hear and answer (`dialogs.ts`); `beforeunload` is not a call, and leaves no mark. That a box may stand
+  // is also said while it opens, by an event a listener hears before the page stops: silence alone is a slow page.
+  const standing = (how: 'opens' | 'over'): void => { document.dispatchEvent(new CustomEvent(BOX, { detail: how })); };
+  window.addEventListener('beforeunload', () => {
+    standing('opens');
+    setTimeout(() => { standing('over'); });
+  });
   for (const name of ['alert', 'confirm', 'prompt'] as const) {
     const native: unknown = Reflect.get(window, name);
     if (typeof native !== 'function') continue;
     Reflect.set(window, name, (...args: unknown[]): unknown => {
       document.documentElement.setAttribute(BOX, name);
-      const said: unknown = Reflect.apply(native, window, args);
-      return said;
+      standing('opens');
+      try {
+        const said: unknown = Reflect.apply(native, window, args);
+        return said;
+      } finally {
+        standing('over');
+      }
     });
   }
 
