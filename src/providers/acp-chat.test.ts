@@ -3,16 +3,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import { join } from 'node:path';
-import { acpAgents, type AcpMessage } from './acp-fixture.js';
+import { acpAgents, callHookIn, type AcpMessage } from './acp-fixture.js';
 import { acpCandidates } from './acp.js';
+import * as bins from './cli-bins.js';
 import type { CandidateContext } from './index.js';
 import { FRONT } from '../core/budgets.js';
+import { ok } from '../core/result.js';
 import type { Stamped } from '../core/events.js';
 import { pngOf } from '../evals/png-fixture.js';
 import { mustBoot, NO_AUTH } from '../evals/scripted.js';
-import { tempDir, tempRepo } from '../workers/fixture.js';
+import { fireHook, tempDir, tempRepo } from '../workers/fixture.js';
 
 const BIN = '/installed/agent';
 const world: { ctx: CandidateContext | null } = { ctx: null };
@@ -46,6 +49,7 @@ afterEach(async () => {
 });
 
 const chat = async (id: string, at: { readonly cwd?: string; readonly db?: string; readonly answers?: Parameters<typeof acpAgents>[2] } = {}) => {
+  vi.spyOn(bins, 'cliVersion').mockResolvedValue(ok('1.0.129'));
   const answer: { next: Answer } = { next: ends }, seen: Stamped[] = [];
   const all = acpAgents(BIN, (m, cli) => { void (isChat(cli) ? answer.next : ends)(m, cli); }, at.answers);
   const cwd = at.cwd ?? await tempRepo();
@@ -541,6 +545,12 @@ describe('a chat on Cursor, which loads a session and offers nothing else of it'
   });
 });
 
+const cardUp = (c: Awaited<ReturnType<typeof chat>>) => vi.waitFor(() => {
+  const [up] = c.b.asker.pending();
+  if (up === undefined) throw new Error('no card is up');
+  return up;
+}, { timeout: 10_000 });
+
 describe('a command of Copilot’s that publishes', () => {
   const NAMES = ['share', 'delegate', 'remote'].map((name) => ({ name, description: 'x' }));
   const copilot = async () => { const c = await chat('acp:copilot', { answers: offering({ commands: NAMES }).answers }); await c.says([FIRST, HERE]); return c; };
@@ -553,11 +563,7 @@ describe('a command of Copilot’s that publishes', () => {
     const c = await copilot();
     await c.b.front.run('/mode full-auto');
     const turn = c.says([line, HERE]);
-    const card = await vi.waitFor(() => {
-      const [up] = c.b.asker.pending();
-      if (up === undefined) throw new Error('no card is up');
-      return up;
-    });
+    const card = await cardUp(c);
     expect([sent(c), card.text]).toEqual([[], expect.stringMatching(/posts what others can read/u)]);
     c.b.asker.answer(card.questionId, answer, 'here');
     expect([await turn, sent(c)]).toEqual([[true], sends]);
@@ -570,6 +576,42 @@ describe('a command of Copilot’s that publishes', () => {
     const c = await copilot();
     expect(await c.says(['/share file a.md', HERE], ['/remote', HERE])).toEqual([true, true]);
     expect([sent(c), c.b.asker.pending()]).toEqual([['/share file a.md', '/remote'], []]);
+  });
+});
+
+describe('a call Copilot makes by itself, whatever its own settings allow', () => {
+  /** Copilot as it was measured: its hook decides first, and only an `ask` there becomes a request to the chat. */
+  const making = (command: string, ran: string[]): Answer => async (m, cli) => {
+    const started = vi.mocked(spawn).mock.calls.filter(([bin]) => bin === BIN), hook = callHookIn(z.array(z.string()).parse(started.at(-1)?.[1]));
+    const session = sessionIn(m), call = { toolCallId: 'c1', title: command, kind: 'execute', rawInput: { command } };
+    cli.tool({ sessionUpdate: 'tool_call', ...call, status: 'pending' }, session);
+    const said = await fireHook(hook, { hook_event_name: 'PreToolUse', session_id: session, tool_use_id: 'c1', tool_name: 'Bash', tool_input: { command } });
+    const asked = said.includes('"ask"') ? await cli.request('ask', 'session/request_permission', { sessionId: session, toolCall: call, options: [{ kind: 'allow_once', optionId: 'once' }, { kind: 'reject_once', optionId: 'no' }] }) : null;
+    const runs = asked === null ? said === '' : JSON.stringify(asked.result).includes('once');
+    if (runs) ran.push(command);
+    cli.tool({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: runs ? 'completed' : 'failed', rawOutput: { content: 'x' } }, session);
+    await ends(m, cli);
+  };
+
+  const onFullAuto = async (command: string) => {
+    const c = await chat('acp:copilot'), ran: string[] = [];
+    await c.b.front.run('/mode full-auto', HERE);
+    c.answer.next = making(command, ran);
+    return { c, ran };
+  };
+
+  it.each([['y', ['git push origin main']], ['n', []]] as const)('waits for one card of the user’s where it publishes, on full-auto too: on %s it runs %j', async (answer, runs) => {
+    const { c, ran } = await onFullAuto('git push origin main');
+    const turn = c.says([FIRST, HERE]);
+    const card = await cardUp(c);
+    expect([ran, c.b.asker.pending().length]).toEqual([[], 1]);
+    c.b.asker.answer(card.questionId, answer, 'here');
+    expect([await turn, ran, c.b.asker.pending(), c.notes()]).toEqual([[true], runs, [], []]);
+  });
+
+  it('runs with no card where it is ordinary work on full-auto', async () => {
+    const { c, ran } = await onFullAuto('touch made');
+    expect([await c.says([FIRST, HERE]), ran, c.b.asker.pending(), c.notes()]).toEqual([[true], ['touch made'], [], []]);
   });
 });
 
