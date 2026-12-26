@@ -2,7 +2,7 @@
 import { toolText } from '../core/tool-text.js';
 import { byStop, startedOf } from '../core/turn-started.js';
 import { picturesOpened } from '../providers/picture.js';
-import type { RequestIdentity } from '../memory/invocation-usage.js';
+import type { RequestIdentity } from '../memory/invocation-usage.js'; import { pressedIn, type ActedRow } from '../memory/pressed.js';
 import { z } from 'zod';
 import { LATENCY, RAW } from '../core/budgets.js'; import { letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
@@ -210,7 +210,7 @@ const toolResults = async (cards: HeldByCards, calls: readonly ToolCall[], befor
 const lineOf = (t: TurnOptions): ChatMessage => ({ role: 'user', content: t.content ?? t.input, ...(t.images === undefined || t.images.length === 0 ? {} : { images: t.images }) });
 
 /** What a turn had done when it ended early (S55): the calls it ran, whether it had said a word, and how long it ran. */
-type SoFar = { readonly ran: readonly string[]; readonly open: readonly string[]; readonly said: boolean; readonly ms: number };
+type SoFar = { readonly ran: readonly string[]; readonly open: readonly string[]; readonly said: boolean; readonly ms: number; readonly pressed: string };
 /** The vendor's own word for a turn its session cut (`codex-heard.ts`), and how the chat says it. */
 const INTERRUPTED = 'interrupted';
 const CUT_BY_SESSION = 'stopped — its session interrupted it';
@@ -278,10 +278,10 @@ const sizeOf = (h: { readonly held?: number; readonly window?: number }): Pick<T
 const policyOf = (t: TurnOptions, window: number | undefined): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: 'checkpoint', limit: restartsAt(window) } } : {};
 
 /** `open`: the calls still running when the turn ended — said apart, never as run (`turn-ending.ts cut`). */
-const soFar = (ran: readonly string[], open: readonly string[], started: number, words: readonly string[]): SoFar => {
-  const left = [...open];
-  const finished = ran.filter((name) => { const at = left.indexOf(name); if (at >= 0) left.splice(at, 1); return at < 0; });
-  return { ran: finished, open, said: words.some((s) => s.trim() !== ''), ms: performance.now() - started };
+const soFar = (calls: Calls, started: number, words: readonly string[]): SoFar => {
+  const open = calls.open(), left = [...open];
+  const finished = calls.ran.filter((name) => { const at = left.indexOf(name); if (at >= 0) left.splice(at, 1); return at < 0; });
+  return { ran: finished, open, said: words.some((s) => s.trim() !== ''), ms: performance.now() - started, pressed: calls.pressed() };
 };
 
 /** A round the turn ends on: one with no calls, or a managed path's, whose vendor ran its own loop. No count of rounds
@@ -316,17 +316,18 @@ const closing = (t: TurnOptions, said: string, at: Ending): { readonly text: str
  *  Briefy's own, by the ids its dispatcher ran: a CLI's calls end where it says, a sub-agent's results are never heard
  *  here, and its Grep and Read go by Briefy's names for them. */
 const cancelled = (output: unknown): boolean => typeof output === 'object' && output !== null && 'error' in output && output.error === CANCELLED;
-const ranOf = (t: TurnOptions): { readonly ran: readonly string[]; readonly open: () => readonly string[]; readonly off: () => void } => {
-  const ran: string[] = [];
-  const open = new Map<string, string>();
+type Calls = { readonly ran: readonly string[]; readonly open: () => readonly string[]; readonly pressed: () => string; readonly off: () => void };
+const ranOf = (t: TurnOptions): Calls => {
+  const ran: string[] = [], acted: ActedRow[] = [], open = new Map<string, string>();
   const off = t.bus.subscribe((e) => {
     if (e.type === 'tool.called' && e.turnId === t.turnId) {
       ran.push(e.name);
       if (t.dispatcher.dispatched?.(t.turnId, e.callId) !== false) open.set(e.callId, e.name);
     }
     if (e.type === 'tool.result' && e.turnId === t.turnId && !cancelled(e.output)) open.delete(e.callId);
+    if (e.type === 'turn.acted' && e.turnId === t.turnId) acted.push(e);
   });
-  return { ran, open: () => [...open.values()], off };
+  return { ran, open: () => [...open.values()], pressed: () => pressedIn(acted), off };
 };
 
 /** **What was said to the turn since its last round**, each line part of it from here (`turn.steered`): the work goes on
@@ -356,7 +357,7 @@ const lighten = (t: TurnOptions, r: Reading | null, messages: readonly ChatMessa
 };
 /** Why the turn ends at this round, or null. A key's stream that is stopped just ends, with no error and no finish. */
 const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && (r.finish === 'unknown' || r.text.trim() === '') ? STOPPED : null);
-const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], end: TurnEnd): Promise<Result<TurnResult, string>> => {
+const turnOf = async (t: TurnOptions, calls: Calls, end: TurnEnd): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
   let ttftMs: number | null = null;
   const onFirstToken = (): void => { ttftMs ??= performance.now() - started; };
@@ -379,7 +380,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     finish = r.finish;
     reading = r.reading ?? reading;
     const broke = brokeOff(t, r);
-    if (broke !== null) return failed(t, { error: broke, fault: r.fault, cause: r.cause }, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
+    if (broke !== null) return failed(t, { error: broke, fault: r.fault, cause: r.cause }, soFar(calls, started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
     taken = messages;
     if (endsOn(t, r)) {
       const next = (await another(t, r, messages, cards)) ?? goingOn(r, messages, await end.due(t.signal));
@@ -390,7 +391,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     messages = [...messages, answered(r), ...(await toolResults(cards, r.calls, messages)), ...heardSince(t, cards)];
     lighten(t, r.reading, messages);
   }
-  ({ text, messages } = closing(t, text, { messages, asked, ran, replay }));
+  ({ text, messages } = closing(t, text, { messages, asked, ran: calls.ran, replay }));
   const totalMs = performance.now() - started;
   // Answered with no request to a model: nothing ran on one, and the thread holds what it held.
   const held = asks === 0 ? {} : heldOf(t, usage, reading);
@@ -407,6 +408,6 @@ export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string
     await t.turn?.taken;
     const wait = await untilFirstWord(t.provider, t.request.model);
     if (wait !== null) t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: `${t.request.model}: ${wait}` });
-    return await turnOf(t, calls.ran, calls.open, end);
+    return await turnOf(t, calls, end);
   } finally { calls.off(); end.off(); }
 };

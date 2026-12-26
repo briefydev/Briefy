@@ -289,11 +289,15 @@ describe('browser goal cancellation', () => {
     const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does }, { step: 'wait', signal: 'idle' }] }] });
     const stop = new AbortController();
     const caller = `cancel-before-goal-record-${does}`;
+    const kept: (readonly [runs: number, said: string])[] = [];
     const goals = goalsOn({
+      pressed: (said) => { kept.push([r.runs.length, said]); },
       ...r.deps, link: () => r.link, caller, mode: 'browse', zoom: null, looks: null, signal: stop.signal,
       cheap: (...args) => { if (r.runs.length > 0) stop.abort(); return r.deps.cheap(...args); },
     });
     expect(await goals.do('read List', ask().start)).toEqual(err(`${TURN_STOPPED}${acted}`));
+    // Told before the run that presses starts, and again once the run says how it ended.
+    expect(kept).toEqual(does === 'reads' ? [] : [[0, 'these may have run: click e2 "Add" · look at the page before doing any of them again'], [1, acted.slice(' · '.length)]]);
     await inTurn(caller, () => Promise.resolve());
     expect(r.runs).toHaveLength(1);
     expect(r.judged).toHaveLength(1);
@@ -773,6 +777,20 @@ describe('driveGoal', () => {
     it('are none where the press was refused before any input', async () => {
       expect(await lineOf([add, idle], () => ({ of: 'run', done: 0, error: 'step 1 click: the original target changed', facts: [], needsObservation: true }))).not.toContain('look at the page');
     });
+  });
+
+  it.each([
+    ['done', '{"pass": true}', 0],
+    ['not done', '{"pass": false, "reason": "no milk"}', 1],
+  ] as const)('keeps the presses of a goal that is %s for whoever goes on only while they are owed, and never what it typed', async (_ending, verdict, owed) => {
+    const typedWords = 'words only the page may hold', kept: string[] = [];
+    const r = rig({ page: page(), verdict, plans: [{ steps: [{ step: 'type', ref: 'e1', text: typedWords }, { step: 'click', ref: 'e2', does: 'changes' }, { step: 'wait', signal: 'idle' }] }, { steps: [] }] });
+    const goals = goalsOn({ ...r.deps, pressed: (said) => { kept.push(said); }, link: () => r.link, caller: `owed-${String(owed)}`, mode: 'browse', zoom: null, looks: null });
+    const ended = await goals.do('add milk to the list', ask().start);
+    expect(ended.ok && ended.value.done).toBe(owed === 0);
+    expect(kept[0]).toContain('these may have run: click e2 "Add"');
+    expect(kept.slice(-1).filter((said) => said !== '')).toHaveLength(owed);
+    expect(kept.join('\n')).not.toContain(typedWords);
   });
 
   describe('a check that missed', () => {

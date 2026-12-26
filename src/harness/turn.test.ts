@@ -449,6 +449,16 @@ describe('a cut turn says it was cut and what it had done (S55)', () => {
     expect(error).toMatch(line('search'));
   });
 
+  it('a turn stopped in a browser goal names what the goal pressed, and never that nothing came of it', async () => {
+    const error = await stoppedAfter((bus) => {
+      bus.emit({ type: 'tool.called', turnId: 't1', callId: 'm1', name: 'browser', input: {} });
+      bus.emit({ type: 'turn.acted', turnId: 't1', goal: 'g1', said: 'these may have run: click e2 "Send"' });
+      bus.emit({ type: 'turn.acted', turnId: 't1', goal: 'g2', said: 'these may have run: click e3 "Add"' });
+      bus.emit({ type: 'turn.acted', turnId: 't1', goal: 'g2', said: '' });
+    }, (_turnId, callId) => callId === 'm1');
+    expect(error).toMatch(new RegExp(`^${STOPPED}, \\d+ s in\\. Ran: no tool\\. Not finished: browser\\. Browser: these may have run: click e2 "Send"\\. It had said nothing yet\\.$`, 'u'));
+  });
+
   it('a turn its vendor’s session cut says that, never a bare “interrupted”', async () => {
     const { error } = await run(null);
     expect(error).toMatch(/^stopped — its session interrupted it, \d+ s in\. Ran: recall\. Its words so far stand\.$/u);

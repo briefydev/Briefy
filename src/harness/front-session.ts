@@ -29,7 +29,7 @@ import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { byStop, startedOf } from '../core/turn-started.js';
 import { runTurn, type TurnOptions, type TurnResult } from './turn.js';
-import { sinceStart } from './chat-start.js';
+import { sinceStart } from './chat-start.js'; import { withPresses } from '../memory/pressed.js';
 import { fuller, shownLess } from '../workers/mask.js'; import { chatIs } from '../workers/kept-out.js';
 import { picturesFull } from '../providers/picture.js';
 
@@ -286,7 +286,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   await rejoined(s, t.launch);
   await tuned(s);
   s.last = t.turnId;
-  const carry = carriedTo(s, t);
+  const carry = withPresses(s, t, carriedTo(s, t), () => sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)));
   const held = s.provider.keepsHistory ? s.provider.heldTokens : undefined;
   const base = shared(s, t);
   const parent = parentOf(s, t);

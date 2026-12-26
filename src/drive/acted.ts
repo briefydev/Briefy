@@ -16,6 +16,8 @@ export type Acted = {
   readonly said: () => string;
   /** An unfinished ending with the presses in its line; a finished one as it is. */
   readonly ending: <T extends Ending>(o: T) => T;
+  /** The goal is done: whoever goes on has nothing to be told of its presses. */
+  readonly over: () => void;
 };
 
 /** The most presses one line names. */
@@ -41,8 +43,10 @@ const kept = (steps: readonly RunStep[], ran: Ran, basis?: Look): readonly Press
   return steps.flatMap((s, i) => (mayChange(s) && (i < ran.done || i === failedAt) ? [{ said: pressSaid(s, basis), ran: i < ran.done }] : []));
 };
 
-export const actedOn = (): Acted => {
+/** `keep` hears the presses in words each time they change, before the run that makes them starts; '' for none. */
+export const actedOn = (keep: (said: string) => void = () => undefined): Acted => {
   const presses: Press[] = [];
+  let last = '';
   const said = (): string => {
     const ran = presses.filter((p) => p.ran).map((p) => p.said);
     const maybe = [...new Set(presses.filter((p) => !p.ran && !ran.includes(p.said)).map((p) => p.said))];
@@ -53,6 +57,12 @@ export const actedOn = (): Acted => {
       'look at the page before doing any of them again',
     ].join(' · ');
   };
+  const tell = (): void => {
+    const now = said();
+    if (now === last) return;
+    last = now;
+    keep(now);
+  };
   return {
     on: (h) => ({
       ...h,
@@ -60,13 +70,16 @@ export const actedOn = (): Acted => {
         const from = presses.length;
         // Kept as unknown until the run says how it ended, so a goal cut off in the middle of one still names them.
         presses.push(...steps.filter(mayChange).map((s) => ({ said: pressSaid(s, basis), ran: false })));
+        tell();
         const ran = await h.run(steps, basis);
         if (ran.ok) presses.splice(from, presses.length, ...kept(steps, ran.value, basis));
+        tell();
         return ran;
       },
     }),
     said,
     ending: (o) => (o.done || presses.length === 0 ? o : { ...o, line: `${o.line} · ${said()}` }),
+    over: () => { presses.length = 0; tell(); },
   };
 };
 /** The caller's own record, or one for this goal alone. */
