@@ -486,7 +486,6 @@ export const settingsView = z.object({
   /** The browser door kept by `/browser always`: '' while a card asks each time. */
   browser: z.string(),
   learn: z.object({ idle: z.boolean(), decisions: z.boolean() }),
-  eye: z.boolean(),
   linear: z.object({ connected: z.boolean(), team: z.string() }),
   slack: z.object({ connected: z.boolean(), paired: z.boolean() }),
   /** A relay is written in the config; whether it answers is the client's `relay` already. */

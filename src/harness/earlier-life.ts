@@ -19,13 +19,15 @@ import { plural } from '../core/words.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { forgetWorkerPlugins } from '../workers/vendor-home.js';
 import { removeWhere, setAsideBefore } from '../workers/left-behind.js';
+import { dropEndedCopies } from '../workers/left-copies.js';
 import { CHAT_PICTURES, CHECKOUT_PICTURES, scratchKey } from '../workers/scratch.js';
 import { namedCheckouts } from './reclaim.js';
 import { EDITS } from './snapshot.js';
 
 const DAY_MS = 86_400_000;
 /** The daemon's own temp folders, by the prefix each maker gives them: a re-gate's throwaway checkout
- *  (`throwaway.ts`, now under the home), a folder probe's own git (`inspect.ts`). A day untouched is an earlier life's. */
+ *  (`throwaway.ts`, now under the home), a folder probe's own git (`inspect.ts`). A day untouched is an earlier life's;
+ *  a checkout whose maker is gone and that nothing uses goes at once (`workers/left-copies.ts`). */
 const LEFT: readonly string[] = ['briefy-checkout-', 'briefy-inspect-'];
 /** What a run keeps under the home while it lives, each made again by the next: a terminal's FIFO and tty name
  *  (`workers/pty.ts` before task row 128: an older Briefy's home still holds them), a jailed CLI's launcher (`workers/codex.ts`), a forwarder's socket (`workers/forward.ts`), an
@@ -82,12 +84,12 @@ const spentShots = (store: Pick<Store, 'tasks'>, now: number) => {
 /** Behind the boot: the temp dir's leftovers, the plugins a worker's CLI fetched, spent tasks' screenshots and old
  *  dropped pictures — each line to log, one per kind that removed anything. */
 export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks' | 'goals'>; readonly home: string; readonly tmp?: string; readonly now?: number }): Promise<readonly string[]> => {
-  const now = o.now ?? Date.now(), named = namedCheckouts(o.store), live = new Set((named ?? []).map((c) => scratchKey(c)));
+  const now = o.now ?? Date.now(), named = namedCheckouts(o.store), live = new Set((named ?? []).map((c) => scratchKey(c))), checks = join(o.home, basename(paths.checks));
   const weekOld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), olderThan(join(o.home, dir), now, WORKER.reclaimAfterDays));
   const unheld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), async (name) => named !== null && !live.has(name) && (await olderThan(join(o.home, dir), now, 0)(name)));
   const [temp, cut, plugins, shots, drops, chat, edits, scratch, pages, aside] = await Promise.all([
     sweepTempLeftovers(o.tmp ?? tmpdir(), now),
-    sweepTempLeftovers(join(o.home, basename(paths.checks)), now),
+    sweepTempLeftovers(checks, now).then(async (aged) => [...aged, ...(await dropEndedCopies(checks))]),
     forgetWorkerPlugins(join(o.home, 'vendor')),
     removeWhere(join(o.home, 'shots'), spentShots(o.store, now)),
     weekOld('drops'),

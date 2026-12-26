@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import type { Profile } from '../harness/modes.js';
 import { routeKey, type Command, type KeyContext } from './keymap.js';
-import { call } from './keymap-cmd.js';
+import { call, DOUBLE_MS } from './keymap-cmd.js';
 import { PICKER_SHUT } from './keymap-screens.js';
 import type { Login } from './state.js';
 import { BOARD_PANE, BOARD_TABS, DIFF_PANE, DOCK_PANE, emptyCockpit, focusPane, openingCockpit, scrolledIn, selectBoardTab, showIn, tabOf, type Cockpit } from './cockpit-tree.js';
@@ -408,15 +408,28 @@ describe('↑ takes a queued line back (C3)', () => {
     expect(routeKey(keyContext({ key: up, queued: 0 }))).toContainEqual({ type: 'edit', action: { type: 'up' } });
   });
 
-  // The follow-ups box's other key (the design, 2026-10-22), on an empty line only. Enter there stopped the answer, and the
-  // work began again from its start (2026-12-13): a waiting line goes to the running turn by itself, so Enter stops nothing.
-  it('stops the answer on Esc, lines waiting or not, and stops nothing on Enter', () => {
+  it('stops the answer on Esc, lines waiting or not, and on Enter only with a line waiting, an empty draft and a press of its own', () => {
     const esc = { ...NO_KEYS, escape: true };
     const enter = { ...NO_KEYS, return: true };
     expect(routeKey(keyContext({ key: esc, busy: true, queued: 2 }))).toEqual([call('turn.cancel')]);
-    expect(routeKey(keyContext({ key: enter, busy: true, queued: 2 }))).not.toContainEqual(call('turn.cancel'));
+    const stop = call('turn.cancel', { turnId: 't7' }), waiting = { key: enter, busy: true, turn: 't7', queued: 2, now: 50_000 };
+    const after = (ms: number): ReturnType<typeof keyContext>['ui'] => ({ ...keyContext().ui, lastEnter: 50_000 - ms });
+    expect(routeKey(keyContext({ ...waiting, ui: after(DOUBLE_MS) }))).toEqual([{ type: 'send-now' }, stop]);
+    expect(routeKey(keyContext({ ...waiting, ui: after(DOUBLE_MS - 1) }))).toEqual([{ type: 'submit' }]);
+    expect(routeKey(keyContext({ ...waiting, queued: 0, ui: after(DOUBLE_MS) }))).toEqual([{ type: 'submit' }]);
+    // No turn to name yet: a stop that names none is refused.
+    expect(routeKey(keyContext({ ...waiting, turn: null, ui: after(DOUBLE_MS) }))).toEqual([{ type: 'submit' }]);
     expect(routeKey(keyContext({ key: esc, busy: true, queued: 0 }))).toEqual([call('turn.cancel')]);
     expect(routeKey(keyContext({ key: enter, busy: true, queued: 2, editor: { ...keyContext().editor, text: 'more' } }))).toEqual([{ type: 'submit' }]);
+  });
+
+  it('leaves Enter to a card that is up: it answers the card, or brings a hidden one back, and never stops the answer', () => {
+    const at = (over: Partial<ReturnType<typeof keyContext>['ui']>): ReturnType<typeof routeKey> =>
+      routeKey(keyContext({ key: { ...NO_KEYS, return: true }, busy: true, turn: 't7', queued: 2, now: 50_000, question: PERMISSION, focus: 'card', ui: { ...keyContext().ui, ...over } }));
+    const taken = at({ choice: 1 });
+    expect(taken).toEqual(routeKey(keyContext({ key: { ...NO_KEYS, return: true }, question: PERMISSION, focus: 'card', ui: { ...keyContext().ui, choice: 1 } })));
+    expect(taken).toContainEqual(expect.objectContaining({ type: 'call', method: 'question.answer' }));
+    expect(at({ cardHidden: PERMISSION.questionId })).toEqual([{ type: 'patch', patch: { cardHidden: null } }]);
   });
 
   // Front-door E2: on 2026-10-27 ten ^C each stopped whichever waiting line had just begun. A stop names the turn on show.

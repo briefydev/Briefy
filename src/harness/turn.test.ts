@@ -479,14 +479,14 @@ const SAID_NOTHING = 'The answer came back with no words. Ran: recall ×8. Left:
 describe('a line said while the answer works, and an answer with no words (2026-12-13)', () => {
   it('joins the running turn at its next round, or keeps it going where it was about to end', async () => {
     for (const at of [0, 1]) {
-      const sent: ChatRequest[] = [], said = [[], []].map((_, i) => (i === at ? ['also the docs'] : []));
+      const sent: ChatRequest[] = [], said = [[], []].map((_, i) => (i === at ? [{ text: 'also the docs', ref: 'r1' }] : []));
       const script: readonly (readonly StreamEvent[])[] = [recalling(0), [{ type: 'delta', text: 'node is 24.' }], [{ type: 'delta', text: 'and the docs say so.' }]];
       const { result, events } = await asked(rounds(script, sent), undefined, undefined, { inbox: () => said.shift() ?? [] });
       expect(sent).toHaveLength(at + 2);
       expect(sent.at(-1)?.messages.at(-1)).toEqual({ role: 'user', content: 'also the docs' });
       // Nothing done before the line is lost or done again.
       expect(sent.at(-1)?.messages.filter((m) => m.role === 'tool')).toHaveLength(1);
-      expect(events.filter((e) => e.type === 'turn.steered')).toMatchObject([{ input: 'also the docs' }]);
+      expect(events.filter((e) => e.type === 'turn.steered')).toMatchObject([{ input: 'also the docs', ref: 'r1' }]);
       expect(result.ok && result.value.messages.filter((m) => m.role === 'user')).toHaveLength(2);
     }
   });
@@ -510,7 +510,7 @@ describe('a line said while the answer works, and an answer with no words (2026-
   it('goes on from an answer its vendor paused, sent back alone, whatever was said meanwhile', async () => {
     const sent: ChatRequest[] = [], replay: readonly ReplayBlock[] = [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } }];
     const paused: StreamEvent = { type: 'done', usage: { ...EMPTY_USAGE, searches: 1 }, finish: 'paused', providerTtftMs: null, replay };
-    let inbox = ['and this'];
+    let inbox = [{ text: 'and this' }];
     const { result } = await asked(rounds([[paused], [{ type: 'delta', text: 'Done.' }], [{ type: 'delta', text: 'That too.' }]], sent), undefined, undefined, { inbox: () => { const lines = sent.length < 2 ? [] : inbox; if (lines.length > 0) inbox = []; return lines; } });
     expect(sent[1]?.messages.at(-1)).toEqual({ role: 'assistant', content: '', toolCalls: [], replay });
     expect([sent.length, result.ok && result.value.text, result.ok && result.value.usage.searches]).toEqual([3, 'That too.', 1]);
@@ -578,7 +578,7 @@ describe('a line said while the answer works, and an answer with no words (2026-
 
   it('takes no line once it is being stopped, and keeps one it took before its vendor failed', async () => {
     for (const how of ['stopped', 'failed'] as const) {
-      const stop = new AbortController(), sent: ChatRequest[] = [], kept: (readonly ChatMessage[])[] = [], inbox = ['also the docs'];
+      const stop = new AbortController(), sent: ChatRequest[] = [], kept: (readonly ChatMessage[])[] = [], inbox = [{ text: 'also the docs' }];
       const first = rounds([recalling(0)], sent);
       const provider: Provider = { ...first, async *stream(req) {
         if (sent.length > 0) { yield { type: 'error', message: 'overloaded' }; return; }
@@ -586,7 +586,7 @@ describe('a line said while the answer works, and an answer with no words (2026-
         if (how === 'stopped') stop.abort();
       } };
       await asked(provider, undefined, undefined, { signal: stop.signal, inbox: () => inbox.splice(0), cut: (messages) => { kept.push(messages); } });
-      expect([inbox, kept[0]?.some((m) => m.role === 'user' && m.content === 'also the docs')]).toEqual(how === 'stopped' ? [['also the docs'], false] : [[], true]);
+      expect([inbox, kept[0]?.some((m) => m.role === 'user' && m.content === 'also the docs')]).toEqual(how === 'stopped' ? [[{ text: 'also the docs' }], false] : [[], true]);
     }
   });
 

@@ -15,7 +15,7 @@ import { cutClosed, uncut } from '../workers/daemon-git.js';
 import { packagesFor, regiven, type Packages } from '../workers/check-packages.js';
 import { type Git as Runner } from '../workers/deps.js';
 import { detectJailBackend, jailFor } from '../workers/jail.js';
-import { gitWritableOf } from '../workers/checkout-common.js'; import { openCheckout, type Throwaway } from '../workers/shared-checks.js';
+import { gitWritableOf } from '../workers/checkout-common.js'; import { noteRepo, openCheckout, type Throwaway } from '../workers/shared-checks.js'; import { copyName } from '../workers/left-copies.js';
 import { installArgs, PACKAGE_LOCKS } from '../workers/kept-install.js';
 import { command } from './verify.js';
 
@@ -51,7 +51,8 @@ export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonl
   if (open !== null) return ok(open);
   // Under Briefy's home, which every other jail is denied. Its folder goes with it, spelled as its pin is keyed (`cutClosed`, `gitWritableOf`).
   await mkdir(paths.checks, { recursive: true });
-  const home = await realpath(await mkdtemp(join(paths.checks, 'briefy-checkout-')));
+  const home = await realpath(await mkdtemp(join(paths.checks, copyName())));
+  await noteRepo(home, repo);
   const dir = join(home, 'app');
   const cut = await cutClosed(git, repo, dir, ref);
   if (!cut.ok) {

@@ -107,7 +107,7 @@ const wordsOf = (content: unknown): string => (Array.isArray(content) ? content.
 const userStep = (item: Readonly<Record<string, unknown>>, h: Heard): Step => {
   if (!h.asked) return nothing({ ...h, asked: true });
   const said = wordsOf(item['content']);
-  return said === '' ? nothing(h) : { heard: h, out: [{ type: 'steered', text: said }], ended: false };
+  return said === '' ? nothing(h) : { heard: h, out: [{ type: 'steered', text: said, ref: text(item['clientId']) || undefined }], ended: false };
 };
 
 /** A message started or ended: its phase noted, and whatever of it was never streamed said now. */

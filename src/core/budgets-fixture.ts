@@ -7,3 +7,6 @@ export const firstEventAt = (real: typeof Budgets, ms: number): Record<string, u
 
 /** `budgets.ts` with a managed round's clock (the chat's tool loop on a plan login) at `ms`. */
 export const managedRoundAt = (real: typeof Budgets, ms: number): Record<string, unknown> => ({ ...real, LATENCY: { ...real.LATENCY, managedRoundTimeoutMs: ms } });
+
+/** `budgets.ts` with the progress watch's clock ten times as fast: its quiet window, and the poll behind `fs.watch`. */
+export const quickWatch = (real: typeof Budgets): Record<string, unknown> => ({ ...real, PROGRESS: { ...real.PROGRESS, quietMs: 200, pollMs: 500 } });

@@ -399,7 +399,7 @@ it.each([
     expect(seen.flatMap((e) => e.type === 'task.started' && e.taskId === '1' ? [e.taskId] : [])).toEqual(sessions.map(() => '1'));
     const reviewed = board(b.store, '1')?.review;
     expect(reviewed?.blocking).toBe(0);
-    expect(reviewOnRecord(b.store, '1')).toContain('nit WORK.md:1 — not a blocker, as its check passes after the one fix round — fix arithmetic');
+    expect(reviewOnRecord(b.store, '1')).toContain('fixed WORK.md:1 — not a blocker, as its check passes after the one fix round — fix arithmetic');
     const identity = { id: original.id, worktree: original.worktree, branch: original.branch, brief: original.brief, state: 'done' };
     expect(completed.map((row, index) => feedbackCompletion(row, index === 0 ? 'original-session' : session))).toMatchObject([identity, identity]);
     expect(gitIn(cwd, ['rev-parse', original.branch])).not.toBe(tip);

@@ -1,0 +1,103 @@
+// Pictures of the built side panel in each of its states, at two widths in both themes, for a person to look at:
+//   BRIEFY_HOME=$(mktemp -d) bun scripts/panel-shots.mts <folder>
+// It starts a real Chrome with the extension in it, paired with a daemon's front door whose client is a script
+// (`src/evals/panel-stand.ts`). It exits 1 where a state never came up or the page scrolls sideways.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { scriptedClient, type ScriptedClient } from '../src/clients/panel-fixture.js';
+import { ok } from '../src/core/result.js';
+import { boardRow } from '../src/evals/board-fixture.js';
+import { onStand } from '../src/evals/browser-stand.js';
+import { held } from '../src/evals/kit.js';
+import { openPanel, SIDEWAYS, type OpenPanel, type PanelView } from '../src/evals/panel-stand.js';
+
+const WIDTHS = [400, 320];
+const THEMES = ['dark', 'light'] as const;
+const stamp = { seq: 1, at: 0, repo: '' };
+
+const REPLY = `## What changed
+The upload route now **limits each account** to *ten* files a minute. ~~Twenty~~ was too many.
+A second line of the same paragraph, with \`src/upload.ts\` in it.
+
+- Reads the account from the session
+- Answers \`429\` with a \`Retry-After\`
+  - and says so in the log
+
+1. Run the check
+2. Open the [pull request](https://github.com/example/app/pull/42)
+
+> The limit is per account, not per address.
+
+\`\`\`ts
+export const limit = perMinute({ files: 10, by: (request) => request.session.account, answer: 429 });
+\`\`\`
+
+| Route | Limit |
+|---|---|
+| /upload | 10 a minute |
+| /avatar | none |
+
+---
+
+A page's own words stay words: <img src=x onerror=alert(1)> and [this](javascript:alert(1)).`;
+
+type Scene = { readonly door?: PanelView['door']; /** What the daemon says once the panel is up. */ readonly say?: (c: ScriptedClient) => void; /** Holds once the state is drawn. */ readonly until: string; readonly after?: (p: OpenPanel) => Promise<unknown> };
+
+const said = (c: ScriptedClient, turnId: string, input: string, reply: string): void => {
+  c.emit({ type: 'turn.started', turnId, kind: 'chat', input, ...stamp });
+  c.emit({ type: 'turn.delta', turnId, text: reply, ...stamp });
+  c.emit({ type: 'turn.done', turnId, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp });
+};
+const working = (c: ScriptedClient): void => {
+  said(c, 't1', 'Tell #launch the release is out', 'The message is written. It goes out once you allow it.');
+  c.emit({ type: 'question.asked', questionId: 'q1', text: 'Send this message in Slack?\nTo #launch, from your account', options: ['Allow', 'Deny'], ...stamp });
+};
+
+const SCENES: Readonly<Record<string, Scene>> = {
+  'first-open': { until: `document.querySelector('#welcome').checkVisibility()` },
+  card: { say: working, until: `document.querySelectorAll('.answers button').length === 2` },
+  answered: { say: (c) => { working(c); c.emit({ type: 'question.answered', questionId: 'q1', answer: 'Allow', ...stamp }); }, until: `document.querySelector('.took') !== null` },
+  folded: { say: working, until: `document.querySelectorAll('#rows .row').length > 0 && document.querySelector('.answers') !== null`, after: (p) => p.read(`document.querySelector('#board summary').click()`) },
+  reply: { say: (c) => { said(c, 't1', 'What did you change?', REPLY); }, until: `document.querySelector('.line.briefy hr') !== null`, after: (p) => p.read(`document.querySelector('#lines').scrollTop = 0`) },
+  'reply-end': { say: (c) => { said(c, 't1', 'What did you change?', REPLY); }, until: `document.querySelector('.line.briefy hr') !== null`, after: (p) => p.read(`document.querySelector('#lines').scrollTop = 1e6`) },
+  streaming: { say: (c) => { c.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'And now?', ...stamp }); c.emit({ type: 'turn.delta', turnId: 't1', text: 'Now I am **reading the', ...stamp }); }, until: `document.querySelector('.line.open strong') !== null` },
+  connecting: { door: 'silent', until: `document.body.dataset.link === 'connecting'` },
+  'not-connected': { door: 'closed', until: `document.body.dataset.link === 'away'` },
+  'not-paired': { door: 'unpaired', until: `document.body.dataset.link === 'unpaired'` },
+};
+
+const folder = process.argv[2];
+if (folder === undefined) {
+  console.error('usage: bun scripts/panel-shots.mts <folder>');
+  process.exit(2);
+}
+const out = resolve(folder);
+mkdirSync(out, { recursive: true });
+
+const board = [boardRow(0, 'done'), boardRow(1, 'running'), { ...boardRow(2, 'done'), state: 'failed' }];
+const daemon = scriptedClient({ 'board.list': board });
+
+const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
+  const scene = SCENES[name];
+  if (scene === undefined) throw new Error(`no scene ${name}`);
+  const panel = await openPanel(chrome, { ...view, ...(scene.door === undefined ? {} : { door: scene.door }) });
+  if (scene.door === undefined) await panel.until(`document.querySelectorAll('#rows .row').length === ${String(board.length)}`);
+  scene.say?.(daemon);
+  await panel.until(scene.until);
+  await scene.after?.(panel);
+  const file = `${name}-${String(view.width)}-${view.theme ?? 'dark'}.png`;
+  writeFileSync(join(out, file), await panel.png());
+  const wide = await panel.read(SIDEWAYS);
+  await panel.close();
+  return [`${file} does not scroll sideways`, wide === 0];
+};
+
+const views = WIDTHS.flatMap((width) => THEMES.map((theme) => ({ width, theme })));
+const groups = await onStand('panel-shots', () => Promise.resolve({ close: () => Promise.resolve() }), (_s, chrome) =>
+  Object.keys(SCENES).map((name) => [name, async () => {
+    const checks: (readonly [string, boolean])[] = [];
+    for (const view of views) checks.push(await taken(chrome, name, view));
+    return held(checks);
+  }] as const), { front: () => Promise.resolve(ok(daemon.client)) });
+console.log(`pictures → ${out}`);
+process.exit(groups.every((g) => g.samples.every((s) => s.ok)) ? 0 : 1);
