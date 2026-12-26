@@ -1,6 +1,6 @@
 // Briefy's plugin in an OpenCode or a Kilo tab, as each real CLI loads it on a terminal, with a model stood in on loopback.
 import { join } from 'node:path';
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
 import { describe, expect, vi, type TestContext } from 'vitest';
@@ -249,45 +249,4 @@ describe('a sandboxed Kilo tab with a key given to Briefy', () => {
       for (const { host, login } of turnsOf(tab)) expect({ host, login }).toEqual({ host: ACCOUNT_HOST, login: 'Bearer anonymous' });
     });
   }
-});
-
-describe('timing', () => {
-  onHost('says how long an OpenCode 1 tab on the user’s setup takes to open', { timeout: 6 * RUN_MS }, async (ctx) => {
-    const file = onPath('opencode-1.18.33');
-    needs(ctx, { 'opencode 1.18.33 on the PATH': file !== null });
-    if (file === null) return;
-    const { root, cwd, home, facts } = await placed();
-    for (const n of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']) vi.stubEnv(n, undefined);
-    const model = await standIn(turnOf('bash')), rows: object[] = [];
-    const global = join(root, '.config', 'opencode'), project = join(cwd, '.opencode');
-    const { HTTPS_PROXY: _closed, ...said } = standInOnly(CLIS[0], model.url, global);
-    const forget = (): void => { for (const n of ['node_modules', 'package-lock.json', 'package.json']) rmSync(join(global, n), { recursive: true, force: true }); rmSync(join(root, '.npm'), { recursive: true, force: true }); rmSync(join(root, '.cache'), { recursive: true, force: true }); };
-    const once = async (name: string, briefy: boolean): Promise<void> => {
-      const from = performance.now(), at: Record<string, number> = {};
-      const mark = (k: string): void => { at[k] ??= Math.round(performance.now() - from); };
-      const watch = watchHooks(facts, (h) => { if (h.hook_event_name === 'SessionStart') mark('hook'); return Promise.resolve(null); }, 'pass');
-      const { tab, drawn, shows } = opened({ file, cwd, jail: unjailed(),
-        args: opencodeArgs({ session: '', resume: false, cli: { file, version: '1.18.33', note: '' } }),
-        env: { ...workerEnv(), ...ROOM_TERMINAL, ...(briefy ? opencodeHome({ home, facts, cwd, own: OWN }) : {}), ...said } });
-      try {
-        await until(() => {
-          if (drawn() !== '') mark('firstByte');
-          if (shows(PROVIDER)) mark('screen');
-          return at['screen'] !== undefined && (!briefy || at['hook'] !== undefined);
-        }, TURN_MS).catch(() => { mark('gaveUp'); });
-      } finally { if (tab.ok) await tab.value.kill(); watch.close(); }
-      rows.push({ name, ...at });
-      console.log('TIMED', JSON.stringify({ name, ...at, installed: existsSync(join(global, 'node_modules', '@opencode-ai')) }));
-    };
-    await once('package there, new database', true);
-    await once('package there, database there', true);
-    forget(); await once('package missing, with the plugin', true);
-    await once('again', true);
-    forget(); await once('package missing, plain', false);
-    forget(); await once('package missing, with the plugin, second time', true);
-    mkdirSync(project, { recursive: true });
-    await once('new checkout with .opencode', true);
-    await once('the same checkout again', true);
-    model.close(); vi.unstubAllEnvs();
-  });
 });

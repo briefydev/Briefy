@@ -3,10 +3,22 @@ on:
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
-  goal:
-    name: hook
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  timing:
+    name: ${{ matrix.case }} · ${{ matrix.os }} · ${{ matrix.run }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+        case: [cold, checkout-config, checkout-package, plain, killed-at-45s, killed-in-install]
+        run: [1, 2, 3]
+        include:
+          # Its npm goes through loopback, so its times are not compared with the others'.
+          - { os: ubuntu-24.04, case: npm-requests, run: 1 }
+          - { os: macos-latest, case: npm-requests, run: 1 }
+    env:
+      OPENCODE: 1.18.33
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -14,20 +26,17 @@ jobs:
       - run: |
           npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
           echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm ci
-      - run: sudo apt-get install -y bubblewrap
-      # The OpenCode and Kilo releases `src/workers/opencode-plugin.test.ts` names, on the PATH as `<cli>-<version>`. Each comes
-      # from its package for this one system: the package a person installs holds no program until its install script ran.
+      # The release for this one system, on the PATH as `opencode-<version>`: the package a person installs holds no program
+      # until its install script ran.
       - run: |
-          releases=$(sed -n "s/^  { cli: '\([^']*\)', version: '\([^']*\)', pkg: '\([^']*\)'.*/\1 \2 \3/p" src/workers/opencode-plugin.test.ts)
-          test -n "$releases"
-          system=$(node -p '`${process.platform}-${process.arch}`')
+          package="opencode-$(node -p '`${process.platform}-${process.arch}`')"
           mkdir "$RUNNER_TEMP/tab-clis"
-          while read -r cli version package; do
-            npm install --global --prefix "$RUNNER_TEMP/$cli-$version" --ignore-scripts "$package-$system@$version" < /dev/null
-            ln -s "$RUNNER_TEMP/$cli-$version/lib/node_modules/$package-$system/bin/$cli" "$RUNNER_TEMP/tab-clis/$cli-$version"
-            test -x "$RUNNER_TEMP/tab-clis/$cli-$version"
-          done <<< "$releases"
+          npm install --global --prefix "$RUNNER_TEMP/opencode" --ignore-scripts "$package@$OPENCODE"
+          ln -s "$RUNNER_TEMP/opencode/lib/node_modules/$package/bin/opencode" "$RUNNER_TEMP/tab-clis/opencode-$OPENCODE"
+          test -x "$RUNNER_TEMP/tab-clis/opencode-$OPENCODE"
           echo "$RUNNER_TEMP/tab-clis" >> "$GITHUB_PATH"
-      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/workers/opencode-plugin.test.ts -t 'timing' --reporter verbose
+      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/workers/opencode-timing.test.ts --reporter verbose
+        env:
+          TIMED_CASE: ${{ matrix.case }}
+          TIMED_RUN: ${{ matrix.run }}
