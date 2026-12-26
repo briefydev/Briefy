@@ -1706,12 +1706,15 @@ in the sandbox too:
     pictures of earlier lines and does not send them again: attach one once more if the chat needs it.
   - Where Cursor or Copilot can open a saved session again, each of the two goes on with its whole conversation instead,
     after a restart and after its process has ended, on the folder, model, mode and tool servers of today. Where the CLI
-    cannot, or has the session no longer, that session starts new on the summary and a note says so.
+    cannot, has the session no longer, or gives Briefy no way to learn what a new session may do today, that session
+    starts new on the summary and a note says so.
   - Where a Cursor or Copilot session that has answered refuses a line before anything came of it, the line is asked once
     more in a new session on the summary, and a note gives the reason. The chat goes on there if the new session takes
     the line, and stays on the old one if it does not.
   - When a command Cursor or Copilot left running ends and the CLI goes on by itself, the chat shows what it says. A call
-    it asks about then is refused, since no line is open.
+    it asks about then comes to you as a card in the session of your own lines, and is refused in the other one.
+- **A chat you bring back to a CLI hears what it missed.** Where another CLI or model answered in between, the session
+  that goes on is told of those lines before your next one, with who answered each.
 
 ### What runs with no sandbox, and why
 

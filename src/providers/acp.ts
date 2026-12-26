@@ -73,7 +73,7 @@ type Active = { readonly stop: AbortController; readonly finished: Promise<void>
 /** Why the chat goes on in a new session, said once as it does. */
 const ENDED = 'The session with this CLI had ended, so the chat goes on in a new one, on its newest turns. Commands it left running may have ended with it.';
 const BACK = 'The session with this CLI had ended and was opened again with its whole conversation. Commands it left running may have ended with it.';
-const LOST = 'This CLI did not open the chat’s saved session again, so the chat goes on in a new one, on its newest turns.';
+const LOST = 'The chat’s saved session with this CLI could not be taken up again on today’s settings, so the chat goes on in a new one, on its newest turns.';
 const refusedFor = (why: string): string => `The session with this CLI did not take this line (${why}), so the line is asked once more in a new one, on the chat’s newest turns. If that one takes it, the chat goes on there, and commands the old one left running end with it.`;
 /** A session whose newest prompts failed this many times in a row is let go, so what it holds never keeps a chat from going on. */
 const FAILS = 2;
@@ -99,7 +99,7 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
   /** The conversation the agent saved last, the one to go on with once the process has ended; and why the CLI could not be
    *  asked for it as this turn sat, which is the turn's answer: a line on a session that holds nothing would look whole. */
   let resume = o.on?.resume ?? null, stuck: Error | null = null;
-  let rejoining: Promise<void> | null = null, named: Parameters<NonNullable<Provider['saved']>['named']>[0] = () => undefined;
+  let rejoining: Promise<void> | null = null, told = false, named: Parameters<NonNullable<Provider['saved']>['named']>[0] = () => undefined;
   const shut = new AbortController();
   let spoke: (words: string) => void = () => undefined;
   const speak = (words: string): void => { spoke(words); };
@@ -156,10 +156,11 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     for (const m of lines) sent.add(m);
     return { at, said };
   };
-  /** Kept from its first answer on: an agent may save no session that had none. */
+  /** Kept from its first answer on: an agent may save no session that had none. Said again by each provider, so the rows
+   *  say whose conversation the turns of this model are in (`thread-carry.ts`). */
   const keep = ({ initialized, session }: Live): void => {
-    if (o.on === undefined || resume === session || resumesBy(initialized) === null) return;
-    resume = session;
+    if (o.on === undefined || (told && resume === session) || resumesBy(initialized) === null) return;
+    [resume, told] = [session, true];
     named(session);
   };
   /** The session sent its prompt: null once it answered, else why it did not. */

@@ -11,6 +11,8 @@ const option = z.object({
   // Flat, or in named groups.
   options: z.array(z.union([value, z.object({ options: z.array(value) })])),
 });
+/** Whether a setting a session offers is its model. */
+export const isModel = (o: unknown): boolean => option.safeParse(o).success;
 type Offer = { readonly option: string; readonly on: string; readonly models: readonly string[] };
 
 /** What a session's own answer says of its models; null where it says none. */

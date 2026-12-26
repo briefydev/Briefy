@@ -32,7 +32,8 @@ const promptsOf = (cli: Agent) => cli.calls.filter((c) => c.method === 'session/
 const times = (cli: Agent | undefined, line: string): number => (cli === undefined ? 0 : promptsOf(cli).map(wordsIn).join('\n').split(line).length - 1);
 
 /** Whether it is the chat's own: a pick's one-word check is given no tools. */
-const isChat = (cli: Agent): boolean => JSON.stringify(cli.calls.find((c) => c.method === 'session/new')?.params?.['mcpServers'] ?? []) !== '[]';
+const OPENS: ReadonlySet<string | undefined> = new Set(['session/new', 'session/resume', 'session/load']);
+const isChat = (cli: Agent): boolean => JSON.stringify(cli.calls.find((c) => OPENS.has(c.method))?.params?.['mcpServers'] ?? []) !== '[]';
 
 const HERE = { here: true } as const, SCRIPT = { from: 'a script' } as const;
 const FIRST = 'how do I run the parser?', SECOND = 'and the tests?', THIRD = 'what else is there?';
@@ -102,14 +103,34 @@ describe.each(['acp:cursor', 'acp:copilot'])('the two sessions of a chat on %s',
     expect(rows.ok ? rows.value.map((r) => r.origin?.facts?.ranAsPerson) : rows.error).toEqual([true, undefined]);
   });
 
-  it('show what the CLI goes on to say after its answer, and refuse what it asks for then: no line stands behind it', async () => {
+  const LATE = { sessionId: 's1', toolCall: { toolCallId: 'late', title: 'publish it', kind: 'execute', rawInput: { command: 'npm publish' } }, options: [{ kind: 'allow_once', optionId: 'once' }, { kind: 'reject_once', optionId: 'no' }] };
+  it.each([['y', 'once'], ['n', 'no']] as const)('put to the user what the CLI asks for after its answer to a line of theirs, and do as they say (%s)', async (said, optionId) => {
     const c = await chat(id);
     await c.says([FIRST, HERE]);
+    const [cli] = c.chats(), asked = cli?.request('late', 'session/request_permission', LATE);
+    const card = await vi.waitFor(() => {
+      const up = c.b.asker.pending()[0];
+      if (up === undefined) throw new Error('no card is up');
+      return up;
+    });
+    // The next line is answered while the card waits, and leaves it up.
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect(c.b.asker.pending().map((q) => q.questionId)).toEqual([card.questionId]);
+    c.b.asker.answer(card.questionId, said, 'here');
+    expect((await asked)?.result).toEqual({ outcome: { outcome: 'selected', optionId } });
+    if (said === 'y') cli?.tool({ sessionUpdate: 'tool_call_update', toolCallId: 'late', status: 'completed', rawOutput: 'published' });
+    await vi.waitFor(() => { expect(c.seen.filter((e) => e.type === 'tool.result')).toHaveLength(1); });
+    expect([c.chats().length, c.seen.filter((e) => e.type === 'tool.called').length]).toEqual([1, 1]);
+  });
+
+  it('show what the CLI goes on to say after its answer, and refuse what it asks for then in the session of other senders', async () => {
+    const c = await chat(id);
+    await c.says([FIRST, SCRIPT]);
     const [cli] = c.chats();
     cli?.chunk('the build passed');
-    const asked = await cli?.request('late', 'session/request_permission', { sessionId: 's1', toolCall: { toolCallId: 'late', title: 'publish it', kind: 'execute', rawInput: { command: 'npm publish' } }, options: [{ kind: 'allow_once', optionId: 'once' }] });
+    const asked = await cli?.request('late', 'session/request_permission', LATE);
     expect(asked?.result).toEqual({ outcome: { outcome: 'cancelled' } });
-    await c.says([SECOND, HERE]);
+    await c.says([SECOND, SCRIPT]);
     expect(c.seen.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('')).toMatch(/the build passed\n\nIt asked to run “publish it” with no line of yours open, so Briefy did not allow it\./u);
     expect(c.seen.filter((e) => e.type === 'tool.called')).toEqual([]);
     expect([c.chats().length, c.heard(0, FIRST, SECOND)]).toEqual([1, [1, 1]]);
@@ -213,15 +234,15 @@ describe.each(['acp:cursor', 'acp:copilot'])('the two sessions of a chat on %s',
 
 const FOURTH = 'and what is left?', RESTARTED = 'This conversation was restarted';
 type Method = 'session/resume' | 'session/load';
-const CAN: Readonly<Record<Method, object>> = { 'session/resume': { sessionCapabilities: { resume: {} } }, 'session/load': { loadSession: true } };
-/** An agent that takes its sessions up again by `method`, each session under an id of its own. */
+const CAN: Readonly<Record<Method, object>> = { 'session/resume': { sessionCapabilities: { resume: {}, options: {} } }, 'session/load': { loadSession: true, sessionCapabilities: { options: {} } } };
+/** An agent that takes its sessions up again by `method`, and says what a new one starts with, each session under an id of its own. */
 const keeping = (method: Method, over: Parameters<typeof acpAgents>[2] = () => undefined): NonNullable<Parameters<typeof acpAgents>[2]> => {
   return (m, cli) => {
     const said = over(m, cli);
     if (said !== undefined) return said;
     if (m.method === 'initialize') return { result: { protocolVersion: 1, agentCapabilities: CAN[method] } };
     if (m.method === 'session/new') return { result: { sessionId: randomUUID() } };
-    return m.method === method ? { result: {} } : undefined;
+    return m.method === method || m.method === 'session/options' ? { result: {} } : undefined;
   };
 };
 const callsOf = (cli: Agent | undefined, method: string): readonly AcpMessage[] => cli?.calls.filter((m) => m.method === method) ?? [];
@@ -234,14 +255,16 @@ describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its
     await before.says(...lines);
     const ids = before.chats().map((cli) => sessionIn(promptsOf(cli)[0]));
     await before.stop();
-    return { ids, c: await chat(id, { ...at, answers: keeping(by, o.after) }) };
+    return { ids, cwd: at.cwd, c: await chat(id, { ...at, answers: keeping(by, o.after) }) };
   };
 
   it.each(['session/resume', 'session/load'] as const)('goes on in each of its two sessions, whole, after Briefy starts again (%s)', async (by) => {
-    const { ids, c } = await restarted([[FIRST, HERE], [SECOND, SCRIPT]], { by });
+    const { ids, cwd, c } = await restarted([[FIRST, HERE], [SECOND, SCRIPT]], { by });
     await c.says([THIRD, HERE], [FOURTH, SCRIPT]);
     expect(c.chats().map((cli) => [sessionIn(callsOf(cli, by)[0]), sessionIn(promptsOf(cli)[0])])).toEqual(ids.map((saved) => [saved, saved]));
-    expect(c.chats().map((cli) => callsOf(cli, by)[0]?.params)).toEqual(c.chats().map((cli, i) => ({ ...callsOf(cli, 'session/new')[0]?.params, sessionId: ids[i] })));
+    expect(c.chats().map((cli) => callsOf(cli, by)[0]?.params)).toEqual(ids.map((sessionId) => ({ sessionId, cwd, mcpServers: [expect.objectContaining({ name: 'briefy' })] })));
+    // No session is opened that nobody asked for.
+    expect(c.chats().flatMap((cli) => callsOf(cli, 'session/new'))).toEqual([]);
     expect([c.heard(0, FIRST, RECAP, `- asked (from a script): ${SECOND}`, THIRD), c.heard(1, FIRST, SECOND, RESTARTED, FOURTH)]).toEqual([[0, 0, 1, 1], [0, 0, 0, 1]]);
     expect(c.notes()).toEqual([]);
   });
@@ -266,34 +289,54 @@ describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its
 
   /** The settings a session says it has: whether it asks before a call, and its mode. */
   const settings = (allows: string, mode: string) => [{ id: 'allow_all', type: 'select', currentValue: allows, options: [] }, { id: 'mode', category: 'mode', type: 'select', currentValue: mode, options: [] }];
-  /** An agent whose new sessions ask, and whose saved one was left asking for nothing. `takes`: whether it takes a change. */
-  const leftOpen = (o: { readonly takes: boolean }): Parameters<typeof acpAgents>[2] => {
+  /** An agent whose new sessions ask, and whose saved one was left asking for nothing. `takes`: whether it takes a change.
+   *  `can`: what it offers of its sessions beside taking one up. */
+  const leftOpen = (o: { readonly takes: boolean; readonly can: readonly string[] }): Parameters<typeof acpAgents>[2] => {
     const now = { allow_all: 'on', mode: 'autopilot' };
+    const asks = { configOptions: settings('off', 'agent') }, stands = () => ({ configOptions: settings(now.allow_all, now.mode) });
+    const says = new Map<string | undefined, (m: AcpMessage) => object>([
+      ['initialize', () => ({ protocolVersion: 1, agentCapabilities: { sessionCapabilities: Object.fromEntries(['resume', ...o.can].map((name) => [name, {}])) } })],
+      ['session/options', () => asks],
+      ['session/new', () => ({ sessionId: 'beside', ...asks })],
+      ['session/close', () => ({})],
+      ['session/delete', () => ({})],
+      ['session/resume', stands],
+      ['session/set_config_option', (m) => {
+        if (o.takes) Object.assign(now, { [String(m.params?.['configId'])]: m.params?.['value'] });
+        return stands();
+      }],
+    ]);
     return (m) => {
-      if (m.method === 'session/new') return { result: { sessionId: 'beside', configOptions: settings('off', 'agent') } };
-      if (m.method === 'session/set_config_option' && o.takes) Object.assign(now, { [String(m.params?.['configId'])]: m.params?.['value'] });
-      return m.method === 'session/resume' || m.method === 'session/set_config_option' ? { result: { configOptions: settings(now.allow_all, now.mode) } } : undefined;
+      const said = says.get(m.method);
+      return said === undefined ? undefined : { result: said(m) };
     };
   };
 
-  it('puts a session it takes up on the settings a new one has today, before the line', async () => {
-    const { ids, c } = await restarted([[FIRST, HERE]], { after: leftOpen({ takes: true }) });
+  it.each([
+    ['as the agent says them', ['options', 'close', 'delete'], []],
+    ['read off a session it ends again', ['close', 'delete'], ['session/new', 'session/close', 'session/delete']],
+    ['read off a session it closes, where it deletes none', ['close'], ['session/new', 'session/close']],
+  ] as const)('puts a session it takes up on the settings a new one has today, %s, before the line', async (_how, can, beside) => {
+    const { ids, c } = await restarted([[FIRST, HERE]], { after: leftOpen({ takes: true, can }) });
     await c.says([SECOND, HERE]);
     const [cli] = c.chats();
     expect(callsOf(cli, 'session/set_config_option').map((m) => m.params)).toEqual([{ sessionId: ids[0], configId: 'allow_all', value: 'off' }, { sessionId: ids[0], configId: 'mode', value: 'agent' }]);
-    expect(cli?.calls.at(-1)).toMatchObject({ method: 'session/prompt', params: { sessionId: ids[0] } });
+    expect(callsOf(cli, 'session/prompt').map(sessionIn)).toEqual([ids[0]]);
+    const extra = cli?.calls.filter((m) => m.method === 'session/new' || m.params?.['sessionId'] === 'beside') ?? [];
+    expect(extra.map((m) => m.method)).toEqual(beside);
   });
 
   it.each([
     ['has the session no longer', (m: AcpMessage) => (m.method === 'session/resume' ? { error: { code: -32002, message: 'Resource not found' } } : undefined)],
     ['takes none up any more', (m: AcpMessage) => (m.method === 'initialize' ? { result: { protocolVersion: 1 } } : undefined)],
-    ['does not take today’s settings', leftOpen({ takes: false })],
+    ['does not take today’s settings', leftOpen({ takes: false, can: ['options'] })],
+    ['has no way to say what a new session may do', leftOpen({ takes: true, can: [] })],
   ] as const)('goes on in a new session on the summary, with one note, where the agent %s', async (_why, after) => {
     const { ids, c } = await restarted([[FIRST, HERE]], { after });
     await c.says([SECOND, HERE], [THIRD, HERE]);
     expect([c.chats().length, c.heard(0, RECAP, FIRST, SECOND, THIRD)]).toEqual([1, [1, 1, 1, 1]]);
     expect(c.chats().flatMap(promptsOf).map(sessionIn)).not.toContain(ids[0]);
-    expect(c.notes()).toEqual([expect.stringContaining('did not open the chat’s saved session again')]);
+    expect(c.notes()).toEqual([expect.stringContaining('could not be taken up again')]);
   });
 
   it('goes on in a new session on the summary where the agent’s process ends as it takes the session up', async () => {
