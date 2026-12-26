@@ -2,7 +2,9 @@
 // each session is told, kept by and opened on. Counted by the sessions opened and closed, never by time.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
+import { ok } from '../core/result.js';
 import { takesMode } from './claude-controls.js';
+import { savedThreads } from './codex-saved.js';
 import { twoSeats, openedOn, savedOf, type Seat } from './two-sessions.js';
 import { EMPTY_USAGE, type ChatRequest, type Launch, type OpenedOn, type Provider, type StreamEvent } from './types.js';
 
@@ -144,6 +146,9 @@ describe('the chat’s two sessions', () => {
     expect(openedOn(row('theirs', { launch: 'sandbox' }, 'codex'), 'codex')).toEqual({ resume: 'theirs', totals: undefined });
     expect([openedOn(row('old', {}, 'codex'), 'codex'), openedOn(row('old', { launch: 'yours' }), 'codex')]).toEqual([{ resume: null }, { resume: null }]);
     expect([savedOf(both, 'codex'), savedOf(row('old'), 'codex')]).toEqual([['theirs', 'mine'], []]);
+    // Another CLI's conversation, saved later: the chat comes back to its Codex threads, so neither is archived.
+    const store = { recent: () => ok([both, row('c1', {}, 'cursor')]), repoKeys: () => ok([]) };
+    expect([...savedThreads(store, () => 0)]).toEqual(['theirs', 'mine']);
   });
 
   it('opens the person’s session on none where the CLI no longer has its conversation, and says it holds nothing', async () => {

@@ -9,6 +9,7 @@ import { bridgeName, installedArchive, installedResume, type Held } from './code
 import { named } from './command-actions.js';
 import type { Store } from '../memory/store.js';
 import type { Way } from './codex-policy.js';
+import { lastSaved } from './thread-carry.js';
 import { savedOf } from './two-sessions.js';
 import type { ModelTotals, OpenedOn, Provider } from './types.js';
 
@@ -103,4 +104,4 @@ export const takenUp = async (server: AppServer, o: Taking): Promise<{ readonly 
 
 /** The threads the folders' chats go on in, each folder's read from where its chat `starts`. */
 export const savedThreads = (store: Pick<Store, 'recent' | 'repoKeys'>, starts: (folder: string) => number): ReadonlySet<string> =>
-  new Set(['', ...valuesOf(store.repoKeys())].flatMap((folder) => savedOf(valuesOf(store.recent(['front.saved'], 1, folder, { seq: starts(folder) })).at(-1), 'codex')));
+  new Set(['', ...valuesOf(store.repoKeys())].flatMap((folder) => savedOf(lastSaved(store, 'codex', { folder, start: { seq: starts(folder) } }), 'codex')));
