@@ -7,7 +7,6 @@ jobs:
     name: hook
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { order: [last, first] } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -18,14 +17,5 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm ci
       - run: sudo apt-get install -y bubblewrap
-      - if: matrix.order == 'first'
-        run: |
-          python3 - <<'P'
-          p='extension/frames.ts'; s=open(p).read()
-          line=[l for l in s.splitlines(True) if 'func: installFacts' in l][0]
-          first=[l for l in s.splitlines(True) if 'func: installTree' in l][0]
-          s=s.replace(line,'').replace(first,line+first); open(p,'w').write(s)
-          P
-          git diff --stat
       - run: npm run build:extension
-      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/browser/hook-timing.test.ts
+      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/browser src/workers/browser src/evals/shared/page-read
