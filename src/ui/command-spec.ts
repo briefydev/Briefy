@@ -39,7 +39,7 @@ export const guidedCommand = (name: string): boolean => name === '/use' || specF
 const reads = (line: string): boolean => /^\/(?:trace|turns|failures|study|audit|decisions|relay)(?:\s|$)/u.test(line) || /^\/help\s+\S/u.test(line) || line === '/status details' || /^\/review\s+(?!on$|off$|prs\b)\S/u.test(line) || /^\/drive\s+keys(?:\s|$)/u.test(line);
 /** Whether a line is a command whose answer is a read. A sentence that starts with such a name is none (`router.ts misfit`). */
 export const readingCommand = (line: string, known: Known): boolean => !misfit(line, known) && reads(line);
-export const settingsTarget: Readonly<Record<string, string>> = { '/effort': 'effort', '/suggest': 'suggest', '/budget': 'goal', '/theme': 'theme', '/marks': 'marks', '/eye': 'eye', '/codex-login': 'native-codex' };
+export const settingsTarget: Readonly<Record<string, string>> = { '/effort': 'effort', '/suggest': 'suggest', '/budget': 'goal', '/theme': 'theme', '/marks': 'marks', '/codex-login': 'native-codex' };
 export const formError = (f: CommandForm): string | null => {
   if (f.spec.name === '/model add' && endpointOf([f.values['name'] ?? '', f.values['url'] ?? '', f.values['keyEnv'] ?? '']) === null) return 'Use a name without spaces or a colon, a valid http(s) URL, and an environment variable name for the key.';
   if (f.values['url'] && !/^https?:\/\/\S+$/u.test(f.values['url'])) return 'Enter a full http or https address.';
