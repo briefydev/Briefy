@@ -137,10 +137,14 @@ const typeFirst = async (type: (bytes: string) => void, is: { readonly still: ()
 };
 
 /** The PATH without Bun's stand-in for `node`, which the test run puts first: a CLI written for Node runs on Node here too. */
-const onNode = (path: string): string => {
+export const onNode = (path: string): string => {
   const isBun = (node: string): boolean => existsSync(node) && realpathSync(node) === realpathSync(process.execPath);
   return path.split(delimiter).filter((folder) => !isBun(join(folder, 'node'))).join(delimiter);
 };
+
+/** The user's home of a case, and their checkout in it. */
+export type ProofHome = Pick<ProofPlace, 'root' | 'cwd'>;
+export const proofHome = async (): Promise<ProofHome> => { const root = realpathSync(await tempDir()); return { root, cwd: await tempRepo(join(root, 'checkout')) }; };
 
 /** A session of the CLI, as a case looks at it. */
 export type ProofRun = {
@@ -151,6 +155,8 @@ export type ProofRun = {
   readonly made: (file: string) => boolean;
   /** Whether the model has the result of the session's last call. */
   readonly over: () => boolean;
+  /** Whether the CLI still runs. */
+  readonly live: () => boolean;
   /** Requests that the stand-in model could not read. */
   readonly unread: readonly string[];
   readonly requests: readonly Heard[];
@@ -161,16 +167,16 @@ export type ProofRun = {
 };
 /** What Briefy answers a call. */
 export type Judge = (hook: Extract<Hook, { hook_event_name: 'PreToolUse' }>, made: ProofRun['made'], waiting?: Waiting) => Promise<HookAnswer | null>;
-type Proof = { readonly version: string; readonly cli: ProvenCli; readonly calls: (cwd: string) => Calls; readonly judge: Judge };
+type Proof = { readonly version: string; readonly cli: ProvenCli; readonly calls: (cwd: string) => Calls; readonly judge: Judge; /** Left out for a home of its own; given, a case may open the CLI in it again. */ readonly at?: ProofHome };
 
 /** Runs a session of the CLI on these calls, and ends it after `check`. The CLI is on the PATH as `<cli>-<version>`. */
-export const inSession = async (ctx: Parameters<typeof needs>[0], { version, cli, calls: made, judge }: Proof, check: (run: ProofRun) => Promise<void>): Promise<void> => {
+export const inSession = async (ctx: Parameters<typeof needs>[0], { version, cli, calls: made, judge, at }: Proof, check: (run: ProofRun) => Promise<void>): Promise<void> => {
   const name = `${cli.cli}-${version}`, file = onPath(name);
   needs(ctx, { [`${cli.cli} ${version} on the PATH as ${name}`]: file !== null });
-  const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout'));
+  const { root, cwd } = at ?? await proofHome();
   const { facts } = roomHome({ vendorHome: join(root, 'home'), workerId: '' });
   const unread: string[] = [], told: Hook[] = [], isMade = (each: string): boolean => existsSync(join(cwd, each));
-  let over = false, drawn = '', wrote = Date.now();
+  let over = false, live = true, drawn = '', wrote = Date.now();
   const model = await standIn(turnOf(made(cwd), cli, { over: () => { over = true; }, unread: (what) => { unread.push(what); } }));
   const watch = watchHooks(facts, (hook, _at, waiting) => {
     told.push(hook);
@@ -183,14 +189,14 @@ export const inSession = async (ctx: Parameters<typeof needs>[0], { version, cli
     file: file ?? '', args, cwd, jail: unjailed(), size: { cols: 120, rows: 40 },
     // Every address but loopback is closed.
     env: { ...workerEnv(), PATH: onNode(process.env['PATH'] ?? ''), ...ROOM_TERMINAL, HOME: root, HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost', ...env },
-    onExit: () => undefined,
+    onExit: () => { live = false; },
     onData: (bytes) => { wrote = Date.now(); drawn = `${drawn}${bytes}`.slice(-SHOWN); },
   });
   try {
     if (!tab.ok) throw new Error(tab.error);
     if (cli.typed === true) await typeFirst((bytes) => { tab.value.write(bytes); }, { still: () => Date.now() - wrote >= PTY.draftQuietMs, asked: () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0) });
     await check({
-      root, hooks: told, made: isMade, over: () => over, unread, requests: model.heard, types: (bytes) => { tab.value.write(bytes); },
+      root, hooks: told, made: isMade, over: () => over, live: () => live, unread, requests: model.heard, types: (bytes) => { tab.value.write(bytes); },
       told: () => {
         const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
         const log = join(root, SERVER_LOG), server = existsSync(log) ? readFileSync(log, 'utf8') : 'never asked';

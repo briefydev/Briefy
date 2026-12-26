@@ -154,6 +154,7 @@ export const PTY = {
   qwenFirstHookMs: 30_000, // two program starts too, and the user's extensions, skills and instructions read before the event
   copilotFirstHookMs: 30_000, // one program start, and the user's settings, plugins, instructions and own start hooks; from the vendor's documentation, as its source is not public
   opencodeFirstHookMs: 45_000, // one program start, with OpenCode's plugin package in each of its config folders
+  piFirstHookMs: 30_000, // one program start, and the user's settings and extensions read before the event; no wait for a tool server
   installMs: 300_000, // the same start where a config folder lacks that package, which OpenCode installs first; twice the longest install measured
   /** How long the `+` form goes by what a CLI said of its version. */
   ownLoginMs: 60_000,
