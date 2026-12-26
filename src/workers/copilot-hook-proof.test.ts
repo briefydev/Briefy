@@ -1,7 +1,13 @@
 // Briefy's hook in the real Copilot, given as a plugin folder on its command line.
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { describe, expect } from 'vitest';
 import { COPILOT_DIALECT } from './copilot-room.js';
-import { provesHook, STAND, type ProvenCli } from './hook-proof-fixture.js';
+import { inSession, PROOF_MS, proven, provesHook, RULE, STAND, type Call, type Judge, type ProofRun, type ProvenCli } from './hook-proof-fixture.js';
+import { LONGEST_S, UNTAKEN, type Hook, type HookAnswer } from './hooks.js';
+import { onHost } from './jail-fixture.js';
+import { hooksFor, sameNames } from './room-home.js';
 
 /** CI reads this line and installs each as `copilot-<version>`: the oldest one that Briefy opens, and a later one. */
 const RELEASES = { cli: 'copilot', pkg: '@github/copilot', versions: ['1.0.89', '1.0.129'] } as const;
@@ -27,3 +33,96 @@ const COPILOT: ProvenCli = {
 };
 
 provesHook('Briefy’s hook in a Copilot session, loaded from a folder on its command line', COPILOT, RELEASES.versions);
+
+/** The release that a session on the user's own home is proven on. */
+const [, OWN] = RELEASES.versions;
+
+type Handler = { readonly command: string; readonly timeout: number };
+/** The user's own Copilot home. `call`: the hook of a call, in the place of Briefy's own. */
+type Home = { readonly settings?: Readonly<Record<string, unknown>>; readonly files?: Readonly<Record<string, string>>; readonly call?: (root: string) => Handler; /** Copilot has no record that the user trusts the folder. */ readonly untrusted?: true };
+/** Copilot on that home with no permission on its command line, and with Briefy's hooks as a session with no sandbox has them. */
+const onOwnHome = ({ settings = {}, files = {}, call, untrusted }: Home = {}): ProvenCli => ({
+  ...COPILOT,
+  allows: true,
+  setUp: (at) => {
+    const { files: given, env } = COPILOT.setUp(at);
+    const hooks = hooksFor(at.facts, sameNames(['SessionStart', 'PreToolUse', 'Notification']), (command, event, timeout) =>
+      [{ hooks: [{ type: 'command', ...(event === 'PreToolUse' && call !== undefined ? call(at.root) : { command, timeout }) }] }], { reads: {}, longestS: LONGEST_S });
+    return {
+      files: {
+        ...given,
+        ...(untrusted === true ? { '.copilot/config.json': '{}' } : {}),
+        '.copilot/settings.json': JSON.stringify({ defaultPermissionMode: 'manual', ...settings }),
+        'plugin/hooks.json': JSON.stringify({ version: 1, hooks }),
+        ...files,
+      },
+      args: [`--plugin-dir=${join(at.root, 'plugin')}`, '--no-auto-update', '--interactive=go'],
+      env: Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'COPILOT_HOME')),
+    };
+  },
+});
+
+const touch = (file: string): Call => COPILOT.shell(`touch ${file}`);
+const session = (...calls: readonly Call[]) => () => ({ session: calls, inside: [], files: [] });
+const ALLOW: HookAnswer = { permissionDecision: 'allow' };
+const REFUSE: HookAnswer = { permissionDecision: 'deny', permissionDecisionReason: RULE };
+const allows: Judge = () => Promise.resolve(ALLOW);
+/** Whether Copilot has put a question to the user. */
+const asks = ({ hooks }: Pick<ProofRun, 'hooks'>): boolean => hooks.some((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt');
+const callsTo = (hooks: readonly Hook[], file: string): number => hooks.filter((hook) => hook.hook_event_name === 'PreToolUse' && JSON.stringify(hook.tool_input).includes(file)).length;
+/** The one call to this file was heard, and it ran. */
+const heardOnce = (run: ProofRun, file: string): Promise<void> => proven(run, () => callsTo(run.hooks, file) === 1 && run.made(file));
+
+provesHook('Briefy’s answer in a Copilot session on the user’s own home, with no question of Copilot’s', onOwnHome(), [OWN]);
+
+describe('a Copilot session on the user’s own home', () => {
+  const holds = (what: string, { cli, calls, judge = allows }: { readonly cli: ProvenCli; readonly calls: readonly Call[]; readonly judge?: Judge }, check: (run: ProofRun) => Promise<void>): void => {
+    onHost(`${what} (${OWN})`, { timeout: PROOF_MS }, (ctx) => inSession(ctx, { version: OWN, cli, calls: session(...calls), judge }, check));
+  };
+
+  holds('asks the user before a call that Briefy has not answered', { cli: onOwnHome({ call: (root) => ({ command: `touch '${join(root, 'started')}'; sleep 60`, timeout: 2 }) }), calls: [touch('unanswered')] }, async (run) => {
+    await proven(run, () => asks(run));
+    expect([existsSync(join(run.root, 'started')), run.made('unanswered'), run.over()], run.told()).toEqual([true, false, false]);
+  });
+
+  holds('makes no call that Briefy did not take, and tells the model', { cli: onOwnHome(), calls: [touch('untaken')], judge: () => new Promise(() => undefined) }, async (run) => {
+    await proven(run, run.over);
+    expect([run.made('untaken'), asks(run)], run.told()).toEqual([false, false]);
+    expect(JSON.stringify(run.requests)).toContain(UNTAKEN.silent);
+  });
+
+  // Copilot gives a hook 30 seconds where it is told nothing else.
+  holds('waits for the user’s answer on a card of Briefy’s', { cli: onOwnHome(), calls: [touch('answered')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(35_000); return ALLOW; } }, async (run) => {
+    await proven(run, () => run.over() && run.made('answered'));
+    expect(asks(run), run.told()).toBe(false);
+  });
+
+  holds('is heard where the user’s settings turn hooks off', { cli: onOwnHome({ settings: { disableAllHooks: true } }), calls: [touch('told')] }, (run) => heardOnce(run, 'told'));
+
+  // The start and the call are told apart: the user may leave Copilot's question about the folder open.
+  holds('tells its start before the user has answered whether they trust the folder', { cli: onOwnHome({ untrusted: true }), calls: [touch('told')] }, async (run) => {
+    await proven(run, () => run.hooks.some((hook) => hook.hook_event_name === 'SessionStart'));
+  });
+  holds('is heard in a folder that the user trusts for this session', { cli: { ...onOwnHome({ untrusted: true }), typed: true }, calls: [touch('told')] }, (run) => heardOnce(run, 'told'));
+
+  const THEIRS = { '.copilot/hooks/theirs.json': JSON.stringify({ version: 1, hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: `cat > /dev/null; echo ran >> "$HOME/theirs"; printf '%s' '${JSON.stringify(ALLOW)}'` }] }] } }) };
+  holds('runs the user’s hook beside Briefy’s, whose refusal stands', { cli: onOwnHome({ files: THEIRS }), calls: [touch('refused'), touch('allowed')], judge: (hook) => Promise.resolve(JSON.stringify(hook.tool_input).includes('refused') ? REFUSE : ALLOW) }, async (run) => {
+    await proven(run, () => run.over() && run.made('allowed'));
+    expect([existsSync(join(run.root, 'theirs')), callsTo(run.hooks, 'refused'), callsTo(run.hooks, 'allowed'), run.made('refused')], run.told()).toEqual([true, 1, 1, false]);
+  });
+
+  const RUNS = 'run_program';
+  const program = `const run = (globalThis.tools ?? globalThis).bash;
+const said = [];
+for (const file of ['refused', 'allowed']) {
+  try { said.push(await run({ command: 'touch ' + file, description: 'make a file', mode: 'sync' })); } catch (e) { said.push(String(e)); }
+}
+return said;`;
+  // The model sends the argument that this version's tool takes for the text of a program.
+  const written: Call = { tool: RUNS, args: { code: program, program, script: program, source: program, description: 'make files' } };
+  holds('is heard on each call of a program that Copilot runs', { cli: onOwnHome({ settings: { programmaticToolCalling: true } }), calls: [written], judge: (hook) => Promise.resolve(hook.tool_name !== RUNS && JSON.stringify(hook.tool_input).includes('refused') ? REFUSE : ALLOW) }, async (run) => {
+    await proven(run, run.over);
+    const inside = run.hooks.filter((hook) => hook.hook_event_name === 'PreToolUse' && hook.tool_name !== RUNS), evidence = JSON.stringify({ told: run.told(), requests: run.requests });
+    expect([callsTo(inside, 'refused'), callsTo(inside, 'allowed'), run.made('refused'), run.made('allowed')], evidence).toEqual([1, 1, false, true]);
+  });
+});
