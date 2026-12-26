@@ -4,7 +4,7 @@ export type Mirror = { readonly nameOf: (el: Element) => string; readonly curren
 /** What a name could mean when it is no one element's exact name, as lines with refs: the several called exactly
  *  that, counted (`same`), else the ones near it — '' for none. */
 type Candidates = { readonly same: boolean; readonly said: string };
-export type Settle = { readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null> };
+export type Settle = { readonly acting: () => void; readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null> };
 export type Typing = { readonly text: (el: HTMLElement, value: string) => Promise<void>; readonly key: (line: string) => string | null; readonly inDialog: (not: Element) => Element | null; readonly keysGo: (named: Element, o: { readonly covered: boolean }) => Element };
 export type Named = { readonly ref?: string | undefined; readonly name?: string | undefined; readonly role?: string | undefined; readonly observation?: string | undefined; readonly does?: string | undefined };
 export type Found = { readonly el: Element; readonly m: Mirror; readonly error: null } | { readonly el: null; readonly error: string };

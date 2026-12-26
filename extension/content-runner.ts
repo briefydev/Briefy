@@ -70,9 +70,9 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), heirOf: (n) => (n.observation === undefined || KEPT.has(n.does ?? '') ? null : asElement(call('heirOf', [n.ref, n.observation]))), find: (role, name) => { const v = call('find', [role, name]); return asElement(v) ?? { same: isRecord(v) && v['same'] === true, said: isRecord(v) ? asLine(v['said']) ?? '' : '' }; }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])), scrolled: (dir) => asLine(call('scrolled', [dir])) };
   };
   const settle = (): Settle | null => {
-    const call = markOf(SETTLE, ['settled', 'quiet']);
+    const call = markOf(SETTLE, ['acting', 'settled', 'quiet']);
     const word = async (v: unknown): Promise<string | null> => { const said: unknown = await v; return typeof said === 'string' ? said : null; };
-    return call === null ? null : { settled: (ms) => word(call('settled', [ms])), quiet: (ms) => word(call('quiet', [ms])) };
+    return call === null ? null : { acting: () => { call('acting', []); }, settled: (ms) => word(call('settled', [ms])), quiet: (ms) => word(call('quiet', [ms])) };
   };
   const typing = (): Typing | null => {
     const call = markOf(TYPING, ['text', 'key', 'inDialog', 'keysGo']);
@@ -394,7 +394,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
       if (changed !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${changed}`, facts: facts.slice(from), needsObservation: true };
       // Said before the step, so the worker knows which one left the page when this runner goes with it.
       void chrome.runtime.sendMessage({ type: 'stepped', done }).catch(() => undefined);
-      if (s.step !== 'wait' && s.step !== 'expect') since = facts.length;
+      if (s.step !== 'wait' && s.step !== 'expect') { settle()?.acting(); since = facts.length; }
       const error = await act(step, since, done);
       if (error !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${error}`, facts: facts.slice(from), ...(await ignored(error, done)) };
       done += 1;

@@ -114,8 +114,8 @@ const lost = (p: Part): readonly string[] => p.made.droppedItems[p.spec.name] ??
 
 /** The four segments as every reader is handed them, and what each could not hold. */
 /** A compile kept per store, repo and goal while its facts stand (scale step 1, design 4.1): `status` compiled the card again
- *  on every call. It is made again once a fact is written or another process writes the store (`factsMark`), or the
- *  first of the facts it read expires. */
+ *  on every call. It is made again once a fact is written or another process writes the store (`factsMark`), the
+ *  co-author setting moves, or the first of the facts it read expires. */
 type Kept = { readonly mark: string; readonly basis: string; readonly until: number; readonly compiled: Compiled };
 const compiles = new WeakMap<Store, Map<string, Kept>>();
 
@@ -127,7 +127,7 @@ export const compileMemory =(store: Store, repo: string, say: Say = {}): Compile
   compiles.set(store, mine);
   const hit = mine.get(key);
   const held = unproven(store, repo);
-  const basis = [...held].join(',');
+  const basis = [settingIn('coauthor', repo)?.value ?? '', ...held].join(',');
   if (hit?.mark === mark && hit.basis === basis && now < hit.until) return hit.compiled;
   const seen: Memory[] = [];
   const parts = partsOf(store, repo, say, { seen, held });

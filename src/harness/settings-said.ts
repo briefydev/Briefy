@@ -26,7 +26,7 @@ const slackSaid = (v: SettingsView): string => (v.slack.connected ? (v.slack.pai
 /** Your rules that set how Briefy works (task row 93), in the rules tab's words: what each is with no rule saying otherwise. */
 const ruleOf = (v: SettingsView, kind: SettingsView['rules']['held'][number]['kind']): string | undefined => v.rules.held.find((h) => h.kind === kind)?.value;
 const rulesSaid = (v: SettingsView): string =>
-  `rules · new memory ${v.rules.fresh === 'here' && v.rules.here ? 'stays in its project' : 'holds everywhere'} · co-author line ${ruleOf(v, 'coauthor') ?? 'off'} · merge into ${ruleOf(v, 'into') ?? 'your checkout’s branch'} · work lands ${ruleOf(v, 'way') ?? 'squashed, planned work by merge commit'}`;
+  `rules · new memory ${v.rules.fresh === 'here' && v.rules.here ? 'stays in its project' : 'holds everywhere'} · co-author line ${ruleOf(v, 'coauthor') ?? 'off'}${v.rules.coauthorOut === undefined ? '' : `, but this project’s .briefy.json ${v.rules.coauthorOut} keeps it out`} · merge into ${ruleOf(v, 'into') ?? 'your checkout’s branch'} · work lands ${ruleOf(v, 'way') ?? 'squashed, planned work by merge commit'}`;
 
 /** The groups a line each, in the dialog's own order and words: work (the user's own on a line of its own), rules, limits, look, browser, doors, about. */
 type Now = { readonly folder: string; readonly mode: string; readonly theme: string };

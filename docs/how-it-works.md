@@ -1299,7 +1299,10 @@ When you open a CLI yourself, more of it is yours:
 - **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where
   work merges, where new memory is kept, the worker counts and the two spend limits — under `prefer` in
   `~/.briefy/config.json`, by project (`""` for every project). A rule that names one of these is
-  told to agents as text and sets nothing. The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
+  told to agents as text and sets nothing. With the co-author line allowed, the chat is told Briefy's line with each message
+  and a worker as its task starts, beside whatever line the agent's CLI adds; a project whose `.briefy.json` `attribution`
+  is `none` keeps it out, and the row says so. The dialog once kept
+  its choices as rule lines; each such line it wrote moves to its setting once, at the next start.
 - **A task that waits on you holds no slot.** Once a worker has waited on your card long enough for Briefy to end its
   process, the row says `waiting on you · parked` and its slot goes to the next task, in any repo. Once you
   answer, the task goes on in the same session at once, ahead of everything waiting, even where that makes one more
