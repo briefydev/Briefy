@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NUMBERS } from './protocol.js';
 import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
+import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Look } from '../drive/hands.js';
 import { attachTab, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
@@ -87,7 +88,7 @@ const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
 
 /** The daemon's side of a side panel: five finished tasks on the board, what it is made to say, and what it was asked. */
-const panelDaemon = (): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {}, 'turn.run': {} });
+const panelDaemon = (stops: () => boolean): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {}, 'turn.run': {}, get 'turn.cancel'() { return stops(); } });
 const fromDaemon = { seq: 1, at: 0, repo: '' };
 /** What each state with no connection says: the header's word, whether the screen is up, its title, and whether `briefy` is there to copy. */
 const AWAY = {
@@ -98,11 +99,27 @@ const AWAY = {
 /** The composer: its words, whether the button is off, and what it is called. */
 const COMPOSER = `(() => { const send = document.querySelector('#send'); return [document.querySelector('#input').value, send.disabled, send.ariaLabel]; })()`;
 const typedIn = (text: string): string => `(() => { const field = document.querySelector('#input'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input')); return field.getBoundingClientRect().height; })()`;
+/** A panel that shows the daemon's board: it hears what the daemon says. */
+const listed = async (chrome: Parameters<typeof openPanel>[0]): ReturnType<typeof openPanel> => {
+  const panel = await openPanel(chrome, { width: 320 });
+  await panel.until(`document.querySelectorAll('#rows .row').length > 0`);
+  return panel;
+};
+const turnDone = (turnId: string): Stamped => ({ type: 'turn.done', turnId, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...fromDaemon });
+/** The two buttons that share a place: whether each is up, whether Stop is off, and what Stop is called. */
+const STOP = `(() => { const stop = document.querySelector('#stop'); return [stop.checkVisibility(), document.querySelector('#send').checkVisibility(), stop.disabled, stop.ariaLabel]; })()`;
+/** The last reply's steps: whether they show, the line they fold into, and each with its state. */
+const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
+/** The panel's own tab in front, as a browser with no page beside it; and a page's, once it is loaded, by its id. */
+const NO_PAGE = `chrome.tabs.getCurrent().then((t) => chrome.tabs.update(t.id, { active: true })).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => true)`;
+const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(async (t) => { await chrome.windows.update(t.windowId, { focused: true }); while ((await chrome.tabs.get(t.id)).status !== 'complete') await new Promise((r) => setTimeout(r, 50)); return t.id; })`;
 const AWAY_SHOWN = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
 onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
-  const daemon = panelDaemon();
+  let onStop = (): boolean => true;
+  const daemon = panelDaemon(() => onStop());
   let front: Result<Client, string> = ok(daemon.client);
+  let tries = 0;
   const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
     ['article', async () => {
       const read = await readPage(s.link(), f.origin);
@@ -138,7 +155,22 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       const folds = `(() => { const at = [document.querySelector('#rows').checkVisibility()]; for (let i = 0; i < 2; i += 1) { document.querySelector('#board summary').click(); at.push(document.querySelector('#rows').checkVisibility()); } return [document.querySelector('#count').textContent, ...at]; })()`;
       expect(await panel.read(folds)).toEqual(['5 tasks', true, false, true]);
 
+      expect(await panel.read(NO_PAGE)).toBe(true);
       expect(await panel.read(`(() => { const start = document.querySelector('[data-start]'); const before = document.querySelector('#welcome').checkVisibility(); start.click(); return [before, document.querySelector('#input').value, document.activeElement.id]; })()`)).toEqual([true, 'Sum up this page', 'input']);
+      // The worker's answer to what the press asked it: no page, no name.
+      expect(await panel.read(`chrome.runtime.sendMessage({ type: 'this-tab', pageOnly: true })`)).toBeNull();
+      expect(await panel.read(`document.querySelector('#chip').hidden`)).toBe(true);
+      const page = await panel.read(pageBeside(`${f.origin}/`));
+      await panel.read(typedIn(''));
+      await panel.read(`document.querySelector('[data-start]').click()`);
+      await panel.until(`document.querySelector('#chip').checkVisibility()`);
+      expect(await panel.read(`[document.querySelector('#chip .what').textContent, document.querySelector('#input').value]`)).toEqual(['This tab: An article', 'Sum up this page']);
+      // With the page gone again, a press keeps the tab already named.
+      await panel.read(`chrome.tabs.remove(${String(page)}).then(() => ${NO_PAGE})`);
+      expect(await panel.read(`chrome.runtime.sendMessage({ type: 'this-tab', pageOnly: true })`)).toBeNull();
+      expect(await panel.read(`document.querySelector('#chip .what').textContent`)).toBe('This tab: An article');
+      await panel.read(`document.querySelector('#drop').click()`);
+      await panel.until(`document.querySelector('#chip').hidden`);
       expect(daemon.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
 
       // One line high with nothing or one line in it, higher with more, and never past a third of the panel.
@@ -174,10 +206,17 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       }
       front = err('it is busy');
       const refused = await openPanel(chrome, { width: 320 });
-      // Read in one step: the next try says it is connected until the daemon turns it away again.
       const said = JSON.stringify(['Refused', "The daemon says: the daemon's socket did not answer — it is busy. The panel keeps trying.", false]);
       await refused.until(`JSON.stringify([document.querySelector('#link').textContent, document.querySelector('#away-text').textContent, document.querySelector('#command').checkVisibility()]) === ${JSON.stringify(said)}`);
+      // Said once, it stands over the tries that follow.
+      await refused.read(`(() => { globalThis.links = []; new MutationObserver(() => links.push(document.body.dataset.link)).observe(document.body, { attributes: true, attributeFilter: ['data-link'] }); })()`);
+      const seen = tries;
+      await untilMs(() => tries >= seen + 3, SETTLE_MS);
+      await refused.until(`links.length >= 3`);
+      expect(await refused.read(`[...new Set(links)]`)).toEqual(['refused']);
       await refused.read(typedIn('keep this'));
+      await refused.read(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+      expect(await refused.read(COMPOSER)).toEqual(['keep this', true, 'Send: Briefy is not connected']);
       front = ok(daemon.client);
       // It leaves the screen by itself, on the next try.
       await refused.until(`document.body.dataset.link === 'connected' && !document.querySelector('#away').checkVisibility()`);
@@ -192,8 +231,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['the panel lists, folds, welcomes, asks, and says why it is not connected', true]]);
     }],
     ['reply', async () => {
-      const panel = await openPanel(chrome, { width: 320 });
-      await panel.until(`document.querySelectorAll('#rows .row').length > 0`);
+      const panel = await listed(chrome);
       const HTML = `document.querySelector('.line.briefy').innerHTML`;
       const shows = async (piece: string, html: string): Promise<void> => {
         daemon.emit({ type: 'turn.delta', turnId: 't1', text: piece, ...fromDaemon });
@@ -222,11 +260,11 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await shows('`ts\nconst a = "**";\n', code('const a = "**";\n'));
       // The fence is never closed: its last line is code all the same, and is there when the reply ends.
       await shows('``', code('const a = "**";\n'));
-      daemon.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...fromDaemon });
+      daemon.emit(turnDone('t1'));
       await panel.until(`${HTML} === ${JSON.stringify(code('const a = "**";\n``'))}`);
       expect(await panel.read(`[document.querySelector('.line.briefy').firstChild.kept, document.querySelector('.line.open'), document.querySelector('#heard').textContent.includes('const a')]`)).toEqual([true, null, true]);
 
-      // A turn that failed sends no end of its own: its error line ends the reply, and so does the next turn.
+      // A turn that failed ends its reply, and so does the next turn.
       const replies = `JSON.stringify([...document.querySelectorAll('.line.briefy')].slice(1).map((r) => [r.textContent, r.classList.contains('open')]))`;
       const stand = (want: readonly (readonly [string, boolean])[]): Promise<void> => panel.until(`${replies} === ${JSON.stringify(JSON.stringify(want))}`);
       const begin = (turnId: string, text: string): void => {
@@ -247,8 +285,78 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       return held([['a reply is drawn from its Markdown as it streams, and a page’s words stay words', true]]);
     }],
-  ], { front: () => Promise.resolve(front) });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['panel', true], ['reply', true]]);
+    ['turn', async () => {
+      const panel = await listed(chrome);
+      const shows = (expression: string, want: readonly unknown[]): Promise<void> => panel.until(`JSON.stringify(${expression}) === ${JSON.stringify(JSON.stringify(want))}`);
+      const stops = (): readonly unknown[] => daemon.calls.filter((c) => c.method === 'turn.cancel').map((c) => c.params);
+      const call = (callId: string, name: string, input: unknown): void => { daemon.emit({ type: 'tool.called', turnId: 's1', callId, name, input, ...fromDaemon }); };
+      const back = (callId: string, name: string, output: unknown): void => { daemon.emit({ type: 'tool.result', turnId: 's1', callId, name, output, ms: 1, ...fromDaemon }); };
+      expect(await panel.read(STOP)).toEqual([false, true, false, null]);
+      daemon.emit({ type: 'turn.started', turnId: 's1', kind: 'chat', input: 'what changed?\nin short', ...fromDaemon });
+      await shows(STOP, [true, false, false, 'Stop “what changed?”']);
+      expect(await panel.read(`(() => { const r = document.querySelector('#stop').getBoundingClientRect(); return [r.width, r.height]; })()`)).toEqual([44, 44]);
+      // Words to send keep the button that sends them.
+      await panel.read(typedIn('and why?'));
+      expect(await panel.read(STOP)).toEqual([false, true, false, 'Stop “what changed?”']);
+      await panel.read(typedIn(''));
+      expect(await panel.read(STOP)).toEqual([true, false, false, 'Stop “what changed?”']);
+
+      daemon.emit({ type: 'turn.doing', turnId: 's1', text: 'I look first', ...fromDaemon });
+      await shows(STEPS, [true, '', ['', 'I look first']]);
+      call('c1', 'read_file', { path: 'src/upload.ts' });
+      await shows(STEPS, [true, '', ['running', 'Reading upload.ts']]);
+      back('c1', 'read_file', 'ok');
+      call('c2', 'browser', { task: 'look' });
+      daemon.emit({ type: 'tool.progress', turnId: 's1', callId: 'c2', text: 'open <b>/search</b>', ...fromDaemon });
+      // A tool's name and its words can hold markup, and stay words.
+      call('c3', '<img src=x onerror=alert(1)>', {});
+      const words = [['done', 'Read upload.ts'], ['running', 'Working in your browser · open <b>/search</b>'], ['running', 'Running <img src=x onerror=alert(1)>']];
+      await shows(STEPS, [true, '', ...words]);
+      expect(await panel.read(`document.querySelectorAll('.steps img, .steps b').length`)).toBe(0);
+      back('c2', 'browser', { error: 'no such page' });
+
+      // A press that stopped nothing leaves the button to press again.
+      onStop = () => false;
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => stops().length > 0, SETTLE_MS);
+      await shows(STOP, [true, false, false, 'Stop “what changed?”']);
+      onStop = () => true;
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => stops().length > 1, SETTLE_MS);
+      expect(await panel.read(`[...${STOP}, document.activeElement.id]`)).toEqual([true, false, true, 'Stopping “what changed?”', 'input']);
+      await panel.read(`document.querySelector('#stop').click()`);
+      daemon.emit({ type: 'turn.error', turnId: 's1', message: 'interrupted', stopped: true, ...fromDaemon });
+      await panel.until(`!document.querySelector('#stop').checkVisibility()`);
+      expect(stops()).toEqual([{ turnId: 's1' }, { turnId: 's1' }]);
+      const folded = [['done', 'Read upload.ts'], ['failed', 'Could not work in your browser'], ['left', 'Running <img src=x onerror=alert(1)>']];
+      await shows(STEPS, [false, '3 steps', ...folded]);
+      expect(await panel.read(`(() => { const r = [...document.querySelectorAll('.steps summary')].at(-1).getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })()`)).toBe(true);
+      await panel.read(`[...document.querySelectorAll('.steps summary')].at(-1).click()`);
+      await shows(STEPS, [true, '3 steps', ...folded]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+
+      // A turn that ends by itself takes Stop with it, and one with no step leaves no line of them.
+      daemon.emit({ type: 'turn.started', turnId: 's2', kind: 'chat', input: 'thanks', ...fromDaemon });
+      await shows(STOP, [true, false, false, 'Stop “thanks”']);
+      daemon.emit(turnDone('s2'));
+      await panel.until(`!document.querySelector('#stop').checkVisibility() && document.querySelector('#send').checkVisibility()`);
+      expect(await panel.read(`[...document.querySelectorAll('.steps')].at(-1).checkVisibility()`)).toBe(false);
+      // Words that come after its end join its reply and bring nothing back; nor does a stop that came too late.
+      const ENDED = `[[...document.querySelectorAll('.line.briefy')].at(-1).textContent, document.querySelector('.line.open') === null, ...${STOP}.slice(0, 2)]`;
+      daemon.emit({ type: 'turn.delta', turnId: 's2', text: 'late', ...fromDaemon });
+      await shows(ENDED, ['late', true, false, true]);
+      daemon.emit({ type: 'turn.started', turnId: 's3', kind: 'chat', input: 'one more', ...fromDaemon });
+      await shows(STOP, [true, false, false, 'Stop “one more”']);
+      onStop = () => { daemon.emit(turnDone('s3')); return false; };
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => stops().length > 2, SETTLE_MS);
+      daemon.emit({ type: 'turn.delta', turnId: 's3', text: 'end', ...fromDaemon });
+      await shows(ENDED, ['end', true, false, true]);
+      await panel.close();
+      return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
+    }],
+  ], { front: () => { tries += 1; return Promise.resolve(front); } });
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['panel', true], ['reply', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

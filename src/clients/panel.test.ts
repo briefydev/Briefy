@@ -62,9 +62,9 @@ const onDaemon = async (answers: Readonly<Record<string, unknown>> = {}): Promis
 
 describe('panelOf', () => {
   it('maps a turn and its reply, a card taken, and the phone\'s lines; nothing else', () => {
-    expect(panelOf({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp })).toEqual({ type: 'turn', turnId: 't1', kind: 'chat', input: 'hi' });
+    expect(panelOf({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp })).toEqual({ type: 'turn', turnId: 't1', kind: 'chat', input: 'hi', stops: true });
     // Front-door E2: another sender's line is never drawn as yours — the panel draws `kind: event` in the daemon's voice.
-    expect(panelOf({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'hi', from: 'briefy say', ...stamp })).toEqual({ type: 'turn', turnId: 't2', kind: 'event', input: 'the command line › hi' });
+    expect(panelOf({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'hi', from: 'briefy say', ...stamp })).toEqual({ type: 'turn', turnId: 't2', kind: 'event', input: 'the command line › hi', stops: true });
     expect(panelOf({ type: 'turn.delta', turnId: 't1', text: 'he', ...stamp })).toEqual({ type: 'delta', turnId: 't1', text: 'he' });
     expect(panelOf({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp })).toEqual({ type: 'done', turnId: 't1' });
     expect(panelOf({ type: 'question.answered', questionId: 'q', answer: 'y', ...stamp })).toEqual({ type: 'answered', questionId: 'q', answer: 'y' });
@@ -276,6 +276,78 @@ describe('panelDoor', () => {
     expect(p.said.filter((s) => typeof s['text'] === 'string' && s['text'].includes('did not merge'))).toEqual([{ type: 'line', text: 'error: task #2 did not merge' }]);
     // …while a call the bus says nothing about is still the caller's to report.
     expect(p.said.some((s) => s['text'] === 'error: unknown method: turn.run')).toBe(false);
+  });
+
+  it('stops the turn it is told by its id, and no other call is made for it', async () => {
+    const { c, p } = await onDaemon({ 'turn.cancel': true });
+    const before = p.said.length;
+    p.speak({ type: 'stop', turnId: 't1' });
+    p.speak({ type: 'stop' });
+    await tick();
+    expect(c.calls.slice(3)).toEqual([{ method: 'turn.cancel', params: { turnId: 't1' } }]);
+    expect(p.said).toHaveLength(before);
+  });
+
+  it.each([
+    ['that found no such turn', { 'turn.cancel': false }, []],
+    ['that failed', {}, [{ type: 'line', text: 'error: unknown method: turn.cancel' }]],
+  ])('says of a stop %s that the turn was not stopped', async (_, answers, said) => {
+    const { p } = await onDaemon(answers);
+    const before = p.said.length;
+    p.speak({ type: 'stop', turnId: 't1' });
+    await tick();
+    expect(p.said.slice(before)).toEqual([...said, { type: 'unstopped', turnId: 't1' }]);
+  });
+
+  it('says a turn\'s calls as steps in the terminal\'s words, and its end by id where it failed', async () => {
+    const { c, p } = await onDaemon();
+    const before = p.said.length;
+    const call = (callId: string, name: string, input: unknown): void => { c.emit({ type: 'tool.called', turnId: 't1', callId, name, input, ...stamp }); };
+    const back = (callId: string, name: string, output: unknown): void => { c.emit({ type: 'tool.result', turnId: 't1', callId, name, output, ms: 1, ...stamp }); };
+    const CALLS = [
+      ['read_file', { path: 'src/upload.ts' }, 'Reading upload.ts', 'Read upload.ts'],
+      ['search', { pattern: 'limit' }, 'Searching for limit', 'Searched for limit'],
+      ['edit', { path: 'src/upload.ts' }, 'Changing upload.ts', 'Changed upload.ts'],
+      ['shell', { command: 'npm test' }, 'Running tests', 'Ran tests'],
+      ['browser', { read: 'https://two.example/a' }, 'Reading two.example', 'Read two.example'],
+    ] as const;
+    for (const [name, input] of CALLS) {
+      call(name, name, input);
+      back(name, name, 'ok');
+    }
+    expect(p.said.slice(before)).toEqual(CALLS.flatMap(([callId, , doing, did]) => [
+      { type: 'step', turnId: 't1', callId, state: 'running', text: doing },
+      { type: 'step', turnId: 't1', callId, state: 'done', text: did },
+    ]));
+
+    const rest = p.said.length;
+    c.emit({ type: 'turn.doing', turnId: 't1', text: ' I look at the page first ', ...stamp });
+    // Words said before the turn began are of no reply.
+    c.emit({ type: 'turn.doing', turnId: 't1', text: 'waiting', before: true, ...stamp });
+    call('b', 'browser', { task: 'find the price' });
+    c.emit({ type: 'tool.progress', turnId: 't1', callId: 'b', text: 'open /search', ...stamp });
+    back('b', 'browser', { error: 'the page did not open' });
+    call('r', 'read_file', { path: 'a.ts' });
+    back('r', 'read_file', { error: 'not in this folder', refused: true });
+    // A question is its card; a result whose call was never heard has no words.
+    call('q', 'ask_user', { question: 'which?' });
+    back('q', 'ask_user', 'this one');
+    back('x', 'shell', 'ok');
+    call('late', 'shell', { command: 'npm test' });
+    c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp });
+    back('late', 'shell', 'ok');
+    const step = (callId: string, state: string, text: string): Said => ({ type: 'step', turnId: 't1', callId, state, text });
+    expect(p.said.slice(rest)).toEqual([
+      { type: 'doing', turnId: 't1', text: 'I look at the page first' },
+      step('b', 'running', 'Working in your browser'),
+      { ...step('b', 'running', 'Working in your browser'), now: 'open /search' },
+      step('b', 'failed', 'Could not work in your browser'),
+      step('r', 'running', 'Reading a.ts'),
+      step('r', 'failed', 'Could not read a.ts'),
+      step('late', 'running', 'Running tests'),
+      { type: 'done', turnId: 't1' },
+      { type: 'line', text: 'stopped — you interrupted it' },
+    ]);
   });
 
   it('"this tab" rides every turn until let go, and one said before the seat was taken is heard', async () => {

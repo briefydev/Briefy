@@ -50,7 +50,7 @@ const failedText = (e: Extract<Stamped, { type: 'task.failed' }>): string => {
 };
 
 export const outbound = (e: Stamped): Outbound | null => {
-  if (e.type === 'turn.error') return { text: e.moved === true ? e.message : `error: ${e.message}` };
+  if (e.type === 'turn.error') return { text: e.moved === true || e.stopped === true ? e.message : `error: ${e.message}` };
   if (e.type === 'question.asked') return card(e);
   if (e.type === 'task.done') return { text: doneText(e) };
   if (e.type === 'task.failed') return { text: failedText(e) };
