@@ -60,7 +60,8 @@ const holding = async () => {
   for (const out of [child.stdout, child.stderr]) out.on('data', (bytes: Buffer) => { printed += bytes.toString(); });
   const jail: JailSpec = { backend: backend.value, worktree: cwd, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
   const options = { ...rawSpawn({ cwd, onPermission: () => Promise.resolve('deny') }), workerId: 'room-1', bus: createBus(), vendorHome, jail: jailFor(jail) };
-  const packet = (open?: { readonly environment: TerminalEnvironment | undefined }) => keeperPacket(options, { session: 's-1', resume: false, cli: { file: cli, version: '1.0.89', note: '' }, token: null, told: () => undefined, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL });
+  // A CLI that starts in either way with no key given and no hook waited for.
+  const packet = (open?: { readonly environment: TerminalEnvironment | undefined }) => keeperPacket(options, { session: 's-1', resume: false, cli: { file: cli, version: '1.0.89', note: '' }, token: null, told: () => undefined, ...(open === undefined ? {} : { open }) }, { adapter: 'droid', jail, protocol: PROTOCOL });
   expect(await until(() => existsSync(placeOf(PROTOCOL, home).socket), WAIT_MS), printed).toBe(true);
   let peer: KeeperPeer = (await claimed(home, () => null)).peer;
   const answers: unknown[] = [];
