@@ -337,17 +337,34 @@ onHost('descendant names preserve content order, composed children and stale-cli
         const movedPoint = await tab.run([{ step: 'pointer', path: [{ ref: named('own').ref }] }], initial.value);
         expect(movedPoint).toMatchObject({ ok: true, value: { done: 1 } });
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(3);
-        await evaluate(chrome, page, `const old = document.querySelector('#own'); const replacement = old.cloneNode(true); replacement.onclick = () => { window.counts.clicks += 1; }; old.replaceWith(replacement);`);
-        expect((await tab.look()).ok).toBe(true);
-        const replaced = await tab.run([{ step: 'click', ref: named('own').ref, name: 'Own label', role: 'button' }], initial.value);
-        expect(replaced).toMatchObject({ ok: true, value: { done: 0 } });
-        expect(ranError(replaced)).toContain('original target is no longer in this document');
+        // A page that draws a control again leaves the one it drew: the press goes to it while it is the only one, on the
+        // same address, and nothing it is declared to do needs the user's word on that very control.
+        const drawnAgain = (extra: string): Promise<unknown> => evaluate(chrome, page, `(() => { const old = document.querySelector('#own'), next = old.cloneNode(true); next.onclick = () => { window.counts.clicks += 1; }; old.replaceWith(next); ${extra} })()`);
+        const pressOwn = (more: object = {}) => tab.run([{ step: 'click', ref: named('own').ref, ...more }], initial.value);
+        await drawnAgain('');
+        for (const does of ['pays', 'removes'] as const) {
+          const refused = await pressOwn({ does });
+          expect(refused).toMatchObject({ ok: true, value: { done: 0 } });
+          expect(ranError(refused)).toContain('original target is no longer in this document');
+        }
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(3);
+        expect(await pressOwn()).toMatchObject({ ok: true, value: { done: 1 } });
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
+        await drawnAgain("const twin = next.cloneNode(true); twin.id = 'twin'; next.after(twin);");
+        expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
+        await drawnAgain("document.querySelector('#twin').remove(); next.setAttribute('aria-label', 'Another label');");
+        expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
+        await drawnAgain("next.setAttribute('aria-label', 'Own label'); const card = document.createElement('input'); card.id = 'card'; card.autocomplete = 'cc-number'; next.after(card);");
+        expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
+        await drawnAgain("document.querySelector('#card').remove(); history.pushState({}, '', '/?elsewhere');");
+        expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
         // Expiry is bounded and safe, even when the original target's words have not changed.
         for (let read = 0; read < 32; read += 1) expect((await tab.look()).ok).toBe(true);
         const expired = await tab.run([{ step: 'click', ref: named('ordered').ref }], initial.value);
         expect(expired).toMatchObject({ ok: true, value: { done: 0 } });
         expect(ranError(expired)).toContain('original observation is missing, expired, or belongs to another document');
-        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(3);
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
         const beforeNavigation = await tab.look();
         if (!beforeNavigation.ok) throw new Error(beforeNavigation.error);
         expect((await tab.navigate(`${f.origin}/?new-document=1`)).ok).toBe(true);
