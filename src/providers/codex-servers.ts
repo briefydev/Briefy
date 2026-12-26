@@ -8,7 +8,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
 import { NO_FOLDER, unsetSaid, type ChatFolder, type FolderOn, type FolderServers } from './codex-folder.js';
 import { NO_PLUGINS, type PluginServers } from './codex-plugins.js';
-import { configLayers, fileOf, imposedOn, nativeUnder, valueAt, type ConfigLayers, type Table } from './codex-imposed.js';
+import { chatUnder, fileOf, imposedOn, nativeUnder, valueAt, type ConfigLayers, type Table } from './codex-imposed.js';
 
 /** Where a thread's servers run: beside Codex with each call asked, in the worker's own environment from this folder, or
  *  nowhere. */
@@ -147,15 +147,18 @@ export type ThreadUnder = { readonly config: Table; readonly said: readonly stri
 
 /** **The person's MCP servers, as a chat thread runs them**, read off every layer of the config its process loads:
  *  `asked`, in its own harness, each call asks whatever that config approves, and is put to the same card as every
- *  other call; else they are off. `unasked`: why such an ask would not come to Briefy. `folder`: the chat's, where it runs
- *  the servers of a folder the user trusts. */
+ *  other call; else they are off. What an administrator turns on above the thread is held as `chatUnder` has it.
+ *  `unasked`: why such an ask would not come to Briefy. `folder`: the chat's, where it runs the servers of a folder the
+ *  user trusts. */
 export const personServers = async (server: AppServer, cwd: string, o: { readonly asked: boolean; readonly unasked: string | null; readonly folder?: ChatFolder | undefined }): Promise<Result<ThreadUnder, string>> => {
-  const read = await configLayers(server, cwd);
+  const read = await imposedOn(server, cwd);
   if (!read.ok) return err(`cannot inspect MCP configuration: ${read.error}`);
-  const { servers, said, kept } = serversFor(read.value, o.asked ? 'asking' : 'off', o.unasked, o.folder?.on(read.value, cwd));
-  const found = o.asked ? await o.folder?.plugins(server, read.value) ?? NO_PLUGINS : NO_PLUGINS, plugins = ofPlugins(found, { read: read.value, servers, unasked: o.unasked });
-  const config = { mcp_servers: { ...servers, ...plugins.servers } };
-  return ok({ config, said: [...said, ...plugins.said, ...kept], hidden: entriesHidden({ config, layers: [read.value, ...read.value.layers] }) });
+  const under = await chatUnder(server, cwd, read.value), { servers, said, kept } = serversFor(read.value, o.asked ? 'asking' : 'off', o.unasked, o.folder?.on(read.value, cwd));
+  // Where `under` has the plugins off, it says so for their servers too.
+  const theirs = o.asked && under.config['plugins'] === undefined ? o.folder : undefined;
+  const found = await theirs?.plugins(server, read.value) ?? NO_PLUGINS, plugins = ofPlugins(found, { read: read.value, servers, unasked: o.unasked });
+  const config = { ...under.config, mcp_servers: { ...servers, ...plugins.servers } };
+  return ok({ config, said: [...under.said, ...said, ...plugins.said, ...kept], hidden: entriesHidden({ config, layers: [read.value, ...read.value.layers] }) });
 };
 
 /** A thread whose one hold on this computer is Briefy's tools: whatever else its settings give it is off, and what stays

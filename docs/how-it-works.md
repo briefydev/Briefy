@@ -996,7 +996,12 @@ CLIs.
   folder are opened to the sandbox to read. A hook with `args`, a PowerShell, http, agent or MCP tool hook would run outside the sandbox, so it
   is left out, and so are the repo's own hooks; the log and `briefy doctor` name each one. The native Codex session
   has hooks switched off; where an administrator turns them on for every Codex on the computer, the repo's own stay off,
-  and the task says once which hooks of the computer run there. The Codex worker runs only Briefy's own check before each call, from a hook written into
+  and the task says once which hooks of the computer run there. A chat on Codex does the same.
+- **Codex features an administrator turns on**: where an administrator turns apps or plugins on for every Codex on the
+  computer, a chat and a native Codex task turn them off for their own session, with the plugins' tool servers, and say so
+  once. A plugin that the administrator's own file turns on by name stays on: Briefy names it, and may not be asked about
+  every call of it.
+- **Codex workers' hooks**: the Codex worker runs only Briefy's own check before each call, from a hook written into
   its private home; your hook files are not copied there.
 - **Codex's helper program**: a Codex worker's sandbox reads the one helper file that lies beside the Codex program, since
   newer versions run no command without it. Nothing else in that folder is opened.
