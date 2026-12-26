@@ -39,6 +39,6 @@ export const showLink = (state: LinkState, why = ''): void => {
   if (said.screen === undefined) return;
   copy.textContent = 'Copy';
   must('away-title').textContent = said.screen.title;
-  must('away-text').textContent = why === '' ? said.screen.text : `The daemon says: ${why}. ${said.screen.text}`;
+  must('away-text').textContent = why === '' ? said.screen.text : `Briefy’s background service says: ${why}. ${said.screen.text}`;
   must('run').hidden = !said.screen.run;
 };

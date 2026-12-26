@@ -193,7 +193,7 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     const shownOf = (tab: string, id: string, s: SettingsInput): string => ((r) => (r !== undefined && r.kind !== 'choice' ? r.shown(s).text : ''))(row(tab, id));
     expect(shownOf('connections', 'phone', answered({ relay: true, off: ['phone'] }))).toBe('○ off');
     expect([false, true].map((phone) => shownOf('connections', 'phone', { ...answered({ relay: true }), relay: true, phone }))).toEqual(['● answering', '● a phone is connected']);
-    expect(shownOf('connections', 'linear', answered({ linear: { connected: true, team: '' } }))).toBe('● connected · no team');
+    expect(shownOf('connections', 'linear', answered({ linear: { connected: true, team: '' } }))).toBe('● connected, no team');
     expect(shownOf('about', 'sandbox', { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, about: { ...SETTINGS_DEMO.view.about, jail: 'off' } } })).toBe('○ off · BRIEFY_JAIL=off was set when Briefy started');
     const door = row('connections', 'door');
     expect(door?.kind === 'choice' ? [door.current(SETTINGS_DEMO), door.choices[0]?.label, door.choose('auto', SETTINGS_DEMO)] : []).toEqual(['auto', 'automatic', [quietly('/browser always off')]]);
@@ -271,7 +271,7 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     const [, note] = press({ at: WORK_EFFORT, key: { rightArrow: true } });
     const set = note?.type === 'patch' ? note.patch.settings?.set : undefined;
     expect(set).toEqual({ Effort: { from: 'medium', to: 'high' } });
-    expect(changesSaid({ ...SETTINGS_OPEN, set: { Effort: { from: 'medium', to: 'high' }, Mode: { from: 'auto-edits', to: 'full-auto' } } })).toBe('Set Effort to high · Set Mode to full-auto');
+    expect(changesSaid({ ...SETTINGS_OPEN, set: { Effort: { from: 'medium', to: 'high' }, Mode: { from: 'auto-edits', to: 'full-auto' } } })).toBe('Set Effort to high. Set Mode to full-auto');
     expect(changesSaid({ ...SETTINGS_OPEN, set: { Effort: { from: 'medium', to: 'medium' } } })).toBe('');
     const closed = routeKey(keyContext({ ui: { ...keyContext().ui, settings: { ...SETTINGS_OPEN, set: { Effort: { from: 'medium', to: 'high' } } } }, key: { ...NO_KEYS, escape: true }, settings: SETTINGS_DEMO }));
     expect(closed).toEqual([{ type: 'patch', patch: { settings: null } }, { type: 'say', text: 'Set Effort to high' }]);

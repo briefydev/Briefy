@@ -397,7 +397,7 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
       const x = at(f(), size);
       const d = boxOf(x);
       expect(d.edge).toBe(edge(`Settings · ${named(x)} · changes save automatically`, d.w));
-      expect(d.rows.slice(0, 3)).toEqual(['  Work   Rules   Models   Connections   Look   About', '', ` This project · ${named(x)}`]);
+      expect(d.rows.slice(0, 3)).toEqual(['  Work   Rules   Models   Connections   Look   About', '', ` This project: ${named(x)}`]);
       // The shared name column fits the longest name and the • a value changed from its default wears after it.
       expect(d.rows[3]).toMatch(/^ ❯ Mode • {20}manual {3}auto-edits {3}full-auto {3}plan$/u);
       const own = boxOf(at(f({ row: 6 }), size));

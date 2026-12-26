@@ -24,12 +24,12 @@ const theme: ChoiceRow = {
   help: 'The colours of every Briefy window, previewed as you move.',
   applies: AT_ONCE,
   choices: [
-    { word: 'clay', label: 'clay · dark' },
-    { word: 'paper', label: 'paper · light' },
+    { word: 'clay', label: 'clay (dark)' },
+    { word: 'paper', label: 'paper (light)' },
   ],
   current: (s) => s.theme,
   choose: (word) => kept(`/theme ${word}`),
-  means: (word) => (word === 'clay' ? 'clay · dark: a dark background' : 'paper · light: a light background'),
+  means: (word) => (word === 'clay' ? 'clay: a dark background' : 'paper: a light background'),
 };
 
 const MARK_LABEL: Readonly<Record<string, string>> = { dots: '● dots', symbols: '◐ symbols' };
@@ -152,7 +152,7 @@ const outNow = (a: SettingsView['about']): boolean => a.latest !== '' && a.versi
 
 /** **One row for what a new version does** (2026-12-12, Amp's auto / warn / disabled): the check and the install were
  *  a fact and two config keys on no screen. `/update <word>` keeps them through the daemon's live config. */
-const UPDATE_MEANS: Readonly<Record<string, string>> = { automatic: 'automatic: installs it, restarts once agents are between turns', notify: 'notify only: shows a notice · /update installs it', off: 'off: never checks · /update still checks when you ask' };
+const UPDATE_MEANS: Readonly<Record<string, string>> = { automatic: 'automatic: installs it, restarts once agents are between turns', notify: 'notify only: shows a notice. /update installs it', off: 'off: never checks. /update still checks when you ask' };
 const updatesNow = (a: SettingsView['about'] | undefined): string => (a === undefined ? '' : !a.checks ? 'off' : a.auto ? 'automatic' : 'notify');
 /** Where the last check stands, after the default: "up to date" only once a release answered (`update-check.ts noticed`). */
 const checked = (a: SettingsView['about'] | undefined): string => {
@@ -179,7 +179,7 @@ const updates: ChoiceRow = {
   means: (word) => UPDATE_MEANS[word] ?? word,
 };
 
-const daemon = fact({ id: 'daemon', name: 'Background service', help: 'The background process that runs your tasks.', shown: (s) => (s.view === null ? WAITING : { text: '● answering', tone: 'good', detail: upFor(s.now - s.view.about.bootAt, s.now) }), more: () => 'It keeps running after this window closes · briefy stop ends it' });
+const daemon = fact({ id: 'daemon', name: 'Background service', help: 'The background process that runs your tasks.', shown: (s) => (s.view === null ? WAITING : { text: '● answering', tone: 'good', detail: upFor(s.now - s.view.about.bootAt, s.now) }), more: () => 'It keeps running after this window closes, until `briefy stop`' });
 
 /** Each CLI you drive and where it stands on a login (sign in on the fly, 2026-10-05): information only — the `+` form
  *  signs one in, or asks your OK for it (task row 111), as it opens it, and a key is typed there. */
@@ -191,7 +191,7 @@ const drives = fact({
     const clis = s.view?.drives;
     if (clis === undefined) return WAITING;
     if (clis.length === 0) return { text: 'none here', tone: 'quiet' };
-    return { text: clis.map((c) => `${c.name} ${wayWord(c.login, c.plan)}`).join(' · '), tone: clis.every((c) => c.login === 'ready') ? 'good' : 'plain' };
+    return { text: clis.map((c) => `${c.name} ${wayWord(c.login, c.plan)}`).join(', '), tone: clis.every((c) => c.login === 'ready') ? 'good' : 'plain' };
   },
   more: () => 'Opening one that is not ready runs its sign-in first',
 });
@@ -212,9 +212,9 @@ const home = fact({
   id: 'home',
   name: 'Data folder',
   help: 'Where Briefy keeps settings, tasks and logs.',
-  applies: (s) => ((s.view?.about.skipped ?? []).length === 0 ? 'Site sign-ins and pasted keys are stored encrypted in briefy.sqlite' : `config.json: ${(s.view?.about.skipped ?? []).join(', ')} could not be read · defaults used, the rest is in effect`),
+  applies: (s) => ((s.view?.about.skipped ?? []).length === 0 ? 'Site sign-ins and pasted keys are stored encrypted in briefy.sqlite' : `config.json: ${(s.view?.about.skipped ?? []).join(', ')} could not be read. Defaults used, the rest is in effect`),
   shown: (s) => (s.view === null ? WAITING : { text: s.view.about.home, tone: s.view.about.skipped.length === 0 ? 'plain' : 'bad' }),
-  more: () => 'config.json: settings · keys.json: key bindings · briefy.sqlite: tasks',
+  more: () => 'config.json has settings, keys.json key bindings, briefy.sqlite tasks',
 });
 
 export const aboutTab: Tab = {

@@ -250,12 +250,12 @@ export const doingRow = (d: Doing, o: { readonly glyph?: Cell; readonly clock?: 
  *  width — over the live line, which is where the turn is. The keys are the box's own on an empty line (`keymap.ts
  *  inputRest`, `keymap-cmd.ts sendNow`): `↑` takes the last line back, `⏎` stops the answer and sends every line, `esc`
  *  stops it. */
-const QUEUE_KEYS = ['↑ edit · ⏎ send now · esc stop', '↑ edit · ⏎ send now', '↑ edit'] as const;
-const CARD_KEYS = ['↑ edit · esc stop', '↑ edit'] as const;
+const QUEUE_KEYS = ['↑ edit   ⏎ send now   esc stop', '↑ edit   ⏎ send now', '↑ edit'] as const;
+const CARD_KEYS = ['↑ edit   esc stop', '↑ edit'] as const;
 const QUEUE_HEAD = ' ┌ follow-ups';
 /** The least air between the box's word and its keys. */
 const KEYS_AIR = 2;
-const QUEUE_HELD = `${QUEUE_HEAD} · waiting on your card`;
+const QUEUE_HELD = `${QUEUE_HEAD}, waiting on your card`;
 const headOf = (card: CardUp): string => (card === 'holds' ? QUEUE_HELD : QUEUE_HEAD);
 /** A card up: the chat's own, which `holds` the turn, or another's. Enter is the card's either way. */
 export type CardUp = 'holds' | 'another' | null;

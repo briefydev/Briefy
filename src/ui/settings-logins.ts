@@ -26,7 +26,7 @@ export const chatgpt: GoRow = {
   verb: (s) => (s.view?.chatgpt === true ? 'show' : 'sign in'),
   // Signing in is the row's own act (task row 107): it ran in another terminal only, and this row only said so.
   go: (s) => typed(s.view?.chatgpt === true ? '/chatgpt' : '/chatgpt sign in'),
-  more: (s) => (s.view?.chatgpt === true ? '↵ shows which account, and how to sign out' : '↵ signs in · your browser asks you once'),
+  more: (s) => (s.view?.chatgpt === true ? '↵ shows which account, and how to sign out' : '↵ signs in. Your browser asks you once'),
 };
 
 /** **Your own API keys** (task row 109), on the models tab beside the plans your models come from: each by its name, on or off —
@@ -41,9 +41,9 @@ export const apiKeys: GoRow = {
   shown: (s) => {
     if (s.view === null) return WAITING;
     const held = (s.view.keys ?? []).filter((k) => k.state !== 'none');
-    return held.length === 0 ? { text: 'none', tone: 'quiet' } : { text: held.map((k) => `${k.name} ${k.refused === true ? 'refused' : k.state}${k.source === 'env' ? ` ${KEY_FROM.env}` : ''}`).join(' · '), tone: 'plain' };
+    return held.length === 0 ? { text: 'none', tone: 'quiet' } : { text: held.map((k) => `${k.name} ${k.refused === true ? 'refused' : k.state}${k.source === 'env' ? ` ${KEY_FROM.env}` : ''}`).join(', '), tone: 'plain' };
   },
   verb: (s) => ((s.view?.keys ?? []).some((k) => k.state !== 'none') ? 'show' : 'add one'),
   go: () => typed('/key'),
-  more: () => '↵ lists them · a key in your shell wins over a pasted one',
+  more: () => '↵ lists them. A key in your shell wins over a pasted one',
 };

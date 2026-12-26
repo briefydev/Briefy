@@ -43,8 +43,8 @@ const fresh: ChoiceRow = {
 };
 
 const OUT_SAID = {
-  attribution: 'not in this project · its .briefy.json attribution rules it out',
-  identity: 'not here · the identity in .briefy.json is not Name <address>',
+  attribution: 'not in this project: its .briefy.json attribution rules it out',
+  identity: 'not here: the identity in .briefy.json is not Name <address>',
 } as const;
 /** Why this project's file keeps out the line the setting allows, or ''. */
 const outSaid = (s: SettingsInput): string => ((out) => (out === undefined ? '' : OUT_SAID[out]))(s.view?.rules.coauthorOut);
@@ -82,14 +82,14 @@ const into: TypedRow = {
   shown: (s) => {
     if (s.view === null) return WAITING;
     const h = heldOf(s, 'into');
-    return h === undefined ? { text: 'blank · your checkout’s branch', tone: 'quiet' } : { text: h.value, tone: 'good', detail: WHERE[h.where] };
+    return h === undefined ? { text: 'blank: your checkout’s branch', tone: 'quiet' } : { text: h.value, tone: 'good', detail: WHERE[h.where] };
   },
   fits: (t) => BRANCH.test(t),
   // Typed in the row: kept for this project.
   rule: (branch) => (branch === '' ? null : setting({ into: branch }, true)),
   blank: (s) => ((h) => (h === undefined ? null : setting({ into: null }, h.where === 'here')))(heldOf(s, 'into')),
   wants: () => 'Type the branch work should merge into, or leave it blank',
-  more: () => 'Leave blank to use your checkout’s branch · ↵ types a branch',
+  more: () => 'Leave blank to use your checkout’s branch. ↵ types a branch',
 };
 
 /** The way's word while no setting names one: a choice of its own, so one is always lit and ←→ walks from it. */
@@ -139,6 +139,6 @@ export const rulesTab: Tab = {
   name: 'Rules',
   groups: [
     { head: () => 'All projects', rows: [fresh, coauthor, way] },
-    { head: (s) => `This project · ${folderName(s.folder)}`, rows: [into] },
+    { head: (s) => `This project: ${folderName(s.folder)}`, rows: [into] },
   ],
 };

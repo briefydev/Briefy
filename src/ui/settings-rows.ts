@@ -25,7 +25,7 @@ import { connections } from './settings-connections.js';
 import { nativeContinue, nativeLogin, nativeStop, nativeWeek } from './settings-native.js';
 
 // One word for where a setting holds, the rules tab's own (task row 97): a project, never "repo" on one tab and "project" on the next.
-const here = (s: SettingsInput): string => `This project · ${folderName(s.folder)}`;
+const here = (s: SettingsInput): string => `This project: ${folderName(s.folder)}`;
 const everyProject = (): string => 'All projects';
 const usd = (n: number): string => `$${String(n)}`;
 
@@ -114,7 +114,7 @@ const tasksHere: TypedRow = {
   unit: '',
   ...counted('here', (s) => s.view?.limits.workers),
   wants: (s) => `Type a whole number from 1 to ${String(s.view?.limits.workers ?? 1)}, the limit for all projects.`,
-  more: (s) => (s.view === null ? '' : `${String(s.view.limits.here)} · a whole number from 1 to ${String(s.view.limits.workers)}, the limit for all projects`),
+  more: (s) => (s.view === null ? '' : `${String(s.view.limits.here)}, or a whole number from 1 to ${String(s.view.limits.workers)}, the limit for all projects`),
 };
 
 const tasksAll: TypedRow = {
@@ -127,7 +127,7 @@ const tasksAll: TypedRow = {
   unit: '',
   ...counted('workers', (s) => s.view?.limits.holds),
   wants: (s) => `Type a whole number from 1 to ${String(s.view?.limits.holds ?? 1)}, what this machine can hold.`,
-  more: (s) => (s.view === null ? '' : `${String(s.view.limits.workers)} · a whole number up to ${String(s.view.limits.holds)}, what this machine can hold`),
+  more: (s) => (s.view === null ? '' : `${String(s.view.limits.workers)}, or a whole number up to ${String(s.view.limits.holds)}, what this machine can hold`),
 };
 
 const review: ChoiceRow = {
@@ -140,7 +140,7 @@ const review: ChoiceRow = {
   choices: ON_OFF,
   current: (s) => s.view?.review ?? '',
   choose: (word) => kept(`/review ${word}`),
-  means: (word) => (word === 'on' ? 'on: every finished task that changed code gets a review' : 'off: no review · `/review <task>` asks for one'),
+  means: (word) => (word === 'on' ? 'on: every finished task that changed code gets a review' : 'off: no review. `/review <task>` asks for one'),
 };
 
 const setElsewhere = (s: SettingsInput): string => (s.view === null || s.view.ownWork.sets ? '' : 'set in Briefy’s own terminal on this machine');
@@ -181,7 +181,7 @@ const ownWork: ChoiceRow = {
 };
 
 const FAST_LABEL: Readonly<Record<string, string>> = { ask: 'ask', yes: 'on', no: 'off' };
-const FAST_MEANS: Readonly<Record<string, string>> = { ask: 'ask: a card asks the first time a project is set to low effort', yes: 'on: workers at low effort use it · billed to your usage credits', no: 'off: never used' };
+const FAST_MEANS: Readonly<Record<string, string>> = { ask: 'ask: a card asks the first time a project is set to low effort', yes: 'on: workers at low effort use it, billed to your usage credits', no: 'off: never used' };
 const fast: ChoiceRow = {
   kind: 'choice',
   id: 'fast',
@@ -281,7 +281,7 @@ const roleRow = (role: Role): GoRow => ({
   shown: (s) => {
     if (unavailable(s, role) !== '') return { text: 'unavailable', tone: 'quiet' };
     const standing = s.fronts === null ? null : standingFor(s.fronts, role);
-    return standing === null ? WAITING : { text: modelName(standing.front), tone: 'plain', detail: [rideOf(standing.front), standing.why].filter((w) => w !== '').join(' · ') };
+    return standing === null ? WAITING : { text: modelName(standing.front), tone: 'plain', detail: [rideOf(standing.front), standing.why].filter((w) => w !== '').join(', ') };
   },
   verb: (s) => (unavailable(s, role) === '' ? 'choose' : ''),
   // The picker itself, on this role's chip: the one list of models there is (R7). Esc there comes back here.
@@ -297,7 +297,7 @@ const servers: TypedRow = {
   id: 'endpoints',
   name: 'Model servers',
   help: 'Your own OpenAI-compatible servers, for more models to choose from.',
-  applies: 'The key stays in that variable · Briefy never stores it',
+  applies: 'The key stays in that variable. Briefy never stores it',
   details: 'A server whose key variable is unset is saved but not listed. Adding one with a name in use replaces it.',
   unit: '',
   shown: (s) => (s.view === null ? WAITING : s.view.endpoints.length === 0 ? { text: 'none', tone: 'quiet' } : { text: s.view.endpoints.join(', '), tone: 'plain' }),
@@ -313,8 +313,8 @@ const models: Tab = {
   name: 'Models',
   groups: [
     { head: here, rows: SHOWN_ROLES.map((r) => roleRow(r)) },
-    { head: () => 'Sign-ins · all projects', rows: [chatgpt, apiKeys, servers] },
-    { head: () => 'Codex · all projects', rows: [nativeLogin, nativeStop, nativeWeek, nativeContinue] },
+    { head: () => 'Sign-ins, all projects', rows: [chatgpt, apiKeys, servers] },
+    { head: () => 'Codex, all projects', rows: [nativeLogin, nativeStop, nativeWeek, nativeContinue] },
   ],
 };
 

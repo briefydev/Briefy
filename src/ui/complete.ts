@@ -85,28 +85,28 @@ const landsOf = (id: string, x: PreviewContext): string => x.landsOn?.(id) ?? ''
  *  null where the client knows nothing the help does not already say. */
 const ON_TASK: Readonly<Record<string, (id: string, state: string, x: PreviewContext) => string>> = {
   '/diff': (id) => `Show what #${id} changed on its branch`,
-  '/merge': (id, state, x) => (state === 'done' ? `Merge #${id} into ${landsOf(id, x) || (x.branch === '' ? 'your branch' : x.branch)}` : `#${id} is ${state} · only finished work can be merged`),
-  '/into': (id, _state, x) => (landsOf(id, x) === '' ? `Choose the branch #${id} merges into` : `#${id} merges into ${landsOf(id, x)} · name another branch to change it`),
+  '/merge': (id, state, x) => (state === 'done' ? `Merge #${id} into ${landsOf(id, x) || (x.branch === '' ? 'your branch' : x.branch)}` : `#${id} is ${state}. Only finished work can be merged`),
+  '/into': (id, _state, x) => (landsOf(id, x) === '' ? `Choose the branch #${id} merges into` : `#${id} merges into ${landsOf(id, x)}. Name another branch to change it`),
   '/pr': (id) => `Push #${id}'s branch and open a pull request`,
   '/report': (id) => `Show the full report on #${id}`,
-  '/drop': (id) => `Throw #${id} away · its branch, PR and checkout go`,
-  '/remove': (id, state) => (state === 'running' ? `#${id} is running · /kill stops it` : `Remove #${id} from the board, with the work that waits on it`),
+  '/drop': (id) => `Throw #${id} away. Its branch, PR and checkout go`,
+  '/remove': (id, state) => (state === 'running' ? `#${id} is running. /kill stops it` : `Remove #${id} from the board, with the work that waits on it`),
   '/resume': (id, state) => (state === 'failed' ? `Continue #${id} from its last checkpoint` : `#${id} is ${state}`),
-  '/tell': (id, state) => (state === 'running' ? `Send #${id} a message · it reads it at its next checkpoint` : `#${id} is ${state} · it cannot take a message`),
+  '/tell': (id, state) => (state === 'running' ? `Send #${id} a message. It reads it at its next checkpoint` : `#${id} is ${state}. It cannot take a message`),
   '/pause': (id, state) => (state === 'running' ? `Pause #${id} at its next checkpoint` : state === 'queued' ? `Keep #${id} from starting until you /resume it` : `#${id} is ${state}`),
-  '/kill': (id, state) => (state === 'running' ? `Stop #${id} now · its worktree stays` : `#${id} is ${state}`),
+  '/kill': (id, state) => (state === 'running' ? `Stop #${id} now. Its checkout stays` : `#${id} is ${state}`),
   '/trace': (id) => `Show the latest events of #${id}`,
-  '/rename': (id) => `Give #${id} a name of your own · its row, tab and commands use it`,
-  '/review': (id) => `Show what the review of #${id} found · /review ${id} again runs a new one`,
+  '/rename': (id) => `Give #${id} a name of your own. Its row, tab and commands use it`,
+  '/review': (id) => `Show what the review of #${id} found. /review ${id} again runs a new one`,
 };
 const ON_STATE: Readonly<Record<string, (x: PreviewContext) => string | null>> = {
-  '/model': (x) => (x.model === '' ? null : `Chat model: ${x.model} · pick another, or one per role`),
+  '/model': (x) => (x.model === '' ? null : `Chat model: ${x.model}. Pick another, or one per role`),
   '/mode': (x) => `Mode: ${x.profile}`,
-  '/status': (x) => `${x.model === '' ? '' : `${x.model} · `}${x.profile} · ${String(x.running)} running`,
+  '/status': (x) => `${x.model === '' ? '' : `${x.model}, `}${x.profile}, ${String(x.running)} running`,
   '/repo': (x) => (x.branch === '' ? null : `Your checkout is on ${x.branch}`),
   '/theme': (x) => `Theme: ${x.theme}`,
-  '/motion': (x) => `Motion is ${x.motion ? 'on' : 'off'} · this turns it ${x.motion ? 'off' : 'on'}`,
-  '/details': (x) => `${x.details ? 'Every fold is open' : 'Folds are closed'} · ctrl+o`,
+  '/motion': (x) => `Motion is ${x.motion ? 'on' : 'off'}. This turns it ${x.motion ? 'off' : 'on'}`,
+  '/details': (x) => `${x.details ? 'Every fold is open' : 'Folds are closed'}. Ctrl+O switches`,
 };
 
 export const previewOf = (name: string, x: PreviewContext): string | null => {

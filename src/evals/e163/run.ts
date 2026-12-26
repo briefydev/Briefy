@@ -66,7 +66,7 @@ const SIDEBAR_COLS = 24;
 const sidebar = (st: Run): string => st.app.frame().map((row) => row.slice(0, SIDEBAR_COLS)).join('\n');
 
 const card = async (st: Run, note: Note): Promise<boolean> => {
-  const shown = await until(st, () => has(st, 'watch a one-minute dry run first') && has(st, 'ready:'));
+  const shown = await until(st, () => has(st, 'watch a free one-minute dry run first') && has(st, 'ready:'));
   note('card', 'the welcome card says what is ready and offers the dry run on ⏎', shown);
   return shown;
 };
