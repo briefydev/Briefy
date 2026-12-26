@@ -27,16 +27,20 @@
 //   machine. Pi's own `/login` can sign Pi in to subscriptions; a Claude one is not for a room — Anthropic does not let a
 //   third-party app take a Claude.ai login (code.claude.com/docs/en/legal-and-compliance, task row 106), and the room's
 //   door refuses any call that carries no placeholder of its own, so no such token passes Briefy.
+//
+// A session with no sandbox starts on the user's own setup instead (`pi-own.ts`).
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { PTY } from '../core/budgets.js';
 import type { RoomSpawn } from './adapter.js';
 import type { RoomVersions } from './room-cli.js';
 import { ANTHROPIC_KEY_LOGIN, asGiven, doorLogin, roomDoor, type Opening, type Readied } from './room-door.js';
 import { createLoginMask } from './egress-link.js';
 import { anthropicKeyDoor } from './login-mask.js';
+import { conversationIn, ownExtension, PI_EVENTS, PI_READS, piOwnArgs, piOwnStart, piSaid, piTrust, piUnheld } from './pi-own.js';
 import { pluginTell } from './room-plugin.js';
-import { heldFile, writeInstructionsTo, writeMade } from './room-home.js';
+import { heldFile, roomWord, writeInstructionsTo, writeMade } from './room-home.js';
 
 const CLI = 'pi';
 const KEY = 'ANTHROPIC_API_KEY';
@@ -54,35 +58,29 @@ const ROOM_VERSIONS: RoomVersions = { oldest: '0.73.1', proven: '0.73.1' };
  *  room's own session, which the room takes up again by that file — never by the id Pi writes inside it. */
 export const extensionSource = (facts: string): string => `${pluginTell(facts)}const sessionOf = (ctx) => (ctx.sessionManager?.getSessionFile?.() ?? '').replace(/^.*[\\\\/]/, '').replace(/\\.jsonl$/, '');
 export default function briefyRoom(pi) {
-  pi.on('session_start', async (event, ctx) => { await tell('SessionStart', { session_id: sessionOf(ctx), source: event.reason === 'resume' ? 'resume' : 'startup' }); });
-  pi.on('input', async (event, ctx) => { await tell('UserPromptSubmit', { session_id: sessionOf(ctx), prompt: event.text ?? '' }); });
   pi.on('tool_call', async (event, ctx) => {
     const refused = refusal(await tell('PreToolUse', { session_id: sessionOf(ctx), tool_name: event.toolName, tool_input: event.input }));
     return refused === null ? undefined : { block: true, reason: refused };
-  });
-  pi.on('tool_result', async (event, ctx) => { await tell(event.isError ? 'PostToolUseFailure' : 'PostToolUse', { session_id: sessionOf(ctx), tool_name: event.toolName, tool_input: {} }); });
-  pi.on('agent_end', async (_event, ctx) => { await tell('Stop', { session_id: sessionOf(ctx) }); });
-  pi.on('session_shutdown', async (_event, ctx) => { await tell('SessionEnd', { session_id: sessionOf(ctx), reason: 'exit' }); });
-}
+  });${PI_EVENTS}}
 `;
 
 /** A prompt as Pi takes words: one that opens as a flag or a file would be read as one, so it is given a space first. */
 const asWords = (first: string): string => (/^[-@]/u.test(first) ? ` ${first}` : first);
 
-/** The command line: the room's extension alone, and its session file, new or taken up again, with a first prompt for
- *  `/again` or the words `/tell` gave. */
-export const roomArgs = (r: Opening & { readonly home: string }): readonly string[] => [
-  '--no-extensions',
-  '-e',
-  join(r.home, EXTENSION),
-  '--session',
-  join(r.home, SESSIONS, `${r.session}.jsonl`),
+/** The command line, with a first prompt for `/again` or the words `/tell` gave. In the sandbox: the room's extension alone, and
+ *  its session file, new or taken up again. */
+export const roomArgs = (r: Opening & Pick<RoomSpawn, 'proof' | 'own'> & { readonly home: string }): readonly string[] => [
+  ...(r.own === undefined ? ['--no-extensions', '-e', join(r.home, EXTENSION), '--session', conversationIn(r.home, r.session)] : piOwnArgs(join(r.home, EXTENSION), r)),
   ...(r.first === undefined ? [] : [asWords(r.first)]),
 ];
 
 /** The room's home readied — its extension, your instructions then Briefy's browser — and what Pi is told to find it by:
  *  on a key you gave its rooms, a placeholder for it and its authority's certificate. */
-export const piHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>): Readonly<Record<string, string>> => {
+export const piHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked' | 'own'>): Readonly<Record<string, string>> => {
+  if (o.own !== undefined) {
+    writeMade(join(o.home, EXTENSION), ownExtension(o.facts, roomWord(o.home)));
+    return doorLogin(o, KEY);
+  }
   const agent = join(o.home, 'agent');
   writeMade(join(o.home, EXTENSION), extensionSource(o.facts));
   // Pi writes a session file it was named but never makes its folder.
@@ -92,6 +90,13 @@ export const piHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>): R
 };
 
 export const piRoom = roomDoor({
+  prepare: piSaid,
+  unheld: piUnheld,
+  own: piOwnStart,
+  ownLogin: () => true,
+  reads: PI_READS,
+  firstHookMs: PTY.piFirstHookMs,
+  trust: piTrust,
   // Its extension is its hooks: held (task row 119).
   held: heldFile((home) => join(home, EXTENSION)),
   guarded: { files: [join('.pi', 'settings.json')] },

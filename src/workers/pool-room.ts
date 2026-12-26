@@ -114,9 +114,9 @@ export const refNow = (worker: Worker | null): Pick<WorkerRef, 'open' | 'parks'>
 const spawnNow = ({ spawn: { first, ...bare }, unsaid }: RoomClaim): RoomClaim['spawn'] => ({ ...bare, ...(first === undefined || unsaid?.() === true ? {} : { first }) });
 
 /** The worker a spawn makes: the room's terminal — told the folder of yours its jail opened — or the adapter's own. */
-export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session, open }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open' | 'leaves'>; readonly open?: SessionLaunch | undefined }): Worker => {
+export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session, open, fullAuto }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open' | 'leaves'>; readonly open?: SessionLaunch | undefined; readonly fullAuto?: () => boolean }): Worker => {
   if (room === undefined) return adapter.spawn(options);
-  const { reads } = room.door, asked = session.open === undefined || reads === undefined ? {} : open?.session({ cwd: options.cwd, reads, permit: room.spawn.permit, told: room.spawn.told, leaves: session.leaves });
+  const { reads } = room.door, asked = session.open === undefined || reads === undefined ? {} : open?.session({ cwd: options.cwd, reads, permit: room.spawn.permit, told: room.spawn.told, leaves: session.leaves, fullAuto });
   const spawn = { ...spawnNow(room), ...session, ...asked, ...(memory === null ? {} : { memory }) };
   const jail = jailSpecOf(options.jail);
   return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail, own: room.door.own }) : room.door.open(options, spawn);

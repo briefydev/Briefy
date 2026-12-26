@@ -745,16 +745,18 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
     } finally { await p.close(); wire.mockRestore(); }
   });
 
-  it('archives a thread that a killed Briefy left open, starting Codex only where one was left', async () => {
+  it('archives a thread that a killed Briefy left open, starting Codex only where one was left that no chat goes on in', async () => {
     fresh();
-    const started = processes.length, left = join(paths.toolOwners, 'codex-1-killed'), cli = { binary: () => '/installed/codex', ready: () => Promise.resolve() };
-    await archiveLeftOpen(cli);
+    const started = processes.length, left = join(paths.toolOwners, 'codex-1-killed'), cli = { binary: () => '/installed/codex', ready: () => Promise.resolve() }, none = new Set<string>();
+    await archiveLeftOpen(none, cli);
     expect(processes.length - started).toBe(0);
     await mkdir(left, { recursive: true });
     await writeFile(join(left, 'thread'), 'left-open');
-    await archiveLeftOpen({ ...cli, binary: () => null });
+    await archiveLeftOpen(none, { ...cli, binary: () => null });
+    await archiveLeftOpen(new Set(['left-open']), cli);
+    expect(processes.length - started).toBe(0);
     await access(left);
-    await archiveLeftOpen(cli);
+    await archiveLeftOpen(none, cli);
     expect([processes.length - started, sent('thread/archive')]).toEqual([1, [{ threadId: 'left-open' }]]);
     await expect(access(left)).rejects.toThrow('ENOENT');
   });

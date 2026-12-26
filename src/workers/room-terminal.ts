@@ -39,6 +39,8 @@ export type RoomTerminal = SpawnOptions &
     readonly titles: Titles | null;
     /** What the row says, once, where its title says that a turn works and no hook has come from it; null for nothing. */
     readonly unheard?: () => Promise<string | null>;
+    /** What the row says as a prompt of this session of the CLI's comes, told before the CLI goes on with it; null for nothing. */
+    readonly promptSaid?: (session: string) => string | null;
     readonly floor: 'ask' | 'deny';
     /** How this CLI's hooks speak, where it is not the first CLI's shape (rooms P3). */
     readonly dialect?: HookDialect;
@@ -86,6 +88,7 @@ const isNested = (hook: Hook): boolean => hook.hook_event_name === 'PreToolUse' 
 const openAnswer = async (calls: SessionCalls, floor: RoomTerminal['floor'], { tool_name: tool, tool_input: input, tool_use_id: id = '', transcript_path: log, cwd = '', parent_tool_use_id: parent }: Called, waiting: Waiting | undefined): Promise<HookAnswer | null> => {
   const said = await calls({ tool, input, id, log, cwd, parent }, waiting);
   if (said === null) return null;
+  if ('allowed' in said) return { permissionDecision: 'allow' };
   return 'refused' in said ? { permissionDecision: 'deny', permissionDecisionReason: said.refused } : { permissionDecision: floor, permissionDecisionReason: `Briefy asks first: ${said.asks}` };
 };
 
@@ -245,7 +248,9 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
   const notOurs = (at: number): boolean => at < born || closing;
   /** A prompt: its turn begins once the room has kept its checkout — the turn's first edit lands after it — and what the
    *  room has to tell its CLI first (task row 123: where its work lands, as that changed) rides the answer. */
-  const prompted = async (prompt: string): Promise<HookContext | null> => {
+  const prompted = async ({ prompt, session_id: session = '' }: Extract<Hook, { hook_event_name: 'UserPromptSubmit' }>): Promise<HookContext | null> => {
+    const said = o.promptSaid?.(session) ?? null;
+    if (said !== null) await tellNews({ kind: 'setup', said });
     titleWorked = false;
     refusals.asked();
     const words = await tellNews({ kind: 'asked', prompt });
@@ -254,7 +259,7 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
   /** What a hook is answered: a prompt with its words, the dialog with its card, a tool call with the floor; the rest
    *  with nothing. */
   const answered = (hook: Hook, waiting: Waiting | undefined): Promise<HookAnswer | HookContext | PermissionAnswer | null> => {
-    if (hook.hook_event_name === 'UserPromptSubmit') return prompted(hook.prompt);
+    if (hook.hook_event_name === 'UserPromptSubmit') return prompted(hook);
     if (hook.hook_event_name === 'PermissionRequest') return permitted(o, hook, waiting?.signal ?? new AbortController().signal);
     return hook.hook_event_name === 'PreToolUse' ? floorAnswer(o, hook, waiting) : Promise.resolve(null);
   };

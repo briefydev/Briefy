@@ -97,7 +97,7 @@ const openRoom = async (o: { readonly resume: boolean; readonly left?: string } 
 
 /** A room on a program of the test's own, which writes what it heard to the file it is handed; with an opening screen
  *  the room answers, and its CLI's refusal, where given. */
-const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal, 'opening' | 'refusal' | 'told' | 'browser' | 'answerBrowser' | 'unheard'> & { readonly titles?: Titles } = { told: () => undefined }): Promise<{ readonly room: ReturnType<typeof roomTerminal>; readonly log: string; readonly facts: string }> => {
+const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal, 'opening' | 'refusal' | 'told' | 'browser' | 'answerBrowser' | 'unheard' | 'promptSaid'> & { readonly titles?: Titles } = { told: () => undefined }): Promise<{ readonly room: ReturnType<typeof roomTerminal>; readonly log: string; readonly facts: string }> => {
   const dir = await tempDir();
   const facts = join(dir, 'facts');
   mkdirSync(facts);
@@ -107,6 +107,13 @@ const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal
   // Its program may load Briefy's own code, as a room's `briefy` command does.
   const room = roomTerminal({ ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow') }), workerId: 'room-bare', jail: jailedAt(dir, { linked: briefyProgram(), answers: answersOf(facts) }), ...o, capability: claudeCodeAdapter.capability, file: process.execPath, args: ['-e', program(JSON.stringify(log))], env: { ...workerEnv(), TERM: 'xterm-256color' }, factsDir: facts, titles: o.titles ?? null, floor: 'deny' });
   return { room, log, facts };
+};
+
+/** A prompt told by a hook, as its file. */
+const prompts = (facts: string): void => {
+  const file = join(facts, 'UserPromptSubmit.one');
+  writeFileSync(file, JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' }));
+  renameSync(file, `${file}.req`);
 };
 
 const states = (news: readonly RoomNews[]): readonly string[] => news.flatMap((n) => (n.kind === 'reading' ? [n.state] : []));
@@ -186,7 +193,7 @@ describe('a room', () => {
     expect(await answerTo({ tool_name: 'Bash', tool_input: { command: 'git push' } })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
   });
 
-  it.each([['is refused in the words given', { refused: 'open Briefy' }, { permissionDecision: 'deny', permissionDecisionReason: 'open Briefy' }],
+  it.each([['goes on with Briefy’s yes', { allowed: true }, { permissionDecision: 'allow' }], ['is refused in the words given', { refused: 'open Briefy' }, { permissionDecision: 'deny', permissionDecisionReason: 'open Briefy' }],
     ['is asked about by its CLI', { asks: 'it publishes' }, { permissionDecision: 'ask', permissionDecisionReason: 'Briefy asks first: it publishes' }]] as const)('with no sandbox, a call %s, and neither the sandbox’s paths nor its rule are read for it', async (_what, said, answered) => {
     const heard: unknown[] = [], input = { file_path: '/etc/hosts', content: 'git push' };
     const calls: RoomTerminal['calls'] = (call) => { heard.push(call); return Promise.resolve(said); };
@@ -388,9 +395,7 @@ describe('a room', () => {
       await heard((seen) => states(seen).lastIndexOf('working') > states(seen).indexOf('idle') && states(seen).includes('idle'));
       // Written well after the start: a file's time can lie a few milliseconds back.
       if (hook) {
-        const file = join(facts, 'UserPromptSubmit.one');
-        writeFileSync(file, JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' }));
-        renameSync(file, `${file}.req`);
+        prompts(facts);
         await heard((seen) => seen.some((n) => n.kind === 'asked'));
       }
       await vi.advanceTimersByTimeAsync(4 * PTY.roomHookS * 1000);
@@ -398,6 +403,15 @@ describe('a room', () => {
       vi.useRealTimers();
       await room.close();
     } finally { vi.useRealTimers(); }
+  });
+
+  onHost('says what a prompt has the user know before the prompt itself', async () => {
+    const { news, told, heard } = listening(), asked: string[] = [];
+    const { room, facts } = await bareRoom(() => 'setInterval(()=>{},1000);', { told, promptSaid: (session) => { asked.push(session); return 'on another provider'; } });
+    prompts(facts);
+    await heard((seen) => seen.some((n) => n.kind === 'asked'));
+    expect([asked, news.filter((n) => n.kind === 'setup' || n.kind === 'asked')]).toEqual([['s1'], [{ kind: 'setup', said: 'on another provider' }, { kind: 'asked', prompt: 'go' }]]);
+    await room.close();
   });
 
   onHost('holds the turn its CLI’s refusal ended, whatever its title still says, until a hook speaks', async () => {

@@ -287,7 +287,7 @@ const ownCliCandidates = (ctx: CandidateContext): Candidate[] => {
   return [{
     id: OWN_CLI_CHAT, model: 'default', mark: OPENAI_MARK, short: `${cliFace('codex').name} · installed CLI`,
     effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, signIn: { command: 'codex', args: ['login'] },
-    sealed: null, ...codexChat(ctx, bin),
+    sealed: null, saves: 'codex', ...codexChat(ctx, bin),
   }];
 };
 

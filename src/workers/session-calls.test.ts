@@ -29,6 +29,7 @@ const said = async (tool: string, input: object, answer: Result<unknown, string>
 
 describe('a call of a session with no sandbox', () => {
   it.each([['is the CLI’s own where the daemon says nothing', ok(null), null], ['is asked about for the daemon’s reason', ok('it publishes'), { asks: 'it publishes' }],
+    ['goes on with the daemon’s yes', ok({ allowed: true }), { allowed: true }],
     ['is refused where the daemon’s card said no', ok({ refused: 'denied by user' }), { refused: 'denied by user' }],
     ['is refused once its task goes on in the sandbox', err(MOVED_CALL), { refused: MOVED_CALL }]] as const)('%s', async (_what, answer, told) => {
     const input = { command: 'ls' };
@@ -107,10 +108,24 @@ describe('a call of a session with no sandbox', () => {
     expect(asked).toBe(1);
   });
 
+  it('is the CLI’s own to ask about where the holder found something in it, over the daemon’s yes', async () => {
+    expect((await said('Bash', { command: 'cat .env' }, ok({ allowed: true }))).said).toBeNull();
+  });
+
+  it('is the CLI’s own to ask about where the user’s rules say so at that call, over a yes, and refused all the same', async () => {
+    const answers: Result<unknown, string>[] = [ok({ allowed: true }), ok({ allowed: true }), ok({ refused: 'denied by user' }), err(LATE)], rules = [false, true, true, true], at = { cwd: '/w', env: {} }, asked: unknown[] = [];
+    const by: SessionReads = { callsIn: () => [], takesYes: true, refusesLate: true, keepsRules: (given) => { asked.push(given); return rules[asked.length - 1] === true; } };
+    const calls = sessionCalls({ workerId: 'room-1', ask: () => Promise.resolve(answers.shift() ?? GONE), reads: by, at, weigh: () => Promise.resolve(null), whole: () => true, slow: () => undefined, asks: () => undefined });
+    const said: unknown[] = [];
+    for (let n = 0; n < 4; n += 1) said.push(await calls({ tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '', cwd: '' }));
+    expect(said).toEqual([{ allowed: true }, null, { refused: 'denied by user' }, { refused: NOT_ANSWERING }]);
+    expect(asked).toEqual([at, at]);
+  });
+
   describe('and the daemon does not answer in time', () => {
     const VALUE = 'a-value-that-is-kept';
     /** The CLIs whose calls are asked about, by the tool each hands a command to. */
-    const SHELLS = new Map([['claude-code', 'Bash'], ['codex', 'Bash'], ['gemini', 'run_shell_command'], ['qwen', 'run_shell_command'], ['opencode', 'bash'], ['kilo', 'bash']]);
+    const SHELLS = new Map([['claude-code', 'Bash'], ['codex', 'Bash'], ['gemini', 'run_shell_command'], ['qwen', 'run_shell_command'], ['opencode', 'bash'], ['kilo', 'bash'], ['copilot', 'Bash'], ['pi', 'bash'], ['goose', 'shell']]);
     const readers = roomDoors().flatMap(({ capability: { id }, room }) => (room?.reads === undefined ? [] : [{ id, by: room.reads, tool: SHELLS.get(id) ?? '' }]));
     /** What is said of each command, and how often the row is told that Briefy is slow. */
     const late = async ({ by, tool }: { readonly by: SessionReads; readonly tool: string }, commands: readonly string[], card: Result<unknown, string> = err(LATE)): Promise<{ readonly said: readonly unknown[]; readonly slow: number }> => {
@@ -129,12 +144,13 @@ describe('a call of a session with no sandbox', () => {
       expect(readers.map(({ id }) => id).toSorted()).toEqual([...SHELLS.keys()].toSorted());
     });
 
-    it.each(readers)('lets $id run what was read to its end with nothing found, says once that Briefy is slow, and runs no publish, secret or deletion', async (cli) => {
+    it.each(readers)('lets $id run what was read to its end with nothing found, where its CLI refuses no late call, says once that Briefy is slow, and runs no publish, secret or deletion', async (cli) => {
       knows();
       const { said, slow } = await late(cli, ['ls', 'git push origin main', 'cat .env', 'git stash clear', 'npm test']);
       const no = refusedFor('Briefy could not be asked'), stashed: unknown = expect.stringContaining('stashed work'), asked = cli.by.record === undefined ? no : { asks: stashed };
-      expect(said).toEqual([null, no, no, asked, null]);
-      expect(slow).toBe(1);
+      const [unheard, times] = cli.by.refusesLate === true ? [{ refused: NOT_ANSWERING }, 0] : [null, 1];
+      expect(said).toEqual([unheard, no, no, asked, unheard]);
+      expect(slow).toBe(times);
     });
 
     it('runs none that holds a value Briefy knows, that could not be read whole or that was not read to its end', async () => {

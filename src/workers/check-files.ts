@@ -22,7 +22,7 @@ import { configsRead, sectionOf, type ConfigRead } from './check-configs.js';
 import { loadedAmong, pathsAt, textsAt, type Loaded } from './check-loads.js';
 import { daemonGit, LISTING_BYTES } from './daemon-git.js';
 import { ownPaths } from './worktree.js';
-import { includedAsYours } from './worktree-include.js';
+import { asideIn, includedAsYours } from './worktree-include.js';
 
 /** A glob as a pattern: `**` across folders, `*` and `?` inside one. */
 export const globOf = (glob: string): RegExp => {
@@ -310,11 +310,11 @@ const pathspecOf = (glob: string): string => {
 
 /** **What a checkout holds that git does not track, under a check's own globs**, ignored files too: a file a worker
  *  left beside its commits that a runner still reads where it runs, such as an ignored `.env` bun loads. What Briefy
- *  put there is aside: its own files and the installs it links (`worktree.ts ownPaths`), and a copy `.worktreeinclude`
+ *  put there is aside: its own files and the installs it links (`asideIn`), and a copy `.worktreeinclude`
  *  made that still holds your file (`worktree-include.ts includedAsYours`). Git walks only where the globs reach, and
  *  only the paths they take cross from the process thread (`LISTING_BYTES`). Null where git could not say. */
 export const untrackedIn = (cwd: string, repo: string | undefined) => async (globs: readonly string[]): Promise<readonly string[] | null> => {
-  const aside = (await ownPaths(cwd)).map((name) => `--exclude=/${name}`);
+  const aside = (await asideIn(cwd)).map((name) => `--exclude=/${name}`);
   const left = await daemonGit(cwd, ['ls-files', '-z', '--others', '--full-name', ...aside, '--', ...globs.map(pathspecOf)], { raw: true, maxBuffer: LISTING_BYTES, keep: globs.map((g) => globOf(g).source).join('|') });
   if (!left.ok) return null;
   const paths = left.value.split('\0').filter((path) => path !== ''), yours = paths.length === 0 || repo === undefined ? [] : await includedAsYours(repo, cwd, paths);

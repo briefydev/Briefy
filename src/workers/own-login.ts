@@ -33,9 +33,11 @@ const versionOpens = (door: RoomDoor): Promise<boolean> => {
 /** With no `repo` or `adapters` the tab is known to run in the sandbox. */
 export const paysItself = async (door: RoomDoor | undefined, { repo, adapters }: Here): Promise<boolean> =>
   repo !== undefined && adapters !== undefined && door?.ownLogin?.() === true && couldOpen({ jail: detectJailBackend(), repo, adapters: () => adapters }) && versionOpens(door);
-/** The same where Briefy keeps a `key` for it: that one pays, but for a CLI that starts as the user starts it. */
+/** Whether a key given to Briefy is left out of the sessions with no sandbox. */
+export const keepsOwnKeys = (door: Pick<RoomDoor, 'asStarted' | 'ownKeys'>): boolean => door.asStarted === true || door.ownKeys === true;
+/** The same where Briefy keeps a `key` for it: that one pays, but for a CLI that keeps to its own. */
 export const paysFirst = async (door: RoomDoor | undefined, here: Here, key: string | null): Promise<boolean> =>
-  (key === null || door?.asStarted === true) && paysItself(door, here);
+  (key === null || (door !== undefined && keepsOwnKeys(door))) && paysItself(door, here);
 
 type Start = { readonly cli: string; readonly open: boolean; readonly token: RoomSpawn['token']; readonly first: string | null; /** What its row says of the start. */ readonly notes: readonly string[] };
 /** Why a start that has the sandbox starts no program: its CLI runs there on a key given to Briefy alone, and none was. A CLI with
