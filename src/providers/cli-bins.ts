@@ -124,9 +124,15 @@ export const versionIn = (said: string): string | null => /(?<!\d)\d+\.\d+\.\d+/
 /** **What each CLI said it was, by the file it runs from** (task row 128): `--version` held a room's open 0.7 s on a node
  *  CLI, every open, and a CLI's file changes when it is updated — its real path, its inode, its size or its time — so an
  *  unchanged file is not asked again. Kept beside the store, so a restarted daemon asks none either. */
-const keptShape = z.record(z.string(), z.object({ stamp: z.string(), version: z.string() }));
+const keptShape = z.record(z.string(), z.object({ stamp: z.string(), version: z.string(), name: z.string().optional() }));
 type Kept = z.infer<typeof keptShape>;
 type Stamped = StampedFile;
+/** A program's version, and what it says before it: its name, or nothing. */
+type Said = { readonly version: string; readonly name: string };
+const saidIn = (text: string): Said | null => {
+  const version = versionIn(text);
+  return version === null ? null : { version, name: text.slice(0, text.indexOf(version)).trim().toLowerCase() };
+};
 const keptFile = (): string => join(paths.home, 'cli-versions.json');
 let kept: Kept | null = null;
 
@@ -138,27 +144,37 @@ const keptNow = (): Kept => {
   return kept;
 };
 
-/** The version this very file said, or null where it was never asked or has changed since. */
-const knownVersion = (id: Stamped | null): string | null => {
+/** What this very file said, or null where it was never asked or has changed since. */
+const known = (id: Stamped | null): Kept[string] | null => {
   const k = id === null ? undefined : keptNow()[id.at];
-  return id !== null && k?.stamp === id.stamp ? k.version : null;
+  return id !== null && k?.stamp === id.stamp ? k : null;
+};
+const knownVersion = (id: Stamped | null): string | null => known(id)?.version ?? null;
+
+const keep = (id: Stamped, said: Said): void => {
+  kept = { ...keptNow(), [id.at]: { stamp: id.stamp, ...said } };
+  void tryCatch(() => writeOwnerOnly(keptFile(), JSON.stringify(kept)));
 };
 
-const keep = (id: Stamped, version: string): void => {
-  kept = { ...keptNow(), [id.at]: { stamp: id.stamp, version } };
-  void tryCatch(() => writeOwnerOnly(keptFile(), JSON.stringify(kept)));
+const asked = async (file: string): Promise<Result<Said, string>> => {
+  const id = stampOf(file), ran = await tryCatch(() => promisify(execFile)(file, ['--version'], { timeout: VERSION_MS }));
+  const said = ran.ok ? (saidIn(ran.value.stdout) ?? saidIn(ran.value.stderr)) : null;
+  if (said !== null && id !== null) keep(id, said);
+  return said === null ? err(`${file} --version did not say a version: ${ran.ok ? ran.value.stdout.trim() : ran.error.message}`) : ok(said);
 };
 
 /** What `file --version` says. Its own output first; a CLI that keeps stdout for its answers when it is not on a
  *  terminal says it on stderr (Pi 0.73.1, `output-guard.js takeOverStdout`). */
 export const cliVersion = async (file: string): Promise<Result<string, string>> => {
-  const id = stampOf(file);
-  const known = knownVersion(id);
-  if (known !== null) return ok(known);
-  const said = await tryCatch(() => promisify(execFile)(file, ['--version'], { timeout: VERSION_MS }));
-  const version = said.ok ? (versionIn(said.value.stdout) ?? versionIn(said.value.stderr)) : null;
-  if (version !== null && id !== null) keep(id, version);
-  return version === null ? err(`${file} --version did not say a version: ${said.ok ? said.value.stdout.trim() : said.error.message}`) : ok(version);
+  const before = knownVersion(stampOf(file));
+  if (before !== null) return ok(before);
+  const said = await asked(file);
+  return said.ok ? ok(said.value.version) : said;
+};
+/** The same, with the name that it says before its version. */
+export const cliSays = async (file: string): Promise<Result<Said, string>> => {
+  const before = known(stampOf(file));
+  return before?.name === undefined ? asked(file) : ok({ version: before.version, name: before.name });
 };
 
 /** A version's major part: what a vendor breaks a protocol on. */

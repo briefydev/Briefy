@@ -21,6 +21,8 @@
 //   documented `CURSOR_API_KEY` environment variable. The CLI owns its exchange and renewal; Briefy never implements
 //   those endpoints. The shared terminal masks the key before logs, frames and room news leave the room.
 import { join } from 'node:path';
+import { err, ok, type Result } from '../core/result.js';
+import { cursorCli, CURSOR_NAMES } from '../providers/cursor-cli.js';
 import type { RepoSay } from './adapter.js';
 import type { HookDialect } from './hooks.js';
 import { firstPrompt, type RoomVersions } from './room-cli.js';
@@ -28,9 +30,11 @@ import { heldFile, asRoom, type EventMap, hooksFor, keptIn, reasonOf, textField,
 import { roomDoor, type Readied } from './room-door.js';
 import { FOLDER_SETTINGS } from './own-config.js';
 
-/** Its name as the installer links it; `cursor-agent` is its older one, which `/room` takes too. */
-const CLI = 'agent';
-const OLDER = 'cursor-agent';
+const [CLI, OLDER] = CURSOR_NAMES;
+const find = async (): Promise<Result<string | null, string>> => {
+  const { file, instead } = await cursorCli();
+  return instead === null ? ok(file) : err(instead('tab'));
+};
 
 /** Read from 2026.09.28-64d2043 (R23, dated 2026-09-30): the plugin hooks, `--sandbox` and `--resume` are there. Not
  *  yet proven with a turn — that waits on your key. Its versions are dates: the first three numbers are compared. */
@@ -105,6 +109,7 @@ export const cursorRoom = roomDoor({
   guarded: REPO_SAY,
   cli: CLI,
   also: [OLDER],
+  find,
   versions: ROOM_VERSIONS,
   update: `${CLI} update`,
   home: cursorHome,

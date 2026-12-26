@@ -1,24 +1,30 @@
 // The chat on an installed agent CLI and its two sessions, through a booted front. Each process is a stand-in that keeps
 // what it was sent, so which session heard a line, and as whose, is read back and never assumed.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import { join } from 'node:path';
 import { acpAgents, callHookIn, type AcpMessage } from './acp-fixture.js';
-import { acpCandidates } from './acp.js';
+import { acpCandidates, acpProvider } from './acp.js';
+import { CURSOR_TRUST } from './acp-trust.js';
 import * as bins from './cli-bins.js';
 import type { CandidateContext } from './index.js';
-import { FRONT } from '../core/budgets.js';
+import { FRONT, LATENCY } from '../core/budgets.js';
 import { ok } from '../core/result.js';
+import { writeConfig } from '../core/config.js';
 import type { Stamped } from '../core/events.js';
+import { paths } from '../core/paths.js';
 import { pngOf } from '../evals/png-fixture.js';
 import { mustBoot, NO_AUTH } from '../evals/scripted.js';
 import { fireHook, tempDir, tempRepo } from '../workers/fixture.js';
 
 const BIN = '/installed/agent';
 const world: { ctx: CandidateContext | null } = { ctx: null };
+// Cursor's hook is lent to the home's own settings: never the real one's.
+vi.mock('node:os', async (real) => ({ ...(await real<typeof import('node:os')>()), homedir: () => join(process.env['BRIEFY_HOME'] ?? '', 'person') }));
 vi.mock('node:child_process', async (actual) => { const real = await actual<typeof import('node:child_process')>(); return { ...real, spawn: vi.fn(real.spawn) }; });
 vi.mock(import('./index.js'), async (actual) => ({ ...(await actual()), candidates: (_auth, ctx) => { world.ctx = ctx; return acpCandidates({ ...ctx, acpBin: () => BIN }); } }));
 
@@ -48,8 +54,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const chat = async (id: string, at: { readonly cwd?: string; readonly db?: string; readonly answers?: Parameters<typeof acpAgents>[2] } = {}) => {
+const chat = async (id: string, at: { readonly cwd?: string; readonly db?: string; readonly answers?: Parameters<typeof acpAgents>[2]; readonly hookIn?: Readonly<Record<string, string>> } = {}) => {
   vi.spyOn(bins, 'cliVersion').mockResolvedValue(ok('1.0.129'));
+  await writeConfig(paths.config, { hookIn: at.hookIn ?? { cursor: 'yes' } });
   const answer: { next: Answer } = { next: ends }, seen: Stamped[] = [];
   const all = acpAgents(BIN, (m, cli) => { void (isChat(cli) ? answer.next : ends)(m, cli); }, at.answers);
   const cwd = at.cwd ?? await tempRepo();
@@ -256,7 +263,7 @@ const saying = (says: ReadonlyMap<string | undefined, (m: AcpMessage, cli: Agent
 };
 const callsOf = (cli: Agent | undefined, method: string): readonly AcpMessage[] => cli?.calls.filter((m) => m.method === method) ?? [];
 
-type Again = { readonly by?: Method; readonly after?: Parameters<typeof acpAgents>[2] };
+type Again = { readonly by?: Method; readonly after?: Parameters<typeof acpAgents>[2]; /** The answers the second start finds. */ readonly hookIn?: Readonly<Record<string, string>> };
 /** The chat on `id` answered `lines`, Briefy started again, and the chat after it. */
 const restartedOn = async (id: string, lines: readonly Line[], o: Again = {}) => {
   const by = o.by ?? 'session/resume', at = { cwd: await tempRepo(), db: join(await tempDir(), 'store.sqlite') };
@@ -264,7 +271,7 @@ const restartedOn = async (id: string, lines: readonly Line[], o: Again = {}) =>
   await before.says(...lines);
   const ids = before.chats().map((cli) => sessionIn(promptsOf(cli)[0]));
   await before.stop();
-  return { ids, cwd: at.cwd, c: await chat(id, { ...at, answers: keeping(by, o.after) }) };
+  return { ids, cwd: at.cwd, c: await chat(id, { ...at, answers: keeping(by, o.after), ...(o.hookIn === undefined ? {} : { hookIn: o.hookIn }) }) };
 };
 
 describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its sessions', (id) => {
@@ -579,29 +586,54 @@ describe('a command of Copilot’s that publishes', () => {
   });
 });
 
-describe('a call Copilot makes by itself, whatever its own settings allow', () => {
-  /** Copilot as it was measured: its hook decides first, and only an `ask` there becomes a request to the chat. */
-  const making = (command: string, ran: string[]): Answer => async (m, cli) => {
-    const started = vi.mocked(spawn).mock.calls.filter(([bin]) => bin === BIN), hook = callHookIn(z.array(z.string()).parse(started.at(-1)?.[1]));
-    const session = sessionIn(m), call = { toolCallId: 'c1', title: command, kind: 'execute', rawInput: { command } };
-    cli.tool({ sessionUpdate: 'tool_call', ...call, status: 'pending' }, session);
-    const said = await fireHook(hook, { hook_event_name: 'PreToolUse', session_id: session, tool_use_id: 'c1', tool_name: 'Bash', tool_input: { command } });
-    const asked = said.includes('"ask"') ? await cli.request('ask', 'session/request_permission', { sessionId: session, toolCall: call, options: [{ kind: 'allow_once', optionId: 'once' }, { kind: 'reject_once', optionId: 'no' }] }) : null;
-    const runs = asked === null ? said === '' : JSON.stringify(asked.result).includes('once');
+/** Whether a CLI runs a call of its own, by Briefy's hook and what the CLI asks of the chat then. */
+type Decides = (o: { readonly command: string; readonly session: string; readonly cli: Agent }) => Promise<boolean>;
+/** How the chat's newest process was started. */
+const startedLast = (): readonly unknown[] => vi.mocked(spawn).mock.calls.filter(([bin]) => bin === BIN).at(-1) ?? [];
+/** The CLI's own request for the call, and whether it was let through. */
+const requested = async (cli: Agent, sessionId: string, call: object): Promise<boolean> => {
+  const asked = await cli.request('ask', 'session/request_permission', { sessionId, toolCall: { toolCallId: 'c1', kind: 'execute', ...call }, options: [{ kind: 'allow_once', optionId: 'once' }, { kind: 'reject_once', optionId: 'no' }] });
+  return JSON.stringify(asked.result).includes('once');
+};
+/** Copilot as it was measured: its hook decides first, and only an `ask` there becomes a request to the chat. */
+const COPILOTS: Decides = async ({ command, session, cli }) => {
+  const said = await fireHook(callHookIn(z.array(z.string()).parse(startedLast()[1])), { hook_event_name: 'PreToolUse', session_id: session, tool_use_id: 'c1', tool_name: 'Bash', tool_input: { command } });
+  if (!said.includes('"ask"')) return said === '';
+  return requested(cli, session, { title: command, rawInput: { command } });
+};
+/** Briefy's entry in the settings of the Cursor in this home, as Cursor reads it. */
+const HOOKS = join(process.env['BRIEFY_HOME'] ?? '', 'person', '.cursor', 'hooks.json');
+const hookFile = z.object({ hooks: z.object({ preToolUse: z.array(z.object({ command: z.string() })) }) });
+const lentNow = (): string | undefined => (existsSync(HOOKS) ? hookFile.parse(JSON.parse(readFileSync(HOOKS, 'utf8'))).hooks.preToolUse[0]?.command : undefined);
+const hookEnv = z.object({ env: z.object({ BRIEFY_CURSOR_HOOK: z.string() }) });
+/** Cursor as it was measured: its hook has an id of its own for the call, an `ask` of a hook is a refusal, and after the
+ *  hook's yes Cursor may ask the chat itself, by the title alone. */
+const CURSORS: Decides = async ({ command, session, cli }) => {
+  const entered = lentNow(), at = hookEnv.safeParse(startedLast()[2]);
+  if (entered === undefined || !at.success) return true;
+  const said = await fireHook(`BRIEFY_CURSOR_HOOK='${at.data.env.BRIEFY_CURSOR_HOOK}' ${entered}`, { hook_event_name: 'preToolUse', session_id: session, tool_use_id: randomUUID(), tool_name: 'Shell', tool_input: { command, cwd: '' } });
+  if (said !== '' && !said.includes('"allow"')) return false;
+  if (!command.startsWith('git push')) return true;
+  return requested(cli, session, { title: `\`${command}\``, status: 'pending' });
+};
+/** A chat on full-auto whose CLI makes one call of `command` on each line. */
+const onFullAuto = async (id: string, command: string, o: { readonly decides: Decides; readonly hookIn?: Readonly<Record<string, string>> }) => {
+  const c = await chat(id, o.hookIn === undefined ? {} : { hookIn: o.hookIn }), ran: string[] = [];
+  await c.b.front.run('/mode full-auto', HERE);
+  c.answer.next = async (m, cli) => {
+    const session = sessionIn(m);
+    cli.tool({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: command, kind: 'execute', rawInput: { command }, status: 'pending' }, session);
+    const runs = await o.decides({ command, session, cli });
     if (runs) ran.push(command);
-    cli.tool({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: runs ? 'completed' : 'failed', rawOutput: { content: 'x' } }, session);
+    cli.tool({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: runs || o.decides === CURSORS ? 'completed' : 'failed', rawOutput: { content: 'x' } }, session);
     await ends(m, cli);
   };
+  return { c, ran };
+};
 
-  const onFullAuto = async (command: string) => {
-    const c = await chat('acp:copilot'), ran: string[] = [];
-    await c.b.front.run('/mode full-auto', HERE);
-    c.answer.next = making(command, ran);
-    return { c, ran };
-  };
-
+describe.each([['acp:copilot', COPILOTS], ['acp:cursor', CURSORS]] as const)('a call the CLI of %s makes by itself, whatever its own settings allow', (id, decides) => {
   it.each([['y', ['git push origin main']], ['n', []]] as const)('waits for one card of the user’s where it publishes, on full-auto too: on %s it runs %j', async (answer, runs) => {
-    const { c, ran } = await onFullAuto('git push origin main');
+    const { c, ran } = await onFullAuto(id, 'git push origin main', { decides, hookIn: { cursor: 'yes' } });
     const turn = c.says([FIRST, HERE]);
     const card = await cardUp(c);
     expect([ran, c.b.asker.pending().length]).toEqual([[], 1]);
@@ -610,8 +642,139 @@ describe('a call Copilot makes by itself, whatever its own settings allow', () =
   });
 
   it('runs with no card where it is ordinary work on full-auto', async () => {
-    const { c, ran } = await onFullAuto('touch made');
+    const { c, ran } = await onFullAuto(id, 'touch made', { decides, hookIn: { cursor: 'yes' } });
     expect([await c.says([FIRST, HERE]), ran, c.b.asker.pending(), c.notes()]).toEqual([[true], ['touch made'], [], []]);
+  });
+});
+
+describe('Briefy’s hook in the user’s Cursor', () => {
+  const working = (hookIn: Readonly<Record<string, string>>) => onFullAuto('acp:cursor', 'touch made', { decides: CURSORS, hookIn });
+  /** A yes on the card, on which the line goes on with the hook in place. */
+  const added = async (c: Awaited<ReturnType<typeof chat>>, card: Awaited<ReturnType<typeof cardUp>>, turn: Promise<readonly boolean[]>): Promise<void> => {
+    c.b.asker.answer(card.questionId, 'add it', 'here');
+    expect([await turn, c.notes(), lentNow() === undefined]).toEqual([[true], [], false]);
+  };
+
+  it('is there while the chat is, and gone once it ends', async () => {
+    const { c } = await working({ cursor: 'yes' });
+    await c.says([FIRST, HERE]);
+    expect(lentNow()).toContain('BRIEFY_CURSOR_HOOK');
+    await c.stop();
+    expect(existsSync(HOOKS)).toBe(false);
+  });
+
+  it('stays out where the user said no, and the chat says what that means', async () => {
+    const { c, ran } = await working({ cursor: 'no' });
+    expect([await c.says([FIRST, HERE]), ran, existsSync(HOOKS)]).toEqual([[true], ['touch made'], false]);
+    expect(c.notes()).toEqual([expect.stringContaining('so Briefy cannot ask before a command publishes')]);
+  });
+
+  it('is asked about before it is added, on the first line the user types', async () => {
+    const { c } = await working({}), turn = c.says([FIRST, HERE]), card = await cardUp(c);
+    expect([card.text, lentNow()]).toEqual([expect.stringContaining('~/.cursor/hooks.json'), undefined]);
+    await added(c, card, turn);
+  });
+
+  it('is asked about for as long as the user takes, past a round’s own limit, and nothing starts before the answer', async () => {
+    const { c } = await working({}), limit = LATENCY.managedRoundTimeoutMs;
+    Object.assign(LATENCY, { managedRoundTimeoutMs: 50 });
+    const turn = c.says([FIRST, HERE]), card = await cardUp(c);
+    await delay(300);
+    Object.assign(LATENCY, { managedRoundTimeoutMs: limit });
+    expect([c.chats().length, c.b.asker.pending().length]).toEqual([0, 1]);
+    await added(c, card, turn);
+  });
+
+  it('is asked about before a saved chat is taken up again, which then goes on whole with the hook', async () => {
+    const { ids, c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { hookIn: {} });
+    c.b.front.expects();
+    const turn = c.says([SECOND, HERE]), card = await cardUp(c);
+    expect([card.text, c.chats().length]).toEqual([expect.stringContaining('~/.cursor/hooks.json'), 0]);
+    await added(c, card, turn);
+    expect(c.chats().map((cli) => sessionIn(promptsOf(cli)[0]))).toEqual(ids);
+  });
+
+  it('is not added, and nothing starts, where the user stops the line at the question', async () => {
+    const { c } = await working({}), turn = c.says([FIRST, HERE]);
+    await cardUp(c);
+    c.b.front.cancel();
+    expect([await turn, c.b.asker.pending(), c.chats().length, lentNow()]).toEqual([[false], [], 0, undefined]);
+  });
+});
+
+describe('a folder the user has not trusted in Cursor yet', () => {
+  let earlier = 0;
+  const every = (): readonly unknown[] => vi.mocked(spawn).mock.calls.filter(([bin]) => bin === BIN).map(([, args]) => args);
+  beforeEach(() => { earlier = every().length; });
+  /** What each start of the CLI in this test was given, the newest last. */
+  const starts = (): readonly unknown[] => every().slice(earlier);
+  const PLAIN = ['acp'], TRUSTS = ['--trust', 'acp'], HOOK: unknown = expect.stringContaining('~/.cursor/hooks.json'), TRUST: unknown = expect.stringContaining('Do you trust the folder');
+  /** Cursor opens no session until one start says that the folder is trusted, and keeps that. */
+  const wary = (then: NonNullable<Parameters<typeof acpAgents>[2]> = () => undefined): NonNullable<Parameters<typeof acpAgents>[2]> => (m, cli) => {
+    const trusted = starts().some((args) => JSON.stringify(args) === JSON.stringify(TRUSTS));
+    return OPENS.has(m.method) && !trusted ? { error: { code: -32600, message: 'Workspace Trust Required', data: { workspacePath: '/work/new' } } } : then(m, cli);
+  };
+  type Chat = Awaited<ReturnType<typeof chat>>;
+  const errors = (c: Chat): readonly string[] => c.seen.flatMap((e) => (e.type === 'turn.error' ? [e.message] : []));
+  const cards = (c: Chat): readonly string[] => c.seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : []));
+  /** Each card of the line answered as it comes up. */
+  const answering = async (c: Chat, line: Line, ...said: readonly string[]): Promise<readonly boolean[]> => {
+    const turn = c.says(line);
+    for (const answer of said) c.b.asker.answer((await cardUp(c)).questionId, answer, 'here');
+    return turn;
+  };
+
+  it('is asked about on a card before the hook is, and a yes goes with that chat’s start alone', async () => {
+    const c = await chat('acp:cursor', { hookIn: {}, answers: wary() });
+    // The check of the model just picked runs beside the chat, in a start of its own.
+    await vi.waitFor(() => { expect(c.seen.some((e) => e.type === 'task.alert' && e.detail.includes('did not answer'))).toBe(true); }, { timeout: 10_000 });
+    const before = starts().length;
+    expect(await answering(c, [FIRST, HERE], 'trust this folder', 'add it')).toEqual([true]);
+    expect([cards(c), errors(c), starts().slice(before)]).toEqual([[TRUST, HOOK], [], [PLAIN, TRUSTS]]);
+    expect(cards(c)[0]).toContain('/work/new');
+    c.chats()[0]?.child.emit('close');
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect([cards(c).length, starts().at(-1)]).toEqual([2, PLAIN]);
+  });
+
+  it('is asked about where the hook was settled before, and the line then goes on', async () => {
+    const c = await chat('acp:cursor', { answers: wary() });
+    expect(await answering(c, [FIRST, HERE], 'trust this folder')).toEqual([true]);
+    expect([cards(c), errors(c), c.heard(1, FIRST)]).toEqual([[TRUST], [], [1]]);
+  });
+
+  it('gets no session after a no, which says how to decide it in Cursor, and is asked about again on the next line', async () => {
+    const c = await chat('acp:cursor', { hookIn: {}, answers: wary() });
+    expect(await answering(c, [FIRST, HERE], 'do not trust it')).toEqual([false]);
+    expect([cards(c), errors(c), lentNow()]).toEqual([[TRUST], [expect.stringContaining('run `agent` in that folder')], undefined]);
+    expect(starts()).not.toContainEqual(TRUSTS);
+    expect(await answering(c, [SECOND, HERE], 'trust this folder', 'add it')).toEqual([true]);
+  });
+
+  it('is never trusted on a line from elsewhere, which says what it waits for', async () => {
+    const c = await chat('acp:cursor', { answers: wary() });
+    expect(await c.says([FIRST, SCRIPT])).toEqual([false]);
+    expect([cards(c), errors(c)]).toEqual([[], [expect.stringContaining('The next line you type here at this computer brings the question')]]);
+    expect(starts()).not.toContainEqual(TRUSTS);
+  });
+
+  it('is asked about before a saved chat goes on there, in the session it had', async () => {
+    const { ids, c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { after: wary() });
+    expect(await answering(c, [SECOND, HERE], 'trust this folder')).toEqual([true]);
+    expect([cards(c), c.chats().flatMap(promptsOf).map(sessionIn)]).toEqual([[TRUST], ids]);
+  });
+
+  it('is no question in a folder Cursor trusts, or in a Cursor that does not ask', async () => {
+    const c = await chat('acp:cursor');
+    expect([await c.says([FIRST, HERE]), cards(c), starts()]).toEqual([[true], [], expect.not.arrayContaining([TRUSTS])]);
+  });
+
+  it('is said in the user’s words by the check of a model just picked', async () => {
+    const all = acpAgents(BIN, () => undefined, wary()), cwd = await tempRepo();
+    const provider = acpProvider({ bin: BIN, args: PLAIN, cwd, prefix: '', alone: true, front: 'cursor', trust: CURSOR_TRUST }), said: unknown[] = [];
+    for await (const e of provider.stream({ model: 'default', prefix: '', messages: [{ role: 'user', content: 'ok?' }], tools: [], maxOutputTokens: 16, effort: 'none' })) said.push(e);
+    await provider.close();
+    expect([said, all.length]).toEqual([[{ type: 'error', message: CURSOR_TRUST.unasked('/work/new') }], 1]);
   });
 });
 

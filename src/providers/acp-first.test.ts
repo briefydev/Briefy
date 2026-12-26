@@ -26,7 +26,7 @@ const session = async (o: Weighs = {}, settings?: object) => {
   };
   const bin = join(await tempDir(), 'copilot'), { version = '1.0.129', told = { unasked: null } } = o;
   writeFileSync(bin, `#!/bin/sh\necho '${version}'\n`, { mode: 0o755 });
-  const hooked = await hookedIn({ first: COPILOT_FIRST, own, cwd, bin, ...(yours === undefined ? {} : { yours: true }) }, { file, told });
+  const hooked = await hookedIn({ first: COPILOT_FIRST, own, cwd, bin, ...(yours === undefined ? {} : { yours: true }) }, { file, told, cards: () => null });
   onTestFinished(() => hooked.close());
   /** What the CLI hears of a call, null where the hook says nothing. */
   const calls = async (tool: string, input: object, id = 'c1'): Promise<string | null> => {
@@ -96,6 +96,16 @@ describe('Briefy’s hook in a chat over ACP', () => {
       expect(s.hooked.says()).toBeNull();
       for (const update of [...ran('c4', 'execute'), ...ran('c5', 'read')]) s.hooked.sees(update);
       expect([s.hooked.says(), s.hooked.says()]).toEqual([expect.stringContaining('Copilot ran a call that it did not tell Briefy’s hook of'), null]);
+    });
+
+    it('claims nothing of a CLI whose hook has ids of its own until more calls ran than it told of, and never of a refused one', async () => {
+      const s = await session();
+      await s.calls(...bash('npm test'), 'h1');
+      for (const update of ran('c1', 'execute')) s.hooked.sees(update);
+      for (const update of ran('c2', 'execute')) s.hooked.sees(update, { refused: true });
+      expect(s.hooked.says()).toBeNull();
+      for (const update of ran('c3', 'execute')) s.hooked.sees(update);
+      expect(s.hooked.says()).toContain('did not tell Briefy’s hook of');
     });
 
     it('says so before the first line in a project that turns hooks off, and has the CLI ask there', async () => {

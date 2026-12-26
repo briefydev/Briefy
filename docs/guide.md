@@ -1694,9 +1694,18 @@ in the sandbox too:
   whatever Copilot's settings allow; ordinary work gets no card from Briefy there. Where the project's settings turn
   all hooks off, the chat says so before your first line, and Copilot's own questions are the only ones: Briefy then
   starts it without `COPILOT_ALLOW_ALL`. A Copilot older than 1.0.129 is started without Briefy's hook, and the chat
-  says so too. Briefy asks about the calls that the CLI reports to its hook. Where a call ran without such a report,
-  the chat says so once, after it. On Cursor the card comes only for the calls its CLI asks about; what it allows by
-  itself, Briefy shows and does not hold. The chat says so once, as above.
+  says so too. Cursor reads such a hook from your own `~/.cursor/hooks.json` alone, so Briefy asks once, before a chat
+  on it starts or goes on from a line you type at this computer, whether it may keep one entry there while the chat is
+  open. With it the card comes whatever Cursor's settings allow. In a Cursor outside Briefy the entry does nothing,
+  and it is taken out when the chat closes, at the latest 15 minutes after you leave Briefy or once the work still
+  running then has ended; your sign-ins, settings and own hooks stay as they are. After a no, Cursor's
+  own questions are the only ones, and the chat says so. The answer is `hookIn` in `~/.briefy/config.json`. Briefy
+  asks about the calls that the CLI reports to its hook. Where a call ran without such a report, the chat says so
+  once, after it. With Cursor it can say so from the first call on.
+- **Cursor answers only in a folder you trust.** Where it says that it does not know a folder yet, the first line you type
+  there brings its question on a card, before anything else. A yes starts that chat with Cursor's own `--trust`. Cursor
+  keeps it for that folder and the folders in it, outside Briefy too, and goes by the project's own settings there. After
+  a no, and on a line from elsewhere, the chat says how to decide it in Cursor.
 - **A line you run yourself, `!npm test`, reaches the chat too.** It runs at once, as you, with no turn of the model. The
   next line you type carries what you ran and what it printed, so you can ask about it. Keys Briefy knows are hidden in
   it, and very long output keeps its start and end.

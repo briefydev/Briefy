@@ -138,6 +138,9 @@ const schema = z.object({
    *  `move` · `wait` · '' while never asked. Whether a task may go to the next model of the same login is theirs to
    *  say — once, for every repo; a word this build does not know is never asked. */
   modelFallback: z.string().default(''),
+  /** By CLI, the user's one answer to whether Briefy may keep its hook in that CLI's own settings while a chat with it is
+   *  open: `yes` · `no`; a CLI never asked about is absent. */
+  hookIn: z.record(z.string(), z.string()).default({}),
   /** Each folder's answer to the card asked before work moves off the worker you chose (`harness/plan-move.ts`):
    *  `move` · `wait`; a folder never asked is absent. */
   planMoves: z.record(z.string(), z.string()).default({}),

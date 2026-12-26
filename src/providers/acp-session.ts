@@ -3,16 +3,19 @@
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import type { Channel } from '../core/channel.js';
+import { err, ok, type Result } from '../core/result.js';
 import { turnBridge } from '../core/runtime.js';
 import { between, type Between } from './acp-between.js';
-import { hookedIn, type First, type Hooked, type Told } from './acp-first.js';
+import { hookedIn, settled, type Cards, type First, type Hooked, type Told } from './acp-first.js';
 import { acpOwn, STOPPED } from './acp-own.js';
 import { commandsOf } from './acp-commands.js';
 import { levelOf } from './acp-effort.js';
 import { sessionOn, standsAfter } from './acp-resume.js';
 import type { Speaker } from '../workers/plainly.js';
 import { acts, plainOf, speakerOf } from './acp-said.js';
+import type { Trust } from './acp-trust.js';
 import { connect, type Wire } from './acp-wire.js';
+import { cursorNow } from './cursor-cli.js';
 import type { Heartbeat } from './heartbeat.js';
 import { pdfsWithin } from './pdf.js';
 import type { CliCommand } from '../core/cli-commands.js';
@@ -20,7 +23,7 @@ import { toolOwner, type ToolOwner } from './tool-owner.js';
 import type { ChatMessage, ChatRequest, CliTurnOptions, OpenedOn, OwnDoor, StreamEvent } from './types.js';
 
 /** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
-export type AcpOptions = CliTurnOptions & { readonly alone?: true; /** Whose CLI it is, and the model you chose of it; none is its own default. */ readonly front?: string; readonly pick?: string | undefined; /** The mode its new sessions start in, by name. */ readonly mode?: string | undefined; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor; /** The conversation its agent saved, on a path opened to save one. */ readonly on?: OpenedOn; /** It is the user's own session: what it asks for with no line open is put to them as in a turn. */ readonly yours?: true; /** Kept by the chat's two sessions between them. */ readonly shown?: Shown; /** How Briefy's hook is put in this CLI, where it has one. */ readonly first?: First | undefined };
+export type AcpOptions = CliTurnOptions & { readonly alone?: true; /** Whose CLI it is, and the model you chose of it; none is its own default. */ readonly front?: string; readonly pick?: string | undefined; /** The mode its new sessions start in, by name. */ readonly mode?: string | undefined; /** Its question about the folder, where it has one. */ readonly trust?: Trust | undefined; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor; /** The conversation its agent saved, on a path opened to save one. */ readonly on?: OpenedOn; /** It is the user's own session: what it asks for with no line open is put to them as in a turn. */ readonly yours?: true; /** Kept by the chat's two sessions between them. */ readonly shown?: Shown; /** How Briefy's hook is put in this CLI, where it has one. */ readonly first?: First | undefined };
 /** What the chat shows of its CLI: the commands it lists, and the last word on the effort in force. */
 export type Shown = Told & { commands: readonly CliCommand[]; effort: string | null };
 const object = z.record(z.string(), z.unknown());
@@ -81,11 +84,14 @@ export const sayHooked = ({ hooked, turn }: Pick<Live, 'hooked' | 'turn'>): void
 const hear = (live: Live, front: string | undefined, u: Update): void => {
   const { turn, after } = live;
   live.stands = standsAfter(live.stands, u);
-  live.hooked.sees(u);
+  live.hooked.sees(u, { refused: (turn?.own ?? after?.own)?.refused(u) === true });
   sayHooked(live);
   if (after?.own.asked(u) === true) after.own.observe({ ...u });
   else if (turn !== null) hearIn(turn, speakerOf(front, live.initialized), u);
-  else if (live.idle) live.between.heard(u);
+  else if (live.idle) {
+    after?.own.follow(u);
+    live.between.heard(u);
+  }
 };
 const hearIn = (turn: Turn, from: Speaker, u: Update): void => {
   const { feed, own, beat } = turn;
@@ -117,20 +123,41 @@ const asks = (live: Live | null, params: Record<string, unknown>): unknown => {
   return turn.own.permit(live.session, params, turn.abort);
 };
 
+/** Where a card goes up now: in the open turn, or on what the user's own session left running after it. */
+const cardsOf = (live: Live | null): Cards | null => {
+  if (live === null) return null;
+  if (live.turn !== null) return { own: live.turn.own, signal: live.turn.abort };
+  return live.after === undefined ? null : { own: live.after.own, signal: live.after.stop.signal };
+};
+
+/** The program a session starts, looked at as it starts: the chat may have found it days before. Or why there is none. */
+const programOf = async ({ bin, front }: AcpOptions): Promise<Result<string, string>> => {
+  if (front !== 'cursor') return ok(bin);
+  const { file, instead } = await cursorNow(bin);
+  return file === null ? err(instead?.('chat') ?? 'The Cursor CLI is no longer installed.') : ok(file);
+};
+/** Whether nothing about the CLI's hook is left to ask the user (`settled`). Another CLI's program under its name is asked
+ *  nothing about: the session says so as it opens. */
+export const cleared = async (o: AcpOptions, line?: AbortSignal): Promise<boolean> => (await programOf(o)).ok && settled(o, line);
+
 /** `turn` and its `owner`: absent where a saved session is taken up between two turns. */
 type Opening = { readonly turn?: Turn; readonly owner?: string; readonly images?: boolean; readonly signal: AbortSignal; readonly saved?: string; /** Hears what the agent says with no line open. */ readonly speak: (words: string) => void };
+const hookFor = (o: AcpOptions, file: string, at: { readonly live: Live | null }): Promise<Hooked> =>
+  hookedIn(o, { file, told: o.shown ?? { unasked: null }, cards: () => cardsOf(at.live) });
 /** A new process, on the session it `saved` where its agent takes that one up, else on a new one. Nothing the agent says or
  *  asks before the session is open is heard: a history said back is no turn. Its bridge is told the turn it serves by the owner file, read at each call
  *  (`clients/mcp.ts`), so one bridge serves every turn and holds none between them. */
 export const opened = async (o: AcpOptions, { owner = '', turn, images = false, signal, saved, speak }: Opening): Promise<Live> => {
   const owned = await toolOwner('acp', o.cwd);
+  const at: { live: Live | null } = { live: null };
   let wire: Wire | null = null, hooked: Hooked | null = null;
   try {
-    hooked = await hookedIn(o, { file: owned.file, told: o.shown ?? { unasked: null } });
+    const program = await programOf(o);
+    if (!program.ok) throw new Error(program.error);
+    hooked = await hookFor({ ...o, bin: program.value }, owned.file, at);
     await owned.give(owner);
     signal.throwIfAborted();
-    const at: { live: Live | null } = { live: null };
-    const child = spawn(o.bin, [...o.args, ...hooked.args], { cwd: o.cwd, ...hooked.start, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(program.value, [...o.args, ...hooked.args], { cwd: o.cwd, ...hooked.start, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     wire = connect(child, (method, params) => {
       // Said as a session opens, before it is the chat's; both of the chat's sessions are one CLI's.
       const listed = commandsOf(o.front, update.safeParse(params).data?.update ?? {}), u = updateIn(at.live, method, params);
