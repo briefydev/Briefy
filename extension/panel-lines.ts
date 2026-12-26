@@ -27,8 +27,8 @@ export type Lines = {
   /** The card that asked this question, taken or not. */
   readonly card: (questionId: string) => Line | null;
   readonly redraw: (line: Line) => void;
-  /** Every reply still open is closed — a daemon that restarted will not finish it. */
-  readonly closeAll: () => void;
+  /** Every reply still open is closed, and said which. */
+  readonly closeAll: () => readonly Line[];
   /** What the session kept, drawn again. */
   readonly restore: () => Promise<void>;
 };
@@ -138,12 +138,12 @@ export const installLines = ({ onAnswer }: Said): Lines => {
     card: (questionId) => lines.findLast((l) => l.questionId === questionId) ?? null,
     redraw,
     closeAll: () => {
-      for (const l of lines) {
-        if (l.open === true) {
-          l.open = false;
-          redraw(l);
-        }
+      const open = lines.filter((l) => l.open === true);
+      for (const l of open) {
+        l.open = false;
+        redraw(l);
       }
+      return open;
     },
     restore,
   };

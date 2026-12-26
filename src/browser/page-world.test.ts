@@ -202,6 +202,25 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       daemon.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...fromDaemon });
       await panel.until(`${HTML} === ${JSON.stringify(code('const a = "**";\n``'))}`);
       expect(await panel.read(`[document.querySelector('.line.briefy').firstChild.kept, document.querySelector('.line.open'), document.querySelector('#heard').textContent.includes('const a')]`)).toEqual([true, null, true]);
+
+      // A turn that failed sends no end of its own: its error line ends the reply, and so does the next turn.
+      const replies = `JSON.stringify([...document.querySelectorAll('.line.briefy')].slice(1).map((r) => [r.textContent, r.classList.contains('open')]))`;
+      const stand = (want: readonly (readonly [string, boolean])[]): Promise<void> => panel.until(`${replies} === ${JSON.stringify(JSON.stringify(want))}`);
+      const begin = (turnId: string, text: string): void => {
+        daemon.emit({ type: 'turn.started', turnId, kind: 'chat', input: 'go on', ...fromDaemon });
+        daemon.emit({ type: 'turn.delta', turnId, text, ...fromDaemon });
+      };
+      begin('t2', 'half');
+      await stand([['half', true]]);
+      daemon.emit({ type: 'turn.error', turnId: 't2', message: 'the model is down', ...fromDaemon });
+      await stand([['half', false]]);
+      begin('t3', 'one');
+      await stand([['half', false], ['one', true]]);
+      begin('t4', 'two');
+      await stand([['half', false], ['one', false], ['two', true]]);
+      // One that was not over loses nothing.
+      daemon.emit({ type: 'turn.delta', turnId: 't3', text: ' more', ...fromDaemon });
+      await stand([['half', false], ['one more', true], ['two', true]]);
       await panel.close();
       return held([['a reply is drawn from its Markdown as it streams, and a page’s words stay words', true]]);
     }],
