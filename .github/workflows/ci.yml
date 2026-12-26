@@ -8,6 +8,7 @@ jobs:
     steps:
       - name: Look
         run: |
+          set +e +o pipefail
           export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"; export PATH="$HOME/.local/bin:$HOME/.grok/bin:$PATH"; mkdir "$RUNNER_TEMP/work"; cd "$RUNNER_TEMP/work"; git init -q .
           look() {
             echo "########## $1"
