@@ -22,6 +22,7 @@ import { verifiedRows } from './verified-check.js';
 const BUDGET_MS = 90_000;
 const PATIENCE_MS = JUDGED_MS * 3;
 
+vi.mock('../core/budgets.js', async (importOriginal) => (await import('../core/budgets-fixture.js')).quickWatch(await importOriginal()));
 afterEach(() => {
   useReceipts();
 });

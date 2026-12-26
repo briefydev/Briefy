@@ -1037,6 +1037,28 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     expect([await typedMidAnswer('in turn'), await typedMidAnswer('late')]).toEqual([['and count the lines', ' 68 lines', 'done'], ['and count the lines', ' 68 lines', 'done']]);
   });
 
+  it('says a line the CLI began while the turn was being stopped, before the turn ends, and takes none after the stop', async () => {
+    const { provider, cancel, iterator, first, run } = await openedBinaryStream(['interrupt']);
+    const line = z.object({ uuid: z.string() });
+    const mine = line.parse(await binaryWrite(run, 'user')).uuid;
+    const started = (id: string): void => { run.emit({ type: 'command_lifecycle', state: 'started', command_uuid: id, uuid: `${id}-started` }); };
+    run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none', session_id: BINARY_SESSION, capabilities: ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'] });
+    started(mine);
+    run.emit(binaryDelta('reading'));
+    await first;
+    const rest = binaryEvents({ [Symbol.asyncIterator]: () => iterator });
+    expect(await provider.steer?.('and count the lines', 'r1')).toBe(true);
+    const said = line.parse(await binaryWrite(run, 'user')).uuid;
+    const interrupt = await interruptBinary(run, cancel);
+    expect(await provider.steer?.('after the stop', 'r2')).toBe(false);
+    started(said);
+    run.emit({ ...binaryResult('stopped'), user_message_uuids: [mine, said], result_index: 0 });
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: interrupt.request_id, response: {} } });
+    const heard = (await rest).filter((e) => e.type === 'steered' || e.type === 'error');
+    expect(heard).toMatchObject([{ type: 'steered', text: 'and count the lines', ref: 'r1' }, { type: 'error' }]);
+    await provider.close();
+  });
+
   it('correlates concurrent model/effort controls while permission and hook callbacks are pending', async () => {
     const permission = Promise.withResolvers<Readonly<Record<string, unknown>>>();
     const hook = Promise.withResolvers<Readonly<Record<string, unknown>>>();

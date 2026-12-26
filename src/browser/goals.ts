@@ -6,6 +6,7 @@
 import type { Backend } from './backend.js';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
+import { actedOn, type Acted } from '../drive/acted.js';
 import { driveGoal, type DriveDeps, type Outcome } from '../drive/drive.js';
 import { flowsOn } from '../drive/flows.js';
 import { originsIn } from '../drive/scope.js';
@@ -52,8 +53,11 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly present?: boolean;
   /** The caller's stop (Esc, its turn over): a wait for the person's browser gives up on it. */
   readonly signal?: AbortSignal;
+  /** How long the worker that drives the goal took to be ready, in ms: said on the goal's line. */
+  readonly borrowedMs?: number | undefined;
 };
 
+const MS_PER_S = 1000;
 const NO_LINK = 'browser: no link in this process';
 /** The line the planner reads when the site's login is kept (T43). */
 const LOGIN_KNOWN = 'login kept: the user\'s username and password for this site are kept by Briefy — type them as secrets ({"step":"type","ref":…,"secret":"username"} / "password"), never ask for them';
@@ -122,25 +126,27 @@ const whereSaid = (link: Backend, o: Outcome): Outcome => {
 export const goalsOn = (d: GoalDeps): Goals => {
   // The driver's clock starts after opening and the first look. Keep that clock intact;
   // this boundary counts the entire browser request, including its queue and failures.
-  const measured = async <T extends Page | Outcome>(kind: 'read' | 'do' | 'check', run: () => Promise<Result<T, string>>): Promise<Result<T, string>> => {
+  const borrowed = d.borrowedMs === undefined ? '' : ` · worker borrowed after ${(d.borrowedMs / MS_PER_S).toFixed(1)} s`;
+  const measured = async <T extends Page | Outcome>(kind: 'read' | 'do' | 'check', run: (acted: Acted) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
+    const acted = actedOn(), halted = (): Result<T, string> => err([TURN_STOPPED, acted.said()].filter((x) => x !== '').join(' · '));
     const began = performance.now();
     let status = 'failed';
     try {
-      const result = await run();
-      if (d.signal?.aborted === true) return err(TURN_STOPPED);
+      const result = await run(acted);
+      if (d.signal?.aborted === true) return halted();
       if (result.ok) status = 'done' in result.value && !result.value.done ? 'not done' : 'done';
       return result;
     } catch (cause) {
-      if (d.signal?.aborted === true) return err(TURN_STOPPED);
+      if (d.signal?.aborted === true) return halted();
       throw cause;
     } finally {
-      d.log(`browser: ${kind} request ${status} · ${String(Math.round(performance.now() - began))} ms total`);
+      d.log(`browser: ${kind} request ${status} · ${String(Math.round(performance.now() - began))} ms total${borrowed}`);
     }
   };
   /** What every tab this caller opens builds its eye from (T6): the worker's own look and what it already knows. A
    *  seed with no eye still hands back the names a look found before — those cost nothing. */
   const seed: EyeSeed = { zoom: d.zoom, store: d.looks, log: d.log };
-  const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, o: GoalOptions = {}): Promise<Result<Outcome, string>> => {
+  const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, o: GoalOptions & Pick<DriveDeps, 'acted'>): Promise<Result<Outcome, string>> => {
     const link = d.link();
     if (link === null) return Promise.resolve(err(NO_LINK));
     const caller = d.caller ?? '';
@@ -163,12 +169,12 @@ export const goalsOn = (d: GoalDeps): Goals => {
     return inTurn(caller, () => {
       forgetScreenshot(caller);
       keep = keepScreenshot(caller);
-      return driveGoal({ ...d, open, words: BROWSER_WORDS, replay: replayOn(link, start.value) }, { goal, start: start.value, kind, mode: d.mode, ...(o.said === undefined ? {} : { said: o.said }) }).then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
+      return driveGoal({ ...d, ...(o.acted === undefined ? {} : { acted: o.acted }), open, words: BROWSER_WORDS, replay: replayOn(link, start.value) }, { goal, start: start.value, kind, mode: d.mode, ...(o.said === undefined ? {} : { said: o.said }) }).then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
     }, d.signal);
   };
   return {
-    do: (goal, url, o) => measured('do', () => drive('do', goal, url, o)),
-    check: (claim, url) => measured('check', () => drive('check', claim, url)),
+    do: (goal, url, o) => measured('do', (acted) => drive('do', goal, url, { ...o, acted })),
+    check: (claim, url) => measured('check', (acted) => drive('check', claim, url, { acted })),
     read: (url, from) => measured('read', () => {
       const link = d.link();
       if (link === null) return Promise.resolve(err(NO_LINK));

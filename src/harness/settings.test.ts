@@ -37,6 +37,8 @@ import { kept, rowsOf, valueSaid, type SettingRow, type SettingsInput } from '..
 import { TABS } from '../ui/settings-rows.js';
 import { attachRepo, bootShared, type BootOptions, type Booted } from './boot.js';
 
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
+
 const FLEET: FleetStatus = { wip: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, reviews: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, view: { limits: DEFAULT_LIMITS, asked: DEFAULT_LIMITS.workers, holds: 8, note: '', settings: {} }, quota: '' };
 
 /** A config file written with these fields, and the deps a view is read with. */
@@ -406,6 +408,21 @@ describe('every row that keeps a value says so, and reads it back', () => {
       }
     }
     expect(walked).toEqual(expect.arrayContaining(['own-work', 'context-size', 'rules-coauthor', 'rules-into', 'goal', 'day', 'updates', 'native-codex-stop']));
+  });
+
+  it('is said once when a ChatGPT sign-in is kept and once when it is signed out, naming no account', async () => {
+    const b = await offlineFront(), said: Stamped[] = [];
+    b.bus.subscribe((e) => said.push(e));
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 200 })));
+    onTestFinished(async () => { vi.unstubAllGlobals(); await b.stop(); });
+    const table = new Map(settingsHandlers(b)), moves = (): readonly unknown[] => said.flatMap((e) => (e.type === 'settings.changed' ? [e.what] : []));
+    expect((await table.get('chatgpt.signOut')?.({}))?.ok).toBe(true);
+    expect(moves()).toEqual([]);
+    expect((await table.get('chatgpt.keep')?.({ record: planRecord() }))?.ok).toBe(true);
+    expect(moves()).toEqual(['/chatgpt']);
+    expect((await table.get('chatgpt.signOut')?.({}))?.ok).toBe(true);
+    expect(moves()).toEqual(['/chatgpt', '/chatgpt']);
+    expect(JSON.stringify(said)).not.toContain(planRecord().email);
   });
 
   it('is said once when a ChatGPT sign-in is kept and once when it is signed out, naming no account', async () => {
