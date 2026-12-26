@@ -121,7 +121,9 @@ export type DoorSpec = {
   readonly firstHookMs?: number;
   readonly slowStart?: RoomDoor['slowStart'];
   readonly trust?: RoomDoor['trust'];
+  readonly signedOut?: RoomDoor['signedOut'];
   readonly hooksAwaitTrust?: RoomDoor['hooksAwaitTrust'];
+  readonly heardHere?: RoomDoor['heardHere'];
   readonly args: (r: RoomSpawn, home: string, masked: Masked | null) => readonly string[];
   readonly titles: Titles | null;
   /** `RoomTerminal.unheard` of a session in this home. */
@@ -149,10 +151,9 @@ const releaseOf = (r: { readonly file: () => string | null; readonly update: str
   return { file: r.file, update: r.update, ...(pkg === undefined ? {} : { pkg }) };
 };
 
-/** Whose sign-ins its sessions with no sandbox run on. */
-const paysOf = ({ ownLogin, ownKeys, asStarted }: Partial<DoorSpec>): Pick<RoomDoor, 'ownLogin' | 'ownKeys' | 'asStarted'> => ({ ...(ownLogin === undefined ? {} : { ownLogin }), ...(ownKeys === undefined ? {} : { ownKeys }), ...(asStarted === undefined ? {} : { asStarted }) });
 /** What a door says of its sessions with no sandbox, where it has any. */
-const openOf = ({ own, reads, boxes, firstHookMs, slowStart, trust, hooksAwaitTrust, ...spec }: DoorSpec): Pick<RoomDoor, 'own' | 'ownLogin' | 'ownKeys' | 'asStarted' | 'reads' | 'boxes' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust'> => ({ ...paysOf(spec), ...(slowStart === undefined ? {} : { slowStart }), ...(trust === undefined ? {} : { trust }), ...(hooksAwaitTrust === undefined ? {} : { hooksAwaitTrust }), ...(firstHookMs === undefined ? {} : { firstHookMs }), ...(own === undefined ? {} : { own }), ...(reads === undefined ? {} : { reads }), ...(boxes === undefined ? {} : { boxes }) });
+const OPEN = ['own', 'ownLogin', 'ownKeys', 'asStarted', 'reads', 'boxes', 'firstHookMs', 'slowStart', 'trust', 'signedOut', 'hooksAwaitTrust', 'heardHere'] as const;
+const openOf = (spec: DoorSpec): Pick<RoomDoor, typeof OPEN[number]> => Object.fromEntries(OPEN.flatMap((key) => (spec[key] === undefined ? [] : [[key, spec[key]]])));
 
 /** How its hooks speak, and what is said where they do not. */
 const hearingOf = ({ dialect, unheard, promptSaid }: DoorSpec, { home, own, environment }: Pick<Readied, 'home' | 'own' | 'environment'>): Pick<RoomTerminal, 'dialect' | 'unheard' | 'promptSaid'> =>

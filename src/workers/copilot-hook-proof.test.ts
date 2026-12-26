@@ -5,14 +5,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect } from 'vitest';
 import { PTY } from '../core/budgets.js';
 import { ok } from '../core/result.js';
-import { NOT_ANSWERING } from '../core/words.js';
 import { onPath } from '../providers/cli-bins.js';
 import { COPILOT_READS } from './copilot-own.js';
 import { COPILOT_DIALECT } from './copilot-room.js';
 import { heardElsewhere } from './first-hook.js';
 import { tempDir, tempRepo } from './fixture.js';
-import { inSession, PROOF_MS, proven, provesHook, RULE, STAND, type Call, type Judge, type ProofRun, type ProvenCli } from './hook-proof-fixture.js';
-import { LONGEST_S, UNTAKEN, type Hook, type HookAnswer } from './hooks.js';
+import { ALLOW, asks, asksOfIt, callsTo, casesOf, heardOnce, proven, provesHook, REFUSE, RULE, silent, STAND, type Call, type Judge, type ProofRun, type ProvenCli } from './hook-proof-fixture.js';
+import { LONGEST_S, UNTAKEN, type HookAnswer } from './hooks.js';
 import { roomOnlyAdapters } from './index.js';
 import { needs, onHost } from './jail-fixture.js';
 import { firstHook, newSession, opensIn, runsUntilClosed } from './own-fixture.js';
@@ -74,22 +73,10 @@ const onOwnHome = ({ settings = {}, files = () => ({}), call, untrusted }: Home 
 });
 
 const touch = (file: string): Call => COPILOT.shell(`touch ${file}`);
-const session = (...calls: readonly Call[]) => () => ({ session: calls, inside: [], files: [] });
-const ALLOW: HookAnswer = { permissionDecision: 'allow' };
-const REFUSE: HookAnswer = { permissionDecision: 'deny', permissionDecisionReason: RULE };
-const allows: Judge = () => Promise.resolve(ALLOW);
-/** Whether Copilot has put a question to the user. */
-const asks = ({ hooks }: Pick<ProofRun, 'hooks'>): boolean => hooks.some((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt');
-const callsTo = (hooks: readonly Hook[], file: string): number => hooks.filter((hook) => hook.hook_event_name === 'PreToolUse' && JSON.stringify(hook.tool_input).includes(file)).length;
-/** The one call to this file was heard, and it ran. */
-const heardOnce = (run: ProofRun, file: string): Promise<void> => proven(run, () => callsTo(run.hooks, file) === 1 && run.made(file));
-
 provesHook('Briefy’s answer in a Copilot session on the user’s own home, with no question of Copilot’s', onOwnHome(), [OWN]);
 
 describe('a Copilot session on the user’s own home', () => {
-  const holds = (what: string, { cli, calls, judge = allows }: { readonly cli: ProvenCli; readonly calls: readonly Call[]; readonly judge?: Judge }, check: (run: ProofRun) => Promise<void>): void => {
-    onHost(`${what} (${OWN})`, { timeout: PROOF_MS }, (ctx) => inSession(ctx, { version: OWN, cli, calls: session(...calls), judge }, check));
-  };
+  const { holds, keepsTo, waitsForCard } = casesOf(OWN);
 
   /** The hook of a call that Briefy has not answered when Copilot stops waiting. */
   const late = (root: string): Handler => ({ command: `touch '${join(root, 'started')}'; sleep 60`, timeout: 2 });
@@ -99,19 +86,9 @@ describe('a Copilot session on the user’s own home', () => {
   };
   holds('asks the user before a call that Briefy has not answered', { cli: onOwnHome({ call: late }), calls: [touch('unanswered')] }, askedFirst);
 
-  const asksOfIt = async (run: ProofRun): Promise<void> => {
-    await proven(run, () => asks(run) || run.over());
-    expect([asks(run), run.made('asked')], run.told()).toEqual([true, false]);
-  };
   // The modes in which Copilot itself asks the user about no call, or about few.
   for (const defaultPermissionMode of ['allow-all', 'assisted']) {
-    const home = onOwnHome({ settings: { defaultPermissionMode } }), where = `where the user’s settings say ${defaultPermissionMode}`;
-    holds(`asks the user where Briefy says to ask, ${where}`, { cli: home, calls: [touch('asked')], judge: () => Promise.resolve({ permissionDecision: 'ask', permissionDecisionReason: NOT_ANSWERING }) }, asksOfIt);
-    holds(`makes no call that Briefy did not take, ${where}`, { cli: home, calls: [touch('untaken')], judge: () => new Promise(() => undefined) }, async (run) => {
-      await proven(run, run.over);
-      expect(run.made('untaken'), run.told()).toBe(false);
-      expect(JSON.stringify(run.requests)).toContain(UNTAKEN.silent);
-    });
+    keepsTo(onOwnHome({ settings: { defaultPermissionMode } }), `where the user’s settings say ${defaultPermissionMode}`);
   }
 
   holds('makes no call that Briefy did not take, and tells the model', { cli: onOwnHome(), calls: [touch('untaken')], judge: () => new Promise(() => undefined) }, async (run) => {
@@ -121,13 +98,9 @@ describe('a Copilot session on the user’s own home', () => {
   });
 
   // Copilot gives a hook 30 seconds where it is told nothing else.
-  holds('waits for the user’s answer on a card of Briefy’s', { cli: onOwnHome(), calls: [touch('answered')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(35_000); return ALLOW; } }, async (run) => {
-    await proven(run, () => run.over() && run.made('answered'));
-    expect(asks(run), run.told()).toBe(false);
-  });
+  waitsForCard(onOwnHome(), 35_000);
 
   // Briefy has no word on these calls, so Copilot goes by its own rules.
-  const silent: Judge = () => Promise.resolve(null);
   const approved = (cwd: string): Readonly<Record<string, string>> => ({ '.copilot/permissions-config.json': JSON.stringify({ locations: { [cwd]: { tool_approvals: [{ kind: 'commands', commandIdentifiers: ['touch:*'] }] } } }) });
   holds('goes by what the user has approved for the project', { cli: onOwnHome({ files: approved }), calls: [touch('approved')], judge: silent }, async (run) => {
     await proven(run, () => run.over() && run.made('approved'));

@@ -33,7 +33,7 @@ import { asGiven, roomDoor } from './room-door.js';
 import { TerminalEnvironment } from './terminal-env.js';
 import { LATE } from './session-calls.js';
 import type { Way } from './worker-git.js';
-import { KEYS_UNSENT, TEXT_TYPED, TEXT_WAITS } from './trust-asked.js';
+import { KEYS_LOST, KEYS_UNSENT, TEXT_TYPED, TEXT_UNSENT, TEXT_WAITS } from './trust-asked.js';
 
 /** The holder that a daemon's own side of a session is linked to. */
 const linked = vi.hoisted((): { operate: (method: string, value: unknown) => Promise<unknown> } => ({ operate: () => Promise.resolve(null) }));
@@ -57,7 +57,7 @@ const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonl
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
  *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
-const holderOf = async ({ starting = () => undefined, judged = ok(null), held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; /** What a daemon says of each call. */ readonly judged?: Result<null, string>; readonly opens?: RoomDoor['open'] } = {}) => {
+const holderOf = async ({ starting = () => undefined, judged = ok(null), held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust' | 'heardHere' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; /** What a daemon says of each call. */ readonly judged?: Result<null, string>; readonly opens?: RoomDoor['open'] } = {}) => {
   const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
   mkdirSync(vendorHome);
   const jail: JailSpec = { backend: 'off', worktree: home, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
@@ -268,6 +268,7 @@ describe('a session whose hook is waited for', () => {
 
   onHost.each([
     ['gives its first words to the sandbox once where the program tried before it was not heard', {}, 'fix it', [[undefined, false], ['fix it', true]]],
+    ['has the sandbox where a CLI that has to be heard in its own folder is silent in one the user trusts', { trust: () => 'trusted', hooksAwaitTrust: true, heardHere: { answers: 'yn', unheard: 'sign in there' } }, undefined, [[undefined, true], [undefined, false]]],
     ['goes on in the sandbox under its own id where its home holds a conversation brought into it', { brought: () => true }, undefined, [[undefined, true], [undefined, true]]],
   ] as const)('%s', async (_what, door, first, spawned) => {
     clocked();
@@ -276,7 +277,7 @@ describe('a session whose hook is waited for', () => {
       const { w, said } = sideOf(h, first);
       await programs(h, 1);
       await vi.advanceTimersByTimeAsync(WAIT_MS);
-      await vi.waitFor(() => { expect(said).toEqual([BOXED]); });
+      await vi.waitFor(() => { expect(said).toEqual(['heardHere' in door ? `${BOXED} · ${door.heardHere.unheard}` : BOXED]); });
       expect(h.spawns.map((r) => [r.first, r.session === 's'])).toEqual(spawned);
       await w.close();
     } finally { await h.end(); }
@@ -348,6 +349,26 @@ describe('a session whose hook is waited for', () => {
       await h.spawns[1]?.told({ kind: 'session', id: 's' });
       await vi.waitFor(() => { expect(h.drafts).toEqual(['and this']); });
       await w.close();
+    } finally { await h.end(); }
+  });
+
+  onHost('gives a CLI that has to be heard in its own folder no line before that, and starts it again in the sandbox where it is silent after the user’s yes', async () => {
+    clocked();
+    const record: { said: TrustSaid } = { said: 'asks' }, h = await holderOf({ firstHookMs: WAIT_MS, trust: () => record.said, hooksAwaitTrust: true, heardHere: { answers: 'yn', unheard: 'sign in there' }, hears: (n) => n === 0 });
+    try {
+      const { w } = sideOf(h, 'fix it');
+      await vi.waitFor(() => { expect(w.open?.()).toBe(true); });
+      expect(h.spawns.map((r) => r.first)).toEqual([undefined, undefined]);
+      w.screen?.type(Buffer.from('y'));
+      await vi.waitFor(() => { expect(h.typed).toEqual([[1, 'y']]); });
+      record.said = 'trusted';
+      w.screen?.type(Buffer.from('and this\r'));
+      await vi.advanceTimersByTimeAsync(2 * WAIT_MS);
+      expect(h.typed).toEqual([[1, 'y']]);
+      await w.close();
+      const { said } = sideOf(h, 'fix it');
+      await vi.waitFor(() => { expect(said).toEqual([`${BOXED} · sign in there · ${TEXT_UNSENT}: fix it · ${KEYS_LOST}`]); });
+      expect(h.spawns.at(-1)?.first).toBe('fix it');
     } finally { await h.end(); }
   });
 

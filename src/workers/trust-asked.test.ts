@@ -1,16 +1,16 @@
 // What waits while a session's CLI asks the user about trust, and when it goes on.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TrustSaid } from './own-start.js';
-import { NOT_HEARD, TEXT_KEPT, TEXT_TYPED, TEXT_UNSENT, trustAsked } from './trust-asked.js';
+import { KEYS_KEPT, KEYS_LOST, NOT_HEARD, TEXT_KEPT, TEXT_TYPED, TEXT_UNSENT, trustAsked } from './trust-asked.js';
 
 const LONG_MS = 60_000, LATE_MS = 30_000;
-const asked = ({ types = true, begins = 'asks', opens = true, ...o }: { readonly types?: boolean; readonly opens?: boolean; readonly begins?: TrustSaid; readonly answers?: boolean; readonly unheard?: boolean } = {}) => {
+const asked = ({ types = true, begins = 'asks', opens = true, here, ...o }: { readonly types?: boolean; readonly opens?: boolean; readonly begins?: TrustSaid; readonly answers?: boolean; readonly unheard?: boolean; readonly here?: true; readonly signIn?: { readonly out: boolean; readonly now: () => Promise<boolean> } } = {}) => {
   // A second session keeps the clock of the first, and its timers.
   if (!vi.isFakeTimers()) vi.useFakeTimers();
-  const record: { said: TrustSaid } = { said: begins }, rows: string[] = [], drafts: string[] = [];
-  const waits = trustAsked({ ...o, waitMs: LATE_MS, said: () => record.said, say: (line) => { rows.push(line ?? 'as it was'); }, draft: ({ evidence, typed }) => { drafts.push(evidence); typed?.(types); return true; } });
+  const record: { said: TrustSaid } = { said: begins }, rows: string[] = [], drafts: string[] = [], typed: string[] = [], again = vi.fn(), heardHere = { answers: 'yn', type: (keys: Uint8Array) => { typed.push(Buffer.from(keys).toString()); }, again };
+  const waits = trustAsked({ ...o, ...(here === true ? { heardHere } : {}), waitMs: LATE_MS, said: () => record.said, say: (line) => { rows.push(line ?? 'as it was'); }, draft: ({ evidence, typed }) => { drafts.push(evidence); typed?.(types); return true; } });
   if (opens) waits.opened();
-  return { rows, drafts, record, waits };
+  return { rows, drafts, record, waits, typed, again, press: (text: string) => waits.takes(Buffer.from(text)) };
 };
 afterEach(() => { vi.useRealTimers(); });
 
@@ -84,5 +84,66 @@ describe('text for a session whose CLI asks about trust', () => {
     await vi.advanceTimersByTimeAsync(LONG_MS);
     for (const { rows, waits } of [over, untyped]) expect([rows, waits.line()]).toEqual([[`${TEXT_UNSENT}: one`], `${TEXT_UNSENT}: one`]);
     expect([over.drafts, vi.getTimerCount()]).toEqual([[], 0]);
+  });
+});
+
+describe('a session whose own start is to be heard before any line of the user’s', () => {
+  it('gives its question the keys that answer it, and keeps the rest until its start', async () => {
+    const { press, typed, waits, record, again } = asked({ answers: true, here: true });
+    expect(['\x1b[B', 'y'].map(press)).toEqual([true, true]);
+    record.said = 'trusted';
+    expect(['fix', '\r'].map(press)).toEqual([false, false]);
+    waits.keep('one');
+    await vi.advanceTimersByTimeAsync(LATE_MS / 2);
+    waits.started();
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect([typed, press('more'), again.mock.calls.length, vi.getTimerCount()]).toEqual([['fix', '\r'], true, 0, 0]);
+  });
+
+  it('says that keys are kept once the start takes longer, and no more after it', async () => {
+    const { press, rows, record, waits } = asked({ answers: true, here: true });
+    press('y');
+    record.said = 'trusted';
+    press('fix');
+    expect(rows).toEqual([]);
+    await vi.advanceTimersByTimeAsync(LATE_MS / 2);
+    expect(rows).toEqual([KEYS_KEPT]);
+    waits.started();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rows.at(-1)).not.toBe(KEYS_KEPT);
+  });
+
+  it.each([['the user’s yes', 'trusted', 'y'], ['their no', 'untrusted', 'n'], ['an Enter whose answer Briefy cannot read', 'asks', '\r']] as const)('starts again in the sandbox where none was heard in time after %s', async (_what, said, key) => {
+    const { press, typed, record, again, waits } = asked({ answers: true, here: true });
+    press(key);
+    record.said = said;
+    expect(press('fix\r')).toBe(false);
+    waits.keep('one');
+    await vi.advanceTimersByTimeAsync(2 * LONG_MS);
+    expect([typed, again.mock.calls]).toEqual([[], [[[`${TEXT_UNSENT}: one`, KEYS_LOST]]]]);
+    waits.forget();
+  });
+
+  it('gives a sign-in every key, and keeps what is typed after it until the start', async () => {
+    const record = { out: true }, now = vi.fn(() => Promise.resolve(record.out));
+    // The folder was trusted before, and still no start is due until the user has signed in.
+    const { press, again, typed, waits } = asked({ answers: true, unheard: true, here: true, begins: 'trusted', signIn: { out: true, now } });
+    expect(['a-code', '\r'].map(press)).toEqual([true, true]);
+    await vi.advanceTimersByTimeAsync(2 * LONG_MS);
+    expect(again).not.toHaveBeenCalled();
+    record.out = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    const looks = now.mock.calls.length;
+    expect(press('fix')).toBe(false);
+    waits.started();
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect([typed, again.mock.calls.length, now.mock.calls.length]).toEqual([['fix'], 0, looks]);
+  });
+
+  it('waits for as long as the user does not answer', async () => {
+    const { again, press, waits } = asked({ answers: true, here: true });
+    await vi.advanceTimersByTimeAsync(10 * LONG_MS);
+    expect([again.mock.calls.length, press('y')]).toEqual([0, true]);
+    waits.forget();
   });
 });

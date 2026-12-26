@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PTY } from '../core/budgets.js';
 import { newer } from '../core/update-check.js';
-import type { RoomCli, RoomSpawn } from './adapter.js';
+import type { RoomCli, RoomDoor, RoomSpawn } from './adapter.js';
 import { NO_RULES } from './claude-settings.js';
 import { patchCalls } from './codex-own.js';
 import { sandboxes, shellIn } from './gemini-own.js';
-import { UNASKED, type OwnStart } from './own-start.js';
+import { variablesOf } from './gemini-room.js';
+import { NeedsSandbox, UNASKED, type OwnStart } from './own-start.js';
 import { laySetup, type ForkCli } from './opencode-config.js';
 import { doorLogin, type DoorSpec, type Readied } from './room-door.js';
 import { keptIn, roomWord, writeMade } from './room-home.js';
@@ -61,6 +62,20 @@ export const startsAnew = (home: string, r: Pick<RoomSpawn, 'resume'> & { readon
 };
 /** The conversation a start takes up: a new one where this start does not keep its own in the place of the one asked for. */
 export const placed = <R extends Pick<RoomSpawn, 'session' | 'resume' | 'own'>>(r: R, home: string): R => (startsAnew(home, r) ? { ...r, resume: false } : r);
+/** How a door readies a session of a CLI that keeps its conversations in the user's own home. A checkout may have settings that the
+ *  repository does not: `box` is why they need the sandbox. `key`: what the user may have given Briefy for it. */
+export const readiesOwn = (called: string, key: string, box: (cwd: string, env: NodeJS.ProcessEnv) => string | null): NonNullable<RoomDoor['prepare']> => ({ home, cwd, own, environment, opening }) => {
+  const why = own === undefined ? null : box(cwd, variablesOf(environment));
+  if (why !== null) return Promise.reject(new NeedsSandbox(why));
+  const anew = opening !== undefined && startsAnew(home, { ...opening, own });
+  return Promise.resolve([
+    ...(!anew ? [] : [own === undefined ? `this is a new conversation: the one before stays in your own ${called}` : 'this is a new conversation: the one before stays with the sandbox it ran in and cannot be reached from this tab']),
+    ...(own === undefined || opening === undefined ? [] : [opening.token === null ? `runs on your own ${called} sign-in, as in your terminal` : `${called} runs here on the ${key} you gave Briefy`]),
+  ]);
+};
+/** Why a session of a version before the oldest checked one has the sandbox, or null. */
+export const tooOld = (called: string, version: string, from: string): string | null =>
+  newer(from, version) ? `${called} ${version} is older than ${from}, the oldest on which Briefy was checked to ask before a command publishes, reads a secret or deletes your files` : null;
 /** What the row says of a conversation that a start leaves where it is. */
 const staysThere = ({ name, called }: ForkCli, { session, own }: { readonly session: string; readonly own: OwnStart | undefined }): string =>
   own === undefined ? `this is a new conversation: the one before stays in your own ${called}, where \`${name} --session ${session}\` in this folder opens it` : 'this is a new conversation: the one before stays with the sandbox it ran in and cannot be reached from this tab';

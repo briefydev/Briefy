@@ -9,7 +9,7 @@ import { tempDir } from './fixture.js';
 import { LONGEST_S, roomWaitFor } from './hooks.js';
 import { unjailed } from './jail.js';
 import { onHost } from './jail-fixture.js';
-import { boxedAsSaid, boxedByVersion, newSession, opensIn, OWN, settingsFolder, tabDoor, written, type BoxedCase } from './own-fixture.js';
+import { boxedAsSaid, boxedByVersion, newSession, opensIn, OWN, readied, settingsFolder, tabDoor, type BoxedCase, written } from './own-fixture.js';
 import { NeedsSandbox } from './own-start.js';
 import { objectIn, roomHome } from './room-home.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
@@ -121,11 +121,10 @@ describe('the sandbox it has', () => {
   });
 
   it('is asked for as its home is readied where the checkout’s own settings turn hooks off', async () => {
-    const cwd = await tempDir(), home = await tempDir(), environment = TerminalEnvironment.from({ ...(await theirs({})) });
-    const start = (): Promise<unknown> => Promise.resolve(doorOf().prepare?.({ home, cwd, file: '/cli', jail: unjailed(), reads: () => true, own: OWN, environment }));
-    expect(await start()).toEqual([]);
+    const cwd = await tempDir(), env = await theirs({});
+    expect(await readied('copilot', cwd, { ...env })).toEqual([]);
     written(cwd, { '.github/copilot/settings.local.json': '{"disableAllHooks":true}' });
-    await expect(start()).rejects.toThrow(NeedsSandbox);
+    await expect(readied('copilot', cwd, { ...env })).rejects.toThrow(NeedsSandbox);
   });
 
   onHost('is Briefy’s for a Copilot older than the one Briefy was checked on, and the row names it', async () => {

@@ -30,11 +30,14 @@
 import { join } from 'node:path';
 import { isObject } from '../core/schema.js';
 import { PTY } from '../core/budgets.js';
-import { answerJson, type HookDialect } from './hooks.js';
+import { GROK_OWN, GROK_READS, PLUGIN } from './grok-own.js';
+import { answerJson, LONGEST_S, type HookDialect } from './hooks.js';
 import { createLoginMask } from './egress-link.js';
 import { oneHostDoor } from './login-mask.js';
 import type { RepoSay } from './adapter.js';
 import type { RoomVersions } from './room-cli.js';
+import { placed } from './opencode-own.js';
+import type { OwnStart } from './own-start.js';
 import { asGiven, bundleLogin, roomDoor, type Opening, type Readied } from './room-door.js';
 import { heldFile, asRoom, type EventMap, hooksFor, roomWord, writeMade } from './room-home.js';
 
@@ -62,9 +65,31 @@ export const GROK_DIALECT: HookDialect = {
 /** The command line: a new session on the room's id with a first prompt for `/again`, or that session taken up again. */
 export const roomArgs = (r: Opening): readonly string[] => (r.resume ? ['--resume', r.session] : ['--session-id', r.session, ...(r.first === undefined ? [] : ['--', r.first])]);
 
+const pluginIn = (home: string): string => join(home, 'grok-plugin');
+/** The command line of a session with no sandbox. A window that shares another's process does not load the plugin. */
+const ownArgs = (r: Opening, home: string): readonly string[] => ['--no-leader', '--plugin-dir', pluginIn(home), '--rules', roomWord(home), ...roomArgs(r)];
+/** An empty Grok home that trusts this folder alone, for the start that Briefy's hook is first heard from, with a model at an address
+ *  where nothing answers. */
+const homeTrusting = (home: string, folder: string): string => {
+  const at = join(home, 'grok-check');
+  writeMade(join(at, 'config.toml'), '[cli]\nauto_update = false\n\n[features]\ntelemetry = false\n\n[models]\ndefault = "none"\n\n[model.none]\nmodel = "none"\nbase_url = "http://127.0.0.1:9/v1"\napi_key = "none"\napi_backend = "chat_completions"\n');
+  writeMade(join(at, 'trusted_folders.toml'), `[folders.${JSON.stringify(folder)}]\ntrusted = true\n`);
+  return at;
+};
+/** The user's own Grok home as it stands, with Briefy's hooks in a plugin of the tab's. A call that a hook of Briefy's gave no answer
+ *  to is refused. */
+const inOwnHome = (o: Pick<Readied, 'home' | 'facts' | 'masked'>, { trusts }: OwnStart): Readonly<Record<string, string>> => {
+  const plugin = pluginIn(o.home);
+  const hooks = hooksFor(o.facts, EVENTS, (command, event, timeout) => [{ hooks: [{ type: 'command', command, timeout, ...(event === 'PreToolUse' ? { failClosed: true } : {}) }] }], { reads: GROK_READS, longestS: LONGEST_S });
+  writeMade(join(plugin, 'plugin.json'), JSON.stringify({ name: PLUGIN, version: '1.0.0', description: 'Briefy’s hooks for this tab' }));
+  writeMade(join(plugin, 'hooks', 'hooks.json'), JSON.stringify({ hooks }));
+  return { ...(trusts === null ? {} : { GROK_HOME: homeTrusting(o.home, trusts) }), GROK_DISABLE_AUTOUPDATER: '1', ...bundleLogin(o, KEY) };
+};
+
 /** The room's home readied — its config, its hooks, Briefy's browser as a home rule — and what Grok is told to find it
  *  by: on a key you gave its rooms, a placeholder for it and the bundle that trusts its authority. */
-export const grokHome = (o: Pick<Readied, 'home' | 'facts' | 'masked'>): Readonly<Record<string, string>> => {
+export const grokHome = (o: Pick<Readied, 'home' | 'facts' | 'masked' | 'own'>): Readonly<Record<string, string>> => {
+  if (o.own !== undefined) return inOwnHome(o, o.own);
   const own = join(o.home, 'grok');
   writeMade(join(own, 'config.toml'), '[cli]\nauto_update = false\n\n[features]\ntelemetry = false\n');
   const hooks = hooksFor(o.facts, EVENTS, (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
@@ -87,7 +112,8 @@ export const grokRoom = roomDoor({
   versions: ROOM_VERSIONS,
   update: `${CLI} update`,
   home: grokHome,
-  args: (r) => roomArgs(r),
+  ...GROK_OWN,
+  args: (r, home) => { const at = placed(r, home); return r.own === undefined ? roomArgs(at) : ownArgs(at, home); },
   titles: null,
   floor: 'ask',
   dialect: GROK_DIALECT,

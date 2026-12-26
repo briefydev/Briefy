@@ -70,6 +70,11 @@ const during = async (method: string, { value }: Input, one: Opening): Promise<A
   const h = one.now();
   return h === null ? null : screenCall(method, h, value);
 };
+/** Keys for a program whose start is still waited for go only where they answer its question. */
+const waits = ({ trust }: Pick<HeldRoom, 'trust'>, method: string, value: unknown): boolean => {
+  if (method !== 'keys' && method !== 'type') return false;
+  return trust?.waits.takes(method === 'keys' ? Buffer.from(z.base64().parse(value), 'base64') : Buffer.from(z.string().parse(value))) === false;
+};
 const screenCall = async (method: string, h: Pick<HeldRoom, 'worker'>, value: unknown): Promise<Answer> => {
   const screen = h.worker.screen;
   if (screen === undefined) return err('this room has no terminal');
@@ -105,6 +110,7 @@ export const keeperOperations = (rooms: Map<string, HeldRoom>, open: (s: KeeperO
     if (method === 'runs') return ok(runsOf(h));
     if (h === undefined) return err('this room is not held');
     if (INPUT.has(method) && h.ending()) return err('this session is closing');
+    if (waits(h, method, input.value)) return ok('kept');
     const operation = operations[method];
     return operation === undefined ? screenCall(method, h, input.value) : operation(h, input);
   };

@@ -279,6 +279,12 @@ describe('an open worker’s launch, for a CLI whose own mode decides its calls'
 });
 
 describe('a file tool’s read in a session with no sandbox', () => {
+  it('asks about a call that it cannot read where it would weigh it, and about no other tool', async () => {
+    const weigh = weighSession(await tempDir());
+    expect(await weigh({ kind: 'other', name: 'Shell', input: {}, unread: true })).toMatchObject({ why: 'Briefy cannot tell what Shell does here' });
+    expect(await weigh({ kind: 'other', name: 'look', input: {}, unknown: true })).toBeNull();
+  });
+
   it('asks at a key or a token in Briefy’s home, by where a link leads too, and at nothing else in it', async () => {
     const cwd = await tempDir(), weigh = weighSession(cwd), token = join(paths.home, 'browser-key.json');
     symlinkSync(token, join(cwd, 'link.json'));

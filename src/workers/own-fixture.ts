@@ -10,7 +10,9 @@ import { pinFromRepo } from './daemon-git.js';
 import type { heardFirst } from './first-hook.js';
 import { gitIn, rawSpawn, tempDir, tempRepo } from './fixture.js';
 import { roomOnlyAdapters } from './index.js';
+import { unjailed } from './jail.js';
 import type { OwnStart } from './own-start.js';
+import { TerminalEnvironment } from './terminal-env.js';
 
 /** Files put under a folder, by their path in it. */
 export const written = (root: string, files: Readonly<Record<string, string>>): void => {
@@ -79,4 +81,10 @@ export const newSession = (file: string, own: OwnStart = OWN): RoomSpawn => ({ s
 export const runsUntilClosed = async (worker: Worker): Promise<void> => {
   expect(worker.screen?.live()).toBe(true);
   await worker.close();
+};
+
+/** Readies the door's home for a session with no sandbox in this checkout: what its row says, or why it needs the sandbox. */
+export const readied = async (cli: string, cwd: string, env: NodeJS.ProcessEnv): Promise<unknown> => {
+  const home = await tempDir();
+  return tabDoor(cli).prepare?.({ home, cwd, file: '/cli', jail: unjailed(), reads: () => true, own: OWN, environment: TerminalEnvironment.from(env) });
 };
