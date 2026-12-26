@@ -9,7 +9,7 @@ import type { FrameInput, Painted } from './frame.js';
 import { enterOff, secretTakes, typedHint, walkable } from '../card-model.js';
 import { OPTION_DIGITS } from '../keys.js';
 import { taskModelPicker } from '../task-setup.js';
-import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { searchedPicker } from '../picker-search.js'; import { taskSignIn } from './model-words.js';
+import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { chatOnlySaid, searchedPicker } from '../picker-search.js'; import { taskSignIn } from './model-words.js';
 import { ROLE_LABEL } from '../../core/roles.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Question } from '../state.js';
@@ -112,7 +112,8 @@ const pickerLines = (f: FrameInput, all: FrontListResult): readonly string[] => 
   const role = taskModelPicker(f.ui) ? 'worker' : pickTarget(all, f.ui.pickFor);
   const { list: fronts, indexes } = searchedPicker(all, f.ui.pickQuery, role);
   const keys = keyOffers(fronts).map((k) => (k.refused === true ? { label: `${k.name}, refused by its vendor`, help: 'paste a new one' } : { label: k.state === 'off' ? `${k.name}, off` : `add ${k.name}`, help: k.state === 'off' ? 'turn it on' : 'paste yours' }));
-  return listLines(`models for ${ROLE_LABEL[role]} (Tab moves who it is for)`, [...fronts.fronts.map((x) => ({ label: x.short === '' ? x.model : x.short, help: rowHelp(x) })), ...keys, ...(localOffered(fronts) ? [{ label: LOCAL_OFFER.label, help: 'how to get one' }] : [])], pickerBar(fronts, indexes.indexOf(f.ui.pick), role));
+  const chatOnly = chatOnlySaid(all, role);
+  return [...listLines(`models for ${ROLE_LABEL[role]} (Tab moves who it is for)`, [...fronts.fronts.map((x) => ({ label: x.short === '' ? x.model : x.short, help: rowHelp(x) })), ...keys, ...(localOffered(fronts) ? [{ label: LOCAL_OFFER.label, help: 'how to get one' }] : [])], pickerBar(fronts, indexes.indexOf(f.ui.pick), role)), ...(chatOnly === '' ? [] : [chatOnly])];
 };
 
 const overlayLines = (f: FrameInput): readonly string[] => {

@@ -53,12 +53,15 @@ describe('the reader reads the model picker', () => {
   it('says the rows of the tab it is on, as its digits take them: a task row on the worker’s alone, with the sign-in it waits on', () => {
     const base = frameInput({}), list = frontList();
     const chat = { id: 'codex-native-thread:cli', model: 'default', mark: '', short: 'Codex · installed CLI', quota: 'plan' as const, priced: false, selected: false };
-    const fronts = { ...list, fronts: [chat, ...list.fronts, { ...chat, id: 'codex-thread:cli', model: 'cli', short: 'Codex', taskOnly: 'sign-in' as const, login: { signedIn: false, billing: 'plan' as const, plan: 'ChatGPT' } }] };
+    const cursor = { ...chat, id: 'acp:cursor', short: 'Cursor · installed CLI', login: { signedIn: null, billing: null, plan: null } };
+    const fronts = { ...list, fronts: [chat, cursor, ...list.fronts, { ...chat, id: 'codex-thread:cli', model: 'cli', short: 'Codex', taskOnly: 'sign-in' as const, login: { signedIn: false, billing: 'plan' as const, plan: 'ChatGPT' } }] };
     const said = (pickFor: number): string => heard({ ...base, fronts, ui: { ...base.ui, picking: true, pickFor, pick: -1 } }).join(' ').replace(/\s+/gu, ' ');
     const worker = said(SHOWN_ROLES.indexOf('worker')), own = said(SHOWN_ROLES.indexOf('front'));
     expect(worker).toMatch(/1\. small.*2\. big.*3\. Codex.*needs a ChatGPT sign-in to run tasks/u);
+    expect(worker).toContain('Cursor answers the chat only');
     expect(worker).not.toContain('installed CLI');
-    expect(own).toMatch(/1\. Codex.*installed CLI.*2\. small.*3\. big/u);
+    expect(own).toMatch(/1\. Codex.*installed CLI.*2\. Cursor.*3\. small.*4\. big/u);
+    expect(own).not.toContain('the chat only');
     expect(own).not.toContain('sign-in to run tasks');
   });
 });

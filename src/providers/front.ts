@@ -8,7 +8,7 @@ import { calledOf, lineOf, rowsCalled } from './models.js';
 import { offlineCandidate } from './offline.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { asAdapterId, runsNoWorker, splitIdentity } from '../workers/adapter.js';
-import { frontPays, unavailableCliChats } from './index.js';
+import { frontPays, tasksOnly, unavailableCliChats } from './index.js';
 import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_CHAT_SETUP } from './logins.js';
 export { cliInstallation, planInstallation } from './cli-bins.js';
 export { calledOf, rowsCalled } from './models.js';
@@ -148,7 +148,7 @@ const pickedSaid = (said: Result<string, string>, next: Candidate, word: string)
 export const selectFront = (o: Selection, word: string, opts?: SelectOptions): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
   const [next, ...others] = rowsCalled(o.available(), word);
-  if (next === undefined) return Promise.resolve(err(`No chat model named ${word}`));
+  if (next === undefined) return Promise.resolve(err(tasksOnly(word, o.available()) ?? `No chat model named ${word}`));
   if (others.length > 0) return Promise.resolve(err(severalCalled(word, [next, ...others])));
   let durable = false;
   const done = selectingFront({ ...o, keep: async (chosen) => { await o.keep(chosen); durable = true; } }, next, opts).then((said) => pickedSaid(said, next, word));
