@@ -9,6 +9,7 @@ import { err, ok, toError, type Result } from '../core/result.js';
 import { cliInstallation } from './cli-bins.js';
 import { releaseServer, warmServer, type AppServer } from './codex-app.js';
 import { configLayers } from './codex-imposed.js';
+import { picturesBilled } from './codex-pictures.js';
 import { failedEvent } from './stream.js';
 import { leftThreads, toolOwner, type ToolOwner } from './tool-owner.js';
 import type { ChatRequest, StreamEvent } from './types.js';
@@ -20,8 +21,9 @@ export type Held = {
   archived?: boolean;
   /** False while a turn of it, or of a sub-agent it started, may still run. */
   idle?: boolean;
-  /** Changed settings wait for a command left running in it (`busyThread`), and whether the chat has said so. */
-  settingsWait?: 'unsaid' | 'said';
+  /** Changed settings wait for a command left running in it (`busyThread`), and whether the chat has said so; or why they
+   *  could not wait, and ended that command. */
+  settingsWait?: 'unsaid' | 'said' | { readonly ended: string } | undefined;
 };
 
 /** The name reserved for one thread's bridge, which no server of yours has. */
@@ -41,15 +43,23 @@ const leftRunning = async (thread: Held): Promise<boolean> => {
 };
 
 /** The open thread while a command left running is in it: changed settings wait for that one's end, as in Codex's own
- *  terminal, which reads them as it starts. Not a changed way, which says whose tools a turn has. */
-export const busyThread = async <T extends Held & { readonly way: unknown }>(kept: T | null, connection: AppServer | null, way: T['way']): Promise<T | null> => {
+ *  terminal, which reads them as it starts. Not a changed way, which says whose tools a turn has, and not a login on which
+ *  each picture is billed: `given` is what the thread would open on now. */
+export const busyThread = async <T extends Held & { readonly way: unknown; readonly settings: Answer }>(kept: T | null, connection: AppServer | null, { way, given }: { readonly way: T['way']; readonly given: { readonly base: Answer } | null }): Promise<T | null> => {
   const open = loadedOn(kept, connection);
   if (open?.way !== way || !(await leftRunning(open))) return null;
+  const billed = given === null ? null : await picturesBilled(open.server, open.settings, given.base);
+  if (billed !== null) { open.settingsWait = { ended: billed }; return null; }
   open.settingsWait ??= 'unsaid';
   return open;
 };
-/** That changed settings wait, said once for each open thread. */
+/** That changed settings wait, or could not, said once for each open thread. */
 export const waitTold = (thread: Held): readonly string[] => {
+  if (typeof thread.settingsWait === 'object') {
+    const { ended } = thread.settingsWait;
+    thread.settingsWait = undefined;
+    return [`${ended}. This chat opened its thread again without pictures, which ended the command the agent left running.`];
+  }
   if (thread.settingsWait !== 'unsaid') return [];
   thread.settingsWait = 'said';
   return ['Codex’s settings changed. This chat takes them once the command the agent left running has ended, or with /clear.'];

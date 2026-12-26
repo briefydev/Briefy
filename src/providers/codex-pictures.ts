@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { tryCatch } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
+import { valueAt } from './codex-imposed.js';
 import { pictureAt } from './picture.js';
 
 /** The feature of Codex that makes pictures. */
@@ -9,16 +10,29 @@ const PICTURES = 'image_generation';
 
 const login = z.object({ account: z.object({ type: z.string() }) });
 const ON_A_KEY = 'Codex makes no pictures in this chat: it is signed in with an API key, where each picture is billed. On a ChatGPT plan it makes them.';
+const PLAN = 'chatgpt', KEY = 'apiKey';
+/** The kind of login of a process, or undefined where Codex names none. */
+const loginOf = async (server: AppServer): Promise<string | undefined> => {
+  const account = await server.call('account/read', { refreshToken: false });
+  return account.ok ? login.safeParse(account.value).data?.account.type : undefined;
+};
 /** Whether the login of the thread's process makes pictures, and what the chat is told where it does not. Only a ChatGPT
  *  plan does: a login Codex does not name could be billed for each. */
 export const picturesOn = async (server: AppServer): Promise<{ readonly on: boolean; readonly said: readonly string[] }> => {
-  const account = await server.call('account/read', { refreshToken: false });
-  const type = account.ok ? login.safeParse(account.value).data?.account.type : undefined;
-  return { on: type === 'chatgpt', said: type === 'apiKey' ? [ON_A_KEY] : [] };
+  const type = await loginOf(server);
+  return { on: type === PLAN, said: type === KEY ? [ON_A_KEY] : [] };
 };
 /** A thread's features, with pictures left as your own Codex settings have them where its login makes them. */
 export const withPictures = (features: Readonly<Record<string, boolean>>, o: { readonly pictures: boolean }): Readonly<Record<string, boolean>> =>
   o.pictures ? Object.fromEntries(Object.entries(features).filter(([name]) => name !== PICTURES)) : { ...features, [PICTURES]: false };
+/** Why a thread open with pictures cannot stay so: its process has another login now, which can bill each. Null where it
+ *  can, and where Codex names no login: one that could not be read is no reason to end what runs in the thread. */
+export const picturesBilled = async (server: AppServer, open: unknown, now: unknown): Promise<string | null> => {
+  const off = (settings: unknown): boolean => valueAt(settings, ['config', 'features', PICTURES]) === false;
+  const type = off(now) && !off(open) ? await loginOf(server) : undefined;
+  if (type === undefined || type === PLAN) return null;
+  return type === KEY ? 'Codex is signed in with an API key now, where each picture is billed' : `Codex has another sign-in now (${type}), which may bill each picture`;
+};
 
 const made = z.object({ status: z.string(), result: z.string().catch(''), savedPath: z.string().nullish(), failure: z.object({ type: z.string() }).nullish().catch(null) });
 type Block = { readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly mimeType: string; readonly data: string };
