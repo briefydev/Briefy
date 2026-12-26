@@ -22,7 +22,7 @@ import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
-import { installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, type Ahead, type Held } from './codex-installed.js';
+import { busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, type Ahead, type Held } from './codex-installed.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
 import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
 import { toolsAlone } from './codex-servers.js';
@@ -324,7 +324,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const openedOn = async (req: ChatRequest, kept: Thread | null, { connection, ownerFile, way }: At & { readonly way: Way }): Promise<Result<Thread, string>> => {
     const on = way.alone ? { opts: bare, hosting: host.bare(), harness: null } : { opts, hosting, harness };
     const given = ownerFile === undefined || connection === null ? null : await installedBase(on.opts, req, { file: ownerFile, kept, server: connection, way, heard });
-    const current = currentThread(kept, connection, { given, way });
+    const current = currentThread(kept, connection, { given, way }) ?? await busyThread(kept, connection, way);
     if (current !== null) return ok(current);
     const unloaded = await unloadedFor(kept, { given, way });
     if (!unloaded.ok) return unloaded;

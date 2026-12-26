@@ -33,11 +33,11 @@ const itemsOpen = (): { readonly observe: (n: Notice) => void; readonly any: () 
   return { observe, any: () => open.size > 0 };
 };
 /** The chat's own turns, as the server says they start and end. `ended`: whether that one has and none runs, waiting up to
- *  `ms` for the word: until it comes, an interrupted turn may still run. */
+ *  `ms` for the word: until it comes, an interrupted turn may still run. '' is a turn that never began. */
 const turnsOpen = (): { readonly observe: (n: Notice) => void; readonly ended: (id: string, ms: number) => Promise<boolean> } => {
   const open = new Set<unknown>(), over = new Set<unknown>();
   let tell = (): void => undefined;
-  const isOver = (id: string): boolean => over.has(id) && open.size === 0;
+  const isOver = (id: string): boolean => open.size === 0 && (id === '' || over.has(id));
   return {
     observe: (n) => {
       const turn = n.params['turn'];
