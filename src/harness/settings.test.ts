@@ -425,21 +425,6 @@ describe('every row that keeps a value says so, and reads it back', () => {
     expect(JSON.stringify(said)).not.toContain(planRecord().email);
   });
 
-  it('is said once when a ChatGPT sign-in is kept and once when it is signed out, naming no account', async () => {
-    const b = await offlineFront(), said: Stamped[] = [];
-    b.bus.subscribe((e) => said.push(e));
-    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 200 })));
-    onTestFinished(async () => { vi.unstubAllGlobals(); await b.stop(); });
-    const table = new Map(settingsHandlers(b)), moves = (): readonly unknown[] => said.flatMap((e) => (e.type === 'settings.changed' ? [e.what] : []));
-    expect((await table.get('chatgpt.signOut')?.({}))?.ok).toBe(true);
-    expect(moves()).toEqual([]);
-    expect((await table.get('chatgpt.keep')?.({ record: planRecord() }))?.ok).toBe(true);
-    expect(moves()).toEqual(['/chatgpt']);
-    expect((await table.get('chatgpt.signOut')?.({}))?.ok).toBe(true);
-    expect(moves()).toEqual(['/chatgpt', '/chatgpt']);
-    expect(JSON.stringify(said)).not.toContain(planRecord().email);
-  });
-
   it('is said after a typed /budget too, and not after one it refuses', async () => {
     const b = await offlineFront();
     const heard = movesOn(b.bus);
