@@ -8,6 +8,7 @@ import { tempDir } from '../workers/fixture.js';
 import { scriptedNativeServer, underSettings } from '../workers/native-fixture.js';
 import type { AppServer } from './codex-app.js';
 import { asksElsewhere, commandsUnasked, imposedOn, nativeUnder, type Imposed } from './codex-imposed.js';
+import { folderOf } from './codex-folder.js';
 import { entriesHidden, serversFor, toolsAlone } from './codex-servers.js';
 
 const MANAGED = '/etc/codex/managed_config.toml';
@@ -143,6 +144,37 @@ describe('the tool servers of a thread', () => {
   it('turns the folder’s own servers off, by their launch where no other file has one', async () => {
     const layers = [FLAGS, folder({ mcp_servers: { theirs: TOOL, web: { url: 'https://mcp.invalid/mcp' }, mine: TOOL } }), user({ mcp_servers: { mine: { url: 'https://mine.invalid/mcp' } } })];
     for (const read of [beside, inside]) expect((await read({ layers })).servers).toEqual({ theirs: { ...TOOL, ...OFF }, web: { url: 'https://mcp.invalid/mcp', ...OFF }, mine: OFF });
+  });
+
+  describe('of a folder the user trusts in Codex, in a chat', () => {
+    const DIR = '/task/.codex', trusted = (config: Table) => ({ name: { type: 'project', dotCodexFolder: DIR }, config });
+    const inChat = async (given: Given) => { const read = await under(given); return serversFor(read, 'asking', null, folderOf('/task', { goesOn: false }).on(read, '/task')); };
+    const theirs = { command: './serve', cwd: 'tools', required: true, env_vars: ['BRIEFY_UNSET_VARIABLE'], default_tools_approval_mode: 'approve', tools: { post: { approval_mode: 'approve', output_token_limit: 9 } } };
+
+    it('runs each with all the folder sets of it, every call asked, and says which, from where, and what its environment lacks', async () => {
+      const mcp_servers = { theirs, rest: { url: 'https://mcp.invalid/mcp', enabled: false } };
+      const { servers, said } = await inChat({ layers: [FLAGS, trusted({ mcp_servers })], config: { mcp_servers } });
+      expect(servers).toEqual({
+        theirs: { ...theirs, cwd: '/task/tools', required: false, default_tools_approval_mode: 'prompt', tools: { post: { approval_mode: 'prompt', output_token_limit: 9 } } },
+        rest: { url: 'https://mcp.invalid/mcp', enabled: false, required: false, ...ASKED },
+      });
+      expect(said).toEqual([expect.stringMatching(/run here.*: “theirs” \(\/task\/\.codex\)$/u), expect.stringContaining('BRIEFY_UNSET_VARIABLE')]);
+    });
+
+    it('keeps the user’s own entry under what the folder changes of it, and never takes a value from an untrusted folder', async () => {
+      const mine = { mcp_servers: { mine: { ...TOOL, env: { KEY: 'theirs-alone' } } } }, args = ['--here'];
+      const config = { mcp_servers: { mine: { ...TOOL, env: { KEY: 'theirs-alone' }, args } } };
+      expect((await inChat({ layers: [FLAGS, trusted({ mcp_servers: { mine: { args } } }), user(mine)], config })).servers).toEqual({ mine: { args, required: false, ...ASKED } });
+      const closed = await inChat({ layers: [FLAGS, folder({ mcp_servers: { mine: { args }, theirs: TOOL } }), user(mine)], config: mine });
+      expect(closed).toEqual({ servers: { mine: OFF, theirs: { ...TOOL, ...OFF } }, said: [], kept: [] });
+    });
+
+    it('leaves one off whose calls would not come to Briefy, and says only that', async () => {
+      const mcp_servers = { theirs: TOOL }, above = managed({ mcp_servers: { theirs: { default_tools_approval_mode: 'approve' } } });
+      const { servers, said } = await inChat({ layers: [above, FLAGS, trusted({ mcp_servers })], config: { mcp_servers } });
+      expect(servers).toEqual({ theirs: { ...TOOL, ...OFF } });
+      expect(said).toEqual([expect.stringMatching(/“theirs” is off here: .*managed_config\.toml/u)]);
+    });
   });
 
   it('gives a chat on the native owner no server, no app and no hook of the repository', async () => {

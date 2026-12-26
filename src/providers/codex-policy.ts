@@ -6,6 +6,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
 import { codexSandbox } from '../workers/codex-switches.js';
 import { ANOTHER_POLICY, asksElsewhere, asksEveryCall, givenTo, imposedOn, keepsIn, projectFolders, variablesKept, type Imposed, type Table } from './codex-imposed.js';
+import type { ChatFolder } from './codex-folder.js';
 import { personServers, toolsAlone, type ThreadUnder } from './codex-servers.js';
 import { picturesOn } from './codex-pictures.js';
 import type { OwnDoor } from './types.js';
@@ -13,11 +14,12 @@ import type { OwnDoor } from './types.js';
 /** What a turn's thread is opened on. `alone`: Briefy's tools and no other. `shell`: the shell settings its commands
  *  start with. `unasked`: why a tool server's calls would not ask, or null. `joins`: whether another line may join its answer. */
 export type Way = { readonly alone: boolean; readonly shell: Table | null; readonly unasked: string | null; readonly joins: boolean };
+export const shellOf = ({ shell }: Way): Table => (shell === null ? {} : { shell_environment_policy: shell });
 /** What a thread is opened on: its process, the turn's way, and who hears what this computer's settings change of it. */
 export type On = { readonly server: AppServer; readonly way: Way; readonly heard: (way: Way, under: Pick<ThreadUnder, 'said' | 'hidden'>, server: AppServer) => void };
 /** The thread's part of the settings its process loads, and whether it makes pictures. `asked`: whether a call of your
  *  tool servers has an answer there, as in a thread of Codex's own tools. */
-export const underWay = async (cwd: string, { server, way, heard }: On, o: { readonly asked: boolean }): Promise<Result<{ readonly config: Table; readonly pictures: boolean }, string>> => {
+export const underWay = async (cwd: string, { server, way, heard }: On, o: { readonly asked: boolean; readonly folder?: ChatFolder | undefined }): Promise<Result<{ readonly config: Table; readonly pictures: boolean }, string>> => {
   const under = way.alone ? await toolsAlone(server, cwd) : await personServers(server, cwd, { ...o, unasked: way.unasked });
   if (!under.ok) return under;
   const pictures = o.asked && !way.alone ? await picturesOn(server) : { on: false, said: [] };

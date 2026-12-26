@@ -2,7 +2,8 @@
 // the person's own git runs, or reads to find it. The chat's sandbox keeps a shell line from them (`sandbox.ts`), and the
 // chat's file tools ask before writing them (`own.ts heldEdit`): one list, so the tool beside the sandbox is no way past it.
 import { lstat, readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { within } from '../core/files.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { repoRoot } from '../core/repo.js';
 import { configFiles, SHUT } from '../harness/git-shut.js';
@@ -51,12 +52,21 @@ export const gitHeld = async (root: string): Promise<Result<GitHeld, string>> =>
 export const cliFiles = (folders: readonly string[]): readonly string[] =>
   [...new Set(folders)].flatMap((f) => [join(f, CONFIG_DIR), join(f, FOLDER_SERVERS)]);
 
-/** **Every place in and around `cwd` that runs as the person**: the CLI's files in the folder and its repo's root, and
+/** The settings folder Codex reads in each folder from its project's root down to the one it opens in. */
+const CODEX_DIR = '.codex';
+/** `dir` and every folder above it. */
+const upFrom = (dir: string): readonly string[] => (dirname(dir) === dir ? [dir] : [dir, ...upFrom(dirname(dir))]);
+/** Codex's settings folders a chat in `cwd` reads, there yet or not, from `root` down where it is given: which folder is
+ *  the project's root is the user's to set in Codex. None that holds `cwd` itself, as Codex's own worktrees lie in one. */
+export const codexFolders = (cwd: string, root?: string): readonly string[] =>
+  upFrom(cwd).filter((dir) => root === undefined || within(dir, root)).map((dir) => join(dir, CODEX_DIR)).filter((place) => !within(cwd, place));
+
+/** **Every place in and around `cwd` that runs as the person**: the CLIs' files in the folder and its repo's root, and
  *  what the repo's git holds (`gitHeld`). An error where git could not read the repo, so nothing can be said free. */
 export const heldPlaces = async (cwd: string): Promise<Result<readonly string[], string>> => {
   const top = await repoRoot(cwd);
   if (!top.ok) return top;
-  if (top.value === '') return ok(cliFiles([cwd]));
+  if (top.value === '') return ok([...cliFiles([cwd]), ...codexFolders(cwd)]);
   const git = await gitHeld(top.value);
-  return git.ok ? ok([...git.value.held, ...cliFiles([cwd, top.value])]) : git;
+  return git.ok ? ok([...git.value.held, ...cliFiles([cwd, top.value]), ...codexFolders(cwd)]) : git;
 };

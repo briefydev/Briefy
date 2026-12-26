@@ -1279,7 +1279,10 @@ in the sandbox too:
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card
   first, as in the other chats, whatever approval your config gives that server or tool, on your ChatGPT login as on
   the installed CLI, and in whichever form your Codex version asks it. The servers the folder's own
-  `.codex/config.toml` names stay off, and so do all of yours on a chat that has nobody to answer their asks. The Codex
+  `.codex/config.toml` names start too where you trust the folder in Codex, in the same way: each call asks first. They
+  are read as the chat opens, and the chat names them; a change to them counts from your next chat (`/clear`) or when
+  Briefy starts again. In a folder you do not trust there they stay off, and the folder's hooks, rules and other Codex
+  settings stay off in every chat. No server runs on a chat that has nobody to answer its asks. The Codex
   chat on Briefy's ChatGPT plan or your OpenAI key starts them inside its sandbox, with a worker's environment.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
@@ -1409,7 +1412,7 @@ in the sandbox too:
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
-  names). Of that CLI's own home a command reads and runs one folder, where the CLI keeps the `rm` it puts in front of the
+  names), or Codex does (`.codex`, in the project and each folder down to the chat's). Of that CLI's own home a command reads and runs one folder, where the CLI keeps the `rm` it puts in front of the
   system's; its login, settings and history stay closed. A command can lower its own priority (`nice`), never another
   program's. A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
   project brings, or on Linux one it makes there) is moved after the line into `~/.briefy/set-aside`, never deleted,
@@ -1444,7 +1447,7 @@ in the sandbox too:
   read-only, and the chat is told so, so it commits with its git tool and no repo a command makes below the project
   becomes a submodule of it; every `.git` already below the project, a repo of yours or a linked worktree's pointer,
   is read-only too; a folder that is no repo is read-only; a command's `/tmp` is its own, so what a turn keeps
-  goes in its `$TMPDIR`, a folder in your temp folder that is open to the lines of its turn; that CLI's settings folder in the project is held by an empty read-only one where it
+  goes in its `$TMPDIR`, a folder in your temp folder that is open to the lines of its turn; that CLI's settings folder in the project, and Codex's, is held by an empty read-only one where it
   was not there, and its `.mcp.json` is held only where the folder has one; the Codex chat's process runs as you, outside the sandbox, since its model and
   Briefy's tools are on your machine's localhost, which that network does not reach; and a command has a network
   of its own, so a server one command leaves running, or a database on your machine's localhost, is not reached from

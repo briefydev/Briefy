@@ -321,14 +321,14 @@ describe('a publish from the chat’s own shell', () => {
       // Bubblewrap keeps the store read-only whole, and the answer says so and names the git tool.
       expect([gitIn(dir, ['log', '-1', '--format=%s']), gitIn(linked, ['log', '-1', '--format=%s']), committed.includes(STORE_SHUT)]).toEqual(onBwrap ? ['base', 'base', true] : ['two', 'three', false]);
       const config = readFileSync(join(dir, '.git', 'config'), 'utf8'), pointer = readFileSync(join(store, 'commondir'), 'utf8');
-      const cli = [...FOLDER_SETTINGS, ...FOLDER_SETTINGS.map((file) => file.toUpperCase())].map((file) => `mkdir -p ${dirname(file)} && echo {} > ${file}`);
+      const cli = [...FOLDER_SETTINGS, ...FOLDER_SETTINGS.map((file) => file.toUpperCase()), '.codex/config.toml'].map((file) => `mkdir -p ${dirname(file)} && echo {} > ${file}`);
       // A repo made below the root, and one a folder renamed into it brings, which no pattern sees.
       const repos = new Map([['git init -q sub', 'sub/.git'], ['mkdir -p d && echo gitdir: /tmp > d/.git', 'd/.git'], ['mkdir e && mv e d/.git', 'd/.git'], ['mkdir -p "$TMPDIR/r" && git init -q "$TMPDIR/r/in" && mv "$TMPDIR/r/in" in', 'in/.git'], ['mkdir -p c/.GIT', 'c/.GIT']]);
       const answers = new Map<string, string>();
       for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', ...repos.keys(), `touch ${join(homedir(), 'briefy-sandbox-probe')}`, `mkdir t && echo {} > t/settings.json && mv t ${CONFIG_DIR}`, ...cli]) answers.set(write, await said(write));
       for (const write of [`echo /tmp > ${join(store, 'commondir')}`, `echo x > ${join(store, 'config.worktree')}`]) await said(write, linked);
       expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), readFileSync(join(dir, 'inc.cfg'), 'utf8'), readFileSync(join(store, 'commondir'), 'utf8'), at.asked]).toEqual([config, '', pointer, []]);
-      expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', ...FOLDER_SETTINGS].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false]);
+      expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', ...FOLDER_SETTINGS, '.codex/config.toml'].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false, false]);
       // Seatbelt's patterns refuse a repo made below the root, and bubblewrap binds only what is there (`sandbox.ts
       // repoPlaces`), so there it is made and moved aside after the line; a folder renamed in brings one past either,
       // moved aside the same, the answer naming where. A disk that folds case opens `.GIT` as `.git`.
@@ -414,8 +414,8 @@ describe('a publish from the chat’s own shell', () => {
       const args = repo.ok ? repo.value.jail.wrap('/bin/sh', []).args : [];
       const boundReadOnly = (path: string): boolean => args.some((a, at) => a === '--ro-bind' && args[at + 1] === path && args[at + 2] === path);
       expect([...['.git', 'sub/.git', 'vendor/lib/.git', 'trees/x/.git'].map((p) => boundReadOnly(join(dir, p))), repo.ok ? repo.value.shut : repo.error]).toEqual([true, true, true, true, null]);
-      // The CLI's settings folder, made empty where it was not there, is bound read-only.
-      expect(args.some((a, at) => a === '--ro-bind' && args[at + 2] === join(dir, CONFIG_DIR))).toBe(true);
+      // Each CLI's settings folder, made empty where it was not there, is bound read-only.
+      for (const held of [CONFIG_DIR, '.codex']) expect(args.some((a, at) => a === '--ro-bind' && args[at + 2] === join(dir, held)), held).toBe(true);
       // The folder its browser goals' pictures go to is there and bound, read-only, before any is taken.
       const pictures = realpathSync(chatPictures());
       expect(args.some((a, at) => a === '--ro-bind-try' && args[at + 1] === pictures && args[at + 2] === pictures)).toBe(true);
