@@ -68,6 +68,8 @@ const refusal = (o: AcpOptions, req: ChatRequest, owner: string): string | null 
 const otherModel = (o: AcpOptions, req: ChatRequest): string | null => (req.model === (o.pick ?? 'default') ? null : `ACP answers on ${o.pick ?? 'the installed CLI’s default model'}`);
 const OWNER_CHARS = 32;
 
+const doneOn = (stopReason: unknown): StreamEvent => ({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: stopReason === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
+
 export type AcpProvider = Provider & { readonly holds: () => Promise<boolean> };
 type Active = { readonly stop: AbortController; readonly finished: Promise<void> };
 
@@ -175,14 +177,15 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
     held = true;
     if (anew !== null) feed.push({ type: 'unmodeled', kind: 'session', text: anew });
     anew = null;
-    const answer = await prompted(at, line, shown);
+    const answer = await prompted(at, line, o);
     [at.turn, at.idle] = [null, !abort.aborted];
-    if (answer === null) return null;
+    // Not sent, it leaves the session as it was, and what it says of that is the turn's answer.
+    if (answer === null) { feed.push(doneOn('end_turn')); return null; }
     if (!answer.ok) return answer.error;
     const { stopReason } = answer.value;
     fails = 0;
     if (stopReason !== 'cancelled') { at.answered = true; keep(at); }
-    feed.push({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: stopReason === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
+    feed.push(doneOn(stopReason));
     return null;
   };
   /** **A line its session refused before anything came of it**, asked once in a new session on the chat's newest turns:

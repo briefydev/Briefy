@@ -472,6 +472,38 @@ it('Copilot’s other names for what a chat keeps out are kept out too', async (
   expect((await c.b.front.cliMenu()).map((row) => row.value)).toEqual(['/shipit']);
 });
 
+describe('a command of Copilot’s that publishes', () => {
+  const NAMES = ['share', 'delegate', 'remote'].map((name) => ({ name, description: 'x' }));
+  const copilot = async () => { const c = await chat('acp:copilot', { answers: offering({ commands: NAMES }).answers }); await c.says([FIRST, HERE]); return c; };
+  const sent = (c: Awaited<ReturnType<typeof chat>>) => c.chats().flatMap(promptsOf).map(wordsIn).filter((said) => said.startsWith('/'));
+
+  it.each([
+    ['y', '/share gist', ['/share gist']], ['n', '/share gist', []],
+    ['y', '/delegate fix the user’s parser', ['/delegate fix the user’s parser']], ['n', '/remote on', []],
+  ] as const)('waits for the user’s card, on full-auto too, and on %s of %s sends %j', async (answer, line, sends) => {
+    const c = await copilot();
+    await c.b.front.run('/mode full-auto');
+    const turn = c.says([line, HERE]);
+    const card = await vi.waitFor(() => {
+      const [up] = c.b.asker.pending();
+      if (up === undefined) throw new Error('no card is up');
+      return up;
+    });
+    expect([sent(c), card.text]).toEqual([[], expect.stringMatching(/posts what others can read/u)]);
+    c.b.asker.answer(card.questionId, answer, 'here');
+    expect([await turn, sent(c)]).toEqual([[true], sends]);
+    expect(c.seen.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('').includes('was not sent to the CLI')).toBe(answer === 'n');
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect(c.chats()).toHaveLength(1);
+  });
+
+  it('is sent with no card where it publishes nothing', async () => {
+    const c = await copilot();
+    expect(await c.says(['/share file a.md', HERE], ['/remote', HERE])).toEqual([true, true]);
+    expect([sent(c), c.b.asker.pending()]).toEqual([['/share file a.md', '/remote'], []]);
+  });
+});
+
 describe.each(['acp:cursor', 'acp:copilot'])('the effort of a chat on %s', (id) => {
   const PREFERENCE = 'Effort preference: high.';
   const levels = (c: Awaited<ReturnType<typeof chat>>): readonly string[] => c.seen.flatMap((e) => (e.type === 'turn.unmodeled' && e.kind === 'effort' ? [e.text] : []));

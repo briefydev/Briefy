@@ -1,4 +1,5 @@
 // ACP's native calls use the same permission classes, trace and edit snapshots as the other managed providers.
+import { randomUUID } from 'node:crypto';
 import { withAbort } from '../core/abort.js';
 import { tryCatch } from '../core/result.js';
 import { z } from 'zod';
@@ -104,6 +105,9 @@ const refusedBy = (options: z.infer<typeof permission>['options']): unknown => {
 };
 type AcpOwn = {
   readonly permit: (session: string | null, params: Record<string, unknown>, signal: AbortSignal) => unknown;
+  /** A command of the CLI's own that publishes, put to the user before it is sent: its row's id, open until an update ends
+   *  it, or null where it has no yes. */
+  readonly posting: (command: string, signal: AbortSignal) => Promise<string | null>;
   readonly observe: (update: Record<string, unknown>) => void;
   /** Whether an update is of a call that was asked for here. */
   readonly asked: (update: Record<string, unknown>) => boolean;
@@ -201,6 +205,15 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       // One call refused, as `settled` does: the turn goes on.
       if (!p.success) return refusedBy(choices.safeParse(params).data?.options ?? []);
       return answered(requested(p.data.toolCall), p.data.options, signal);
+    },
+    posting: async (command, signal) => {
+      if (own === undefined) return null;
+      const id = randomUUID(), state = remember({ toolCallId: id, title: command, kind: 'execute', rawInput: { command } });
+      start(state);
+      const said = await tryCatch(() => withAbort(own.permit({ kind: 'shell', command, asYou: true }, signal, id, { reason: '', person: true }), signal)), no = said.ok ? said.value : said.error.message;
+      if (no === null) return id;
+      finish(state, no, { failed: true, refused: true });
+      return null;
     },
     observe: (update) => {
       if (update['sessionUpdate'] !== 'tool_call' && update['sessionUpdate'] !== 'tool_call_update') return;

@@ -53,7 +53,15 @@ const GITHUB_AGENT = oneOf({ run: posts });
 const OPENCODE = oneOf({ github: GITHUB_AGENT, run: (rest) => (mayBeOn(rest, 'share') ? 'posts' : null) });
 /** Its cloud review is posted from the user's account with `--post`, unless `--no-post` is there too. */
 const MARKED = oneOf({ ultrareview: (rest) => (isOn(rest, 'post') ? 'posts and bills' : 'bills') });
-const COPILOT: Told = (rest) => (mayBeOn(rest, 'share-gist') ? 'posts' : null);
+/** Copilot's commands of a session, as its command reference has them: what `/share` keeps on this machine or ends, and what
+ *  `/remote` only shows or ends, posts nothing. */
+const SHARES_HERE: ReadonlySet<string> = new Set(['', 'off', 'file', 'html', 'research']);
+const share: Told = (said) => { const words = said.join(' ').split(/\s+/u); return SHARES_HERE.has(words[0] ?? '') || words.join(' ') === 'link off' ? null : 'posts'; };
+const COPILOT_SESSION: ReadonlyMap<string, Told> = new Map([
+  ['/delegate', posts], ['/share', share], ['/export', share],
+  ['/remote', (said) => (['', 'off'].includes(said.join(' ').trim()) ? null : 'posts')],
+]);
+const COPILOT: Told = (rest) => COPILOT_SESSION.get(rest[0] ?? '')?.(rest.slice(1)) ?? (mayBeOn(rest, 'share-gist') ? 'posts' : null);
 
 /** Each program by its name, and by the package a runner such as `npx` starts it from. */
 const PROGRAMS: ReadonlyMap<string, Told> = new Map(Object.entries({
