@@ -1,15 +1,19 @@
-// **A test run that ran nothing** is neither the work's failure nor a pass, so it is said `ungated` — by the gate's
-// verdict (`verify.ts command`) and the row's progress watch (`progress.ts`) alike. Each runner in its own words:
-//  · pytest 8.4 and 9.1 exit 5 saying "no tests ran";
-//  · go 1.26 exits 0 with every package `[no test files]` or `[no tests to run]`; in a module with no package at all it
-//    exits 1, saying only `no packages to test` after a warning for each pattern that matched none;
-//  · cargo 1.98 exits 0 with every target's `test result: ok. 0 passed; 0 failed`;
-//  · vitest 4.1, given filters that match no test file, says `No test files found, exiting with code 1` and what it read,
-//    and exits 1 — or 0 under `--passWithNoTests`, a green that ran nothing;
-//  · a check its jail never started: macOS refuses a seatbelt inside a seatbelt, as when Briefy's own suite runs in a
-//    Briefy jail.
-// Past pytest, a run counts as nothing only when every line it printed is the runner's own word for it: any other line
-// means something ran.
+// **A test run that ran nothing** (row 41, 2026-10-01): neither the work's failure nor a pass, so it is said `ungated`
+// — by the gate's verdict (`verify.ts command`) and by the row's progress watch (`progress.ts`) alike, one reading of
+// a run (R7). Each runner in its own words, measured on this machine: pytest 8.4 and 9.1 exit 5 saying "no tests
+// ran"; go 1.26's `go test ./...` exits 0 with every package `[no test files]` or `[no tests to run]`; cargo 1.98's
+// `cargo test` exits 0 with every target's `test result: ok. 0 passed; 0 failed`. A go or cargo run counts as nothing
+// only when every line it printed is one of those: a line of a run that tested something (`ok  example.com/calc
+// 0.55s`, `1 passed`) or any other tool's line means something ran. In a module with no package at all — a `go.mod`
+// alone — go 1.26.4 exits 1 instead, saying on stderr only `no packages to test` after a warning for each pattern that
+// matched none (`base.Fatalf` in its own `test.go`): a failed check, by its exit, that ran nothing. vitest 4.1, given
+// filters that match no test file, prints its `RUN` line, then on stderr `No test files found, exiting with code 1`
+// and the filter, include and exclude it read, and exits 1 — or 0 under `--passWithNoTests`, a green that ran
+// nothing (2026-10-14, a task's scoped test form): either is nothing ran, and only where every line is vitest's own.
+// A check its jail never started ran nothing either (S168, 2026-10-16): macOS refuses a seatbelt inside a seatbelt
+// (`jail-fixture.ts`), so Briefy's own suite run in a Briefy jail — a goal's check, a worker's test — wraps each check
+// the verifier runs in a jail that cannot start, and that
+// refusal was once an unresolved red test: an owner's card a scripted eval waited on for ten minutes.
 import type { Stamped } from '../core/events.js';
 import { acceptedOverRed, redAsBefore, saidLines, UNGATED, UNGATED_OWN } from '../core/words.js';
 import type { Store } from '../memory/store.js';
