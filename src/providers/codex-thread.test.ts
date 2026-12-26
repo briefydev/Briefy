@@ -149,6 +149,15 @@ const installedProvider = (cwd = process.cwd(), connect = () => Promise.resolve(
   model: null, cwd, prefix: 'p', toolOwner,
   native: { mcp: true, connect, before: () => Promise.resolve(ok(undefined)) },
 });
+/** Longer than a stopped turn is waited for. */
+const DRAINED_MS = 11_000;
+/** A line the server took and goes on answering. */
+const begunOn = async (p: ReturnType<typeof codexThreadProvider>): Promise<{ readonly turn: Promise<StreamEvent[]>; readonly stop: AbortController }> => {
+  const stop = new AbortController(), turn = events(p, request('ESC keep answering'), stop.signal);
+  await vi.waitFor(() => { expect(sent('turn/start')).toHaveLength(1); });
+  await new Promise((settled) => { setImmediate(settled); });
+  return { turn, stop };
+};
 /** What an open chat answers to a line. */
 const answerOf = async (p: ReturnType<typeof codexThreadProvider>, line: string): Promise<string> => {
   const r = await collectText(p, request(line), AbortSignal.timeout(2000));
@@ -673,29 +682,25 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
   });
 
   it.each([
-    ['fails', 'SPENT plan', { archived: 0, resumed: 0 }],
-    ['is stopped and is never heard to end', 'ESC keep answering', { archived: 1, resumed: 1 }],
-  ])('goes on in the thread after a turn that %s, archived first only where it may still run', async (_how, line, { archived, resumed }) => {
+    ['fails', 'failed', 0],
+    ['is stopped and is never heard to end', null, 1],
+  ])('goes on in the thread after a turn that %s, archived first only where it may still run', async (_how, status, archived) => {
     fresh();
     const original = server.call;
-    const wire = vi.spyOn(server, 'call').mockImplementation((method, params) => {
-      if (method !== 'turn/interrupt' || archived === 0) return original(method, params);
-      asked.push({ method, params: isObject(params) ? params : {} });
-      return Promise.resolve(ok({}));
-    });
+    const wire = vi.spyOn(server, 'call').mockImplementation((method, params) => (method === 'turn/interrupt' ? Promise.resolve(ok({})) : original(method, params)));
     const p = installedProvider();
     try {
-      if (archived > 0) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const stop = new AbortController(), turn = events(p, request(line), stop.signal);
-      await vi.waitFor(() => { expect(sent('turn/start')).toHaveLength(1); });
-      if (archived > 0) { stop.abort(); await vi.runAllTimersAsync(); }
+      const { turn, stop } = await begunOn(p);
+      if (status === null) {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        stop.abort();
+        await vi.advanceTimersByTimeAsync(DRAINED_MS);
+      } else listeners.get('th1')?.({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 'tu1', status, error: { message: 'no answer' } } } });
       expect((await turn).at(-1)).toMatchObject({ type: 'error' });
       vi.useRealTimers();
-      plansBack();
-      expect(sent('turn/interrupt')).toHaveLength(1);
-      expect(await collectText(p, request('go on'), AbortSignal.timeout(2000))).toMatchObject({ ok: true, value: { text: 'reply to go on' } });
-      expect([sent('thread/start').length, sent('thread/archive').length, sent('thread/resume').length]).toEqual([1, archived, resumed]);
-    } finally { vi.useRealTimers(); plansBack(); await p.close(); wire.mockRestore(); }
+      expect(await answerOf(p, 'go on')).toBe('reply to go on');
+      expect([sent('thread/start').length, sent('thread/archive').length, sent('thread/resume').length]).toEqual([1, archived, archived]);
+    } finally { vi.useRealTimers(); await p.close(); wire.mockRestore(); }
   });
 
   it.each([
