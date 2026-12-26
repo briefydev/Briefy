@@ -9,7 +9,7 @@ import type { Mode } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asAdapterId, identityOf, isRawAdapter, listOf, splitIdentity, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
 import { LIGHT_NOTE, lightFits, type RepoPolicy } from './light.js';
-import { parkedWorkers, sameKey } from '../providers/keys.js';
+import { parkedWorkers, planWorkerOf, sameKey } from '../providers/keys.js';
 import type { Quota } from './quota.js';
 import { LOST_BY, modelForRole, roleOfMode, roleRows, tableRows, workerModelOn, YOURS, type Role, type RoleInput, type RoleRow } from './roles.js';
 import type { WorkerModel } from './worker-model.js';
@@ -140,11 +140,12 @@ const measuredOrder = (outcomes: Outcomes): readonly string[] =>
     .sort((a, b) => successRate(b[1]) - successRate(a[1]) || b[1].done - a[1].done)
     .map(([id]) => id);
 
-/** The role table's inputs, shared by live assignment and read-only diagnostics. */
-export const assignmentInput = (o: Pick<AssignOptions, 'chosen' | 'front' | 'fronts' | 'workerModel' | 'outcomes' | 'adapters' | 'signedOut'>, taskPin = '', repoPin = '', parked: readonly string[] = parkedWorkers()): RoleInput => ({
+/** The role table's inputs, shared by live assignment and read-only diagnostics, which say themselves whether the ChatGPT
+ *  plan is held (`plan`): only the daemon has the live answer. */
+export const assignmentInput = (o: Pick<AssignOptions, 'chosen' | 'front' | 'fronts' | 'workerModel' | 'outcomes' | 'adapters' | 'signedOut'> & { readonly plan?: { readonly held: boolean } }, taskPin = '', repoPin = '', parked: readonly string[] = parkedWorkers()): RoleInput => ({
   chosen: o.chosen(), taskPin, repoPin, measured: measuredOrder(o.outcomes()),
   adapters: listOf(o.adapters).map((a) => ({ id: a.capability.id, models: a.capability.models, ...(a.capability.quota === 'api' ? { billed: true } : {}) })),
-  fronts: o.fronts(), front: o.front(), parked, signedOut: o.signedOut?.() ?? [],
+  fronts: o.fronts(), front: o.front(), follows: planWorkerOf(o.front(), o.plan), parked, signedOut: o.signedOut?.() ?? [],
   ...(o.workerModel === undefined ? {} : { workerModel: o.workerModel() }),
 });
 

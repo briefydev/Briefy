@@ -4,7 +4,7 @@
 // picking a worker model left the mark where it already was. The dialog closed on the pick, so the saved state
 // was only visible on reopening. And the title said `worker` while the keys were still answering for the front,
 // because the title read `roleAt(pickFor)` and the keys read `pickTarget`.
-import { LOCAL_OFFER } from './derive.js';
+import { knownIn, LOCAL_OFFER } from './derive.js';
 import { searchedPicker } from './picker-search.js';
 import { describe, expect, it } from 'vitest';
 import { planFrame } from './screens/frame.js';
@@ -317,6 +317,40 @@ it('leaves installed Codex off the worker tab, while its named models keep the w
   expect(worker.lines.join('\n')).toContain('Codex models');
   expect(opts(picker(0, fronts))[0]).toContain('Codex');
   expect(opts(picker(0, fronts))[0]).not.toContain('chat only');
+});
+
+describe('Codex for tasks, beside its chat row', () => {
+  const plan = { billing: 'plan' as const, plan: 'ChatGPT' };
+  const row = (id: string, short: string) => ({ id, model: short, short, mark: '', quota: 'plan' as const, priced: false, selected: false });
+  const CHATS = [
+    { ...row('acme:cli', 'Acme · installed CLI'), login: { signedIn: true, billing: 'plan' as const, plan: 'Max' } },
+    { ...row('codex-native-thread:cli', 'Codex · installed CLI'), selected: true, login: { signedIn: true, ...plan } },
+  ];
+  const onRow = (front: string, model: string) => (['worker', 'reviewer'] as const).map((role) => ({ role, model, front, by: 'chosen for this role', why: '', said: 'you chose it' }));
+  const waiting = list({ fronts: [...CHATS, { ...row('codex-thread:cli', 'Codex'), taskOnly: 'sign-in', login: { signedIn: false, ...plan } }], roles: onRow('acme:cli', 'acme') });
+  const ready = (front: string, model: string) => list({ fronts: [...CHATS, { ...row('codex-thread:cli', 'Codex'), taskOnly: 'ready', paid: 'ChatGPT', login: { signedIn: true, ...plan } }, { ...row('codex-thread:gpt-b', 'gpt-b'), taskOnly: 'ready', paid: 'ChatGPT' }], roles: onRow(front, model) });
+  const rows = (role: Role, fronts: FrontListResult): readonly string[] => picker(tab(role), fronts).lines.map((l) => l.trim().replace(/\s+/gu, ' '));
+  const enter = (role: Role, fronts: FrontListResult, pick: number): readonly Command[] => pickerKey(keyContext({ fronts, key: { ...NO_KEYS, return: true }, ui: { ...keyContext().ui, picking: true, pickFor: tab(role), pick } }));
+
+  it.each(['worker', 'reviewer'] as const)('says on the %s tab that it needs a sign-in, and Enter on it signs in', (role) => {
+    expect(rows(role, waiting).slice(0, 3)).toEqual(['installed CLIs', '❯ 1. Acme ✔ Max plan · you chose it', '2. Codex needs a ChatGPT sign-in to run tasks · ↵ signs in']);
+    expect(enter(role, waiting, 2)).toEqual([{ type: 'line', text: '/chatgpt sign in' }]);
+  });
+
+  it.each(['worker', 'reviewer'] as const)('is a row to pick on the %s tab once signed in, its models listed and the one it runs on ticked', (role) => {
+    expect(enter(role, ready('acme:cli', 'acme'), 2)).toEqual([{ type: 'pick', index: 2, role }]);
+    expect(searchedPicker(ready('acme:cli', 'acme'), 'gpt-b', role).indexes).toEqual([3]);
+    const on = rows(role, ready('codex-thread:gpt-b', 'codex:gpt-b'));
+    expect(on.slice(0, 6)).toEqual(['installed CLIs', '1. Acme Max plan', '2. Codex ChatGPT plan', '', 'Codex models · ChatGPT', '❯ 3. gpt-b ✔ you chose it']);
+  });
+
+  it('is never a row of the chat, in its list, a search or a name typed after a command', () => {
+    for (const fronts of [waiting, ready('codex-thread:gpt-b', 'codex:gpt-b')]) {
+      expect(rows('front', fronts).slice(0, 4)).toEqual(['installed CLIs', '1. Acme Max plan', '❯ 2. Codex ✔ ChatGPT plan', '']);
+      expect(searchedPicker(fronts, 'codex', 'front').indexes).toEqual([1]);
+    }
+    expect(knownIn({ rows: [], fronts: ready('acme:cli', 'acme') }).models?.('gpt-b')).toBe(false);
+  });
 });
 
 it('lists a model server\'s row for the chat, plainly, and not for a role that spawns', () => {

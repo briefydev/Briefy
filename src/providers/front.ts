@@ -373,7 +373,7 @@ export const cliChoice = (o: Selection & {
 };
 
 /** Where a candidate's family first stands in the preference order: its id up to and with the colon. */
-const familyRank = (c: Candidate): number => {
+const familyRank = (c: Pick<Candidate, 'id'>): number => {
   const own = c.id.slice(0, c.id.indexOf(':') + 1);
   // An installed CLI's models stand where its plan's own would: no preference names them, and they sank under every other.
   const family = own === 'claude-binary:' ? 'claude-session:' : own;
@@ -384,13 +384,13 @@ const familyRank = (c: Candidate): number => {
 /** The picker's order (task row 58): the families in preference order, each in its own sign-in's order. Ranked
  *  model by model, a model no dated preference names — every one a vendor adds — sank under every other family
  *  (the owner's opus-4-8 sat below the gpt rows). The sort is stable, so the order inside a family is the list's. */
-export const listCandidates = (available: readonly Candidate[]): readonly Candidate[] => [...available].sort((a, b) => PAID_FIRST[a.quota] - PAID_FIRST[b.quota] || cliRank(a) - cliRank(b) || familyRank(a) - familyRank(b));
+export const listCandidates = <T extends Pick<Candidate, 'id' | 'quota'>>(available: readonly T[]): readonly T[] => [...available].sort((a, b) => PAID_FIRST[a.quota] - PAID_FIRST[b.quota] || cliRank(a) - cliRank(b) || familyRank(a) - familyRank(b));
 
 /** **Your installed CLIs stand together, above the models of a plan** (2026-11-23): no preference names their rows, so
  *  Claude Code's sank to the foot of the list, under two CLIs whose sign-in was unknown and apart from Codex's — the
  *  owner, signed in on a max plan: "why cant i see claude, i already have claude". Claude first, as in `PREFERENCE`. */
-const INSTALLED_CLIS: readonly string[] = ['claude-binary:cli', 'codex-native-thread:cli'];
-const cliRank = (c: Candidate): number => {
+const INSTALLED_CLIS: readonly string[] = ['claude-binary:cli', 'codex-native-thread:cli', 'codex-thread:cli'];
+const cliRank = (c: Pick<Candidate, 'id'>): number => {
   const i = INSTALLED_CLIS.indexOf(c.id);
   if (i >= 0) return i;
   const [family, , model] = c.id.split(':');

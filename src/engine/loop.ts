@@ -134,7 +134,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
     focus: (where) => { s.patch({ focus: where }); },
   });
   const openReview = (id: string): void => { void reviewer.open(id).finally(painter.schedule); };
-  const { runLine, openRoom, switchTask } = createLines(s, { call, quit, answerCard, switchRepo, takes: tour.takes, say, echo: (text) => { s.dispatch({ type: 'local.echo', text }); }, changed: painter.schedule, sent: tasks.sent, dismiss: (why) => void reviewer.dismiss(why), review: openReview, addRepo: () => { adds.current(); }, io, ...(there === undefined ? {} : { there }) });
+  const { runLine, openRoom, switchTask } = createLines(s, { call, quit, answerCard, switchRepo, takes: tour.takes, say, echo: (text) => { s.dispatch({ type: 'local.echo', text }); }, changed: painter.schedule, fronts: frontsChanged, sent: tasks.sent, dismiss: (why) => void reviewer.dismiss(why), review: openReview, addRepo: () => { adds.current(); }, io, ...(there === undefined ? {} : { there }) });
   const { insertDrop, pastePicture } = draftFiles(s, { say, changed: painter.schedule, ...(there === undefined ? {} : { there }) });
   const { addRepo, browsed, holds } = createAddRepo(s, painter, { runLine });
   adds.current = addRepo;

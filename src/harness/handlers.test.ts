@@ -35,6 +35,9 @@ import { NOT_A_REPO, type Booted } from './booted.js';
 import { handlersFor } from './handlers.js';
 import type { Asked } from './taking.js';
 import { frontToolsHandler } from './front-tools.js';
+import { NOTHING_SIGNED_IN } from '../providers/auth.js';
+import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
+import { useKeyRing } from '../providers/keys.js';
 import { createFrontTools, createToolBridge } from '../providers/mcp-rpc.js';
 import { repoState } from './repo-state.js';
 import { NO_SUPERVISOR } from './role-command.js';
@@ -579,6 +582,38 @@ describe('a pick in the picker', () => {
       expect(told).toEqual(['models.discovered']);
     } finally {
       read.mockRestore(); rows.mockRestore(); status.mockRestore(); roles.mockRestore();
+      await b.stop();
+    }
+  });
+
+  it('lists Codex for tasks beside its chat row, takes a pick of it for a role and leaves the chat, with no restart after the sign-in', async () => {
+    const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', preferred: null, adapters: [{ ...quietWorker(), capability: capabilityNamed('codex', 'plan', ['gpt-a', 'gpt-b']) }] });
+    let held = false;
+    vi.stubEnv('OPENAI_API_KEY', '');
+    useKeyRing({ sealed: () => null, off: () => false, plan: () => held });
+    setCatalog({ at: 'today', families: { 'codex-thread': ['gpt-a', 'gpt-b'] } });
+    vi.spyOn(config, 'readConfig').mockResolvedValue(config.DEFAULT_CONFIG);
+    vi.spyOn(b.front, 'list').mockReturnValue([{ id: 'codex-native-thread:cli', model: 'default', short: 'Codex · installed CLI', mark: '', quota: 'plan', priced: false, selected: true }]);
+    vi.spyOn(b.front, 'loginStatus').mockResolvedValue({});
+    const chat = b.front.candidate, select = vi.spyOn(b.front, 'select');
+    const { handlers } = handlersFor({ ...b, auth: { ...NOTHING_SIGNED_IN, live: true } });
+    const listed = async () => {
+      const r = await handlers.get('front.list')?.({});
+      const list = frontListResult.parse(r?.ok === true ? r.value : null);
+      return { rows: list.fronts.map((f) => [f.id, f.taskOnly, f.paid]), on: (role: string) => list.roles.find((r) => r.role === role)?.front };
+    };
+    try {
+      const own = ['codex-native-thread:cli', undefined, 'ChatGPT'];
+      expect((await listed()).rows).toEqual([own, ['codex-thread:cli', 'sign-in', 'ChatGPT']]);
+      held = true;
+      expect((await listed()).rows).toEqual([own, ['codex-thread:cli', 'ready', 'ChatGPT'], ['codex-thread:gpt-a', 'ready', 'ChatGPT'], ['codex-thread:gpt-b', 'ready', 'ChatGPT']]);
+      for (const [role, id] of [['worker', 'codex-thread:cli'], ['worker', 'codex-thread:gpt-b'], ['reviewer', 'codex-thread:gpt-a']] as const) {
+        expect((await handlers.get('role.set')?.({ role, id }))?.ok, id).toBe(true);
+        expect((await listed()).on(role), id).toBe(id);
+      }
+      expect([b.front.candidate, select.mock.calls]).toEqual([chat, []]);
+    } finally {
+      vi.restoreAllMocks(); vi.unstubAllEnvs(); useKeyRing(null); setCatalog(EMPTY_CATALOG);
       await b.stop();
     }
   });

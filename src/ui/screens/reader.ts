@@ -9,7 +9,7 @@ import type { FrameInput, Painted } from './frame.js';
 import { enterOff, secretTakes, typedHint, walkable } from '../card-model.js';
 import { OPTION_DIGITS } from '../keys.js';
 import { taskModelPicker } from '../task-setup.js';
-import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { spawns } from '../../harness/roles.js';
+import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { searchedPicker } from '../picker-search.js'; import { taskSignIn } from './model-words.js';
 import { ROLE_LABEL } from '../../core/roles.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Question } from '../state.js';
@@ -99,11 +99,20 @@ const settingsLines = (f: FrameInput, at: NonNullable<FrameInput['ui']['settings
   return [`settings, ${where}. Tab moves between tabs, left and right change, Enter acts, slash searches, Escape closes.`, ...rows.map((r, i) => `${String(i + 1)}. ${r.name}: ${valueSaid(r, s)}${i === at.row ? ' (selected)' : ''}`), rows[at.row]?.help ?? ''];
 };
 
-/** The picker read aloud: who it is for — of the tabs shown, as the cockpit draws them — and every model. */
-const pickerLines = (f: FrameInput, fronts: FrontListResult): readonly string[] => {
-  const role = taskModelPicker(f.ui) ? 'worker' : pickTarget(fronts, f.ui.pickFor);
+/** How a model's row is paid for, or the sign-in it waits on. */
+const rowHelp = (x: FrontListResult['fronts'][number]): string => {
+  const signIn = taskSignIn(x);
+  if (signIn !== '') return signIn;
+  return x.quota === 'plan' ? 'your plan sign-in' : x.quota === 'local' ? 'on this machine, $0' : 'api key, per token';
+};
+
+/** The picker read aloud: who it is for — of the tabs shown, as the cockpit draws them — and every row that tab lists,
+ *  numbered as its digits take them. */
+const pickerLines = (f: FrameInput, all: FrontListResult): readonly string[] => {
+  const role = taskModelPicker(f.ui) ? 'worker' : pickTarget(all, f.ui.pickFor);
+  const { list: fronts, indexes } = searchedPicker(all, f.ui.pickQuery, role);
   const keys = keyOffers(fronts).map((k) => (k.refused === true ? { label: `${k.name}, refused by its vendor`, help: 'paste a new one' } : { label: k.state === 'off' ? `${k.name}, off` : `add ${k.name}`, help: k.state === 'off' ? 'turn it on' : 'paste yours' }));
-  return listLines(`models for ${ROLE_LABEL[role]} (Tab moves who it is for)`, [...fronts.fronts.map((x) => ({ label: x.short === '' ? x.model : x.short, help: x.quota === 'plan' ? 'your plan sign-in' : x.quota === 'local' ? 'on this machine, $0' : 'api key, per token' })), ...keys, ...(localOffered(fronts) && !spawns(role) ? [{ label: LOCAL_OFFER.label, help: 'how to get one' }] : [])], pickerBar(fronts, f.ui.pick, role));
+  return listLines(`models for ${ROLE_LABEL[role]} (Tab moves who it is for)`, [...fronts.fronts.map((x) => ({ label: x.short === '' ? x.model : x.short, help: rowHelp(x) })), ...keys, ...(localOffered(fronts) ? [{ label: LOCAL_OFFER.label, help: 'how to get one' }] : [])], pickerBar(fronts, indexes.indexOf(f.ui.pick), role));
 };
 
 const overlayLines = (f: FrameInput): readonly string[] => {

@@ -23,10 +23,12 @@ const closedModel = (list: FrontListResult, role: Role): ((f: FrontListResult['f
 /** **A row that cannot be chosen for this role is not listed** (the third walk: the worker's tab listed `Codex · chat
  *  only`, `Cursor · chat only`, `Copilot · chat only`, each refused if picked — `choices.ts`, "runs no worker"). A CLI that
  *  opens only as your own agent is the chat's, and its models, where it has any, stay listed. The row a role stands on
- *  now is kept whatever it is, so the tick still says where it is. */
+ *  now is kept whatever it is, so the tick still says where it is. The other way round, a row that only runs tasks is
+ *  never the chat's. */
 const unfit = (list: FrontListResult, role: Role): ((f: FrontListResult['fronts'][number]) => boolean) => {
+  if (!spawns(role)) return (f) => f.taskOnly !== undefined;
   const row = list.roles.find((r) => r.role === role);
-  return (f) => spawns(role) && runsNoWorker(f.id) && !currentOf(f, role, row).current;
+  return (f) => runsNoWorker(f.id) && !currentOf(f, role, row).current;
 };
 
 /** Visible rows retain their original indexes, so filtering never changes which model a click chooses. With `role`

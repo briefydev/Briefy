@@ -45,9 +45,13 @@ const loginSaid = (login: NonNullable<Front['login']>): string => {
   return plan === '' ? 'signed in' : `${plan} plan`;
 };
 
+/** What a row says that runs tasks only once its plan is signed in to, and what Enter on it does; '' for every other. */
+export const taskSignIn = (x: Front): string => (x.taskOnly === 'sign-in' ? `needs a ${x.login?.plan ?? 'plan'} sign-in to run tasks · ↵ signs in` : '');
+
 /** `said`: the group's heading says the sign-in (`picker-rows.ts`), so the row keeps its glyph and what is its own. */
 export const rideOf = (x: Front, o: { readonly said?: boolean; readonly why?: string } = {}): string => {
-  const words = [x.login === undefined ? (o.said === true ? '' : RIDE[x.quota]) : loginSaid(x.login), x.quota === 'api' && !x.priced ? 'price unknown' : '', x.window === undefined ? '' : windowWord(x.window), o.why ?? ''].filter((w) => w !== '');
+  const signIn = taskSignIn(x);
+  const words = [signIn !== '' ? signIn : x.login === undefined ? (o.said === true ? '' : RIDE[x.quota]) : loginSaid(x.login), x.quota === 'api' && !x.priced ? 'price unknown' : '', x.window === undefined ? '' : windowWord(x.window), o.why ?? ''].filter((w) => w !== '');
   return [x.mark, words.join(' · ')].filter((w) => w !== '').join(' ');
 };
 
@@ -61,11 +65,13 @@ export const cliRowOf = (id: string): string => {
 };
 
 /** The picker's heading for a row: your installed CLIs, then each one's models under its own name — so no row repeats
- *  `installed CLI` or `own login` after its own. Undefined: the heading of how it is paid (`picker-rows.ts`). */
+ *  `installed CLI` or `own login` after its own. Task-only models say what pays: the same CLI's models can stand beside
+ *  them on another login. Undefined: the heading of how it is paid (`picker-rows.ts`). */
 export const groupOf = (x: Front, all: readonly Front[]): string | undefined => {
   if (x.login !== undefined) return 'installed CLIs';
   const cli = all.find((f) => f.id === cliRowOf(x.id));
-  return cli === undefined || cli === x ? undefined : `${rowName(cli)} models`;
+  if (cli === undefined || cli === x) return undefined;
+  return [`${rowName(cli)} models`, ...(x.taskOnly === undefined || x.paid === undefined ? [] : [x.paid])].join(' · ');
 };
 
 /** A row's name under such a heading: what the heading says is not said again. */
