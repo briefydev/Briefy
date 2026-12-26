@@ -1704,9 +1704,6 @@ in the sandbox too:
   - A restart of Briefy opens both sessions new, on a summary of the chat's newest turns. On Cursor and Copilot a session
     also starts new, and a note says why, when its process has ended or when it has grown long. The summary names the
     pictures of earlier lines and does not send them again: attach one once more if the chat needs it.
-  - A command the agent left running, such as a dev server, can end when you stop a turn or the chat goes on in a new
-    session. Start one that has to stay in a terminal of your own, or from the chat as a line you run yourself:
-    `!nohup npm run dev >/dev/null 2>&1 &`.
 
 ### What runs with no sandbox, and why
 
