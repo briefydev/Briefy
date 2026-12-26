@@ -1,0 +1,113 @@
+// One session of an agent on a process of its own: how it is opened, what it is sent, and what is heard of it while a
+// turn runs on it.
+import { spawn } from 'node:child_process';
+import { z } from 'zod';
+import type { Channel } from '../core/channel.js';
+import { turnBridge } from '../core/runtime.js';
+import { onModel } from './acp-models.js';
+import { STOPPED, type acpOwn } from './acp-own.js';
+import { acts, plainOf, speakerOf } from './acp-said.js';
+import { connect, type Wire } from './acp-wire.js';
+import type { Heartbeat } from './heartbeat.js';
+import { pdfsWithin } from './pdf.js';
+import { toolOwner, type ToolOwner } from './tool-owner.js';
+import type { ChatMessage, ChatRequest, CliTurnOptions, OwnDoor, StreamEvent } from './types.js';
+
+/** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
+export type AcpOptions = CliTurnOptions & { readonly alone?: true; /** Whose CLI it is, and the model you chose of it; none is its own default. */ readonly front?: string; readonly pick?: string | undefined; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor };
+const object = z.record(z.string(), z.unknown());
+const update = z.object({ sessionId: z.string(), update: object });
+const textContent = z.object({ type: z.literal('text'), text: z.string() });
+/** What the agent says it reads in a prompt (ACP `initialize`): images only where `promptCapabilities.image` is true,
+ *  which the spec makes the client's to check and the SDK defaults to false. Read off Cursor's installed agent
+ *  (2026.10.22-27dcf5f, 7096.index.js): `promptCapabilities:{audio:!1,embeddedContext:!1,image:!0}`, and it turns each
+ *  prompt `{type:'image', data, mimeType}` block into its own `selectedImages` (`Buffer.from(e.data,"base64")`). */
+const reads = z.object({ agentCapabilities: z.object({ promptCapabilities: z.object({ image: z.boolean() }).partial() }).partial() }).partial();
+const VERSION = 1;
+
+/** What the agent's `initialize` must agree to before a session opens: this protocol version, and pictures only where
+ *  it reads them — an agent that does not is refused in words, never sent a block it would drop. */
+export const agree = (initialized: Readonly<Record<string, unknown>>, o: { readonly images: boolean }): void => {
+  if (initialized['protocolVersion'] !== VERSION) throw new Error('unsupported ACP protocol version');
+  if (o.images && reads.safeParse(initialized).data?.agentCapabilities?.promptCapabilities?.image !== true) throw new Error('images are not supported by this agent');
+};
+
+// The front supplies its effort dial even for an unknown CLI model. Carry it as guidance; the CLI owns model settings.
+export const opening = (req: ChatRequest): string => `${req.prefix}\n\nYour own tools are yours to use. The briefy MCP tools reach the board, the workers and the browser.${req.effort === undefined || req.effort === 'none' ? '' : ` Effort preference: ${req.effort}.`}\n\nThe conversation starts here:\n\n`;
+
+export type Said = Extract<ChatMessage, { readonly role: 'user' }>;
+/** What a session is sent, as one message: the lines it has not heard, behind its opening where it is new (`opens`), and
+ *  their pictures, each as the agent's own image block and never as base64 in the text. */
+export const saidOf = (lines: readonly ChatMessage[], opens: string): Said => {
+  const users = pdfsWithin(lines, 0).flatMap((m) => (m.role === 'user' ? [m] : [])), images = users.flatMap((m) => m.images ?? []);
+  const words = users.map((m) => m.content).filter((said) => said.trim() !== '').join('\n\n'), content = words === '' && images.length > 0 ? 'Look at the attached images.' : words;
+  return { role: 'user', content: `${opens}${content}`, images };
+};
+export const pictured = ({ images = [] }: Said): { readonly images: boolean } => ({ images: images.length > 0 });
+export const blocks = ({ content, images = [] }: Said): readonly Record<string, string>[] => [{ type: 'text', text: content }, ...images.map((i) => ({ type: 'image', mimeType: i.mediaType, data: i.data }))];
+
+/** `came`: whether anything the agent said or did has come of this turn. */
+export type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnType<typeof acpOwn>; readonly beat: Heartbeat; readonly abort: AbortSignal; came: boolean };
+/** **One CLI process and its session, kept from turn to turn.** `told`: it was opened on what the chat held before it, or
+ *  on a chat that held nothing. `answered`: it has answered a line. */
+export type Live = { readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Readonly<Record<string, unknown>>; told: boolean; answered: boolean; turn: Turn | null };
+
+export const ended = async (live: Live | null): Promise<void> => {
+  live?.wire.close();
+  await live?.owned.close();
+};
+
+type Update = Readonly<Record<string, unknown>>;
+const hear = (live: Live, front: string | undefined, u: Update): void => {
+  const { turn } = live;
+  if (turn === null) return;
+  const { feed, own, beat } = turn;
+  beat.stirred();
+  turn.came ||= acts(u);
+  own.observe({ ...u });
+  const content = textContent.safeParse(u['content']);
+  if (u['sessionUpdate'] === 'agent_message_chunk' && content.success) feed.push({ type: 'delta', text: content.data.text });
+  else if (u['sessionUpdate'] === 'agent_thought_chunk' && content.success) feed.push({ type: 'doing', text: content.data.text });
+  const plain = plainOf(speakerOf(front, live.initialized), u);
+  if (plain !== null) feed.push(plain);
+};
+/** The update a notification holds, where it is of this session. */
+const updateIn = (live: Live | null, method: string, params: unknown): Update | null => {
+  const p = method === 'session/update' ? update.safeParse(params).data : undefined;
+  return p === undefined || p.sessionId !== live?.session ? null : p.update;
+};
+const asks = (live: Live | null, params: Record<string, unknown>): unknown => {
+  const turn = live?.turn ?? null;
+  if (live === null || turn === null) return STOPPED;
+  turn.came = true;
+  return turn.own.permit(live.session, params, turn.abort);
+};
+
+/** A new process and session. Its bridge is told the turn it serves by the owner file, read at each call
+ *  (`clients/mcp.ts`), so one bridge serves every turn and holds none between them. */
+export const opened = async (o: AcpOptions, { owner, turn, images }: { readonly owner: string; readonly turn: Turn; readonly images: boolean }): Promise<Live> => {
+  const owned = await toolOwner('acp', o.cwd);
+  let wire: Wire | null = null;
+  try {
+    await owned.give(owner);
+    turn.abort.throwIfAborted();
+    const at: { live: Live | null } = { live: null };
+    const child = spawn(o.bin, [...o.args], { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    wire = connect(child, (method, params) => { const u = updateIn(at.live, method, params); if (at.live !== null && u !== null) hear(at.live, o.front, u); },
+      (method, params) => Promise.resolve(method === 'session/request_permission' ? asks(at.live, params) : null));
+    turn.abort.addEventListener('abort', wire.close, { once: true });
+    const initialized = await wire.call('initialize', { protocolVersion: VERSION, clientInfo: { name: 'briefy', version: '0.1.0' }, clientCapabilities: {} });
+    agree(initialized, { images });
+    // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
+    const launch = turnBridge(owned.file, { ownTools: true });
+    const made = await wire.call('session/new', { cwd: o.cwd, mcpServers: o.alone === true ? [] : [{ name: 'briefy', command: launch.command, args: launch.args, env: Object.entries(launch.env).map(([name, value]) => ({ name, value })) }] });
+    await onModel(wire, made, o);
+    turn.abort.removeEventListener('abort', wire.close);
+    at.live = { wire, owned, session: z.string().min(1).parse(made['sessionId']), initialized, told: false, answered: false, turn };
+    return at.live;
+  } catch (error) {
+    wire?.close();
+    await owned.close();
+    throw error;
+  }
+};

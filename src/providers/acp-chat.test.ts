@@ -135,7 +135,7 @@ describe.each(['acp:cursor', 'acp:copilot'])('the two sessions of a chat on %s',
     expect(c.heard(1, 'This conversation was restarted', FIRST, THIRD)).toEqual([1, 1, 1]);
   });
 
-  it('go on in a new session, on the newest turns, once one holds as much as a chat restarts at', async () => {
+  it('go on in the same session, whatever it holds: the CLI compacts its own', async () => {
     const c = await chat(id), PIECES = 10, CHARS = 4;
     c.answer.next = (m, cli) => {
       for (let i = 0; i < PIECES; i += 1) cli.chunk('word '.repeat((FRONT.threadTokens * CHARS) / PIECES / 'word '.length));
@@ -144,9 +144,43 @@ describe.each(['acp:cursor', 'acp:copilot'])('the two sessions of a chat on %s',
     await c.says([FIRST, HERE]);
     c.answer.next = ends;
     await c.says([SECOND, HERE]);
-    expect(c.chats()[0]?.child.kill).toHaveBeenCalledOnce();
-    expect([c.chats().length, c.heard(1, RECAP, FIRST, SECOND)]).toEqual([2, [1, 1, 1]]);
-    expect(c.notes()).toEqual([expect.stringMatching(/had grown long.*Commands it left running may have ended with it/u)]);
+    expect(c.chats()[0]?.child.kill).not.toHaveBeenCalled();
+    expect([c.chats().length, c.heard(0, FIRST, SECOND), c.notes()]).toEqual([1, [1, 1], []]);
+  });
+
+  describe('where a session that has answered refuses a line', () => {
+    const REFUSES: Answer = (m, cli) => { cli.send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'the context is too long' } }); };
+    const refused = async (...answers: readonly Answer[]) => {
+      const c = await chat(id), left = [...answers];
+      await c.says([FIRST, HERE]);
+      c.answer.next = (m, cli) => (left.shift() ?? ends)(m, cli);
+      return { c, ok: await c.says([SECOND, HERE]) };
+    };
+
+    it('ask it once more in a new one on the newest turns, say why, and go on there', async () => {
+      const { c, ok } = await refused(REFUSES);
+      await c.says([THIRD, HERE]);
+      expect([ok, c.chats().length, c.heard(0, SECOND, THIRD), c.heard(1, RECAP, FIRST, SECOND, THIRD)]).toEqual([[true], 2, [1, 0], [1, 1, 1, 1]]);
+      expect(c.chats().map((cli) => cli.child.kill.mock.calls.length)).toEqual([1, 0]);
+      expect(c.notes()).toEqual([expect.stringContaining('the context is too long')]);
+    });
+
+    it.each([
+      ['a word', (cli: Agent) => { cli.chunk('I will'); }],
+      ['a thought', (cli: Agent) => { cli.tool({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'let me see' } }); }],
+      ['a call', (cli: Agent) => { cli.tool({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'run it', kind: 'execute', status: 'pending', rawInput: {} }); }],
+    ])('never ask it again once %s of it came, and keep the session', async (_what, came) => {
+      const { c, ok } = await refused((m, cli) => { came(cli); return REFUSES(m, cli); });
+      await c.says([THIRD, HERE]);
+      expect([ok, c.chats().length, c.heard(0, FIRST, SECOND, THIRD), c.notes()]).toEqual([[false], 1, [1, 1, 1], []]);
+    });
+
+    it('stay on the session that has the chat where a new one refuses it too, as on a spent plan', async () => {
+      const { c, ok } = await refused(REFUSES, REFUSES, REFUSES, REFUSES);
+      expect([ok, await c.says([THIRD, HERE]), await c.says(['once more', HERE])]).toEqual([[false], [false], [true]]);
+      expect([c.chats().length, c.heard(0, FIRST, SECOND, THIRD, 'once more'), c.heard(1, SECOND), c.heard(2, THIRD)]).toEqual([3, [1, 1, 1, 1], [1], [1]]);
+      expect(c.chats().map((cli) => cli.child.kill.mock.calls.length)).toEqual([0, 1, 1]);
+    });
   });
 
   it('are told that an earlier line had a picture, and are not sent it again', async () => {

@@ -28,7 +28,7 @@ export type Carried = { readonly asked: string; readonly said: string; readonly 
 const PICTURE = 5_000;
 const filesIn = (m: ChatMessage): number => (m.role !== 'user' ? 0 : (m.images?.length ?? 0) * PICTURE + (m.pdf === undefined ? 0 : (m.pdf.pages ?? Infinity) * PICTURE));
 const wordsIn = (m: ChatMessage): string => (m.role === 'user' ? m.content : JSON.stringify(m));
-export const sizeOf = (messages: readonly ChatMessage[]): number => messages.reduce((n, m) => n + approxTokens(wordsIn(m)) + filesIn(m), 0);
+const sizeOf = (messages: readonly ChatMessage[]): number => messages.reduce((n, m) => n + approxTokens(wordsIn(m)) + filesIn(m), 0);
 
 /** An answer without what its vendor sealed in it: a seal holds only after the history it was made in. One that held
  *  nothing else is nothing now, and no vendor takes an empty answer. */

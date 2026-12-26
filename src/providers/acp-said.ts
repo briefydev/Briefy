@@ -5,9 +5,14 @@ import { isObject } from '../core/schema.js';
 import { plainly, type Speaker } from '../workers/plainly.js';
 import type { StreamEvent } from './types.js';
 
-/** Read elsewhere (`acp.ts`, `acp-own.ts`), or the session's own bookkeeping, which is nothing the model says: your line
- *  said back, the commands and options on offer, its title, and its token counts. */
-const READ: ReadonlySet<unknown> = new Set(['tool_call', 'tool_call_update', 'user_message_chunk', 'available_commands_update', 'config_option_update', 'session_info_update', 'usage_update']);
+/** The session's own bookkeeping, which is nothing the model says: your line said back, the commands and options on offer,
+ *  its title, and its token counts. */
+const BOOKS = ['user_message_chunk', 'available_commands_update', 'config_option_update', 'session_info_update', 'usage_update'] as const;
+const KEPT: ReadonlySet<unknown> = new Set(BOOKS);
+/** …or read elsewhere (`acp-own.ts`). */
+const READ: ReadonlySet<unknown> = new Set([...BOOKS, 'tool_call', 'tool_call_update']);
+/** Whether an update is something the agent said or did: a kind this build does not know counts as one. */
+export const acts = (update: Readonly<Record<string, unknown>>): boolean => !KEPT.has(update['sessionUpdate']);
 const WORDS: ReadonlySet<unknown> = new Set(['agent_message_chunk', 'agent_thought_chunk']);
 
 const plan = z.object({ entries: z.array(z.object({ content: z.string(), status: z.string() })).min(1) });

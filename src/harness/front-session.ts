@@ -217,7 +217,7 @@ const effortOf = (s: Session): Effort => dialed(s) ?? (s.provider.ownEffort === 
 const dayLeft = (s: Session): number => (s.o.fleet?.().view.limits.dayUsd ?? 0) - spentToday(s.o.store, Date.now());
 
 /** What every turn on the session sends, whichever thread it runs on. */
-const shared = (s: Session, { turnId, kind, input, from, here, launch, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
+const shared = (s: Session, { turnId, kind, input, bare, from, here, launch, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
   turnId,
   kind,
   input,
@@ -234,7 +234,7 @@ const shared = (s: Session, { turnId, kind, input, from, here, launch, content, 
     // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
     maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
-    ...(launch === undefined ? {} : { launch }),
+    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }) }),
     ...searchOf(s.search),
   },
   dispatcher: s.dispatcher,

@@ -1,24 +1,18 @@
 // One ACP connection for installed CLIs. The CLI owns its login; Briefy speaks only JSON-RPC and its own MCP.
 import { withCause, type Cause } from '../core/fault.js';
-import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
-import { z } from 'zod';
-import { channel, type Channel } from '../core/channel.js';
+import { channel } from '../core/channel.js';
 import { tryCatch } from '../core/result.js';
 import { within } from '../core/time.js';
-import { turnBridge } from '../core/runtime.js';
-import { modelsOf, onModel } from './acp-models.js';
-import { heldIn, type Held } from './acp-held.js';
-import { acpOwn, STOPPED } from './acp-own.js';
-import { plainOf, speakerOf } from './acp-said.js';
-import { AcpError, connect, type Wire } from './acp-wire.js';
+import { modelsOf } from './acp-models.js';
+import { acpOwn } from './acp-own.js';
+import { agree, blocks, ended, opened, opening, pictured, saidOf, type AcpOptions, type Live, type Said, type Turn } from './acp-session.js';
+import { AcpError, signedOut } from './acp-wire.js';
 import { onPathAsync } from './cli-bins.js';
-import { heartbeat, type Heartbeat } from './heartbeat.js';
-import { pdfsWithin } from './pdf.js';
-import { toolOwner, type ToolOwner } from './tool-owner.js';
+import { heartbeat } from './heartbeat.js';
 import { acpChat } from './acp-chat.js';
 import type { Candidate, CandidateContext } from './index.js';
-import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type CliTurnOptions, type OwnDoor, type Provider, type StreamEvent } from './types.js';
+import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from './types.js';
 
 /** Later ACP fronts add data here, never another provider. Commands verified against installed help, 2026-10-25. */
 const FRONTS = [
@@ -58,125 +52,58 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
   ];
 });
 
-/** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
-type Options = CliTurnOptions & { readonly alone?: true; /** Whose CLI it is, and the model you chose of it; none is its own default. */ readonly front?: string; readonly pick?: string | undefined; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor };
-const AUTH_REQUIRED = -32000;
-const causeOf = (error: unknown): Cause | undefined => (error instanceof AcpError && error.code === AUTH_REQUIRED ? { kind: 'login' } : undefined);
-const object = z.record(z.string(), z.unknown());
-const update = z.object({ sessionId: z.string(), update: object });
-const textContent = z.object({ type: z.literal('text'), text: z.string() });
-/** What the agent says it reads in a prompt (ACP `initialize`): images only where `promptCapabilities.image` is true,
- *  which the spec makes the client's to check and the SDK defaults to false. Read off Cursor's installed agent
- *  (2026.10.22-27dcf5f, 7096.index.js): `promptCapabilities:{audio:!1,embeddedContext:!1,image:!0}`, and it turns each
- *  prompt `{type:'image', data, mimeType}` block into its own `selectedImages` (`Buffer.from(e.data,"base64")`). */
-const reads = z.object({ agentCapabilities: z.object({ promptCapabilities: z.object({ image: z.boolean() }).partial() }).partial() }).partial();
-const VERSION = 1;
+const causeOf = (error: unknown): Cause | undefined => (signedOut(error) ? { kind: 'login' } : undefined);
 /** How long a stopped agent has to answer the prompt it was on, as the protocol has it do, before its process is ended. */
 const STOP_MS = 3000;
 
-const refusal = (o: Options, req: ChatRequest, owner: string | undefined): string | null => {
+const refusal = (o: AcpOptions, req: ChatRequest, owner: string): string | null => {
   if (!isAbsolute(o.cwd) || !isAbsolute(o.bin)) return 'ACP needs an absolute folder and installed executable';
-  if (o.alone !== true && (owner === undefined || owner.trim().length < OWNER_CHARS)) return 'ACP needs this turn’s tool-owner capability';
+  if (o.alone !== true && owner.trim().length < OWNER_CHARS) return 'ACP needs this turn’s tool-owner capability';
   if (req.prefix !== o.prefix) return 'ACP prefix differs from the front';
   if (lastUserContent(req.messages).trim() === '' && lastUserImages(req.messages).length === 0) return 'ACP needs a user message';
   return otherModel(o, req) ?? fixedToolsRefusal(req, 'tools');
 };
-const otherModel = (o: Options, req: ChatRequest): string | null => (req.model === (o.pick ?? 'default') ? null : `ACP answers on ${o.pick ?? 'the installed CLI’s default model'}`);
+const otherModel = (o: AcpOptions, req: ChatRequest): string | null => (req.model === (o.pick ?? 'default') ? null : `ACP answers on ${o.pick ?? 'the installed CLI’s default model'}`);
 const OWNER_CHARS = 32;
-// The front supplies its effort dial even for an unknown CLI model. Carry it as guidance; the CLI owns model settings.
-const opening = (req: ChatRequest): string => `${req.prefix}\n\nYour own tools are yours to use. The briefy MCP tools reach the board, the workers and the browser.${req.effort === undefined || req.effort === 'none' ? '' : ` Effort preference: ${req.effort}.`}\n\nThe conversation starts here:\n\n`;
 
-/** What the agent's `initialize` must agree to before a session opens: this protocol version, and pictures only where
- *  it reads them — an agent that does not is refused in words, never sent a block it would drop. */
-const agree = (initialized: Record<string, unknown>, o: { readonly images: boolean }): void => {
-  if (initialized['protocolVersion'] !== VERSION) throw new Error('unsupported ACP protocol version');
-  if (o.images && reads.safeParse(initialized).data?.agentCapabilities?.promptCapabilities?.image !== true) throw new Error('images are not supported by this agent');
-};
-
-type Said = Extract<ChatMessage, { readonly role: 'user' }>;
-/** What a session is sent, as one message: the lines it has not heard, behind its opening where it is new (`opens`), and
- *  their pictures, each as the agent's own image block and never as base64 in the text. */
-const saidOf = (lines: readonly ChatMessage[], opens: string): Said => {
-  const users = pdfsWithin(lines, 0).flatMap((m) => (m.role === 'user' ? [m] : [])), images = users.flatMap((m) => m.images ?? []);
-  const words = users.map((m) => m.content).filter((said) => said.trim() !== '').join('\n\n'), content = words === '' && images.length > 0 ? 'Look at the attached images.' : words;
-  return { role: 'user', content: `${opens}${content}`, images };
-};
-const blocks = ({ content, images = [] }: Said): readonly Record<string, string>[] => [{ type: 'text', text: content }, ...images.map((i) => ({ type: 'image', mimeType: i.mediaType, data: i.data }))];
-
-type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnType<typeof acpOwn>; readonly beat: Heartbeat; readonly abort: AbortSignal };
-/** **One CLI process and its session, kept from turn to turn.** `told`: it was opened on what the chat held before it, or
- *  on a chat that held nothing. `prompts` and `fails`: how many it was sent, and how many of the newest failed. */
-type Live = { readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Record<string, unknown>; readonly held: Held; told: boolean; prompts: number; fails: number; turn: Turn | null };
 export type AcpProvider = Provider & { readonly holds: () => Promise<boolean> };
 type Active = { readonly stop: AbortController; readonly finished: Promise<void> };
 
 /** Why the chat goes on in a new session, said once as it does. */
 const ENDED = 'The session with this CLI had ended, so the chat goes on in a new one, on its newest turns. Commands it left running may have ended with it.';
-const FULL = 'The session with this CLI had grown long, so the chat goes on in a new one, on its newest turns. Commands it left running may have ended with it.';
+const refusedFor = (why: string): string => `The session with this CLI did not take this line (${why}), so the line is asked once more in a new one, on the chat’s newest turns. If that one takes it, the chat goes on there, and commands the old one left running end with it.`;
 /** A session whose newest prompts failed this many times in a row is let go, so what it holds never keeps a chat from going on. */
 const FAILS = 2;
-const ended = async (live: Live | null): Promise<void> => {
-  live?.wire.close();
-  await live?.owned.close();
-};
 
-type Hearing = Live & { readonly turn: Turn };
-/** A new process and session. Its bridge is told the turn it serves by the owner file, read at each call
- *  (`clients/mcp.ts`), so one bridge serves every turn and holds none between them. */
-const opened = async (o: Options, owner: string, turn: Turn, need: { readonly images: boolean }): Promise<Live> => {
-  const owned = await toolOwner('acp', o.cwd);
-  let wire: Wire | null = null;
-  try {
-    await owned.give(owner);
-    turn.abort.throwIfAborted();
-    const at: { live: Live | null } = { live: null };
-    const child = spawn(o.bin, [...o.args], { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    const now = (): Hearing | null => { const turn = at.live?.turn ?? null; return at.live === null || turn === null ? null : { ...at.live, turn }; };
-    wire = connect(child, (method, params) => { const t = now(); if (t !== null) hear(t, o.front, method, params); }, (method, params) => {
-      const t = now();
-      if (method !== 'session/request_permission') return Promise.resolve(null);
-      return Promise.resolve(t === null ? STOPPED : t.turn.own.permit(t.session, params, t.turn.abort));
-    });
-    turn.abort.addEventListener('abort', wire.close, { once: true });
-    const initialized = await wire.call('initialize', { protocolVersion: VERSION, clientInfo: { name: 'briefy', version: '0.1.0' }, clientCapabilities: {} });
-    agree(initialized, need);
-    // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
-    const launch = turnBridge(owned.file, { ownTools: true });
-    const made = await wire.call('session/new', { cwd: o.cwd, mcpServers: o.alone === true ? [] : [{ name: 'briefy', command: launch.command, args: launch.args, env: Object.entries(launch.env).map(([name, value]) => ({ name, value })) }] });
-    await onModel(wire, made, o);
-    turn.abort.removeEventListener('abort', wire.close);
-    at.live = { wire, owned, session: z.string().min(1).parse(made['sessionId']), initialized, held: heldIn(), told: false, prompts: 0, fails: 0, turn };
-    return at.live;
-  } catch (error) {
-    wire?.close();
-    await owned.close();
-    throw error;
-  }
-};
-
-/** The session is kept from turn to turn, past one that was stopped or failed. An agent that does not answer a stop goes
- *  with its process, so nothing it started runs on, and the next turn opens a new one.
+/** The session is kept from turn to turn, past one that was stopped or failed, at whatever size: the agent compacts its
+ *  own context. An agent that does not answer a stop goes with its process, so nothing it started runs on, and the next
+ *  turn opens a new one.
  *  `holds`: whether the session still has the chat, asked as a turn sits: where it has not, the turn's line brings the
  *  newest turns with it. */
-export const acpProvider = (o: Options): AcpProvider => {
+export const acpProvider = (o: AcpOptions): AcpProvider => {
   let active: Active | null = null;
-  let live: Live | null = null;
+  /** The session the chat is on, and the one it was on while a line that one refused is asked in a new one. */
+  let live: Live | null = null, spare: Live | null = null;
   let closed = false;
   /** Whether the next prompt counts on what the session holds (`holds`), why the next session is a new one, and what stands for the conversation as it is now. */
   let held = false, anew: string | null = null, conversation: object = {};
+  /** How many of the newest prompts failed, in a row. */
+  let fails = 0;
   /** The messages already sent: a turn's later rounds bring its earlier lines again. */
   const sent = new WeakSet<ChatMessage>();
   /** A stopped turn's agent, until it has answered or its process is ended: the next turn waits for it. */
   let settling: Promise<void> = Promise.resolve();
   const unavailable = (): string | null => closed ? 'ACP provider is closed' : active !== null ? 'ACP already has a turn in flight' : null;
-  const letGo = async (why: string): Promise<void> => {
+  /** The session ended, and the chat back on the one a line was being asked again beside, where there is one. */
+  const letGo = async (): Promise<void> => {
     const at = live;
-    [live, conversation, anew] = [null, {}, why];
+    if (spare === null) [live, conversation, anew] = [null, {}, ENDED];
+    else [live, spare] = [spare, null];
     await tryCatch(() => ended(at));
   };
   /** The conversation as it stands: another one from the moment its process is gone. */
   const mind = (): object => {
-    if (live?.wire.alive() === false) void letGo(ENDED);
+    if (live?.wire.alive() === false) void letGo();
     return conversation;
   };
   const holds = async (): Promise<boolean> => {
@@ -188,40 +115,75 @@ export const acpProvider = (o: Options): AcpProvider => {
   const sessionFor = async (req: ChatRequest, owner: string, turn: Turn): Promise<{ readonly at: Live; readonly said: Said }> => {
     const unsent = req.messages.filter((m) => m.role === 'user' && !sent.has(m)), lines = unsent.length > 0 ? unsent : req.messages.slice(-1);
     mind();
-    const kept = live, said = saidOf(lines, kept === null ? opening(req) : ''), need = { images: said.images !== undefined && said.images.length > 0 };
+    const kept = live, said = saidOf(lines, kept === null ? opening(req) : '');
     if (kept !== null) {
-      agree(kept.initialized, need);
+      agree(kept.initialized, pictured(said));
       await kept.owned.give(owner);
       kept.turn = turn;
-    }
-    const at = live = kept ?? await opened(o, owner, turn, need);
+    } else fails = 0;
+    const at = live = kept ?? await opened(o, { owner, turn, ...pictured(said) });
     for (const m of lines) sent.add(m);
     return { at, said };
   };
-  /** What the session is sent, and whether it can go on after it. */
-  const put = async (at: Live, said: Said, feed: Turn['feed']): Promise<boolean> => {
-    const first = at.prompts === 0;
-    at.prompts += 1;
+  /** The session sent its prompt: null once it answered, else why it did not. */
+  const put = async (at: Live, said: Said, { feed }: Turn): Promise<Error | null> => {
     // A session opened after this turn was told it had the chat holds none of it: its next line says so.
     at.told ||= !held;
     held = true;
-    at.held.sent(said);
-    if (first && anew !== null) feed.push({ type: 'unmodeled', kind: 'session', text: anew });
+    if (anew !== null) feed.push({ type: 'unmodeled', kind: 'session', text: anew });
     anew = null;
     const answer = await tryCatch(() => at.wire.call('session/prompt', { sessionId: at.session, prompt: blocks(said) }));
-    if (answer.ok) {
-      at.fails = 0;
-      feed.push({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: answer.value['stopReason'] === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
-      return true;
-    }
-    // Counted as heard, never said again by itself: the agent may have acted on it before it failed.
-    at.fails += 1;
-    const cause = causeOf(answer.error);
-    feed.push({ type: 'error', message: String(answer.error), ...withCause(cause) });
-    return !first && cause === undefined && at.fails < FAILS;
+    at.turn = null;
+    if (!answer.ok) return answer.error;
+    const { stopReason } = answer.value;
+    fails = 0;
+    at.answered ||= stopReason !== 'cancelled';
+    feed.push({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: stopReason === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
+    return null;
+  };
+  type Line = { readonly req: ChatRequest; readonly owner: string; readonly said: Said; readonly turn: Turn };
+  /** **A line its session refused before anything came of it**, asked once in a new session on the chat's newest turns:
+   *  whether the chat goes on there. Where the new one gives nothing either, the chat stays on the session it had. */
+  const askedAnew = async (old: Live, { req, owner, said, turn }: Line, recap: string): Promise<boolean> => {
+    await old.owned.rest();
+    const made = await tryCatch(() => opened(o, { owner, turn, ...pictured(said) }));
+    if (!made.ok) return false;
+    const next = made.value;
+    if (turn.abort.aborted) { await ended(next); return false; }
+    [live, spare] = [next, old];
+    next.told = true;
+    const failed = await put(next, { ...said, content: `${opening(req)}${recap}\n\n${said.content}` }, turn);
+    // Let go already, at a stop it did not answer.
+    if (live !== next) return false;
+    const stays = next.answered || turn.came;
+    [live, spare] = [stays ? next : old, null];
+    await tryCatch(() => ended(stays ? old : next));
+    if (!stays) return false;
+    [conversation, next.answered, fails] = [{}, true, failed === null ? 0 : 1];
+    if (failed !== null) turn.feed.push({ type: 'error', message: String(failed), ...withCause(causeOf(failed)) });
+    return true;
+  };
+  /** What a new session would be told of the chat, where this one refused the line in its own words before anything came of
+   *  it; null where the line is not asked again. A process that ended says nothing of what it did first. */
+  const recapFor = (at: Live, { req, turn }: Line, error: Error): string | null =>
+    (at.answered && !turn.came && error instanceof AcpError && !signedOut(error) ? req.anew?.() ?? null : null);
+  /** The line put to its session, and whether that one can go on after it. */
+  const asked = async (at: Live, line: Line): Promise<boolean> => {
+    const { turn: { abort, feed } } = line, error = await put(at, line.said, line.turn);
+    if (error === null) return true;
+    const lost = signedOut(error), recap = recapFor(at, line, error);
+    // An agent may answer a stop with an error: it has answered.
+    if (abort.aborted) return error instanceof AcpError && !lost;
+    if (recap !== null) {
+      feed.push({ type: 'unmodeled', kind: 'session', text: refusedFor(error.message) });
+      if (await askedAnew(at, line, recap)) return true;
+    } else fails += 1;
+    // Never said again by itself once anything came: the agent may have acted on it before it failed.
+    feed.push({ type: 'error', message: String(error), ...withCause(causeOf(error)) });
+    return at.answered && !lost && fails < FAILS;
   };
   async function* stream(req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
-    const owner = o.toolOwner?.();
+    const owner = o.toolOwner?.() ?? '';
     const no = unavailable() ?? refusal(o, req, owner);
     if (no !== null) { yield { type: 'error', message: no }; return; }
     const stop = new AbortController();
@@ -229,7 +191,7 @@ export const acpProvider = (o: Options): AcpProvider => {
     const done = Promise.withResolvers<undefined>();
     active = { stop, finished: done.promise };
     const feed = channel<StreamEvent>(), own = acpOwn(o.own, o.cwd);
-    const turn: Turn = { feed, own, beat: heartbeat(own.busy, () => { feed.push({ type: 'alive' }); }), abort };
+    const turn: Turn = { feed, own, beat: heartbeat(own.busy, () => { feed.push({ type: 'alive' }); }), abort, came: false };
     /** Whether the session can go on after this prompt; null until it is sent. */
     const ran: { prompt: Promise<boolean> | null; over: boolean } = { prompt: null, over: false };
     const cancel = (): void => {
@@ -241,9 +203,9 @@ export const acpProvider = (o: Options): AcpProvider => {
     try {
       await settling;
       abort.throwIfAborted();
-      const { at, said } = await sessionFor(req, owner ?? '', turn);
+      const { at, said } = await sessionFor(req, owner, turn);
       abort.throwIfAborted();
-      ran.prompt = put(at, said, feed).finally(() => { ran.over = true; feed.close(); });
+      ran.prompt = asked(at, { req, owner, said, turn }).finally(() => { ran.over = true; feed.close(); });
       yield* feed;
     } catch (error) {
       yield { type: 'error', message: `ACP: ${String(error)}`, ...withCause(causeOf(error)) };
@@ -265,31 +227,16 @@ export const acpProvider = (o: Options): AcpProvider => {
     // Counted from the stop, and before the file is written.
     const answered = prompt === null ? null : within(prompt, STOP_MS);
     const unowned = o.alone !== true && await at.owned.rest();
-    const goesOn = unowned && (await answered) === true && at.wire.alive(), full = at.held.full();
-    if ((!goesOn || full) && live === at) await letGo(goesOn ? FULL : ENDED);
+    const goesOn = unowned && (await answered) === true && at.wire.alive();
+    if (!goesOn && live === at) await letGo();
   };
   return { id: 'acp', toolMode: 'managed', keepsHistory: true, ownEffort: true, holds, threadOf: mind, stream, close: async () => {
     closed = true;
     const turn = active;
     turn?.stop.abort();
     await turn?.finished;
-    await ended(live);
+    await Promise.all([live, spare].map(ended));
     await settling;
     live = null;
   } };
-};
-
-const hear = ({ session, initialized, held, turn: { feed, own, beat } }: Hearing, front: string | undefined, method: string, params: Record<string, unknown>): void => {
-  if (method !== 'session/update') return;
-  const p = update.safeParse(params);
-  if (!p.success || p.data.sessionId !== session) return;
-  beat.stirred();
-  const u = p.data.update;
-  held.heard(u);
-  own.observe(u);
-  const content = textContent.safeParse(u['content']);
-  if (u['sessionUpdate'] === 'agent_message_chunk' && content.success) feed.push({ type: 'delta', text: content.data.text });
-  else if (u['sessionUpdate'] === 'agent_thought_chunk' && content.success) feed.push({ type: 'doing', text: content.data.text });
-  const plain = plainOf(speakerOf(front, initialized), u);
-  if (plain !== null) feed.push(plain);
 };

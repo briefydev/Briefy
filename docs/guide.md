@@ -1629,7 +1629,7 @@ in the sandbox too:
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
   before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
-  A chat on Cursor or Copilot starts a new session at 120,000 tokens, since neither CLI tells Briefy its window.
+  A chat on Cursor or Copilot keeps its session at any size: that CLI compacts its own.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 24 hours, which the card says. It is your card on every dial, full-auto too, even for a command that only reads, and that
@@ -1702,7 +1702,9 @@ in the sandbox too:
   - Full-auto is set at this computer: a phone can move the mode only toward more asking.
   - Where you have Codex's own memory on, it learns from your session and not from the other one.
   - A restart of Briefy opens both sessions new, on a summary of the chat's newest turns. On Cursor and Copilot a session
-    also starts new, and a note says why, when its process has ended or when it has grown long. The summary names the
+    also starts new, and a note says why, when its process has ended. Where a session that has answered refuses a line
+    before anything came of it, the line is asked once more in a new session, on that summary, with the reason shown: the
+    chat goes on there if the new session takes the line, and stays on the old one if it does not. The summary names the
     pictures of earlier lines and does not send them again: attach one once more if the chat needs it.
 
 ### What runs with no sandbox, and why
