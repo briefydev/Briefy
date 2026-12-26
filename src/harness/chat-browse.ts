@@ -126,7 +126,7 @@ const requestForChat = (store: Store, id: string, lease: Leased): Result<NativeR
 const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promise<Result<T, string>> => {
   let lease: Leased | null = null;
   try {
-    const acquired = await claimChat({ o, turn, id, pick });
+    const asked = performance.now(), acquired = await claimChat({ o, turn, id, pick }), borrowedMs = performance.now() - asked;
     if (!acquired.ok) return acquired;
     lease = acquired.value;
     if (chatStopped(turn)) return err(stopLine);
@@ -135,7 +135,7 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
     if (drive === null || drive === undefined) return err('this browse worker cannot receive drive continuations');
     const request = requestForChat(d.store, id, lease);
     if (!request.ok) return request;
-    const result = await driveInSession(drive, () => work(drive), chatTurn(d, turn, lease, request.value), turn.signal);
+    const result = await driveInSession(drive, () => work({ ...drive, borrowedMs }), chatTurn(d, turn, lease, request.value), turn.signal);
     return result.ok ? result.value : result;
   } finally {
     await releaseChat(o, id, lease, { native: pick.adapter === 'codex-native' });

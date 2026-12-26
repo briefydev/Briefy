@@ -1,0 +1,80 @@
+// A chat's Send is off until something is written, and the words a goal writes stand beside it. The goal's own typing is
+// not a change it stops for: the message goes out once, on one plan and one card. Whom it goes to is.
+import { expect } from 'vitest';
+import { serveApp } from '../evals/app-fixture.js';
+import { evaluate } from '../evals/browser-fixture.js';
+import { attachTab, onStand } from '../evals/browser-stand.js';
+import { held } from '../evals/kit.js';
+import { ok } from '../core/result.js';
+import { onHost } from '../workers/jail-fixture.js';
+import { goalsOn } from './goals.js';
+
+const WORDS = 'hello there', HOST = 'chat.test';
+const chatPage = (around: 'form' | 'div'): string => `<!doctype html><title>Chat</title><main><h1>Chat</h1><div id="list"></div>
+<${around}><p>To <b id="to">Ada</b></p><div id="box" role="textbox" aria-label="Message" contenteditable="true"></div><button id="send" type="button" disabled>Send now</button></${around}></main><script>
+const at = (id) => document.getElementById(id);
+const send = async () => {
+  const text = at('box').textContent, to = at('to').textContent;
+  at('box').textContent = ''; at('send').disabled = true;
+  await fetch('/send?' + new URLSearchParams({ to, text }));
+  at('list').append(Object.assign(document.createElement('p'), { textContent: 'You: ' + text }));
+};
+at('box').addEventListener('input', () => { at('send').disabled = at('box').textContent === ''; });
+at('box').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); void send(); } });
+at('send').addEventListener('click', () => { void send(); });
+</script>`;
+
+/** The planner's one plan for the page, by the refs its prompt lists: written, sent, and checked at the end. */
+const planOf = (prompt: string, by: 'button' | 'key'): string => {
+  const ref = (line: string): string => new RegExp(`${line}[^\\n]*?\\[(e\\d+)\\]`, 'u').exec(prompt)?.[1] ?? 'none';
+  const box = ref('textbox "Message"'), sends = { does: 'changes', outcome: 'sends the message' };
+  return JSON.stringify({ steps: [
+    { step: 'click', ref: box, does: 'reads' }, { step: 'type', ref: box, text: WORDS },
+    by === 'key' ? { step: 'key', text: 'Enter', ...sends } : { step: 'click', ref: ref('button "Send now"'), ...sends },
+    { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: `You: ${WORDS}` },
+  ] });
+};
+
+onHost('a goal sends a chat message once, on one plan and one card, and none to somebody it was not shown', async () => {
+  const sent: string[] = [];
+  const served = () => serveApp({
+    routes: { '/form': chatPage('form'), '/plain': chatPage('div'), '/enter': chatPage('form'), '/renamed': chatPage('form') },
+    apis: { '/send': ({ query }) => { sent.push(`${query.get('to') ?? ''}: ${query.get('text') ?? ''}`); return { status: 200, body: {} }; } },
+  });
+  const groups = await onStand('goal-sends', served, (s, chrome, f) => {
+    const site = f.origin.replace('127.0.0.1', HOST);
+    const goal = async (path: string, o: { readonly by?: 'button' | 'key'; readonly underCard?: () => Promise<unknown> } = {}) => {
+      sent.length = 0;
+      const told = { plans: 0, verdicts: 0, cards: 0 };
+      const goals = goalsOn({
+        link: () => s.link(), caller: `sends${path}`, mode: 'browse', zoom: null, looks: null, sites: null, workflows: null,
+        flows: { get: () => null, onSite: () => [], everywhere: () => [], put: () => 1, ran: () => undefined, drop: () => undefined, module: () => undefined },
+        once: (prompt) => { told.plans += 1; return Promise.resolve(ok(told.plans === 1 ? planOf(prompt, o.by ?? 'button') : '{"steps":[]}')); },
+        cheap: () => { told.verdicts += 1; return Promise.resolve(ok(JSON.stringify({ pass: false, reason: 'no message was sent' }))); },
+        profile: () => 'full-auto', memory: () => [], question: () => Promise.resolve(''), spent: () => 0, log: () => undefined,
+        card: async () => { told.cards += 1; await o.underCard?.(); return 'allowed'; },
+      });
+      const ended = await goals.do(`Send “${WORDS}” to Ada`, `${site}${path}`);
+      return { done: ended.ok && ended.value.done, line: ended.ok ? ended.value.line : ended.error, sent: [...sent], ...told };
+    };
+    const once = { done: true, sent: [`Ada: ${WORDS}`], plans: 1, verdicts: 0, cards: 1 };
+    const sends = (path: string, by: 'button' | 'key'): readonly [string, () => Promise<ReturnType<typeof held>>] => [path, async () => {
+      const got = await goal(path, { by });
+      expect(got, got.line).toMatchObject(once);
+      return held([['the message was sent once', true]]);
+    }];
+    return [
+      sends('/form', 'button'), sends('/plain', 'button'), sends('/enter', 'key'),
+      ['/renamed', async () => {
+        const got = await goal('/renamed', { underCard: async () => {
+          const page = await attachTab(chrome, `${site}/renamed`);
+          if (page === null) throw new Error('the goal has no tab on the page');
+          await evaluate(chrome, page, `document.getElementById('to').textContent = 'Bob'`);
+        } });
+        expect(got, got.line).toMatchObject({ done: false, sent: [], cards: 1 });
+        return held([['nothing was sent', true]]);
+      }],
+    ];
+  }, { args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`] });
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['/form', true], ['/plain', true], ['/enter', true], ['/renamed', true]]);
+}, 120_000);
