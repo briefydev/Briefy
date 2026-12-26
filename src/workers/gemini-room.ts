@@ -27,14 +27,14 @@ import { PTY } from '../core/budgets.js';
 import { isObject } from '../core/schema.js';
 import { cliVersion } from '../providers/cli-bins.js';
 import type { RoomCli, RoomDoor } from './adapter.js';
-import { CONTEXT, extensionsLeft, GEMINI_READS, geminiBeside, geminiBoxes, geminiFolder, geminiOwnStart, geminiTrust, ownSettings, machineVariables, silencedBy, theirSettings } from './gemini-own.js';
+import { CONTEXT, extensionsLeft, GEMINI_READS, geminiBeside, geminiBoxes, geminiFolder, geminiKeySaid, geminiOwnStart, geminiPays, geminiTrust, googleBox, ownSettings, machineVariables, silencedBy, theirSettings } from './gemini-own.js';
 import { LONGEST_S, type HookDialect } from './hooks.js';
 import { unjailed } from './jail.js';
 import { isThere } from './own-links.js';
 import { NeedsSandbox, UNASKED } from './own-start.js';
 import { createLoginMask } from './egress-link.js';
 import type { RoomVersions } from './room-cli.js';
-import { firstArg, roomDoor, sessionArgs, type Opening, type Readied } from './room-door.js';
+import { firstArg, givenKey, roomDoor, sessionArgs, type Opening, type Readied } from './room-door.js';
 import type { Titles } from './room-signals.js';
 import type { Refusal } from './room-refusal.js';
 import { asRoom, type EventMap, hooksFor, reasonOf, roomHome, roomWord, textField, writeInstructionsTo, writeMade } from './room-home.js';
@@ -189,11 +189,13 @@ const unheardIn = async (home: string): Promise<string | null> => (await isThere
 const notLoaded = (version: string, why: string): string => `Gemini${version} did not load Briefy’s extension (${why}), ${UNASKED}`;
 /** A room's home made ready: what the user keeps in theirs where it has no sandbox, and Briefy's extension. */
 const prepared: NonNullable<RoomDoor['prepare']> = async (room) => {
-  const said = await geminiBeside(room.home, room.own, variablesOf(room.environment));
-  if (room.own === undefined) return [...said, ...(await extensionsLeft(variablesOf(room.environment))), ...(await linked(room))];
+  const env = variablesOf(room.environment), paid = { env, keyed: givenKey(room.opening) }, google = room.own === undefined ? null : googleBox(room.cwd, paid);
+  if (google !== null) throw new NeedsSandbox(google);
+  const said = await geminiBeside(room.home, room.own, env);
+  if (room.own === undefined) return [...said, ...(await extensionsLeft(env)), ...(await linked(room))];
   const why = await unloaded(room, LINK_S);
   if (why !== null) throw new NeedsSandbox(notLoaded('', why));
-  return said;
+  return [...said, ...geminiKeySaid(paid)];
 };
 
 /** Whether this Gemini loads Briefy's extension on the user's settings, tried in a home of its own: only its hook hears of the
@@ -217,6 +219,7 @@ export const geminiRoom = roomDoor({
   prepare: prepared,
   unheld,
   own: geminiOwnStart,
+  ownLogin: geminiPays,
   reads: GEMINI_READS,
   boxes: geminiBoxes,
   // Gemini tells its start as it draws its screen, before it takes a prompt and whether or not it asks about trust (0.74.1).

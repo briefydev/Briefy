@@ -9,7 +9,7 @@ import { GEMINI_READS, geminiBeside, geminiBoxes, geminiOwnStart, geminiTrust } 
 import { geminiHome } from './gemini-room.js';
 import { roomOnlyAdapters } from './index.js';
 import { onHost } from './jail-fixture.js';
-import { boxedAsSaid, cutCheckout, OWN, written, type BoxedCase } from './own-fixture.js';
+import { boxedAsSaid, cutCheckout, OWN, tabDoor, written, type BoxedCase } from './own-fixture.js';
 import { unjailed } from './jail.js';
 import { TerminalEnvironment } from './terminal-env.js';
 import { NeedsSandbox, type OwnStart } from './own-start.js';
@@ -24,9 +24,6 @@ const theirs = async (files: Readonly<Record<string, string>>): Promise<string> 
   written(join(home, '.gemini'), files);
   return home;
 };
-
-/** What a program in the tab can reach with the key given to Briefy. */
-const KEY: unknown = expect.stringMatching(/GEMINI_API_KEY .*GOOGLE_GEMINI_BASE_URL/u);
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -54,7 +51,7 @@ describe('what it takes from the user’s setup', () => {
   it('says what is still asked and what is left out, by name', async () => {
     const repo = realpathSync(await tempRepo());
     await theirs({ '.env': 'NAME=value\n', 'extensions/one/gemini-extension.json': '{}', 'extensions/extension-enablement.json': '{}' });
-    expect((await geminiOwnStart(repo, process.env)).said).toEqual([expect.stringMatching(/asks you first$/u), expect.stringMatching(/^your Gemini extensions are left out: one\. /u), expect.stringMatching(/\.env are left out/u), KEY, expect.stringMatching(/private notes for this project/u)]);
+    expect((await geminiOwnStart(repo, process.env)).said).toEqual([expect.stringMatching(/asks you first$/u), expect.stringMatching(/^your Gemini extensions are left out: one\. /u), expect.stringMatching(/\.env are left out/u), expect.stringMatching(/private notes for this project/u)]);
   });
 });
 
@@ -105,7 +102,7 @@ describe('its home', () => {
     vi.stubEnv('GEMINI_CLI_SYSTEM_SETTINGS_PATH', '/no/such/settings.json');
     written(cwd, { '.gemini/settings.json': '{"hooksConfig":{"enabled":false}}' });
     const own = await geminiOwnStart(cwd, process.env);
-    expect(own.said).toEqual([expect.stringMatching(/turn all hooks off, so Gemini is told not to trust it here/u), KEY, expect.stringMatching(/private notes/u)]);
+    expect(own.said).toEqual([expect.stringMatching(/turn all hooks off, so Gemini is told not to trust it here/u), expect.stringMatching(/private notes/u)]);
     expect(geminiHome({ home, facts, cwd, token: null, masked: null, own })['GEMINI_CLI_TRUST_WORKSPACE']).toBe('false');
   });
 
@@ -134,6 +131,49 @@ describe('its home', () => {
     symlinkSync(elsewhere, join(own, '.gemini', 'skills'));
     await geminiBeside(home, OWN, process.env);
     expect([readlinkSync(join(home, '.gemini', 'skills')), readlinkSync(join(own, '.gemini', 'skills'))]).toEqual([join(own, '.gemini', 'skills'), elsewhere]);
+  });
+});
+
+describe('the user’s own login', () => {
+  const NONE = '/no/such/settings.json', GOOGLE = 'oauth-personal';
+  const chosen = (selectedType: string): string => JSON.stringify({ security: { auth: { selectedType } } });
+  /** The door's home made ready on a Gemini that loads everything, on this key given to Briefy: what its row says. */
+  const opens = async (token: string | null, { cwd, env = {} }: { readonly cwd?: string; readonly env?: Readonly<Record<string, string>> } = {}): Promise<unknown> => {
+    const home = await tempDir(), file = join(home, 'gemini');
+    writeFileSync(file, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const environment = TerminalEnvironment.from({ GEMINI_CLI_HOME: process.env['GEMINI_CLI_HOME'] ?? '', GEMINI_CLI_SYSTEM_SETTINGS_PATH: NONE, ...env });
+    return tabDoor('gemini').prepare?.({ home, cwd: cwd ?? home, file, jail: unjailed(), reads: () => true, own: OWN, environment, opening: { session: '', resume: false, token } });
+  };
+
+  it.each([
+    ['none', undefined, {}, true], ['a key', 'gemini-api-key', {}, true], ['Vertex AI', 'vertex-ai', {}, true],
+    ['Google’s sign-in', GOOGLE, {}, false], ['Google’s sign-in, by their terminal', undefined, { GOOGLE_GENAI_USE_GCA: 'true' }, false],
+  ])('pays for a session with no sandbox by their settings: %s', async (_what, type, env, pays) => {
+    await theirs({ 'settings.json': type === undefined ? '{}' : chosen(type) });
+    vi.stubEnv('GOOGLE_GENAI_USE_GCA', undefined);
+    for (const [name, value] of Object.entries({ GEMINI_CLI_SYSTEM_SETTINGS_PATH: NONE, ...env })) vi.stubEnv(name, value);
+    expect(tabDoor('gemini').ownLogin?.()).toBe(pays);
+  });
+
+  onHost('is no sign-in with Google, by the user’s settings, their terminal or the project’s, and a key given to Briefy comes first', async () => {
+    const cwd = await tempDir(), NEEDED = /^Gemini is set to sign in with Google here, .* a key alone$/u, KEY: unknown = expect.stringMatching(/GEMINI_API_KEY .*GOOGLE_GEMINI_BASE_URL/u);
+    await theirs({ 'settings.json': chosen(GOOGLE) });
+    await expect(opens(null)).rejects.toThrow(NeedsSandbox);
+    await expect(opens(null)).rejects.toThrow(NEEDED);
+    expect(await opens('a-key')).toEqual([KEY]);
+    await theirs({});
+    await expect(opens(null, { env: { GOOGLE_GENAI_USE_GCA: 'true' } })).rejects.toThrow(NEEDED);
+    expect(await opens('a-key', { env: { GOOGLE_GENAI_USE_GCA: 'true' } })).toEqual([KEY]);
+    // The project's settings outrank the login that a given key is set up as.
+    written(cwd, { '.gemini/settings.json': chosen(GOOGLE) });
+    for (const token of [null, 'a-key']) await expect(opens(token, { cwd })).rejects.toThrow(NEEDED);
+  });
+
+  onHost('says that a key saved inside Gemini is asked for once more, only where Gemini would look for one', async () => {
+    await theirs({ 'settings.json': chosen('gemini-api-key') });
+    expect([await opens(null), await opens(null, { env: { GEMINI_API_KEY: 'theirs' } })]).toEqual([[expect.stringMatching(/asks for it here once$/u)], []]);
+    await theirs({});
+    expect(await opens(null)).toEqual([]);
   });
 });
 

@@ -8,7 +8,7 @@ import type { RoomDoor } from './adapter.js';
 import { NO_RULES } from './claude-settings.js';
 import { real } from './jail-paths.js';
 import { textIn } from './room-home.js';
-import { commentedIn, saidOf, sandboxes, sectionOf, shellIn, type Settings } from './gemini-own.js';
+import { commentedIn, loginIn, saidOf, sandboxes, sectionOf, shellIn, type Settings } from './gemini-own.js';
 import { isThere } from './own-links.js';
 import { keySaid, UNASKED, type OwnStart } from './own-start.js';
 import { handOver } from './qwen-agents.js';
@@ -63,10 +63,20 @@ export const qwenBoxes: NonNullable<RoomDoor['boxes']> = async ({ repo, env }) =
   return settingsBox(repo, env);
 };
 
+/** The login with a Qwen account, in Qwen's settings. */
+const ACCOUNT = 'qwen-subscription';
+/** Whether a session with no sandbox may run on what the user's own Qwen does: any key or coding plan, and never a Qwen account. */
+export const qwenPays = (): boolean => loginIn(theirSettings(process.env)) !== ACCOUNT;
+/** Why a session with no key given to Briefy has the sandbox for its login, or null. */
+export const accountBox = (checkout: string, env: NodeJS.ProcessEnv): string | null =>
+  ([theirSettings(env), commentedIn(join(checkout, FOLDER, SETTINGS))].some((settings) => loginIn(settings) === ACCOUNT) ? 'Qwen is set to use a Qwen account here, and without the sandbox it runs on a key alone' : null);
+
 const LOGIN = 'Qwen runs here on the key given to Briefy, at the Model Studio address in your Qwen settings, or at its mainland China address where they name none';
 const MEMORY = 'this tab does not use what your Qwen has saved in its memory, and what it saves here stays with the tab';
+/** What the row says of a key given to Briefy, which the session runs on. */
+export const QWEN_KEY_SAID: readonly string[] = [LOGIN, keySaid('OPENAI_API_KEY', 'OPENAI_BASE_URL', 'that Model Studio address')];
 /** Qwen reads its own list of trusted folders, and asks where that says it should. */
-export const qwenOwnStart = (): Promise<OwnStart> => Promise.resolve({ trusts: null, hooks: true, rules: NO_RULES, memory: null, hooksClosed: null, said: [LOGIN, keySaid('OPENAI_API_KEY', 'OPENAI_BASE_URL', 'that Model Studio address'), MEMORY] });
+export const qwenOwnStart = (): Promise<OwnStart> => Promise.resolve({ trusts: null, hooks: true, rules: NO_RULES, memory: null, hooksClosed: null, said: [MEMORY] });
 
 /** What Qwen goes by for the folder, from the user's own list. It asks only where a setting says that folders are asked about. */
 export const qwenTrust: NonNullable<RoomDoor['trust']> = ({ cwd, env }) => {

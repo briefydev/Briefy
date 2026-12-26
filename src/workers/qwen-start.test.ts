@@ -15,16 +15,21 @@ import { TerminalEnvironment } from './terminal-env.js';
 const QWENS = ['0.31.1'] as const;
 const RUN_MS = 3 * PTY.qwenFirstHookMs;
 
+/** The login the user's settings choose and their terminal's variables for it. Nothing answers at that address. */
+const LOGINS = [
+  { what: 'a key of theirs', settings: { security: { auth: { selectedType: 'openai' } } }, env: { OPENAI_API_KEY: 'placeholder', OPENAI_BASE_URL: 'http://127.0.0.1:9', OPENAI_MODEL: 'model' } },
+  { what: 'no login and no key', settings: {}, env: {} },
+] as const;
+
 describe('a Qwen session with no sandbox', () => {
-  for (const version of QWENS) onHost(`is heard on the user’s own folder within the time it has (${version})`, { timeout: RUN_MS }, async (ctx) => {
+  for (const version of QWENS) for (const { what, settings, env } of LOGINS) onHost(`is heard on the user’s own folder within the time it has, on ${what} (${version})`, { timeout: RUN_MS }, async (ctx) => {
     const file = onPath(`qwen-${version}`), door = roomOnlyAdapters().find((each) => each.capability.id === 'qwen')?.room;
     needs(ctx, { [`Qwen Code ${version} on the PATH as qwen-${version}`]: file !== null });
     if (file === null || door === undefined) throw new Error('Qwen has no sessions');
     const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout'));
-    written(join(root, '.qwen'), { 'settings.json': JSON.stringify({ security: { auth: { selectedType: 'openai' } } }) });
-    // Nothing answers there.
-    const environment = TerminalEnvironment.from({ PATH: process.env['PATH'] ?? '', HOME: root, TERM: 'xterm-256color', OPENAI_API_KEY: 'placeholder', OPENAI_BASE_URL: 'http://127.0.0.1:9', OPENAI_MODEL: 'model' });
+    written(join(root, '.qwen'), { 'settings.json': JSON.stringify(settings) });
+    const environment = TerminalEnvironment.from({ PATH: process.env['PATH'] ?? '', HOME: root, TERM: 'xterm-256color', ...env });
     const o = opensIn(door, PTY.qwenFirstHookMs, { cwd, workerId: 'qwen-first', vendorHome: join(root, 'home'), environment });
-    await runsUntilClosed(await firstHook(`Qwen ${version}`, () => heardFirst(o, newSession(file))));
+    await runsUntilClosed(await firstHook(`Qwen ${version} on ${what}`, () => heardFirst(o, newSession(file))));
   });
 });

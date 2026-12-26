@@ -22,6 +22,10 @@ const doorOf = () => tabDoor('qwen');
 /** The user's own Qwen folder with these settings, as the environment names it. */
 const theirs = async (settings: unknown, more?: Readonly<Record<string, string>>): Promise<{ readonly QWEN_HOME: string }> => ({ QWEN_HOME: await settingsFolder(settings, more) });
 
+/** The door's home made ready for a session with no sandbox, on this key given to Briefy: what its row says. */
+const opens = async (env: { readonly QWEN_HOME: string }, token: string | null, cwd?: string): Promise<unknown> =>
+  doorOf().prepare?.({ home: await tempDir(), cwd: cwd ?? await tempDir(), file: '/cli', jail: unjailed(), reads: () => true, own: await qwenOwnStart(), environment: TerminalEnvironment.from({ ...env }), opening: { session: '', resume: false, token } });
+
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('its start', () => {
@@ -67,7 +71,31 @@ describe('its start', () => {
       return [settings, given['OPENAI_BASE_URL']];
     }));
     for (const [i, baseUrl] of [INTL, CHINA, CHINA].entries()) expect(found[i]).toMatchObject([{ security: { auth: { selectedType: 'openai', baseUrl } } }, baseUrl]);
-    expect((await qwenOwnStart()).said).toEqual([expect.stringMatching(/^Qwen runs here on the key given to Briefy/u), expect.stringMatching(/OPENAI_API_KEY .*OPENAI_BASE_URL/u), expect.stringMatching(/does not use what your Qwen has saved in its memory/u)]);
+  });
+
+  it('says what a key given to Briefy is used for only where one was, and has a session on the user’s own login write no other', async () => {
+    const MEMORY: unknown = expect.stringMatching(/does not use what your Qwen has saved in its memory/u), env = await theirs({ security: { auth: { selectedType: 'openai', apiKey: 'sk-theirs' } } });
+    expect(await opens(env, null)).toEqual([MEMORY]);
+    expect(await opens(env, 'sk-given')).toEqual([expect.stringMatching(/^Qwen runs here on the key given to Briefy/u), expect.stringMatching(/OPENAI_API_KEY .*OPENAI_BASE_URL/u), MEMORY]);
+    const { given, settings } = await start(env, false);
+    expect([given['OPENAI_API_KEY'], given['OPENAI_BASE_URL'], objectIn(join(env.QWEN_HOME, 'settings.json')), settings['security']]).toEqual([undefined, undefined, { security: { auth: { selectedType: 'openai', apiKey: 'sk-theirs' } } }, undefined]);
+  });
+});
+
+describe('the user’s own login', () => {
+  const chosen = (selectedType: string): unknown => ({ security: { auth: { selectedType } } }), ACCOUNT = 'qwen-subscription';
+  it.each([['none', undefined, true], ['a key', 'openai', true], ['a Qwen account', ACCOUNT, false]])('pays for a session with no sandbox by their settings: %s', async (_what, type, pays) => {
+    vi.stubEnv('QWEN_HOME', (await theirs(type === undefined ? {} : chosen(type))).QWEN_HOME);
+    expect(doorOf().ownLogin?.()).toBe(pays);
+  });
+
+  it('is no Qwen account, by the user’s settings or the project’s, unless a key was given to Briefy', async () => {
+    const cwd = await tempDir(), plain = await theirs({}), account = await theirs(chosen(ACCOUNT)), NEEDED = /^Qwen is set to use a Qwen account here, .* a key alone$/u;
+    await expect(opens(account, null, cwd)).rejects.toThrow(NeedsSandbox);
+    await expect(opens(account, null, cwd)).rejects.toThrow(NEEDED);
+    written(cwd, { '.qwen/settings.json': JSON.stringify(chosen(ACCOUNT)) });
+    await expect(opens(plain, null, cwd)).rejects.toThrow(NEEDED);
+    for (const env of [account, plain]) expect(await opens(env, 'sk-given', cwd)).toHaveLength(3);
   });
 });
 
