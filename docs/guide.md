@@ -675,6 +675,11 @@ Cursor and Copilot say which models they offer only in a chat that is open. The 
 join `/model` under its name, and Briefy keeps the list. Its first row leaves the choice to the CLI. If the CLI no longer
 offers the model you chose, the chat says so and does not answer on another one.
 
+The models of the Codex you installed join `/model` under its name in the same way, once a chat on it has started. A pick
+keeps the conversation and what runs in it: your next line is answered on the new model, on both of the chat's threads.
+The first row goes back to the model your Codex settings name. An effort the new model does not have is left at that
+model's own. The picked model is kept over a restart.
+
 Codex agent tabs check the installed CLI's model settings before opening and send effort settings in the format accepted by
 the sharing connection. Model and effort choices stay yours, including when reopening a saved session. After this
 update, existing rooms move to the updated background process when idle; busy turns continue on their current process.
@@ -1608,6 +1613,9 @@ in the sandbox too:
   and without your yes the command is not sent. A use that only shows something, writes a file or ends the sharing needs
   no card. If one of their commands changes the session's mode or permissions, Briefy puts them back
   and says so: `/mode` is what changes them here.
+  On Codex these are the skills Codex lists for the chat's folder and has enabled, each with where it comes from: you,
+  this project, Codex or your administrator. A plugin's skills are not among them, because the chat runs without
+  plugins.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
