@@ -122,6 +122,7 @@ export type DoorSpec = {
   readonly slowStart?: RoomDoor['slowStart'];
   readonly trust?: RoomDoor['trust'];
   readonly signedOut?: RoomDoor['signedOut'];
+  readonly hookOff?: RoomDoor['hookOff'];
   readonly hooksAwaitTrust?: RoomDoor['hooksAwaitTrust'];
   readonly heardHere?: RoomDoor['heardHere'];
   readonly args: (r: RoomSpawn, home: string, masked: Masked | null) => readonly string[];
@@ -152,7 +153,7 @@ const releaseOf = (r: { readonly file: () => string | null; readonly update: str
 };
 
 /** What a door says of its sessions with no sandbox, where it has any. */
-const OPEN = ['own', 'ownLogin', 'ownKeys', 'asStarted', 'reads', 'boxes', 'firstHookMs', 'slowStart', 'trust', 'signedOut', 'hooksAwaitTrust', 'heardHere'] as const;
+const OPEN = ['own', 'ownLogin', 'ownKeys', 'asStarted', 'reads', 'boxes', 'firstHookMs', 'slowStart', 'trust', 'signedOut', 'hookOff', 'hooksAwaitTrust', 'heardHere'] as const;
 const openOf = (spec: DoorSpec): Pick<RoomDoor, typeof OPEN[number]> => Object.fromEntries(OPEN.flatMap((key) => (spec[key] === undefined ? [] : [[key, spec[key]]])));
 
 /** How its hooks speak, and what is said where they do not. */

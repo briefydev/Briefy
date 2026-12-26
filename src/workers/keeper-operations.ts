@@ -4,6 +4,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { frameParams } from '../core/rpc.js';
 import type { Worker } from './adapter.js';
 import type { Underway } from './first-hook.js';
+import type { HookOff } from './hook-off.js';
 import type { LeftAsking } from './keeper-left.js';
 import { keeperNews, keeperOpen, keeperSize, type KeeperOpen } from './keeper-wire.js';
 import { KEYS_UNSENT, TEXT_WAITS, type TrustAsked } from './trust-asked.js';
@@ -17,6 +18,8 @@ export type HeldRoom = { readonly worker: Worker; readonly data: KeeperOpen; rea
   readonly askedAs?: string;
   /** What waits for the user's answer to a question of its CLI's about trust, and says so on its row. */
   readonly trust?: { readonly waits: TrustAsked; readonly say: (line: string) => void };
+  /** Whether the user has Briefy's hook switched off in its CLI, as its row says. */
+  readonly off?: HookOff;
   /** Closes it and its proxy, once however often it is called. It takes no more input from the moment this is called.
    *  `first`: done before its program is closed. */
   readonly end: (first?: () => Promise<unknown>) => Promise<void>; readonly ending: () => boolean };

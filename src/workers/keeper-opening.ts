@@ -14,6 +14,7 @@ import { CLOSED, heardElsewhere, heardFirst, UNHEARD, Unheard, type Underway } f
 import { jailFor } from './jail.js';
 import type { LeftAsking } from './keeper-left.js';
 import { endOf, endRoom, type HeldRoom } from './keeper-operations.js';
+import { hookOff, type HookOff } from './hook-off.js';
 import { keeperRoom } from './keeper-packet.js';
 import { pushOver } from './keeper-push.js';
 import { BOXED, NOT_TAKEN_IN, startOf, STAYS_SANDBOXED, type Environments, type SessionsHeld, type Start } from './keeper-start.js';
@@ -22,7 +23,7 @@ import { sessionMark } from './owned.js';
 import { keepsOwnKeys, loginMissing } from './own-login.js';
 import { NeedsSandbox, type OwnStart } from './own-start.js';
 import { roomHome } from './room-home.js';
-import { lastAsked, sessionCalls } from './session-calls.js';
+import { lastAsked, sessionCalls, readsAt } from './session-calls.js';
 import { TEXT_WAITS, trustAsked } from './trust-asked.js';
 
 const LISTEN_MS = 5000;
@@ -59,9 +60,10 @@ const proxyListening = async (proxy: Egress): Promise<boolean> => {
   return proxy.port() > 0;
 };
 
+const offOf = (off: HookOff | undefined): readonly string[] => { const line = off?.line() ?? null; return line === null ? [] : [line]; };
 /** What an open is answered: `notes` are said on the row with what its setup left out, and only by this answer. */
 const status = (h: HeldRoom, notes: readonly string[] = []): unknown => {
-  const setup = h.news.get('setup'), said = [...(setup?.kind === 'setup' ? [setup.said] : []), ...notes];
+  const setup = h.news.get('setup'), said = [...(setup?.kind === 'setup' ? [setup.said] : []), ...notes, ...offOf(h.off)];
   const news = [...h.news.values()].filter((n) => n.kind !== 'setup');
   return { size: h.worker.screen?.size, live: h.worker.screen?.live() === true, open: h.open, asks: h.trust?.waits.undecided() === true, news: [...news, ...(said.length === 0 ? [] : [{ kind: 'setup', said: said.join(' · ') }])] };
 };
@@ -118,7 +120,7 @@ const programOf = async (door: RoomDoor, waitMs: number | undefined, { options, 
   await say();
   return door.open(options, room);
 };
-type Starting = { readonly door: RoomDoor; readonly start: Start; readonly egress: Egress; readonly environment: SpawnOptions['environment']; readonly last: ReturnType<typeof lastAsked>; readonly askedAs?: string | undefined; readonly unheard?: After | undefined };
+type Starting = { readonly door: RoomDoor; readonly reads: RoomDoor['reads']; readonly start: Start; readonly egress: Egress; readonly environment: SpawnOptions['environment']; readonly last: ReturnType<typeof lastAsked>; readonly askedAs?: string | undefined; readonly unheard?: After | undefined };
 /** What the user reads while a CLI's hook is waited for. */
 const waitsFor = (adapter: string, { undecided, door }: Pick<Given, 'undecided'> & { readonly door: Pick<RoomDoor, 'hooksAwaitTrust'> }): string => {
   const { name } = cliFace(adapter);
@@ -192,9 +194,10 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     news.set('setup', told);
     void ask('news', { workerId: s.workerId, news: told });
   };
-  const openOptions = (s: KeeperOpen, { start, door, environment, last }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'asksIn' | 'calls'> => (!start.open ? {} : {
+  const readsIn = (door: RoomDoor, { cwd }: KeeperOpen, environment: SpawnOptions['environment']): Promise<RoomDoor['reads']> => readsAt(door.reads, { cwd, env: environment?.variables() ?? process.env });
+  const openOptions = (s: KeeperOpen, { start, reads, environment, last }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'asksIn' | 'calls'> => (!start.open ? {} : {
     environment, session: sessionMark(s.workerId), pushes: start.pushes, asksIn: start.asksIn,
-    ...(door.reads === undefined ? {} : { calls: sessionCalls({ workerId: s.workerId, ask, reads: door.reads, at: { cwd: s.cwd, env: environment?.variables() ?? process.env }, weigh: o.held.weigh(s.cwd), whole: o.held.whole, slow: () => { slowIn(s); }, asks: last.asks }) }),
+    ...(reads === undefined ? {} : { calls: sessionCalls({ workerId: s.workerId, ask, reads, at: { cwd: s.cwd, env: environment?.variables() ?? process.env }, weigh: o.held.weigh(s.cwd), whole: o.held.whole, slow: () => { slowIn(s); }, asks: last.asks }) }),
   });
   const optionsOf = (s: KeeperOpen, by: Starting, at: Pick<SpawnOptions, 'jail' | 'egress'>): SpawnOptions => {
     const bus = createBus();
@@ -239,7 +242,19 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     trust.waits.keep(first);
     return first;
   };
-  type Running = Pick<HeldRoom, 'worker' | 'news' | 'trust'> & { readonly notes: readonly string[] };
+  /** A session's row with what the CLI's own start says on it and, while it is so, that Briefy's hook is switched off. */
+  const rowOf = ({ door, environment }: Starting, say: Ready['say'], own: OwnStart | undefined): { readonly say: Ready['say']; readonly off?: HookOff } => {
+    const { hookOff: now } = door, env = environment?.variables() ?? process.env;
+    if (own === undefined || now === undefined) return { say };
+    let last: string | undefined;
+    const off: HookOff = hookOff(() => now({ env }), () => { void says(last); }), says: Ready['say'] = (more) => {
+      last = more;
+      const lines = [...(more === undefined ? [] : [more]), ...offOf(off)];
+      return say(lines.length === 0 ? undefined : lines.join(' · '));
+    };
+    return { say: says, off };
+  };
+  type Running = Pick<HeldRoom, 'worker' | 'news' | 'trust' | 'off'> & { readonly notes: readonly string[] };
   const programIn = async (s: KeeperOpen, by: Starting, { home, news, say, options, own, at }: Ready & { readonly options: SpawnOptions; readonly own: OwnStart | undefined; readonly at: Underway }): Promise<Running> => {
     const { door, start } = by;
     let worker: Worker | null = null;
@@ -252,12 +267,18 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     worker = began.value;
     return { ...held, worker, notes: kept === null ? [] : [trust?.waits.line() ?? TEXT_WAITS] };
   };
+  const withRow = async (s: KeeperOpen, by: Starting, ready: Parameters<typeof programIn>[2]): Promise<Running> => {
+    const { say, off } = rowOf(by, ready.say, ready.own), ran = await tryCatch(() => programIn(s, by, { ...ready, say }));
+    if (ran.ok) return { ...ran.value, ...(off === undefined ? {} : { off }) };
+    off?.close();
+    throw ran.error;
+  };
   const begun = async (asked: KeeperOpen, by: Starting, at: Underway): Promise<Result<Running, string>> => {
     const { door, start, egress } = by, s = start.open && keepsOwnKeys(door) ? { ...asked, room: { ...asked.room, token: null } } : asked, through = door.masks === true && s.room.token !== null, own = start.open ? s.open?.own ?? undefined : undefined;
     const ready = await beforeStart(() => readied(s, by, { own, through }));
     if (!ready.ok) return ready;
     const { jail } = ready.value, options = optionsOf(s, by, { jail, egress: start.told(egress, { through }) });
-    const runs = await programIn(s, by, { ...ready.value, options, own, at });
+    const runs = await withRow(s, by, { ...ready.value, options, own, at });
     runs.trust?.waits.opened();
     return ok({ ...runs, notes: [...start.notes({ through }), ...unreadOf(by.unheard), ...runs.notes] });
   };
@@ -265,18 +286,19 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     await o.ready();
     const door = o.doorOf(s.adapter);
     if (door === undefined) return err(`${NOT_STARTED}: this adapter has no resident room`);
-    const last = lastAsked(), setup = await beforeStart(() => startOf(s, { environment, boxed, held: o.held, left: o.left, reads: door.reads, last, push: pushOver(ask, s.workerId, { allowed: last.allowed, connected: o.attached }) }));
+    const last = lastAsked(), reads = await readsIn(door, s, environment);
+    const setup = await beforeStart(() => startOf(s, { environment, boxed, held: o.held, left: o.left, reads, last, push: pushOver(ask, s.workerId, { allowed: last.allowed, connected: o.attached }) }));
     if (!setup.ok) return setup;
     const start = setup.value, missing = loginMissing(door, { ...s.room, cli: s.adapter, open: start.open, notes: start.notes({ through: false }) });
     if (missing !== null) { start.end(); return err(missing); }
     const egress = createEgress(start.policy(policyOf(s.workerId)), undefined, start.rules);
     const closeProxy = (): void => { egress.close?.(); start.end(); };
-    const made = await tryCatch(() => begun(s, { door, start, egress, environment, last, askedAs, unheard }, at));
+    const made = await tryCatch(() => begun(s, { door, reads, start, egress, environment, last, askedAs, unheard }, at));
     if (!made.ok || !made.value.ok) closeProxy();
     if (!made.ok) throw made.error;
     if (!made.value.ok) return made.value;
     const { notes, ...runs } = made.value.value;
-    const held: HeldRoom = { ...runs, data: s, open: start.open, told: new Set(), ...(askedAs === undefined ? {} : { askedAs }), ...endOf(runs.worker, () => { runs.trust?.waits.forget(); closeProxy(); }) };
+    const held: HeldRoom = { ...runs, data: s, open: start.open, told: new Set(), ...(askedAs === undefined ? {} : { askedAs }), ...endOf(runs.worker, () => { runs.trust?.waits.forget(); runs.off?.close(); closeProxy(); }) };
     rooms.set(s.workerId, held);
     environments.keep(s.workerId, environment);
     return ok(status(held, notes));

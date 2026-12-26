@@ -1155,21 +1155,22 @@ in the sandbox too:
   says why, with a Copilot older than 1.0.129, where your settings or your terminal have Copilot allow everything
   (choose another mode there, and full-auto in Briefy), where Copilot is set to run commands in its own sandbox, where
   the project's settings turn all hooks off, and where an administrator keeps Copilot settings on this machine.
-- **A Grok tab with no sandbox** runs on your own Grok: your settings, instructions, hooks, plugins, skills, tool servers
-  and sign-in, and the project's once you trust the folder. What you change or save in the tab is changed for your own Grok
-  too, and its conversations are in your own list. Briefy adds its hooks and a note for the agent, and turns off Grok's own
-  update. It opens without a key given to Briefy, on the sign-in your Grok has; where you gave one, the tab runs on it. The
-  tab keeps the permission mode your settings name, on full-auto too: Shift+Tab in it changes how much Grok asks. Briefy
-  asks first in every mode, on a card at this machine, before a push or a publish, a read of a secret and a deletion of
-  your files. A call that Briefy has not judged in time is refused, and the
-  agent is told to try it again. Where Grok asks whether you trust the folder, you answer in the tab, and what you type
-  after that is kept until Grok has started. Where Grok asks by its own rules about a call that Briefy asked about, it asks
-  after your yes to Briefy. Where Grok asks you to sign in because your sign-in has expired, sign in with `grok` in a
-  terminal and open the tab again. The tab does not share a background process with your other Grok windows
-  (`--no-leader`), so work in it ends when the tab closes. Where the tab goes on in the sandbox, it starts a new
-  conversation there: the one before stays in your own Grok. The tab runs in the sandbox, and the row says why, with a Grok
-  older than 1.0.113 or from 2.0 on, where Grok is set to run in its own sandbox, and where your settings or your
-  organization's leave Briefy no way to ask first.
+- **A Grok tab with no sandbox** runs on your own Grok: your settings, instructions, hooks, plugins, skills, tool
+  servers and sign-in, and the project's once you trust the folder. What you change or save in the tab is changed for
+  your own Grok too, and its conversations are in your own list. Briefy adds its hooks and a note for the agent, and
+  turns off Grok's own update. It opens without a key given to Briefy, on the sign-in your Grok has; where you gave
+  one, the tab runs on it. The tab keeps the permission mode your settings name, on full-auto too: Shift+Tab in it
+  changes how much Grok asks. Before a push or a publish, a read of a secret and a deletion of your files, Grok asks
+  you first in every mode: once, in its own prompt in the tab, which gives Briefy's reason. Where a settings file sets
+  Grok's mode to `dontAsk`, in which Grok asks nothing, Briefy asks on a card at this machine. A call that Briefy has
+  not judged in time is refused, and the agent is told to try it again. Where Grok asks whether you trust the folder,
+  you answer in the tab, and what you type after that is kept until Grok has started. Where Grok asks you to sign in
+  because your sign-in has expired, sign in with `grok` in a terminal and open the tab again. Briefy's hooks are
+  listed in Grok's `/hooks`, where you can switch them off; the row says so until they are on again. The tab does not
+  share a background process with your other Grok windows (`--no-leader`), so work in it ends when the tab closes.
+  Where the tab goes on in the sandbox, it starts a new conversation there: the one before stays in your own Grok. The
+  tab runs in the sandbox, and the row says why, with a Grok older than 1.0.113 or from 2.0 on, where Grok is set to
+  run in its own sandbox, and where your settings or your organization's leave Briefy no way to ask first.
 - **An OpenCode tab with no sandbox** runs on your own OpenCode: your settings, instructions, agents, commands, plugins,
   permission rules and sign-ins, and the project's, as in your terminal. What you change or save in the tab is changed for
   your own OpenCode too, and its conversations are in your own list. Briefy adds its plugin and a note for the agent, turns

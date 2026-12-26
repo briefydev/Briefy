@@ -29,7 +29,7 @@ const PUSH = ['push', '-q', 'origin', 'HEAD:main'], COMMAND = 'git push -q origi
 type Said = Awaited<ReturnType<RoomPermit>>;
 const TURN_OVER: RoomNews = { kind: 'ended', how: 'done' };
 /** `recorded`: whether its CLI keeps a record of its prompt. `callsIn`: what it reads in each call. */
-type Kept = { readonly recorded: boolean; readonly callsIn?: SessionReads['callsIn']; /** Its card outlasts the hook. */ readonly cardOutlasts?: true };
+type Kept = { readonly recorded: boolean; readonly callsIn?: SessionReads['callsIn']; /** Its card outlasts the hook. */ readonly cardOutlasts?: true; /** Its calls wait for Briefy's card, whatever its CLI records. */ readonly onCard?: true };
 const readsFor = ({ recorded, callsIn, cardOutlasts }: Kept): SessionReads => {
   const own = claudeCodeAdapter.room?.reads;
   if (own === undefined) throw new Error('the CLI’s calls are not read');
@@ -48,7 +48,7 @@ const session = async (answers: readonly Said[] = [], { way = 'config', ...kept 
   const session = {
     work, remote, cards, done, told, heard,
     /** The CLI asks its hook about a command, which its log then has. */
-    asks: async (id: string, command = COMMAND, { tool = 'Bash', parent }: { readonly tool?: string; readonly parent?: string } = {}) => { const call = { tool, input: { command }, id, log, cwd: '', parent }, found = await asks(call), why = kept.recorded || found === null ? found : await card(call); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
+    asks: async (id: string, command = COMMAND, { tool = 'Bash', parent }: { readonly tool?: string; readonly parent?: string } = {}) => { const call = { tool, input: { command }, id, log, cwd: '', parent }, found = await asks(call), why = (kept.recorded && kept.onCard !== true) || found === null ? found : await card(call); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
     /** Its prompt for the command. Answered in the terminal, or no longer waited for, its card is taken down. */
     prompt: (where: 'card' | 'terminal') => permit(describePermission('Bash', { command: COMMAND }, work), where === 'card' ? new AbortController().signal : AbortSignal.abort(), { here: true }),
     /** The CLI says that the user allowed this call in its prompt. */
@@ -266,6 +266,17 @@ describe('a call of a session with no sandbox', () => {
     await s.told({ kind: 'ended', how: 'done' });
     expect([await part('p-6', 'c-1', '/etc/hosts'), s.cards.length]).toEqual([no, 7]);
   }, { recorded: false, callsIn: CODEX_READS.callsIn }));
+
+  it('is asked about once where the command that names it was allowed on Briefy’s card, though its CLI records no answer of the user’s', () => run(['allow', 'deny'], async (s) => {
+    expect([await s.asks('c-1'), await s.pushes(), s.cards.length, branchesIn(s.remote)]).toEqual([null, true, 1, 'main']);
+    expect([await s.pushes(['push', '-q', 'origin', 'HEAD:other']), s.cards.length, branchesIn(s.remote)]).toEqual([false, 2, 'main']);
+  }, { recorded: true, onCard: true }));
+
+  it('is asked about again after the turn in which Briefy’s card allowed the command that names it, though its CLI keeps a record', () => run(['allow', 'deny'], async (s) => {
+    expect(await s.asks('c-1')).toBeNull();
+    await s.told(TURN_OVER);
+    expect([await s.pushes(), s.cards.length, branchesIn(s.remote)]).toEqual([false, 2, '']);
+  }, { recorded: true, onCard: true }));
 
   it('is allowed by a card that outlasts its hook for one call and the one push it names', () => run(['allow', 'deny', 'deny'], async (s) => {
     expect([await s.asks('c-1'), await s.pushes(), branchesIn(s.remote)]).toEqual([null, true, 'main']);

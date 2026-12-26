@@ -30,7 +30,7 @@
 import { join } from 'node:path';
 import { isObject } from '../core/schema.js';
 import { PTY } from '../core/budgets.js';
-import { GROK_OWN, GROK_READS, PLUGIN } from './grok-own.js';
+import { GROK_OWN, PLUGIN } from './grok-own.js';
 import { answerJson, LONGEST_S, type HookDialect } from './hooks.js';
 import { createLoginMask } from './egress-link.js';
 import { oneHostDoor } from './login-mask.js';
@@ -76,11 +76,13 @@ const homeTrusting = (home: string, folder: string): string => {
   writeMade(join(at, 'trusted_folders.toml'), `[folders.${JSON.stringify(folder)}]\ntrusted = true\n`);
   return at;
 };
+/** A session may have Briefy's card, so the hook of a call waits as long as one may take. */
+const ON_CARD = {};
 /** The user's own Grok home as it stands, with Briefy's hooks in a plugin of the tab's. A call that a hook of Briefy's gave no answer
  *  to is refused. */
 const inOwnHome = (o: Pick<Readied, 'home' | 'facts' | 'masked'>, { trusts }: OwnStart): Readonly<Record<string, string>> => {
   const plugin = pluginIn(o.home);
-  const hooks = hooksFor(o.facts, EVENTS, (command, event, timeout) => [{ hooks: [{ type: 'command', command, timeout, ...(event === 'PreToolUse' ? { failClosed: true } : {}) }] }], { reads: GROK_READS, longestS: LONGEST_S });
+  const hooks = hooksFor(o.facts, EVENTS, (command, event, timeout) => [{ hooks: [{ type: 'command', command, timeout, ...(event === 'PreToolUse' ? { failClosed: true } : {}) }] }], { reads: ON_CARD, longestS: LONGEST_S });
   writeMade(join(plugin, 'plugin.json'), JSON.stringify({ name: PLUGIN, version: '1.0.0', description: 'Briefy’s hooks for this tab' }));
   writeMade(join(plugin, 'hooks', 'hooks.json'), JSON.stringify({ hooks }));
   return { ...(trusts === null ? {} : { GROK_HOME: homeTrusting(o.home, trusts) }), GROK_DISABLE_AUTOUPDATER: '1', ...bundleLogin(o, KEY) };
