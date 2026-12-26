@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import type { Channel } from '../core/channel.js';
 import { turnBridge } from '../core/runtime.js';
+import { between, type Between } from './acp-between.js';
 import { onModel } from './acp-models.js';
 import { STOPPED, type acpOwn } from './acp-own.js';
 import { takenUp } from './acp-resume.js';
@@ -51,10 +52,11 @@ export const blocks = ({ content, images = [] }: Said): readonly Record<string, 
 export type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnType<typeof acpOwn>; readonly beat: Heartbeat; readonly abort: AbortSignal; came: boolean };
 /** **One CLI process and its session, kept from turn to turn.** `told`: it was opened on what the chat held before it, or
  *  on a chat that held nothing. `answered`: it has answered a line. `resumed`: it goes on with a conversation it saved.
- *  `begun`: it was sent its opening. */
-export type Live = { readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Readonly<Record<string, unknown>>; readonly resumed: boolean; begun: boolean; told: boolean; answered: boolean; turn: Turn | null };
+ *  `begun`: it was sent its opening. `idle`: no line is open on it, so what it says is said by itself (`between`). */
+export type Live = { readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Readonly<Record<string, unknown>>; readonly resumed: boolean; begun: boolean; told: boolean; answered: boolean; turn: Turn | null; readonly between: Between; idle: boolean };
 
 export const ended = async (live: Live | null): Promise<void> => {
+  live?.between.flush();
   live?.wire.close();
   await live?.owned.close();
 };
@@ -62,7 +64,7 @@ export const ended = async (live: Live | null): Promise<void> => {
 type Update = Readonly<Record<string, unknown>>;
 const hear = (live: Live, front: string | undefined, u: Update): void => {
   const { turn } = live;
-  if (turn === null) return;
+  if (turn === null) { if (live.idle) live.between.heard(u); return; }
   const { feed, own, beat } = turn;
   beat.stirred();
   turn.came ||= acts(u);
@@ -80,17 +82,18 @@ const updateIn = (live: Live | null, method: string, params: unknown): Update | 
 };
 const asks = (live: Live | null, params: Record<string, unknown>): unknown => {
   const turn = live?.turn ?? null;
+  if (live?.idle === true) live.between.refused(params);
   if (live === null || turn === null) return STOPPED;
   turn.came = true;
   return turn.own.permit(live.session, params, turn.abort);
 };
 
 /** `turn` and its `owner`: absent where a saved session is taken up between two turns. */
-type Opening = { readonly turn?: Turn; readonly owner?: string; readonly images?: boolean; readonly signal: AbortSignal; readonly saved?: string };
+type Opening = { readonly turn?: Turn; readonly owner?: string; readonly images?: boolean; readonly signal: AbortSignal; readonly saved?: string; /** Hears what the agent says with no line open. */ readonly speak: (words: string) => void };
 /** A new process, on the session it `saved` where its agent takes that one up, else on a new one. Nothing the agent says or
  *  asks before the session is open is heard: a history said back is no turn. Its bridge is told the turn it serves by the owner file, read at each call
  *  (`clients/mcp.ts`), so one bridge serves every turn and holds none between them. */
-export const opened = async (o: AcpOptions, { owner = '', turn, images = false, signal, saved }: Opening): Promise<Live> => {
+export const opened = async (o: AcpOptions, { owner = '', turn, images = false, signal, saved, speak }: Opening): Promise<Live> => {
   const owned = await toolOwner('acp', o.cwd);
   let wire: Wire | null = null;
   try {
@@ -109,7 +112,7 @@ export const opened = async (o: AcpOptions, { owner = '', turn, images = false, 
     const today = await onModel(wire, await wire.call('session/new', setup), o), fresh = z.string().min(1).parse(today['sessionId']);
     const resumed = saved !== undefined && await takenUp(wire, { initialized, today, saved, fresh, setup });
     signal.removeEventListener('abort', wire.close);
-    at.live = { wire, owned, session: resumed ? saved : fresh, initialized, resumed, begun: resumed, told: resumed, answered: resumed, turn: turn ?? null };
+    at.live = { wire, owned, session: resumed ? saved : fresh, initialized, resumed, begun: resumed, told: resumed, answered: resumed, turn: turn ?? null, between: between(speakerOf(o.front, initialized), speak), idle: false };
     return at.live;
   } catch (error) {
     wire?.close();

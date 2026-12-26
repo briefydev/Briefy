@@ -102,6 +102,19 @@ describe.each(['acp:cursor', 'acp:copilot'])('the two sessions of a chat on %s',
     expect(rows.ok ? rows.value.map((r) => r.origin?.facts?.ranAsPerson) : rows.error).toEqual([true, undefined]);
   });
 
+  it('show what the CLI goes on to say after its answer, and refuse what it asks for then: no line stands behind it', async () => {
+    const c = await chat(id);
+    await c.says([FIRST, HERE]);
+    const [cli] = c.chats();
+    cli?.chunk('the build passed');
+    const asked = await cli?.request('late', 'session/request_permission', { sessionId: 's1', toolCall: { toolCallId: 'late', title: 'publish it', kind: 'execute', rawInput: { command: 'npm publish' } }, options: [{ kind: 'allow_once', optionId: 'once' }] });
+    expect(asked?.result).toEqual({ outcome: { outcome: 'cancelled' } });
+    await c.says([SECOND, HERE]);
+    expect(c.seen.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('')).toMatch(/the build passed\n\nIt asked to run “publish it” with no line of yours open, so Briefy did not allow it\./u);
+    expect(c.seen.filter((e) => e.type === 'tool.called')).toEqual([]);
+    expect([c.chats().length, c.heard(0, FIRST, SECOND)]).toEqual([1, [1, 1]]);
+  });
+
   describe.each([['the user’s own', HERE], ['the other', SCRIPT]] as const)('where %s is lost', (_whose, by) => {
     const begun = async (): ReturnType<typeof chat> => { const c = await chat(id); await c.says([FIRST, by]); return c; };
 

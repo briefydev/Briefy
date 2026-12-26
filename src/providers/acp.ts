@@ -101,6 +101,8 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
   let resume = o.on?.resume ?? null, stuck: Error | null = null;
   let rejoining: Promise<void> | null = null, named: Parameters<NonNullable<Provider['saved']>['named']>[0] = () => undefined;
   const shut = new AbortController();
+  let spoke: (words: string) => void = () => undefined;
+  const speak = (words: string): void => { spoke(words); };
   /** The messages already sent: a turn's later rounds bring its earlier lines again. */
   const sent = new WeakSet<ChatMessage>();
   /** A stopped turn's agent, until it has answered or its process is ended: the next turn waits for it. */
@@ -119,7 +121,7 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     return conversation;
   };
   const rejoin = async (saved: string): Promise<void> => {
-    const signal = AbortSignal.any([shut.signal, AbortSignal.timeout(RESUME_MS)]), back = await tryCatch(() => opened(o, { signal, saved }));
+    const signal = AbortSignal.any([shut.signal, AbortSignal.timeout(RESUME_MS)]), back = await tryCatch(() => opened(o, { signal, saved, speak }));
     if (back.ok) live = back.value;
     if (back.ok && back.value.resumed) { anew = anew === null ? null : BACK; return; }
     if (back.ok || signal.aborted || back.error instanceof SessionLost) [resume, anew, fails] = [null, LOST, 0];
@@ -146,9 +148,10 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     if (kept !== null) {
       agree(kept.initialized, pictured(said));
       await kept.owned.give(owner);
-      kept.turn = turn;
+      kept.between.flush();
+      [kept.turn, kept.idle] = [turn, false];
     } else fails = 0;
-    const at = live = kept ?? await opened(o, { owner, turn, signal: turn.abort, ...pictured(said) });
+    const at = live = kept ?? await opened(o, { owner, turn, signal: turn.abort, speak, ...pictured(said) });
     at.begun = true;
     for (const m of lines) sent.add(m);
     return { at, said };
@@ -160,14 +163,14 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     named(session);
   };
   /** The session sent its prompt: null once it answered, else why it did not. */
-  const put = async (at: Live, said: Said, { feed }: Turn): Promise<Error | null> => {
+  const put = async (at: Live, said: Said, { feed, abort }: Turn): Promise<Error | null> => {
     // A session opened after this turn was told it had the chat holds none of it: its next line says so.
     at.told ||= !held;
     held = true;
     if (anew !== null) feed.push({ type: 'unmodeled', kind: 'session', text: anew });
     anew = null;
     const answer = await tryCatch(() => at.wire.call('session/prompt', { sessionId: at.session, prompt: blocks(said) }));
-    at.turn = null;
+    [at.turn, at.idle] = [null, !abort.aborted];
     if (!answer.ok) return answer.error;
     const { stopReason } = answer.value;
     fails = 0;
@@ -180,7 +183,7 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
    *  whether the chat goes on there. Where the new one gives nothing either, the chat stays on the session it had. */
   const askedAnew = async (old: Live, { req, owner, said, turn }: Line, recap: string): Promise<boolean> => {
     await old.owned.rest();
-    const made = await tryCatch(() => opened(o, { owner, turn, signal: turn.abort, ...pictured(said) }));
+    const made = await tryCatch(() => opened(o, { owner, turn, signal: turn.abort, speak, ...pictured(said) }));
     if (!made.ok) return false;
     const next = made.value;
     if (turn.abort.aborted) { await ended(next); return false; }
@@ -264,13 +267,14 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     const answered = prompt === null ? null : within(prompt, STOP_MS);
     const unowned = o.alone !== true && await at.owned.rest();
     const goesOn = unowned && (await answered) === true && at.wire.alive();
-    if (!goesOn && live === at) await letGo();
+    if (goesOn) at.idle = true;
+    else if (live === at) await letGo();
   };
   const saved: NonNullable<Provider['saved']> = {
     named: (listener) => { named = listener; },
     kept: async () => { if (stuck === null) await rejoined(); return live?.resumed === true ? 'held' : 'new'; },
   };
-  return { id: 'acp', toolMode: 'managed', keepsHistory: true, ownEffort: true, holds, threadOf: mind, stream, ...(o.on === undefined ? {} : { saved }), close: async () => {
+  return { id: 'acp', toolMode: 'managed', keepsHistory: true, ownEffort: true, holds, threadOf: mind, stream, speaks: (listener) => { spoke = listener; }, ...(o.on === undefined ? {} : { saved }), close: async () => {
     closed = true;
     shut.abort();
     const turn = active;

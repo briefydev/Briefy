@@ -32,7 +32,7 @@ const blockOf = (content: unknown): Readonly<Record<string, unknown>> => {
 };
 
 /** An update as the chat shows it where nothing else reads it; null where something does. */
-export const plainOf = (from: Speaker, update: Readonly<Record<string, unknown>>): StreamEvent | null => {
+export const plainOf = (from: Speaker, update: Readonly<Record<string, unknown>>): Extract<StreamEvent, { type: 'unmodeled' }> | null => {
   const kind = update['sessionUpdate'];
   if (READ.has(kind)) return null;
   if (WORDS.has(kind)) {
