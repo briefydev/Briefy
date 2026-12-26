@@ -298,6 +298,23 @@ describe('installed ACP chat', () => {
     await provider.close();
   });
 
+  it('says what the agent goes on to say with no line open, whole once it is quiet', async () => {
+    const { cli, provider, say } = answering(), spoken: string[] = [];
+    provider.speaks?.((words) => { spoken.push(words); });
+    await say('one');
+    vi.useFakeTimers();
+    try {
+      cli.tool({ sessionUpdate: 'tool_call', toolCallId: 'b1', title: 'read the shell', kind: 'read', status: 'pending' });
+      cli.chunk('the build ');
+      cli.chunk('passed');
+      await vi.advanceTimersByTimeAsync(1900);
+      expect(spoken).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(spoken).toEqual(['▸ read the shell\n\nthe build passed']);
+    } finally { vi.useRealTimers(); }
+    await provider.close();
+  });
+
   it('says a round’s new line alone, never the turn’s earlier ones again', async () => {
     const { prompts, provider } = answering(), first = { role: 'user' as const, content: 'one' };
     await collectAcp(provider.stream(acpRequest({ messages: [first] })));
@@ -356,12 +373,15 @@ describe('installed ACP chat', () => {
     };
     const ENDED = { result: { stopReason: 'end_turn' } };
 
-    it('says a line typed right after a stop once, in the same session, when the agent has answered the stop', async () => {
+    it.each([['as cancelled', { result: { stopReason: 'cancelled' } }], ['with an error', { error: { code: -32603, message: 'aborted' } }]])('says a line typed right after a stop once, in the same session, when the agent has answered the stop %s', async (_how, stopping) => {
       const a = byHand(), { stop, first } = await a.stopped();
+      const spoke = vi.fn();
+      a.provider.speaks?.(spoke);
       stop();
       expect((await first).map((e) => e.type)).toEqual(['error']);
+      a.cli.chunk('half a word');
       const second = a.say([line('two')]);
-      a.answer(0, { result: { stopReason: 'cancelled' } });
+      a.answer(0, stopping);
       await a.prompted(2);
       a.answer(1, ENDED);
       expect((await second).map((e) => e.type)).toEqual(['done']);
@@ -369,6 +389,7 @@ describe('installed ACP chat', () => {
       expect(JSON.parse(a.prompts[1]?.said ?? '')).toEqual([{ type: 'text', text: 'two' }]);
       expect(a.cli.child.kill).not.toHaveBeenCalled();
       await a.provider.close();
+      expect(spoke).not.toHaveBeenCalled();
     });
 
     it('ends the process of an agent that does not answer the stop, and says the next line once in a new session', async () => {

@@ -56,14 +56,16 @@ export const acpProcess = (respond?: (m: AcpMessage) => void): StandIn & { reado
 };
 
 const READY: Readonly<Record<string, object>> = { initialize: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } } }, 'session/new': { sessionId: 's1' } };
+/** What an agent answers a call with, where a test says it: a result or an error. */
+type Answers = (m: AcpMessage, cli: StandIn) => { readonly result: object } | { readonly error: object } | undefined;
 /** An agent on a process of its own at every start of `bin`, in the order they started; any other program starts as it is.
- *  `prompted` answers its prompts. */
-export const acpAgents = (bin: string, prompted: (m: AcpMessage, cli: StandIn) => void): readonly StandIn[] => {
+ *  `prompted` answers its prompts, and `answers` any other call it has an answer for. */
+export const acpAgents = (bin: string, prompted: (m: AcpMessage, cli: StandIn) => void, answers: Answers = () => undefined): readonly StandIn[] => {
   const started: StandIn[] = [], spawn = vi.mocked(childProcess.spawn), real = spawn.getMockImplementation();
   const start = (): StandIn => {
     const cli = standInOf((m) => {
-      const result = READY[m.method ?? ''];
-      if (result !== undefined) cli.send({ jsonrpc: '2.0', id: m.id, result });
+      const ready = READY[m.method ?? ''], answer = answers(m, cli) ?? (ready === undefined ? undefined : { result: ready });
+      if (answer !== undefined) cli.send({ jsonrpc: '2.0', id: m.id, ...answer });
       if (m.method === 'session/prompt') prompted(m, cli);
     });
     started.push(cli);
