@@ -29,7 +29,7 @@ import { savedBefore } from './codex-usage.js';
 import { sessionEnded } from './jail-prefix.js';
 import { nativeAsks } from './native-asks.js';
 import { nativeWorkerEvents } from './native-heard.js';
-import { nativeIdOf } from './native-lease.js';
+import { drainNative, nativeIdOf } from './native-lease.js';
 import { startEnded } from './native-open.js';
 import { withWhy } from './native-turn.js';
 import { startedOnce } from './open-env.js';
@@ -66,6 +66,8 @@ const PLACES_CALLS = '0.166.0';
 /** Codex's own default where the user's settings name none: it asks where a command has to leave its sandbox. */
 const POLICY = 'on-request', SANDBOX = 'workspace-write';
 const MODES: Readonly<Record<string, string>> = { workspaceWrite: SANDBOX, readOnly: 'read-only', dangerFullAccess: 'danger-full-access', externalSandbox: 'external-sandbox' };
+/** What a stopped turn ends as. */
+const INTERRUPTED: WorkerEvent = { type: 'error', message: 'interrupted' };
 const LOOKS_ONLY = { type: 'readOnly', networkAccess: false } as const;
 
 const howItRuns = (sandbox: unknown): string => {
@@ -171,17 +173,26 @@ export const openSession = (o: SpawnOptions, asYou: NonNullable<SpawnOptions['as
     for await (const each of used.subagents(at.id)) yield* each.events;
     yield* last;
   }
+  async function* turned(input: string, report: ReportContext | undefined, signal: AbortSignal): AsyncGenerator<WorkerEvent> {
+    calls.ended();
+    const resumed = id !== null && live === null, used = await savedBefore({ home, session: id }), opened = await joined();
+    if (!opened.ok) { yield { type: 'error', message: opened.error, ...withCause(causeIn(opened)) }; return; }
+    if (signal.aborted) { yield INTERRUPTED; return; }
+    const at = opened.value, events = eventsOf(at, { input, report, signal, before: used.before === null ? null : breakdownOf(used.before), resumed });
+    yield* whole(at, starts.along(events, at), used);
+    calls.ended();
+  }
   return {
     id: () => id,
     said: async () => { const at = await tryCatch(joined); return at.ok && at.value.ok ? [howItRuns(at.value.value.sandbox)] : []; },
     turn: async function* turn(input, report, signal) {
-      calls.ended();
-      const resumed = id !== null && live === null, used = await savedBefore({ home, session: id }), opened = await joined();
-      if (!opened.ok) { yield { type: 'error', message: opened.error, ...withCause(causeIn(opened)) }; return; }
-      if (signal.aborted) { yield { type: 'error', message: 'interrupted' }; return; }
-      const at = opened.value, events = eventsOf(at, { input, report, signal, before: used.before === null ? null : breakdownOf(used.before), resumed });
-      yield* whole(at, starts.along(events, at), used);
-      calls.ended();
+      const was = { silent: false };
+      let over = (): void => undefined;
+      const ended = new Promise<void>((resolve) => { over = resolve; });
+      // A Codex that is alive but answers nothing hears no interrupt: stopped itself, it ends every request it was sent.
+      const off = onAbort(signal, () => { void drainNative(ended).then((quiet) => { if (!quiet) { was.silent = true; releaseServer(owner); } }); });
+      try { for await (const event of turned(input, report, signal)) yield was.silent && event.type === 'error' ? INTERRUPTED : event; }
+      finally { off(); over(); }
     },
     settled: () => (live?.server.alive() === true ? Promise.resolve() : sessionEnded(script)),
     reopen: (next) => { on = next; },

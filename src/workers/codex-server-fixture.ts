@@ -46,7 +46,7 @@ export const accessCall = (permissions: Params, reason: string): CodexCall => ({
   ...otherCall('request_permissions', { permissions }, 'dynamicToolCall'), asks: [{ method: 'item/permissions/requestApproval', params: { itemId: ID, reason, permissions } }],
 });
 
-type Settings = { /** The version this Codex says; null where it says none. */ readonly version?: string | null; /** A request it answers with an error. */ readonly fails?: string; readonly config?: Params; readonly layers?: readonly unknown[]; readonly requirements?: Params; /** How this Codex lists the hook in the worker's home, where it does not run it. */ readonly unrun?: { readonly enabled: boolean; readonly trustStatus: string } };
+type Settings = { /** The version this Codex says; null where it says none. */ readonly version?: string | null; /** A request it answers with an error. */ readonly fails?: string; /** A request it never answers. */ readonly silent?: string; readonly config?: Params; readonly layers?: readonly unknown[]; readonly requirements?: Params; /** How this Codex lists the hook in the worker's home, where it does not run it. */ readonly unrun?: { readonly enabled: boolean; readonly trustStatus: string } };
 type Script = Settings & { readonly calls?: readonly (CodexCall | null)[]; /** The thread that makes the calls: the worker's own, or a sub-agent's. */ readonly by?: string; /** What the server says while a turn runs. */ readonly during?: (tell: (method: string, params: Params) => void) => void };
 const HOOKS = z.object({ hooks: z.object({ PreToolUse: z.tuple([z.object({ hooks: z.tuple([z.object({ command: z.string() })]) })]) }) });
 const VERDICT = z.object({ hookSpecificOutput: z.object({ permissionDecision: z.string(), permissionDecisionReason: z.string().optional(), updatedInput: z.object({ command: z.string() }).optional() }) });
@@ -70,14 +70,18 @@ export class CodexServer extends EndedProcess {
       this.asked.push({ method, params });
       if (id === undefined) return;
       if (method.startsWith('thread/') && 'approvalPolicy' in params) this.thread = params;
-      this.write(method === this.script.fails ? { id, error: { code: -32_000, message: 'not now' } } : { id, result: this.replyTo(method, params) });
-      if (method === 'turn/start') void this.turn();
+      this.answer(id, method, params);
       if (method === 'turn/interrupt') this.tell('turn/completed', { threadId: params['threadId'], turn: { id: params['turnId'], status: 'interrupted' } });
     });
   }
   named(method: string): readonly Params[] { return this.asked.filter((a) => a.method === method).map((a) => a.params); }
   tell(method: string, params: Params): void { this.write({ method, params: { threadId: THREAD, ...params } }); }
   private write(message: unknown): void { this.stdout.write(`${JSON.stringify(message)}\n`); }
+  private answer(id: unknown, method: string, params: Params): void {
+    if (method === this.script.silent) return;
+    this.write(method === this.script.fails ? { id, error: { code: -32_000, message: 'not now' } } : { id, result: this.replyTo(method, params) });
+    if (method === 'turn/start') void this.turn();
+  }
   private hooksFile(): string { return hooksFileIn(this.options.env?.['CODEX_HOME'] ?? ''); }
   private replyTo(method: string, params: Params): Params {
     const { config = {}, layers = [], requirements = null, unrun = { enabled: true, trustStatus: 'trusted' } } = this.script;
