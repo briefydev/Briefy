@@ -1,7 +1,5 @@
-// **The daemon's half of Sign in with ChatGPT** (task row 106, 2026-10-09). The sign-in itself runs where you are —
-// `briefy login chatgpt`, whose browser comes back to its own loopback (`providers/chatgpt-signin.ts`) — and hands the
-// daemon the record to keep, sealed, beside every key it holds (`providers/chatgpt-plan.ts`). Only the email and whether
-// a plan is held ever come back out; the tokens stay in the daemon.
+// The daemon's half of Sign in with ChatGPT: the sign-in runs where the user is (`providers/chatgpt-signin.ts`) and hands
+// its record here to keep, sealed. Only the email and whether a plan is held come back out; the tokens stay in the daemon.
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { ok } from '../core/result.js';

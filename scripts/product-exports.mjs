@@ -138,6 +138,7 @@ const TEST_ONLY = {
   'src/browser/recording-fixture.ts': 'a recording by hand in rrweb\'s shape (T7), for the tests of what reads one; the product\'s recordings come from the extension',
   'src/engine/trace-fixture.ts': 'the input trace written and read back in one call (T62), so a test drives the client with the bytes a terminal really sent; the product writes a trace and never reads one',
   'src/test-home.ts': 'vitest globalSetup — `vitest.config.ts` names it, and no product path may import it',
+  'src/test-own-home.ts': 'vitest setupFiles — gives each test file a home of its own; no product path may import it',
   'src/test-extension.ts': 'vitest globalSetup — builds extension/dist once a run for the page-world tests; no product path may import it',
   'src/ui/screens/opened-demo.ts': 'one set of demo rows so the model tests and the key tests read the same report',
   'src/workers/transcripts/headless-turn.ts': 'a recorded turn, typed against the SDK so the compiler checks it still matches',

@@ -165,6 +165,29 @@ describe('a freed slot, by rank', () => {
     } finally { keyed.store.close(); plan.store.close(); }
   });
 
+  it('holds the day’s key tokens for Codex on a key as for any work on a key, and leaves Codex on the plan alone', () => {
+    const h = oneSlot({ rank: () => [{ adapter: 'codex', model: null, billed: true }] });
+    const leg = (taskId: string) => ({ ...reservationIdentity(h.store, taskId), workerId: `codex-${taskId}`, adapter: 'codex', billed: true, proof: 'ledger' as const });
+    const ran = (d: ReturnType<typeof leg>, o: { readonly input: number; readonly costUsd: number }): void => {
+      expect(h.store.addUsage({ taskId: d.taskId, workerId: d.workerId, path: 'worker', role: '', output: 0, cacheRead: 0, cacheWrite: 0, dispatchId: d.dispatchId, ...o }).ok).toBe(true);
+      h.gate.settleSpend(d.taskId, d);
+    };
+    try {
+      const first = leg('1'), second = leg('2'), third = leg('3');
+      expect(h.gate.reserveToday(asked('1'), first.workerId, first)).toBe('');
+      ran(first, { input: 7_800_000, costUsd: 0 });
+      expect(h.gate.reserveToday(asked('2'), second.workerId, second)).toBe('');
+      // The leg at work holds what the day has left, so the next one waits.
+      expect(h.gate.reserveToday(asked('3'), third.workerId, third)).toContain('200k of them held by work not yet settled');
+      ran(second, { input: 0, costUsd: 100 });
+      expect(h.gate.overToday(asked('3'))).toContain('$100.00 spent in the last 24 hours, of a $50 daily ceiling');
+      const planned = { ...third, billed: false };
+      expect(h.gate.reserveToday(asked('3'), planned.workerId, planned)).toBe('');
+      const open = h.store.spendReservations();
+      expect(open.ok && open.value).toEqual([]);
+    } finally { h.store.close(); }
+  });
+
   it('passes the exact granted invocation binding through the supervised leg', async () => {
     const h = oneSlot({ rank: () => [{ adapter: 'raw-openai', model: null, billed: true }] });
     const identity = reservationIdentity(h.store, '1');

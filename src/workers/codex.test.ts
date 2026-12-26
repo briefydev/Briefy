@@ -28,6 +28,7 @@ import { z } from 'zod';
 import { HEAD_REFUSAL, keepingHead } from './head-guard.js';
 import { taskConstraints } from './task-constraints.js';
 import { isObject } from '../core/schema.js';
+import { holdSettings } from '../core/setting.js';
 import * as catalogs from './codex-room-catalog.js';
 import { codexTurn } from './codex-turn.js';
 import { packsOf } from './packs.js';
@@ -405,6 +406,17 @@ it('starts Codex in the environment of an open worker’s terminal, on Briefy’
     expect(lastScript()).toContain("'--disable' 'shell_snapshot'");
     expect(lastScript()).not.toContain('terminal-key');
   } finally { await worker.close(); }
+});
+
+it('starts a worker in the sandbox on the context size set, and on Codex’s own where none is', async () => {
+  onTestFinished(() => { holdSettings({}); });
+  const config = async (): Promise<Readonly<Record<string, unknown>>> => {
+    await codexAdapterFor(null).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') })).close();
+    return z.object({ config: z.record(z.string(), z.unknown()) }).parse(made.at(-1)).config;
+  };
+  expect(await config()).not.toHaveProperty('model_auto_compact_token_limit');
+  holdSettings({ '': { contextSize: 200_000 } });
+  expect(await config()).toMatchObject({ model_auto_compact_token_limit: 200_000, allow_login_shell: false });
 });
 
 describe('a Codex worker’s plan-compatible model catalog', () => {

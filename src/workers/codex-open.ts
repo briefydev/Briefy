@@ -15,6 +15,7 @@ import { releaseServer, warmServer, type AppServer, type Notice } from '../provi
 import type { Breakdown } from '../providers/codex-heard.js';
 import { givenTo, hookUnrun, imposedOn, keepsIn, projectFolders, valueAt, variablesKept, type Imposed } from '../providers/codex-imposed.js';
 import { entriesHidden } from '../providers/codex-servers.js';
+import { limitGiven } from '../providers/context-size.js';
 import type { Usage } from '../providers/types.js';
 import type { SpawnOptions, WorkerAdapter, WorkerEvent } from './adapter.js';
 import { serverAsWritten } from './codex-commands.js';
@@ -114,7 +115,7 @@ export const openSession = (o: SpawnOptions, asYou: NonNullable<SpawnOptions['as
     const why = await unheldBy(read.value, { server, cwd: o.cwd, home, hooksFolder: asYou.hooksFolder === true });
     if (why !== null) return notHere(why);
     const { config } = read.value, asked = config['approval_policy'] ?? POLICY;
-    const settings = { cwd: o.cwd, approvalPolicy: asked, ...(on.model === undefined ? {} : { model: on.model }), config: { ...NO_QUESTION, ...await asksFrom(config, asksIn), shell_environment_policy: givenTo(keepsIn(config), pushes) } };
+    const settings = { cwd: o.cwd, approvalPolicy: asked, ...(on.model === undefined ? {} : { model: on.model }), config: { ...NO_QUESTION, ...limitGiven(), ...await asksFrom(config, asksIn), shell_environment_policy: givenTo(keepsIn(config), pushes) } };
     const opened = id === null ? await server.call('thread/start', settings) : await server.call('thread/resume', { ...settings, ...sandboxIn(config), threadId: id, excludeTurns: true });
     if (!opened.ok) return opened;
     const thread = nativeIdOf(opened.value['thread']);

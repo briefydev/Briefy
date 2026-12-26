@@ -2,7 +2,7 @@
 // product asks these functions, so there is no second opinion about what a reviewer's word meant.
 import { describe, expect, it } from 'vitest';
 import { REVIEW } from '../core/budgets.js';
-import { blockingIn, blockingOf, isBlocking, leftUnfixed, mustFixLine, openSaid, setDown, SEVERITIES } from './severity.js';
+import { blockingIn, blockingOf, isBlocking, leftUnfixed, mustFixLine, openSaid, SEVERITIES, shownFixed } from './severity.js';
 
 describe('what a severity means', () => {
   it('is the vocabulary the reviewer is actually asked for, and two of its three words block', () => {
@@ -55,7 +55,7 @@ describe('what a severity means', () => {
     expect(openSaid([{ path: '', line: 0, severity: 'must-fix', claim: 'it does not do what was asked' }])).toBe('1 must-fix stand unfixed: the whole change: it does not do what was asked');
     expect(openSaid([at(3, 'x'.repeat(REVIEW.namedChars + 1))])).toBe(`1 must-fix stand unfixed: src/a.ts:3 ${'x'.repeat(REVIEW.namedChars)}…`);
     // One its check showed fixed, one the owner overruled and a nit are not left open.
-    expect(openSaid([setDown(one, 'its check passes'), { ...leftUnfixed(two, 'spent'), superseded: 'not now' }, { ...one, severity: 'nit' }])).toBe('');
+    expect(openSaid([shownFixed(one, 'its check passes'), { ...leftUnfixed(two, 'spent'), superseded: 'not now' }, { ...one, severity: 'nit' }])).toBe('');
   });
 
   it('says the count in the word every screen says it in', () => {

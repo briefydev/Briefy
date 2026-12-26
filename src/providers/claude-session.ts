@@ -400,7 +400,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     ...steersInto(t, session),
     ...(session.commands === undefined ? {} : { commands: session.commands }),
     hears: (listener) => { t.hear = listener; },
-    ...(opts.on === undefined ? {} : { saved: { named: (listener: NonNullable<Turn['named']>) => { t.named = listener; } } }),
+    ...(opts.on === undefined ? {} : { saved: { named: (listener: NonNullable<Turn['named']>) => { t.named = listener; }, /** Failed once it takes no line again: whoever holds it opens another on what it saved. */ kept: () => Promise.resolve(t.poisoned || session.ended?.() === true ? 'failed' as const : 'new' as const) } }),
     speaks: (listener) => { session.between?.((m) => { t.heard(m); const words = spokenWords(m); if (words !== null) listener(words); }); },
     // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it opened.
     tune: async (effort) => { await tryCatch(() => session.applyFlagSettings({ effortLevel: effort })); },

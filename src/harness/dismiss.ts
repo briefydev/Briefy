@@ -12,10 +12,10 @@ import type { Curator } from '../memory/curator.js';
 import { DISMISS } from '../memory/kinds.js';
 import { asItIs, type Heard } from '../memory/work-origin.js';
 import type { RowReview } from '../core/board-row.js';
-import { taskIn, type Store } from '../memory/store.js';
-import { err, mapErr, ok, orError, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
+import { taskIn, type Store, type TaskRow } from '../memory/store.js';
+import { err, mapErr, ok, orError, type Result } from '../core/result.js'; import { placeOf, type Finding } from '../core/hunks.js';
 import { findingsOf } from './findings.js';
-import { reviewFact, reviewFailed } from './severity.js';
+import { blockingIn, reviewFact, reviewFailed, saysStanding, standingRow } from './severity.js';
 
 /** `heard`: the reason goes on the task's row, so it is said to the task by whoever dismissed. */
 export type DismissDeps = { readonly store: Store; readonly curator: Curator; readonly heard?: Heard | undefined };
@@ -23,6 +23,13 @@ export type DismissDeps = { readonly store: Store; readonly curator: Curator; re
 const afterDismissal = (next: Parameters<typeof reviewFact>[0], had: RowReview | undefined): RowReview => {
   const fact = reviewFact(next, { confidence: had?.confidence ?? null, upTo: had?.upTo ?? '' });
   return had?.state === 'failed' ? reviewFailed(fact) : fact;
+};
+
+/** The row's line where it says must-fix stand, once a dismissal leaves fewer: how many still do, or that none does. */
+const lineAfter = (row: TaskRow | undefined, [found, next]: readonly [readonly Finding[], readonly Finding[]]): { readonly lastAction?: string } => {
+  const left = blockingIn(next).length;
+  if (row === undefined || row.review?.state === 'failed' || left === blockingIn(found).length || !saysStanding(row.lastAction)) return {};
+  return left === 0 ? { lastAction: 'its must-fix were set aside' } : standingRow({ taskId: row.id, blocking: left, blockers: left, fixTaskId: '', room: false });
 };
 
 /** The `n` of `/dismiss <task> <n> <why>`, one-based — the place a finding has in the task's own list, which is
@@ -33,8 +40,8 @@ const dismissal =(d: DismissDeps, id: string, at: number, why: string): Result<s
   const finding = found[at - 1];
   if (finding === undefined) return err(`task #${id} has ${String(found.length)} findings; there is no ${String(at)}`);
   const next = found.map((f, i) => (i === at - 1 ? { ...f, superseded: why.trim() } : f));
-  const had = taskIn(d.store, id)?.review;
-  const saved = (d.heard ?? asItIs)(id, () => mapErr(d.store.updateTask(id, { reviewFindings: JSON.stringify(next), review: afterDismissal(next, had) }), (e) => e.message));
+  const row = taskIn(d.store, id);
+  const saved = (d.heard ?? asItIs)(id, () => mapErr(d.store.updateTask(id, { reviewFindings: JSON.stringify(next), review: afterDismissal(next, row?.review), ...lineAfter(row, [found, next]) }), (e) => e.message));
   if (!saved.ok) return saved;
   // For this repo alone: it names the repo's own file and code, and every project's briefs read it (2026-11-24).
   // It quotes the reviewer, so it is not kept as the person's own words, whoever dismissed.

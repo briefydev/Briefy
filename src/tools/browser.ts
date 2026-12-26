@@ -5,13 +5,16 @@
 // a write behind the dial, and the driver raises its own cards where D7 says. The backend is the daemon's pick
 // (`browser/backend.ts`, T11): the paired extension, else a Chrome of Briefy's own; the planner speaks through
 // the sealed door and the validator through the cheapest rung — the two doors every tool holds (`types.ts`).
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { goalsFor as goalsOnBackend, type GoalDeps, type Goals } from '../browser/goals.js';
 import type { Once } from '../harness/answerer.js';
 import type { Page } from '../browser/read.js';
 import { err, type Result } from '../core/result.js';
+import { knownSaidHidden } from '../core/secrets.js';
 import type { Outcome } from '../drive/drive.js';
 import { captionOf } from '../drive/plan.js';
+import { secretsKnown } from '../providers/keys.js';
 import { chatHands, handsSeed } from './hands.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import { chatPictures } from '../workers/scratch.js';
@@ -40,7 +43,12 @@ const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void)
 /** The front's own caller (T42): the tab its reads and goals run in. */
 const FRONT_CALLER = 'front';
 
-const goalsFor = (ctx: ToolContext, worker?: WorkerDrive): Goals => goalsOnBackend({ ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
+/** The goal's presses, kept on its turn for the next one: a stopped call's answer reaches no model. */
+const pressing = (ctx: ToolContext, goal = randomUUID()): Required<Pick<GoalDeps, 'pressed'>> => ({
+  pressed: (said) => { ctx.bus.emit({ type: 'turn.acted', turnId: ctx.turnId, goal, said: knownSaidHidden(said, secretsKnown()) }); },
+});
+
+const goalsFor = (ctx: ToolContext, worker?: WorkerDrive): Goals => goalsOnBackend({ ...told(handsSeed(ctx, worker), ctx.progress), ...pressing(ctx), caller: FRONT_CALLER, pictures: chatPictures() });
 
 const ONE_OF = 'browser takes one of read, do or check';
 

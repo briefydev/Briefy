@@ -2,7 +2,7 @@
 // Each runs in a throwaway checkout, sandboxed. Where all the work a check is run for is the user's own and every worker on it
 // ran with no sandbox (`sandbox-for.ts`), it runs as those workers' own checks do: with no sandbox, in the environment of the
 // terminal the work was asked for in, in a throwaway kept apart from the user's checkout and every other task's.
-import { access, mkdir, mkdtemp, readdir, realpath, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -60,13 +60,17 @@ const OWNER_ALL = 0o700;
 const REPO = 'repo';
 /** The most of one path a file of ours names. */
 const REPO_BYTES = 16_384;
+export const noteRepo = (home: string, repo: string): Promise<void> => writeFile(join(home, REPO), repo, { flag: 'wx' });
+export const notedRepo = (home: string): Promise<Result<string, Error>> => tryCatch(async () => (await wholeWritten(join(home, REPO), REPO_BYTES)).toString('utf8'));
+/** The note taken away, and the folder with it where nothing else is in it. */
+export const dropNoted = async (home: string): Promise<void> => { await rm(join(home, REPO)); await rmdir(home); };
 /** What a daemon that stopped left there, its entry in the repo it was cut from included. */
 const sweepLeft = async (git: Git<string>): Promise<void> => {
   const names = await tryCatch(() => readdir(rootOf()));
   const left = (names.ok ? names.value : []).filter((name) => { const pid = Number(name.split('.')[0]); return Number.isInteger(pid) && pid > 0 && !alive(pid); });
   for (const name of left) {
-    const home = join(rootOf(), name), repo = await tryCatch(() => wholeWritten(join(home, REPO), REPO_BYTES));
-    if (repo.ok) await uncut(git, repo.value.toString('utf8'), join(home, 'app'));
+    const home = join(rootOf(), name), repo = await notedRepo(home);
+    if (repo.ok) await uncut(git, repo.value, join(home, 'app'));
     await dropTree(home);
   }
 };
@@ -104,7 +108,7 @@ const cutFor = async (git: Git<string>, repo: string, ref: string, fresh: Fresh)
   const placed = await tryCatch(async () => {
     await mkdir(rootOf(), { recursive: true, mode: OWNER_ALL });
     const made = await realpath(await mkdtemp(join(rootOf(), `${String(process.pid)}.`)));
-    await writeFile(join(made, REPO), repo, { flag: 'wx' });
+    await noteRepo(made, repo);
     return made;
   });
   if (!placed.ok) return err(placed.error.message);

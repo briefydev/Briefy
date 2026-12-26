@@ -213,6 +213,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   it goes when the answer ends. <kbd>Enter</kbd> on an empty line, a second or more after your last <kbd>Enter</kbd>,
   stops the answer and sends your waiting lines at once: words together as one message, a command or a `!` line in its
   place and in a turn of its own. <kbd>↑</kbd> takes the last line back to edit, and <kbd>Esc</kbd> stops the answer.
+  A stop leaves one of Briefy's own tools behind after a second where it only reads and does not end, and says so; it
+  waits for one that may change something.
   While a card is up, <kbd>Enter</kbd> answers the card.
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
@@ -645,7 +647,15 @@ runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
-tab per role; `/models` prints every model and what each role runs on;
+tab per role, and `/models` prints every model and what each role runs on. Codex answers the chat on its own login,
+which runs no task, so the worker and reviewer tabs have a Codex row of their own. Until you sign in to ChatGPT in
+Briefy, that row says so and <kbd>Enter</kbd> on it signs in. After that you choose Codex there; its models are listed
+once the role is on it, or in a search (`/`). A worker you did not choose then follows a chat on the installed Codex.
+It never follows that chat onto an OpenAI key: where only a key runs Codex, the row says `API key`, and tasks go there
+if you choose it, and count toward `/budget day` as all work on a key does. Briefy asks before a task moves onto a key
+you did not choose for it, once for each role in a folder, and the task stands paused until you answer. After a restart
+of Briefy, `/resume` puts the question up again. An installed CLI that only answers the chat, such as Cursor or Copilot,
+is named in one line on those tabs.
 `/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
 type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
 name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
@@ -765,8 +775,11 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
   shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
   beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
-  send. While Briefy is not running or this browser is not paired, the panel says what to run, and it connects by itself.
-  Its colours are the terminal's clay and paper themes and follow the browser's dark or light setting.
+  send and adds the page beside it, as **This tab** does. While a turn runs, its steps stand under the reply and fold into
+  one line when it ends; press that line to open them again. **Stop** ends the turn it names, and stands in the send
+  button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
+  to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
+  or light setting.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
   reports, and one whose worker puts an app on a simulator or emulator is checked there. What the worker did starts
   the check, never the words of the brief.
@@ -789,6 +802,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
   screen shows: done where it is met, else the line says what is still missing.
+  When you stop the chat, or Briefy restarts, in the middle of a browser goal, the ended turn names what the goal
+  pressed or may have pressed, never what it typed, and the chat is told before your next line.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture can bring it back as a file: the visible part of the page, or the phone's screen,
   drawn in the chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
@@ -915,6 +930,12 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 
 In Settings, changes save as you make them. Under the list, each choice says what it does and its default. A value you
 changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
+
+**Context size**, in Settings → Work, sets when a CLI compacts its own conversation: near 200k tokens, near 100k, or
+the CLI's own choice, which is the default. Your plan's own CLI and Codex are given it, in every project, for the next
+chat and the next task; no other CLI is, and Briefy compacts nothing itself. On your plan's own CLI, a size in your
+environment wins over it, and one you set for a single model can; the row names either where it finds it, and says when
+automatic compaction is turned off there. A tab you drive keeps its CLI's own settings.
 
 ### Your own work and the sandbox
 
@@ -1141,12 +1162,16 @@ in the sandbox too:
   type is kept", with the CLI's name. What you type then goes once, in its order, to the program that runs. Gemini,
   Qwen, OpenCode, Kilo and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini and Qwen
   do so also while they ask about trust. Codex tells it only at the first prompt, so Briefy asks it for its hooks
-  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, the tab starts
-  again in the sandbox, as a new session of that CLI unless it was resumed, and the row says so. What you typed goes
-  there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
+  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, or 5 minutes from an OpenCode that
+  installs its plugin package first, the tab starts again in the sandbox, as a new session of that CLI unless it was
+  resumed, and the row says so. What you typed goes there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
   the first was heard, so your own start hooks and tool servers start twice. Where the second is not heard, the prompt
   is not given again: the row has its text and says that it may not have been read. Closing the tab ends the wait.
   This covers the start of the tab.
+- **The first OpenCode tab with no sandbox** can take a few minutes to start: OpenCode installs its own plugin package once in
+  each of its config folders, and loads no plugin before that. The row says so, and so it does where OpenCode waits for a start
+  you closed in the middle of it. Briefy installs nothing there. An install that is not done in 5 minutes is cut off: the tab
+  starts again in the sandbox, and the next tab with no sandbox starts the install again.
 - **Where the CLI marked ✳ may have a question for you first,** such as whether you trust the folder or approve a tool
   server the project names, it may not tell Briefy that it started before you answer. Briefy then checks its hook with
   that CLI in an empty folder. If it hears it there, the tab opens and you answer the question; if not, it starts in the

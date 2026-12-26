@@ -342,7 +342,7 @@ const plainRoute = (text: string, c: LineContext): LineRoute | null => {
 /** The names the board's workers and the listed models go by, as the daemon reads a command's words (`core/commands.ts Known`). */
 export const knownIn = (c: { readonly rows: readonly { readonly name?: string }[]; readonly fronts: FrontListResult | null }): Known => ({
   workers: () => c.rows.flatMap((r) => (r.name === undefined || r.name === '' ? [] : [r.name])),
-  models: (said) => rowsCalled(c.fronts?.fronts ?? [], said).length > 0,
+  models: (said) => rowsCalled((c.fronts?.fronts ?? []).filter((f) => f.taskOnly === undefined), said).length > 0,
 });
 
 /** A line for Briefy: a turn now, or queued behind the one in flight. */

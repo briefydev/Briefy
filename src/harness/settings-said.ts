@@ -9,7 +9,7 @@ import { readSettings, type ViewDeps } from './settings-view.js';
 import { fastWordOf } from './effort.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { OWN_WORK_HERE, ownWorkAsked, ownWorkSaid, setOwnWork } from '../core/own-work.js';
-import { settingIn } from '../core/setting.js';
+import { settingIn, sizeSaid } from '../core/setting.js';
 import type { ChatChoice } from './choices.js';
 import { asYouIn } from '../providers/index.js';
 import { PLAN_CHAT_NAME } from '../providers/logins.js';
@@ -36,7 +36,7 @@ const LINES: readonly ((v: SettingsView, now: Now) => string)[] = [
   (v) => `your own work · ${ownWorkSaid(v.ownWork.held, v.ownWork.chat)}`,
   rulesSaid,
   (v) => `models · ${PLAN_CHAT_NAME} ${onOff(v, (x) => x.planChat)} · /settings plan-chat on|off`,
-  (v) => `limits · ${usd(v.limits.goalUsd)} per planned work · ${usd(v.limits.dayUsd)} a day · ${String(v.limits.workers)} tasks at once`,
+  (v) => `limits · ${usd(v.limits.goalUsd)} per planned work · ${usd(v.limits.dayUsd)} a day · ${String(v.limits.workers)} tasks at once · context size ${sizeSaid(v.contextSize.tokens)}${v.contextSize.wins === '' ? '' : `, but ${v.contextSize.wins}`}`,
   (v, now) => `look · theme ${now.theme} · marks ${v.marks}`,
   (v) => `browser · ${v.browser === '' ? 'automatic: the extension, else your open Chrome, else Briefy’s own' : `always ${v.browser}`} · learn sites ${onOff(v, (x) => x.learn.idle)} · keep plans ${onOff(v, (x) => x.learn.decisions)}`,
   (v) => `connections · Linear ${linearSaid(v)} · Slack ${slackSaid(v)} · phone ${v.relay ? 'set up' : 'not set up'} · code search: ${listed(v.context)} · site logins: ${listed(v.logins)} · ChatGPT plan: ${v.chatgpt ? 'connected' : 'not connected'} · API keys: ${listed((v.keys ?? []).filter((k) => k.state !== 'none').map((k) => `${k.name} ${k.state}`))} · agent keys in use: ${String(v.maskedLogins)}`,

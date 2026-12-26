@@ -1,17 +1,12 @@
-// The spec a task is compiled into (M17 E1, the PhD brief §3): the owner's pain is "I waste ten times explaining
-// what I want and it always leaves one or more thing out", and a one-line intent is not a contract anyone can be
-// held to. So every task carries a spec of six parts — scope, acceptance, the omission list, interfaces, what was
-// answered and what had to be assumed, the evidence contract — and every reader of the task reads the same one.
+// The spec a task is compiled into. A one-line intent is not a contract anyone can be held to, so every task carries a spec
+// — scope, acceptance, the omission list, interfaces, what was answered and what had to be assumed, the evidence contract —
+// and every reader of the task reads the same one.
 //
-// This file is the *shape* and the floor: the grammar the spec is written and read back in, and what it says when
-// no model is asked at all. `spec-expand.ts` is the supervisor's expansion on top of it. The shape is the part
-// other work builds on, so it is deterministic, byte-stable, and parseable by the same rules that wrote it (R7).
+// This file is the *shape* and the floor: the grammar the spec is written and read back in, and what it says when no model
+// is asked at all; deterministic, and parsed by the same rules that wrote it. `spec-expand.ts` is the expansion on top.
 //
-// **The gate is the repo's, never the spec's** (the owner's task #74, 2026-09-16). An acceptance line used to carry
-// a `Check:` — a shell command the supervisor's model wrote to prove it — and the verifier ran it as law: `npx serve
-// -l 5000 … | grep root` failed three rounds on a port macOS holds, and a build that was green failed with it. A
-// line is prose now, read by the worker, and the reviewer; what proves the work is the repo's own checks
-// (`harness/checks.ts`), and a `Check:` line an older brief still carries is read past.
+// **The gate is the repo's, never the spec's.** An acceptance line is prose, read by the worker and the reviewer; what
+// proves the work is the repo's own checks (`harness/checks.ts`), and a `Check:` line an older brief carries is read past.
 import { SPEC } from '../core/budgets.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { briefLines, frameBriefLine, SPEC_HEAD, type Mode } from '../core/intent.js';

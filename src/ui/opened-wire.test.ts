@@ -69,6 +69,16 @@ describe('the report', () => {
     expect((await reportRows(answering({ 'board.list': [ROW], 'board.report': JSON.stringify(REPORT) }))).join('\n')).not.toMatch(/Checks|Review/u);
   });
 
+  it('says what settled each must-fix, and the verdict as it was while one is open', async () => {
+    const must = { path: 'src/util.js', line: 12, severity: 'must-fix', claim: 'remove(id) drops the store' };
+    const reviewed = { type: 'task.reviewed', taskId: '1', reviewTaskId: '', adapter: 'w:x-opus-5', blockers: 2, blocking: 2, fixTaskId: '5', findings: [must, must], seq: 4, at: 4, repo: '' };
+    const report = async (...findings: readonly object[]): Promise<readonly string[]> =>
+      (await reportRows(tracing({ 'task.reviewed': [reviewed] }, { 'board.list': [ROW], 'board.report': JSON.stringify(REPORT), 'task.findings': findings }))).map((l) => l.trim());
+    const aside = { ...must, superseded: 'meant' }, fixed = { ...must, severity: 'nit', fixed: must.claim }, unfixed = { ...must, severity: 'nit', unfixed: must.claim };
+    expect(await report(fixed, aside)).toEqual(expect.arrayContaining(['✓ every must-fix settled · 1 fixed · 1 set aside — read by x-opus-5', expect.stringMatching(/^• fixed src\/util\.js:12/u), expect.stringMatching(/^• set aside src\/util\.js:12/u)]));
+    for (const open of [must, unfixed]) expect(await report(aside, open)).toContain('✗ 2 must-fix → #5 takes them — read by x-opus-5');
+  });
+
   // What a task made is read off its own record (`core/made.ts`), and Kept says it in the record's lines.
   it('says in Kept what the task made: Briefy’s copy and its frames, its newest draft, and its final once taken', async () => {
     const film = { path: 'out/final.mp4', sha256: 'ab'.repeat(32), bytes: 1, at: 'ab/abab/final.mp4', sheet: 'ab/abab/sheet.png' };

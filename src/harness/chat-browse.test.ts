@@ -295,6 +295,14 @@ describe('a chat drive on the browse lease', () => {
     return { r, slots, memory, said, start: (work: Parameters<typeof drive<number>>[0], by?: number) => drive(work, (line) => { said.push(line); }, undefined, by) };
   };
 
+  it('borrows no worker on a key the user did not choose, and names the choice', async () => {
+    const r = browseRig({ capability: { id: 'codex' } });
+    const onKey = () => ({ role: 'worker' as const, model: 'codex with a key', by: 'detected default' as const, why: 'codex would be billed to your key' });
+    const drive = chatBrowseOn({ repo: '/repo', store: r.store }, { ...r.env, assign: { ...r.env.assign, onKey } })({ turnId: 'keyed-chat', signal: new AbortController().signal });
+    expect(await drive(() => Promise.resolve(ok(1)), () => undefined)).toEqual(err('codex would be billed to your key: `/role worker codex` chooses it'));
+    expect(r.env.pool.acquire).not.toHaveBeenCalled();
+  });
+
   it('says what holds a waiting goal, again when that changes, and that it starts', async () => {
     const h = await heldByMemory();
     const result = h.start(() => Promise.resolve(ok(1)));

@@ -357,6 +357,7 @@ export const settingsIn = (f: FrameInput): SettingsInput => ({
  *  here beside the builder, so a golden and the frame it gates cannot come from two constructions (R7). */
 const DEMO_VIEW: SettingsView = {
   ownWork: { held: null, sets: true, chat: '' },
+  contextSize: { tokens: null, wins: '' },
   drives: [],
   effort: 'medium',
   review: 'on',

@@ -2,9 +2,10 @@
 // CLI homes, so knip or an editor reading it left a `.briefy-test.<pid>` behind that no teardown ever took away.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { paths } from './core/paths.js';
 import { walledHomes } from './providers/login-homes.js';
 import testHome from './test-home.js';
 import { tempDir } from './workers/fixture.js';
@@ -27,6 +28,12 @@ describe('a test run’s own root', () => {
     expect(dirs.map((dir) => readdirSync(dir).length === 0)).toEqual([true, true, true, true, true]);
     await teardown();
     expect(existsSync(root)).toBe(false);
+  });
+
+  it('gives each test file a home of its own in it, its name no longer than the run’s', () => {
+    const { home } = paths, beside = readdirSync(dirname(home));
+    expect([home === process.env['BRIEFY_HOME'], beside.includes(basename(home)), beside.includes('home'), basename(home)]).toEqual([true, true, true, expect.stringMatching(/^h[0-9a-z]{3}$/u)]);
+    expect(basename(home)).not.toBe('home');
   });
 
   it('holds this run’s walled CLI homes while its tests run', () => {

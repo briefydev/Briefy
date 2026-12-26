@@ -114,6 +114,7 @@ export type DoorSpec = {
   readonly ownLogin?: RoomDoor['ownLogin'];
   readonly boxes?: RoomDoor['boxes'];
   readonly firstHookMs?: number;
+  readonly slowStart?: RoomDoor['slowStart'];
   readonly trust?: RoomDoor['trust'];
   readonly args: (r: RoomSpawn, home: string, masked: Masked | null) => readonly string[];
   readonly titles: Titles | null;
@@ -143,7 +144,7 @@ const releaseOf = (r: { readonly file: () => string | null; readonly update: str
 };
 
 /** What a door says of its sessions with no sandbox, where it has any. */
-const openOf = ({ own, ownLogin, asStarted, reads, boxes, firstHookMs, trust }: DoorSpec): Pick<RoomDoor, 'own' | 'ownLogin' | 'asStarted' | 'reads' | 'boxes' | 'firstHookMs' | 'trust'> => ({ ...(asStarted === undefined ? {} : { asStarted }), ...(trust === undefined ? {} : { trust }), ...(ownLogin === undefined ? {} : { ownLogin }), ...(firstHookMs === undefined ? {} : { firstHookMs }), ...(own === undefined ? {} : { own }), ...(reads === undefined ? {} : { reads }), ...(boxes === undefined ? {} : { boxes }) });
+const openOf = ({ own, ownLogin, asStarted, reads, boxes, firstHookMs, slowStart, trust }: DoorSpec): Pick<RoomDoor, 'own' | 'ownLogin' | 'asStarted' | 'reads' | 'boxes' | 'firstHookMs' | 'slowStart' | 'trust'> => ({ ...(slowStart === undefined ? {} : { slowStart }), ...(asStarted === undefined ? {} : { asStarted }), ...(trust === undefined ? {} : { trust }), ...(ownLogin === undefined ? {} : { ownLogin }), ...(firstHookMs === undefined ? {} : { firstHookMs }), ...(own === undefined ? {} : { own }), ...(reads === undefined ? {} : { reads }), ...(boxes === undefined ? {} : { boxes }) });
 
 /** How its hooks speak, and what is said where they do not. */
 const hearingOf = ({ dialect, unheard }: DoorSpec, home: string): Pick<RoomTerminal, 'dialect' | 'unheard'> => ({ ...(dialect === undefined ? {} : { dialect }), ...(unheard === undefined ? {} : { unheard: () => unheard(home) }) });

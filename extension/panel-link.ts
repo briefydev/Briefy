@@ -29,7 +29,9 @@ copy.addEventListener('click', () => {
 /** The state said; `why` is the daemon's own word, where it gave one. */
 export const showLink = (state: LinkState, why = ''): void => {
   const said: Said = SAID[state];
-  must('link').textContent = said.word;
+  const link = must('link');
+  // Read aloud when it changes, not at every try.
+  if (link.textContent !== said.word) link.textContent = said.word;
   document.body.dataset['link'] = state;
   // Nothing is sent without a connection, and nothing waits to be: the words stay in the field for the user to send.
   sender.toggleAttribute('disabled', state !== 'connected');

@@ -58,12 +58,13 @@ export const settled = (r: Review, index: number): Review => ({ ...r, done: r.do
 export const current = (r: Review): ReviewHunk | null => r.hunks[r.at] ?? null;
 
 
-/** What a reviewer said about the hunk in front of you, if anything. */
+/** What a reviewer said about the hunk in front of you, if anything: what is still open before what the user set aside. */
 export const findingsHere = (r: Review): readonly Finding[] => {
   const hunk = current(r);
   if (hunk === null) return [];
   const to = hunk.at + hunk.lines.filter((l) => !l.startsWith('-')).length;
-  return r.findings.filter((f) => f.path.endsWith(hunk.file) && f.line >= hunk.at && f.line <= to);
+  const here = r.findings.filter((f) => f.path.endsWith(hunk.file) && f.line >= hunk.at && f.line <= to);
+  return [...activeFindings(here), ...here.filter((f) => f.superseded !== undefined)];
 };
 
 

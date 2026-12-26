@@ -1,8 +1,14 @@
+import type { Ref } from '../src/browser/protocol.js';
 /** Original target meanings, retained in the isolated world for this document alone. */
 export type Guard = Readonly<Record<string, string>>;
+/** What a press goes with, as the payment script reads it (`content-payment.ts`). */
+type Paid = Pick<Ref, 'pays' | 'form' | 'beside'>;
+/** A control as it stands now: what it means, and what its press goes with. */
+type Control = { readonly el: Element; readonly guard: Guard; readonly paid: Paid };
 type GuardMark = {
-  readonly remember: (guards: ReadonlyMap<string, Guard>) => string;
+  readonly remember: (guards: ReadonlyMap<string, Guard>, refs: readonly (Paid & Pick<Ref, 'ref'>)[]) => string;
   readonly changed: (ref: string, now: Guard, observation?: string) => string | null;
+  readonly heir: (ref: string, observation: string, controls: readonly Control[]) => Element | null;
 };
 
 /** Injected as a function: every runtime dependency belongs inside this body. */
@@ -11,23 +17,28 @@ export const installGuards = (): void => {
   if (Reflect.has(globalThis, MARK)) return;
   const HISTORY_LIMIT = 32, DOCUMENT_WORDS = 4, RADIX = 36, VALUE_MAX = 60, HALF = 2;
   const documentId = [...crypto.getRandomValues(new Uint32Array(DOCUMENT_WORDS))].map((n) => n.toString(RADIX)).join('-');
-  const history = new Map<string, ReadonlyMap<string, Guard>>();
+  /** What was read, on which address, and what each control's press went with. */
+  type Reading = { readonly guards: ReadonlyMap<string, Guard>; readonly at: string; readonly paid: ReadonlyMap<string, string> };
+  const paidSaid = ({ pays, form = [], beside = [] }: Paid): string => JSON.stringify({ pays: pays === true, form, beside });
+  const history = new Map<string, Reading>();
   let latest: ReadonlyMap<string, Guard> = new Map();
   let observed = 0;
-  const remember = (guards: ReadonlyMap<string, Guard>): string => {
+  const remember: GuardMark['remember'] = (guards, refs) => {
     const observation = `${documentId}:${String(++observed)}`;
     latest = guards;
-    history.set(observation, guards);
+    history.set(observation, { guards, at: location.href, paid: new Map(refs.map((r) => [r.ref, paidSaid(r)])) });
     const oldest = history.keys().next().value;
     if (history.size > HISTORY_LIMIT && oldest !== undefined) history.delete(oldest);
     return observation;
   };
+  /** The first field that is not as it was read. Turned on since is the same control: words typed in a chat's box turn
+   *  its Send on, and the click itself refuses one that is off. */
+  const movedField = (was: Guard, now: Guard): string | undefined => Object.keys(was).find((key) => was[key] !== now[key] && !(key === 'disabled' && now[key] === 'no'));
+  const guardsOf = (observation: string | undefined): ReadonlyMap<string, Guard> => (observation === undefined ? latest : history.get(observation)?.guards ?? new Map<string, Guard>());
   const changed = (ref: string, now: Guard, observation?: string): string | null => {
-    const was = (observation === undefined ? latest : history.get(observation))?.get(ref);
+    const was = guardsOf(observation).get(ref);
     if (was === undefined) return observation === undefined ? null : 'the original observation is missing, expired, or belongs to another document';
-    // Turned on since it was read is the same control: words typed in a chat's box turn its Send on. The click itself
-    // refuses one that is off.
-    const field = Object.keys(was).find((key) => was[key] !== now[key] && !(key === 'disabled' && now[key] === 'no'));
+    const field = movedField(was, now);
     if (field === undefined) return null;
     const a = was[field] ?? '', b = now[field] ?? '';
     let at = 0;
@@ -39,6 +50,24 @@ export const installGuards = (): void => {
     };
     return `${field} ${said(a)} → ${said(b)}`;
   };
-  const mark: GuardMark = { remember, changed };
+  /** What a ref meant when it was read, where another control may stand for it: one with a name of its own, alone in it
+   *  then, on the address the page still shows. */
+  const replaceable = (ref: string, observation: string): Guard | null => {
+    const read = history.get(observation);
+    if (read?.at !== location.href) return null;
+    const was = read.guards.get(ref);
+    return was !== undefined && was['name'] !== '' && [...read.guards.values()].filter((g) => alike(g, was)).length === 1 ? was : null;
+  };
+  const alike = (a: Guard, b: Guard): boolean => a['role'] === b['role'] && a['name'] === b['name'];
+  /** The control that took the place of one no longer in the document: a page that draws its controls again puts a new
+   *  element where the old one stood. The only one of that role and name now, the same in every other field, whose
+   *  press goes with what the old one's did and pays nothing; anything less is for a new plan to choose. */
+  const heir: GuardMark['heir'] = (ref, observation, controls) => {
+    const was = replaceable(ref, observation);
+    const [one, ...others] = was === null ? [] : controls.filter((c) => alike(c.guard, was));
+    if (was === null || one === undefined || others.length > 0 || one.paid.pays === true) return null;
+    return movedField(was, one.guard) === undefined && history.get(observation)?.paid.get(ref) === paidSaid(one.paid) ? one.el : null;
+  };
+  const mark: GuardMark = { remember, changed, heir };
   Reflect.set(globalThis, MARK, mark);
 };
