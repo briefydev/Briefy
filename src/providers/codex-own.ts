@@ -125,7 +125,7 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
   imageGeneration: (own, item, { done }) => {
     const id = text(item['id']);
     if (!done) own.seen(id, { kind: 'other', name: 'picture', input: {} }, { name: 'picture', input: {} });
-    else void madePicture(item).then(({ blocks, failed }) => { own.said(id, blocks, failed); });
+    else void madePicture(item).then(({ output, failed }) => { own.said(id, output, failed); });
   },
   // Its query is known only once it is done.
   webSearch: (own, item, { done }) => {

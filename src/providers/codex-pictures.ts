@@ -30,9 +30,9 @@ const pictureOf = async (savedPath: string | null, result: string): Promise<Bloc
   return result === '' ? words('a picture Briefy could not read') : { type: 'image', mimeType: 'image/png', data: result };
 };
 /** What a finished picture is said as: where its file is, and the picture; else why there is none. */
-export const madePicture = async (item: unknown): Promise<{ readonly blocks: readonly Block[]; readonly failed: boolean }> => {
+export const madePicture = async (item: unknown): Promise<{ readonly output: string | readonly Block[]; readonly failed: boolean }> => {
   const read = made.safeParse(item).data;
-  if (read?.status !== 'completed') return { blocks: [words(`no picture was made${read?.failure?.type === 'usageLimitExceeded' ? ': the ChatGPT plan has none left for now' : ''}`)], failed: true };
+  if (read?.status !== 'completed') return { output: `no picture was made${read?.failure?.type === 'usageLimitExceeded' ? ': the ChatGPT plan has none left for now' : ''}`, failed: true };
   const path = read.savedPath ?? null;
-  return { blocks: [words(path === null ? 'Codex saved no file of it' : `saved to ${path}`), await pictureOf(path, read.result)], failed: false };
+  return { output: [words(path === null ? 'Codex saved no file of it' : `saved to ${path}`), await pictureOf(path, read.result)], failed: false };
 };
