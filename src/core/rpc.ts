@@ -9,7 +9,7 @@ import { heardLimitSchema, nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
 import { eachOf, exactEnum, wireEnum } from './schema.js';
-import { ownWorkView, rulesView, settingPatchSchema } from './setting.js';
+import { contextView, ownWorkView, rulesView, settingPatchSchema } from './setting.js';
 import { MADE_TYPES } from './made.js';
 import { updateShown } from './update-check.js';
 
@@ -138,7 +138,7 @@ export const cardParams = z.object({ questionId: z.string() });
 export const answerParams = cardParams.extend({ answer: z.string(), via: turnParams.shape.via, door: turnParams.shape.door });
 export const rulesParams = z.object({ dir: z.string().min(1) });
 
-const pendingQuestion = z.object({ questionId: z.string(), /** When it was raised; absent from an older daemon. */ at: z.number().optional(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), /** The chat's call it asks for: a card about another folder is still that chat's. */ callId: z.string().optional(), /** The chat's turn it was raised in. */ turnId: z.string().optional(), kind: wireEnum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean(), why: z.string().optional() }).optional() });
+const pendingQuestion = z.object({ questionId: z.string(), /** When it was raised; absent from an older daemon. */ at: z.number().optional(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), /** The chat's call it asks for: a card about another folder is still that chat's. */ callId: z.string().optional(), /** The chat's turn it was raised in. */ turnId: z.string().optional(), kind: wireEnum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** Only the terminal at this machine answers it: every other door says so, and offers no answer. */ here: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean(), why: z.string().optional() }).optional() });
 /** Where a repo stands with full-auto (part E item 3, split 3), as `status` says it on attach and `shadow.changed`
  *  says it after: the dial dialog's rate and whether the switch may be taken. */
 const shadowStatus = z.object({ state: exactEnum(['off', 'shadow', 'live']).catch('off'), line: z.string().default(''), mayConfirm: z.boolean().default(false), /** The position was last moved from another client: work with no sandbox reads it as `core/profile.ts ownDial` does. */ elsewhere: z.literal(true).optional() });
@@ -180,7 +180,7 @@ export const pairingResult = z.string();
 export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional(), /** Briefy selects it, not the user. */ unasked: z.boolean().optional() });
 /** `priced`: in the R23 table; a row a sign-in offers beyond it says "price unknown" on an API key (2026-09-16).
  *  `local`: a model on this machine, $0 (D18) — a client older than the word reads the row as unknown, not as paid. */
-const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: exactEnum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** That plan's windows as the chat's CLI last said them; absent before it says one, and from an older daemon. */ heard: eachOf(heardLimitSchema).optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: exactEnum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A model server's window as it says it: Ollama's as it will serve the model, a server of yours (`/model add`) as its own doors say; null where the server names none, absent for any other row. */ window: z.number().nullable().optional() });
+const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: exactEnum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** A row for the roles that run tasks, never for the chat: `sign-in` until the plan it runs on is signed in to (`providers/task-rows.ts`). */ taskOnly: exactEnum(['ready', 'sign-in']).optional(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** That plan's windows as the chat's CLI last said them; absent before it says one, and from an older daemon. */ heard: eachOf(heardLimitSchema).optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: exactEnum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A model server's window as it says it: Ollama's as it will serve the model, a server of yours (`/model add`) as its own doors say; null where the server names none, absent for any other row. */ window: z.number().nullable().optional() });
 /** One role's row: what answers it, which rule decided, and the picker row that stands for it ('' = none).
  *  `said`: the reason as every surface says it (`harness/roles.ts reasonOf`); absent from an older daemon. */
 const roleRow = z.object({ role: z.string(), model: z.string(), by: z.string(), why: z.string(), front: z.string(), said: z.string().optional() });
@@ -486,7 +486,6 @@ export const settingsView = z.object({
   /** The browser door kept by `/browser always`: '' while a card asks each time. */
   browser: z.string(),
   learn: z.object({ idle: z.boolean(), decisions: z.boolean() }),
-  eye: z.boolean(),
   linear: z.object({ connected: z.boolean(), team: z.string() }),
   slack: z.object({ connected: z.boolean(), paired: z.boolean() }),
   /** A relay is written in the config; whether it answers is the client's `relay` already. */
@@ -508,6 +507,8 @@ export const settingsView = z.object({
    *  A daemon that predates either says nothing, which reads as no rule and the default. */
   rules: rulesView,
   ownWork: ownWorkView,
+  /** An older daemon says nothing, which reads as the CLI's own. */
+  contextSize: contextView,
   /** Each CLI you can drive here, by name, and where it stands on a login (sign in on the fly): information only — the
    *  `+` form signs it in as it opens. */
   drives: eachOf(z.object({ name: z.string(), login: exactEnum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),

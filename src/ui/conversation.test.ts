@@ -2173,7 +2173,7 @@ describe('the flow map (UITodo C)', () => {
     // T19 row 6: a goal's estimate against its spend. Changed on purpose (the design, 2026-10-22): the queue is the
     // follow-ups box over the live line, with its own keys, and the way out is the composer's `ctrl+c to stop` — so the
     // live line says neither the queue's count nor `esc to interrupt`.
-    expect(rows[1]).toMatch(/^ ┌ follow-ups +↑ edit · esc stop *$/u);
+    expect(rows[1]).toMatch(/^ ┌ follow-ups +↑ edit · ⏎ send now · esc stop *$/u);
     expect(rows[2]?.trimEnd()).toBe(' ○ also the export route');
     expect(rows[3]?.trimEnd()).toBe(' ○ ! npm run lint');
     expect(rows[5]).toMatch(/^[✻✽✶✳✢·] Thinking… \(4s\)$/u);
@@ -2201,6 +2201,9 @@ describe('the flow map (UITodo C)', () => {
     // The chat's own card holds the turn: the box says that is what its lines wait on.
     const carded = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'which model answers?', options: ['codex'], seq: 9, at: 9, repo: '' });
     expect(text(tailLines({ ...busy, screen: carded, queue: ['also the export route'] }))[1]).toMatch(/^ ┌ follow-ups · waiting on your card +↑ edit · esc stop *$/u);
+    // A worker's card takes Enter too, so the box does not offer it.
+    const asked = reduce(s, { type: 'question.asked', questionId: 'q2', taskId: '7', text: 'which port?', options: ['80'], seq: 9, at: 9, repo: '' });
+    expect(text(tailLines({ ...busy, screen: asked, queue: ['also the export route'] }))[1]).toMatch(/^ ┌ follow-ups +↑ edit · esc stop *$/u);
     expect(text(tailLines({ ...busy, screen: carded, width: 30, queue: ['x'] }))[1]?.trimEnd()).toBe(' ┌ follow-ups · waiting on…');
   });
 

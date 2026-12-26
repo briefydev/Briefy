@@ -245,8 +245,8 @@ const started = async (bin: string, config: Readonly<Record<string, unknown>>, o
 
 /** The warm process for this binary, started with `config` on its command line: started on first use, shared after
  *  by every thread on the same binary and config, started again once it has gone. */
-export const warmServer = (bin: string, config: Readonly<Record<string, unknown>> = {}, o: { readonly ends?: true; readonly ownLogin?: true; readonly person?: true; readonly owner?: object; readonly confined?: Confined } = {}): Promise<Result<AppServer, string>> => {
-  const named = Object.keys(config).length === 0 ? bin : `${bin} ${configFlags(config).join(' ')}`;
+export const warmServer = (bin: string, config: Readonly<Record<string, unknown>> = {}, o: { readonly ends?: true; readonly ownLogin?: true; readonly person?: true; readonly owner?: object; readonly confined?: Confined; /** Its own process, shared by those that ask for this name. */ readonly name?: string } = {}): Promise<Result<AppServer, string>> => {
+  const plain = Object.keys(config).length === 0 ? bin : `${bin} ${configFlags(config).join(' ')}`, named = o.name === undefined ? plain : `${o.name} ${plain}`;
   const identity = o.confined === undefined ? named : `${o.confined.key} ${named}`;
   const key = o.ownLogin === true ? `own-login ${identity}` : identity;
   const kept = servers.get(key);

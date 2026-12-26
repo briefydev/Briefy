@@ -16,6 +16,7 @@ import type { SecretStore } from '../memory/store-secrets.js';
 import { DEFAULT_FRESH } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
 import type { TaskControls } from '../tools/types.js';
+import { contextNow } from '../workers/context-size.js';
 import { detectJailBackend } from '../workers/jail.js';
 import { everyLease } from '../workers/egress-link.js';
 import { holdsPlan } from '../providers/chatgpt-plan.js';
@@ -66,8 +67,7 @@ const jailWord = (): string => (jail ??= ((r) => (r.ok ? r.value : 'none'))(dete
 
 export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
   const config = await heldConfig(d.config ?? paths.config);
-  const folder = repoKey(d.cwd);
-  const { limits, holds } = d.fleet().view;
+  const folder = repoKey(d.cwd), { limits, holds } = d.fleet().view;
   return {
     effort: d.tasks.effort() ?? OWN_EFFORT,
     review: d.tasks.reviewMode(),
@@ -79,7 +79,6 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     limits: { goalUsd: limits.goalUsd, dayUsd: limits.dayUsd, workers: limits.workers, here: limits.here, holds },
     browser: config.browser.always,
     learn: { idle: config.learn.idle, decisions: config.learn.decisions },
-    eye: config.eye.local,
     linear: { connected: d.store.hasDoor(LINEAR_DOOR), team: config.linearTeams[folder] ?? '' },
     slack: { connected: d.store.hasDoor(SLACK_BOT), paired: config.slack.user !== '' },
     relay: config.relay.url !== '', off: config.off,
@@ -90,7 +89,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     chatgpt: holdsPlan(d.store),
     nativeCodex: { ...config.nativeCodex, command: await nativeLoginCommand(), usage: await nativeUsage() },
     keys: [...keyRows()],
-    rules: await rulesOf(d.repo), ownWork: { held: settingIn('ownWork', d.repo ?? ''), sets: d.setsOwnWork === true, chat: d.chat },
+    rules: await rulesOf(d.repo), ownWork: { held: settingIn('ownWork', d.repo ?? ''), sets: d.setsOwnWork === true, chat: d.chat }, contextSize: await contextNow(),
     drives: ((await d.tasks.roomClis?.()) ?? []).map((c) => ({ name: c.name ?? c.id, login: c.login ?? 'ready', ...(c.signIn?.plan === undefined ? {} : { plan: c.signIn.plan }) })),
     about: { version: runningVersion() ?? '', build: buildStamp(), bootAt: BOOT_AT, home: paths.home, jail: jailWord(), latest: config.update.latest, checkedAt: config.update.checkedAt, checks: config.update.check, auto: config.update.auto, skipped: [...unreadFields(config)] },
   };

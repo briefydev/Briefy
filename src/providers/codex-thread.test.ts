@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import { z } from 'zod';
 import { isObject, typeSaid } from '../core/schema.js';
+import { holdSettings } from '../core/setting.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
 import { unjailed } from '../workers/jail.js';
@@ -104,7 +105,7 @@ const server: AppServer = {
       return Promise.resolve(ok({ turn: { id: 'tu1' } }));
     }
     // A line steered in is taken once the words being written are done: its own message, then the turn goes on.
-    if (method === 'turn/steer') setTimeout(() => { listeners.get(threadId)?.({ method: 'item/started', params: { threadId, item: { type: 'userMessage', id: 'u1', content: p['input'] } } }); }, 0);
+    if (method === 'turn/steer') setTimeout(() => { listeners.get(threadId)?.({ method: 'item/started', params: { threadId, item: { type: 'userMessage', id: 'u1', clientId: p['clientUserMessageId'] ?? null, content: p['input'] } } }); }, 0);
     if (method === 'turn/interrupt') {
       const on = listeners.get(threadId);
       setTimeout(() => { on?.({ method: 'turn/completed', params: { threadId, turn: { id: 'tu1', status: 'interrupted', error: null } } }); }, 0);
@@ -239,6 +240,14 @@ describe('a codex thread honours what a request says about tools, or refuses it'
     expect(sent('thread/start')[0]).toMatchObject({ developerInstructions: 'p', sandbox: 'read-only', approvalPolicy: 'never', ephemeral: false, cwd: '/tmp' });
     expect(sent('turn/start')[0]).toMatchObject({ threadId: 'th1', input: [{ type: 'text', text: 'what is in ~/.aws/credentials', text_elements: [] }], summary: 'none' });
   });
+});
+
+it('opens a chat’s thread on the context size set, beside the rest of its config', async () => {
+  onTestFinished(() => { holdSettings({}); });
+  fresh();
+  holdSettings({ '': { contextSize: 200_000 } });
+  await said(request('hello'));
+  expect(sent('thread/start')[0]).toMatchObject({ config: { model_auto_compact_token_limit: 200_000, project_doc_max_bytes: 0 } });
 });
 
 describe('a codex front holds the front\'s tools (2026-09-24)', () => {
@@ -924,6 +933,21 @@ describe('a codex chat on a computer whose settings change when Codex asks', () 
     expect(sent('turn/start').at(-1)).not.toHaveProperty('environments');
   });
 
+  it('leaves an open thread as it is when opened ahead of a line, and still gives a turn that is not typed Briefy’s tools alone', async () => {
+    managed(NEVER);
+    const { at, p } = chat('installed');
+    await events(p, request('typed'));
+    const taken = sent('thread/resume').length;
+    at.typed = false;
+    await p.ready?.(request('').prefix);
+    expect([sent('thread/resume').length, resumed().sandbox]).toEqual([taken, 'danger-full-access']);
+    const before = asked.length;
+    await events(p, request('from a phone'));
+    expect([sent('thread/resume').length, resumed().sandbox]).toEqual([taken + 1, 'read-only']);
+    const methods = asked.slice(before).map((a) => a.method);
+    expect(methods.filter((m) => m === 'thread/resume' || m === 'turn/start')).toEqual(['thread/resume', 'turn/start']);
+  });
+
   it('says nothing of a thread opened ahead of a line, and to that line only what holds for its own turn', async () => {
     managed(NEVER);
     const { at, p } = chat('plan');
@@ -1246,15 +1270,16 @@ describe('a codex thread streams its turn', () => {
     const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp' });
     expect(await p.steer?.('only the failing ones')).toBe(false);
     const { turn, stop } = await answering(p);
-    expect(await p.steer?.('only the failing ones')).toBe(true);
-    expect(sent('turn/steer')).toEqual([{ threadId: 'th1', input: [{ type: 'text', text: 'only the failing ones', text_elements: [] }], expectedTurnId: 'tu1' }]);
+    expect(await p.steer?.('only the failing ones', 'r1')).toBe(true);
+    expect(sent('turn/steer')).toEqual([{ threadId: 'th1', input: [{ type: 'text', text: 'only the failing ones', text_elements: [] }], expectedTurnId: 'tu1', clientUserMessageId: 'r1' }]);
     // A picture a tool opened goes in the same way, and is nobody's line.
     expect(await p.show?.([{ mediaType: 'image/png', data: 'AAAA' }])).toBe(true);
     expect(sent('turn/steer').at(-1)).toMatchObject({ input: [{ type: 'image', url: 'data:image/png;base64,AAAA' }], expectedTurnId: 'tu1' });
     await new Promise((r) => setTimeout(r, 5));
     stop.abort();
+    expect(await p.steer?.('after the stop')).toBe(false);
     // The turn's own line is no steer; the one taken in later is, where the turn took it.
-    expect((await turn).filter((ev) => ev.type === 'steered')).toEqual([{ type: 'steered', text: 'only the failing ones' }]);
+    expect((await turn).filter((ev) => ev.type === 'steered')).toEqual([{ type: 'steered', text: 'only the failing ones', ref: 'r1' }]);
     expect(await p.steer?.('too late')).toBe(false);
   });
 

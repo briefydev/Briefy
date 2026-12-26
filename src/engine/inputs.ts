@@ -11,7 +11,7 @@ import { taskModelPicker } from '../ui/task-setup.js';
 import type { CardReady } from './card-ready.js';
 import type { Input } from './input.js';
 import { paste } from './pty-input.js';
-import type { Session } from './session.js';
+import { nowOf, type Session } from './session.js';
 
 type Key = Extract<Input, { kind: 'key' }>;
 type Deps = {
@@ -44,13 +44,17 @@ export const createInputs = (s: Session, d: Deps): Inputs => {
   let used: Used | null = null;
   const card = (): string => cardIdOf({ question: s.derived().question, login: s.state().screen.login });
   const at = (i: Key): ReturnType<Session['keyContext']> => s.keyContext(i.input, i.key, i.named);
+  const entered = (i: Key): void => { if (i.key.return) s.patch({ lastEnter: nowOf(s.props) }); };
   const run = (i: Key): void => {
     if (i.input.length > 1) {
       d.ready.burst(i.input);
       if (d.insertDrop(i.input)) return;
     }
     d.ready.key(i);
+    // A key held down is no press of its own, however long the terminal waits before it repeats.
+    if (i.repeat === true) entered(i);
     d.apply(i.input, i);
+    entered(i);
   };
   /** The letter, where the bar still stands on its answer; whatever comes next, it is asked once. */
   const last = (): Picked | null => {

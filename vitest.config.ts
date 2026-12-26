@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
+import ShardsByTime from './scripts/test-shards.js';
 import VitestStartReporter from './scripts/vitest-start-reporter.js';
 import { walledHomes } from './src/providers/login-homes.js';
 import { JAILED, socketScratch } from './src/workers/jail-backend.js';
@@ -48,6 +49,7 @@ ownChildren();
 export default defineConfig({
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
+    sequence: { sequencer: ShardsByTime },
     reporters: ['default', new VitestStartReporter({ starts: process.env['BRIEFY_VITEST_STARTS'] === '1' })],
     // A backstop for a test that hangs, never a deadline: at load 30–48 on 2026-10-28 most of the merge queue's red files
     // were tests that ran past 20 s and failed nothing (10 of 15 FAIL lines at 10:15, 7 of 13 at 03:11), and each round
@@ -56,6 +58,7 @@ export default defineConfig({
     hookTimeout: 120_000,
     env: { ...runDirs(root), ...NO_LOGIN },
     globalSetup: ['src/test-home.ts', 'src/test-extension.ts'],
+    setupFiles: ['src/test-own-home.ts'],
     server: { deps: { inline: ['zod'] } },
   },
 });

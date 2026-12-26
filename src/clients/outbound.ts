@@ -2,7 +2,7 @@
 // and from a button back to an answer — shared by the phone's relay (`telegram.ts`) and the side panel's
 // (`panel.ts`, T10), so a card reads the same wherever it can be answered (R29). No network, no daemon, no side
 // effect on load: `telegram.ts` runs its relay the moment it is imported, which is why this is not in it.
-import { CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
+import { CARD_HERE, CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
 import type { Door, Via } from '../core/relay.js';
 import { pausedLine } from '../core/words.js';
 import type { Stamped } from '../core/events.js';
@@ -27,9 +27,10 @@ const withCosts = (text: string, costs: Readonly<Record<string, string>> | undef
  *  reattach (T10): the same text and the same answers either way (R29). The buttons carry a label and nothing
  *  else, so what each answer costs goes in the message — a card that names its consequences must name them
  *  wherever it can be answered. */
-export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly repo?: string | undefined }): Outbound => {
+export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly here?: true | undefined; readonly repo?: string | undefined }): Outbound => {
   const repo = repoCalled(q.repo);
   const text = withCosts(repo === '' ? q.text : `${repo}: ${q.text}`, q.consequences);
+  if (q.here === true) return { text: `${text}\n${CARD_HERE}`, questionId: q.questionId };
   if (q.secret !== true && q.options.length > 0) return { text, options: q.options, questionId: q.questionId };
   return { text: `${text}\n${q.secret === true ? CARD_SECRET : CARD_IN_WORDS}`, questionId: q.questionId };
 };
@@ -50,7 +51,7 @@ const failedText = (e: Extract<Stamped, { type: 'task.failed' }>): string => {
 };
 
 export const outbound = (e: Stamped): Outbound | null => {
-  if (e.type === 'turn.error') return { text: e.moved === true ? e.message : `error: ${e.message}` };
+  if (e.type === 'turn.error') return { text: e.moved === true || e.stopped === true ? e.message : `error: ${e.message}` };
   if (e.type === 'question.asked') return card(e);
   if (e.type === 'task.done') return { text: doneText(e) };
   if (e.type === 'task.failed') return { text: failedText(e) };

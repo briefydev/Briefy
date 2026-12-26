@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { restrictedImports } from '../../scripts/import-boundary.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'worker-imports-'));
@@ -35,6 +36,12 @@ const lint = (code: string, options: readonly unknown[] = []): Linter.LintMessag
   plugins: { layers: { rules: { 'no-restricted-imports': rule } } },
   rules: { 'layers/no-restricted-imports': ['error', ...options] },
 }, { filename: join(root, 'src/workers/probe.ts') });
+
+/** What the boundary needs of a file's configuration: the plugin that holds the rule, and the rule turned on. */
+const Configured = z.object({
+  plugins: z.object({ layers: z.custom<ESLint.Plugin>((plugin) => typeof plugin === 'object' && plugin !== null) }),
+  rules: z.object({ 'layers/no-restricted-imports': z.custom<Linter.RuleEntry>((entry) => entry !== undefined) }),
+});
 
 describe('workers receive daemon behavior through their contract', () => {
   it.each([
@@ -86,9 +93,13 @@ describe('workers receive daemon behavior through their contract', () => {
 
   it('enforces the boundary in the repository lint configuration', async () => {
     const project = resolve(import.meta.dirname, '../..');
-    const eslint = new ESLint({ cwd: project });
-    const results = await eslint.lintText("import { egressPolicy } from '../harness/egress-policy.js';\nvoid egressPolicy;\n", { filePath: join(project, 'src/workers/adapter.ts') });
-    expect(results.flatMap((r) => r.messages).filter((m) => m.ruleId === 'layers/no-restricted-imports').map((m) => m.messageId)).toEqual(['workerHarness']);
+    const file = join(project, 'src/workers/adapter.ts');
+    // The rule and its options as the repository's configuration has them for this file; the typed rules beside it would
+    // read the whole project first.
+    const { plugins, rules } = Configured.parse(await new ESLint({ cwd: project }).calculateConfigForFile(file));
+    const config = { files: ['**/*.ts'], languageOptions: { parser: tseslint.parser }, plugins: { layers: plugins.layers }, rules };
+    const messages = new Linter({ cwd: project }).verify("import { egressPolicy } from '../harness/egress-policy.js';\nvoid egressPolicy;\n", config, file);
+    expect(messages.map((m) => m.messageId)).toEqual(['workerHarness']);
   });
 
   it.each(['void import(path);', 'const policy = require(path);', 'void import(`../harness/${name}.js`);'])('refuses an import whose target cannot be checked: %s', (code) => {

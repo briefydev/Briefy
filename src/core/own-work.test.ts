@@ -42,7 +42,7 @@ describe('where the user’s own work runs', () => {
     expect(ownWorkSaid({ value: 'open', here: true })).toContain('for this project · as every project is: /settings own-work default here');
     // A word a newer daemon sent is read, and said as it came.
     expect(ownWorkSaid(ownWorkHeld.parse({ value: 'later', here: false }))).toContain('your chat lines, tasks and tabs are set to later, which this Briefy does not know, for every project');
-    expect(notCovered()).toMatch(/on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you$/u);
+    expect(notCovered()).toMatch(/not covered: the commands of a chat on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you$/u);
     expect(ownWorkSaid({ value: 'sandbox', here: false }, 'Cursor')).toMatch(/this chat runs its commands as you in Cursor; the switch does not change that$/u);
   });
 });
@@ -253,7 +253,7 @@ describe('what the first start says', () => {
     const home = await tempDir();
     // Told of the chat's lines alone, by an earlier version.
     await writeFile(join(home, 'own-work-told'), '');
-    expect(await sayOwnWorkOnce({ home })).toMatch(/^Your own work at this machine now runs as you.*no sandbox.*run without asking\. A mistake can then change or delete any file you can; in a project you do not trust, use \/mode manual or the sandbox\. \/mode manual.*makes them ask there.*filed before this start stays where it was.*\/settings own-work sandbox · not covered: a chat on the installed Codex CLI.*run as you\.$/u);
+    expect(await sayOwnWorkOnce({ home })).toMatch(/^Your own work at this machine now runs as you.*no sandbox.*run without asking\. A mistake can then change or delete any file you can; in a project you do not trust, use \/mode manual or the sandbox\. \/mode manual.*makes them ask there.*filed before this start stays where it was.*\/settings own-work sandbox · not covered: the commands of a chat on the installed Codex CLI.*run as you\.$/u);
     expect(await sayOwnWorkOnce({ home })).toBeNull();
   });
 

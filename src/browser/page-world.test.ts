@@ -1,10 +1,13 @@
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NUMBERS } from './protocol.js';
-import { ok, type Result } from '../core/result.js';
+import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
+import type { Stamped } from '../core/events.js';
+import { err, ok, type Result } from '../core/result.js';
 import type { Look } from '../drive/hands.js';
 import { attachTab, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
+import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
 import { serveApp } from '../evals/app-fixture.js';
 import { boardRow } from '../evals/board-fixture.js';
 import { fixturePage } from '../evals/list-app.js';
@@ -84,13 +87,39 @@ const linksPage = fixturePage('Links', `<main><p><a href="data:text/plain,${'x'.
 const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
 
-/** The daemon's side of a side panel: five finished tasks on the board, and nothing else. */
-const boardOfFive = (): Promise<Result<Client, string>> => {
-  const board = Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` }));
-  return Promise.resolve(ok({ call: (method) => Promise.resolve(ok(method === 'board.list' ? board : {})), attach: () => undefined, onEvent: () => () => undefined, close: () => undefined }));
+/** The daemon's side of a side panel: five finished tasks on the board, what it is made to say, and what it was asked. */
+const panelDaemon = (stops: () => boolean): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {}, 'turn.run': {}, get 'turn.cancel'() { return stops(); } });
+const fromDaemon = { seq: 1, at: 0, repo: '' };
+/** What each state with no connection says: the header's word, whether the screen is up, its title, and whether `briefy` is there to copy. */
+const AWAY = {
+  silent: ['Connecting…', false, '', false],
+  closed: ['Reconnecting…', true, 'Start Briefy on this computer', true],
+  unpaired: ['Not paired', true, 'Pair this browser with Briefy', true],
+} as const;
+/** The composer: its words, whether the button is off, and what it is called. */
+const COMPOSER = `(() => { const send = document.querySelector('#send'); return [document.querySelector('#input').value, send.disabled, send.ariaLabel]; })()`;
+const typedIn = (text: string): string => `(() => { const field = document.querySelector('#input'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input')); return field.getBoundingClientRect().height; })()`;
+/** A panel that shows the daemon's board: it hears what the daemon says. */
+const listed = async (chrome: Parameters<typeof openPanel>[0]): ReturnType<typeof openPanel> => {
+  const panel = await openPanel(chrome, { width: 320 });
+  await panel.until(`document.querySelectorAll('#rows .row').length > 0`);
+  return panel;
 };
+const turnDone = (turnId: string): Stamped => ({ type: 'turn.done', turnId, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...fromDaemon });
+/** The two buttons that share a place: whether each is up, whether Stop is off, and what Stop is called. */
+const STOP = `(() => { const stop = document.querySelector('#stop'); return [stop.checkVisibility(), document.querySelector('#send').checkVisibility(), stop.disabled, stop.ariaLabel]; })()`;
+/** The last reply's steps: whether they show, the line they fold into, and each with its state. */
+const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
+/** The panel's own tab in front, as a browser with no page beside it; and a page's, once it is loaded, by its id. */
+const NO_PAGE = `chrome.tabs.getCurrent().then((t) => chrome.tabs.update(t.id, { active: true })).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => true)`;
+const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(async (t) => { await chrome.windows.update(t.windowId, { focused: true }); while ((await chrome.tabs.get(t.id)).status !== 'complete') await new Promise((r) => setTimeout(r, 50)); return t.id; })`;
+const AWAY_SHOWN = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
-onHost('the extension reads an article whole, says what a replay left out, and shows how many finished tasks there are', async () => {
+onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
+  let onStop = (): boolean => true;
+  const daemon = panelDaemon(() => onStop());
+  let front: Result<Client, string> = ok(daemon.client);
+  let tries = 0;
   const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
     ['article', async () => {
       const read = await readPage(s.link(), f.origin);
@@ -118,22 +147,216 @@ onHost('the extension reads an article whole, says what a replay left out, and s
       return held([['a cut answer says how much is left, a whole one nothing', true]]);
     }],
     ['panel', async () => {
-      const url = `chrome-extension://${chrome.extensionId}/panel.html`;
-      await chrome.cdp.call('Target.createTarget', { url });
-      const page = await attachTab(chrome, url);
-      if (page === null) throw new Error('the panel did not open');
-      const drawn = (): Promise<unknown> => evaluate(chrome, page, `[...document.querySelectorAll('#rows .row')].map((r) => r.classList.contains('older') ? r.querySelector('.state').textContent : r.querySelector('.brief').textContent)`);
-      const settled = async (rows: number): Promise<unknown> => {
-        await untilMs(async () => { const now = await drawn(); return Array.isArray(now) && now.length === rows; }, SETTLE_MS);
-        return drawn();
-      };
-      expect(await settled(4)).toEqual(['3 of 5 finished tasks shown', 'finished 2', 'finished 3', 'finished 4']);
-      await evaluate(chrome, page, `document.querySelector('#rows .older button').click()`);
-      expect(await settled(5)).toEqual(Array.from({ length: 5 }, (_, i) => `finished ${String(i)}`));
-      return held([['the panel says 3 of 5, and one press lists the rest', true]]);
+      const panel = await openPanel(chrome, { width: 320 });
+      const drawn = (rows: number): Promise<unknown> => panel.until(`document.querySelectorAll('#rows .row').length === ${String(rows)}`).then(() => panel.read(`[...document.querySelectorAll('#rows .row')].map((r) => r.classList.contains('older') ? r.querySelector('.state').textContent : r.querySelector('.brief').textContent)`));
+      expect(await drawn(4)).toEqual(['3 of 5 finished tasks shown', 'finished 2', 'finished 3', 'finished 4']);
+      await panel.read(`document.querySelector('#rows .older button').click()`);
+      expect(await drawn(5)).toEqual(Array.from({ length: 5 }, (_, i) => `finished ${String(i)}`));
+      const folds = `(() => { const at = [document.querySelector('#rows').checkVisibility()]; for (let i = 0; i < 2; i += 1) { document.querySelector('#board summary').click(); at.push(document.querySelector('#rows').checkVisibility()); } return [document.querySelector('#count').textContent, ...at]; })()`;
+      expect(await panel.read(folds)).toEqual(['5 tasks', true, false, true]);
+
+      expect(await panel.read(NO_PAGE)).toBe(true);
+      expect(await panel.read(`(() => { const start = document.querySelector('[data-start]'); const before = document.querySelector('#welcome').checkVisibility(); start.click(); return [before, document.querySelector('#input').value, document.activeElement.id]; })()`)).toEqual([true, 'Sum up this page', 'input']);
+      // The worker's answer to what the press asked it: no page, no name.
+      expect(await panel.read(`chrome.runtime.sendMessage({ type: 'this-tab', pageOnly: true })`)).toBeNull();
+      expect(await panel.read(`document.querySelector('#chip').hidden`)).toBe(true);
+      const page = await panel.read(pageBeside(`${f.origin}/`));
+      await panel.read(typedIn(''));
+      await panel.read(`document.querySelector('[data-start]').click()`);
+      await panel.until(`document.querySelector('#chip').checkVisibility()`);
+      expect(await panel.read(`[document.querySelector('#chip .what').textContent, document.querySelector('#input').value]`)).toEqual(['This tab: An article', 'Sum up this page']);
+      // With the page gone again, a press keeps the tab already named.
+      await panel.read(`chrome.tabs.remove(${String(page)}).then(() => ${NO_PAGE})`);
+      expect(await panel.read(`chrome.runtime.sendMessage({ type: 'this-tab', pageOnly: true })`)).toBeNull();
+      expect(await panel.read(`document.querySelector('#chip .what').textContent`)).toBe('This tab: An article');
+      await panel.read(`document.querySelector('#drop').click()`);
+      await panel.until(`document.querySelector('#chip').hidden`);
+      expect(daemon.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
+
+      // One line high with nothing or one line in it, higher with more, and never past a third of the panel.
+      const heights = [await panel.read(typedIn('one')), await panel.read(typedIn('1\n2\n3')), await panel.read(typedIn('1\n'.repeat(60)))].map(Number);
+      expect([await panel.read(typedIn('')), heights[0]]).toEqual([44, 44]);
+      expect(heights[1]).toBeGreaterThan(44);
+      expect(heights[2]).toBeGreaterThan(heights[1] ?? 0);
+      expect(heights[2]).toBeLessThanOrEqual(820 / 3);
+      expect(await panel.read(`[document.querySelector('#input').placeholder, document.querySelector('#keys').textContent]`)).toEqual(['Ask Briefy', 'Enter sends, Shift+Enter makes a new line']);
+
+      daemon.emit({ type: 'question.asked', questionId: 'q1', text: 'merge?\nyes — lands it', options: ['yes', 'no'], ...fromDaemon });
+      await panel.until(`document.querySelectorAll('.answers button').length === 2`);
+      // The wire names no main answer, so none is drawn as one.
+      expect(await panel.read(`[document.querySelector('#welcome').checkVisibility(), ...[...document.querySelectorAll('.answers button')].map((b) => b.className)]`)).toEqual([false, '', '']);
+      expect(await panel.read(`[...document.querySelectorAll('button, summary')].filter((b) => b.checkVisibility()).filter((b) => { const r = b.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).map((b) => b.outerHTML)`)).toEqual([]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+      await panel.read(`document.querySelector('.answers button').click()`);
+      await untilMs(() => daemon.calls.some((c) => c.method === 'question.answer'), SETTLE_MS);
+      expect(daemon.calls.filter((c) => c.method === 'question.answer').map((c) => c.params)).toEqual([{ questionId: 'q1', answer: 'yes' }]);
+      daemon.emit({ type: 'question.answered', questionId: 'q1', answer: 'yes', ...fromDaemon });
+      await panel.until(`document.querySelector('.took')?.textContent === '→ yes' && [...document.querySelectorAll('.answers button')].every((b) => b.disabled)`);
+      await panel.close();
+
+      for (const [door, said] of Object.entries(AWAY)) {
+        const away = await openPanel(chrome, { width: 320, door: door === 'silent' || door === 'closed' ? door : 'unpaired' });
+        await away.until(`document.querySelector('#link').textContent === ${JSON.stringify(said[0])}`);
+        expect([door, await away.read(AWAY_SHOWN)]).toEqual([door, said]);
+        // Enter sends nothing here, and takes nothing away.
+        await away.read(typedIn('wait for me'));
+        await away.read(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+        expect(await away.read(COMPOSER)).toEqual(['wait for me', true, 'Send: Briefy is not connected']);
+        await away.close();
+      }
+      front = err('it is busy');
+      const refused = await openPanel(chrome, { width: 320 });
+      const said = JSON.stringify(['Refused', "The daemon says: the daemon's socket did not answer — it is busy. The panel keeps trying.", false]);
+      await refused.until(`JSON.stringify([document.querySelector('#link').textContent, document.querySelector('#away-text').textContent, document.querySelector('#command').checkVisibility()]) === ${JSON.stringify(said)}`);
+      // Said once, it stands over the tries that follow.
+      await refused.read(`(() => { globalThis.links = []; new MutationObserver(() => links.push(document.body.dataset.link)).observe(document.body, { attributes: true, attributeFilter: ['data-link'] }); })()`);
+      const seen = tries;
+      await untilMs(() => tries >= seen + 3, SETTLE_MS);
+      await refused.until(`links.length >= 3`);
+      expect(await refused.read(`[...new Set(links)]`)).toEqual(['refused']);
+      await refused.read(typedIn('keep this'));
+      await refused.read(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+      expect(await refused.read(COMPOSER)).toEqual(['keep this', true, 'Send: Briefy is not connected']);
+      front = ok(daemon.client);
+      // It leaves the screen by itself, on the next try.
+      await refused.until(`document.body.dataset.link === 'connected' && !document.querySelector('#away').checkVisibility()`);
+      await refused.until(`document.querySelectorAll('#rows .row').length > 0`);
+      // Connected again, the words are still the user's to send.
+      expect(await refused.read(COMPOSER)).toEqual(['keep this', false, 'Send']);
+      expect(daemon.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
+      await refused.read(`document.querySelector('#send').click()`);
+      await untilMs(() => daemon.calls.some((c) => c.method === 'turn.run'), SETTLE_MS);
+      expect(daemon.calls.filter((c) => c.method === 'turn.run').map((c) => c.params)).toMatchObject([{ input: 'keep this' }]);
+      await refused.close();
+      return held([['the panel lists, folds, welcomes, asks, and says why it is not connected', true]]);
     }],
-  ], { front: boardOfFive });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['panel', true]]);
+    ['reply', async () => {
+      const panel = await listed(chrome);
+      const HTML = `document.querySelector('.line.briefy').innerHTML`;
+      const shows = async (piece: string, html: string): Promise<void> => {
+        daemon.emit({ type: 'turn.delta', turnId: 't1', text: piece, ...fromDaemon });
+        await panel.until(`${HTML} === ${JSON.stringify(html)}`);
+      };
+      daemon.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'what changed?', ...fromDaemon });
+      await panel.until(`document.querySelector('#heard').textContent === 'Briefy is replying'`);
+      const head = '<p class="head">Plan</p>';
+      await shows('## Plan\n\nIt is **bo', `${head}<p>It is <strong>bo</strong></p>`);
+      await shows('ld*', `${head}<p>It is <strong>bold</strong></p>`);
+      const site = '<a href="https://two.example/a?b=1" target="_blank" rel="noopener noreferrer" title="https://two.example/a?b=1 (opens in a new tab)">the notes</a>';
+      await shows('* in [the no', `${head}<p>It is <strong>bold</strong> in the no</p>`);
+      await shows('tes](https://two.exam', `${head}<p>It is <strong>bold</strong> in the notes</p>`);
+      const first = `${head}<p>It is <strong>bold</strong> in ${site}<span class="where"> (two.example)</span></p>`;
+      await shows('ple/a?b=1)\n\n', first);
+      // What is settled stays the same node for the rest of the reply.
+      await panel.read(`document.querySelector('.line.briefy').firstChild.kept = true`);
+      await shows('- run `np', `${first}<ul><li><p>run <code>np</code></p></li></ul>`);
+      await shows('m ci`\n- then', `${first}<ul><li><p>run <code>npm ci</code></p></li><li><p>then</p></li></ul>`);
+      const list = `${first}<ul><li><p>run <code>npm ci</code></p></li><li><p>then</p></li></ul>`;
+      // A page's words: markup is its characters, and an address that is not the web's is no link.
+      const words = `${list}<p>&lt;img src=x onerror=alert(1)&gt; [x](javascript:alert(1)) <span>mail</span><span class="where"> (mailto:a@b.example)</span></p>`;
+      await shows('\n\n<img src=x onerror=alert(1)> [x](javascript:alert(1)) [mail](mailto:a@b.example)\n', words);
+      await shows('\n``', words);
+      const code = (text: string): string => `${words}<pre data-lang="ts"><code>${text}</code></pre>`;
+      await shows('`ts\nconst a = "**";\n', code('const a = "**";\n'));
+      // The fence is never closed: its last line is code all the same, and is there when the reply ends.
+      await shows('``', code('const a = "**";\n'));
+      daemon.emit(turnDone('t1'));
+      await panel.until(`${HTML} === ${JSON.stringify(code('const a = "**";\n``'))}`);
+      expect(await panel.read(`[document.querySelector('.line.briefy').firstChild.kept, document.querySelector('.line.open'), document.querySelector('#heard').textContent.includes('const a')]`)).toEqual([true, null, true]);
+
+      // A turn that failed ends its reply, and so does the next turn.
+      const replies = `JSON.stringify([...document.querySelectorAll('.line.briefy')].slice(1).map((r) => [r.textContent, r.classList.contains('open')]))`;
+      const stand = (want: readonly (readonly [string, boolean])[]): Promise<void> => panel.until(`${replies} === ${JSON.stringify(JSON.stringify(want))}`);
+      const begin = (turnId: string, text: string): void => {
+        daemon.emit({ type: 'turn.started', turnId, kind: 'chat', input: 'go on', ...fromDaemon });
+        daemon.emit({ type: 'turn.delta', turnId, text, ...fromDaemon });
+      };
+      begin('t2', 'half');
+      await stand([['half', true]]);
+      daemon.emit({ type: 'turn.error', turnId: 't2', message: 'the model is down', ...fromDaemon });
+      await stand([['half', false]]);
+      begin('t3', 'one');
+      await stand([['half', false], ['one', true]]);
+      begin('t4', 'two');
+      await stand([['half', false], ['one', false], ['two', true]]);
+      // One that was not over loses nothing.
+      daemon.emit({ type: 'turn.delta', turnId: 't3', text: ' more', ...fromDaemon });
+      await stand([['half', false], ['one more', true], ['two', true]]);
+      await panel.close();
+      return held([['a reply is drawn from its Markdown as it streams, and a page’s words stay words', true]]);
+    }],
+    ['turn', async () => {
+      const panel = await listed(chrome);
+      const shows = (expression: string, want: readonly unknown[]): Promise<void> => panel.until(`JSON.stringify(${expression}) === ${JSON.stringify(JSON.stringify(want))}`);
+      const stops = (): readonly unknown[] => daemon.calls.filter((c) => c.method === 'turn.cancel').map((c) => c.params);
+      const call = (callId: string, name: string, input: unknown): void => { daemon.emit({ type: 'tool.called', turnId: 's1', callId, name, input, ...fromDaemon }); };
+      const back = (callId: string, name: string, output: unknown): void => { daemon.emit({ type: 'tool.result', turnId: 's1', callId, name, output, ms: 1, ...fromDaemon }); };
+      expect(await panel.read(STOP)).toEqual([false, true, false, null]);
+      daemon.emit({ type: 'turn.started', turnId: 's1', kind: 'chat', input: 'what changed?\nin short', ...fromDaemon });
+      await shows(STOP, [true, false, false, 'Stop “what changed?”']);
+      expect(await panel.read(`(() => { const r = document.querySelector('#stop').getBoundingClientRect(); return [r.width, r.height]; })()`)).toEqual([44, 44]);
+      // Words to send keep the button that sends them.
+      await panel.read(typedIn('and why?'));
+      expect(await panel.read(STOP)).toEqual([false, true, false, 'Stop “what changed?”']);
+      await panel.read(typedIn(''));
+      expect(await panel.read(STOP)).toEqual([true, false, false, 'Stop “what changed?”']);
+
+      daemon.emit({ type: 'turn.doing', turnId: 's1', text: 'I look first', ...fromDaemon });
+      await shows(STEPS, [true, '', ['', 'I look first']]);
+      call('c1', 'read_file', { path: 'src/upload.ts' });
+      await shows(STEPS, [true, '', ['running', 'Reading upload.ts']]);
+      back('c1', 'read_file', 'ok');
+      call('c2', 'browser', { task: 'look' });
+      daemon.emit({ type: 'tool.progress', turnId: 's1', callId: 'c2', text: 'open <b>/search</b>', ...fromDaemon });
+      // A tool's name and its words can hold markup, and stay words.
+      call('c3', '<img src=x onerror=alert(1)>', {});
+      const words = [['done', 'Read upload.ts'], ['running', 'Working in your browser · open <b>/search</b>'], ['running', 'Running <img src=x onerror=alert(1)>']];
+      await shows(STEPS, [true, '', ...words]);
+      expect(await panel.read(`document.querySelectorAll('.steps img, .steps b').length`)).toBe(0);
+      back('c2', 'browser', { error: 'no such page' });
+
+      // A press that stopped nothing leaves the button to press again.
+      onStop = () => false;
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => stops().length > 0, SETTLE_MS);
+      await shows(STOP, [true, false, false, 'Stop “what changed?”']);
+      onStop = () => true;
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => stops().length > 1, SETTLE_MS);
+      expect(await panel.read(`[...${STOP}, document.activeElement.id]`)).toEqual([true, false, true, 'Stopping “what changed?”', 'input']);
+      await panel.read(`document.querySelector('#stop').click()`);
+      daemon.emit({ type: 'turn.error', turnId: 's1', message: 'interrupted', stopped: true, ...fromDaemon });
+      await panel.until(`!document.querySelector('#stop').checkVisibility()`);
+      expect(stops()).toEqual([{ turnId: 's1' }, { turnId: 's1' }]);
+      const folded = [['done', 'Read upload.ts'], ['failed', 'Could not work in your browser'], ['left', 'Running <img src=x onerror=alert(1)>']];
+      await shows(STEPS, [false, '3 steps', ...folded]);
+      expect(await panel.read(`(() => { const r = [...document.querySelectorAll('.steps summary')].at(-1).getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })()`)).toBe(true);
+      await panel.read(`[...document.querySelectorAll('.steps summary')].at(-1).click()`);
+      await shows(STEPS, [true, '3 steps', ...folded]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+
+      // A turn that ends by itself takes Stop with it, and one with no step leaves no line of them.
+      daemon.emit({ type: 'turn.started', turnId: 's2', kind: 'chat', input: 'thanks', ...fromDaemon });
+      await shows(STOP, [true, false, false, 'Stop “thanks”']);
+      daemon.emit(turnDone('s2'));
+      await panel.until(`!document.querySelector('#stop').checkVisibility() && document.querySelector('#send').checkVisibility()`);
+      expect(await panel.read(`[...document.querySelectorAll('.steps')].at(-1).checkVisibility()`)).toBe(false);
+      // Words that come after its end join its reply and bring nothing back; nor does a stop that came too late.
+      const ENDED = `[[...document.querySelectorAll('.line.briefy')].at(-1).textContent, document.querySelector('.line.open') === null, ...${STOP}.slice(0, 2)]`;
+      daemon.emit({ type: 'turn.delta', turnId: 's2', text: 'late', ...fromDaemon });
+      await shows(ENDED, ['late', true, false, true]);
+      daemon.emit({ type: 'turn.started', turnId: 's3', kind: 'chat', input: 'one more', ...fromDaemon });
+      await shows(STOP, [true, false, false, 'Stop “one more”']);
+      onStop = () => { daemon.emit(turnDone('s3')); return false; };
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => stops().length > 2, SETTLE_MS);
+      daemon.emit({ type: 'turn.delta', turnId: 's3', text: 'end', ...fromDaemon });
+      await shows(ENDED, ['end', true, false, true]);
+      await panel.close();
+      return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
+    }],
+  ], { front: () => { tries += 1; return Promise.resolve(front); } });
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['panel', true], ['reply', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>
@@ -222,17 +445,34 @@ onHost('descendant names preserve content order, composed children and stale-cli
         const movedPoint = await tab.run([{ step: 'pointer', path: [{ ref: named('own').ref }] }], initial.value);
         expect(movedPoint).toMatchObject({ ok: true, value: { done: 1 } });
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(3);
-        await evaluate(chrome, page, `const old = document.querySelector('#own'); const replacement = old.cloneNode(true); replacement.onclick = () => { window.counts.clicks += 1; }; old.replaceWith(replacement);`);
-        expect((await tab.look()).ok).toBe(true);
-        const replaced = await tab.run([{ step: 'click', ref: named('own').ref, name: 'Own label', role: 'button' }], initial.value);
-        expect(replaced).toMatchObject({ ok: true, value: { done: 0 } });
-        expect(ranError(replaced)).toContain('original target is no longer in this document');
+        // A page that draws a control again leaves the one it drew: the press goes to it while it is the only one, on the
+        // same address, and nothing it is declared to do needs the user's word on that very control.
+        const drawnAgain = (extra: string): Promise<unknown> => evaluate(chrome, page, `(() => { const old = document.querySelector('#own'), next = old.cloneNode(true); next.onclick = () => { window.counts.clicks += 1; }; old.replaceWith(next); ${extra} })()`);
+        const pressOwn = (more: object = {}) => tab.run([{ step: 'click', ref: named('own').ref, ...more }], initial.value);
+        await drawnAgain('');
+        for (const does of ['pays', 'removes'] as const) {
+          const refused = await pressOwn({ does });
+          expect(refused).toMatchObject({ ok: true, value: { done: 0 } });
+          expect(ranError(refused)).toContain('original target is no longer in this document');
+        }
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(3);
+        expect(await pressOwn()).toMatchObject({ ok: true, value: { done: 1 } });
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
+        await drawnAgain("const twin = next.cloneNode(true); twin.id = 'twin'; next.after(twin);");
+        expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
+        await drawnAgain("document.querySelector('#twin').remove(); next.setAttribute('aria-label', 'Another label');");
+        expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
+        await drawnAgain("next.setAttribute('aria-label', 'Own label'); const card = document.createElement('input'); card.id = 'card'; card.autocomplete = 'cc-number'; next.after(card);");
+        expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
+        await drawnAgain("document.querySelector('#card').remove(); history.pushState({}, '', '/?elsewhere');");
+        expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
         // Expiry is bounded and safe, even when the original target's words have not changed.
         for (let read = 0; read < 32; read += 1) expect((await tab.look()).ok).toBe(true);
         const expired = await tab.run([{ step: 'click', ref: named('ordered').ref }], initial.value);
         expect(expired).toMatchObject({ ok: true, value: { done: 0 } });
         expect(ranError(expired)).toContain('original observation is missing, expired, or belongs to another document');
-        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(3);
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
         const beforeNavigation = await tab.look();
         if (!beforeNavigation.ok) throw new Error(beforeNavigation.error);
         expect((await tab.navigate(`${f.origin}/?new-document=1`)).ok).toBe(true);
@@ -587,7 +827,14 @@ it('e97-facts: counts, modal and console facts change once; a pending request pr
   });
   const request = Promise.withResolvers<Response>();
   p.window.fetch = () => request.promise;
-  (await built('content-facts.js'))(NUMBERS.idleMs, NUMBERS.settleMs);
+  // In the page before the scripts that hear it: what it says meanwhile comes once they are there, and once.
+  const factsIn = await built('content-facts.js');
+  factsIn(NUMBERS.idleMs, NUMBERS.settleMs, 'alone');
+  Reflect.apply(Reflect.get(console, 'error'), console, ['early']);
+  expect(facts(p)).toEqual([]);
+  factsIn(NUMBERS.idleMs, NUMBERS.settleMs);
+  factsIn(NUMBERS.idleMs, NUMBERS.settleMs);
+  expect(facts(p)).toEqual([{ kind: 'console', data: { level: 'error', text: 'early' } }]);
   await vi.advanceTimersByTimeAsync(NUMBERS.idleMs);
   p.sent.length = 0;
   p.post({ briefy: 'watch', selectors: ['#list li'] });

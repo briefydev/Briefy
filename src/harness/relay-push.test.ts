@@ -19,6 +19,8 @@ describe('which buttons a pushed card may carry', () => {
     expect(familyOf({ options: ['y', 'n'] })).toBe('confirmation');
     expect(familyOf({ kind: 'plan', options: ['Yes, and use auto mode', 'No, drop this plan'] })).toBe('open');
     expect(familyOf({ options: [] })).toBe('open');
+    // No answer from the Lock Screen to a card only the terminal at the computer answers.
+    expect([familyOf({ kind: 'permission', options: ['allow', 'deny', 'always'], here: true }), familyOf({ options: ['y', 'n'], here: true })]).toEqual(['open', 'open']);
   });
 });
 

@@ -1,16 +1,13 @@
-// **A check keeps the files it makes.** Work whose result is a file — a rendered video, a built workbook, a deck — left
-// nothing behind: Briefy saves a task's work as commits, a finished file is not one, and its worktree is removed. So a
-// check in `.briefy.json` may name the files a green run leaves in the checkout (`keeps`), and each is copied into
-// Briefy's own store under the SHA-256 of its bytes (`paths.artifacts`) and said on the check's verdict
-// (`task.verified`, `kept`). The verdict then names that exact file: the fingerprint is where it is kept.
+// **A check keeps the files it makes.** Work whose result is a file — a rendered video, a built workbook, a deck — is no
+// commit, and its worktree is removed. So a check in `.briefy.json` may name the files a green run leaves in the checkout
+// (`keeps`), and each is copied into Briefy's own store under the SHA-256 of its bytes (`paths.artifacts`) and said on the
+// check's verdict (`task.verified`, `kept`).
 //
-// **The file is the worker's code's word, and the daemon reads it outside the jail.** A process the check left behind,
-// or the worker itself while the progress watch runs the gate, can change what a path names between one look and the
-// next: a link to a key file put where the video stood would be copied into the store as "the video" (the review of
-// this change, 2026-11-28). So the file is opened once, never through a link, and everything after is asked of that
-// one open file: that it is a plain file with no second name, small enough, and the very file the checkout holds at
-// that path. Its bytes are then read once — hashed and written as they are read — so what is stored is what the
-// fingerprint names, and it is the stored copy that is measured, never the checkout's file again.
+// **The file is the worker's code's word, and the daemon reads it outside the jail.** A process the check left behind, or
+// the worker itself, can change what a path names between one look and the next. So the file is opened once, never through a
+// link, and everything after is asked of that one open file: that it is a plain file with no second name, small enough, and
+// the very file the checkout holds at that path. Its bytes are read once — hashed and written as they are read — so what is
+// stored is what the fingerprint names, and it is the stored copy that is measured.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm, stat, utimes, type FileHandle } from 'node:fs/promises';

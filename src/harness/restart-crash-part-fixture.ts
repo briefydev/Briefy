@@ -1,4 +1,5 @@
-// The daemon kill/restarts as tests, a part in each `restart-daemon-<part>.test.ts`: files are what CI runs side by side.
+// The daemon kill/restarts as tests, a part in each `restart-daemon-<part>.test.ts`: CI cuts the suite by file
+// (`scripts/test-shards.ts`), so only a file of its own lets a part run beside the others.
 // A part kills a daemon once at every point by name. With `BRIEFY_RESTARTS=all` the parts share the seeded hundred instead:
 // CI sets it weekly, on a run with macOS and for a release.
 import { expect } from 'vitest';

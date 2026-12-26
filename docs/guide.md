@@ -209,6 +209,13 @@ your line
 
 The reviewer must treat a concrete way around a requested guard as must-fix, even when it is rare. Its one independent check should target an input or lifecycle state the worker did not cover, prefer a concrete finding, and test the production caller when the request is end to end. The check source names the request sentence it tests; speculative risks and missing tests alone remain notes.
 
+- **A line you type while an answer runs waits in the follow-ups box.** The answer takes it in where it can; otherwise
+  it goes when the answer ends. <kbd>Enter</kbd> on an empty line, a second or more after your last <kbd>Enter</kbd>,
+  stops the answer and sends your waiting lines at once: words together as one message, a command or a `!` line in its
+  place and in a turn of its own. <kbd>↑</kbd> takes the last line back to edit, and <kbd>Esc</kbd> stops the answer.
+  A stop leaves one of Briefy's own tools behind after a second where it only reads and does not end, and says so; it
+  waits for one that may change something.
+  While a card is up, <kbd>Enter</kbd> answers the card.
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
@@ -640,7 +647,15 @@ runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
-tab per role; `/models` prints every model and what each role runs on;
+tab per role, and `/models` prints every model and what each role runs on. Codex answers the chat on its own login,
+which runs no task, so the worker and reviewer tabs have a Codex row of their own. Until you sign in to ChatGPT in
+Briefy, that row says so and <kbd>Enter</kbd> on it signs in. After that you choose Codex there; its models are listed
+once the role is on it, or in a search (`/`). A worker you did not choose then follows a chat on the installed Codex.
+It never follows that chat onto an OpenAI key: where only a key runs Codex, the row says `API key`, and tasks go there
+if you choose it, and count toward `/budget day` as all work on a key does. Briefy asks before a task moves onto a key
+you did not choose for it, once for each role in a folder, and the task stands paused until you answer. After a restart
+of Briefy, `/resume` puts the question up again. An installed CLI that only answers the chat, such as Cursor or Copilot,
+is named in one line on those tabs.
 `/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
 type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
 name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
@@ -757,6 +772,14 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   their card fields where Briefy can read them, so there a payment is held by its declaration alone. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
+  The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
+  shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
+  beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
+  send and adds the page beside it, as **This tab** does. While a turn runs, its steps stand under the reply and fold into
+  one line when it ends; press that line to open them again. **Stop** ends the turn it names, and stands in the send
+  button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
+  to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
+  or light setting.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
   reports, and one whose worker puts an app on a simulator or emulator is checked there. What the worker did starts
   the check, never the words of the brief.
@@ -779,6 +802,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
   screen shows: done where it is met, else the line says what is still missing.
+  When you stop the chat, or Briefy restarts, in the middle of a browser goal, the ended turn names what the goal
+  pressed or may have pressed, never what it typed, and the chat is told before your next line.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture can bring it back as a file: the visible part of the page, or the phone's screen,
   drawn in the chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
@@ -906,10 +931,16 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 In Settings, changes save as you make them. Under the list, each choice says what it does and its default. A value you
 changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 
+**Context size**, in Settings → Work, sets when a CLI compacts its own conversation: near 200k tokens, near 100k, or
+the CLI's own choice, which is the default. Your plan's own CLI and Codex are given it, in every project, for the next
+chat and the next task; no other CLI is, and Briefy compacts nothing itself. On your plan's own CLI, a size in your
+environment wins over it, and one you set for a single model can; the row names either where it finds it, and says when
+automatic compaction is turned off there. A tab you drive keeps its CLI's own settings.
+
 ### Your own work and the sandbox
 
 What you type in a terminal on this machine runs as you, with your logins and no sandbox, on the agents that can: your
-lines to the chat on your plan's own CLI (not the Codex chat), the tasks they start, a task you file yourself
+lines to the chat on your plan's own CLI, the tasks they start, a task you file yourself
 (<kbd>F2</kbd>, or **+** on the tab strip), and an agent's tab you open. All other work runs in the sandbox. [What
 runs with no sandbox, and why](#what-runs-with-no-sandbox-and-why) has the whole table. One switch keeps your own work
 in the sandbox too:
@@ -940,8 +971,8 @@ in the sandbox too:
   another client moves the dial, or where the settings that hold it cannot be read, it asks as it does at manual, and each
   card says why, until you set the dial again in Briefy's own terminal on this machine. Your CLI's own check may still ask.
 - `briefy doctor` says what the running Briefy holds, or what the settings file has where none runs, and which it read.
-- It does not change a chat on the installed Codex CLI, Cursor or Copilot, whose CLI runs its commands as you
-  ([Safety](#safety)), nor a line you run yourself with `!`. The switch says so where you read or set it.
+- It does not change where the commands of a chat on the installed Codex CLI, Cursor or Copilot run: that CLI runs them
+  as you ([Safety](#safety)). Nor does it change a line you run yourself with `!`. The switch says so where you read or set it.
 
 ## Safety
 
@@ -1131,12 +1162,16 @@ in the sandbox too:
   type is kept", with the CLI's name. What you type then goes once, in its order, to the program that runs. Gemini,
   Qwen, OpenCode, Kilo and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini and Qwen
   do so also while they ask about trust. Codex tells it only at the first prompt, so Briefy asks it for its hooks
-  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, the tab starts
-  again in the sandbox, as a new session of that CLI unless it was resumed, and the row says so. What you typed goes
-  there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
+  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, or 5 minutes from an OpenCode that
+  installs its plugin package first, the tab starts again in the sandbox, as a new session of that CLI unless it was
+  resumed, and the row says so. What you typed goes there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
   the first was heard, so your own start hooks and tool servers start twice. Where the second is not heard, the prompt
   is not given again: the row has its text and says that it may not have been read. Closing the tab ends the wait.
   This covers the start of the tab.
+- **The first OpenCode tab with no sandbox** can take a few minutes to start: OpenCode installs its own plugin package once in
+  each of its config folders, and loads no plugin before that. The row says so, and so it does where OpenCode waits for a start
+  you closed in the middle of it. Briefy installs nothing there. An install that is not done in 5 minutes is cut off: the tab
+  starts again in the sandbox, and the next tab with no sandbox starts the install again.
 - **Where the CLI marked ✳ may have a question for you first,** such as whether you trust the folder or approve a tool
   server the project names, it may not tell Briefy that it started before you answer. Briefy then checks its hook with
   that CLI in an empty folder. If it hears it there, the tab opens and you answer the question; if not, it starts in the
@@ -1296,7 +1331,7 @@ in the sandbox too:
   price list (models.dev, else LiteLLM's file on GitHub, about 5 MB) so a key's models can show a price. In
   `~/.briefy/config.json`, `"update": { "check": false }` stops the first, `"auto": false` makes it a notice instead of
   an update, and `"prices": false` stops the second. The phone relay and push gateway are reached only after you pair
-  a phone; the local vision model and the Android helper are downloaded only when you ask for them.
+  a phone; the Android helper is downloaded only when you ask for it.
 - **What Briefy writes into your repository's git settings.** Two things, both in the repository's own `.git/config`,
   never in your global one. `briefy.id`: a random mark that ties this checkout to its memory under `~/.briefy`, written
   when Briefy first opens there. And, before a task first commits there, `user.name` and `user.email`, copied from the
@@ -1651,6 +1686,21 @@ in the sandbox too:
 - **The repo's config kept out.** Wherever a CLI allows it, an agent does not load the repo's own hooks, settings or MCP
   servers.
 
+- **The chat on the Codex CLI you installed keeps two threads**, one for the lines you type at this machine and one for
+  every other line. Both run their commands as you; what differs is whose words each holds. A task that a line of yours
+  starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other line starts runs in the
+  sandbox. What the other thread answered reaches yours only as a report that names who sent it.
+  - Codex starts a process for each thread, so your tool servers start twice in a Codex chat. The second thread takes
+    about 70 MB of memory on Linux while the chat is open, and what your tool servers take comes on top. A server that
+    did not start is named once in the chat. Where a server you marked `required` keeps your thread from opening, the
+    other thread answers your lines, a note says which server and why, and Briefy tries your thread again when it
+    restarts or your Codex settings change.
+  - A card of a line you typed is answered in Briefy's own terminal window on this machine; everywhere else the card says
+    so and has no buttons.
+  - Full-auto is set at this computer: a phone can move the mode only toward more asking.
+  - Where you have Codex's own memory on, it learns from your thread and not from the other one.
+  - A restart of Briefy opens both threads new, on a summary of the chat.
+
 ### What runs with no sandbox, and why
 
 A sandbox stops what its list does not name: a new language's tools, a mobile or desktop toolchain, a debugger, a login
@@ -1659,9 +1709,9 @@ as that CLI would. Everything else may carry somebody else's text, so it stays i
 
 | Work | Where its commands run |
 |---|---|
-| a line you type at this machine to the chat on your plan's own CLI | as you |
+| a line you type at this machine to the chat on your plan's own CLI, or on the Codex CLI you installed | as you |
 | a task that such a line starts, or that you file yourself: in the new-task form (<kbd>F2</kbd>), with `/race`, or with a line that starts with `delegate:` | as you |
-| a task the chat files for you while the chat is on another CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
+| a task the chat files for you while the chat is on any other CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
 | a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, OpenCode 1, Kilo, Aider or Amp | as you |
 | a tab you open of Copilot, Crush, Cursor, Droid, Goose, Grok, Kimi or Pi | in the sandbox |
 | a review, and an answer read off your checkout | in the sandbox |

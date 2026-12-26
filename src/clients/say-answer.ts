@@ -93,7 +93,7 @@ export const atCard = async (io: TermIo, c: Holder, q: Question, o: AtCard): Pro
 
 /** Every card open here, for a bare answer that cannot say which it meant. */
 const listed = (open: readonly Question[]): string =>
-  [`${String(open.length)} cards are open here — answer the one you mean in briefy, or on your phone:`, ...open.map((q) => `  ${askerOf(q)} · ${q.text} — ${q.options.length === 0 ? 'an answer in words' : q.options.join(' · ')}`)].join('\n');
+  [`${String(open.length)} cards are open here — answer the one you mean in briefy${open.some((q) => q.here === true) ? '' : ', or on your phone'}:`, ...open.map((q) => `  ${askerOf(q)} · ${q.text} — ${q.options.length === 0 ? 'an answer in words' : q.options.join(' · ')}`)].join('\n');
 
 const ELSEWHERE = 'a card is open in another project, and nothing was answered — answer it there, or on your phone';
 

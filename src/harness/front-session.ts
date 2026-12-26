@@ -19,7 +19,7 @@ import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
 import { causeIn } from '../core/fault.js';
 import { heardBack, heldFault, KEYS, onPlan, spentHold } from '../providers/keys.js';
-import { type ChatMessage, type Dispatch, type Effort, type Image, type Launch, type ManagedTool, type Provider } from '../providers/types.js';
+import { type ChatMessage, type Dispatch, type Effort, type Image, type Launch, type ManagedTool, type Provider, type SaidLine } from '../providers/types.js';
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
 import type { Once } from './answerer.js';
@@ -29,7 +29,7 @@ import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { byStop, startedOf } from '../core/turn-started.js';
 import { runTurn, type TurnOptions, type TurnResult } from './turn.js';
-import { sinceStart } from './chat-start.js';
+import { sinceStart } from './chat-start.js'; import { withPresses } from '../memory/pressed.js';
 import { fuller, shownLess } from '../workers/mask.js'; import { chatIs } from '../workers/kept-out.js';
 import { picturesFull } from '../providers/picture.js';
 
@@ -86,7 +86,7 @@ export type Session = {
   /** Set while a closing thread writes its account of itself (`restart`): `managedDoor` answers nothing then. */
   accounting?: boolean;
   /** Lines said to the running turn on a path Briefy runs the tools for (`turn.ts saidSince`): emptied as it takes them. */
-  readonly inbox: string[];
+  readonly inbox: SaidLine[];
   /** The searches the newest turn could make (`providers/search.ts`). */
   search?: SearchAllowance;
   /** The newest turn run on this thread: what a guess its path makes after the turn is a guess about. */
@@ -286,7 +286,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   await rejoined(s, t.launch);
   await tuned(s);
   s.last = t.turnId;
-  const carry = carriedTo(s, t);
+  const carry = withPresses(s, t, carriedTo(s, t), () => sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)));
   const held = s.provider.keepsHistory ? s.provider.heldTokens : undefined;
   const base = shared(s, t);
   const parent = parentOf(s, t);

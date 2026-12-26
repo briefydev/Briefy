@@ -10,9 +10,12 @@ export const askedSchema = (db: Db): void => { db.exec('CREATE TABLE IF NOT EXIS
 /** A store only read, last written before the table was made, holds none. */
 const kept = (db: Db): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage_asked'").get() !== undefined;
 
+/** Whether the row's leg claimed the day's room on a key (`spend-reservations.ts`): only work a key pays for claims any. */
+const CLAIMED = 'EXISTS (SELECT 1 FROM spend_reservations r WHERE r.dispatch_id = u.dispatch_id) AS claimed';
+
 /** The ledger's rows as `u`, each with the model it was asked for while no served one is named. */
 export const selectUsage = (db: Db): string =>
-  kept(db) ? "SELECT u.*, a.model AS asked_model FROM usage u LEFT JOIN usage_asked a ON a.usage_id = u.id AND u.model = ''" : 'SELECT u.* FROM usage u';
+  kept(db) ? `SELECT u.*, a.model AS asked_model, ${CLAIMED} FROM usage u LEFT JOIN usage_asked a ON a.usage_id = u.id AND u.model = ''` : `SELECT u.*, ${CLAIMED} FROM usage u`;
 
 /** A task row's column (`w`): whether the last call the task's worker booked named no model that served it, read off the ledger by its task index. */
 export const UNNAMED = "(SELECT u.model = '' FROM usage u WHERE u.task_id = w.id AND u.worker_id = w.worker_id ORDER BY u.id DESC LIMIT 1) AS unnamed";

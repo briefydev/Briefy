@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commitAll, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
-import { adapterOf, observeMany, runOne, taskState, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
+import { adapterOf, observeMany, runOne, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { Stamped } from '../core/events.js';
 import { afterLight, lightFits, needsOutward } from './light.js';
@@ -152,7 +152,6 @@ describe('the light worker\'s one hand-back', () => {
     // The vendor's worker is the one the role names: light goes in front of it, on the route it shares (`assign.ts lightIn`).
     await b.front.chooseRole('worker', 'codex');
     await runOne(b, '1', `fix the failing expectation in ${RED_TEST}`);
-    const state = taskState(b, '1');
     const retries = b.store.taskRetries('1');
     expect(retries.ok && retries.value.state).toMatchObject({ retries: KILL.verifyRetries, status: 'clear' });
     await b.stop();
@@ -166,7 +165,8 @@ describe('the light worker\'s one hand-back', () => {
     // The spec is unchanged and the checks that refused the first report ride beside it.
     expect(told[0]).toContain(`fix the failing expectation in ${RED_TEST}`);
     expect(told[0]).toContain('the verifier would not take its report');
-    expect(state).toBe('done');
+    // The event, not the row: the work may land by itself right after, and its row then reads `merged`.
+    expect(seen.filter((e) => e.type === 'task.done' && e.taskId === '1')).toHaveLength(1);
   }, 60_000);
 });
 

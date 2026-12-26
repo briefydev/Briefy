@@ -1,18 +1,14 @@
-// **What a folder that is gone left under Briefy's home is said, and only your answer deletes it** (2026-11-25). The
-// boot ended the work of a folder you took out of Briefy and deleted, and the folder left the list — but the checkouts
-// its rows still name stayed under `worktrees/` for good, and so did its goals' folders under `goal-files/`: the sweeps
-// that give those back run per attached repo (`reclaim.ts`), nothing ever attaches to a folder that is gone, and
-// `/repo remove` cannot name a folder you archived. Nothing said so — 541 MB on the owner's Mac — and a stopped task's
-// checkout may be the only copy of its work.
+// **What a folder that is gone left under Briefy's home is said, and only your answer deletes it.** The sweeps that give
+// back checkouts and goals' files run per attached repo (`reclaim.ts`), and nothing attaches to a folder that is gone; a
+// stopped task's checkout may be the only copy of its work.
 //
-// So the boot names them. Where the folder is gone **by your own word** (`gone.ts`: you left it, and it is deleted),
-// on the keep/delete card ended work's checkouts already get (`reclaim.ts`): `keep` stays in the answered cards and
-// is never asked again, `delete` removes exactly the folders the card named — each read again just before it goes, each
-// strictly inside the root of Briefy's it belongs to. **A folder is the path the disk resolves**, on the card, in the
-// compare with every other row's checkout and in the removal: a middle folder swapped for a link resolved into another
-// folder's live checkout, still inside the root, and the written path would have deleted through it. Where it only **looks** deleted — renamed, moved, in the Trash: the disk
-// cannot tell these apart — nothing is offered: it is said once and kept (`gone-away.ts`). A folder on a drive that is
-// not mounted, one with open work, a set-aside's key and a room's checkout are none of them listed at all.
+// So the boot names them. Where the folder is gone **by your own word** (`gone.ts`: you left it, and it is deleted), on a
+// keep/delete card: `keep` is never asked again, `delete` removes exactly the folders the card named, each read again just
+// before it goes and strictly inside the root of Briefy's it belongs to. **A folder is the path the disk resolves**, on the
+// card, in the compare with every other row's checkout and in the removal: a middle folder swapped for a link would
+// otherwise lead the delete into another folder's live checkout. Where it only **looks** deleted — renamed, moved, in the
+// Trash: the disk cannot tell these apart — it is said once and kept (`gone-away.ts`). A folder on a drive that is not
+// mounted, one with open work, a set-aside's key and a room's checkout are never listed.
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';

@@ -3,6 +3,7 @@
 // 78×40 under a smaller pane, its top cut off where no wheel could reach it (the owner, 2026-10-14, task 187).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { PTY } from '../core/budgets.js';
 import { createBus } from '../core/events.js';
 import { looked, rawSpawn } from './fixture.js';
 import { roomAdapters } from './index.js';
@@ -17,13 +18,13 @@ import { TerminalEnvironment } from './terminal-env.js';
 import { spawnEnv } from './env.js';
 
 /** The holder, faked: every call it hears, and the `open` it answers only when the test says so. */
-type Holder = { /** The older protocol that still holds the rooms, or none. */ older: number | null; readonly heard: { readonly method: string; readonly value: unknown }[]; answer: (value: unknown) => void; refuse: (why: string) => void };
+type Holder = { /** The older protocol that still holds the rooms, or none. */ older: number | null; readonly heard: { readonly method: string; readonly value: unknown; readonly mostMs?: number | undefined }[]; answer: (value: unknown) => void; refuse: (why: string) => void };
 const holder = vi.hoisted((): Holder => ({ older: null, heard: [], answer: () => undefined, refuse: () => undefined }));
 
 vi.mock('./keeper-link.js', async () => {
   const { err, ok } = await import('../core/result.js');
-  const call = (method: string, value: unknown): Promise<unknown> => {
-    holder.heard.push({ method, value });
+  const call = (method: string, value: unknown, _signal?: AbortSignal, mostMs?: number): Promise<unknown> => {
+    holder.heard.push({ method, value, mostMs });
     if (method !== 'open') return Promise.resolve(ok(null));
     return new Promise((resolve) => {
       holder.answer = (v) => { resolve(ok(v)); };
@@ -39,12 +40,12 @@ const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], 
 const DEFAULT = { cols: 78, rows: 40 };
 const PANE = { cols: 55, rows: 35 };
 
-const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined, { own, ...session }: Pick<RoomSpawn, 'open' | 'leaves'> & { readonly own?: RoomDoor['own'] } = {}): ReturnType<typeof residentWorker> => {
+const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined, { own, slowStart, ...session }: Pick<RoomSpawn, 'open' | 'leaves'> & Pick<RoomDoor, 'own' | 'slowStart'> = {}): ReturnType<typeof residentWorker> => {
   holder.heard.length = 0;
   const adapter = roomAdapters([]).find((a) => a.capability.id === 'claude-code');
-  if (adapter === undefined) throw new Error('no claude-code room door');
+  if (adapter?.room === undefined) throw new Error('no claude-code room door');
   const options = { ...rawSpawn({ cwd: SPEC.worktree, onPermission: () => Promise.resolve('deny' as const) }), workerId, bus: createBus(), vendorHome: null, jail: jailFor(SPEC) };
-  return residentWorker(adapter, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told, ...session }, jail: SPEC, own });
+  return residentWorker(slowStart === undefined ? adapter : { ...adapter, room: { ...adapter.room, slowStart } }, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told, ...session }, jail: SPEC, own });
 };
 const resizes = (): readonly unknown[] => holder.heard.filter((h) => h.method === 'resize').map((h) => h.value);
 /** The holder has been asked to open the room, and answers: the program started at `size`. The link and every call on
@@ -89,6 +90,15 @@ describe('a session asked for with no sandbox', () => {
     await answers({ open: true });
     expect(w.open?.()).toBe(true);
     expect(holder.heard.filter((h) => h.method === KNOWN)).toHaveLength(1);
+  });
+
+  it('is given longer to answer where its CLI’s start takes longer, and never for a session in the sandbox', async () => {
+    const most = async ({ slow, ...session }: Pick<RoomSpawn, 'open'> & { readonly slow: boolean }): Promise<unknown> => {
+      opened('room-slow', undefined, undefined, { ...session, slowStart: () => Promise.resolve(slow ? { waitMs: 1, said: '', cut: '' } : null) });
+      await answered(DEFAULT);
+      return holder.heard.find((h) => h.method === 'open')?.mostMs;
+    };
+    expect([await most({ slow: true, open }), await most({ slow: false, open }), await most({ slow: true })]).toEqual([PTY.openInstallMs, undefined, undefined]);
   });
 
   it.each([['says it is sandboxed', { open: false }], ['says nothing of it', {}]])('is sandboxed where the holder %s', async (_what, said) => {

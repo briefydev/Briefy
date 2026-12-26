@@ -1,21 +1,12 @@
-// **A goal merges itself** (T71): the unit you asked for is the unit that lands.
+// **A goal merges itself**: the unit you asked for is the unit that lands. A goal's task is never taken on its own.
 //
-// Disposition (16.4) took a finished task and merged it. A task of a goal was held — *"part of goal g1, which
-// merges as one"* — and nothing ever merged the one. So the biggest thing a developer can ask for was the only
-// thing full-auto could not finish: a goal of six tasks ran, integrated, verified itself on the repo's own
-// checks, and then sat on its branch waiting for a `/merge` the owner had switched full-auto on precisely so
-// they would not have to type.
+// **What it is taken on.** `goals.ts report()` calls a goal `done` only when every task it planned is done, nothing is left
+// unintegrated, and the **integrated branch** passes the declared checks. That does not say how each task was reviewed, so
+// this asks both: the goal's verdict and every task's.
 //
-// **What it is taken on.** A goal's own gate is the stronger: `goals.ts report()` calls it `done` only when every task it
-// planned is done, nothing is left unintegrated, and the **integrated branch** passes the declared checks. It does not know
-// whether each task was reviewed by a model that did not write it. So this asks both: the goal's verdict and every task's.
-//
-// **Where the member verdicts come from.** The task policy already runs on every `task.reviewed`, including a
-// goal's tasks — it just answers "part of goal g1" and stops. `disposition.ts` now asks the same pure function a
-// second time with `goalId: null`, which is the verdict that task *would* have been taken on, and keeps it. One
-// policy, read twice, so a goal and a task can never come to disagree about what an independent review is (R7).
-// A daemon that restarted between a task's review and its goal's last task has no verdict for it and **holds**,
-// naming the task: the alternative is merging a goal on the strength of a review nothing in this process saw.
+// **Where the member verdicts come from.** `disposition.ts` asks the task policy a second time with `goalId: null`, the
+// verdict that task *would* have been taken on: one policy, so a goal and a task never disagree about a review. A task with
+// no verdict **holds** the goal and is named: the alternative is merging it on a review nothing in this process saw.
 import { attempt, valueOr, valuesOf } from '../core/result.js';
 import { saidOnce } from '../core/words.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';

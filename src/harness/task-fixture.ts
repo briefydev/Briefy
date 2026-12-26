@@ -73,14 +73,19 @@ export const board = (store: Store, id: string): TaskRow | undefined => {
  *  Measured at 65–125 ms from the run's start to its verdict at load 13, and at load 36–57 23–236 ms from the timer
  *  to the run's start and 56–322 ms from there to its verdict (2026-10-16): this is that many times over. */
 const CHECK_RUN_MS = 1500;
+/** The clock the waits below allow for: the product's, also in a case that quickens the watch (`budgets-fixture.ts
+ *  quickWatch`). The machine and its file events are no faster there, and a wait for something ends when it comes. */
+const QUIET_MS = 2000, POLL_MS = 5000;
 /** Enough for the quiet window and one run of a trivial check. */
-export const ONE_RUN_MS = PROGRESS.quietMs + CHECK_RUN_MS;
+export const ONE_RUN_MS = QUIET_MS + CHECK_RUN_MS;
 /** A write's verdict, whether the watch heard it or not: up to a poll before a write fs.watch lost is found, its quiet
  *  window, that window once more because a late event inside it starts it again (`progress.ts schedule`), and a run.
  *  At load 36–57, 63 writes (2026-10-16): the event 22 ms–6.7 s late where it came at all (38), the poll first for 36;
  *  32 windows started again; each red's verdict 2.2–7.9 s on. Every event late is one more restart, so this is a
  *  measured envelope, not a bound FSEvents promises. */
-export const JUDGED_MS = PROGRESS.pollMs + PROGRESS.quietMs + ONE_RUN_MS;
+export const JUDGED_MS = POLL_MS + QUIET_MS + ONE_RUN_MS;
+/** How long a case that expects no verdict waits for one, on the clock its watch runs at: a poll, the window twice, a run. */
+export const UNJUDGED_MS = PROGRESS.pollMs + PROGRESS.quietMs + PROGRESS.quietMs + CHECK_RUN_MS;
 /** The verdict on a checkout's first write: its window also starts again on the checkout's own startup writes, and the
  *  watch's first run, on the tree before it, may still be under way — measured up to 10.7 s on, through 8 restarts. */
 export const FIRST_JUDGED_MS = JUDGED_MS + ONE_RUN_MS;

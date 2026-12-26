@@ -7,9 +7,8 @@ import { endpointServer, ollamaServer } from './server-window.js';
 import { wholeHarness } from './claude-own.js';
 import { claudeBinaryCandidates, claudeChatProvider } from './claude-chat.js';
 import type { FrontTools } from './mcp-rpc.js';
-import { codexThreadProvider, type CodexOptions } from './codex-thread.js';
-import { releaseServer, warmServer } from './codex-app.js';
-import { ok } from '../core/result.js';
+import { codexThreadProvider } from './codex-thread.js';
+import { codexChat } from './codex-chat.js';
 import type { HeardLimit } from '../core/meter.js';
 import { nativeChat, nativeSignIn } from './native-chat.js';
 import { nativeProblem } from './native-control.js';
@@ -261,6 +260,12 @@ const nativeCandidates = (signIn: NonNullable<AuthStatus['nativeCodex']>, ctx: C
 
 /** Only built connections are selectable. */
 export const OWN_CLI_CHAT = 'codex-native-thread:cli';
+/** Why a Codex row that runs tasks (`task-rows.ts`) is refused as the chat's pick, sent by a client that lists it there;
+ *  null for any other word. A chat kept on the signed-in models offers them itself: a missing one is a name nobody offers. */
+export const tasksOnly = (word: string, offered: readonly Pick<Candidate, 'id'>[]): string | null =>
+  !word.startsWith('codex-thread:') || !offered.some((c) => c.id === OWN_CLI_CHAT) || offered.some((c) => c.id.startsWith('codex-thread:'))
+    ? null
+    : 'This Codex row runs tasks. Choose it for the worker or the reviewer; the chat runs on the installed Codex row.';
 
 /** Each CLI that could chat here and why it does not: offered rows are named as available, the rest by their cause. */
 export const unavailableCliChats = async (installed: readonly string[] = []): Promise<string> => {
@@ -279,19 +284,10 @@ export const unavailableCliChats = async (installed: readonly string[] = []): Pr
 const ownCliCandidates = (ctx: CandidateContext): Candidate[] => {
   const bin = ctx.cliBin?.() ?? null;
   if (bin === null) return [];
-  const on = (o: Omit<CodexOptions, 'model' | 'cwd' | 'native'>, mcp: { readonly mcp?: true }): Provider => {
-    const owner = {};
-    const provider = codexThreadProvider({ model: null, cwd: ctx.cwd, ...o, native: { connect: () => warmServer(bin, {}, { ownLogin: true, owner }), before: () => Promise.resolve(ok(undefined)), ...mcp } });
-    return { ...provider, close: async () => { try { await provider.close(); } finally { releaseServer(owner); } } };
-  };
-  const open = (): Provider => on({
-    prefix: ctx.prefix, tools: ctx.tools, dispatch: ctx.dispatch, ...(ctx.own === undefined ? {} : { own: ctx.own }), ...(ctx.toolOwner === undefined ? {} : { toolOwner: ctx.toolOwner }),
-  }, { mcp: true });
   return [{
     id: OWN_CLI_CHAT, model: 'default', mark: OPENAI_MARK, short: `${cliFace('codex').name} · installed CLI`,
     effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, signIn: { command: 'codex', args: ['login'] },
-    // A pick's one-word check has no turn behind it, so no tools: the chat's own door refuses a call that names no turn.
-    open, sealed: null, proof: () => on({ prefix: '', sealed: true }, {}),
+    sealed: null, ...codexChat(ctx, bin),
   }];
 };
 

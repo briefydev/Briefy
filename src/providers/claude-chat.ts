@@ -17,6 +17,7 @@ import { mcpManifest, mcpSession, type FrontTools, type Served } from './mcp-rpc
 import type { CliTurnOptions, Dispatch, Launch, OpenedOn, Provider } from './types.js';
 import { PLAN_CHAT_SETUP } from './logins.js';
 import { discovered } from './catalog.js';
+import { windowGiven } from './context-size.js';
 import { shortOf } from './models.js';
 
 /** No `binary`: the installed CLI the driver finds on the PATH. No `frontTools`: the tools go straight to `dispatch`. */
@@ -43,8 +44,12 @@ const toolArguments = ({ harness }: ChatOptions): readonly string[] => {
   const off = harness?.options.disallowedTools ?? [];
   return ['--tools', harness === undefined ? '' : 'default', ...(off.length === 0 ? [] : ['--disallowedTools', off.join(',')])];
 };
-/** The shell its commands run through, given as flag settings as well as in the environment, so both say the same. */
-const shellArguments = ({ env }: Shell): readonly string[] => (Object.keys(env).length === 0 ? [] : ['--settings', JSON.stringify({ env })]);
+/** The shell its commands run through, given as flag settings as well as in the environment, so both say the same; and the size
+ *  the chat is compacted at, which an aside never reaches. */
+const flagSettings = ({ harness }: ChatOptions, { env }: Shell): readonly string[] => {
+  const flags = { ...(Object.keys(env).length === 0 ? {} : { env }), ...(harness === undefined ? {} : windowGiven()) };
+  return Object.keys(flags).length === 0 ? [] : ['--settings', JSON.stringify(flags)];
+};
 /** The person's own launch: the dial's mode, and Briefy's own tools past the CLI's check, since each asks by itself. */
 const modeArguments = ({ mode }: Shell): readonly string[] => (mode === undefined ? [] : ['--permission-mode', mode, '--allowedTools', 'mcp__briefy']);
 const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; readonly shell: Shell; readonly session: string | null }): readonly string[] => [
@@ -56,7 +61,7 @@ const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; rea
   ...modeArguments(project.shell),
   '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
   ...harnessArguments(o, project.shell.said),
-  ...shellArguments(project.shell),
+  ...flagSettings(o, project.shell),
   ...(o.model === 'default' ? [] : ['--model', o.model]),
   ...thinkingArguments(o),
   ...(o.tools.length === 0 ? [] : ['--prompt-suggestions']),
@@ -120,10 +125,22 @@ const lostBy = (cause: unknown): 'gone' | 'failed' => (cause instanceof StartRef
 
 const claudeChatSeat = (o: ChatOptions, transport?: Transport): Seat => {
   let query: ClaudeQuery | null = null;
-  let kept: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
-  const provider = claudeSessionProvider(o, (inbox) => query = chatQuery(o, inbox, transport, (started) => { kept = started.then(() => 'held', lostBy); }));
-  const saved = provider.saved === undefined || typeof o.on?.resume !== 'string' ? {} : { saved: { ...provider.saved, kept: () => kept } };
-  return { permits: async (mode) => (query?.permits === undefined ? 'it has not started' : query.permits(mode)), provider: { ...provider, ...saved, async *stream(req, signal) {
+  let started: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
+  const provider = claudeSessionProvider(o, (inbox) => query = chatQuery(o, inbox, transport, (opened) => { started = opened.then(() => 'held', lostBy); }));
+  const spent = async (): Promise<boolean> => (await provider.saved?.kept?.()) === 'failed';
+  const kept = async (): Promise<'held' | 'gone' | 'failed' | 'new'> => {
+    const was = typeof o.on?.resume === 'string' ? await started : 'new';
+    return was !== 'gone' && (await spent()) ? 'failed' : was;
+  };
+  const saved = provider.saved === undefined ? {} : { saved: { ...provider.saved, kept } };
+  const permits: Seat['permits'] = async (mode) => {
+    if (query?.permits === undefined) return 'it has not started';
+    await query.ready?.();
+    // A CLI still up can answer for a session that takes no line: thrown, so the line opens another (`two-sessions.ts took`).
+    if (await spent()) throw new Error('its session had ended');
+    return query.permits(mode);
+  };
+  return { permits, provider: { ...provider, ...saved, async *stream(req, signal) {
     if (o.planChat?.() === false) { yield { type: 'error', message: PLAN_CHAT_SETUP }; return; }
     const refused = claudeUserRefusal(req);
     if (refused !== null) { yield { type: 'error', message: refused }; return; }

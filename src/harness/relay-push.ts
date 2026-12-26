@@ -34,9 +34,9 @@ type Asked = Extract<Stamped, { type: 'question.asked' }>;
 
 /** Which buttons a notification may carry, as the app registered them (`CardAlerts.Family`): a permission's light
  *  answers, a yes or no, or none — every other card opens. */
-export const familyOf = (card: Pick<Asked, 'kind' | 'options'>): 'permission' | 'confirmation' | 'open' => {
-  if (card.kind === 'permission' && card.options.includes('allow') && card.options.includes('deny')) return 'permission';
-  return card.options.join(' ') === 'y n' ? 'confirmation' : 'open';
+export const familyOf = (card: Pick<Asked, 'kind' | 'options' | 'here'>): 'permission' | 'confirmation' | 'open' => {
+  if (card.here !== true && card.kind === 'permission' && card.options.includes('allow') && card.options.includes('deny')) return 'permission';
+  return card.here !== true && card.options.join(' ') === 'y n' ? 'confirmation' : 'open';
 };
 
 /** What the phone opens: enough to show the card on the Lock Screen and answer it from there. */
@@ -44,7 +44,7 @@ const alertOf = (card: Asked): Record<string, unknown> => ({
   repo: card.repo ?? '',
   question: card.questionId,
   headline: (card.text.split('\n')[0] ?? '').slice(0, HEADLINE_CHARS),
-  options: card.options,
+  options: card.here === true ? [] : card.options,
   ...(card.taskId === undefined ? {} : { taskId: card.taskId }),
 });
 

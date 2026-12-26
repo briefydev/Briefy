@@ -1,6 +1,7 @@
 // The status line's parts (P2): what the bar says in each state, and where every number on it comes from. The
 // row it feeds was a key table — `^A ? keys  ^A a attach #60` — which said three chords and nothing about the
 // work; these are the facts that replaced them.
+import { OWN_CLI_CHAT } from '../providers/index.js';
 import { asYouWord } from '../providers/two-sessions.js';
 import { describe, expect, it } from 'vitest';
 import { BUSY, GONE, statusOf, statusSaid, type StatusInput, type StatusLine } from './status.js';
@@ -91,6 +92,11 @@ describe('the dial', () => {
     expect([word('yours', { profile: 'full-auto' }), word('sandbox', { profile: 'full-auto' }), word('yours', { profile: 'full-auto', shadowed: true })])
       .toEqual([asYouWord('full-auto'), 'full-auto', 'full-auto · not on']);
     expect((['manual', 'auto-edits'] as const).flatMap((profile) => [word('yours', { profile }), word('sandbox', { profile })])).toEqual(['manual · runs as you', 'manual', 'auto-edits · runs as you', 'auto-edits']);
+  });
+
+  it('says of the installed Codex, which puts every call to Briefy, that the turn runs as you and not that the CLI checks', () => {
+    const input = inputOf({ profile: 'full-auto' });
+    expect(statusOf({ ...input, screen: { ...input.screen, candidate: OWN_CLI_CHAT, launch: 'yours' } }).dial?.word).toBe('full-auto · runs as you');
   });
 
   it('says the position the session reads where the dial was not last set at this machine, and the dial itself for every other turn', () => {

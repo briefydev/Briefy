@@ -1,9 +1,10 @@
 // A headless worker is the developer's own agent: their instructions, skills and hooks come along, and nothing of theirs can
 // start a program outside the jail, hand a command a key, answer a permission for Briefy, or switch its hooks or jail off.
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { holdSettings } from '../core/setting.js';
 import { yoursOf } from './pool-shared.js';
 import { setupNow } from './setup-stamp.js';
 import { carryRepo, carrySetup, hookScripts, projectSetup, setupStamp, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
@@ -95,6 +96,20 @@ describe('the developer’s settings, as a headless worker reads them', () => {
     const own = { fallbackModel: ['haiku'], availableModels: ['haiku'], enforceAvailableModels: true, deniedModels: ['opus'], modelOverrides: { a: 'b' }, modelSettings: { a: { maxEffortLevel: 'low' } }, maxEffortLevel: 'low', advisorModel: 'opus' };
     expect(workerSettings(own, MINE)).toEqual({ ...SET, permissions: {} });
     expect(settingsLeftOut(own)).toEqual([`your settings ${Object.keys(own).join(', ')} left out: Briefy chooses each worker’s model and effort`]);
+  });
+
+  it('brings the size each model’s conversation is compacted at, and nothing else they set for a model', () => {
+    const own = { autoCompactWindow: 300_000, modelSettings: { a: { autoCompactWindow: 400_000, effortLevel: 'max' }, b: { autoCompactWindow: 'auto' }, c: { maxEffortLevel: 'low' } } };
+    expect(workerSettings(own, MINE)).toEqual({ autoCompactWindow: 300_000, modelSettings: { a: { autoCompactWindow: 400_000 }, b: { autoCompactWindow: 'auto' } }, ...SET, permissions: {} });
+    expect(settingsLeftOut(own)).toEqual(['your settings modelSettings but its autoCompactWindow left out: Briefy chooses each worker’s model and effort']);
+    expect(settingsLeftOut({ modelSettings: { b: { autoCompactWindow: 'auto' } } })).toEqual([]);
+  });
+
+  it('starts a worker on the context size set in Briefy, their size for one model kept beside it', () => {
+    const modelSettings = { a: { autoCompactWindow: 400_000 } };
+    holdSettings({ '': { contextSize: 200_000 } });
+    onTestFinished(() => { holdSettings({}); });
+    expect(workerSettings({ autoCompactWindow: 300_000, modelSettings }, MINE)).toEqual({ autoCompactWindow: 200_000, modelSettings, ...SET, permissions: {} });
   });
 
   it('hands their hooks that may change a call to the headless session alone, out of the settings its attached terminal reads too', async () => {

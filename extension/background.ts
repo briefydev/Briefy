@@ -12,6 +12,7 @@
 // daemon's front door; what the worker does for it is find "this tab" (`context.ts`).
 import type { Box, Call, Fact, FromExtension, Step, Tab, ToExtension, ToHost } from '../src/browser/protocol.js';
 import { installContext } from './context.js';
+import { showIcon } from './icon.js';
 import { watchDialogs } from './dialogs.js';
 import { handle, isWatched, lastRan, watch, watchCommits, welcomed } from './pages.js';
 import { watchDownloads, watchOpened } from './opened.js';
@@ -317,6 +318,7 @@ chrome.tabs.onUpdated.addListener((_id, info) => {
 const recording = installRecording({ send });
 // The side panel's ways in (T10): the toolbar button, the right-click menu, and "this tab" asked from the panel.
 installContext();
+void showIcon();
 // A debugger attached for a real press (T6 row 3) never outlives the tab it is on.
 watchTrusted();
 // A tab woken while Briefy works in it (`awake.ts`) is asleep once its attach goes.

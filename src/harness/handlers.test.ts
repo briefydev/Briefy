@@ -35,6 +35,11 @@ import { NOT_A_REPO, type Booted } from './booted.js';
 import { handlersFor } from './handlers.js';
 import type { Asked } from './taking.js';
 import { frontToolsHandler } from './front-tools.js';
+import { NOTHING_SIGNED_IN } from '../providers/auth.js';
+import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
+import * as providers from '../providers/index.js';
+import { useKeyRing } from '../providers/keys.js';
+import { offlineCandidate } from '../providers/offline.js';
 import { createFrontTools, createToolBridge } from '../providers/mcp-rpc.js';
 import { repoState } from './repo-state.js';
 import { NO_SUPERVISOR } from './role-command.js';
@@ -44,6 +49,8 @@ import { TOUR_METHODS } from './tour-routes.js';
 import { act } from '../tools/act.js';
 import { toolCtx } from '../tools/fixture.js';
 import type { ToolContext } from '../tools/types.js';
+
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
 
 const [ONE = 'codex'] = ADAPTER_IDS;
 
@@ -80,7 +87,7 @@ const PATHS: Readonly<Record<string, string>> = {
   'task.into': 'the board row menu\'s land it on another branch, and the merge box\'s third answer: the branch box\'s Enter (task row 123) · /into',
   'turn.cancel': 'Esc · ^C while a turn runs',
   'chat.clear': 'clear from the / menu, then Enter — the client empties the room itself, and the daemon starts a new conversation (task row 104)',
-  'turn.steer': 'Enter on the composer while Briefy answers: the line goes into that answer where the front can take it, else it waits in the queue (task row 81)',
+  'turn.steer': 'Enter on the composer while Briefy answers: the line goes into that answer where the front can take it, else it waits in the queue; its `ref` comes back on `turn.steered` (task row 81)',
   'turn.unsteer': '↑ on an empty composer with lines waiting (Esc stops the answer): the last of them, back in the composer, is taken back from the answer that had not read it yet',
   'action.get': '`briefy say --request-id <id>` from a shell: a script asks what became of the line it named (front-door E1) — never a developer action in the room',
   'study.get': 'a script\'s read of the study numbers as versioned data, over the socket (front-door E6) — never a developer action in the room, which says them in words with `/study`',
@@ -456,11 +463,25 @@ describe('the person’s own terminal, connected', () => {
     await b.stop();
   });
 
+  /** A card of a worker that runs as the user, and one any client may answer. */
+  const asksTwice = (b: Awaited<ReturnType<typeof frontOn>>): void => {
+    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true });
+    void b.asker.ask('which one?', ['staging', 'production'], { taskId: '7' });
+  };
+
+  it('is marked as this machine’s, in the event every door hears and in the cards that wait, and no other card is', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), heard: unknown[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'question.asked') heard.push(e.here); });
+    asksTwice(b);
+    const status = await handlers.get('status')?.(undefined);
+    expect([heard, status?.ok === true ? statusResult.parse(status.value).pending.map((q) => q.here) : null]).toEqual([[true, undefined], [true, undefined]]);
+    await b.stop();
+  });
+
   it('takes only an option of that very prompt as a pick: one of another prompt is text', async () => {
     const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), moved: string[] = [];
     vi.spyOn(b.front, 'heard').mockReturnValue((id, then) => { moved.push(id); return then(); });
-    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true });
-    void b.asker.ask('which one?', ['staging', 'production'], { taskId: '7' });
+    asksTwice(b);
     const questionId = b.asker.pending().find((q) => q.options.includes('allow'))?.questionId;
     const answers = (answer: string): unknown => handlers.get('question.answer')?.({ questionId, answer }, undefined, () => Promise.resolve('window'));
     expect([await answers('deny'), moved]).toEqual([expect.objectContaining({ ok: false }), []]);
@@ -579,6 +600,58 @@ describe('a pick in the picker', () => {
       expect(told).toEqual(['models.discovered']);
     } finally {
       read.mockRestore(); rows.mockRestore(); status.mockRestore(); roles.mockRestore();
+      await b.stop();
+    }
+  });
+
+  it('lists Codex for tasks beside its chat row, takes a pick of it for a role and leaves the chat, with no restart after the sign-in', async () => {
+    const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', preferred: null, adapters: [{ ...quietWorker(), capability: capabilityNamed('codex', 'plan', ['gpt-a', 'gpt-b']) }] });
+    let held = false;
+    vi.stubEnv('OPENAI_API_KEY', '');
+    useKeyRing({ sealed: () => null, off: () => false, plan: () => held });
+    setCatalog({ at: 'today', families: { 'codex-thread': ['gpt-a', 'gpt-b'] } });
+    vi.spyOn(config, 'readConfig').mockResolvedValue(config.DEFAULT_CONFIG);
+    vi.spyOn(b.front, 'list').mockReturnValue([{ id: 'codex-native-thread:cli', model: 'default', short: 'Codex · installed CLI', mark: '', quota: 'plan', priced: false, selected: true }]);
+    vi.spyOn(b.front, 'loginStatus').mockResolvedValue({});
+    const chat = b.front.candidate, select = vi.spyOn(b.front, 'select');
+    const { handlers } = handlersFor({ ...b, auth: { ...NOTHING_SIGNED_IN, live: true } });
+    const listed = async () => {
+      const r = await handlers.get('front.list')?.({});
+      const list = frontListResult.parse(r?.ok === true ? r.value : null);
+      return { rows: list.fronts.map((f) => [f.id, f.taskOnly, f.paid]), on: (role: string) => list.roles.find((r) => r.role === role)?.front };
+    };
+    try {
+      const own = ['codex-native-thread:cli', undefined, 'ChatGPT'];
+      expect((await listed()).rows).toEqual([own, ['codex-thread:cli', 'sign-in', 'ChatGPT']]);
+      held = true;
+      expect((await listed()).rows).toEqual([own, ['codex-thread:cli', 'ready', 'ChatGPT'], ['codex-thread:gpt-a', 'ready', 'ChatGPT'], ['codex-thread:gpt-b', 'ready', 'ChatGPT']]);
+      for (const [role, id] of [['worker', 'codex-thread:cli'], ['worker', 'codex-thread:gpt-b'], ['reviewer', 'codex-thread:gpt-a']] as const) {
+        expect((await handlers.get('role.set')?.({ role, id }))?.ok, id).toBe(true);
+        expect((await listed()).on(role), id).toBe(id);
+      }
+      expect([b.front.candidate, select.mock.calls]).toEqual([chat, []]);
+    } finally {
+      vi.restoreAllMocks(); vi.unstubAllEnvs(); useKeyRing(null); setCatalog(EMPTY_CATALOG);
+      await b.stop();
+    }
+  });
+
+  it('refuses a Codex task row sent as the chat’s pick, and one no sign-in runs yet for a role, each with what to do instead', async () => {
+    const b = await frontOn(await tempDir());
+    vi.stubEnv('OPENAI_API_KEY', '');
+    useKeyRing({ sealed: () => null, off: () => false, plan: () => false });
+    vi.spyOn(providers, 'candidates').mockReturnValue([{ ...offlineCandidate(), id: 'codex-native-thread:cli', short: 'Codex · installed CLI' }]);
+    const chat = b.front.candidate, chosen = vi.spyOn(b.front, 'chooseRole');
+    const { handlers } = handlersFor({ ...b, auth: { ...NOTHING_SIGNED_IN, live: true } });
+    try {
+      const chatWords = err('This Codex row runs tasks. Choose it for the worker or the reviewer; the chat runs on the installed Codex row.');
+      expect(await handlers.get('front.select')?.({ id: 'codex-thread:cli' })).toEqual(chatWords);
+      expect(await handlers.get('role.set')?.({ role: 'front', id: 'codex-thread:gpt-a' })).toEqual(chatWords);
+      const signIn = err('Codex needs a ChatGPT sign-in to run tasks. Type `/chatgpt sign in` in Briefy on this computer, then choose it again.');
+      for (const role of ['worker', 'reviewer']) expect(await handlers.get('role.set')?.({ role, id: 'codex-thread:cli' })).toEqual(signIn);
+      expect([b.front.candidate, chosen.mock.calls]).toEqual([chat, []]);
+    } finally {
+      vi.restoreAllMocks(); vi.unstubAllEnvs(); useKeyRing(null);
       await b.stop();
     }
   });

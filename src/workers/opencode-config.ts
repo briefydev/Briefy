@@ -123,7 +123,7 @@ export const layOurs = (cli: ForkCli & { readonly file: string }, { home, versio
   const { given } = foldersIn(home, cli), last = oneFolder(cli, version) ? join(given, cli.files.at(-1) ?? cli.file) : null;
   writeMade(last ?? join(given, cli.file), JSON.stringify({ ...(last === null ? {} : keptIn(last)), ...ours }));
 };
-const isThere = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
+export const isThere = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
 /** Those of `list` that `is` holds for, in their order. */
 const only = async <T>(list: readonly T[], is: (one: T) => Promise<boolean>): Promise<readonly T[]> => {
   const held = await Promise.all(list.map(is));

@@ -17,7 +17,11 @@ type Seats = {
   readonly mode: () => string;
   /** The chat's turn as it stands, by its id. */
   readonly turn: () => string;
+  /** Claude Code's, where none is given. */
+  readonly words?: SeatWords;
 };
+/** What the chat says of a line it runs in the sandbox: `boxed`, with why; `refused`, that why where the CLI would not. */
+export type SeatWords = { readonly boxed: (why: string) => string; readonly refused: (mode: string, why: string) => string };
 type Sat = Awaited<ReturnType<NonNullable<Provider['sits']>>>;
 const BOXED: Sat = { launch: 'sandbox', holds: true };
 
@@ -37,13 +41,16 @@ export const CHECKED = {
   kind: 'no sandbox',
   text: 'What you type here runs as you, with your logins, outside Briefy’s sandbox, and so does the work it leads to. Claude Code’s own permission mode decides each command and asks you on a card where it is not sure. Git asks you at a push on which it runs its pre-push hook. Briefy asks first at a publish, a secret or a delete past the project that it reads in the command itself; inside a script it can miss one.',
 } as const;
-/** The dial's word where the chat's newest turn ran as the person (`ui/status.ts`): who decides each command, or whose it is. */
-export const asYouWord = (dial: string): string => (dial === 'full-auto' ? 'full-auto · Claude checks' : `${dial} · runs as you`);
+/** The dial's word where the chat's newest turn ran as the person (`ui/status.ts`): who decides each command, or whose it is.
+ *  `asks`: the CLI puts every call to Briefy and checks none itself. */
+export const asYouWord = (dial: string, { asks = false }: { readonly asks?: boolean } = {}): string => (dial === 'full-auto' && !asks ? 'full-auto · Claude checks' : `${dial} · runs as you`);
 
 /** How long the person's own session may take to start and to answer before their line runs in the sandbox. */
 const SIT_MS = 30_000;
-const boxedFor = (why: string): string => `This turn runs in Briefy’s sandbox: ${why}`;
-const refusedMode = (mode: string, why: string): string => `Claude Code did not take its ${mode} mode (${why})${mode === 'auto' ? '. On auto-edits or manual you decide each step, and your own lines’ commands run as you.' : ''}`;
+const CLAUDE_WORDS: SeatWords = {
+  boxed: (why) => `This turn runs in Briefy’s sandbox: ${why}`,
+  refused: (mode, why) => `Claude Code did not take its ${mode} mode (${why})${mode === 'auto' ? '. On auto-edits or manual you decide each step, and your own lines’ commands run as you.' : ''}`,
+};
 
 type Row = NonNullable<Parameters<Parameters<NonNullable<Provider['saved']>['named']>[0]>[2]>;
 type Listener<K extends 'hears' | 'speaks' | 'tune'> = Parameters<NonNullable<Provider[K]>>[0];
@@ -58,9 +65,9 @@ const opener = (o: Seats, heard: Heard, last: () => { readonly launch: Launch; r
 };
 
 /** **The person's own session**: opened for their first line, or ahead of it, on the conversation it saved; on none where
- *  the CLI has that one no longer. One that failed is let go, and the next line opens it again on what it saved. Once let
- *  go, nothing asked of it before opens it again. */
-const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => Heard['level'], first: OpenedOn) => {
+ *  the CLI has that one no longer. One that failed is let go, and the next line opens it again on what it saved, or as new
+ *  (`blank`) where it saves none. Once let go, nothing asked of it before opens it again. */
+const yoursOn = (open: (on: OpenedOn) => Seat, o: { readonly mode: () => string; readonly level: () => Heard['level']; readonly refused: SeatWords['refused']; readonly blank: () => void }, first: OpenedOn) => {
   let seat: Promise<Seat> | null = null, on = first, holds = false, live: Seat | null = null, closings = 0;
   /** Throws where it was let go after `since`. */
   const still = (since: number): void => { if (closings !== since) throw new Error(SET_TO_SANDBOX); };
@@ -75,7 +82,7 @@ const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => 
       on = { resume: null };
       return start();
     }
-    const at = level();
+    const at = o.level();
     if (at !== undefined) await opened.provider.tune?.(at);
     return opened;
   };
@@ -83,16 +90,19 @@ const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => 
     const last = live;
     [seat, live] = [null, null];
     closings += 1;
+    if (last !== null && last.provider.saved === undefined) o.blank();
     await tryCatch(async () => last?.provider.close());
   };
   return {
     live: () => live, on: () => on, letGo, start: () => seat ??= start(),
     saved: (id: string, totals: OpenedOn['totals']) => { on = { resume: id, totals }; holds = true; },
+    /** A whole turn is in its conversation from then on, where its CLI names none it saved. */
+    answered: () => { if (live !== null && live.provider.saved === undefined) holds = true; },
     /** Its seat once it took the dial's mode, thrown with why where it did not; tried once more on a new process where
      *  the old one had ended. One that is only slow keeps its process once it has answered: commands it left running are in it. */
     took: async (signal: AbortSignal): Promise<Sat> => {
       let since = closings;
-      const put = async (): Promise<string | null> => (await (seat ??= start())).permits(mode());
+      const put = async (): Promise<string | null> => (await (seat ??= start())).permits(o.mode());
       const ask = async (): Promise<string | null> => {
         signal.throwIfAborted();
         still(since);
@@ -107,14 +117,14 @@ const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => 
         if (!signal.aborted || !holds) await letGo();
         throw said.error;
       }
-      if (said.value !== null) throw new Error(refusedMode(mode(), said.value));
+      if (said.value !== null) throw new Error(o.refused(o.mode(), said.value));
       return { launch: 'yours', holds };
     },
   };
 };
 
 export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
-  const heard: Heard = {}, threads = { sandbox: {}, yours: {} }, said = new Set<string>();
+  const heard: Heard = {}, threads: Record<Launch, object> = { sandbox: {}, yours: {} }, said = new Set<string>(), words = o.words ?? CLAUDE_WORDS;
   /** The one answer to which session a turn is on, given once as it sits: whatever asks later reads it. */
   let last: { readonly launch: Launch; readonly turn: string } = { launch: 'sandbox', turn: '' };
   let running: Provider | null = null, closed = false, notes: string[] = [];
@@ -130,18 +140,18 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     const seat = open('yours', from);
     seat.provider.saved?.named((id, totals) => { yours.saved(id, totals); heard.named?.(id, totals, { launch: 'yours', ...otherOf(boxAt) }); });
     return seat;
-  }, o.mode, () => heard.level, on.yours ?? { resume: null });
+  }, { mode: o.mode, level: () => heard.level, refused: words.refused, blank: () => { threads.yours = {}; } }, on.yours ?? { resume: null });
   let box = boxed();
   const noted = (why: string): void => { if (!said.has(why)) { said.add(why); notes.push(why); } };
   const seated = async (turn: AbortSignal): Promise<Sat> => {
     const sat = await tryCatch(() => yours.took(AbortSignal.any([turn, AbortSignal.timeout(SIT_MS)])));
     if (turn.aborted) return BOXED;
-    if (!sat.ok) { noted(boxedFor(sat.error.message)); return BOXED; }
+    if (!sat.ok) { noted(words.boxed(sat.error.message)); return BOXED; }
     said.clear();
     return sat.value;
   };
   const sits: NonNullable<Provider['sits']> = async ({ mine, why }, signal) => {
-    if (!mine && why !== undefined) noted(boxedFor(why));
+    if (!mine && why !== undefined) noted(words.boxed(why));
     const turn = o.turn(), sat = mine && !closed ? await seated(signal) : BOXED;
     last = { launch: sat.launch, turn };
     return sat;
@@ -155,17 +165,24 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     notes = [];
     for (const text of told) yield { type: 'unmodeled', kind: 'sandbox', text };
     running = now();
-    try { yield* running.stream(req, signal); } finally { running = null; }
+    const own = running !== box.provider;
+    try {
+      for await (const event of running.stream(req, signal)) {
+        if (own && event.type === 'done') yours.answered();
+        yield event;
+      }
+    } finally { running = null; }
   }
-  const { saved } = box.provider;
+  const { saved, show } = box.provider;
   return {
     ...box.provider,
     stream, sits, seat, threadOf: (launch) => threads[launch ?? 'sandbox'],
     expects: () => { if (!closed) void yours.start().catch(() => undefined); },
     unseats: () => { last = { launch: 'sandbox', turn: '' }; return yours.letGo(); },
     // A line joins the answer being written, whichever session writes it, and no other: between two there is none.
-    steer: (text) => running?.steer?.(text) ?? Promise.resolve(false),
+    steer: (text, ref) => running?.steer?.(text, ref) ?? Promise.resolve(false),
     unsteer: (text) => running?.unsteer?.(text) ?? Promise.resolve(false),
+    ...(show === undefined ? {} : { show: (images) => running?.show?.(images) ?? Promise.resolve(false) }),
     commands: () => now().commands?.() ?? Promise.resolve([]),
     tune: async (level) => {
       heard.level = level;
